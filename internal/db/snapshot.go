@@ -1,0 +1,216 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ncruces/go-sqlite3/driver"
+)
+
+const snapshotLayout = "20060102-150405"
+
+var snapshotName = regexp.MustCompile(`^butaca-(\d{8}-\d{6})\.sqlite3$`)
+
+// SnapshotName is the file name for a snapshot taken at t, in t's location.
+func SnapshotName(t time.Time) string {
+	return "butaca-" + t.Format(snapshotLayout) + ".sqlite3"
+}
+
+// Snapshot writes a consistent copy of db into dir with VACUUM INTO, checks
+// it, and only then gives it its final name, so a file named
+// butaca-*.sqlite3 is always a complete, verified snapshot. The copy is in
+// rollback-journal mode and opens with a stock sqlite3 shell.
+func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
+	final := filepath.Join(dir, SnapshotName(now))
+	if _, err := os.Stat(final); err == nil {
+		return "", fmt.Errorf("snapshot %s already exists", final)
+	}
+	tmp := final + ".tmp"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+		os.Remove(tmp)
+		return "", fmt.Errorf("vacuum into %s: %w", tmp, err)
+	}
+	if err := Verify(ctx, tmp); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := syncFile(tmp); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	// Best effort: not every filesystem (e.g. some host bind mounts) can
+	// sync a directory.
+	_ = syncFile(dir)
+	return final, nil
+}
+
+// Verify opens a snapshot read-only and checks that it passes
+// PRAGMA integrity_check and is a Butaca database.
+func Verify(ctx context.Context, path string) error {
+	s, err := driver.Open(dsn(path, "mode=ro"))
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+
+	rows, err := s.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		return fmt.Errorf("verify %s: %w", path, err)
+	}
+	var problems []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			rows.Close()
+			return fmt.Errorf("verify %s: %w", path, err)
+		}
+		problems = append(problems, line)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("verify %s: %w", path, err)
+	}
+	if !slices.Equal(problems, []string{"ok"}) {
+		return fmt.Errorf("verify %s: integrity_check: %s", path, strings.Join(problems, "; "))
+	}
+
+	var appID int64
+	if err := s.QueryRowContext(ctx, `PRAGMA application_id`).Scan(&appID); err != nil {
+		return fmt.Errorf("verify %s: %w", path, err)
+	}
+	if appID != ApplicationID {
+		return fmt.Errorf("verify %s: application_id is %#x, not a migrated Butaca database", path, appID)
+	}
+	return nil
+}
+
+func syncFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+// A SnapshotFile is a finished snapshot in the backup folder.
+type SnapshotFile struct {
+	Path  string
+	Taken time.Time // from the file name, in loc
+}
+
+// ListSnapshots returns the snapshots in dir, newest first. Names are read
+// as times in loc. Other files are ignored.
+func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []SnapshotFile
+	for _, e := range entries {
+		m := snapshotName.FindStringSubmatch(e.Name())
+		if m == nil || !e.Type().IsRegular() {
+			continue
+		}
+		t, err := time.ParseInLocation(snapshotLayout, m[1], loc)
+		if err != nil {
+			continue
+		}
+		out = append(out, SnapshotFile{Path: filepath.Join(dir, e.Name()), Taken: t})
+	}
+	slices.SortFunc(out, func(a, b SnapshotFile) int { return b.Taken.Compare(a.Taken) })
+	return out, nil
+}
+
+// Retention says how many snapshots Prune keeps: the newest one of each of
+// the Daily most recent days that have one, and likewise for Monthly.
+type Retention struct {
+	Daily, Monthly int
+}
+
+// DefaultRetention is 14 daily and 12 monthly snapshots.
+var DefaultRetention = Retention{Daily: 14, Monthly: 12}
+
+// staleTmpAge is how old a leftover .tmp file (from a crash mid-snapshot)
+// must be before Prune removes it, so a snapshot running right now in
+// another process is left alone.
+const staleTmpAge = 24 * time.Hour
+
+// Prune deletes the snapshots in dir that r doesn't keep, and stale
+// temporary files. It only ever touches files named like snapshots. It
+// returns the paths it removed.
+func Prune(dir string, r Retention, now time.Time) ([]string, error) {
+	snaps, err := ListSnapshots(dir, now.Location())
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	keep := Keep(snaps, r)
+	for _, s := range snaps {
+		if keep[s.Path] {
+			continue
+		}
+		if err := os.Remove(s.Path); err != nil {
+			return removed, err
+		}
+		removed = append(removed, s.Path)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return removed, err
+	}
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".tmp")
+		if !ok || !snapshotName.MatchString(name) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || now.Sub(info.ModTime()) < staleTmpAge {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if err := os.Remove(p); err != nil {
+			return removed, err
+		}
+		removed = append(removed, p)
+	}
+	return removed, nil
+}
+
+// Keep returns the paths of the snapshots r retains. snaps must be newest
+// first, as ListSnapshots returns them.
+func Keep(snaps []SnapshotFile, r Retention) map[string]bool {
+	keep := map[string]bool{}
+	bucket := func(n int, key func(time.Time) string) {
+		seen := map[string]bool{}
+		for _, s := range snaps {
+			k := key(s.Taken)
+			if seen[k] {
+				continue
+			}
+			if len(seen) == n {
+				return
+			}
+			seen[k] = true
+			keep[s.Path] = true
+		}
+	}
+	bucket(r.Daily, func(t time.Time) string { return t.Format("2006-01-02") })
+	bucket(r.Monthly, func(t time.Time) string { return t.Format("2006-01") })
+	return keep
+}
