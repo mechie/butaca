@@ -25,6 +25,9 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/hardcover"
+	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/web"
 )
@@ -51,7 +54,10 @@ environment:
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
   TZ                     time zone for snapshot names and schedule
+  BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
   TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB)
+  HARDCOVER_API_KEY      enables book search on Hardcover (Open Library needs no key)
+  IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
 `
 
 func main() {
@@ -115,7 +121,11 @@ type config struct {
 	SnapshotHour       int
 	SnapshotMin        int
 	LogLevel           slog.Level
+	Contact            string
 	TMDBToken          string
+	HardcoverToken     string
+	IGDBClientID       string
+	IGDBClientSecret   string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -129,10 +139,14 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return def
 	}
 	c := config{
-		DataDir:   get("BUTACA_DATA_DIR", "/data"),
-		BackupDir: get("BUTACA_BACKUP_DIR", "/backups"),
-		Addr:      get("BUTACA_ADDR", ":8080"),
-		TMDBToken: get("TMDB_READ_ACCESS_TOKEN", ""),
+		DataDir:          get("BUTACA_DATA_DIR", "/data"),
+		BackupDir:        get("BUTACA_BACKUP_DIR", "/backups"),
+		Addr:             get("BUTACA_ADDR", ":8080"),
+		Contact:          get("BUTACA_CONTACT", ""),
+		TMDBToken:        get("TMDB_READ_ACCESS_TOKEN", ""),
+		HardcoverToken:   get("HARDCOVER_API_KEY", ""),
+		IGDBClientID:     get("IGDB_CLIENT_ID", ""),
+		IGDBClientSecret: get("IGDB_CLIENT_SECRET", ""),
 	}
 	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -225,15 +239,37 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	return err
 }
 
-func userAgent() string { return "Butaca/" + version + " (+https://github.com/mechie/butaca)" }
+func userAgent() string { return userAgentWith("") }
+
+// userAgentWith names the app and, if set, a contact, as Open Library
+// asks for the higher rate limit.
+func userAgentWith(contact string) string {
+	if contact != "" {
+		return "Butaca/" + version + " (+https://github.com/mechie/butaca; " + contact + ")"
+	}
+	return "Butaca/" + version + " (+https://github.com/mechie/butaca)"
+}
 
 // providers builds a client for every provider with credentials. All
 // outbound metadata requests go through these.
 func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	cache := &provider.Cache{DB: d}
+	ua := userAgentWith(cfg.Contact)
+	client := func(name string, lim provider.Limits) *provider.Client {
+		return provider.NewClient(name, ua, lim, cache, log)
+	}
 	var out []provider.Source
 	if cfg.TMDBToken != "" {
-		out = append(out, tmdb.New(provider.NewClient("tmdb", userAgent(), tmdb.Limits, cache, log), cfg.TMDBToken))
+		out = append(out, tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken))
+	}
+	if cfg.HardcoverToken != "" {
+		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
+	}
+	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
+	if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
+		// The token client has no cache: its URL carries the secret.
+		tokens := provider.NewClient("twitch", ua, igdb.TokenLimits, nil, log)
+		out = append(out, igdb.New(client("igdb", igdb.Limits), tokens, &provider.State{DB: d}, cfg.IGDBClientID, cfg.IGDBClientSecret))
 	}
 	names := make([]string, len(out))
 	for i, s := range out {

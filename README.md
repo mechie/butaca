@@ -7,9 +7,10 @@ to be installed on a phone as a PWA and reached over a tailnet only.
 Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
 dates, scores, companions and recommenders, keep a ranked backlog, filter
 the library, browse by year, manage people and aliases, and restore from
-the Trash. Installable as a PWA. **M2** (metadata) has started: movies
-and shows can be searched on TMDB and added with their seasons and
-covers; the other providers come next.
+the Trash. Installable as a PWA. **M2** (metadata) is under way: movies
+and shows come from TMDB (with seasons), books from Hardcover or Open
+Library, games from IGDB, each with its cover. Anime and manga (AniList)
+come next.
 
 ## Commands
 
@@ -47,7 +48,12 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names and the schedule. |
-| `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. Without it, those are added by hand. |
+| `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
+| `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
+| `HARDCOVER_API_KEY` | (none) | Hardcover token; enables book search there. Open Library needs no key and is always on. |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch app credentials; enable game search on IGDB. |
+
+A type without a configured provider is added by hand.
 
 ## Security model
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/i18n"
 )
 
 // testEnv points the config at temp folders and returns them.
@@ -266,5 +267,25 @@ func TestUnknownCommand(t *testing.T) {
 	}
 	if code, _, _ := runCmd(t); code != 2 {
 		t.Errorf("no args: %d", code)
+	}
+}
+
+// Every provider has a display name for the add page and settings.
+func TestProviderNames(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cfg := config{TMDBToken: "x", HardcoverToken: "x", IGDBClientID: "x", IGDBClientSecret: "x"}
+	sources := providers(cfg, d, slog.New(slog.DiscardHandler))
+	if len(sources) != 4 {
+		t.Errorf("%d providers", len(sources))
+	}
+	p := i18n.For(i18n.Default)
+	for _, s := range sources {
+		if !p.Has("provider." + s.ID()) {
+			t.Errorf("no message provider.%s", s.ID())
+		}
 	}
 }
