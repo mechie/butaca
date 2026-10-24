@@ -1,0 +1,98 @@
+package covers
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mechie/butaca/internal/provider"
+)
+
+// A 1×1 PNG.
+var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
+
+func testStore(t *testing.T, handler http.HandlerFunc) *Store {
+	srv := httptest.NewTLSServer(handler)
+	t.Cleanup(srv.Close)
+	s := New(t.TempDir(), "Butaca/test", slog.New(slog.DiscardHandler))
+	s.newClient = func(host string) *provider.Client {
+		c := provider.NewClient("covers:"+host, "Butaca/test", provider.Limits{}, nil, s.Log)
+		c.HTTP = &http.Client{Transport: rewrite{base: srv.Listener.Addr().String(), next: srv.Client().Transport}}
+		return c
+	}
+	return s
+}
+
+// rewrite sends requests for any host to the test server.
+type rewrite struct {
+	base string
+	next http.RoundTripper
+}
+
+func (r rewrite) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Host = r.base
+	return r.next.RoundTrip(req)
+}
+
+func TestDownload(t *testing.T) {
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/t/p/w500/ok.png":
+			w.Write(png)
+		case "/t/p/w500/html.png":
+			w.Write([]byte("<html>not an image</html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	ctx := t.Context()
+	name, err := s.Download(ctx, 42, "https://image.tmdb.org/t/p/w500/ok.png")
+	if err != nil || name != "42.png" {
+		t.Fatalf("%q %v", name, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.Dir, name)); len(b) != len(png) {
+		t.Error("file not written")
+	}
+	for _, bad := range []string{
+		"https://evil.example/x.png",
+		"http://image.tmdb.org/t/p/w500/ok.png",
+		"https://image.tmdb.org.evil.example/ok.png",
+		"file:///etc/passwd",
+	} {
+		if _, err := s.Download(ctx, 1, bad); !errors.Is(err, ErrHost) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/html.png"); err == nil {
+		t.Error("saved HTML as a cover")
+	}
+	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/missing.png"); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestServe(t *testing.T) {
+	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
+	os.WriteFile(filepath.Join(s.Dir, "7.png"), png, 0o600)
+	os.WriteFile(filepath.Join(filepath.Dir(s.Dir), "secret.png"), png, 0o600)
+	mux := http.NewServeMux()
+	mux.Handle("GET /covers/{name}", s)
+	for path, want := range map[string]int{
+		"/covers/7.png":           200,
+		"/covers/8.png":           404,
+		"/covers/..%2Fsecret.png": 404,
+		"/covers/7.png.bak":       404,
+		"/covers/butaca.db":       404,
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != want {
+			t.Errorf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+}

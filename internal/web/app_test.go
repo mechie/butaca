@@ -301,7 +301,7 @@ func TestNotFound(t *testing.T) {
 func TestPWA(t *testing.T) {
 	c := newClient(t)
 	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png")
-	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "test"`)
+	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "`+assetVersion+`"`)
 	contains(t, "offline page", c.get("/offline"), "Offline")
 	for _, icon := range []string{"/static/icon-192.png", "/static/icon-512.png", "/static/icon-maskable-512.png", "/static/app.js"} {
 		if w := c.req(http.MethodGet, icon, nil); w.Code != http.StatusOK {

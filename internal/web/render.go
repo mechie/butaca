@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -18,6 +20,23 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 )
+
+// assetVersion changes whenever a static file does, so browsers that
+// cached the old one (for a day; see cacheStatic) fetch the new one.
+var assetVersion = hashStatic()
+
+func hashStatic() string {
+	h := sha256.New()
+	fs.WalkDir(staticFS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := fs.ReadFile(staticFS, p)
+			h.Write([]byte(p))
+			h.Write(b)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
 
 // Each page template is parsed together with the layout and the shared
 // partials into its own set, so every page can define "content".
@@ -107,6 +126,7 @@ type page struct {
 	Name    string
 	Lang    string
 	Version string
+	Assets  string // cache-busting key for static files
 	Nav     string // the active tab
 	Title   string // already translated
 	Today   fuzzy.Date
@@ -131,6 +151,7 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	p.Name = rc.identity.Name
 	p.Lang = rc.printer.Lang
 	p.Version = s.Version
+	p.Assets = assetVersion
 	now := s.now()
 	p.Today = fuzzy.DayOf(now)
 	p.Year = now.Year()
