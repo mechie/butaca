@@ -48,10 +48,14 @@ outside the repo.
 - **Identity** comes from the `Tailscale-User-Login` header that Tailscale
   Serve adds (and strips from client requests). Requests without it, or
   with a login not in `BUTACA_ALLOWED_LOGINS`, get 403. This is only safe
-  because nothing but Serve can reach the app's port: the container
-  publishes it on `127.0.0.1` only, and sits on its own Docker network so
-  other containers can't connect to it and forge the header. Anything
-  running on the host itself could; the host is the trust boundary.
+  if nothing but Serve can reach the app's port, so the container publishes
+  it on `127.0.0.1` only and sits on its own Docker network, out of reach
+  of the stack's other containers by name. Anything running on the host can
+  still forge the header; the host is the trust boundary. **On Docker
+  Desktop that includes every container**: they can reach the host's
+  loopback ports through `host.docker.internal` (verified: another
+  container in the stack got `/healthz` that way). On a Linux engine,
+  loopback-published ports aren't reachable from containers by default.
 - `/healthz` needs no identity (the container's healthcheck calls it) and
   reveals nothing but whether the database answers.
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
@@ -116,10 +120,30 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Done once on a real deployment, as M0 requires:
+Done once on a real deployment, as M0 requires.
 
-- **Date**: (pending)
-- **Result**: (pending)
+**2026-10-24**, image 0.0.1, Docker Desktop (WSL2) on Windows, backups on a
+bind-mounted host folder:
+
+1. The container's first start applied `0001_init.sql` and wrote the
+   catch-up snapshot `butaca-20261024-011516.sqlite3` (8 KB).
+2. Checked the snapshot from the host with an unrelated SQLite build
+   (Python's `sqlite3`, SQLite 3.45): `integrity_check` = `ok`,
+   `journal_mode` = `delete`, `application_id` = Butaca's,
+   `schema_migrations` readable.
+3. `docker compose stop butaca`: graceful shutdown, and SQLite removed the
+   `-wal`/`-shm` files.
+4. `docker compose run --rm --no-deps butaca restore butaca-20261024-011516.sqlite3`:
+   moved the old database to `/data/replaced-20261024-011811/`, restored
+   the snapshot, exit 0.
+5. `docker compose start butaca`: healthy within a minute, the page through
+   Serve showed the signed-in login, and `docker exec butaca butaca sql
+   "SELECT * FROM schema_migrations"` showed the original `applied_at`.
+6. The same `restore` with the app running refused with "database looks in
+   use", exit 1, and changed nothing.
+
+M0 has no user data, so this exercised the mechanics only. Repeat it once
+M1 holds real entries.
 
 ## Development
 

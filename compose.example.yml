@@ -26,7 +26,9 @@ volumes:
   butaca-data:
 
 # Butaca trusts the Tailscale-User-Login header, so nothing but Tailscale
-# Serve may reach its port. Its own network keeps the stack's other
-# containers from connecting to it directly and forging the header.
+# Serve should reach its port. Its own network keeps the stack's other
+# containers from connecting to it by name. On Docker Desktop they can
+# still reach the loopback port via host.docker.internal; see "Security
+# model" in the README.
 networks:
   butaca:
