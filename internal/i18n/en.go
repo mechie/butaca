@@ -137,7 +137,6 @@ var en = map[string]string{
 	"entry.notes":       "Notes",
 	"entry.on_source":   "View on %s",
 	"entry.shared_work": "This item's details come from a provider and are shared; only your notes can be edited here.",
-	"entry.plays_later": "Board game plays come in a later version.",
 
 	"seasons.title":       "Seasons",
 	"seasons.add":         "Add a season",
@@ -145,7 +144,25 @@ var en = map[string]string{
 	"seasons.progress":    "%d/%d seasons",
 
 	"passes.title": "History",
-	"passes.none":  "Not started yet.",
+
+	"plays.title":        "Plays",
+	"plays.none":         "No plays logged yet.",
+	"plays.add":          "Log a play",
+	"plays.date":         "When",
+	"plays.outcome":      "Game",
+	"plays.won":          "Won",
+	"plays.me":           "Me",
+	"plays.i_played":     "I played",
+	"plays.i_won":        "I won (competitive games)",
+	"plays.my_score":     "My score",
+	"plays.others":       "Other players",
+	"plays.winners":      "Who else won",
+	"plays.winners_hint": "(competitive games)",
+
+	"outcome.competitive": "Competitive",
+	"outcome.coop_win":    "Co-op, won",
+	"outcome.coop_loss":   "Co-op, lost",
+	"passes.none":         "Not started yet.",
 
 	"log.title":          "Log",
 	"pass.edit":          "Edit pass",
@@ -170,6 +187,9 @@ var en = map[string]string{
 	"pass.is_repeat":     "A rewatch, reread or replay",
 	"pass.notes":         "Notes",
 	"pass.with":          "With",
+	"pass.venue":         "Venue",
+	"pass.city":          "City",
+	"pass.performers":    "Performers",
 
 	"finish.title":      "Finished",
 	"finish.pick_score": "How was it?",
@@ -205,6 +225,7 @@ var en = map[string]string{
 	"library.recommended_by": "Recommended by",
 	"library.with":           "With",
 	"library.has_notes":      "Has notes",
+	"library.hours_min":      "Played at least (hours)",
 	"library.repeated":       "Consumed more than once",
 	"library.open_seasons":   "A season started but not finished",
 	"library.sort":           "Sort by",
@@ -225,6 +246,9 @@ var en = map[string]string{
 	"year.empty":        "Nothing logged in this year.",
 	"year.count.one":    "%d item",
 	"year.count.other":  "%d items",
+	"year.plays.one":    "%d play",
+	"year.plays.other":  "%d plays",
+	"year.win_rate":     "won %d%%",
 	"backlog.title":     "Backlog",
 	"backlog.empty":     "Nothing here.",
 	"backlog.pick_type": "Pick a type to reorder its backlog.",
@@ -258,6 +282,7 @@ var en = map[string]string{
 	"confirm.delete_activity":       "Delete this date?",
 	"confirm.delete_recommendation": "Delete this recommendation?",
 	"confirm.delete_person":         "Delete",
+	"confirm.delete_play":           "Delete this play?",
 
 	"trash.title":               "Trash",
 	"trash.hint":                "Deleted things wait here until you restore them.",
@@ -267,6 +292,7 @@ var en = map[string]string{
 	"trash.kind.activity":       "Date",
 	"trash.kind.recommendation": "Recommendation",
 	"trash.kind.person":         "Person",
+	"trash.kind.play":           "Play",
 	"trash.kind.tag":            "Tag",
 
 	"history.title":                 "Change history",
@@ -311,5 +337,7 @@ var en = map[string]string{
 	"error.hours":                   "Hours must be a number.",
 	"error.move":                    "Unknown move.",
 	"error.merge_self":              "Pick someone else to merge.",
+	"error.outcome":                 "Pick how the game went.",
+	"error.plays_board_games":       "Only board games have plays.",
 	"error.restore_duplicate":       "There is already a live one; delete it first.",
 }

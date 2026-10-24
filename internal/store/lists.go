@@ -65,6 +65,9 @@ type Filter struct {
 	Unscored     bool
 	Format       string
 	Platform     string
+	City         string // live events
+	HoursMin     float64
+	Completion   string // games
 	TagID        int64
 	Recommender  int64 // person
 	Companion    int64 // person
@@ -127,6 +130,15 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	}
 	if f.Platform != "" {
 		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.platform = ? COLLATE NOCASE)", f.Platform)
+	}
+	if f.HoursMin > 0 {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.hours >= ?)", f.HoursMin)
+	}
+	if oneOf(f.Completion, Completions) {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.completion = ?)", f.Completion)
+	}
+	if f.City != "" {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.details ->> 'city' = ? COLLATE NOCASE)", f.City)
 	}
 	if f.TagID != 0 {
 		add("EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = l.entry_id AND et.tag_id = ?)", f.TagID)
@@ -273,6 +285,14 @@ func (s *Store) PersonEntries(ctx context.Context, userID, personID int64) (reco
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT p.entry_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE pp.person_id = ?)
 		ORDER BY l.last_year DESC NULLS LAST, l.title COLLATE NOCASE`, userID, personID)
 	return recommended, together, err
+}
+
+// Cities returns the live-event cities the user has typed.
+func (s *Store) Cities(ctx context.Context, userID int64) ([]string, error) {
+	return queryList(ctx, s.DB, func(r scanner) (string, error) {
+		var v string
+		return v, r.Scan(&v)
+	}, `SELECT DISTINCT details ->> 'city' FROM v_passes WHERE user_id = ? AND details ->> 'city' IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
 }
 
 // Formats and Platforms return the distinct values the user has typed,
