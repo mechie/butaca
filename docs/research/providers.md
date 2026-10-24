@@ -1,0 +1,223 @@
+# Metadata providers: limits, auth, terms
+
+Researched 2026-10-23. Each section gives the published rules first, then the
+budget Butaca will use. Butaca's budgets sit well under the published ceilings
+on purpose: the initial Keep import is a burst of ~1,500 calls, and nothing
+about it is urgent.
+
+## Summary
+
+| Provider | Published limit | Butaca budget (app) | Exploration budget | Auth |
+| --- | --- | --- | --- | --- |
+| TMDB | ~40–50 req/s, "could change at any time"; respect 429 | 4 req/s, 4 in flight | 1 req/s | v4 read token, `Authorization: Bearer` |
+| IGDB | 4 req/s, max 8 open requests; 429 over | 3 req/s, 4 in flight | 1 req/s | Twitch client-credentials token + `Client-ID` |
+| Hardcover | 60/min, burst 10, 5,000/day (Free); 403 if a request has more top-level fields than the burst | 1 req/s, one top-level field per request, obey `RateLimit` header | 1 per 2 s | `authorization: Bearer <PAT>` |
+| OpenLibrary | 1 req/s anonymous, 3 req/s with a User-Agent that names the app and a contact | 1 req/s (2 req/s once a contact is set) | 1 req/s | none; User-Agent required |
+| OpenLibrary covers | by ISBN/other IDs: 100 per 5 min per IP (403 over); by cover ID or OLID: not rate-limited | cover-ID URLs only | — | none |
+| AniList | 90/min nominal, **currently degraded to 30/min**; burst limiter; 429 + 1-minute timeout | 1 per 3 s (20/min), obey `X-RateLimit-Remaining` / `Retry-After` | 1 per 3 s | none for public data |
+| ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s per resource, 1 req/s global | 1 per 5 s | `api_key` query param; custom User-Agent |
+| Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
+| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, batch up to 20 IDs per `thing` call | none (no token yet) | `Authorization: Bearer <app token>` (registration + approval) |
+| Steam Web API | 100,000 calls/day | 1 req/s; sync is ~1 call/day | 1 call | `key` query param + SteamID64 |
+
+## Rules every client follows
+
+- **One limiter per provider**, shared by request handlers and background jobs:
+  a token bucket for the rate plus a semaphore for requests in flight.
+- **Obey the server first.** On 429/503: wait `Retry-After` (or the reset
+  header) if present, else exponential backoff with jitter starting at 2 s,
+  capped at 5 min. Hardcover and AniList return remaining-quota headers; slow
+  down before hitting zero rather than after.
+- **Circuit breaker.** After 5 consecutive failures, park the provider for
+  15 min and surface it on Settings → provider status. The import job pauses,
+  it does not skip.
+- **Cache before calling.** Every lookup goes through the response cache
+  (spec: TTL cache table). Search results: 7 days. Detail fetches: 30 days.
+  TMDB data must be refreshed or dropped within 6 months (see TMDB terms).
+- **Resumable import.** The Keep matcher persists its queue and each
+  provider response, so a crash or restart never repeats a finished call.
+- **Identify ourselves.** `User-Agent: Butaca/<version> (+https://github.com/mechie/butaca)`.
+  OpenLibrary also wants a contact email for the higher limit; make that an
+  env var (`BUTACA_CONTACT`), never hard-coded.
+- **Covers are a separate budget** per image host (image.tmdb.org,
+  images.igdb.com, Hardcover's CDN, covers.openlibrary.org, s4.anilist.co):
+  2 req/s each, downloaded once, stored on disk.
+
+## Import cost estimate
+
+For a history of roughly 450 watch titles, 170 read titles, 100 games and
+45 board games (the size of a decade of yearly lists):
+
+| Provider | Calls (est.) | Time at Butaca budget |
+| --- | --- | --- |
+| TMDB (search + details + season fetches) | ~1,300 | ~6 min |
+| Hardcover (search + book fetch) | ~350 | ~6 min; 7% of the daily quota |
+| AniList (manga, plus anime links if kept) | ~250 | ~13 min at 20/min |
+| IGDB (search + game + covers) | ~250 | ~2 min |
+| BGG (search + batched `thing`) | ~60 | ~5 min |
+
+Total wall time is well under an hour; run it as a background job with a
+progress page.
+
+## TMDB
+
+- Rate limit: legacy 40 req/10 s was removed in Dec 2019; current ceiling
+  "somewhere in the 40 requests per second range" and "could change at any
+  time". Respect 429. Unclear whether per IP or per key.
+  [developer.themoviedb.org/docs/rate-limiting](https://developer.themoviedb.org/docs/rate-limiting)
+- Auth: v4 read access token as `Authorization: Bearer <token>` works on all
+  v3 endpoints (`TMDB_READ_ACCESS_TOKEN`).
+- Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
+  `/configuration`. Use `w500` for covers.
+  [Image basics](https://developer.themoviedb.org/docs/image-basics)
+- Terms ([API terms of use](https://www.themoviedb.org/api-terms-of-use)):
+  - Non-commercial use only.
+  - **Must not cache any TMDB information for longer than 6 months.** Butaca
+    keeps raw snapshots and covers indefinitely in the spec, so the metadata
+    refresh job must re-fetch every TMDB-sourced work at least every ~5
+    months (and a work whose refresh keeps failing loses its TMDB snapshot,
+    not its user data).
+  - **Must not use TMDB content "in connection with … a machine learning
+    (ML) or artificial intelligence (AI) based Application"**, training
+    included. See the decision note in `../decisions.md`: keep TMDB-sourced
+    fields out of what Claude reads.
+  - Attribution: an approved TMDB logo, less prominent than Butaca's own
+    mark, plus the notice "This product uses the TMDB API but is not endorsed
+    or certified by TMDB." on an About/Credits page. Link to
+    https://www.themoviedb.org. [FAQ](https://developer.themoviedb.org/docs/faq)
+
+## IGDB
+
+- Rate limit: 4 req/s; 429 over. Up to 8 open requests at a time.
+  [api-docs.igdb.com](https://api-docs.igdb.com/#rate-limits)
+- Auth: `POST https://id.twitch.tv/oauth2/token?client_id=…&client_secret=…&grant_type=client_credentials`
+  returns `access_token` + `expires_in` (~60 days). Send `Client-ID` and
+  `Authorization: Bearer <token>`. Cache the token (in the DB, not a file),
+  refresh on 401 or a week before expiry.
+- Requests: `POST https://api.igdb.com/v4/<endpoint>` with an Apicalypse body
+  (`fields …; where …; limit …;`). `/multiquery` bundles up to 10 queries in
+  one request.
+- Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
+  `uid = "<steam appid>"`; the old `category` field is deprecated.
+- Images: `https://images.igdb.com/igdb/image/upload/t_cover_big/<image_id>.jpg`.
+- Terms: free for non-commercial use under the Twitch Developer Service
+  Agreement. Local caching is explicitly welcome ("we prefer if you store and
+  serve the data"). Attribution only required for commercial partners; credit
+  it on the About page anyway.
+
+## Hardcover
+
+Source: the docs repo ([Getting Started](https://github.com/hardcoverapp/hardcover-docs/blob/main/src/content/docs/api/Getting-Started.mdx));
+docs.hardcover.app itself blocks non-browser clients.
+
+- Endpoint: `POST https://api.hardcover.app/v1/graphql` (Hasura).
+- Auth: personal access token, header `authorization: Bearer <token>`. Since
+  August 2026 tokens are scoped and have a chosen expiry; tokens may also be
+  reset without notice "while in beta". Butaca only needs read scopes.
+- Limits (Free plan): 5,000/day, burst 10, refills at 60/min. **Each
+  top-level field in a GraphQL request costs one**; a request with more
+  top-level fields than the burst is rejected with 403
+  `request_exceeds_capacity`. Daily quota resets at midnight UTC.
+- Headers: `RateLimit-Policy: "Free";q=60;w=60;burst=10, "daily";q=5000;w=86400`
+  and `RateLimit: "Free";r=8;t=0, "daily";r=4231;t=51234`. Wait
+  `min(t)` when `r` is 0.
+- Other limits: query timeout 30 s, **search timeout 2 s**; `_like`,
+  `_ilike`, `_regex` and similar operators are disabled, so title search
+  must go through the `search` query, not `where` filters.
+- Status codes: 401 expired/invalid token, 403 scope/capacity, 408 timeout,
+  429 throttled, 503 retry.
+- Terms: API is "heavily in flux"; don't use it to train public/commercial
+  LLMs; no commercial use of user-owned data; images are user-uploaded (DMCA
+  policy needed only for public sites). Send a descriptive User-Agent.
+
+## OpenLibrary
+
+- Limits: 1 req/s unidentified, 3 req/s when the User-Agent names the app and
+  a contact email/phone. Don't spread requests across IPs; don't make
+  "hundreds of single-book requests" (use `search.json`); bulk needs go to
+  the monthly dumps. [Developers](https://openlibrary.org/developers/api)
+- Covers API: lookups by ISBN/OCLC/LCCN are limited to 100 per 5 min per IP
+  (403 over); by cover ID (`/b/id/<id>-L.jpg`) or OLID they are not. Search
+  results carry `cover_i`, so always use cover-ID URLs.
+  [Covers API](https://openlibrary.org/dev/docs/api/covers)
+
+## AniList
+
+- Limits: 90 req/min nominal; **degraded to 30 req/min "until the API is
+  fully restored"**, no raise requests accepted. Over the limit you get a
+  1-minute timeout; 429 carries `Retry-After` and `X-RateLimit-Reset`. Normal
+  responses carry `X-RateLimit-Limit` / `X-RateLimit-Remaining`. A separate
+  burst limiter exists. [Rate limiting](https://docs.anilist.co/guide/rate-limiting)
+- Endpoint: `POST https://graphql.anilist.co`, no auth for public data.
+
+## ComicVine
+
+- Limits: 200 requests per resource per hour, plus velocity detection that
+  issues temporary blocks for too many requests per second.
+  [API terms](https://comicvine.gamespot.com/api/)
+- Terms: strictly non-commercial; link back to ComicVine on any page using
+  its data; don't redistribute the data in another form.
+- Known quirk to verify in exploration: requests with a generic or missing
+  User-Agent are refused.
+
+## Podcast Index
+
+- Auth headers on every request: `User-Agent`, `X-Auth-Key`, `X-Auth-Date`
+  (Unix seconds, 3-minute window), `Authorization` = lowercase hex
+  `sha1(key + secret + date)`. Needs `PODCASTINDEX_API_KEY` and
+  `PODCASTINDEX_API_SECRET`. [API docs](https://podcastindex-org.github.io/docs-api/)
+- Limits: none published. The [Terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md)
+  say they set and enforce limits at their discretion and ask you not to
+  circumvent them.
+- Useful endpoints: `/search/byterm`, `/search/bytitle`, `/podcasts/byfeedurl`
+  (for the AntennaPod stretch import: AntennaPod stores feed URLs),
+  `/podcasts/byitunesid`.
+
+## BoardGameGeek
+
+Not testable yet: the application is waiting on BGG's manual approval.
+boardgamegeek.com blocks non-browser fetches, so this section relies on
+search summaries of [Using the XML API](https://boardgamegeek.com/using_the_xml_api);
+re-read that page in a browser when the token arrives.
+
+- Since 2025 every XML API2 request needs `Authorization: Bearer <token>`
+  from a registered, approved application (boardgamegeek.com/applications).
+  Non-commercial registration is free; approval is manual.
+- No fixed public rate number. Usage per application is visible on the
+  applications page; limits may depend on the license. Community guidance:
+  at most one request every 2–5 s, back off on 429/503, retry 202 (queued)
+  responses for collection requests.
+- `thing?id=1,2,3…` accepts many IDs per call; batch board game fetches.
+- Check the page for logo/attribution requirements ("Powered by BGG") when
+  reading it.
+
+## Steam Web API
+
+- Limit: 100,000 calls/day. [Terms](https://steamcommunity.com/dev/apiterms)
+- `IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1`
+  returns every owned game with `playtime_forever` (minutes) and
+  `rtime_last_played`. One call covers the whole sync.
+- The profile's "Game details" privacy setting must be public for the owner's
+  own key to see playtime (verify in exploration).
+- Terms: data for end users' personal use; don't imply a relationship with
+  Valve.
+
+## What the exploratory calls showed (2026-10-23)
+
+32 calls in total through a paced, caching exploration script (kept out of
+the repo, with its cached responses: provider terms forbid redistributing
+most of this data).
+
+| Provider | Result | Notes |
+| --- | --- | --- |
+| TMDB | 200s, ~50 ms | No rate-limit headers at all, so the client must self-pace and rely on 429. `language=ca-ES` returns Catalan overviews and collection names ("Dune - Col·lecció"), but the Catalan `title` was empty for Dune, so keep the English/original title as fallback. `belongs_to_collection` is on movie details. |
+| TMDB anime | works, wrong grain | Oshi no Ko is one 35-episode "Season 1" (fans and most trackers count S1 and S2); Frieren S1 has 38 episodes (both cours); Higurashi Gou/Sotsu are separate shows; Monogatari's seasons don't follow the usual watch order. See the anime decision. |
+| TMDB matching | festival dates | "Noise", which premiered at a 2024 film festival, is a 2025 release on TMDB. Year proximity must allow ±1, more for festival screenings. |
+| IGDB | 200s, 130–450 ms | Token `expires_in` ≈ 64 days. Responses carry `X-Count`. Steam mapping works: `external_games` uid 1145360 → game 113112 (Hades). `collections` populated; `franchises` empty for Hades. A search returns several same-name games (Hades 2020 vs 1995): rank by year, platform and popularity. |
+| Hardcover | 200s, ~150 ms | `RateLimit` / `RateLimit-Policy` headers exactly as documented (`"Free";r=9;t=0, "daily";r=4999;…`). The `.env` token works with `authorization: Bearer …`. Search hits carry `series_names`, `author_names`, `release_year`, `users_count`. `book_series` gives position + series counts. Found the web serial *Pact*. Search also returns box sets and previews: filter on `compilation` and low `users_count`. |
+| OpenLibrary | 200, ~950 ms | Slowest provider. The top hit for "The Memory Police" was the Japanese original work (`密やかな結晶`); results include `cover_i` for cover-ID URLs. |
+| AniList | 200s, 100–200 ms | `X-RateLimit-Limit: 30`: still degraded. Each anime season/cour is its own entry chained by `SEQUEL`/`PREQUEL` (Frieren, Frieren 2nd Season, 3rd Season); manga entries carry `chapters`/`volumes`/`status`. |
+| ComicVine | 200, ~1.9 s | Worked with the Butaca User-Agent. `publisher` and `count_of_issues` came back empty in `search` with a `field_list`; fetch the volume resource for details. |
+| Podcast Index | 200, ~160 ms | HMAC-style auth works with key + secret. No rate-limit headers. Results include `itunesId` and feed `url`. |
+| Steam | 200, ~400 ms | Hundreds of owned games in one call. Playtime is in minutes and split by platform: `playtime_windows_forever`, `_linux_`, `_mac_`, **`playtime_deck_forever`**, plus `rtime_last_played`. Profile game details are visible to the key. The inbox design (don't auto-track every owned game) is essential. |
+| BGG | not called | No token yet. |
