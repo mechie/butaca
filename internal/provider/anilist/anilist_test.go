@@ -1,0 +1,93 @@
+package anilist
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/provider"
+)
+
+func fake(t *testing.T, remaining string) (*Source, *[]time.Duration) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &req)
+		file := "search.json"
+		if strings.Contains(req.Query, "Media(id:") {
+			file = "media_missing.json"
+			if req.Variables["id"] == 9001.0 {
+				file = "media_9001.json"
+			}
+		}
+		w.Header().Set("X-RateLimit-Limit", "30")
+		w.Header().Set("X-RateLimit-Remaining", remaining)
+		data, _ := os.ReadFile("testdata/" + file)
+		w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+	c := provider.NewClient("anilist", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler))
+	now := time.Now()
+	var slept []time.Duration
+	c.Now = func() time.Time { return now }
+	c.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); now = now.Add(d); return nil }
+	s := New(c)
+	s.Endpoint = srv.URL
+	return s, &slept
+}
+
+func TestSearch(t *testing.T) {
+	s, _ := fake(t, "29")
+	got, err := s.Search(t.Context(), "comic", "iron garden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d results", len(got))
+	}
+	m := got[0]
+	if m.Title != "Iron Garden" || m.OriginalTitle != "Tetsu no Niwa" || m.ReleaseDate != "2021-04" || m.Hint != "Rin Sato" ||
+		m.Overview != "A gardener tends metal plants.\nOngoing." || !strings.HasPrefix(m.CoverURL, "https://s4.anilist.co/") {
+		t.Errorf("first %+v", m)
+	}
+	if m := got[1]; m.Title != "Tetsu no Hana" || m.OriginalTitle != "鉄の花" || m.ReleaseDate != "" || m.Hint != "1 vol." {
+		t.Errorf("second %+v", m)
+	}
+	if _, err := s.Search(t.Context(), "show", "x"); err == nil {
+		t.Error("searched shows")
+	}
+}
+
+func TestFetch(t *testing.T) {
+	s, _ := fake(t, "29")
+	w, err := s.Fetch(t.Context(), "comic", "9001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.ReleaseDate != "2021-04-12" || w.Hint != "Rin Sato, Kai Mori · 7 vol." || w.ExternalIDs["anilist"] != int64(9001) || w.ExternalIDs["mal"] != int64(19001) {
+		t.Errorf("%+v %v", w.Candidate, w.ExternalIDs)
+	}
+	if _, err := s.Fetch(t.Context(), "comic", "1"); err == nil {
+		t.Error("missing media fetched")
+	}
+}
+
+func TestPausesWhenLow(t *testing.T) {
+	s, slept := fake(t, "1")
+	s.Search(t.Context(), "comic", "a")
+	s.Search(t.Context(), "comic", "b")
+	if len(*slept) != 1 || (*slept)[0] != time.Minute {
+		t.Errorf("slept %v, want a minute", *slept)
+	}
+}
