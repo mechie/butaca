@@ -1,0 +1,11 @@
+{{define "content"}}
+<form method="post" action="{{.Data.Action}}" class="stack">
+  <p>{{t .Data.Message}}{{with .Data.Label}} <strong>{{.}}</strong>{{end}}</p>
+  <p class="muted">{{t "confirm.trash_note"}}</p>
+  {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
+  <div class="actions">
+    <button class="danger">{{t "action.delete"}}</button>
+    <a class="button" href="{{with .Data.Back}}{{.}}{{else}}/{{end}}">{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}

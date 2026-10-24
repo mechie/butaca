@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$type := .Data.Type}}
+<nav class="chips" aria-label="{{t "add.type"}}">
+  <a class="chip"{{if eq $type ""}} aria-current="page"{{end}} href="/backlog">{{t "library.all"}}</a>
+  {{range .Data.Types}}<a class="chip"{{if eq . $type}} aria-current="page"{{end}} href="/backlog?type={{.}}">{{typ .}}</a>{{end}}
+</nav>
+{{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
+<ol class="rows backlog">
+  {{range $i, $r := .Data.Rows}}
+  <li class="row">
+    {{template "row_head" $r}}
+    <div class="actions">
+      <a class="button small primary" href="/entries/{{$r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+      {{if $type}}
+      <form method="post" action="/entries/{{$r.EntryID}}/move">
+        <input type="hidden" name="back" value="{{$back}}">
+        <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if eq $i 0}} disabled{{end}}>⤒</button>
+        <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
+        <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
+      </form>
+      {{end}}
+    </div>
+  </li>
+  {{else}}
+  <li class="muted">{{t "backlog.empty"}}</li>
+  {{end}}
+</ol>
+{{if not $type}}{{with .Data.Rows}}<p class="muted">{{t "backlog.pick_type"}}</p>{{end}}{{end}}
+{{end}}

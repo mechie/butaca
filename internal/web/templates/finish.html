@@ -1,0 +1,13 @@
+{{define "content"}}
+{{$e := .Data.Entry}}{{$p := .Data.Pass}}
+<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Title}}</a>{{with $p.SeasonTitle}} · {{.}}{{end}}</p>
+{{with .Data.Notes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
+<form method="post" action="/passes/{{$p.ID}}/finish">
+  {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
+  <p>{{t "finish.pick_score"}}</p>
+  <div class="score-buttons">
+    {{range seq 1 10}}<button name="score" value="{{.}}">{{.}}</button>{{end}}
+  </div>
+  <p><button name="score" value="0" class="secondary">{{t "finish.no_score"}}</button></p>
+</form>
+{{end}}

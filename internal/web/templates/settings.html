@@ -1,0 +1,23 @@
+{{define "content"}}
+<section>
+  <h2>{{t "settings.language"}}</h2>
+  <form method="post" action="/settings" class="stack">
+    <label>{{t "settings.language"}}
+      <select name="locale">
+        <option value="">{{t "settings.language_auto"}}</option>
+        {{$cur := .User.Locale}}
+        {{range .Data.Locales}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{t (printf "locale.%s" .)}}</option>{{end}}
+      </select></label>
+    <button class="primary">{{t "action.save"}}</button>
+  </form>
+</section>
+<section>
+  <h2>{{t "settings.data"}}</h2>
+  <ul class="plain">
+    <li><a href="/people">{{t "people.title"}}</a></li>
+    <li><a href="/trash">{{t "trash.title"}}</a></li>
+  </ul>
+  <p class="muted">{{t "settings.sql_hint"}}</p>
+</section>
+<p class="muted">Butaca {{.Data.Version}}</p>
+{{end}}

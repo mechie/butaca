@@ -1,0 +1,16 @@
+{{define "content"}}
+{{$e := .Data.Entry}}
+<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Title}}</a></p>
+<ol class="history">
+  {{range .Data.Changes}}
+  <li>
+    <p class="meta"><time datetime="{{.At}}">{{.At}}</time> · {{t (printf "history.op.%s" .Op)}} · {{t (printf "history.table.%s" .Table)}}{{with .Label}} · {{.}}{{end}}</p>
+    {{with .Fields}}
+    <dl class="changes">
+      {{range .}}<dt>{{.Field}}</dt><dd>{{with .Before}}<del>{{.}}</del> {{end}}{{with .After}}<ins>{{.}}</ins>{{end}}</dd>{{end}}
+    </dl>
+    {{end}}
+  </li>
+  {{end}}
+</ol>
+{{end}}

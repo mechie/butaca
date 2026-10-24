@@ -1,0 +1,65 @@
+package web
+
+import "net/http"
+
+func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
+	mux.HandleFunc("GET /sw.js", s.serviceWorker)
+	mux.HandleFunc("GET /offline", s.offline)
+
+	mux.HandleFunc("GET /add", s.addForm)
+	mux.HandleFunc("POST /add", s.add)
+
+	mux.HandleFunc("GET /entries/{id}", s.entry)
+	mux.HandleFunc("GET /entries/{id}/edit", s.entryEditForm)
+	mux.HandleFunc("POST /entries/{id}/edit", s.entryEdit)
+	mux.HandleFunc("GET /entries/{id}/delete", s.entryDeleteConfirm)
+	mux.HandleFunc("POST /entries/{id}/delete", s.entryDelete)
+	mux.HandleFunc("POST /entries/{id}/backlog", s.entryBacklog)
+	mux.HandleFunc("POST /entries/{id}/move", s.entryMove)
+	mux.HandleFunc("POST /entries/{id}/score", s.entryScore)
+	mux.HandleFunc("POST /entries/{id}/seasons", s.entryAddSeason)
+	mux.HandleFunc("GET /entries/{id}/log", s.logForm)
+	mux.HandleFunc("POST /entries/{id}/log", s.log)
+	mux.HandleFunc("POST /entries/{id}/still", s.entryStill)
+	mux.HandleFunc("POST /entries/{id}/activity", s.entryActivity)
+	mux.HandleFunc("POST /entries/{id}/recommendations", s.entryRecommend)
+	mux.HandleFunc("POST /entries/{id}/tags", s.entryTag)
+	mux.HandleFunc("POST /entries/{id}/tags/{tag}/remove", s.entryUntag)
+	mux.HandleFunc("GET /entries/{id}/history", s.entryHistory)
+
+	mux.HandleFunc("GET /passes/{id}/edit", s.passEditForm)
+	mux.HandleFunc("POST /passes/{id}/edit", s.passEdit)
+	mux.HandleFunc("GET /passes/{id}/delete", s.passDeleteConfirm)
+	mux.HandleFunc("POST /passes/{id}/delete", s.passDelete)
+	mux.HandleFunc("GET /passes/{id}/finish", s.finishForm)
+	mux.HandleFunc("POST /passes/{id}/finish", s.finish)
+	mux.HandleFunc("POST /passes/{id}/status", s.passStatus)
+
+	mux.HandleFunc("GET /activity/{id}/delete", s.activityDeleteConfirm)
+	mux.HandleFunc("POST /activity/{id}/delete", s.activityDelete)
+	mux.HandleFunc("GET /recommendations/{id}/delete", s.recommendationDeleteConfirm)
+	mux.HandleFunc("POST /recommendations/{id}/delete", s.recommendationDelete)
+
+	mux.HandleFunc("GET /library", s.library)
+	mux.HandleFunc("GET /year", s.year)
+	mux.HandleFunc("GET /year/{year}", s.year)
+	mux.HandleFunc("GET /backlog", s.backlog)
+
+	mux.HandleFunc("GET /people", s.people)
+	mux.HandleFunc("POST /people", s.personAdd)
+	mux.HandleFunc("GET /people/{id}", s.person)
+	mux.HandleFunc("POST /people/{id}/edit", s.personEdit)
+	mux.HandleFunc("POST /people/{id}/merge", s.personMerge)
+	mux.HandleFunc("GET /people/{id}/delete", s.personDeleteConfirm)
+	mux.HandleFunc("POST /people/{id}/delete", s.personDelete)
+
+	mux.HandleFunc("GET /trash", s.trash)
+	mux.HandleFunc("POST /trash/restore", s.restore)
+
+	mux.HandleFunc("GET /settings", s.settings)
+	mux.HandleFunc("POST /settings", s.settingsSave)
+
+	mux.HandleFunc("/", s.notFound)
+}

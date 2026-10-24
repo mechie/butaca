@@ -1,0 +1,775 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+func (s *server) home(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	inProgress, err := s.store.InProgress(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	upNext, err := s.store.Backlog(ctx, u, "", 5)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	recent, err := s.store.Recent(ctx, u, 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
+		"InProgress": inProgress, "UpNext": upNext, "Recent": recent,
+	})
+}
+
+// addForm is step one of adding something: what it is. Step two is the
+// log sheet (or nothing, for the backlog).
+func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
+	form := url.Values{}
+	form.Set("type", r.URL.Query().Get("type"))
+	form.Set("title", r.URL.Query().Get("title"))
+	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form,
+		Data: map[string]any{"Types": store.WorkTypes}})
+}
+
+// Where the add form sends you next.
+const (
+	afterBacklog = "backlog"
+	afterStart   = "start"
+	afterDone    = "done"
+	afterNothing = "none"
+)
+
+func (s *server) add(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	f := r.PostForm
+	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes}}
+	release, err := formDate(f, "release")
+	if err != nil {
+		s.formError(w, r, err, "add", p)
+		return
+	}
+	then := f.Get("then")
+	n := store.NewEntry{
+		Type: f.Get("type"), Title: f.Get("title"), OriginalTitle: f.Get("original_title"),
+		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
+	}
+	// Warn once about a duplicate; the form then carries confirm=1.
+	if f.Get("confirm") == "" {
+		dups, err := s.store.Duplicates(ctx, u, n.Type, n.Title)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if len(dups) > 0 {
+			p.Data["Duplicates"] = dups
+			s.renderPage(w, r, http.StatusOK, "add", p)
+			return
+		}
+	}
+	id, err := s.store.AddEntry(ctx, u, n)
+	if err != nil {
+		s.formError(w, r, err, "add", p)
+		return
+	}
+	entry := "/entries/" + strconv.FormatInt(id, 10)
+	switch then {
+	case afterStart:
+		http.Redirect(w, r, entry+"/log?status=in_progress", http.StatusSeeOther)
+	case afterDone:
+		http.Redirect(w, r, entry+"/log?status=done", http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, entry, http.StatusSeeOther)
+	}
+}
+
+func (s *server) entry(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	passes, err := s.store.Passes(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	activity, err := s.store.Activities(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	recs, err := s.store.Recommendations(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tags, err := s.store.EntryTags(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	names, err := s.store.PeopleNames(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// Per-season status for shows: the latest pass on each season.
+	type season struct {
+		store.Work
+		Pass *store.Pass
+	}
+	var seasons []season
+	for _, sw := range e.Seasons {
+		se := season{Work: sw}
+		for i := range passes {
+			if passes[i].SeasonID == sw.ID {
+				se.Pass = &passes[i]
+				break
+			}
+		}
+		seasons = append(seasons, se)
+	}
+	row, err := s.store.Row(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
+		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
+	})
+}
+
+func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := url.Values{}
+	f.Set("title", e.Work.Title)
+	f.Set("original_title", e.Work.OriginalTitle)
+	f.Set("notes", e.Notes)
+	if e.Score != 0 {
+		f.Set("score", strconv.Itoa(e.Score))
+	}
+	dateForm(f, "release", e.Work.ReleaseDate)
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e}})
+}
+
+func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := r.PostForm
+	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e}}
+	release, err := formDate(f, "release")
+	if err != nil {
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	err = s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
+		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
+		Notes: f.Get("notes"), Score: formInt(f, "score"),
+	})
+	if err != nil {
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	http.Redirect(w, r, entryURL(id), http.StatusSeeOther)
+}
+
+func entryURL(id int64) string { return "/entries/" + strconv.FormatInt(id, 10) }
+
+// confirm renders a confirmation page whose button posts to the same URL.
+func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
+		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back,
+	})
+}
+
+func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_entry", e.Work.Title, entryURL(id))
+}
+
+func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashEntry(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/library", http.StatusSeeOther)
+}
+
+func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.SetBacklog(r.Context(), userID(r), id, r.PostFormValue("on") == "1"); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/backlog")
+}
+
+func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.SetEntryScore(r.Context(), userID(r), id, formInt(r.PostForm, "score")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.AddSeason(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+// passPage is the data the log sheet needs.
+func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, error) {
+	ctx, u := r.Context(), userID(r)
+	names, err := s.store.PeopleNames(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	formats, err := s.store.Formats(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	platforms, err := s.store.Platforms(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return &page{Title: title, Data: map[string]any{
+		"Entry": e, "Statuses": store.Statuses, "Completions": store.Completions,
+		"PeopleNames": names, "Formats": suggestions(defaultFormats[e.Work.Type], formats),
+		"Platforms": platforms,
+	}}, nil
+}
+
+// defaultFormats are offered on the log sheet before the user has typed
+// any; they are stored as typed.
+var defaultFormats = map[string][]string{
+	"book":       {"print", "ebook", "audio"},
+	"comic":      {"print", "digital"},
+	"movie":      {"cinema", "streaming", "tv", "disc"},
+	"show":       {"streaming", "tv", "disc"},
+	"live_event": {"theatre", "concert", "festival"},
+}
+
+func suggestions(defaults, used []string) []string {
+	out := append([]string{}, defaults...)
+	for _, u := range used {
+		if !inList(u, out) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p, err := s.passPage(r, e, "log.title")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// Defaults: this month, as a start or a finish depending on why the
+	// sheet was opened.
+	f := url.Values{}
+	status := r.URL.Query().Get("status")
+	if !inList(status, store.Statuses) {
+		status = "in_progress"
+	}
+	f.Set("status", status)
+	month := fuzzy.MonthOf(s.now())
+	if status == "done" || status == "dropped" {
+		dateForm(f, "finished", month)
+	} else {
+		dateForm(f, "started", month)
+	}
+	if season := r.URL.Query().Get("season"); season != "" {
+		f.Set("season", season)
+	} else if len(e.Seasons) > 0 {
+		// The first season without a pass.
+		passes, err := s.store.Passes(r.Context(), userID(r), id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, sw := range e.Seasons {
+			seen := false
+			for _, p := range passes {
+				seen = seen || p.SeasonID == sw.ID
+			}
+			if !seen {
+				f.Set("season", strconv.FormatInt(sw.ID, 10))
+				break
+			}
+		}
+	}
+	p.Form = f
+	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+}
+
+// passInput reads the log sheet.
+func passInput(f url.Values) (store.PassInput, error) {
+	started, err := formDate(f, "started")
+	if err != nil {
+		return store.PassInput{}, err
+	}
+	finished, err := formDate(f, "finished")
+	if err != nil {
+		return store.PassInput{}, err
+	}
+	var hours float64
+	if h := strings.TrimSpace(f.Get("hours")); h != "" {
+		if hours, err = i18n.ParseNumber(h); err != nil {
+			return store.PassInput{}, &store.ValidationError{Field: "hours", Msg: "error.hours"}
+		}
+	}
+	return store.PassInput{
+		SeasonID: formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
+		Started: started, Finished: finished, Score: formInt(f, "score"), Notes: f.Get("notes"),
+		Format: f.Get("format"), Platform: f.Get("platform"), Completion: f.Get("completion"),
+		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
+		Companions: store.SplitNames(f.Get("companions")),
+	}, nil
+}
+
+func (s *server) log(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p, err := s.passPage(r, e, "log.title")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	in, err := passInput(r.PostForm)
+	if err == nil {
+		_, err = s.store.AddPass(ctx, u, id, in)
+	}
+	if err == nil && strings.TrimSpace(r.PostForm.Get("recommender")) != "" {
+		err = s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
+	}
+	if err != nil {
+		s.formError(w, r, err, "pass_form", p)
+		return
+	}
+	http.Redirect(w, r, entryURL(id), http.StatusSeeOther)
+}
+
+func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, ps.EntryID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p, err := s.passPage(r, e, "pass.edit")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := url.Values{}
+	f.Set("status", ps.Status)
+	if ps.Ongoing {
+		f.Set("ongoing", "1")
+	}
+	if ps.IsRepeat {
+		f.Set("is_repeat", "1")
+	}
+	if ps.SeasonID != 0 {
+		f.Set("season", strconv.FormatInt(ps.SeasonID, 10))
+	}
+	dateForm(f, "started", ps.Started)
+	dateForm(f, "finished", ps.Finished)
+	if ps.Score != 0 {
+		f.Set("score", strconv.Itoa(ps.Score))
+	}
+	if ps.Hours != 0 {
+		f.Set("hours", reqCtx(ctx).printer.Number(ps.Hours))
+	}
+	for k, v := range map[string]string{"notes": ps.Notes, "format": ps.Format, "platform": ps.Platform,
+		"completion": ps.Completion, "progress": ps.Progress} {
+		f.Set(k, v)
+	}
+	var names []string
+	for _, c := range ps.Companions {
+		names = append(names, c.Name)
+	}
+	f.Set("companions", strings.Join(names, ", "))
+	p.Form = f
+	p.Data["Pass"] = ps
+	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+}
+
+func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, ps.EntryID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p, err := s.passPage(r, e, "pass.edit")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p.Data["Pass"] = ps
+	in, err := passInput(r.PostForm)
+	if err == nil {
+		err = s.store.UpdatePass(ctx, u, id, in)
+	}
+	if err != nil {
+		s.formError(w, r, err, "pass_form", p)
+		return
+	}
+	http.Redirect(w, r, entryURL(ps.EntryID), http.StatusSeeOther)
+}
+
+func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), ps.EntryID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_pass", e.Work.Title, entryURL(e.ID))
+}
+
+func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.store.TrashPass(ctx, u, id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, entryURL(ps.EntryID), http.StatusSeeOther)
+}
+
+// finishForm is the home screen's "done" action: pick a score (or none).
+func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, ps.EntryID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	notes := ps.Notes
+	if notes == "" {
+		notes = e.Notes
+	}
+	s.render(w, r, http.StatusOK, "finish", "home", "finish.title", map[string]any{
+		"Pass": ps, "Entry": e, "Notes": notes, "Back": r.URL.Query().Get("back"),
+	})
+}
+
+func (s *server) finish(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.FinishPass(ctx, u, id, fuzzy.MonthOf(s.now()), formInt(r.PostForm, "score")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *server) passStatus(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.SetPassStatus(ctx, u, id, r.PostFormValue("status")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+// entryStill records "still on it this year" as an activity row.
+func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	year := fuzzy.Date(strconv.Itoa(s.now().Year()))
+	if err := s.store.AddActivity(r.Context(), userID(r), id, year, "", true); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	date, err := formDate(r.PostForm, "date")
+	if err == nil {
+		err = s.store.AddActivity(r.Context(), userID(r), id, date, r.PostForm.Get("note"), false)
+	}
+	if err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+// entryFormError reports a validation error from one of the item page's
+// small forms by showing the page again with the message.
+func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, err error) {
+	if _, ok := err.(*store.ValidationError); !ok {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
+		"Message": err.(*store.ValidationError).Msg, "Back": entryURL(id),
+	})
+}
+
+func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	date, err := formDate(f, "date")
+	if err == nil {
+		err = s.store.AddRecommendation(r.Context(), userID(r), id, f.Get("people"), f.Get("free_text"), f.Get("note"), date)
+	}
+	if err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.AddTag(r.Context(), userID(r), id, r.PostFormValue("tag")); err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	tag, ok2 := pathID(r, "tag")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.RemoveTag(r.Context(), userID(r), id, tag); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, entryURL(id)+"?edit=1")
+}
+
+func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	changes, err := s.store.History(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Changes": changes})
+}
+
+func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	s.confirm(w, r, "confirm.delete_activity", "", r.URL.Query().Get("back"))
+}
+
+func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashActivity(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	s.confirm(w, r, "confirm.delete_recommendation", "", r.URL.Query().Get("back"))
+}
+
+func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashRecommendation(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}

@@ -4,9 +4,10 @@ A self-hosted tracker for everything you watch, read, play and listen to.
 One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
 
-Status: **M1 in progress**. The database schema is in place (see
-[`docs/schema.md`](docs/schema.md)), queryable with `butaca sql`; the
-tracking UI is not yet. It takes nightly snapshots.
+Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
+dates, scores, companions and recommenders, keep a ranked backlog, filter
+the library, browse by year, manage people and aliases, and restore from
+the Trash. Metadata providers come in M2. Installable as a PWA.
 
 ## Commands
 
@@ -153,7 +154,10 @@ the SQLite driver comparison; it isn't part of the build.
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
 hardening, migrations, change-log triggers, snapshots, restore),
 `internal/db/migrations` (numbered SQL files, embedded; what they define
-is described in [`docs/schema.md`](docs/schema.md)), `internal/web` (handlers, middleware,
+is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
+(every read and write the app makes, scoped to the signed-in user),
+`internal/fuzzy` (partial dates), `internal/rank` (backlog sort keys),
+`internal/i18n` (message catalogs; every UI string goes through it), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.

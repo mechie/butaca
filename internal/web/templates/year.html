@@ -1,0 +1,16 @@
+{{define "content"}}
+{{$y := .Data.Year}}
+<nav class="years" aria-label="{{t "year.other_years"}}">
+  {{range .Data.Years}}<a href="/year/{{.}}"{{if eq . $y}} aria-current="page"{{end}}>{{.}}</a>{{end}}
+</nav>
+<h1>{{t "year.title" $y}}</h1>
+<p class="muted">{{tn "year.count" .Data.Count}}</p>
+{{range .Data.Groups}}
+<section>
+  <h2>{{typ .Type}} <span class="muted">({{len .Rows}})</span></h2>
+  {{template "rows" .Rows}}
+</section>
+{{else}}
+<p class="muted">{{t "year.empty"}}</p>
+{{end}}
+{{end}}

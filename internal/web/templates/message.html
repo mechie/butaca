@@ -1,0 +1,4 @@
+{{define "content"}}
+<p>{{t .Data.Message}}</p>
+<p><a href="{{with .Data.Back}}{{.}}{{else}}/{{end}}">{{t "action.back"}}</a></p>
+{{end}}
