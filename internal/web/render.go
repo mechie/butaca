@@ -55,6 +55,7 @@ var funcStubs = template.FuncMap{
 	"seq":    seq,
 	"dict":   dict,
 	"inList": inList,
+	"pct":    pct,
 }
 
 func mustPages() map[string]*template.Template {
@@ -84,6 +85,14 @@ func funcsFor(p *i18n.Printer) template.FuncMap {
 		"typ":    func(t string) string { return p.T("type." + t) },
 		"status": func(s string) string { return p.T("status." + s) },
 	}
+}
+
+// pct is part/whole as a whole percentage, 0 when whole is 0.
+func pct(part, whole int) int {
+	if whole == 0 {
+		return 0
+	}
+	return (200*part + whole) / (2 * whole) // rounded half up
 }
 
 func seq(from, to int) []int {

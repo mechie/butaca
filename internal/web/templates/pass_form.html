@@ -48,6 +48,15 @@
     <input name="format" list="formats" value="{{$f.Get "format"}}" autocomplete="off"></label>
   <datalist id="formats">{{range .Data.Formats}}<option value="{{.}}">{{end}}</datalist>
   {{end}}
+  {{if eq $type "live_event"}}
+  <label>{{t "pass.venue"}}
+    <input name="venue" value="{{$f.Get "venue"}}" autocomplete="off"></label>
+  <label>{{t "pass.city"}}
+    <input name="city" list="cities" value="{{$f.Get "city"}}" autocomplete="off"></label>
+  <datalist id="cities">{{range .Data.Cities}}<option value="{{.}}">{{end}}</datalist>
+  <label>{{t "pass.performers"}}
+    <input name="performers" value="{{$f.Get "performers"}}" autocomplete="off"></label>
+  {{end}}
   {{if or (eq $type "book") (eq $type "comic") (eq $type "show") (eq $type "podcast") (eq $type "game")}}
   <label><span>{{t "pass.progress"}} <span class="muted">{{t "pass.progress_hint"}}</span></span>
     <input name="progress" value="{{$f.Get "progress"}}" autocomplete="off"></label>

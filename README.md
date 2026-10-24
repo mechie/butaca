@@ -10,7 +10,8 @@ the library, browse by year, manage people and aliases, and restore from
 the Trash. Installable as a PWA. **M2** (metadata) is under way: movies
 and shows come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, each with its cover. Anime (as
-shows built from AniList's season chains) comes next.
+shows built from AniList's season chains) comes next. From M4: board game
+plays with win rates, and venue/city/performers for live events.
 
 ## Commands
 

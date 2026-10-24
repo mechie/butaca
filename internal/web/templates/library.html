@@ -74,6 +74,22 @@
           {{range .}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>
       {{end}}
+      <label>{{t "library.hours_min"}}
+        <input name="hours_min" value="{{$f.Get "hours_min"}}" inputmode="decimal" autocomplete="off"></label>
+      <label>{{t "pass.completion"}}
+        <select name="completion">
+          <option value="">{{t "library.any"}}</option>
+          {{$co := $f.Get "completion"}}
+          {{range .Data.Completions}}<option value="{{.}}"{{if eq . $co}} selected{{end}}>{{t (printf "completion.%s" .)}}</option>{{end}}
+        </select></label>
+      {{with .Data.Cities}}
+      <label>{{t "pass.city"}}
+        <select name="city">
+          <option value="">{{t "library.any"}}</option>
+          {{$ci := $f.Get "city"}}
+          {{range .}}<option{{if eq . $ci}} selected{{end}}>{{.}}</option>{{end}}
+        </select></label>
+      {{end}}
       <label class="check"><input type="checkbox" name="notes" value="1"{{if eq ($f.Get "notes") "1"}} checked{{end}}> {{t "library.has_notes"}}</label>
       <label class="check"><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
       <label class="check"><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>

@@ -45,7 +45,42 @@
     {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
     <button name="score" value="0" class="secondary">{{t "score.none"}}</button>
   </form>
-  <p class="muted">{{t "entry.plays_later"}}</p>
+</section>
+<section>
+  <h2>{{t "plays.title"}}</h2>
+  {{range .Data.Plays}}
+  <article class="pass">
+    <p class="meta">
+      {{with .Date}}{{date .}} · {{end}}{{t (printf "outcome.%s" .Outcome)}}
+      {{if .Won}}<span class="badge">{{t "plays.won"}}</span>{{end}}
+    </p>
+    {{with .Players}}<p class="people">{{range $i, $p := .}}{{if $i}}, {{end}}{{if $p.Self}}{{t "plays.me"}}{{else}}<a href="/people/{{$p.PersonID}}">{{$p.Name}}</a>{{end}}{{if $p.Winner}} 🏆{{end}}{{with $p.Score}} ({{.}}){{end}}{{end}}</p>{{end}}
+    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
+    {{if $editing}}<p class="actions"><a class="button small danger" href="/plays/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a></p>{{end}}
+  </article>
+  {{else}}
+  <p class="muted">{{t "plays.none"}}</p>
+  {{end}}
+  <details>
+    <summary>{{t "plays.add"}}</summary>
+    <form method="post" action="{{$here}}/plays" class="stack">
+      {{template "date_input" dict "Name" "date" "Label" "plays.date" "Form" .Data.PlayDefaults "Page" .}}
+      <fieldset class="chips">
+        <legend>{{t "plays.outcome"}}</legend>
+        {{range $i, $o := .Data.Outcomes}}<label class="chip"><input type="radio" name="outcome" value="{{$o}}" required{{if eq $i 0}} checked{{end}}><span>{{t (printf "outcome.%s" $o)}}</span></label>{{end}}
+      </fieldset>
+      <label class="check"><input type="checkbox" name="played" value="1" checked> {{t "plays.i_played"}}</label>
+      <label class="check"><input type="checkbox" name="won" value="1"> {{t "plays.i_won"}}</label>
+      <label><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
+        <input name="my_score" inputmode="numeric" autocomplete="off"></label>
+      <label>{{t "plays.others"}}
+        <input name="players" list="people" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+      <label><span>{{t "plays.winners"}} <span class="muted">{{t "plays.winners_hint"}}</span></span>
+        <input name="winners" list="people" autocomplete="off"></label>
+      <label>{{t "form.notes"}} <textarea name="notes" rows="2"></textarea></label>
+      <button class="primary">{{t "action.save"}}</button>
+    </form>
+  </details>
 </section>
 {{end}}
 
@@ -91,6 +126,9 @@
       {{with .Hours}}<span>{{t "pass.hours" (num .)}}</span>{{end}}
       {{with .Progress}}<span>{{.}}</span>{{end}}
     </p>
+    {{end}}
+    {{if or .Venue .City .Performers}}
+    <p class="details">{{with .Venue}}<span>{{.}}</span>{{end}}{{with .City}}<span>{{.}}</span>{{end}}{{with .Performers}}<span>{{.}}</span>{{end}}</p>
     {{end}}
     {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}<a href="/people/{{$c.ID}}">{{$c.Name}}</a>{{end}}</p>{{end}}
     {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
