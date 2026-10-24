@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1d1d1f;
+  --bg: #fafaf7;
+  --muted: #6b6b70;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #ececec;
+    --bg: #161618;
+    --muted: #9a9aa0;
+  }
+}
+
+body {
+  margin: 0 auto;
+  max-width: 40rem;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+footer {
+  margin-top: 3rem;
+  font-size: 0.85rem;
+}
