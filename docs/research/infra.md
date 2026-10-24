@@ -1,26 +1,17 @@
 # Infrastructure research
 
-Researched 2026-10-23. Target deployment: Docker Desktop (WSL2) on Windows
-today, a Linux host later, with Tailscale Serve terminating TLS on the host.
+Researched 2026-10-23, deployment revised 2026-10-24. Target: Docker
+Desktop (WSL2) on Windows today, a Linux host later.
 
 ## Deployment shape
 
-Superseded on 2026-10-24 by a Tailscale sidecar; see `../decisions.md`.
-
 ```
 phone ──tailnet──▶ butaca-ts container (own tailnet node, Serve, ts.net cert)
-                    └─ https://<hostname>.<tailnet>.ts.net → unix:/run/butaca/butaca.sock → butaca container
+                    └─ unix:/run/butaca/butaca.sock (shared volume) → butaca container
 ```
 
-- Butaca is its own tailnet node and therefore its own origin: separate
-  cookies, CSP, service-worker scope and PWA install from anything else the
-  host serves. No base-path support needed.
-- Nothing is published to the host; the socket volume is the only way in.
-
-Originally (M0 test deployment): Serve on the host's own tailscaled, on a
-dedicated HTTPS port, proxying to a port published on `127.0.0.1`. On
-Docker Desktop every container can reach that port via
-`host.docker.internal`, so that shape was dropped.
+Why a sidecar and a socket rather than Serve on the host or a shared
+network namespace: `../decisions.md`.
 
 ## Authentication: Tailscale Serve identity headers
 
@@ -28,16 +19,12 @@ Docker Desktop every container can reach that port via
 `Tailscale-User-Login`, `Tailscale-User-Name` and (if available)
 `Tailscale-User-Profile-Pic` to proxied requests, and **removes any copies
 the client sent**. Not set for traffic from tagged devices or Funnel; set
-for users a device has been shared with.
+for users a device has been shared with. Non-ASCII values may be RFC 2047
+encoded (the app decodes them).
 
-- The app requires `Tailscale-User-Login` and maps it to
-  `users.auth_subject`; logins not in `BUTACA_ALLOWED_LOGINS` get 403.
-- The header is trustworthy only because the port is loopback-only:
-  anything running on the host can forge it, so the host is the trust
-  boundary.
+- The app requires `Tailscale-User-Login` (later mapped to
+  `users.auth_subject`); logins not in `BUTACA_ALLOWED_LOGINS` get 403.
 - `docker exec … butaca sql …` bypasses HTTP by design.
-- Verify on first deploy: the header arrives through Serve from a phone,
-  and a request without it is refused.
 
 ## Docker Desktop and SQLite
 
@@ -56,13 +43,11 @@ for users a device has been shared with.
   snapshots are the backup.
 - `VACUUM INTO` output is in rollback-journal mode (`journal_mode=delete`,
   verified in the spike), so stock `sqlite3` on the host opens a snapshot
-  with no `-wal`/`-shm` files. Name snapshots
-  `butaca-YYYYMMDD-HHMMSS.sqlite3` and check the backup tool doesn't
-  exclude that extension.
+  with no `-wal`/`-shm` files. Make sure the host's backup tool doesn't
+  exclude `.sqlite3`.
 
 ## Go and the SQLite driver
 
-- Current stable Go: **1.27.3**. Use `go 1.27` in `go.mod`.
 - `net/http.CrossOriginProtection` exists since Go 1.25. Verified in the
   spike: same-origin POST allowed; cross-site and same-site-other-port POST
   rejected (so another app on the same host's :443 can't post into Butaca);
@@ -95,9 +80,8 @@ for users a device has been shared with.
   per-connection init hook). Fallback: modernc.
 
 - **Found in the spike:** `mode=ro` + `query_only=1` still permits
-  `ATTACH DATABASE`, which can create files and read other databases. The
-  `sql` subcommand also sets `SQLITE_LIMIT_ATTACHED` to 0 and installs an
-  authorizer denying ATTACH and PRAGMA writes.
+  `ATTACH DATABASE`, which can create files and read other databases. How
+  `butaca sql` closes that: `../decisions.md`.
 
 ## PWA share target (M6)
 
