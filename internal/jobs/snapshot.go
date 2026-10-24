@@ -1,12 +1,17 @@
-// Package jobs runs Butaca's background work. In M0 that is only the
-// nightly snapshot.
+// Package jobs runs Butaca's background work: the nightly snapshot on a
+// clock, and a queue of jobs (refreshes, downloads) with retries.
 package jobs
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -20,6 +25,8 @@ type Nightly struct {
 	Dir       string
 	Hour, Min int
 	Retention db.Retention
+	// CoversDir, if set, is mirrored into Dir/covers after each snapshot.
+	CoversDir string
 	Log       *slog.Logger
 	Now       func() time.Time // time.Now if nil
 
@@ -93,6 +100,89 @@ func (n *Nightly) run(ctx context.Context, now time.Time) {
 	if err != nil {
 		n.Log.Error("snapshot prune failed", "err", err)
 	}
+	if n.CoversDir != "" {
+		copied, deleted, err := MirrorCovers(n.CoversDir, filepath.Join(n.Dir, "covers"), true)
+		if err != nil {
+			n.Log.Error("covers backup failed", "err", err)
+		} else if copied+deleted > 0 {
+			n.Log.Info("covers backed up", "copied", copied, "deleted", deleted)
+		}
+	}
+}
+
+// MirrorCovers copies src's new or changed cover files into dst (through
+// a temporary name). With prune, files gone from src are deleted from
+// dst, so a cover dropped under a provider's terms doesn't live on in the
+// backups. Covers are written once and never edited, so a size match
+// means unchanged.
+func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) {
+	entries, err := os.ReadDir(src)
+	if errors.Is(err, os.ErrNotExist) {
+		entries, err = nil, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return 0, 0, err
+	}
+	want := map[string]bool{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		want[e.Name()] = true
+		si, err := e.Info()
+		if err != nil {
+			return copied, deleted, err
+		}
+		if di, err := os.Stat(filepath.Join(dst, e.Name())); err == nil && di.Size() == si.Size() {
+			continue
+		}
+		if err := copyFile(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+			return copied, deleted, err
+		}
+		copied++
+	}
+	if !prune {
+		return copied, 0, nil
+	}
+	have, err := os.ReadDir(dst)
+	if err != nil {
+		return copied, deleted, err
+	}
+	for _, e := range have {
+		if e.Type().IsRegular() && !want[e.Name()] {
+			if err := os.Remove(filepath.Join(dst, e.Name())); err != nil {
+				return copied, deleted, err
+			}
+			deleted++
+		}
+	}
+	return copied, deleted, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 func (n *Nightly) nextAfter(t time.Time) time.Time {

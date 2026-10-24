@@ -1,0 +1,166 @@
+package jobs
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+)
+
+// Queue is the jobs table. One Runner per process works through it.
+type Queue struct {
+	DB  *sql.DB
+	Now func() time.Time // time.Now if nil
+
+	wake chan struct{}
+}
+
+const tsLayout = "2006-01-02T15:04:05Z"
+
+func (q *Queue) now() time.Time {
+	if q.Now != nil {
+		return q.Now()
+	}
+	return time.Now()
+}
+
+// Enqueue adds a job to run at or after runAfter (now if zero). If the
+// same kind and key is already pending, nothing changes: a work needs
+// one refresh, not three.
+func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runAfter time.Time) error {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if runAfter.IsZero() {
+		runAfter = q.now()
+	}
+	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
+		ON CONFLICT (kind, key) WHERE done_at IS NULL DO NOTHING`,
+		kind, key, string(b), runAfter.UTC().Format(tsLayout))
+	if err == nil && q.wake != nil {
+		select {
+		case q.wake <- struct{}{}:
+		default:
+		}
+	}
+	return err
+}
+
+// Handler does one job. Returning Permanent(err) gives up at once.
+type Handler func(ctx context.Context, payload json.RawMessage) error
+
+type permanent struct{ error }
+
+func (p permanent) Unwrap() error { return p.error }
+
+// Permanent marks an error that retrying won't fix.
+func Permanent(err error) error { return permanent{err} }
+
+// Runner runs due jobs one at a time.
+type Runner struct {
+	Queue    *Queue
+	Handlers map[string]Handler
+	Log      *slog.Logger
+	// Every is how often it looks for due jobs when nothing wakes it.
+	Every time.Duration
+	// MaxAttempts before a job is given up (marked failed).
+	MaxAttempts int
+}
+
+// retryDelay grows from a minute to a day.
+func retryDelay(attempts int) time.Duration {
+	d := time.Minute << (2 * min(attempts-1, 6)) // 1m, 4m, 16m, ~1h, ~4h, ~17h, then a day
+	return min(d, 24*time.Hour)
+}
+
+// Run works until ctx is done.
+func (r *Runner) Run(ctx context.Context) {
+	r.Queue.wake = make(chan struct{}, 1)
+	every := r.Every
+	if every == 0 {
+		every = time.Minute
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		for {
+			ran, err := r.RunOne(ctx)
+			if err != nil && ctx.Err() == nil {
+				r.Log.Error("jobs: queue", "err", err)
+			}
+			if !ran || ctx.Err() != nil {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-r.Queue.wake:
+		}
+	}
+}
+
+// RunOne runs the next due job, if any, and reports whether it ran one.
+func (r *Runner) RunOne(ctx context.Context) (bool, error) {
+	q := r.Queue
+	now := q.now()
+	var (
+		id       int64
+		kind     string
+		payload  string
+		attempts int
+	)
+	err := q.DB.QueryRowContext(ctx, `SELECT id, kind, payload, attempts FROM jobs
+		WHERE done_at IS NULL AND run_after <= ? ORDER BY run_after, id LIMIT 1`,
+		now.UTC().Format(tsLayout)).Scan(&id, &kind, &payload, &attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	h, ok := r.Handlers[kind]
+	if !ok {
+		err = Permanent(fmt.Errorf("no handler for %q", kind))
+	} else {
+		err = h(ctx, json.RawMessage(payload))
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err() // shutting down: leave it for next time
+	}
+	attempts++
+	ts := q.now().UTC().Format(tsLayout)
+	maxAttempts := r.MaxAttempts
+	if maxAttempts == 0 {
+		maxAttempts = 8
+	}
+	var perm permanent
+	switch {
+	case err == nil:
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, attempts = ?, last_error = NULL WHERE id = ?`, ts, attempts, id)
+	case errors.As(err, &perm) || attempts >= maxAttempts:
+		r.Log.Warn("jobs: giving up", "kind", kind, "id", id, "attempts", attempts, "err", err)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, attempts = ?, last_error = ? WHERE id = ?`,
+			ts, attempts, err.Error(), id)
+	default:
+		r.Log.Info("jobs: will retry", "kind", kind, "id", id, "attempts", attempts, "err", err)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, last_error = ?, run_after = ? WHERE id = ?`,
+			attempts, err.Error(), q.now().Add(retryDelay(attempts)).UTC().Format(tsLayout), id)
+	}
+	return true, err
+}
+
+// Prune deletes jobs finished more than a month ago.
+func (q *Queue) Prune(ctx context.Context) (int64, error) {
+	res, err := q.DB.ExecContext(ctx, `DELETE FROM jobs WHERE done_at IS NOT NULL AND done_at < ?`,
+		q.now().Add(-30*24*time.Hour).UTC().Format(tsLayout))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

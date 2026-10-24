@@ -79,8 +79,12 @@ func TestCacheAndPacing(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Errorf("cached request hit the server %d times", hits.Load())
 	}
+	if b, err := c.Do(Fresh(ctx), Request{URL: srv.URL + "?q=a", CacheKey: "q=a", TTL: time.Hour}); err != nil || string(b) != "a" || hits.Load() != 2 {
+		t.Errorf("Fresh didn't skip the cache: %q %v, %d hits", b, err, hits.Load())
+	}
+	hits.Store(1)
 	get("b")
-	if len(clock.slept) != 1 || clock.slept[0] != 250*time.Millisecond {
+	if len(clock.slept) != 2 || clock.slept[1] != 250*time.Millisecond {
 		t.Errorf("pacing slept %v", clock.slept)
 	}
 	// Expired entries are fetched again and pruned.
