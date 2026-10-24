@@ -3,6 +3,7 @@ package covers
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,7 +58,7 @@ func TestDownload(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	name, err := s.Download(ctx, 42, "https://image.tmdb.org/t/p/w500/ok.png")
+	name, err := s.Download(ctx, 42, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb")
 	if err != nil || name != "42.png" {
 		t.Fatalf("%q %v", name, err)
 	}
@@ -70,20 +71,20 @@ func TestDownload(t *testing.T) {
 		"https://image.tmdb.org.evil.example/ok.png",
 		"file:///etc/passwd",
 	} {
-		if _, err := s.Download(ctx, 1, bad); !errors.Is(err, ErrHost) {
+		if _, err := s.Download(ctx, 1, bad, "tmdb"); !errors.Is(err, ErrHost) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
-	if name, err := s.Download(ctx, 43, "https://covers.openlibrary.org/b/id/1-L.jpg"); err != nil || name != "43.png" {
+	if name, err := s.Download(ctx, 43, "https://covers.openlibrary.org/b/id/1-L.jpg", "openlibrary"); err != nil || name != "43.png" {
 		t.Errorf("redirect to archive.org: %q %v", name, err)
 	}
-	if _, err := s.Download(ctx, 44, "https://covers.openlibrary.org/b/id/2-L.jpg"); !errors.Is(err, ErrHost) {
+	if _, err := s.Download(ctx, 44, "https://covers.openlibrary.org/b/id/2-L.jpg", "openlibrary"); !errors.Is(err, ErrHost) {
 		t.Errorf("redirect elsewhere: %v", err)
 	}
-	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/html.png"); err == nil {
+	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/html.png", "tmdb"); err == nil {
 		t.Error("saved HTML as a cover")
 	}
-	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/missing.png"); !errors.Is(err, provider.ErrNotFound) {
+	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/missing.png", "tmdb"); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("missing: %v", err)
 	}
 }
@@ -106,5 +107,41 @@ func TestServe(t *testing.T) {
 		if w.Code != want {
 			t.Errorf("%s: %d, want %d", path, w.Code, want)
 		}
+	}
+}
+
+func TestPublicIP(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"93.184.216.34":      true,
+		"2606:2800:220:1::1": true,
+		"127.0.0.1":          false,
+		"10.1.2.3":           false,
+		"192.168.1.10":       false,
+		"172.16.0.1":         false,
+		"100.101.102.103":    false, // tailnet (CGNAT)
+		"100.63.0.1":         true,
+		"169.254.169.254":    false, // cloud metadata
+		"::1":                false,
+		"fd7a:115c:a1e0::1":  false, // tailnet IPv6
+		"fe80::1":            false,
+		"0.0.0.0":            false,
+	} {
+		if got := publicIP(net.ParseIP(addr)); got != want {
+			t.Errorf("publicIP(%s) = %v", addr, got)
+		}
+	}
+}
+
+// Podcast artwork may come from any host, but not from a private address.
+func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(png) }))
+	defer srv.Close()
+	s := New(t.TempDir(), "Butaca/test", slog.New(slog.DiscardHandler))
+	_, err := s.Download(t.Context(), 1, srv.URL+"/art.png", "podcastindex")
+	if !errors.Is(err, ErrHost) {
+		t.Errorf("loopback artwork: %v", err)
+	}
+	if _, err := s.Download(t.Context(), 1, "http://example.com/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
+		t.Errorf("plain http: %v", err)
 	}
 }

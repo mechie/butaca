@@ -144,12 +144,12 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	name, err := s.Covers.Download(ctx, added.WorkID, work.CoverURL)
+	name, err := s.Covers.Download(ctx, added.WorkID, work.CoverURL, work.Source)
 	if err != nil {
 		s.Log.Warn("cover download failed", "work", added.WorkID, "err", err)
 		if s.Refresh != nil {
 			// Retry in the background; ctx may be past its deadline.
-			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL); err != nil {
+			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL, work.Source); err != nil {
 				s.Log.Error("queueing cover retry", "work", added.WorkID, "err", err)
 			}
 		}

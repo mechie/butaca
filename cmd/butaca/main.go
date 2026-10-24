@@ -28,9 +28,11 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/comicvine"
 	"github.com/mechie/butaca/internal/provider/hardcover"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
+	"github.com/mechie/butaca/internal/provider/podcastindex"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
@@ -66,6 +68,8 @@ environment:
                          at most 6 months: more than ~180, or 0, breaks them.
   HARDCOVER_API_KEY      enables book search on Hardcover (Open Library and AniList need no key)
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
+  COMICVINE_API_KEY      enables Western comics search (ComicVine)
+  PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
 `
 
 func main() {
@@ -135,6 +139,9 @@ type config struct {
 	HardcoverToken     string
 	IGDBClientID       string
 	IGDBClientSecret   string
+	ComicVineKey       string
+	PodcastIndexKey    string
+	PodcastIndexSecret string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -148,14 +155,17 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return def
 	}
 	c := config{
-		DataDir:          get("BUTACA_DATA_DIR", "/data"),
-		BackupDir:        get("BUTACA_BACKUP_DIR", "/backups"),
-		Addr:             get("BUTACA_ADDR", ":8080"),
-		Contact:          get("BUTACA_CONTACT", ""),
-		TMDBToken:        get("TMDB_READ_ACCESS_TOKEN", ""),
-		HardcoverToken:   get("HARDCOVER_API_KEY", ""),
-		IGDBClientID:     get("IGDB_CLIENT_ID", ""),
-		IGDBClientSecret: get("IGDB_CLIENT_SECRET", ""),
+		DataDir:            get("BUTACA_DATA_DIR", "/data"),
+		BackupDir:          get("BUTACA_BACKUP_DIR", "/backups"),
+		Addr:               get("BUTACA_ADDR", ":8080"),
+		Contact:            get("BUTACA_CONTACT", ""),
+		TMDBToken:          get("TMDB_READ_ACCESS_TOKEN", ""),
+		HardcoverToken:     get("HARDCOVER_API_KEY", ""),
+		IGDBClientID:       get("IGDB_CLIENT_ID", ""),
+		IGDBClientSecret:   get("IGDB_CLIENT_SECRET", ""),
+		ComicVineKey:       get("COMICVINE_API_KEY", ""),
+		PodcastIndexKey:    get("PODCASTINDEX_API_KEY", ""),
+		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
@@ -290,6 +300,16 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	}
 	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
 	out = append(out, anilist.New(client("anilist", anilist.Limits)))
+	if cfg.ComicVineKey != "" {
+		// One client per API resource, each with its own budget. The key
+		// is in the URL; the cache keys leave it out.
+		out = append(out, comicvine.New(func(name string) *provider.Client {
+			return client(name, comicvine.Limits)
+		}, cfg.ComicVineKey))
+	}
+	if cfg.PodcastIndexKey != "" && cfg.PodcastIndexSecret != "" {
+		out = append(out, podcastindex.New(client("podcastindex", podcastindex.Limits), cfg.PodcastIndexKey, cfg.PodcastIndexSecret))
+	}
 	if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
 		// The token client has no cache: its URL carries the secret.
 		tokens := provider.NewClient("twitch", ua, igdb.TokenLimits, nil, log)

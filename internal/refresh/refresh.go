@@ -74,14 +74,15 @@ type refreshJob struct {
 type coverJob struct {
 	WorkID int64  `json:"work_id"`
 	URL    string `json:"url"`
+	Source string `json:"source"`
 }
 
 func workKey(id int64) string { return "work:" + strconv.FormatInt(id, 10) }
 
 // QueueCover schedules a cover download (e.g. after one failed while the
 // user waited).
-func (r *Refresher) QueueCover(ctx context.Context, workID int64, url string) error {
-	return r.Queue.Enqueue(ctx, KindCover, workKey(workID), coverJob{workID, url}, r.now().Add(time.Minute))
+func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source string) error {
+	return r.Queue.Enqueue(ctx, KindCover, workKey(workID), coverJob{workID, url, source}, r.now().Add(time.Minute))
 }
 
 // Schedule queues refreshes for works nearing their source's cap and
@@ -180,7 +181,7 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	}
 	// A cover dropped at the cap (or never fetched) comes back.
 	if w.Cover == "" && fetched.CoverURL != "" && r.Covers != nil {
-		return r.QueueCover(ctx, w.ID, fetched.CoverURL)
+		return r.QueueCover(ctx, w.ID, fetched.CoverURL, j.Source)
 	}
 	return nil
 }
@@ -193,7 +194,7 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 	if r.Covers == nil {
 		return nil
 	}
-	name, err := r.Covers.Download(ctx, j.WorkID, j.URL)
+	name, err := r.Covers.Download(ctx, j.WorkID, j.URL, j.Source)
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, provider.ErrNotFound) {
 		return jobs.Permanent(err)
 	}
