@@ -137,7 +137,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // fetchCovers downloads the work's cover while the user waits a moment
-// longer; a failure only means no cover for now.
+// longer; a failure queues a retry in the background.
 func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provider.Work) {
 	if s.Covers == nil || work.CoverURL == "" {
 		return
@@ -147,6 +147,12 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 	name, err := s.Covers.Download(ctx, added.WorkID, work.CoverURL)
 	if err != nil {
 		s.Log.Warn("cover download failed", "work", added.WorkID, "err", err)
+		if s.Refresh != nil {
+			// Retry in the background; ctx may be past its deadline.
+			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL); err != nil {
+				s.Log.Error("queueing cover retry", "work", added.WorkID, "err", err)
+			}
+		}
 		return
 	}
 	if err := s.store.SetCover(ctx, added.WorkID, name); err != nil {

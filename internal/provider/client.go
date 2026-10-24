@@ -136,9 +136,21 @@ type Request struct {
 	TTL      time.Duration
 }
 
+type freshKey struct{}
+
+// Fresh makes requests under ctx skip the cache (their responses are still
+// stored): a refresh must get today's data, not last week's.
+func Fresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey{}, true) }
+
+// IsFresh reports whether ctx came from Fresh.
+func IsFresh(ctx context.Context) bool {
+	fresh, _ := ctx.Value(freshKey{}).(bool)
+	return fresh
+}
+
 // Do returns the response body for req, from the cache or the provider.
 func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
-	if req.CacheKey != "" && c.Cache != nil {
+	if req.CacheKey != "" && c.Cache != nil && !IsFresh(ctx) {
 		if body, ok, err := c.Cache.Get(ctx, c.Name, req.CacheKey, c.Now()); err != nil {
 			return nil, err
 		} else if ok {

@@ -3,6 +3,20 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-24: Jobs table and the TMDB age limit
+- **`jobs`** holds background work that must survive restarts: kind, a
+  key (one pending job per kind and key), a JSON payload, `run_after`,
+  attempts. One runner in the app works through it, retrying with backoff
+  from a minute to a day and giving up after 8 tries (the row stays, with
+  `failed = 1` and the error, for 30 days).
+- **`works.metadata_at`** records when a provider snapshot was fetched. A
+  daily chore queues TMDB works 30 days before `BUTACA_TMDB_MAX_AGE_DAYS`;
+  a refresh skips the response cache (`provider.Fresh`), updates titles,
+  IDs and the snapshot, and adds new seasons (old ones stay: passes may
+  point at them). Past the limit, or when TMDB no longer has the work, the
+  snapshot and cover are dropped; titles and user data stay.
+- A cover that fails to download while adding is retried as a job.
+
 ### 2026-10-24: Books and games
 - **Hardcover results are sorted by readers** (`users_count`): its text
   ranking put study guides with 0–3 readers above *Frankenstein* (5,962).
@@ -123,11 +137,10 @@ volume only the two containers mount. Butaca has no TCP listener.
 - Cost: a second container (~18 MB RAM) and an auth key used once.
 
 ### 2026-10-24: Nightly snapshot on a timer, not a jobs table
-The spec's `jobs` table has no design yet and M0 has one job, so the
-snapshot runs from a wall-clock check once a minute (robust to sleep and
-DST), plus a catch-up at startup when the newest snapshot is over a day
-old. The jobs table arrives with M2's first provider job; the snapshot can
-move onto it then.
+The snapshot runs from a wall-clock check once a minute (robust to sleep
+and DST), plus a catch-up at startup when the newest snapshot is over a
+day old. It stayed there when the jobs table arrived: it's a schedule, not
+a queue of work.
 
 ### 2026-10-24: TMDB's AI clause needs no special handling
 TMDB forbids using its content "in connection with" an AI application.

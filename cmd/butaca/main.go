@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // TZ works in images without zoneinfo
@@ -29,6 +31,8 @@ import (
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/tmdb"
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/web"
 )
 
@@ -56,6 +60,9 @@ environment:
   TZ                     time zone for snapshot names and schedule
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
   TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB)
+  BUTACA_TMDB_MAX_AGE_DAYS  days TMDB data may be kept before it must be refreshed
+                         or dropped (default 180; 0 = no limit). TMDB's terms allow
+                         at most 6 months: more than ~180, or 0, breaks them.
   HARDCOVER_API_KEY      enables book search on Hardcover (Open Library needs no key)
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
 `
@@ -123,6 +130,7 @@ type config struct {
 	LogLevel           slog.Level
 	Contact            string
 	TMDBToken          string
+	TMDBMaxAge         time.Duration // 0: no limit
 	HardcoverToken     string
 	IGDBClientID       string
 	IGDBClientSecret   string
@@ -148,12 +156,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 		IGDBClientID:     get("IGDB_CLIENT_ID", ""),
 		IGDBClientSecret: get("IGDB_CLIENT_SECRET", ""),
 	}
+	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
+	if err != nil || days < 0 {
+		return c, fmt.Errorf("BUTACA_TMDB_MAX_AGE_DAYS: want a number of days, 0 for no limit")
+	}
+	c.TMDBMaxAge = time.Duration(days) * 24 * time.Hour
 	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
 		if l = strings.TrimSpace(l); l != "" {
 			c.AllowedLogins = append(c.AllowedLogins, l)
 		}
 	}
-	var err error
 	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
 		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)
 	}
@@ -194,26 +206,36 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	nightly := &jobs.Nightly{
 		DB: d, Dir: cfg.BackupDir,
 		Hour: cfg.SnapshotHour, Min: cfg.SnapshotMin,
-		Retention: db.DefaultRetention, Log: log,
+		Retention: db.DefaultRetention, CoversDir: cfg.coversDir(), Log: log,
 	}
-	jobsDone := make(chan struct{})
-	go func() {
-		defer close(jobsDone)
-		nightly.Run(ctx)
-	}()
+	// Background work stops when ctx does; serve waits for it before the
+	// database closes.
+	var background sync.WaitGroup
+	background.Go(func() { nightly.Run(ctx) })
 
 	ln, err := listen(cfg.Addr)
 	if err != nil {
 		stop()
-		<-jobsDone
+		background.Wait()
 		return err
 	}
 	sources := providers(cfg, d, log)
-	go pruneCache(ctx, d, log)
+	coverStore := covers.New(cfg.coversDir(), userAgent(), log)
+	queue := &jobs.Queue{DB: d}
+	refresher := &refresh.Refresher{
+		Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Covers: coverStore, Log: log,
+		MaxAge: map[string]time.Duration{"tmdb": cfg.TMDBMaxAge}, Lead: 30 * 24 * time.Hour,
+	}
+	if cfg.TMDBMaxAge > 180*24*time.Hour || cfg.TMDBMaxAge == 0 {
+		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: refresher.Handlers(), Log: log}
+	background.Go(func() { runner.Run(ctx) })
+	background.Go(func() { maintain(ctx, d, queue, refresher, log) })
 	srv := &http.Server{
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-			Sources: sources, Covers: covers.New(cfg.coversDir(), userAgent(), log),
+			Sources: sources, Covers: coverStore, Refresh: refresher,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -227,7 +249,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	select {
 	case err := <-errc:
 		stop()
-		<-jobsDone
+		background.Wait()
 		return err
 	case <-ctx.Done():
 	}
@@ -235,7 +257,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutCtx)
-	<-jobsDone
+	background.Wait()
 	return err
 }
 
@@ -279,8 +301,10 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	return out
 }
 
-// pruneCache drops expired provider responses at startup and daily.
-func pruneCache(ctx context.Context, d *sql.DB, log *slog.Logger) {
+// maintain runs the daily chores, at startup and every day after:
+// expired provider responses and old jobs go, and works nearing their
+// provider's age limit are queued for a refresh.
+func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
@@ -289,6 +313,12 @@ func pruneCache(ctx context.Context, d *sql.DB, log *slog.Logger) {
 			log.Warn("pruning provider cache", "err", err)
 		} else if n > 0 {
 			log.Info("pruned provider cache", "entries", n)
+		}
+		if _, err := queue.Prune(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("pruning jobs", "err", err)
+		}
+		if err := r.Schedule(ctx); err != nil && ctx.Err() == nil {
+			log.Error("scheduling refreshes", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -398,6 +428,14 @@ first; -force skips the check for -wal/-shm files left by a crash.
 		return err
 	}
 	fmt.Fprintln(stdout, "restored", snap, "to", cfg.dbPath())
+	// Covers aren't in the snapshot; bring back the backed-up ones.
+	copied, _, err := jobs.MirrorCovers(filepath.Join(cfg.BackupDir, "covers"), cfg.coversDir(), false)
+	if err != nil {
+		return fmt.Errorf("restoring covers: %w", err)
+	}
+	if copied > 0 {
+		fmt.Fprintln(stdout, "restored", copied, "covers")
+	}
 	return nil
 }
 

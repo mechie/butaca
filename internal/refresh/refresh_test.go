@@ -1,0 +1,179 @@
+package refresh
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// fakeTMDB returns a show that has grown a third season since it was added.
+type fakeTMDB struct {
+	gone    bool
+	fetches int
+	fresh   bool
+}
+
+func (f *fakeTMDB) ID() string      { return "tmdb" }
+func (f *fakeTMDB) Types() []string { return []string{"show"} }
+func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate, error) {
+	return nil, nil
+}
+
+func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	f.fetches++
+	f.fresh = provider.IsFresh(ctx)
+	if f.gone {
+		return nil, provider.ErrNotFound
+	}
+	return &provider.Work{
+		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: "Paper Moons (renamed)", ReleaseDate: "2022-04-01"},
+		ExternalIDs: map[string]any{"tmdb": 201, "imdb": "tt0000201"},
+		Seasons: []provider.Season{
+			{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}, {Number: 3, Title: "Season 3"},
+		},
+		Raw: []byte(`{"id":201,"v":2}`),
+	}, nil
+}
+
+func setup(t *testing.T, src *fakeTMDB) (*Refresher, *store.Store, *sql.DB, *time.Time) {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	st := &store.Store{DB: d}
+	r := &Refresher{
+		Store: st, Queue: &jobs.Queue{DB: d, Now: func() time.Time { return now }},
+		Covers: covers.New(t.TempDir(), "test", slog.New(slog.DiscardHandler)),
+		Log:    slog.New(slog.DiscardHandler), MaxAge: map[string]time.Duration{"tmdb": 180 * 24 * time.Hour},
+		Lead: 30 * 24 * time.Hour, Now: func() time.Time { return now },
+	}
+	if src != nil {
+		r.Sources = []provider.Source{src}
+	}
+	return r, st, d, &now
+}
+
+func addShow(t *testing.T, st *store.Store, d *sql.DB, tmdbID, ageDays int) store.Added {
+	t.Helper()
+	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{
+		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": tmdbID},
+		Metadata: []byte(`{"id":201}`),
+		Seasons:  []store.CatalogSeason{{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}},
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-time.Duration(ageDays) * 24 * time.Hour).Format("2006-01-02T15:04:05Z")
+	if a.Existed {
+		t.Fatal("work already added")
+	}
+	if _, err := d.Exec(`UPDATE works SET metadata_at = ?, cover_path = ? WHERE id = ?`, at, strconv.FormatInt(a.WorkID, 10)+".jpg", a.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func runJobs(t *testing.T, r *Refresher) {
+	t.Helper()
+	runner := &jobs.Runner{Queue: r.Queue, Handlers: r.Handlers(), Log: r.Log}
+	for {
+		ran, err := runner.RunOne(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ran {
+			return
+		}
+	}
+}
+
+func TestRefreshBeforeTheCap(t *testing.T) {
+	src := &fakeTMDB{}
+	r, st, d, now := setup(t, src)
+	addShow(t, st, d, 200, 10)
+	old := addShow(t, st, d, 201, 160)
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Hour)
+	runJobs(t, r)
+	if src.fetches != 1 {
+		t.Fatalf("%d fetches, want 1 (only the 160-day-old work)", src.fetches)
+	}
+	if !src.fresh {
+		t.Error("refresh didn't skip the response cache")
+	}
+	var title, ids, meta string
+	var seasons int
+	d.QueryRow(`SELECT title, external_ids, metadata, (SELECT count(*) FROM works s WHERE s.parent_id = w.id) FROM works w WHERE id = ?`,
+		old.WorkID).Scan(&title, &ids, &meta, &seasons)
+	if title != "Paper Moons (renamed)" || seasons != 3 || meta != `{"id":201,"v":2}` || ids != `{"tmdb":201,"imdb":"tt0000201"}` {
+		t.Errorf("after refresh: %q %s %s, %d seasons", title, ids, meta, seasons)
+	}
+	// Refreshing again right away queues nothing.
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(t, r)
+	if src.fetches != 1 {
+		t.Errorf("fresh work refetched: %d fetches", src.fetches)
+	}
+}
+
+func TestDropPastTheCap(t *testing.T) {
+	r, st, d, _ := setup(t, nil) // TMDB not configured: nothing can refresh
+	a := addShow(t, st, d, 201, 200)
+	cover := filepath.Join(r.Covers.Dir, strconv.FormatInt(a.WorkID, 10)+".jpg")
+	os.WriteFile(cover, []byte("jpg"), 0o600)
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var meta, path sql.NullString
+	var title string
+	d.QueryRow(`SELECT metadata, cover_path, title FROM works WHERE id = ?`, a.WorkID).Scan(&meta, &path, &title)
+	if meta.Valid || path.Valid || title != "Paper Moons" {
+		t.Errorf("after the cap: metadata %v cover %v title %q", meta, path, title)
+	}
+	if _, err := os.Stat(cover); !os.IsNotExist(err) {
+		t.Error("cover file kept")
+	}
+	// The user's entry is untouched.
+	if e, err := st.Entry(t.Context(), 1, a.EntryID); err != nil || len(e.Seasons) != 2 {
+		t.Errorf("entry after drop: %+v %v", e, err)
+	}
+}
+
+func TestProviderDeletedWork(t *testing.T) {
+	src := &fakeTMDB{gone: true}
+	r, st, d, now := setup(t, src)
+	a := addShow(t, st, d, 201, 170)
+	r.Schedule(t.Context())
+	*now = now.Add(time.Hour)
+	runJobs(t, r)
+	var meta sql.NullString
+	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta)
+	if meta.Valid {
+		t.Error("data kept for a work TMDB deleted")
+	}
+}
