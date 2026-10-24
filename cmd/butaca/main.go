@@ -50,6 +50,7 @@ commands:
   snapshot     write a verified snapshot to the backup folder and prune old ones
   sql QUERY    run one read-only query and print the result
   restore FILE replace the database with a snapshot (app must be stopped)
+  import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
 
@@ -106,6 +107,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
 	case "restore":
 		err = restore(ctx, cfg, rest, stdout, stderr)
+	case "import":
+		err = importCmd(rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
 	case "version":
