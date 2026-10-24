@@ -33,14 +33,31 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// addForm is step one of adding something: what it is. Step two is the
-// log sheet (or nothing, for the backlog).
+// addForm is step one of adding something: what it is. With a type and
+// a query it searches that type's provider; adding by hand is always
+// there too. Step two is the log sheet (or nothing, for the backlog).
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
-	form := url.Values{}
-	form.Set("type", r.URL.Query().Get("type"))
-	form.Set("title", r.URL.Query().Get("title"))
-	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form,
-		Data: map[string]any{"Types": store.WorkTypes}})
+	q := r.URL.Query()
+	typ := q.Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	query := strings.TrimSpace(q.Get("q"))
+	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
+	src, results, problem := s.search(r, typ, query, q.Get("src"))
+	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Results": results, "Problem": problem}
+	if src != nil {
+		data["Source"] = src.ID()
+	}
+	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
+}
+
+func (s *server) cover(w http.ResponseWriter, r *http.Request) {
+	if s.Covers == nil {
+		s.notFound(w, r)
+		return
+	}
+	s.Covers.ServeHTTP(w, r)
 }
 
 // Where the add form sends you next.
@@ -54,7 +71,7 @@ const (
 func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	f := r.PostForm
-	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes}}
+	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes, "Manual": true}}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "add", p)

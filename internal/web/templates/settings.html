@@ -19,5 +19,17 @@
   </ul>
   <p class="muted">{{t "settings.sql_hint"}}</p>
 </section>
-<p class="muted">Butaca {{.Data.Version}}</p>
+<section>
+  <h2>{{t "settings.about"}}</h2>
+  <p>{{t "about.data_sources"}}</p>
+  <ul class="plain">
+    {{range .Data.Providers}}
+    <li>{{t (printf "provider.%s" .Name)}}{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    {{else}}
+    <li class="muted">{{t "about.no_providers"}}</li>
+    {{end}}
+  </ul>
+  <p class="muted">{{t "about.tmdb"}} <a href="https://www.themoviedb.org/">themoviedb.org</a></p>
+  <p class="muted">Butaca {{.Data.Version}}</p>
+</section>
 {{end}}

@@ -21,8 +21,11 @@ import (
 	"time"
 	_ "time/tzdata" // TZ works in images without zoneinfo
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/web"
 )
 
@@ -48,6 +51,7 @@ environment:
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
   TZ                     time zone for snapshot names and schedule
+  TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB)
 `
 
 func main() {
@@ -111,9 +115,11 @@ type config struct {
 	SnapshotHour       int
 	SnapshotMin        int
 	LogLevel           slog.Level
+	TMDBToken          string
 }
 
-func (c config) dbPath() string { return filepath.Join(c.DataDir, "butaca.db") }
+func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
+func (c config) coversDir() string { return filepath.Join(c.DataDir, "covers") }
 
 func loadConfig(getenv func(string) string) (config, error) {
 	get := func(key, def string) string {
@@ -126,6 +132,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		DataDir:   get("BUTACA_DATA_DIR", "/data"),
 		BackupDir: get("BUTACA_BACKUP_DIR", "/backups"),
 		Addr:      get("BUTACA_ADDR", ":8080"),
+		TMDBToken: get("TMDB_READ_ACCESS_TOKEN", ""),
 	}
 	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -187,8 +194,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		<-jobsDone
 		return err
 	}
+	sources := providers(cfg, d, log)
+	go pruneCache(ctx, d, log)
 	srv := &http.Server{
-		Handler:           web.New(web.Config{DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version}),
+		Handler: web.New(web.Config{
+			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
+			Sources: sources, Covers: covers.New(cfg.coversDir(), userAgent(), log),
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -211,6 +223,43 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	err = srv.Shutdown(shutCtx)
 	<-jobsDone
 	return err
+}
+
+func userAgent() string { return "Butaca/" + version + " (+https://github.com/mechie/butaca)" }
+
+// providers builds a client for every provider with credentials. All
+// outbound metadata requests go through these.
+func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
+	cache := &provider.Cache{DB: d}
+	var out []provider.Source
+	if cfg.TMDBToken != "" {
+		out = append(out, tmdb.New(provider.NewClient("tmdb", userAgent(), tmdb.Limits, cache, log), cfg.TMDBToken))
+	}
+	names := make([]string, len(out))
+	for i, s := range out {
+		names[i] = s.ID()
+	}
+	log.Info("metadata providers", "enabled", names)
+	return out
+}
+
+// pruneCache drops expired provider responses at startup and daily.
+func pruneCache(ctx context.Context, d *sql.DB, log *slog.Logger) {
+	cache := &provider.Cache{DB: d}
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := cache.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Warn("pruning provider cache", "err", err)
+		} else if n > 0 {
+			log.Info("pruned provider cache", "entries", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // migrateWithSnapshot applies pending migrations, first taking a snapshot

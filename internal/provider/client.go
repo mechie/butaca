@@ -1,0 +1,396 @@
+// Package provider holds what every metadata provider client shares: the
+// rules in docs/research/providers.md. Each provider gets one Client, used
+// by request handlers and background jobs alike, which
+//
+//   - paces requests (a minimum interval plus a cap on requests in flight),
+//   - obeys the server first: on 429/503 it waits Retry-After (or backs off
+//     exponentially from 2 s, capped at 5 min) and pauses the whole
+//     provider meanwhile,
+//   - stops calling after 5 consecutive failures, for 15 minutes,
+//   - answers from the response cache when it can.
+//
+// No code may call a provider's API except through its Client.
+package provider
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Errors a Client returns besides network and decoding errors.
+var (
+	// ErrUnavailable: the breaker is open after repeated failures.
+	ErrUnavailable = errors.New("provider unavailable")
+	// ErrRateLimited: the provider asked us to wait longer than the
+	// caller's deadline allows.
+	ErrRateLimited = errors.New("provider rate limit")
+	// ErrNotFound: the provider has no such item (HTTP 404).
+	ErrNotFound = errors.New("not found at provider")
+)
+
+// StatusError is an unexpected HTTP status from a provider.
+type StatusError struct {
+	Provider string
+	Status   int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s: HTTP %d", e.Provider, e.Status)
+}
+
+// Limits is a provider's request budget.
+type Limits struct {
+	Interval    time.Duration // minimum time between request starts
+	MaxInFlight int
+}
+
+// Client makes a provider's HTTP requests under its budget.
+type Client struct {
+	Name      string
+	HTTP      *http.Client
+	UserAgent string
+	Cache     *Cache // may be nil
+	Log       *slog.Logger
+
+	// Now and Sleep are the clock; tests replace them.
+	Now   func() time.Time
+	Sleep func(context.Context, time.Duration) error
+
+	mu          sync.Mutex
+	interval    time.Duration
+	next        time.Time // earliest start of the next request
+	sem         chan struct{}
+	failures    int
+	brokenUntil time.Time
+}
+
+const (
+	maxRetries     = 4
+	firstBackoff   = 2 * time.Second
+	maxBackoff     = 5 * time.Minute
+	breakAfter     = 5
+	breakFor       = 15 * time.Minute
+	maxBodyBytes   = 8 << 20
+	defaultTimeout = 20 * time.Second
+)
+
+// NewClient returns a Client for one provider.
+func NewClient(name, userAgent string, lim Limits, cache *Cache, log *slog.Logger) *Client {
+	if lim.MaxInFlight < 1 {
+		lim.MaxInFlight = 1
+	}
+	return &Client{
+		Name:      name,
+		HTTP:      &http.Client{Timeout: defaultTimeout},
+		UserAgent: userAgent,
+		Cache:     cache,
+		Log:       log,
+		Now:       time.Now,
+		Sleep:     sleepCtx,
+		interval:  lim.Interval,
+		sem:       make(chan struct{}, lim.MaxInFlight),
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Request describes one call. CacheKey must identify the response without
+// containing secrets; empty means don't cache.
+type Request struct {
+	Method   string
+	URL      string
+	Header   http.Header
+	Body     []byte
+	CacheKey string
+	TTL      time.Duration
+}
+
+// Do returns the response body for req, from the cache or the provider.
+func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
+	if req.CacheKey != "" && c.Cache != nil {
+		if body, ok, err := c.Cache.Get(ctx, c.Name, req.CacheKey, c.Now()); err != nil {
+			return nil, err
+		} else if ok {
+			return body, nil
+		}
+	}
+	body, err := c.fetch(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if req.CacheKey != "" && c.Cache != nil && req.TTL > 0 {
+		if err := c.Cache.Put(ctx, c.Name, req.CacheKey, body, c.Now(), req.TTL); err != nil {
+			c.Log.Warn("provider cache write failed", "provider", c.Name, "err", err)
+		}
+	}
+	return body, nil
+}
+
+func (c *Client) fetch(ctx context.Context, req Request) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		release, err := c.acquire(ctx)
+		if err != nil {
+			return nil, err
+		}
+		body, wait, err := c.once(ctx, req)
+		release()
+		if err == nil {
+			c.succeeded()
+			return body, nil
+		}
+		if wait < 0 || attempt == maxRetries {
+			// Not worth retrying (or out of tries): a 404 isn't a failure
+			// of the provider.
+			if !errors.Is(err, ErrNotFound) {
+				c.failed()
+			}
+			return nil, err
+		}
+		if wait == 0 {
+			wait = backoff(attempt)
+		}
+		if dl, ok := ctx.Deadline(); ok && c.Now().Add(wait).After(dl) {
+			c.pause(wait)
+			return nil, fmt.Errorf("%w: %s asked to wait %s", ErrRateLimited, c.Name, wait.Round(time.Second))
+		}
+		c.pause(wait)
+		c.Log.Info("provider asked to wait", "provider", c.Name, "wait", wait.String(), "attempt", attempt+1)
+	}
+}
+
+// once makes one HTTP request. wait says what to do on error: -1 don't
+// retry, 0 back off, >0 wait that long first.
+func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, error) {
+	method := req.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	var body io.Reader
+	if req.Body != nil {
+		body = bytes.NewReader(req.Body)
+	}
+	hr, err := http.NewRequestWithContext(ctx, method, req.URL, body)
+	if err != nil {
+		return nil, -1, err
+	}
+	for k, v := range req.Header {
+		hr.Header[k] = v
+	}
+	hr.Header.Set("User-Agent", c.UserAgent)
+	resp, err := c.HTTP.Do(hr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, -1, ctx.Err()
+		}
+		return nil, 0, fmt.Errorf("%s: %w", c.Name, redactURL(err))
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
+	}
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return data, 0, nil
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, -1, ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
+		return nil, retryAfter(resp.Header, c.Now()), &StatusError{c.Name, resp.StatusCode}
+	case resp.StatusCode >= 500:
+		return nil, 0, &StatusError{c.Name, resp.StatusCode}
+	default:
+		return nil, -1, &StatusError{c.Name, resp.StatusCode}
+	}
+}
+
+// redactURL drops the URL's query from a transport error, since some
+// providers take keys in the query string.
+func redactURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		u, perr := url.Parse(ue.URL)
+		host := "?"
+		if perr == nil {
+			host = u.Host + u.Path
+		}
+		return fmt.Errorf("%s %s: %w", ue.Op, host, ue.Err)
+	}
+	return err
+}
+
+// retryAfter reads Retry-After (seconds or an HTTP date), else
+// X-RateLimit-Reset (Unix seconds); 0 if neither.
+func retryAfter(h http.Header, now time.Time) time.Duration {
+	if v := h.Get("Retry-After"); v != "" {
+		if s, err := strconv.Atoi(v); err == nil {
+			return time.Duration(s) * time.Second
+		}
+		if t, err := http.ParseTime(v); err == nil {
+			return t.Sub(now)
+		}
+	}
+	if v := h.Get("X-RateLimit-Reset"); v != "" {
+		if s, err := strconv.ParseInt(v, 10, 64); err == nil {
+			if d := time.Unix(s, 0).Sub(now); d > 0 {
+				return d
+			}
+		}
+	}
+	return 0
+}
+
+func backoff(attempt int) time.Duration {
+	d := firstBackoff << attempt
+	if d > maxBackoff || d <= 0 {
+		d = maxBackoff
+	}
+	// Up to 25% jitter.
+	return d + time.Duration(rand.Int64N(int64(d/4)+1))
+}
+
+// acquire waits for a free slot and the provider's next start time.
+func (c *Client) acquire(ctx context.Context) (func(), error) {
+	select {
+	case c.sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	release := func() { <-c.sem }
+	for {
+		c.mu.Lock()
+		now := c.Now()
+		if now.Before(c.brokenUntil) {
+			until := c.brokenUntil
+			c.mu.Unlock()
+			release()
+			return nil, fmt.Errorf("%w: %s until %s", ErrUnavailable, c.Name, until.Format(time.Kitchen))
+		}
+		wait := c.next.Sub(now)
+		if wait <= 0 {
+			c.next = now.Add(c.interval)
+			c.mu.Unlock()
+			return release, nil
+		}
+		c.mu.Unlock()
+		if err := c.Sleep(ctx, wait); err != nil {
+			release()
+			return nil, err
+		}
+	}
+}
+
+// pause holds every request to this provider for d.
+func (c *Client) pause(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t := c.Now().Add(d); t.After(c.next) {
+		c.next = t
+	}
+}
+
+// PauseUntil holds every request until t, for providers that announce
+// their remaining quota (Hardcover, AniList).
+func (c *Client) PauseUntil(t time.Time) {
+	c.pause(t.Sub(c.Now()))
+}
+
+func (c *Client) succeeded() {
+	c.mu.Lock()
+	c.failures = 0
+	c.mu.Unlock()
+}
+
+func (c *Client) failed() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failures++
+	if c.failures >= breakAfter {
+		c.brokenUntil = c.Now().Add(breakFor)
+		c.failures = 0
+		c.Log.Warn("provider parked after repeated failures", "provider", c.Name, "until", c.brokenUntil)
+	}
+}
+
+// Status is a provider's health for the settings page.
+type Status struct {
+	Name        string
+	BrokenUntil time.Time // zero if working
+}
+
+// Status reports whether the breaker is open.
+func (c *Client) Status() Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := Status{Name: c.Name}
+	if c.Now().Before(c.brokenUntil) {
+		s.BrokenUntil = c.brokenUntil
+	}
+	return s
+}
+
+// Cache stores provider responses in the database.
+type Cache struct {
+	DB *sql.DB
+}
+
+const tsLayout = "2006-01-02T15:04:05Z"
+
+// Get returns a live cached body.
+func (c *Cache) Get(ctx context.Context, provider, key string, now time.Time) ([]byte, bool, error) {
+	var body []byte
+	err := c.DB.QueryRowContext(ctx, `SELECT body FROM provider_cache WHERE provider = ? AND key = ? AND expires_at > ?`,
+		provider, key, now.UTC().Format(tsLayout)).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	return body, err == nil, err
+}
+
+// Put stores a body for ttl.
+func (c *Cache) Put(ctx context.Context, provider, key string, body []byte, now time.Time, ttl time.Duration) error {
+	_, err := c.DB.ExecContext(ctx, `INSERT INTO provider_cache (provider, key, body, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (provider, key) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at`,
+		provider, key, body, now.UTC().Format(tsLayout), now.Add(ttl).UTC().Format(tsLayout))
+	return err
+}
+
+// Prune deletes expired entries.
+func (c *Cache) Prune(ctx context.Context, now time.Time) (int64, error) {
+	res, err := c.DB.ExecContext(ctx, `DELETE FROM provider_cache WHERE expires_at <= ?`, now.UTC().Format(tsLayout))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// BodyKey makes a cache key for a POST: the endpoint plus a hash of the
+// body (e.g. a GraphQL query and its variables).
+func BodyKey(endpoint string, body []byte) string {
+	sum := sha256.Sum256(body)
+	return "POST " + endpoint + " " + hex.EncodeToString(sum[:12])
+}

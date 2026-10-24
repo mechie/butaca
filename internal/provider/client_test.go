@@ -1,0 +1,231 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db"
+)
+
+// fakeClock advances only when the client sleeps.
+type fakeClock struct {
+	now   time.Time
+	slept []time.Duration
+}
+
+func (f *fakeClock) Now() time.Time { return f.now }
+func (f *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	f.slept = append(f.slept, d)
+	f.now = f.now.Add(d)
+	return ctx.Err()
+}
+
+func newCache(t *testing.T) *Cache {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	return &Cache{DB: d}
+}
+
+func testClient(t *testing.T, lim Limits, cache *Cache) (*Client, *fakeClock) {
+	clock := &fakeClock{now: time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)}
+	c := NewClient("test", "Butaca/test", lim, cache, slog.New(slog.DiscardHandler))
+	c.Now, c.Sleep = clock.Now, clock.Sleep
+	return c, clock
+}
+
+func TestCacheAndPacing(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("User-Agent") != "Butaca/test" {
+			t.Errorf("User-Agent %q", r.Header.Get("User-Agent"))
+		}
+		w.Write([]byte(r.URL.Query().Get("q")))
+	}))
+	defer srv.Close()
+	c, clock := testClient(t, Limits{Interval: 250 * time.Millisecond}, newCache(t))
+	ctx := t.Context()
+
+	get := func(q string) string {
+		t.Helper()
+		b, err := c.Do(ctx, Request{URL: srv.URL + "?q=" + q, CacheKey: "q=" + q, TTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if get("a") != "a" {
+		t.Fatal("wrong body")
+	}
+	if get("a") != "a" {
+		t.Fatal("wrong cached body")
+	}
+	if hits.Load() != 1 {
+		t.Errorf("cached request hit the server %d times", hits.Load())
+	}
+	get("b")
+	if len(clock.slept) != 1 || clock.slept[0] != 250*time.Millisecond {
+		t.Errorf("pacing slept %v", clock.slept)
+	}
+	// Expired entries are fetched again and pruned.
+	clock.now = clock.now.Add(2 * time.Hour)
+	get("a")
+	if hits.Load() != 3 {
+		t.Errorf("expired entry not refetched: %d hits", hits.Load())
+	}
+	n, err := c.Cache.Prune(ctx, clock.now)
+	if err != nil || n != 1 {
+		t.Errorf("pruned %d, %v", n, err)
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	c, clock := testClient(t, Limits{}, nil)
+	b, err := c.Do(t.Context(), Request{URL: srv.URL})
+	if err != nil || string(b) != "ok" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if len(clock.slept) != 1 || clock.slept[0] != 7*time.Second {
+		t.Errorf("slept %v, want Retry-After's 7s", clock.slept)
+	}
+}
+
+func TestRateLimitBeyondDeadline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "120")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c, clock := testClient(t, Limits{}, nil)
+	clock.now = time.Now() // the deadline is on the real clock
+	ctx, cancel := context.WithDeadline(t.Context(), clock.now.Add(10*time.Second))
+	defer cancel()
+	if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("got %v", err)
+	}
+	// The pause holds the next request too.
+	c.Do(t.Context(), Request{URL: srv.URL + "/other"})
+	if len(clock.slept) == 0 || clock.slept[0] < 119*time.Second {
+		t.Errorf("next request didn't wait out the pause: %v", clock.slept)
+	}
+}
+
+func TestBreaker(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	c, clock := testClient(t, Limits{}, nil)
+	ctx := t.Context()
+	// 404s don't count against the provider.
+	for range 10 {
+		if _, err := c.Do(ctx, Request{URL: srv.URL + "/missing"}); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("404: %v", err)
+		}
+	}
+	for i := range breakAfter {
+		var se *StatusError
+		if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.As(err, &se) || se.Status != 400 {
+			t.Fatalf("failure %d: %v", i, err)
+		}
+	}
+	before := hits.Load()
+	if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("breaker open: %v", err)
+	}
+	if hits.Load() != before {
+		t.Error("open breaker still called the provider")
+	}
+	if c.Status().BrokenUntil.IsZero() {
+		t.Error("status doesn't show the breaker")
+	}
+	clock.now = clock.now.Add(breakFor + time.Second)
+	if _, err := c.Do(ctx, Request{URL: srv.URL + "/missing"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after the break: %v", err)
+	}
+}
+
+func TestServerErrorsRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	c, clock := testClient(t, Limits{}, nil)
+	if b, err := c.Do(t.Context(), Request{URL: srv.URL}); err != nil || string(b) != "ok" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if len(clock.slept) != 2 || clock.slept[0] < firstBackoff || clock.slept[1] < 2*firstBackoff {
+		t.Errorf("backoff %v", clock.slept)
+	}
+}
+
+func TestErrorsHideQuery(t *testing.T) {
+	c, _ := testClient(t, Limits{}, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	c.HTTP.Transport = failingTransport{}
+	_, err := c.Do(ctx, Request{URL: "https://api.example.com/search?api_key=SECRET"})
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("error %v", err)
+	}
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestRetryAfterParsing(t *testing.T) {
+	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	h := http.Header{}
+	if retryAfter(h, now) != 0 {
+		t.Error("empty header")
+	}
+	h.Set("Retry-After", now.Add(30*time.Second).Format(http.TimeFormat))
+	if d := retryAfter(h, now); d != 30*time.Second {
+		t.Errorf("HTTP date: %v", d)
+	}
+	h = http.Header{}
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(time.Minute).Unix(), 10))
+	if d := retryAfter(h, now); d != time.Minute {
+		t.Errorf("reset header: %v", d)
+	}
+}
