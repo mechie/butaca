@@ -1,0 +1,288 @@
+// Command butaca is a self-hosted tracker for what you watch, read, play
+// and listen to.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata" // TZ works in images without zoneinfo
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `usage: butaca <command> [flags]
+
+commands:
+  serve        run the app (applies pending migrations first)
+  migrate      apply pending migrations
+  snapshot     write a verified snapshot to the backup folder and prune old ones
+  sql QUERY    run one read-only query and print the result
+  healthcheck  exit 0 if the running app reports healthy
+  version      print the version
+
+environment:
+  BUTACA_DATA_DIR        database folder (default /data)
+  BUTACA_BACKUP_DIR      snapshot folder (default /backups)
+  BUTACA_ADDR            listen address (default :8080)
+  BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
+  BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
+  BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
+  TZ                     time zone for snapshot names and schedule
+`
+
+func main() {
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, "butaca:", err)
+		return 2
+	}
+	cmd, rest := args[0], args[1:]
+	// The server logs to stdout (the container log); other commands keep
+	// stdout for their output.
+	logOut := stderr
+	if cmd == "serve" {
+		logOut = stdout
+	}
+	log := slog.New(slog.NewJSONHandler(logOut, &slog.HandlerOptions{Level: cfg.LogLevel}))
+
+	switch cmd {
+	case "serve":
+		err = serve(ctx, cfg, log)
+	case "migrate":
+		err = migrate(ctx, cfg, log, stdout)
+	case "snapshot":
+		err = snapshot(ctx, cfg, stdout)
+	case "sql":
+		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
+	case "healthcheck":
+		err = healthcheck(ctx, cfg)
+	case "version":
+		fmt.Fprintln(stdout, version)
+	case "help", "-h", "-help", "--help":
+		fmt.Fprint(stdout, usage)
+	default:
+		fmt.Fprintf(stderr, "butaca: unknown command %q\n\n%s", cmd, usage)
+		return 2
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "butaca:", err)
+		return 1
+	}
+	return 0
+}
+
+type config struct {
+	DataDir, BackupDir string
+	Addr               string
+	AllowedLogins      []string
+	SnapshotHour       int
+	SnapshotMin        int
+	LogLevel           slog.Level
+}
+
+func (c config) dbPath() string { return filepath.Join(c.DataDir, "butaca.db") }
+
+func loadConfig(getenv func(string) string) (config, error) {
+	get := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(key)); v != "" {
+			return v
+		}
+		return def
+	}
+	c := config{
+		DataDir:   get("BUTACA_DATA_DIR", "/data"),
+		BackupDir: get("BUTACA_BACKUP_DIR", "/backups"),
+		Addr:      get("BUTACA_ADDR", ":8080"),
+	}
+	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			c.AllowedLogins = append(c.AllowedLogins, l)
+		}
+	}
+	var err error
+	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
+		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)
+	}
+	if err := c.LogLevel.UnmarshalText([]byte(get("BUTACA_LOG_LEVEL", "info"))); err != nil {
+		return c, fmt.Errorf("BUTACA_LOG_LEVEL: %w", err)
+	}
+	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
+	}
+	return c, nil
+}
+
+func serve(ctx context.Context, cfg config, log *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	d, err := db.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if _, err := migrateWithSnapshot(ctx, cfg, d, log); err != nil {
+		return err
+	}
+
+	if len(cfg.AllowedLogins) == 0 {
+		log.Warn("BUTACA_ALLOWED_LOGINS is empty: every request will be refused; copy the login from a refused request's log line")
+	}
+	log.Info("starting", "version", version, "addr", cfg.Addr, "allowed_logins", len(cfg.AllowedLogins))
+
+	nightly := &jobs.Nightly{
+		DB: d, Dir: cfg.BackupDir,
+		Hour: cfg.SnapshotHour, Min: cfg.SnapshotMin,
+		Retention: db.DefaultRetention, Log: log,
+	}
+	jobsDone := make(chan struct{})
+	go func() {
+		defer close(jobsDone)
+		nightly.Run(ctx)
+	}()
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           web.New(web.Config{DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version}),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
+
+	select {
+	case err := <-errc:
+		stop()
+		<-jobsDone
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = srv.Shutdown(shutCtx)
+	<-jobsDone
+	return err
+}
+
+// migrateWithSnapshot applies pending migrations, first taking a snapshot
+// unless the database is new. If the snapshot fails, nothing is migrated.
+func migrateWithSnapshot(ctx context.Context, cfg config, d *sql.DB, log *slog.Logger) ([]db.Migration, error) {
+	pending, err := db.Pending(ctx, d, db.Migrations)
+	if err != nil || len(pending) == 0 {
+		return nil, err
+	}
+	current, err := db.SchemaVersion(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if current > 0 {
+		path, err := db.Snapshot(ctx, d, cfg.BackupDir, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("snapshot before migrating: %w", err)
+		}
+		log.Info("snapshot before migrating", "path", path)
+	}
+	applied, err := db.Migrate(ctx, d, db.Migrations)
+	for _, m := range applied {
+		log.Info("migration applied", "name", m.Name)
+	}
+	return applied, err
+}
+
+func migrate(ctx context.Context, cfg config, log *slog.Logger, stdout io.Writer) error {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return err
+	}
+	d, err := db.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	applied, err := migrateWithSnapshot(ctx, cfg, d, log)
+	for _, m := range applied {
+		fmt.Fprintln(stdout, "applied", m.Name)
+	}
+	if err == nil && len(applied) == 0 {
+		fmt.Fprintln(stdout, "up to date")
+	}
+	return err
+}
+
+func snapshot(ctx context.Context, cfg config, stdout io.Writer) error {
+	// Open would create a missing database; a snapshot of nothing is a
+	// mistake (wrong BUTACA_DATA_DIR), not a backup.
+	if _, err := os.Stat(cfg.dbPath()); err != nil {
+		return err
+	}
+	d, err := db.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	now := time.Now()
+	path, err := db.Snapshot(ctx, d, cfg.BackupDir, now)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, path)
+	removed, err := db.Prune(cfg.BackupDir, db.DefaultRetention, now)
+	for _, p := range removed {
+		fmt.Fprintln(stdout, "pruned", p)
+	}
+	return err
+}
+
+func healthcheck(ctx context.Context, cfg config) error {
+	_, port, _ := net.SplitHostPort(cfg.Addr)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/healthz", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz: %s", resp.Status)
+	}
+	return nil
+}
