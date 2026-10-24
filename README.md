@@ -4,9 +4,9 @@ A self-hosted tracker for everything you watch, read, play and listen to.
 One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
 
-Status: **M0** (skeleton). It serves a page that shows who you are signed
-in as, takes nightly snapshots, and has a read-only SQL hook. Nothing to
-track yet.
+Status: **M1 in progress**. The database schema is in place (see
+[`docs/schema.md`](docs/schema.md)), queryable with `butaca sql`; the
+tracking UI is not yet. It takes nightly snapshots.
 
 ## Commands
 
@@ -20,7 +20,9 @@ butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```
 
-In the container: `docker exec butaca butaca sql "SELECT * FROM schema_migrations"`.
+In the container: `docker exec butaca butaca sql "SELECT * FROM v_library"`.
+[`docs/schema.md`](docs/schema.md) describes the tables and views, with
+example queries.
 
 `butaca sql` opens the database with `mode=ro` and `query_only`, sets
 `SQLITE_LIMIT_ATTACHED` to 0, installs an authorizer that allows only
@@ -149,8 +151,9 @@ govulncheck; the exact commands and tool versions are in
 the SQLite driver comparison; it isn't part of the build.
 
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
-hardening, migrations, snapshots, restore), `internal/db/migrations`
-(numbered SQL files, embedded), `internal/web` (handlers, middleware,
+hardening, migrations, change-log triggers, snapshots, restore),
+`internal/db/migrations` (numbered SQL files, embedded; what they define
+is described in [`docs/schema.md`](docs/schema.md)), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.

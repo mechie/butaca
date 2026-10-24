@@ -1,0 +1,215 @@
+# Schema
+
+What's in Butaca's database and how to query it. The tables are defined in
+`internal/db/migrations/`; this page says what they mean.
+
+Query the live database read-only with
+`docker exec butaca butaca sql "<query>"` (add `-json` for JSON), or a
+snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
+
+## Conventions
+
+- **Fuzzy dates** are text: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, checked on
+  write. They sort correctly as strings (`2019` < `2019-03` < `2019-03-14`)
+  and have generated year columns (`started_year`, `finished_year`,
+  `year`, `release_year`). They are local calendar dates with no time zone.
+- **System timestamps** (`created_at`, `updated_at`, `deleted_at`,
+  `change_log.at`) are UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+- **Soft delete.** User-editable tables have `deleted_at`; a row with it
+  set is in the Trash. Every query must filter `deleted_at IS NULL`. The
+  `v_*` views already do, and are the easiest place to start.
+- **Change log.** Every insert, update and delete on user data writes a
+  `change_log` row (table, row id, op, the row before and after as JSON) in
+  the same transaction, through triggers. `op` is `insert`, `update`,
+  `delete` (soft delete, or a link removed), `restore` or `purge`.
+- **Users.** Several users can share one database. Works are shared;
+  everything else belongs to a user, directly (`user_id`) or through a
+  library entry. Filter by `user_id` (`SELECT id, auth_subject FROM
+  users`). The examples below use user 1.
+
+## Tables
+
+| Table | One row per | Notes |
+| --- | --- | --- |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. |
+| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. |
+| `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
+| `pass_people` | companion on a pass | → `people`. |
+| `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. |
+| `recommendations` | recommendation of an entry | By a person (`person_id`) or something else (`free_text`). |
+| `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
+| `tags`, `entry_tags` | tag; tag on an entry | |
+| `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`. The user is the player with `is_self = 1`. |
+| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared. |
+| `change_log` | change | See above. |
+| `users` | user | `auth_subject` is the Tailscale login. |
+
+Imported rows carry `source_ref` (where they came from) and, for entries
+and passes, `source_order` (position in the source list).
+
+## Views
+
+- `v_passes`: live passes of live entries, plus `user_id` and `work_id`.
+- `v_entry_years(entry_id, year, via, pass_id)`: **year membership**, the
+  single definition of "consumed in year Y". An entry counts in Y when a
+  pass started or finished in Y; when a pass that isn't ongoing spans Y
+  (an `in_progress` pass with no finish extends to the current year); when
+  an activity row is dated in Y; or, for board games, when a play is.
+  Ongoing passes count only through their start, finish and activity rows,
+  so a serial paused for years doesn't claim them. Several rows can give
+  the same year: use `DISTINCT entry_id, year`.
+- `v_latest_pass(entry_id, pass_id, status, ongoing)`: the entry's latest
+  pass (by finish date, else start date, then creation).
+- `v_current_score(entry_id, score)`: the score shown for an entry. The
+  board-game score, else the most recent scored pass's.
+- `v_library`: one row per live entry with `type`, `title`, `status` (the
+  latest pass's; a show is `done` when every season has a done pass; NULL
+  if no passes), `ongoing`, `score`, `pass_count`, `repeated` (consumed more
+  than once: a repeat pass, or two passes of the same work or season),
+  `first_year`/`last_year`, `last_finished`, `seasons_total`/`seasons_done`,
+  and comma-joined `recommenders`, `companions`, `tags`.
+
+## Example queries
+
+The acceptance questions, answered in SQL. `internal/db/schema_test.go`
+runs each of these against sample data, so they stay correct.
+
+### 1. Top 10 books finished 2023–2026, by score
+
+```sql
+SELECT l.title, l.score, max(p.finished) AS finished
+FROM v_library l JOIN v_passes p ON p.entry_id = l.entry_id
+WHERE l.user_id = 1 AND l.type = 'book'
+  AND p.status = 'done' AND p.finished_year BETWEEN 2023 AND 2026
+GROUP BY l.entry_id
+ORDER BY l.score DESC NULLS LAST, l.title
+LIMIT 10
+```
+
+### 2. Everything consumed in 2025, by type
+
+```sql
+SELECT l.title, l.type, l.status, l.score
+FROM v_library l
+WHERE l.user_id = 1
+  AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2025)
+ORDER BY l.type, l.score DESC NULLS LAST, l.title
+```
+
+### 3. The game backlog in priority order
+
+```sql
+SELECT title FROM v_library
+WHERE user_id = 1 AND in_backlog = 1 AND type = 'game'
+ORDER BY backlog_rank
+```
+
+### 4. In progress right now, ongoing marked
+
+```sql
+SELECT title, type, ongoing FROM v_library
+WHERE user_id = 1 AND status = 'in_progress'
+ORDER BY ongoing, title
+```
+
+### 5. Everything Sam recommended, with scores and the average
+
+A name can also be looked up through aliases:
+`pe.id IN (SELECT person_id FROM person_aliases WHERE user_id = 1 AND alias = 'S')`.
+
+```sql
+SELECT l.title, l.type, l.score, round(avg(l.score) OVER (), 1) AS average
+FROM v_library l
+WHERE l.user_id = 1 AND l.entry_id IN (
+  SELECT r.entry_id FROM recommendations r JOIN people pe ON pe.id = r.person_id
+  WHERE r.deleted_at IS NULL AND pe.deleted_at IS NULL AND pe.user_id = 1 AND pe.name = 'Sam')
+ORDER BY l.score DESC NULLS LAST, l.title
+```
+
+### 6. Everything watched with Sam in 2024
+
+```sql
+SELECT DISTINCT l.title, l.type
+FROM v_entry_years y
+JOIN pass_people pp ON pp.pass_id = y.pass_id
+JOIN people pe ON pe.id = pp.person_id AND pe.deleted_at IS NULL
+JOIN v_library l ON l.entry_id = y.entry_id
+WHERE l.user_id = 1 AND pe.name = 'Sam' AND y.year = 2024
+  AND l.type IN ('movie', 'show')
+ORDER BY l.title
+```
+
+### 7. Shows with a season started but never finished
+
+```sql
+SELECT l.title, s.sort_index AS season, group_concat(p.status) AS statuses
+FROM v_passes p
+JOIN works s ON s.id = p.season_work_id
+JOIN v_library l ON l.entry_id = p.entry_id
+WHERE l.user_id = 1
+GROUP BY p.entry_id, p.season_work_id
+HAVING sum(p.status = 'done') = 0
+ORDER BY l.title, season
+```
+
+### 8. Consumed more than once, with each pass's score and notes
+
+```sql
+SELECT l.title, s.sort_index AS season, p.started, p.finished, p.score, p.is_repeat, p.notes
+FROM v_library l
+JOIN v_passes p ON p.entry_id = l.entry_id
+LEFT JOIN works s ON s.id = p.season_work_id
+WHERE l.user_id = 1 AND l.repeated
+ORDER BY l.title, season, coalesce(p.finished, p.started)
+```
+
+### 9. Games played over 50 hours, and which were 100%'d
+
+```sql
+SELECT w.title, max(p.hours) AS hours, max(p.completion = '100%') AS hundred_percent
+FROM v_passes p JOIN works w ON w.id = p.work_id
+WHERE p.user_id = 1 AND w.type = 'game'
+GROUP BY p.entry_id
+HAVING max(p.hours) > 50
+ORDER BY hours DESC
+```
+
+### 10. Board game plays in 2026: count per game and win rate
+
+A competitive play is a win when the user's player row has `is_winner`; a
+co-op play when `outcome = 'coop_win'`.
+
+```sql
+SELECT w.title, count(*) AS plays,
+  round(100.0 * sum(CASE pl.outcome
+    WHEN 'coop_win' THEN 1
+    WHEN 'coop_loss' THEN 0
+    ELSE coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0)
+  END) / count(*)) AS win_pct
+FROM plays pl
+JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
+JOIN works w ON w.id = e.work_id
+WHERE e.user_id = 1 AND pl.deleted_at IS NULL AND pl.year = 2026
+GROUP BY e.id
+ORDER BY plays DESC, w.title
+```
+
+### 11. Live shows seen in Lisbon vs. Chicago
+
+```sql
+SELECT p.details ->> 'city' AS city, w.title, p.finished
+FROM v_passes p JOIN works w ON w.id = p.work_id
+WHERE p.user_id = 1 AND w.type = 'live_event'
+  AND p.details ->> 'city' IN ('Lisbon', 'Chicago')
+ORDER BY city, p.finished
+```
+
+### 12. Podcasts listened to in 2025, and which were finished
+
+```sql
+SELECT l.title, l.status = 'done' AS finished
+FROM v_library l
+WHERE l.user_id = 1 AND l.type = 'podcast'
+  AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2025)
+ORDER BY l.title
+```

@@ -149,7 +149,13 @@ func apply(ctx context.Context, db *sql.DB, m Migration) (bool, error) {
 	if done {
 		return false, nil
 	}
+	if err := dropAuditTriggers(ctx, tx); err != nil {
+		return false, err
+	}
 	if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
+		return false, err
+	}
+	if err := createAuditTriggers(ctx, tx); err != nil {
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx,
