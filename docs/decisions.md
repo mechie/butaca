@@ -4,20 +4,37 @@ Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
 ### 2026-10-24: Served by a Tailscale sidecar over a Unix socket
-Supersedes "Served on its own origin via Tailscale Serve" (2026-10-23) for
-the transport; the reasons for an own origin still hold. On Docker Desktop,
-any container can reach the host's loopback-published ports through
-`host.docker.internal`, so with Serve on the host every container in the
-stack could forge `Tailscale-User-Login`. Now a `tailscale/tailscale`
-sidecar joins the tailnet as its own tagged node and runs Serve, proxying
-to Butaca's Unix socket (`BUTACA_ADDR=unix:/run/butaca/butaca.sock`) in a
-volume only the two containers mount. Butaca has no TCP listener at all.
-Not a shared network namespace (`network_mode: service:`): when the
-sidecar restarted on its own, Butaca stayed in the dead namespace, passing
-its own healthcheck while Serve returned 502. With the socket, either side
-restarts independently (tested both ways). Cost: a second container
-(~18 MB RAM), an auth key, and a new URL (`<hostname>.<tailnet>.ts.net`).
-Identity headers work with a tagged serving node (verified).
+A `tailscale/tailscale` sidecar joins the tailnet as its own tagged node
+(`https://<hostname>.<tailnet>.ts.net`) and runs Serve, proxying to
+Butaca's Unix socket (`BUTACA_ADDR=unix:/run/butaca/butaca.sock`) in a
+volume only the two containers mount. Butaca has no TCP listener.
+- Its own origin: separate cookies, CSP, service-worker scope and PWA
+  install from anything else on the host; no base-path plumbing.
+- Not Serve on the host with a loopback-published port (the first M0
+  deployment): on Docker Desktop every container can reach the host's
+  loopback ports through `host.docker.internal`, so any of them could
+  forge `Tailscale-User-Login`.
+- Not a shared network namespace (`network_mode: service:`): when the
+  sidecar restarted by itself, Butaca stayed in the dead namespace, passed
+  its own healthcheck, and Serve returned 502. With the socket, either
+  side restarts independently (tested both ways).
+- Identity headers arrive with a tagged serving node (verified); only
+  requests *from* tagged devices lack them.
+- Cost: a second container (~18 MB RAM) and an auth key used once.
+
+### 2026-10-24: Nightly snapshot on a timer, not a jobs table
+The spec's `jobs` table has no design yet and M0 has one job, so the
+snapshot runs from a wall-clock check once a minute (robust to sleep and
+DST), plus a catch-up at startup when the newest snapshot is over a day
+old. The jobs table arrives with M2's first provider job; the snapshot can
+move onto it then.
+
+### 2026-10-24: TMDB's AI clause needs no special handling
+TMDB forbids using its content "in connection with" an AI application.
+Butaca itself never sends TMDB data to an AI service. An assistant reading
+the owner's already-stored data through `butaca sql` or a snapshot makes
+no TMDB requests, which the owner judged equivalent to opening an archived
+file. So no columns are blanked for the `sql` hook.
 
 ### 2026-10-24: Personal information is never tracked
 So the repo can go public without rewriting history. See "Keep this repo
@@ -75,14 +92,10 @@ the same letter can mean different people in different codes, so codes are
 whole tokens. `person_aliases(user_id, alias, person_id)`, one alias → many
 people, instead of `people.aliases JSON`.
 
-### 2026-10-23: Served on its own origin via Tailscale Serve
-Butaca gets its own Tailscale Serve HTTPS port → a loopback-only container
-port, not a path prefix behind a shared reverse proxy. Own cookies, CSP,
-service-worker scope and PWA install; no base-path plumbing.
-
 ### 2026-10-23: Identity from `Tailscale-User-Login`, from M0
-Serve sets it and strips client-supplied copies; the app binds loopback
-only and allow-lists logins (`BUTACA_ALLOWED_LOGINS`). Real per-user
+Serve sets it and strips client-supplied copies; nothing but Serve can
+reach the app (see the sidecar entry), and it allow-lists logins
+(`BUTACA_ALLOWED_LOGINS`). Real per-user
 identity at no cost, so multi-user later is a data change. Fallback
 (passkeys/argon2id) only if Serve is ever replaced.
 
@@ -92,17 +105,20 @@ modules from one author + `x/sys`, vs 7 from 5) and a per-connection init
 hook. modernc stays the fallback; DSNs are identical.
 
 ### 2026-10-23: `butaca sql` hardening
-`mode=ro`, `query_only=1`, `SQLITE_LIMIT_ATTACHED=0`, and an authorizer
-denying ATTACH and PRAGMA writes. The spike showed ro + query_only alone
-still allows ATTACH (which can create files and read other databases).
+`mode=ro`, `query_only=1`, `SQLITE_LIMIT_ATTACHED=0`, an authorizer that
+allows only reads, functions and read-only pragmas, one statement per
+call, and a refusal of anything `sqlite3_stmt_readonly` rejects. The spike
+showed ro + query_only alone still allows ATTACH (which can create files
+and read other databases); `VACUUM INTO` also works on a read-only
+connection and writes a new file.
 
 ### 2026-10-23: Go 1.27
-Current stable 1.27.3. `net/http.CrossOriginProtection` (1.25+) verified.
+For `net/http.CrossOriginProtection` (1.25+), verified in the spike.
 
 ### 2026-10-23: Snapshots as `.sqlite3` files on a host bind mount
 `VACUUM INTO` output is in rollback-journal mode, so stock `sqlite3` opens
-it with no `-wal`/`-shm`. Check that the host's backup tool doesn't exclude
-the extension.
+it with no `-wal`/`-shm`. The live database stays in a named volume (see
+`research/infra.md`).
 
 ### 2026-10-23: Provider pacing well below published limits
 See `research/providers.md`. Self-pace TMDB (no rate headers), obey

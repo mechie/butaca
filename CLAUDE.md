@@ -8,15 +8,22 @@ as a PWA, reachable over a tailnet only.
 owner's spec, data and machine details, which are deliberately kept out of
 this repo.
 
+## Where things stand
+
+M0 (skeleton, deployment, backups, CI) is done; see `README.md` for what
+exists and how it runs. M1 is next: the schema in the spec plus the
+amendments in `docs/decisions.md` (`person_aliases`, `passes.is_repeat`,
+`source_order`). The year-membership view in `research/spike/schema.sql`
+passes its tests and is the starting point for `v_entry_years`.
+
 ## Read first
 
 - `docs/decisions.md`: what has been decided and why. Check it before
   re-deciding anything.
-- `docs/kickoff.md`: the M0 plan (layout, Dockerfile, compose, CI).
 - `docs/research/providers.md`: metadata providers' limits, terms and the
-  request budgets Butaca uses.
-- `docs/research/infra.md`: SQLite driver choice, deployment behind
-  Tailscale Serve, backups, PWA notes.
+  request budgets Butaca uses (needed from M2).
+- `docs/research/infra.md`: why the deployment, storage and SQLite driver
+  look the way they do.
 - `research/spike/`: driver spike (`go test ./...` there).
 
 ## Keep this repo publishable
@@ -43,3 +50,9 @@ When in doubt, put it in `private/`.
 - **No Node, no npm, no build step** for the frontend.
 - **Nothing is hard-deleted**; every write also writes `change_log` in the
   same transaction (from M1).
+- **Docs before a PR.** Before opening any non-trivial PR, reread the docs
+  it touches, here and in `private/`. Fix what the change made stale, and
+  cut what no longer helps: finished plans, one-off incidents, history
+  that `git log` already keeps, and anything that repeats the code or
+  another doc. Every session reads these files, so each line should help
+  someone act or avoid a mistake.

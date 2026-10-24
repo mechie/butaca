@@ -79,8 +79,7 @@ progress page.
     not its user data).
   - **Must not use TMDB content "in connection with … a machine learning
     (ML) or artificial intelligence (AI) based Application"**, training
-    included. See the decision note in `../decisions.md`: keep TMDB-sourced
-    fields out of what Claude reads.
+    included. How Butaca treats this: `../decisions.md`.
   - Attribution: an approved TMDB logo, less prominent than Butaca's own
     mark, plus the notice "This product uses the TMDB API but is not endorsed
     or certified by TMDB." on an About/Credits page. Link to

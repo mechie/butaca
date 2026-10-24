@@ -53,12 +53,9 @@ outside the repo.
   a Unix socket in a volume only the two containers mount. Butaca listens
   on no TCP port and publishes none: other containers, and processes on the
   host, have nothing to connect to. What remains trusted is the Docker
-  engine and whoever can run `docker` on the host.
-- Publishing a loopback port instead (`127.0.0.1:<port>:8080` with Serve on
-  the host) is weaker on Docker Desktop: every container can reach the
-  host's loopback ports through `host.docker.internal` and forge the
-  header. That was verified on a test deployment and is why the sidecar
-  exists.
+  engine and whoever can run `docker` on the host. Don't swap this for a
+  published loopback port with Serve on the host: on Docker Desktop every
+  container can reach those (see `docs/decisions.md`).
 - `/healthz` needs no identity (the container's healthcheck calls it) and
   reveals nothing but whether the database answers. It is reachable from
   the tailnet.
@@ -131,30 +128,11 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Done once on a real deployment, as M0 requires.
-
-**2026-10-24**, image 0.0.1, Docker Desktop (WSL2) on Windows, backups on a
-bind-mounted host folder:
-
-1. The container's first start applied `0001_init.sql` and wrote the
-   catch-up snapshot `butaca-20261024-011516.sqlite3` (8 KB).
-2. Checked the snapshot from the host with an unrelated SQLite build
-   (Python's `sqlite3`, SQLite 3.45): `integrity_check` = `ok`,
-   `journal_mode` = `delete`, `application_id` = Butaca's,
-   `schema_migrations` readable.
-3. `docker compose stop butaca`: graceful shutdown, and SQLite removed the
-   `-wal`/`-shm` files.
-4. `docker compose run --rm --no-deps butaca restore butaca-20261024-011516.sqlite3`:
-   moved the old database to `/data/replaced-20261024-011811/`, restored
-   the snapshot, exit 0.
-5. `docker compose start butaca`: healthy within a minute, the page through
-   Serve showed the signed-in login, and `docker exec butaca butaca sql
-   "SELECT * FROM schema_migrations"` showed the original `applied_at`.
-6. The same `restore` with the app running refused with "database looks in
-   use", exit 1, and changed nothing.
-
-M0 has no user data, so this exercised the mechanics only. Repeat it once
-M1 holds real entries.
+Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above.
+The snapshot also passed `integrity_check` under an unrelated SQLite build
+on the host, and `restore` refused to run while the app was up. The
+database held no user data yet, so repeat the drill once M1 has real
+entries.
 
 ## Development
 
@@ -163,11 +141,11 @@ Go 1.27. No CGO, no Node, no frontend build step.
 ```
 go test ./...
 go vet ./...
-go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 ```
 
-Tests never touch the network. `research/spike/` is a separate module with
+CI also runs gofmt, `go mod tidy -diff`, staticcheck, `go test -race` and
+govulncheck; the exact commands and tool versions are in
+`.github/workflows/ci.yml`. Tests never touch the network. `research/spike/` is a separate module with
 the SQLite driver comparison; it isn't part of the build.
 
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
