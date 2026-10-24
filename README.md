@@ -38,7 +38,7 @@ outside the repo.
 | `BUTACA_ALLOWED_LOGINS` | (none) | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
 | `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
-| `BUTACA_ADDR` | `:8080` | Listen address inside the container. |
+| `BUTACA_ADDR` | `:8080` | `host:port`, or `unix:/path` for a Unix socket (the compose setup). |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names and the schedule. |
@@ -48,16 +48,20 @@ outside the repo.
 - **Identity** comes from the `Tailscale-User-Login` header that Tailscale
   Serve adds (and strips from client requests). Requests without it, or
   with a login not in `BUTACA_ALLOWED_LOGINS`, get 403. This is only safe
-  if nothing but Serve can reach the app's port, so the container publishes
-  it on `127.0.0.1` only and sits on its own Docker network, out of reach
-  of the stack's other containers by name. Anything running on the host can
-  still forge the header; the host is the trust boundary. **On Docker
-  Desktop that includes every container**: they can reach the host's
-  loopback ports through `host.docker.internal` (verified: another
-  container in the stack got `/healthz` that way). On a Linux engine,
-  loopback-published ports aren't reachable from containers by default.
+  if nothing but Serve can reach the app. So Serve runs in a Tailscale
+  sidecar container that is its own tailnet node, and talks to Butaca over
+  a Unix socket in a volume only the two containers mount. Butaca listens
+  on no TCP port and publishes none: other containers, and processes on the
+  host, have nothing to connect to. What remains trusted is the Docker
+  engine and whoever can run `docker` on the host.
+- Publishing a loopback port instead (`127.0.0.1:<port>:8080` with Serve on
+  the host) is weaker on Docker Desktop: every container can reach the
+  host's loopback ports through `host.docker.internal` and forge the
+  header. That was verified on a test deployment and is why the sidecar
+  exists.
 - `/healthz` needs no identity (the container's healthcheck calls it) and
-  reveals nothing but whether the database answers.
+  reveals nothing but whether the database answers. It is reachable from
+  the tailnet.
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
   Every response carries a strict same-origin Content-Security-Policy.
 - Logs carry the login, method, path and status; never other headers,
@@ -66,18 +70,25 @@ outside the repo.
 ## Deploying
 
 Build or pull the image (`ghcr.io/mechie/butaca`, published from `v*`
-tags), add the service from [`compose.example.yml`](compose.example.yml)
-to your stack with your values, then expose it on its own HTTPS port of the
-host's tailnet name, once:
+tags), then add both services from
+[`compose.example.yml`](compose.example.yml) to your stack with your
+values:
 
-```
-tailscale serve --bg --https=<serve port> http://127.0.0.1:<loopback port>
-```
+1. In the Tailscale admin console, add a tag (e.g. `tag:butaca`) to
+   `tagOwners` and create an auth key with it. Tagged nodes don't expire.
+   Identity headers still arrive for requests from your own (untagged)
+   devices; only requests *from* tagged devices lack them.
+2. Put `TS_AUTHKEY=<key>` in `butaca/tailscale.env` next to the compose
+   file, and copy [`deploy/tailscale/serve.json`](deploy/tailscale/serve.json)
+   into `butaca/serve/`.
+3. `docker compose up -d butaca butaca-ts`. The sidecar registers as
+   `https://<hostname>.<tailnet>.ts.net` and fetches its certificate. Its
+   state is in the `butaca-ts-state` volume, so the key is used once; you
+   can then revoke it and blank the env file.
 
-First login: start with `BUTACA_ALLOWED_LOGINS` empty or a guess, open
-`https://<host>:<serve port>` from a tailnet device, and copy the login
-from the `refused login not in BUTACA_ALLOWED_LOGINS` line in
-`docker logs butaca`.
+First login: start with `BUTACA_ALLOWED_LOGINS` empty or a guess, open the
+URL from a tailnet device, and copy the login from the `refused login not
+in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
 
 To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.0.1 --build-arg VERSION=0.0.1 .`
 

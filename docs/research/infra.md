@@ -5,16 +5,22 @@ today, a Linux host later, with Tailscale Serve terminating TLS on the host.
 
 ## Deployment shape
 
+Superseded on 2026-10-24 by a Tailscale sidecar; see `../decisions.md`.
+
 ```
-phone ──tailnet──▶ tailscaled on the host ── Tailscale Serve (ts.net cert)
-                    └─ https://<host>:<serve port> → http://127.0.0.1:<loopback port> → butaca container :8080
+phone ──tailnet──▶ butaca-ts container (own tailnet node, Serve, ts.net cert)
+                    └─ https://<hostname>.<tailnet>.ts.net → unix:/run/butaca/butaca.sock → butaca container
 ```
 
-- Butaca gets its own Serve port and therefore its own origin: separate
+- Butaca is its own tailnet node and therefore its own origin: separate
   cookies, CSP, service-worker scope and PWA install from anything else the
   host serves. No base-path support needed.
-- The container publishes its port on `127.0.0.1` only; Serve is the only
-  way in from the tailnet.
+- Nothing is published to the host; the socket volume is the only way in.
+
+Originally (M0 test deployment): Serve on the host's own tailscaled, on a
+dedicated HTTPS port, proxying to a port published on `127.0.0.1`. On
+Docker Desktop every container can reach that port via
+`host.docker.internal`, so that shape was dropped.
 
 ## Authentication: Tailscale Serve identity headers
 

@@ -3,6 +3,22 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-24: Served by a Tailscale sidecar over a Unix socket
+Supersedes "Served on its own origin via Tailscale Serve" (2026-10-23) for
+the transport; the reasons for an own origin still hold. On Docker Desktop,
+any container can reach the host's loopback-published ports through
+`host.docker.internal`, so with Serve on the host every container in the
+stack could forge `Tailscale-User-Login`. Now a `tailscale/tailscale`
+sidecar joins the tailnet as its own tagged node and runs Serve, proxying
+to Butaca's Unix socket (`BUTACA_ADDR=unix:/run/butaca/butaca.sock`) in a
+volume only the two containers mount. Butaca has no TCP listener at all.
+Not a shared network namespace (`network_mode: service:`): when the
+sidecar restarted on its own, Butaca stayed in the dead namespace, passing
+its own healthcheck while Serve returned 502. With the socket, either side
+restarts independently (tested both ways). Cost: a second container
+(~18 MB RAM), an auth key, and a new URL (`<hostname>.<tailnet>.ts.net`).
+Identity headers work with a tagged serving node (verified).
+
 ### 2026-10-24: Personal information is never tracked
 So the repo can go public without rewriting history. See "Keep this repo
 publishable" in `CLAUDE.md`.
