@@ -1,0 +1,32 @@
+# Service block for an existing Compose stack. Replace the <placeholders>;
+# keep the real values for your server outside this repo.
+services:
+  butaca:
+    image: ghcr.io/mechie/butaca:0.0.1
+    container_name: butaca
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:<loopback port>:8080" # loopback only; Tailscale Serve is the way in
+    env_file: ./butaca/.env # provider keys; never in the repo
+    environment:
+      - TZ=<your time zone> # e.g. Europe/Madrid; names and schedules snapshots
+      - BUTACA_ALLOWED_LOGINS=<tailnet login> # copy from the first refused request's log line
+    volumes:
+      - butaca-data:/data # live DB (+ covers later): named volume, not a host folder
+      - <backups dir>:/backups # snapshots; covered by the host's backup tool
+    networks:
+      - butaca
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "butaca", "healthcheck"]
+      interval: 60s
+      timeout: 5s
+
+volumes:
+  butaca-data:
+
+# Butaca trusts the Tailscale-User-Login header, so nothing but Tailscale
+# Serve may reach its port. Its own network keeps the stack's other
+# containers from connecting to it directly and forging the header.
+networks:
+  butaca:
