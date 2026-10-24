@@ -1,0 +1,345 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+)
+
+func openTest(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "butaca.db")
+	db, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db, path
+}
+
+func migrated(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+	db, path := openTest(t)
+	if _, err := Migrate(t.Context(), db, Migrations); err != nil {
+		t.Fatal(err)
+	}
+	return db, path
+}
+
+func scalar[T any](t *testing.T, db *sql.DB, q string, args ...any) T {
+	t.Helper()
+	var v T
+	if err := db.QueryRow(q, args...).Scan(&v); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return v
+}
+
+func mustExec(t *testing.T, db *sql.DB, q string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(q, args...); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+}
+
+func TestOpenPragmas(t *testing.T) {
+	db, _ := openTest(t)
+	if got := scalar[string](t, db, "PRAGMA journal_mode"); got != "wal" {
+		t.Errorf("journal_mode=%s", got)
+	}
+	if got := scalar[int](t, db, "PRAGMA foreign_keys"); got != 1 {
+		t.Errorf("foreign_keys=%d", got)
+	}
+	if got := scalar[int](t, db, "PRAGMA busy_timeout"); got != 5000 {
+		t.Errorf("busy_timeout=%d", got)
+	}
+	if got := scalar[int](t, db, "PRAGMA synchronous"); got != 1 {
+		t.Errorf("synchronous=%d, want 1 (NORMAL)", got)
+	}
+}
+
+func TestOpenPathWithSpaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "with space?#", "butaca.db")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mustExec(t, db, "CREATE TABLE t(x)")
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("database not at %s: %v", path, err)
+	}
+}
+
+func TestOpenReadOnlyMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if db, err := OpenReadOnly(t.Context(), path); err == nil {
+		db.Close()
+		t.Fatal("opened a missing database")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("read-only open created the file")
+	}
+}
+
+func TestReadOnly(t *testing.T) {
+	db, path := migrated(t)
+	mustExec(t, db, `CREATE TABLE works(id INTEGER PRIMARY KEY, title TEXT, metadata TEXT)`)
+	mustExec(t, db, `CREATE INDEX works_title ON works(title)`)
+	mustExec(t, db, `INSERT INTO works(title, metadata) VALUES ('Dune', '{"a":1}'), ('Pact', NULL)`)
+
+	ro, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+
+	other := filepath.Join(t.TempDir(), "other.db")
+	vacuumed := filepath.Join(t.TempDir(), "copy.db")
+	denied := []string{
+		`INSERT INTO works(title) VALUES ('x')`,
+		`UPDATE works SET title = 'x'`,
+		`DELETE FROM works`,
+		`CREATE TABLE evil(x)`,
+		`CREATE TEMP TABLE evil(x)`,
+		`CREATE VIEW v AS SELECT 1`,
+		`DROP TABLE works`,
+		`ALTER TABLE works ADD COLUMN x`,
+		`ATTACH DATABASE '` + other + `' AS x`,
+		`DETACH DATABASE main`,
+		`VACUUM`,
+		`VACUUM INTO '` + vacuumed + `'`,
+		`REINDEX`,
+		`ANALYZE`,
+		`PRAGMA query_only = 0`,
+		`PRAGMA query_only = 0; DELETE FROM works`,
+		`PRAGMA journal_mode = DELETE`,
+		`PRAGMA user_version = 7`,
+		`PRAGMA writable_schema = 1`,
+		`PRAGMA wal_checkpoint(TRUNCATE)`,
+		`PRAGMA optimize`,
+		`SELECT * FROM pragma_user_version(7)`,
+		`WITH x AS (SELECT 1) DELETE FROM works`,
+	}
+	for _, q := range denied {
+		if _, err := Query(t.Context(), ro, q); err == nil {
+			t.Errorf("allowed: %s", q)
+		}
+		if _, err := ro.ExecContext(t.Context(), q); err == nil {
+			t.Errorf("allowed through database/sql: %s", q)
+		}
+	}
+	for _, f := range []string{other, vacuumed} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("read-only connection created %s", f)
+		}
+	}
+	if got := scalar[int](t, db, `SELECT count(*) FROM works`); got != 2 {
+		t.Errorf("works has %d rows after denied statements", got)
+	}
+
+	allowed := []string{
+		`SELECT * FROM works`,
+		`SELECT json_extract(metadata, '$.a') FROM works`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5) SELECT sum(i) FROM n`,
+		`SELECT name FROM sqlite_schema`,
+		`PRAGMA table_info(works)`,
+		`PRAGMA Table_Info('works')`,
+		`SELECT name FROM pragma_table_info('works')`,
+		`PRAGMA index_list(works)`,
+		`PRAGMA foreign_key_check`,
+		`PRAGMA integrity_check`,
+		`PRAGMA user_version`,
+		`EXPLAIN QUERY PLAN SELECT * FROM works WHERE id = 1`,
+		`SELECT 1; -- trailing comment`,
+	}
+	for _, q := range allowed {
+		if _, err := Query(t.Context(), ro, q); err != nil {
+			t.Errorf("denied %s: %v", q, err)
+		}
+	}
+}
+
+func TestQuery(t *testing.T) {
+	db, path := migrated(t)
+	mustExec(t, db, `CREATE TABLE t(i INTEGER, r REAL, s TEXT, b BLOB, n)`)
+	mustExec(t, db, `INSERT INTO t VALUES (42, 1.5, 'héllo', x'00ff', NULL)`)
+	ro, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+
+	res, err := Query(t.Context(), ro, `SELECT i, r, s, b, n AS none FROM t`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(res.Columns, ","); got != "i,r,s,b,none" {
+		t.Errorf("columns %s", got)
+	}
+	if len(res.Rows) != 1 {
+		t.Fatalf("%d rows", len(res.Rows))
+	}
+	row := res.Rows[0]
+	if row[0] != int64(42) || row[1] != 1.5 || row[2] != "héllo" || string(row[3].([]byte)) != "\x00\xff" || row[4] != nil {
+		t.Errorf("row %#v", row)
+	}
+
+	if _, err := Query(t.Context(), ro, `SELECT 1; SELECT 2`); !errors.Is(err, ErrMultipleStatements) {
+		t.Errorf("two statements: %v", err)
+	}
+	if _, err := Query(t.Context(), ro, `   `); err == nil {
+		t.Error("empty query accepted")
+	}
+	if _, err := Query(t.Context(), ro, `SELEC 1`); err == nil {
+		t.Error("syntax error accepted")
+	}
+	if _, err := Query(t.Context(), ro, `VACUUM INTO '`+filepath.Join(t.TempDir(), "x.db")+`'`); err == nil {
+		t.Error("VACUUM INTO accepted")
+	}
+}
+
+func TestQueryWhileWriting(t *testing.T) {
+	db, path := migrated(t)
+	mustExec(t, db, `CREATE TABLE t(x)`)
+	ro, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO t VALUES (1)`); err != nil {
+		t.Fatal(err)
+	}
+	// WAL: a reader sees the last committed state while a write is open.
+	res, err := Query(t.Context(), ro, `SELECT count(*) FROM t`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Rows[0][0] != int64(0) {
+		t.Errorf("reader saw uncommitted row: %v", res.Rows[0][0])
+	}
+}
+
+func TestMigrateEmbedded(t *testing.T) {
+	db, _ := openTest(t)
+	ctx := t.Context()
+	applied, err := Migrate(ctx, db, Migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := LoadMigrations(Migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(all) || len(all) == 0 {
+		t.Fatalf("applied %d of %d", len(applied), len(all))
+	}
+	if got := scalar[int64](t, db, "PRAGMA application_id"); got != ApplicationID {
+		t.Errorf("application_id=%#x", got)
+	}
+	again, err := Migrate(ctx, db, Migrations)
+	if err != nil || len(again) != 0 {
+		t.Errorf("second run applied %d, err %v", len(again), err)
+	}
+	v, err := SchemaVersion(ctx, db)
+	if err != nil || v != len(all) {
+		t.Errorf("version %d, err %v", v, err)
+	}
+}
+
+func TestLoadMigrationsRejects(t *testing.T) {
+	for name, fsys := range map[string]fstest.MapFS{
+		"gap":       {"0001_a.sql": {}, "0003_c.sql": {}},
+		"duplicate": {"0001_a.sql": {}, "0001_b.sql": {}},
+		"bad name":  {"1_a.sql": {}},
+		"no zero":   {"0000_a.sql": {}},
+	} {
+		if _, err := LoadMigrations(fsys); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	ms, err := LoadMigrations(fstest.MapFS{"0002_b.sql": {}, "0001_a.sql": {}, "README": {}})
+	if err != nil || len(ms) != 2 || ms[0].Name != "0001_a.sql" {
+		t.Errorf("got %v, %v", ms, err)
+	}
+}
+
+func TestMigrateFailureRollsBack(t *testing.T) {
+	db, _ := openTest(t)
+	fsys := fstest.MapFS{
+		"0001_a.sql": {Data: []byte(`CREATE TABLE a(x INTEGER) STRICT;`)},
+		"0002_b.sql": {Data: []byte(`CREATE TABLE b(x INTEGER) STRICT; INSERT INTO a VALUES ('not an int');`)},
+	}
+	applied, err := Migrate(t.Context(), db, fsys)
+	if err == nil {
+		t.Fatal("failing migration succeeded")
+	}
+	if len(applied) != 1 {
+		t.Errorf("applied %d", len(applied))
+	}
+	if v, _ := SchemaVersion(t.Context(), db); v != 1 {
+		t.Errorf("version %d, want 1", v)
+	}
+	if n := scalar[int](t, db, `SELECT count(*) FROM sqlite_schema WHERE name = 'b'`); n != 0 {
+		t.Error("table from the failed migration exists")
+	}
+}
+
+func TestMigrateNewerSchema(t *testing.T) {
+	db, _ := openTest(t)
+	two := fstest.MapFS{"0001_a.sql": {Data: []byte(`SELECT 1;`)}, "0002_b.sql": {Data: []byte(`SELECT 1;`)}}
+	if _, err := Migrate(t.Context(), db, two); err != nil {
+		t.Fatal(err)
+	}
+	one := fstest.MapFS{"0001_a.sql": {Data: []byte(`SELECT 1;`)}}
+	if _, err := Migrate(t.Context(), db, one); !errors.Is(err, ErrNewerSchema) {
+		t.Errorf("got %v, want ErrNewerSchema", err)
+	}
+}
+
+func TestMigrateConcurrent(t *testing.T) {
+	_, path := openTest(t)
+	fsys := fstest.MapFS{}
+	for i, name := range []string{"0001_a.sql", "0002_b.sql", "0003_c.sql"} {
+		fsys[name] = &fstest.MapFile{Data: []byte(`CREATE TABLE t` + string(rune('a'+i)) + `(x);`)}
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	total := 0
+	for range 4 {
+		wg.Go(func() {
+			db, err := Open(context.Background(), path)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer db.Close()
+			applied, err := Migrate(context.Background(), db, fsys)
+			if err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			total += len(applied)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	if total != 3 {
+		t.Errorf("applied %d migrations in total, want 3", total)
+	}
+}
