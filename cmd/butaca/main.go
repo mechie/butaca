@@ -27,6 +27,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/hardcover"
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
@@ -63,7 +64,7 @@ environment:
   BUTACA_TMDB_MAX_AGE_DAYS  days TMDB data may be kept before it must be refreshed
                          or dropped (default 180; 0 = no limit). TMDB's terms allow
                          at most 6 months: more than ~180, or 0, breaks them.
-  HARDCOVER_API_KEY      enables book search on Hardcover (Open Library needs no key)
+  HARDCOVER_API_KEY      enables book search on Hardcover (Open Library and AniList need no key)
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
 `
 
@@ -288,6 +289,7 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
 	}
 	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
+	out = append(out, anilist.New(client("anilist", anilist.Limits)))
 	if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
 		// The token client has no cache: its URL carries the secret.
 		tokens := provider.NewClient("twitch", ua, igdb.TokenLimits, nil, log)

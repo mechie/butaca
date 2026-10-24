@@ -287,7 +287,7 @@ func TestProviderNames(t *testing.T) {
 	defer d.Close()
 	cfg := config{TMDBToken: "x", HardcoverToken: "x", IGDBClientID: "x", IGDBClientSecret: "x"}
 	sources := providers(cfg, d, slog.New(slog.DiscardHandler))
-	if len(sources) != 4 {
+	if len(sources) != 5 {
 		t.Errorf("%d providers", len(sources))
 	}
 	p := i18n.For(i18n.Default)
