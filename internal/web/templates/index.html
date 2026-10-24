@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Butaca</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main>
+<h1>Butaca</h1>
+<p>Signed in as <strong>{{.Identity.Login}}</strong>{{with .Identity.Name}} ({{.}}){{end}}.</p>
+<p class="muted">Nothing to track yet.</p>
+</main>
+<footer class="muted">Butaca {{.Version}}</footer>
+</body>
+</html>

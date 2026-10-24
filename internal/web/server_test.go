@@ -1,0 +1,198 @@
+package web
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db"
+)
+
+func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test"}), &logs
+}
+
+type req struct {
+	method, path string
+	hdr          map[string]string
+}
+
+func do(h http.Handler, r req) *httptest.ResponseRecorder {
+	if r.method == "" {
+		r.method = http.MethodGet
+	}
+	hr := httptest.NewRequest(r.method, "https://butaca.example.ts.net:8444"+r.path, nil)
+	for k, v := range r.hdr {
+		hr.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, hr)
+	return w
+}
+
+func body(w *httptest.ResponseRecorder) string {
+	b, _ := io.ReadAll(w.Result().Body)
+	return string(b)
+}
+
+const alex = "alex@example.com"
+
+func TestIdentity(t *testing.T) {
+	h, logs := newTest(t, alex, " sam@github ")
+	cases := []struct {
+		name  string
+		login string
+		want  int
+	}{
+		{"no header", "", http.StatusForbidden},
+		{"allowed", alex, http.StatusOK},
+		{"allowed, other case", "Alex@Example.com", http.StatusOK},
+		{"allowed, trimmed entry", "sam@github", http.StatusOK},
+		{"not allowed", "mallory@example.com", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		r := req{path: "/"}
+		if c.login != "" {
+			r.hdr = map[string]string{loginHeader: c.login}
+		}
+		if got := do(h, r).Code; got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+	if !strings.Contains(logs.String(), `"login":"mallory@example.com"`) {
+		t.Error("refused login not logged")
+	}
+}
+
+func TestEmptyAllowListRefusesEveryone(t *testing.T) {
+	h, _ := newTest(t)
+	if got := do(h, req{path: "/", hdr: map[string]string{loginHeader: alex}}).Code; got != http.StatusForbidden {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestIndexShowsIdentity(t *testing.T) {
+	h, _ := newTest(t, alex)
+	w := do(h, req{path: "/", hdr: map[string]string{
+		loginHeader: alex,
+		nameHeader:  "=?utf-8?q?Alex_Mart=C3=AD?=",
+	}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	b := body(w)
+	for _, want := range []string{alex, "Alex Martí"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("page lacks %q:\n%s", want, b)
+		}
+	}
+}
+
+func TestIndexEscapesName(t *testing.T) {
+	h, _ := newTest(t, alex)
+	b := body(do(h, req{path: "/", hdr: map[string]string{loginHeader: alex, nameHeader: "<script>x</script>"}}))
+	if strings.Contains(b, "<script>") {
+		t.Error("name not escaped")
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	h, _ := newTest(t) // no logins allowed: healthz must not need one
+	w := do(h, req{path: "/healthz"})
+	if w.Code != http.StatusOK || body(w) != "ok\n" {
+		t.Errorf("got %d %q", w.Code, body(w))
+	}
+}
+
+func TestHealthzDatabaseDown(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	h := New(Config{DB: d, Log: slog.New(slog.DiscardHandler)})
+	if got := do(h, req{path: "/healthz"}).Code; got != http.StatusServiceUnavailable {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	h, _ := newTest(t, alex)
+	for _, r := range []req{
+		{path: "/", hdr: map[string]string{loginHeader: alex}},
+		{path: "/"}, // 403
+		{path: "/healthz"},
+		{path: "/static/app.css", hdr: map[string]string{loginHeader: alex}},
+		{path: "/nope", hdr: map[string]string{loginHeader: alex}},
+	} {
+		w := do(h, r)
+		if got := w.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+			t.Errorf("%s (%d): CSP %q", r.path, w.Code, got)
+		}
+		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: nosniff %q", r.path, got)
+		}
+	}
+}
+
+func TestStaticNeedsIdentity(t *testing.T) {
+	h, _ := newTest(t, alex)
+	if got := do(h, req{path: "/static/app.css"}).Code; got != http.StatusForbidden {
+		t.Errorf("without identity: %d", got)
+	}
+	w := do(h, req{path: "/static/app.css", hdr: map[string]string{loginHeader: alex}})
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") {
+		t.Errorf("with identity: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+}
+
+func TestCrossOriginProtection(t *testing.T) {
+	h, _ := newTest(t, alex)
+	cases := []struct {
+		name string
+		hdr  map[string]string
+		want int
+	}{
+		// POST / isn't routed, so a request that gets past the check is a 405.
+		{"same-origin", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusMethodNotAllowed},
+		{"cross-site", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+		{"same-site, other port", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://butaca.example.ts.net"}, http.StatusForbidden},
+	}
+	for _, c := range cases {
+		c.hdr[loginHeader] = alex
+		if got := do(h, req{method: http.MethodPost, path: "/", hdr: c.hdr}).Code; got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLogsOnlyLogin(t *testing.T) {
+	h, logs := newTest(t, alex)
+	do(h, req{path: "/?q=secret-query", hdr: map[string]string{
+		loginHeader:     alex,
+		"Cookie":        "session=secret-cookie",
+		"Authorization": "Bearer secret-token",
+	}})
+	out := logs.String()
+	for _, secret := range []string{"secret-query", "secret-cookie", "secret-token"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("log contains %s:\n%s", secret, out)
+		}
+	}
+	if !strings.Contains(out, `"login":"`+alex+`"`) {
+		t.Errorf("log lacks login:\n%s", out)
+	}
+}
