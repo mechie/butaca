@@ -13,13 +13,14 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/butaca ./cmd/butaca
 # Mount points owned by the runtime user, so a new named volume mounted on
-# /data inherits that ownership.
-RUN mkdir -p /out/data /out/backups
+# /data or /run/butaca (the socket folder) inherits that ownership.
+RUN mkdir -p /out/data /out/backups /out/run/butaca
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99
 COPY --from=build /out/butaca /usr/local/bin/butaca
 COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build --chown=nonroot:nonroot /out/backups /backups
+COPY --from=build --chown=nonroot:nonroot /out/run /run
 USER nonroot:nonroot
 EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=5s CMD ["butaca", "healthcheck"]
