@@ -22,6 +22,7 @@ butaca migrate      apply pending migrations
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
 butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```
@@ -179,7 +180,8 @@ is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 pacing, backoff, circuit breaker, response cache) with one package per
 provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
-`internal/refresh` (background refreshes and cover retries).
+`internal/refresh` (background refreshes and cover retries),
+`internal/keep` (reads Google Keep exports for the migration).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A
