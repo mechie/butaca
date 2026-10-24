@@ -1,0 +1,154 @@
+# Butaca
+
+A self-hosted tracker for everything you watch, read, play and listen to.
+One Go binary with an embedded SQLite database, server-rendered HTML, meant
+to be installed on a phone as a PWA and reached over a tailnet only.
+
+Status: **M0** (skeleton). It serves a page that shows who you are signed
+in as, takes nightly snapshots, and has a read-only SQL hook. Nothing to
+track yet.
+
+## Commands
+
+```
+butaca serve        run the app (applies pending migrations first)
+butaca migrate      apply pending migrations
+butaca snapshot     write a verified snapshot to the backup folder, prune old ones
+butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
+butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca healthcheck  exit 0 if the running app reports healthy
+butaca version
+```
+
+In the container: `docker exec butaca butaca sql "SELECT * FROM schema_migrations"`.
+
+`butaca sql` opens the database with `mode=ro` and `query_only`, sets
+`SQLITE_LIMIT_ATTACHED` to 0, installs an authorizer that allows only
+reads, functions and read-only pragmas, and refuses any statement SQLite
+doesn't consider read-only (such as `VACUUM INTO`, which would write a new
+file). It runs one statement per call.
+
+## Configuration
+
+Environment variables; secrets (provider keys, from M2) go in an env file
+outside the repo.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `BUTACA_ALLOWED_LOGINS` | (none) | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
+| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
+| `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
+| `BUTACA_ADDR` | `:8080` | Listen address inside the container. |
+| `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
+| `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
+| `TZ` | UTC | Time zone for snapshot names and the schedule. |
+
+## Security model
+
+- **Identity** comes from the `Tailscale-User-Login` header that Tailscale
+  Serve adds (and strips from client requests). Requests without it, or
+  with a login not in `BUTACA_ALLOWED_LOGINS`, get 403. This is only safe
+  because nothing but Serve can reach the app's port: the container
+  publishes it on `127.0.0.1` only, and sits on its own Docker network so
+  other containers can't connect to it and forge the header. Anything
+  running on the host itself could; the host is the trust boundary.
+- `/healthz` needs no identity (the container's healthcheck calls it) and
+  reveals nothing but whether the database answers.
+- Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
+  Every response carries a strict same-origin Content-Security-Policy.
+- Logs carry the login, method, path and status; never other headers,
+  query strings or environment values.
+
+## Deploying
+
+Build or pull the image (`ghcr.io/mechie/butaca`, published from `v*`
+tags), add the service from [`compose.example.yml`](compose.example.yml)
+to your stack with your values, then expose it on its own HTTPS port of the
+host's tailnet name, once:
+
+```
+tailscale serve --bg --https=<serve port> http://127.0.0.1:<loopback port>
+```
+
+First login: start with `BUTACA_ALLOWED_LOGINS` empty or a guess, open
+`https://<host>:<serve port>` from a tailnet device, and copy the login
+from the `refused login not in BUTACA_ALLOWED_LOGINS` line in
+`docker logs butaca`.
+
+To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.0.1 --build-arg VERSION=0.0.1 .`
+
+## Backups
+
+The live database lives in a Docker named volume (fast, and SQLite's WAL
+locking is reliable there). Snapshots go to a host folder that the host's
+backup tool covers:
+
+- Nightly at `BUTACA_SNAPSHOT_TIME`, and at startup if the newest snapshot
+  is over a day old. Also before applying any migration.
+- `VACUUM INTO` a `.tmp` file, open it read-only, require
+  `PRAGMA integrity_check` = `ok` and Butaca's `application_id`, then
+  rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
+  always a complete, verified snapshot, in rollback-journal mode, so a
+  stock `sqlite3` opens it with no `-wal`/`-shm` files.
+- Kept: the newest snapshot of each of the last 14 days that have one, and
+  of each of the last 12 months. Others are deleted. Files not named like
+  snapshots are never touched.
+
+### Restoring
+
+1. Stop the app: `docker compose stop butaca`.
+2. Restore a snapshot with a one-off container of the same image, which
+   mounts the same volumes:
+
+   ```
+   docker compose run --rm --no-deps butaca restore butaca-YYYYMMDD-HHMMSS.sqlite3
+   ```
+
+   It verifies the snapshot, moves the current `butaca.db` (and any
+   `-wal`/`-shm`) into `/data/replaced-<time>/`, and copies the snapshot in.
+   It refuses if `-wal`/`-shm` files exist, which means the app is still
+   running; after a crash, add `-force`.
+3. Start it again: `docker compose start butaca`, check `docker ps` shows it
+   healthy, and open the page.
+
+The `replaced-*` folders are never removed automatically; delete them by
+hand once you're happy with the restore.
+
+### Restore drill
+
+Done once on a real deployment, as M0 requires:
+
+- **Date**: (pending)
+- **Result**: (pending)
+
+## Development
+
+Go 1.27. No CGO, no Node, no frontend build step.
+
+```
+go test ./...
+go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+```
+
+Tests never touch the network. `research/spike/` is a separate module with
+the SQLite driver comparison; it isn't part of the build.
+
+Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
+hardening, migrations, snapshots, restore), `internal/db/migrations`
+(numbered SQL files, embedded), `internal/web` (handlers, middleware,
+templates, static files), `internal/jobs` (nightly snapshot).
+
+Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
+Each runs in its own transaction along with its `schema_migrations` row. A
+binary refuses to start on a database migrated by a newer version.
+
+## Dependencies
+
+| Module | Why |
+| --- | --- |
+| `github.com/ncruces/go-sqlite3` | SQLite without CGO (Wasm build of SQLite translated to Go), so the binary is static and the image distroless. Chosen over `modernc.org/sqlite` for its smaller dependency tree and per-connection init hook; see `docs/research/infra.md`. |
+
+Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
+`golang.org/x/sys`) come from the same author or the Go project.
