@@ -1,0 +1,175 @@
+{{define "content"}}
+{{$e := .Data.Entry}}{{$row := .Data.Row}}{{$editing := .Data.Editing}}
+{{$here := printf "/entries/%d" $e.ID}}
+<header class="item">
+  <h1>{{$e.Work.Title}}</h1>
+  {{with $e.Work.OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <p class="meta">
+    {{typ $e.Work.Type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
+    {{with $row.Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
+    {{if $row.Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
+    {{if $e.InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}
+    {{if $row.SeasonsTotal}} · {{t "seasons.progress" $row.SeasonsDone $row.SeasonsTotal}}{{end}}
+    {{with $row.Score}} <span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+  </p>
+  {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
+</header>
+
+<div class="actions">
+  {{if ne $e.Work.Type "board_game"}}
+  <a class="button primary" href="{{$here}}/log?status=in_progress">{{t "action.start"}}</a>
+  <a class="button" href="{{$here}}/log?status=done">{{t "action.log_finished"}}</a>
+  {{end}}
+  <form method="post" action="{{$here}}/backlog">
+    <input type="hidden" name="on" value="{{if $e.InBacklog}}0{{else}}1{{end}}">
+    <button>{{if $e.InBacklog}}{{t "action.backlog_remove"}}{{else}}{{t "action.backlog_add"}}{{end}}</button>
+  </form>
+  {{if $editing}}<a class="button" href="{{$here}}">{{t "action.done_editing"}}</a>
+  {{else}}<a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
+</div>
+
+{{if $editing}}
+<div class="actions edit-bar">
+  <a class="button" href="{{$here}}/edit">{{t "entry.edit"}}</a>
+  <a class="button" href="{{$here}}/history">{{t "history.title"}}</a>
+  <a class="button danger" href="{{$here}}/delete">{{t "entry.delete"}}</a>
+</div>
+{{end}}
+
+{{if eq $e.Work.Type "board_game"}}
+<section>
+  <h2>{{t "score.label"}}</h2>
+  <form method="post" action="{{$here}}/score" class="score-buttons">
+    {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+    <button name="score" value="0" class="secondary">{{t "score.none"}}</button>
+  </form>
+  <p class="muted">{{t "entry.plays_later"}}</p>
+</section>
+{{end}}
+
+{{if eq $e.Work.Type "show"}}
+<section>
+  <h2>{{t "seasons.title"}}</h2>
+  <ul class="rows">
+    {{range .Data.Seasons}}
+    <li class="row">
+      <span class="title">{{.Title}}</span>
+      <span class="meta">{{with .Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}</span>
+      {{with .Pass}}{{with .Score}}<span class="score">{{.}}</span>{{end}}{{end}}
+      <a class="button small" href="{{$here}}/log?season={{.ID}}">{{t "action.log"}}</a>
+    </li>
+    {{end}}
+  </ul>
+  <form method="post" action="{{$here}}/seasons"><button class="small">{{t "seasons.add"}}</button></form>
+</section>
+{{end}}
+
+{{if ne $e.Work.Type "board_game"}}
+<section>
+  <h2>{{t "passes.title"}}</h2>
+  {{range .Data.Passes}}
+  <article class="pass">
+    <p class="meta">
+      {{with .SeasonTitle}}<strong>{{.}}</strong> · {{end}}
+      <span class="status status-{{.Status}}">{{status .Status}}</span>
+      {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
+      {{if .IsRepeat}} <span class="badge">{{t "badge.repeat"}}</span>{{end}}
+      {{with .Score}} <span class="score">{{.}}</span>{{end}}
+    </p>
+    <p class="dates">
+      {{if .Started}}{{t "pass.started_on" (date .Started)}}{{end}}
+      {{if and .Started .Finished}} · {{end}}
+      {{if .Finished}}{{t "pass.finished_on" (date .Finished)}}{{end}}
+    </p>
+    {{if or .Format .Platform .Completion .Hours .Progress}}
+    <p class="details">
+      {{with .Format}}<span>{{.}}</span>{{end}}
+      {{with .Platform}}<span>{{.}}</span>{{end}}
+      {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
+      {{with .Hours}}<span>{{t "pass.hours" (num .)}}</span>{{end}}
+      {{with .Progress}}<span>{{.}}</span>{{end}}
+    </p>
+    {{end}}
+    {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}<a href="/people/{{$c.ID}}">{{$c.Name}}</a>{{end}}</p>{{end}}
+    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
+    {{if $editing}}
+    <p class="actions">
+      <a class="button small" href="/passes/{{.ID}}/edit">{{t "action.edit"}}</a>
+      <a class="button small danger" href="/passes/{{.ID}}/delete">{{t "action.delete"}}</a>
+    </p>
+    {{else if or (eq .Status "in_progress") (eq .Status "paused")}}
+    <p class="actions"><a class="button small" href="/passes/{{.ID}}/finish?back={{$here}}">{{t "action.done"}}</a></p>
+    {{end}}
+  </article>
+  {{else}}
+  <p class="muted">{{t "passes.none"}}</p>
+  {{end}}
+</section>
+{{end}}
+
+<section>
+  <h2>{{t "recommendations.title"}}</h2>
+  {{with .Data.Recommendations}}
+  <ul class="plain">
+    {{range .}}
+    <li>
+      {{if .PersonID}}<a href="/people/{{.PersonID}}">{{.PersonName}}</a>{{else}}{{.FreeText}}{{end}}
+      {{with .Date}}<span class="muted">· {{date .}}</span>{{end}}
+      {{with .Note}}<span class="muted">· {{.}}</span>{{end}}
+      {{if $editing}}<a class="button small danger" href="/recommendations/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  <details>
+    <summary>{{t "recommendations.add"}}</summary>
+    <form method="post" action="{{$here}}/recommendations" class="stack">
+      <label>{{t "recommendations.people"}}
+        <input name="people" list="people" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+      <label>{{t "recommendations.free_text"}}
+        <input name="free_text" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
+      <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
+      <button>{{t "action.add"}}</button>
+    </form>
+  </details>
+</section>
+
+<section>
+  <h2>{{t "tags.title"}}</h2>
+  {{with .Data.Tags}}
+  <p class="tags">
+    {{range .}}
+    <span class="tag"><a href="/library?tag={{.ID}}">{{.Name}}</a>{{if $editing}}
+      <form method="post" action="{{$here}}/tags/{{.ID}}/remove" class="inline"><button class="small" aria-label="{{t "tags.remove"}}">×</button></form>{{end}}</span>
+    {{end}}
+  </p>
+  {{end}}
+  <form method="post" action="{{$here}}/tags" class="inline-form">
+    <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}">
+    <button class="small">{{t "action.add"}}</button>
+  </form>
+</section>
+
+<section>
+  <h2>{{t "activity.title"}}</h2>
+  <p class="muted">{{t "activity.hint"}}</p>
+  {{with .Data.Activity}}
+  <ul class="plain">
+    {{range .}}
+    <li>{{date .Date}}{{with .Note}} <span class="muted">· {{.}}</span>{{end}}
+      {{if $editing}}<a class="button small danger" href="/activity/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}</li>
+    {{end}}
+  </ul>
+  {{end}}
+  <details>
+    <summary>{{t "activity.add"}}</summary>
+    <form method="post" action="{{$here}}/activity" class="stack">
+      {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" .Form "Page" .}}
+      <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
+      <button>{{t "action.add"}}</button>
+    </form>
+  </details>
+</section>
+
+{{template "people_list" .Data.PeopleNames}}
+{{end}}

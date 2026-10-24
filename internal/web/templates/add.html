@@ -1,0 +1,33 @@
+{{define "content"}}
+<form method="post" action="/add" class="stack">
+  {{with .Data.Duplicates}}
+  <div class="warning" role="alert">
+    <p>{{t "add.duplicate"}}</p>
+    <ul>{{range .}}<li><a href="/entries/{{.ID}}">{{.Work.Title}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
+    <p>{{t "add.duplicate_anyway"}}</p>
+    <input type="hidden" name="confirm" value="1">
+  </div>
+  {{end}}
+
+  <fieldset class="chips{{if eq .Field "type"}} invalid{{end}}">
+    <legend>{{t "add.type"}}</legend>
+    {{$type := .Form.Get "type"}}
+    {{range .Data.Types}}<label class="chip"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
+  </fieldset>
+
+  <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
+    <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off" autofocus></label>
+  <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>
+    <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>
+  {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+  <label{{if eq .Field "seasons"}} class="invalid"{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "add.seasons_hint"}}</span></span>
+    <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric"></label>
+
+  <div class="actions">
+    <button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
+    <button name="then" value="done">{{t "add.then_done"}}</button>
+    <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
+    <button name="then" value="none">{{t "add.then_none"}}</button>
+  </div>
+</form>
+{{end}}

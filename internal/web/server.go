@@ -5,11 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/mechie/butaca/internal/store"
 )
 
 //go:embed templates/*.html
@@ -18,14 +19,13 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-var templates = template.Must(template.ParseFS(templateFS, "templates/*.html"))
-
 // Config is what the web layer needs from the app.
 type Config struct {
 	DB            *sql.DB
 	AllowedLogins []string
 	Log           *slog.Logger
 	Version       string
+	Now           func() time.Time // nil: time.Now
 }
 
 // New returns the app's root handler.
@@ -34,15 +34,15 @@ type Config struct {
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg}
+	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}}
 
 	app := http.NewServeMux()
-	app.HandleFunc("GET /{$}", s.index)
+	s.routes(app)
 	static, _ := fs.Sub(staticFS, "static")
-	app.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	app.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", http.FileServerFS(static))))
 
 	protected := requireIdentity(cfg.Log, cfg.AllowedLogins,
-		http.NewCrossOriginProtection().Handler(app))
+		http.NewCrossOriginProtection().Handler(s.withUser(app)))
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.healthz)
@@ -52,6 +52,7 @@ func New(cfg Config) http.Handler {
 
 type server struct {
 	Config
+	store *store.Store
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
@@ -67,16 +68,11 @@ func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok\n"))
 }
 
-func (s *server) index(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "index.html", map[string]any{
-		"Identity": IdentityFrom(r.Context()),
-		"Version":  s.Version,
+// cacheStatic lets browsers keep static files for a day; they change only
+// with a new version.
+func cacheStatic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		next.ServeHTTP(w, r)
 	})
-}
-
-func (s *server) render(w http.ResponseWriter, name string, data any) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := templates.ExecuteTemplate(w, name, data); err != nil {
-		s.Log.Error("render", "template", name, "err", err)
-	}
 }

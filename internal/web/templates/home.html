@@ -1,0 +1,54 @@
+{{define "content"}}
+<section>
+  <h2>{{t "home.in_progress"}}</h2>
+  {{$year := .Year}}
+  {{range .Data.InProgress}}
+  <article class="card">
+    {{template "row_head" .}}
+    {{if .PassID}}
+    <div class="actions">
+      <a class="button primary" href="/passes/{{.PassID}}/finish">{{t "action.done"}}</a>
+      {{if and .Ongoing (lt .LastYear $year)}}
+      <form method="post" action="/entries/{{.EntryID}}/still"><button>{{t "action.still"}}</button></form>
+      {{end}}
+      <form method="post" action="/passes/{{.PassID}}/status"><input type="hidden" name="status" value="paused"><button>{{t "action.pause"}}</button></form>
+    </div>
+    {{end}}
+  </article>
+  {{else}}
+  <p class="muted">{{t "home.nothing_in_progress"}} <a href="/add">{{t "home.add_something"}}</a></p>
+  {{end}}
+</section>
+
+<section>
+  <h2>{{t "home.up_next"}}</h2>
+  {{with .Data.UpNext}}
+  <ul class="rows">
+    {{range .}}
+    <li class="row">
+      {{template "row_head" .}}
+      <a class="button small" href="/entries/{{.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+    </li>
+    {{end}}
+  </ul>
+  <p><a href="/backlog">{{t "home.whole_backlog"}}</a></p>
+  {{else}}
+  <p class="muted">{{t "home.backlog_empty"}}</p>
+  {{end}}
+</section>
+
+{{with .Data.Recent}}
+<section>
+  <h2>{{t "home.recent"}}</h2>
+  <ul class="rows">
+    {{range .}}
+    <li class="row">
+      <a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a>
+      <span class="meta">{{with .SeasonTitle}}{{.}} · {{end}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{with .Finished}} · {{date .}}{{end}}</span>
+      {{with .Score}}<span class="score">{{.}}</span>{{end}}
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}

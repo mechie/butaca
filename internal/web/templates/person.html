@@ -1,0 +1,50 @@
+{{define "content"}}
+{{$p := .Data.Person}}{{$here := printf "/people/%d" $p.ID}}
+<header class="item">
+  <h1>{{$p.Name}}</h1>
+  {{with $p.Aliases}}<p class="muted">{{t "people.aliases"}}: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
+  {{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
+</header>
+<div class="actions">
+  {{if .Data.Editing}}<a class="button" href="{{$here}}">{{t "action.done_editing"}}</a>
+  {{else}}<a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
+</div>
+
+{{if .Data.Editing}}
+<section>
+  <form method="post" action="{{$here}}/edit" class="stack">
+    <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "people.name"}}
+      <input name="name" value="{{.Form.Get "name"}}" required autocomplete="off"></label>
+    <label><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>
+      <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
+    <label>{{t "form.notes"}}
+      <textarea name="notes" rows="3">{{.Form.Get "notes"}}</textarea></label>
+    <button class="primary">{{t "action.save"}}</button>
+  </form>
+</section>
+<section>
+  <h2>{{t "people.merge"}}</h2>
+  <form method="post" action="{{$here}}/merge" class="stack">
+    <label>{{t "people.merge_hint" $p.Name}}
+      <select name="from" required>
+        <option value="">—</option>
+        {{range .Data.People}}{{if ne .ID $p.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+      </select></label>
+    <button>{{t "people.merge_button"}}</button>
+  </form>
+</section>
+<p><a class="button danger" href="{{$here}}/delete">{{t "people.delete"}}</a></p>
+{{end}}
+
+<section>
+  <h2>{{t "people.recommended_heading"}}</h2>
+  {{with .Data.Recommended}}
+  {{if $.Data.Scored}}<p class="muted">{{t "people.average" (num $.Data.Average) $.Data.Scored}}</p>{{end}}
+  {{template "rows" .}}
+  {{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
+</section>
+<section>
+  <h2>{{t "people.together_heading"}}</h2>
+  {{with .Data.Together}}{{template "rows" .}}{{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
+</section>
+{{end}}

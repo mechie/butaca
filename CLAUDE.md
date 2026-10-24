@@ -10,9 +10,9 @@ this repo.
 
 ## Where things stand
 
-M0 (skeleton, deployment, backups, CI) is done; see `README.md` for what
-exists and how it runs. M1 is in progress: the schema, change log and
-views are in (`docs/schema.md`); the UI for tracking is next.
+M0 and M1 (core tracking by hand) are done; see `README.md` for what
+exists and how it runs. M2 (metadata providers) is next; read
+`docs/research/providers.md` first.
 
 ## Read first
 
@@ -47,7 +47,13 @@ When in doubt, put it in `private/`.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct
   dependency is justified in the README. SQLite driver:
   `github.com/ncruces/go-sqlite3`.
-- **No Node, no npm, no build step** for the frontend.
+- **No Node, no npm, no build step** for the frontend. Pages must work
+  without JavaScript.
+- **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
+  the English message to `internal/i18n/en.go` (a test fails on unknown
+  IDs and on `[id]` in rendered pages).
+- **Every store method takes the user ID** and scopes its query by it,
+  including lookups by ID from a URL.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
   triggers generated in `internal/db/audit.go`; a new table must be listed
   there as audited or not (a test checks).

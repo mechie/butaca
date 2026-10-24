@@ -1,0 +1,185 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// TrashItem is something the user deleted, which can be restored.
+type TrashItem struct {
+	Kind      string // entry, pass, activity, recommendation, person, tag
+	ID        int64
+	Label     string // what it was: a title, a name
+	Detail    string // e.g. the pass's dates, the season
+	EntryID   int64  // where it belonged, if anywhere
+	DeletedAt string
+}
+
+// trashKinds maps a kind to its table and the query listing its deleted
+// rows. Rows whose parent is itself in the Trash are left out: restoring
+// the parent brings them back.
+var trashKinds = map[string]struct{ table, list string }{
+	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, w.title AS label, '' AS detail, e.id AS entry_id, e.deleted_at AS deleted_at
+		FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND e.deleted_at IS NOT NULL`},
+	"pass": {"passes", `SELECT 'pass' AS kind, p.id AS id, w.title AS label,
+		trim(coalesce(s.title, '') || ' ' || coalesce(p.started, '') || '–' || coalesce(p.finished, '')) AS detail,
+		e.id AS entry_id, p.deleted_at AS deleted_at
+		FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+		LEFT JOIN works s ON s.id = p.season_work_id
+		WHERE e.user_id = ?1 AND p.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
+	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, w.title AS label, a.date AS detail, e.id AS entry_id, a.deleted_at AS deleted_at
+		FROM activity a JOIN library_entries e ON e.id = a.entry_id JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND a.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
+	"recommendation": {"recommendations", `SELECT 'recommendation' AS kind, r.id AS id, w.title AS label, coalesce(pe.name, r.free_text, '') AS detail,
+		e.id AS entry_id, r.deleted_at AS deleted_at
+		FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id
+		LEFT JOIN people pe ON pe.id = r.person_id
+		WHERE e.user_id = ?1 AND r.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
+	"person": {"people", `SELECT 'person' AS kind, p.id AS id, p.name AS label,
+		coalesce((SELECT name FROM people m WHERE m.id = p.merged_into), '') AS detail, 0 AS entry_id, p.deleted_at AS deleted_at
+		FROM people p WHERE p.user_id = ?1 AND p.deleted_at IS NOT NULL`},
+	"tag": {"tags", `SELECT 'tag' AS kind, t.id AS id, t.name AS label, '' AS detail, 0 AS entry_id, t.deleted_at AS deleted_at FROM tags t WHERE t.user_id = ?1 AND t.deleted_at IS NOT NULL`},
+}
+
+// Trash lists the user's deleted rows, most recently deleted first.
+func (s *Store) Trash(ctx context.Context, userID int64) ([]TrashItem, error) {
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(trashKinds)) {
+		parts = append(parts, trashKinds[k].list)
+	}
+	return queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
+		var t TrashItem
+		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.EntryID, &t.DeletedAt)
+	}, `SELECT * FROM (`+strings.Join(parts, "\nUNION ALL\n")+`) ORDER BY deleted_at DESC, id DESC`, userID)
+}
+
+// Restore takes a row out of the Trash.
+func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64) error {
+	k, ok := trashKinds[kind]
+	if !ok {
+		return ErrNotFound
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		// Reuse the listing query to check the row is the user's and in
+		// the Trash.
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (`+k.list+`) WHERE id = ?2`, userID, id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE `+k.table+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE id = ?`, id)
+		if err != nil && kind == "entry" && strings.Contains(err.Error(), "UNIQUE") {
+			return invalid("restore", "error.restore_duplicate")
+		}
+		if err != nil && kind == "tag" && strings.Contains(err.Error(), "UNIQUE") {
+			return invalid("restore", "error.restore_duplicate")
+		}
+		return err
+	})
+}
+
+// Change is one change_log row, with the fields that changed.
+type Change struct {
+	ID     int64
+	At     string
+	Table  string
+	Op     string
+	Label  string // for link rows: who or what was linked
+	Fields []FieldChange
+}
+
+// FieldChange is one field's value before and after a change, as JSON
+// text ("" when absent).
+type FieldChange struct {
+	Field, Before, After string
+}
+
+// History returns the change log of an entry: the entry itself, its work
+// and seasons, and every pass, activity row, recommendation, tag and
+// companion hanging off it. Newest first.
+func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
+	var workID int64
+	err := s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryList(ctx, s.DB, func(r scanner) (Change, error) {
+		var c Change
+		var before, after sql.NullString
+		if err := r.Scan(&c.ID, &c.At, &c.Table, &c.Op, &before, &after, &c.Label); err != nil {
+			return c, err
+		}
+		c.Fields = diff(before.String, after.String)
+		return c, nil
+	}, `WITH my_passes AS (SELECT id FROM passes WHERE entry_id = ?2)
+		SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,
+			coalesce(CASE c.table_name
+				WHEN 'pass_people' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
+				WHEN 'entry_tags' THEN (SELECT name FROM tags WHERE id = coalesce(c.after ->> 'tag_id', c.before ->> 'tag_id'))
+				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
+			END, '')
+		FROM change_log c
+		WHERE (c.user_id = ?1 AND (
+				(c.table_name = 'library_entries' AND c.row_id = ?2)
+				OR (c.table_name IN ('passes', 'activity', 'recommendations', 'entry_tags')
+					AND coalesce(c.after ->> 'entry_id', c.before ->> 'entry_id') = ?2)
+				OR (c.table_name = 'pass_people'
+					AND coalesce(c.after ->> 'pass_id', c.before ->> 'pass_id') IN (SELECT id FROM my_passes))))
+			OR (c.table_name = 'works' AND (c.row_id = ?3 OR c.row_id IN (SELECT id FROM works WHERE parent_id = ?3)))
+		ORDER BY c.id DESC`, userID, entryID, workID)
+	return rows, err
+}
+
+// diff lists the fields that differ between two JSON objects (an insert
+// has only after, a delete only before), skipping ids.
+func diff(before, after string) []FieldChange {
+	var b, a map[string]json.RawMessage
+	json.Unmarshal([]byte(before), &b)
+	json.Unmarshal([]byte(after), &a)
+	keys := map[string]bool{}
+	for k := range b {
+		keys[k] = true
+	}
+	for k := range a {
+		keys[k] = true
+	}
+	var out []FieldChange
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if k == "id" || k == "user_id" || k == "created_at" || k == "added_at" {
+			continue
+		}
+		bv, av := show(b[k]), show(a[k])
+		if bv == av {
+			continue
+		}
+		// An insert's NULL fields say nothing.
+		if b == nil && av == "" {
+			continue
+		}
+		out = append(out, FieldChange{Field: k, Before: bv, After: av})
+	}
+	return out
+}
+
+// show renders a JSON value for display: strings unquoted, null empty.
+func show(v json.RawMessage) string {
+	if v == nil || string(v) == "null" {
+		return ""
+	}
+	var str string
+	if json.Unmarshal(v, &str) == nil {
+		return str
+	}
+	return fmt.Sprint(string(v))
+}

@@ -1,0 +1,291 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// Row is one entry in a list, from v_library.
+type Row struct {
+	EntryID      int64
+	Type         string
+	Title        string
+	ReleaseYear  int
+	Status       string // "" = no passes
+	Ongoing      bool
+	Score        int
+	InBacklog    bool
+	PassCount    int
+	Repeated     bool
+	FirstYear    int
+	LastYear     int
+	LastFinished fuzzy.Date
+	SeasonsTotal int
+	SeasonsDone  int
+	Recommenders string
+	Companions   string
+	Tags         string
+	Notes        string
+	// For the home screen's quick actions: the latest pass.
+	PassID int64
+}
+
+const rowColumns = `l.entry_id, l.type, l.title, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
+	coalesce(l.score, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
+	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
+	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
+	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0)`
+
+func scanRow(r scanner) (Row, error) {
+	var x Row
+	var last string
+	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
+		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
+		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID)
+	x.LastFinished = fuzzy.Date(last)
+	return x, err
+}
+
+// Filter narrows the library. Zero values don't filter.
+type Filter struct {
+	Types        []string
+	Status       string // a pass status, or "backlog"
+	YearFrom     int    // consumed in (v_entry_years)
+	YearTo       int
+	FinishedFrom int // a pass finished in
+	FinishedTo   int
+	ScoreMin     int
+	ScoreMax     int
+	Unscored     bool
+	Format       string
+	Platform     string
+	TagID        int64
+	Recommender  int64 // person
+	Companion    int64 // person
+	HasNotes     bool
+	Repeated     bool
+	OpenSeasons  bool // shows with a season started and never finished
+	Query        string
+	Sort         string // score, title, finished, added, year
+	Desc         bool
+}
+
+// Sorts lists the library's sort orders.
+var Sorts = []string{"score", "title", "finished", "year", "added"}
+
+// Library returns the user's entries matching f.
+func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, error) {
+	where := []string{"l.user_id = ?"}
+	args := []any{userID}
+	add := func(cond string, a ...any) {
+		where = append(where, cond)
+		args = append(args, a...)
+	}
+	var types []string
+	for _, t := range f.Types {
+		if oneOf(t, WorkTypes) {
+			types = append(types, t)
+		}
+	}
+	if len(types) > 0 {
+		a := make([]any, len(types))
+		for i, t := range types {
+			a[i] = t
+		}
+		add("l.type IN ("+placeholders(len(types))+")", a...)
+	}
+	switch {
+	case f.Status == "backlog":
+		add("l.in_backlog = 1")
+	case oneOf(f.Status, Statuses):
+		add("l.status = ?", f.Status)
+	}
+	if f.YearFrom != 0 || f.YearTo != 0 {
+		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year BETWEEN ? AND ?)", yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
+	}
+	if f.FinishedFrom != 0 || f.FinishedTo != 0 {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year BETWEEN ? AND ?)",
+			yearOr(f.FinishedFrom, 0), yearOr(f.FinishedTo, 9999))
+	}
+	if f.ScoreMin != 0 {
+		add("l.score >= ?", f.ScoreMin)
+	}
+	if f.ScoreMax != 0 {
+		add("l.score <= ?", f.ScoreMax)
+	}
+	if f.Unscored {
+		add("l.score IS NULL AND l.pass_count > 0")
+	}
+	if f.Format != "" {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.format = ? COLLATE NOCASE)", f.Format)
+	}
+	if f.Platform != "" {
+		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.platform = ? COLLATE NOCASE)", f.Platform)
+	}
+	if f.TagID != 0 {
+		add("EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = l.entry_id AND et.tag_id = ?)", f.TagID)
+	}
+	if f.Recommender != 0 {
+		add("EXISTS (SELECT 1 FROM recommendations r WHERE r.entry_id = l.entry_id AND r.deleted_at IS NULL AND r.person_id = ?)", f.Recommender)
+	}
+	if f.Companion != 0 {
+		if f.YearFrom != 0 || f.YearTo != 0 {
+			// With a year range, the pass with them must fall in it.
+			add(`EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
+				WHERE y.entry_id = l.entry_id AND pp.person_id = ? AND y.year BETWEEN ? AND ?)`,
+				f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
+		} else {
+			add("EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE p.entry_id = l.entry_id AND pp.person_id = ?)", f.Companion)
+		}
+	}
+	if f.HasNotes {
+		add("(l.notes IS NOT NULL OR EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.notes IS NOT NULL))")
+	}
+	if f.Repeated {
+		add("l.repeated")
+	}
+	if f.OpenSeasons {
+		add(`EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done'))`)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')`, like, like)
+	}
+
+	dir, nulls := "DESC", "NULLS LAST"
+	if !f.Desc {
+		dir = "ASC"
+	}
+	var order string
+	switch f.Sort {
+	case "title":
+		order = "l.title COLLATE NOCASE " + dir
+	case "finished":
+		order = "l.last_finished " + dir + " " + nulls
+	case "year":
+		order = "l.last_year " + dir + " " + nulls
+	case "added":
+		order = "l.added_at " + dir
+	default:
+		order = "l.score " + dir + " " + nulls
+	}
+	q := `SELECT ` + rowColumns + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY ` + order + `, l.title COLLATE NOCASE, l.entry_id`
+	return queryList(ctx, s.DB, scanRow, q, args...)
+}
+
+func yearOr(y, def int) int {
+	if y == 0 {
+		return def
+	}
+	return y
+}
+
+// Row returns the library row of one of the user's entries.
+func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
+	row, err := scanRow(s.DB.QueryRowContext(ctx, `SELECT `+rowColumns+` FROM v_library l WHERE l.entry_id = ? AND l.user_id = ?`,
+		entryID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return row, ErrNotFound
+	}
+	return row, err
+}
+
+// InProgress returns what the user is in the middle of: entries whose
+// latest pass is in progress, ongoing ones last.
+func (s *Store) InProgress(ctx context.Context, userID int64) ([]Row, error) {
+	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+		WHERE l.user_id = ? AND l.status = 'in_progress'
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, l.title COLLATE NOCASE`, userID)
+}
+
+// Backlog returns the backlog in priority order, optionally of one type,
+// at most limit rows (0 = all).
+func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int) ([]Row, error) {
+	q := `SELECT ` + rowColumns + ` FROM v_library l WHERE l.user_id = ? AND l.in_backlog = 1`
+	args := []any{userID}
+	if typ != "" {
+		q += ` AND l.type = ?`
+		args = append(args, typ)
+	}
+	q += ` ORDER BY l.backlog_rank, l.entry_id`
+	if limit > 0 {
+		q += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	return queryList(ctx, s.DB, scanRow, q, args...)
+}
+
+// Year returns everything consumed in year, by type, best scored first.
+func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error) {
+	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
+		ORDER BY l.type, l.score DESC NULLS LAST, l.title COLLATE NOCASE`, userID, year)
+}
+
+// Years returns the years that have anything in them, newest first.
+func (s *Store) Years(ctx context.Context, userID int64) ([]int, error) {
+	return queryList(ctx, s.DB, func(r scanner) (int, error) {
+		var y int
+		return y, r.Scan(&y)
+	}, `SELECT DISTINCT y.year FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id
+		WHERE e.user_id = ? AND y.year IS NOT NULL ORDER BY y.year DESC`, userID)
+}
+
+// RecentPass is a pass on the home screen's recent list.
+type RecentPass struct {
+	Pass
+	Title string
+	Type  string
+}
+
+// Recent returns the user's most recently dated passes.
+func (s *Store) Recent(ctx context.Context, userID int64, limit int) ([]RecentPass, error) {
+	return queryList(ctx, s.DB, func(r scanner) (RecentPass, error) {
+		var rp RecentPass
+		var started, finished string
+		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.Title, &rp.Type)
+		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
+		return rp, err
+	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
+		coalesce(p.score, 0), w.title, w.type
+		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
+		WHERE p.user_id = ? AND p.status IN ('done', 'dropped')`+passOrder+` LIMIT ?`, userID, limit)
+}
+
+// PersonEntries returns what a person recommended and what the user
+// consumed with them.
+func (s *Store) PersonEntries(ctx context.Context, userID, personID int64) (recommended, together []Row, err error) {
+	recommended, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM recommendations WHERE person_id = ? AND deleted_at IS NULL)
+		ORDER BY l.score DESC NULLS LAST, l.title COLLATE NOCASE`, userID, personID)
+	if err != nil {
+		return nil, nil, err
+	}
+	together, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+		WHERE l.user_id = ? AND l.entry_id IN (SELECT p.entry_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE pp.person_id = ?)
+		ORDER BY l.last_year DESC NULLS LAST, l.title COLLATE NOCASE`, userID, personID)
+	return recommended, together, err
+}
+
+// Formats and Platforms return the distinct values the user has typed,
+// for suggestions and filters.
+func (s *Store) Formats(ctx context.Context, userID int64) ([]string, error) {
+	return s.distinctPassField(ctx, userID, "format")
+}
+
+func (s *Store) Platforms(ctx context.Context, userID int64) ([]string, error) {
+	return s.distinctPassField(ctx, userID, "platform")
+}
+
+func (s *Store) distinctPassField(ctx context.Context, userID int64, col string) ([]string, error) {
+	return queryList(ctx, s.DB, func(r scanner) (string, error) {
+		var v string
+		return v, r.Scan(&v)
+	}, `SELECT DISTINCT `+col+` FROM v_passes WHERE user_id = ? AND `+col+` IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
+}
