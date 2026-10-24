@@ -115,6 +115,26 @@ func TestMigrateSnapshotSQL(t *testing.T) {
 	}
 }
 
+func TestRestoreCmd(t *testing.T) {
+	dataDir, _ := testEnv(t)
+	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
+		t.Fatal(errOut)
+	}
+	_, out, _ := runCmd(t, "snapshot")
+	snap := filepath.Base(strings.TrimSpace(out))
+
+	code, out, errOut := runCmd(t, "restore", snap)
+	if code != 0 || !strings.Contains(out, "previous database moved to "+filepath.Join(dataDir, "replaced-")) {
+		t.Fatalf("restore: %d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runCmd(t, "sql", "SELECT count(*) AS n FROM schema_migrations"); code != 0 || !strings.Contains(out, "1") {
+		t.Errorf("restored database: %d %q", code, out)
+	}
+	if code, _, _ := runCmd(t, "restore", "butaca-19990101-000000.sqlite3"); code != 1 {
+		t.Errorf("missing snapshot: %d", code)
+	}
+}
+
 func TestWriteTable(t *testing.T) {
 	var b bytes.Buffer
 	writeTable(&b, &db.Result{

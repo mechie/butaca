@@ -35,6 +35,7 @@ commands:
   migrate      apply pending migrations
   snapshot     write a verified snapshot to the backup folder and prune old ones
   sql QUERY    run one read-only query and print the result
+  restore FILE replace the database with a snapshot (app must be stopped)
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
 
@@ -80,6 +81,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = snapshot(ctx, cfg, stdout)
 	case "sql":
 		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
+	case "restore":
+		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
 	case "version":
@@ -266,6 +269,41 @@ func snapshot(ctx context.Context, cfg config, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "pruned", p)
 	}
 	return err
+}
+
+func restore(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `usage: butaca restore [-force] SNAPSHOT
+
+Verifies SNAPSHOT (a path, or a file name in the backup folder) and makes it
+the live database. The current database and its -wal/-shm files are moved
+into a replaced-<time> folder in the data folder, not deleted. Stop the app
+first; -force skips the check for -wal/-shm files left by a crash.
+`)
+	}
+	force := fs.Bool("force", false, "restore even if -wal/-shm files exist")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	snap := fs.Arg(0)
+	if !strings.ContainsRune(snap, filepath.Separator) {
+		snap = filepath.Join(cfg.BackupDir, snap)
+	}
+	aside, err := db.Restore(ctx, snap, cfg.dbPath(), *force, time.Now())
+	if aside != "" {
+		fmt.Fprintln(stdout, "previous database moved to", aside)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "restored", snap, "to", cfg.dbPath())
+	return nil
 }
 
 func healthcheck(ctx context.Context, cfg config) error {
