@@ -1,0 +1,5 @@
+{"status":"true","feeds":[
+ {"id":5001,"title":"Small Hours","author":"Night Owl Audio","url":"https://feeds.example.com/small-hours.rss","description":"Conversations after midnight.","image":"https://img.example.com/sh-small.jpg","artwork":"https://img.example.com/sh.jpg","itunesId":777001,"language":"en","dead":0},
+ {"id":5002,"title":"Small Hours (old feed)","author":"Night Owl Audio","url":"https://old.example.com/rss","description":"","image":"https://img.example.com/old.jpg","artwork":"","itunesId":null,"language":"en","dead":1},
+ {"id":5003,"title":"Small Hours Radio","author":"","url":"https://feeds.example.org/shr","description":"","image":"https://img.example.org/shr.png","artwork":"","itunesId":null,"language":"ca","dead":0}
+],"count":3,"query":"small hours","description":"Found matching feeds."}
