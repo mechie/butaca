@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,7 +43,7 @@ commands:
 environment:
   BUTACA_DATA_DIR        database folder (default /data)
   BUTACA_BACKUP_DIR      snapshot folder (default /backups)
-  BUTACA_ADDR            listen address (default :8080)
+  BUTACA_ADDR            listen address: host:port or unix:/path (default :8080)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
@@ -138,7 +139,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if err := c.LogLevel.UnmarshalText([]byte(get("BUTACA_LOG_LEVEL", "info"))); err != nil {
 		return c, fmt.Errorf("BUTACA_LOG_LEVEL: %w", err)
 	}
-	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+	if path, ok := strings.CutPrefix(c.Addr, "unix:"); ok {
+		if !filepath.IsAbs(path) {
+			return c, fmt.Errorf("BUTACA_ADDR: socket path %q must be absolute", path)
+		}
+	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
 	}
 	return c, nil
@@ -176,8 +181,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		nightly.Run(ctx)
 	}()
 
+	ln, err := listen(cfg.Addr)
+	if err != nil {
+		stop()
+		<-jobsDone
+		return err
+	}
 	srv := &http.Server{
-		Addr:              cfg.Addr,
 		Handler:           web.New(web.Config{DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -186,7 +196,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 
 	select {
 	case err := <-errc:
@@ -306,15 +316,51 @@ first; -force skips the check for -wal/-shm files left by a crash.
 	return nil
 }
 
+// listen opens addr, a TCP host:port or unix:/path. A socket file left
+// behind by a crash is replaced. The socket is group-writable so a proxy in
+// another container sharing its folder can connect.
+func listen(addr string) (net.Listener, error) {
+	path, ok := strings.CutPrefix(addr, "unix:")
+	if !ok {
+		return net.Listen("tcp", addr)
+	}
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSocket != 0 {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
 func healthcheck(ctx context.Context, cfg config) error {
-	_, port, _ := net.SplitHostPort(cfg.Addr)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/healthz", nil)
+	client := http.DefaultClient
+	host := "127.0.0.1"
+	if path, ok := strings.CutPrefix(cfg.Addr, "unix:"); ok {
+		client = &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return new(net.Dialer).DialContext(ctx, "unix", path)
+			},
+		}}
+		host = "butaca"
+	} else {
+		_, port, _ := net.SplitHostPort(cfg.Addr)
+		host = net.JoinHostPort(host, port)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/healthz", nil)
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

@@ -203,6 +203,63 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUnixAddr(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"unix:/run/butaca/butaca.sock": true,
+		"unix:butaca.sock":             false,
+		"127.0.0.1:8080":               true,
+	} {
+		_, err := loadConfig(func(k string) string {
+			if k == "BUTACA_ADDR" {
+				return addr
+			}
+			return ""
+		})
+		if (err == nil) != ok {
+			t.Errorf("%s: err %v", addr, err)
+		}
+	}
+}
+
+func TestListenUnix(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "butaca.sock")
+	// A socket left behind by a crash.
+	stale, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.(*net.UnixListener).SetUnlinkOnClose(false)
+	stale.Close()
+
+	ln, err := listen("unix:" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o660 {
+		t.Errorf("socket mode %v, err %v", fi.Mode(), err)
+	}
+	testEnv(t)
+	t.Setenv("BUTACA_ADDR", "unix:"+path)
+	if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
+		t.Errorf("healthcheck over the socket: %d %s", code, errOut)
+	}
+
+	// Not a socket: refuse rather than delete someone's file.
+	file := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(file, []byte("keep"), 0o644)
+	if _, err := listen("unix:" + file); err == nil {
+		t.Error("listened over a regular file")
+	}
+	if b, _ := os.ReadFile(file); string(b) != "keep" {
+		t.Error("regular file was replaced")
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	if code, _, _ := runCmd(t, "frobnicate"); code != 2 {
 		t.Errorf("got %d", code)
