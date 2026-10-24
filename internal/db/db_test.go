@@ -93,9 +93,9 @@ func TestOpenReadOnlyMissing(t *testing.T) {
 
 func TestReadOnly(t *testing.T) {
 	db, path := migrated(t)
-	mustExec(t, db, `CREATE TABLE works(id INTEGER PRIMARY KEY, title TEXT, metadata TEXT)`)
-	mustExec(t, db, `CREATE INDEX works_title ON works(title)`)
-	mustExec(t, db, `INSERT INTO works(title, metadata) VALUES ('Dune', '{"a":1}'), ('Pact', NULL)`)
+	mustExec(t, db, `CREATE TABLE items(id INTEGER PRIMARY KEY, title TEXT, metadata TEXT)`)
+	mustExec(t, db, `CREATE INDEX items_title ON items(title)`)
+	mustExec(t, db, `INSERT INTO items(title, metadata) VALUES ('Dune', '{"a":1}'), ('Pact', NULL)`)
 
 	ro, err := OpenReadOnly(t.Context(), path)
 	if err != nil {
@@ -106,14 +106,14 @@ func TestReadOnly(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "other.db")
 	vacuumed := filepath.Join(t.TempDir(), "copy.db")
 	denied := []string{
-		`INSERT INTO works(title) VALUES ('x')`,
-		`UPDATE works SET title = 'x'`,
-		`DELETE FROM works`,
+		`INSERT INTO items(title) VALUES ('x')`,
+		`UPDATE items SET title = 'x'`,
+		`DELETE FROM items`,
 		`CREATE TABLE evil(x)`,
 		`CREATE TEMP TABLE evil(x)`,
 		`CREATE VIEW v AS SELECT 1`,
-		`DROP TABLE works`,
-		`ALTER TABLE works ADD COLUMN x`,
+		`DROP TABLE items`,
+		`ALTER TABLE items ADD COLUMN x`,
 		`ATTACH DATABASE '` + other + `' AS x`,
 		`DETACH DATABASE main`,
 		`VACUUM`,
@@ -121,14 +121,14 @@ func TestReadOnly(t *testing.T) {
 		`REINDEX`,
 		`ANALYZE`,
 		`PRAGMA query_only = 0`,
-		`PRAGMA query_only = 0; DELETE FROM works`,
+		`PRAGMA query_only = 0; DELETE FROM items`,
 		`PRAGMA journal_mode = DELETE`,
 		`PRAGMA user_version = 7`,
 		`PRAGMA writable_schema = 1`,
 		`PRAGMA wal_checkpoint(TRUNCATE)`,
 		`PRAGMA optimize`,
 		`SELECT * FROM pragma_user_version(7)`,
-		`WITH x AS (SELECT 1) DELETE FROM works`,
+		`WITH x AS (SELECT 1) DELETE FROM items`,
 	}
 	for _, q := range denied {
 		if _, err := Query(t.Context(), ro, q); err == nil {
@@ -143,23 +143,23 @@ func TestReadOnly(t *testing.T) {
 			t.Errorf("read-only connection created %s", f)
 		}
 	}
-	if got := scalar[int](t, db, `SELECT count(*) FROM works`); got != 2 {
-		t.Errorf("works has %d rows after denied statements", got)
+	if got := scalar[int](t, db, `SELECT count(*) FROM items`); got != 2 {
+		t.Errorf("items has %d rows after denied statements", got)
 	}
 
 	allowed := []string{
-		`SELECT * FROM works`,
-		`SELECT json_extract(metadata, '$.a') FROM works`,
+		`SELECT * FROM items`,
+		`SELECT json_extract(metadata, '$.a') FROM items`,
 		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5) SELECT sum(i) FROM n`,
 		`SELECT name FROM sqlite_schema`,
-		`PRAGMA table_info(works)`,
-		`PRAGMA Table_Info('works')`,
-		`SELECT name FROM pragma_table_info('works')`,
-		`PRAGMA index_list(works)`,
+		`PRAGMA table_info(items)`,
+		`PRAGMA Table_Info('items')`,
+		`SELECT name FROM pragma_table_info('items')`,
+		`PRAGMA index_list(items)`,
 		`PRAGMA foreign_key_check`,
 		`PRAGMA integrity_check`,
 		`PRAGMA user_version`,
-		`EXPLAIN QUERY PLAN SELECT * FROM works WHERE id = 1`,
+		`EXPLAIN QUERY PLAN SELECT * FROM items WHERE id = 1`,
 		`SELECT 1; -- trailing comment`,
 	}
 	for _, q := range allowed {
