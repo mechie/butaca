@@ -116,6 +116,9 @@ var en = map[string]string{
 	"add.by_hand_instead": "Not there? Add it by hand",
 
 	"provider.tmdb":         "TMDB",
+	"provider.hardcover":    "Hardcover",
+	"provider.openlibrary":  "Open Library",
+	"provider.igdb":         "IGDB",
 	"provider.unavailable":  "The provider isn't answering right now, so Butaca is giving it a rest. Add it by hand or try again later.",
 	"provider.rate_limited": "The provider asked Butaca to slow down. Try again in a minute, or add it by hand.",
 	"provider.not_found":    "The provider doesn't have that item any more.",

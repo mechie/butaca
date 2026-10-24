@@ -3,6 +3,19 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-24: Books and games
+- **Hardcover results are sorted by readers** (`users_count`): its text
+  ranking put study guides with 0–3 readers above *Frankenstein* (5,962).
+  Its `YYYY-01-01` release dates are placeholders and stored as the year.
+- **Open Library is always on** as the keyless book fallback; a fetch is
+  a `search.json` query for `key:/works/<id>`, which returns authors and
+  the first publication year in one request.
+- **IGDB's token lives in `provider_state`**, renewed a week before expiry
+  or on a 401 (then the query is retried once). The token request goes
+  through its own uncached client because its URL carries the secret.
+- **Covers may redirect** only to allow-listed hosts or `*.archive.org`
+  (where Open Library serves covers); a refused redirect isn't retried.
+
 ### 2026-10-24: Provider plumbing
 - **One `provider.Client` per provider** does pacing (minimum interval +
   requests in flight), Retry-After/backoff with a provider-wide pause,

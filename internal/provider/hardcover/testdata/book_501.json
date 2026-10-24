@@ -1,0 +1,4 @@
+{"data":{"books":[{"id":501,"title":"The Long Orbit","subtitle":null,"release_date":"2019-09-10","release_year":2019,"pages":432,"slug":"the-long-orbit","description":"A courier ship loses its way.",
+ "image":{"url":"https://assets.hardcover.app/book_mappings/1/orbit.jpeg"},
+ "contributions":[{"author":{"name":"Ada Quill"},"contribution":null},{"author":{"name":"Ben Okafor"},"contribution":"Translator"}],
+ "book_series":[{"position":1,"series":{"id":77,"name":"Orbit Cycle"}}]}]}}
