@@ -213,7 +213,9 @@ large anime imports are slow (~3 s per call).
 Takeout JSON has no note or item IDs, and live lists keep changing between
 exports, so indices drift. Key: list kind + year + hash of the normalised
 line + repeat count. Provenance keeps note title, created timestamp, index
-and raw text.
+and raw text. Normalising drops the leading `~`, case and spacing
+(2026-10-24), so starting an item on a live list keeps its identity; the
+`~` is recorded separately.
 
 ### 2026-10-23: `passes.is_repeat`
 Lists say "rewatch"/"reread" for items whose earlier pass was never
