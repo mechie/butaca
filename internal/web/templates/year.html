@@ -8,7 +8,18 @@
 {{range .Data.Groups}}
 <section>
   <h2>{{typ .Type}} <span class="muted">({{len .Rows}})</span></h2>
+  {{if eq .Type "board_game"}}
+  <ul class="rows">
+    {{range .Rows}}{{$st := index $.Data.Plays .EntryID}}
+    <li class="row">
+      {{template "row_head" .}}
+      {{if $st.Plays}}<span class="years">{{tn "year.plays" $st.Plays}} · {{t "year.win_rate" (pct $st.Wins $st.Plays)}}</span>{{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
   {{template "rows" .Rows}}
+  {{end}}
 </section>
 {{else}}
 <p class="muted">{{t "year.empty"}}</p>

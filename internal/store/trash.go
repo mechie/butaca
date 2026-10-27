@@ -12,7 +12,7 @@ import (
 
 // TrashItem is something the user deleted, which can be restored.
 type TrashItem struct {
-	Kind      string // entry, pass, activity, recommendation, person, tag
+	Kind      string // entry, pass, activity, recommendation, play, person, tag
 	ID        int64
 	Label     string // what it was: a title, a name
 	Detail    string // e.g. the pass's dates, the season
@@ -41,6 +41,10 @@ var trashKinds = map[string]struct{ table, list string }{
 		FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id
 		LEFT JOIN people pe ON pe.id = r.person_id
 		WHERE e.user_id = ?1 AND r.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
+	"play": {"plays", `SELECT 'play' AS kind, pl.id AS id, w.title AS label, coalesce(pl.date, '') AS detail,
+		e.id AS entry_id, pl.deleted_at AS deleted_at
+		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND pl.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
 	"person": {"people", `SELECT 'person' AS kind, p.id AS id, p.name AS label,
 		coalesce((SELECT name FROM people m WHERE m.id = p.merged_into), '') AS detail, 0 AS entry_id, p.deleted_at AS deleted_at
 		FROM people p WHERE p.user_id = ?1 AND p.deleted_at IS NOT NULL`},
