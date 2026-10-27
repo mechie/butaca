@@ -25,8 +25,8 @@ type PlanWork struct {
 	AltTitles    []string   `json:"alt_titles,omitempty"`
 	Year         int        `json:"year,omitempty"`
 	Creator      string     `json:"creator,omitempty"`
-	Seasons      int        `json:"seasons,omitempty"` // shows: the highest season a line names
-	Backlog      bool       `json:"backlog,omitempty"` // listed, never started
+	Seasons      int        `json:"seasons,omitempty"`      // shows: the highest season a line names
+	Backlog      bool       `json:"backlog,omitempty"`      // listed, never started
 	BacklogOrder [2]int     `json:"backlog_order,omitzero"` // year and index of the last listing: the latest list's order is the backlog's
 	Recommenders []Rec      `json:"recommenders,omitempty"`
 	Notes        string     `json:"notes,omitempty"` // from lines that started no pass
@@ -54,8 +54,8 @@ type PlanPass struct {
 	Hours      float64    `json:"hours,omitempty"`
 	Progress   string     `json:"progress,omitempty"`
 	Notes      string     `json:"notes,omitempty"`
-	Seen       []Sighting `json:"seen"` // one activity row each
-	Ref        string     `json:"ref"`  // the line that opened it
+	Seen       []Sighting `json:"seen"`  // one activity row each
+	Ref        string     `json:"ref"`   // the line that opened it
 	Order      int        `json:"order"` // index of its last line in its list: checked lines are roughly in finishing order
 }
 
