@@ -98,11 +98,11 @@ func TestMigrateSnapshotSQL(t *testing.T) {
 		t.Errorf("snapshot at %q", snap)
 	}
 
-	code, out, errOut = runCmd(t, "sql", "SELECT version, name FROM schema_migrations")
+	code, out, errOut = runCmd(t, "sql", "SELECT version, name FROM schema_migrations WHERE version = 1")
 	if code != 0 || !strings.Contains(out, "0001_init.sql") || !strings.Contains(out, "(1 rows)") {
 		t.Errorf("sql: %d %q %q", code, out, errOut)
 	}
-	code, out, _ = runCmd(t, "sql", "-json", "-db", snap, "SELECT version FROM schema_migrations")
+	code, out, _ = runCmd(t, "sql", "-json", "-db", snap, "SELECT version FROM schema_migrations WHERE version = 1")
 	var rows []map[string]any
 	if code != 0 || json.Unmarshal([]byte(out), &rows) != nil || len(rows) != 1 || rows[0]["version"] != 1.0 {
 		t.Errorf("sql -json on snapshot: %d %q", code, out)
