@@ -21,7 +21,7 @@ func testStore(t *testing.T, handler http.HandlerFunc) *Store {
 	s := New(t.TempDir(), "Butaca/test", slog.New(slog.DiscardHandler))
 	s.newClient = func(host string) *provider.Client {
 		c := provider.NewClient("covers:"+host, "Butaca/test", provider.Limits{}, nil, s.Log)
-		c.HTTP = &http.Client{Transport: rewrite{base: srv.Listener.Addr().String(), next: srv.Client().Transport}}
+		c.HTTP = &http.Client{Transport: rewrite{base: srv.Listener.Addr().String(), next: srv.Client().Transport}, CheckRedirect: checkRedirect}
 		return c
 	}
 	return s
@@ -43,6 +43,12 @@ func TestDownload(t *testing.T) {
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/t/p/w500/ok.png":
+			w.Write(png)
+		case "/b/id/1-L.jpg":
+			http.Redirect(w, r, "https://ia800100.us.archive.org/ok.png", http.StatusFound)
+		case "/b/id/2-L.jpg":
+			http.Redirect(w, r, "https://evil.example/ok.png", http.StatusFound)
+		case "/ok.png":
 			w.Write(png)
 		case "/t/p/w500/html.png":
 			w.Write([]byte("<html>not an image</html>"))
@@ -67,6 +73,12 @@ func TestDownload(t *testing.T) {
 		if _, err := s.Download(ctx, 1, bad); !errors.Is(err, ErrHost) {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+	if name, err := s.Download(ctx, 43, "https://covers.openlibrary.org/b/id/1-L.jpg"); err != nil || name != "43.png" {
+		t.Errorf("redirect to archive.org: %q %v", name, err)
+	}
+	if _, err := s.Download(ctx, 44, "https://covers.openlibrary.org/b/id/2-L.jpg"); !errors.Is(err, ErrHost) {
+		t.Errorf("redirect elsewhere: %v", err)
 	}
 	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/html.png"); err == nil {
 		t.Error("saved HTML as a cover")

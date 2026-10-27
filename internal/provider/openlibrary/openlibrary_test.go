@@ -1,0 +1,66 @@
+package openlibrary
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"github.com/mechie/butaca/internal/provider"
+)
+
+func fake(t *testing.T) *Source {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search.json" || r.URL.Query().Get("fields") == "" {
+			http.NotFound(w, r)
+			return
+		}
+		file := "search.json"
+		switch r.URL.Query().Get("q") {
+		case "key:/works/OL1001W":
+			file = "key.json"
+		case "key:/works/OL404W":
+			file = "none.json"
+		}
+		b, _ := os.ReadFile("testdata/" + file)
+		w.Write(b)
+	}))
+	t.Cleanup(srv.Close)
+	s := New(provider.NewClient("openlibrary", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
+	s.Base = srv.URL
+	return s
+}
+
+func TestSearch(t *testing.T) {
+	got, err := fake(t).Search(t.Context(), "book", "long orbit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d results (editions should be dropped)", len(got))
+	}
+	if b := got[0]; b.ID != "OL1001W" || b.ReleaseDate != "2019" || b.Hint != "Ada Quill" || b.CoverURL != "https://covers.openlibrary.org/b/id/555-L.jpg" {
+		t.Errorf("first %+v", b)
+	}
+	if b := got[1]; b.ReleaseDate != "" || b.CoverURL != "" || b.Hint != "Ada Quill, Ben Okafor" {
+		t.Errorf("second %+v", b)
+	}
+}
+
+func TestFetch(t *testing.T) {
+	s := fake(t)
+	w, err := s.Fetch(t.Context(), "book", "OL1001W")
+	if err != nil || w.Title != "The Long Orbit" || w.ExternalIDs["openlibrary"] != "OL1001W" {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if _, err := s.Fetch(t.Context(), "book", "OL404W"); err != provider.ErrNotFound {
+		t.Errorf("missing: %v", err)
+	}
+	for _, bad := range []string{"/works/OL1W", "OL1M", "x"} {
+		if _, err := s.Fetch(t.Context(), "book", bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
