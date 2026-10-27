@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -296,8 +297,20 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move")); err != nil {
+	var err error
+	if r.PostFormValue("before") != "" {
+		// A drag and drop (app.js): above that entry.
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, formID(r.PostForm, "before"))
+	} else {
+		err = s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move"))
+	}
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if r.PostFormValue("js") == "1" {
+		// app.js has already moved the row; no page to draw.
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirect(w, r, "/backlog")
@@ -775,6 +788,51 @@ func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Changes": changes})
+}
+
+func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	change, ok2 := pathID(r, "change")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	changes, err := s.store.History(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(changes, func(c store.Change) bool { return c.ID == change && c.Undoable })
+	if i < 0 {
+		s.notFound(w, r)
+		return
+	}
+	c, pr := changes[i], reqCtx(r.Context()).printer
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
+		"Message": "confirm.undo", "Label": pr.T("history.op."+c.Op) + " · " + pr.T("history.table."+c.Table),
+		"Action": r.URL.Path, "Back": entryURL(id) + "/history",
+		"Button": "history.undo", "Note": "confirm.undo_note",
+	})
+}
+
+func (s *server) undo(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	change, ok2 := pathID(r, "change")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.UndoChange(r.Context(), userID(r), id, change); err != nil {
+		e, eerr := s.store.Entry(r.Context(), userID(r), id)
+		changes, herr := s.store.History(r.Context(), userID(r), id)
+		if eerr != nil || herr != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Changes": changes}})
+		return
+	}
+	http.Redirect(w, r, entryURL(id)+"/history", http.StatusSeeOther)
 }
 
 func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {

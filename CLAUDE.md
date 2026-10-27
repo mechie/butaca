@@ -1,8 +1,8 @@
 # Butaca
 
 Self-hosted, single-binary tracker for everything you watch, read, play and
-listen to: Go + SQLite + server-rendered HTML with htmx, installed on a phone
-as a PWA, reachable over a tailnet only.
+listen to: Go + SQLite + server-rendered HTML (a little plain JavaScript,
+no htmx yet), installed on a phone as a PWA, reachable over a tailnet only.
 
 **If `private/` exists, read `private/CLAUDE.md` first.** It holds the
 owner's spec, data and machine details, which are deliberately kept out of
