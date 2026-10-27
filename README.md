@@ -24,7 +24,10 @@ butaca snapshot     write a verified snapshot to the backup folder, prune old on
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
-butaca import keep -check FILE EXPORT  validate the extraction (step 2) against the export
+butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) against the export
+butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
+butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
+butaca import keep -rollback -login L          trash everything a Keep import created
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```
