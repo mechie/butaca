@@ -1,5 +1,10 @@
 {{define "content"}}
 {{$f := .Form}}
+{{with .Data.Views}}
+<nav class="chips" aria-label="{{t "views.title"}}">
+  {{range .}}<a class="chip"{{if .Current}} aria-current="page"{{end}} href="{{.URL}}">{{.Name}}</a>{{end}}
+</nav>
+{{end}}
 <form method="get" action="/library" class="filters">
   <div class="inline-form">
     <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}">
@@ -110,6 +115,14 @@
     </div>
   </details>
 </form>
+{{if .Data.Query}}
+<form method="post" action="/views" class="inline-form save-view">
+  <input type="hidden" name="query" value="{{.Data.Query}}">
+  <input name="name" value="{{with .Data.Current}}{{.Name}}{{end}}" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required autocomplete="off">
+  <button class="small">{{t "views.save"}}</button>
+  {{with .Data.Current}}<a class="button small" href="/views/{{.ID}}/delete">{{t "action.delete"}}</a>{{end}}
+</form>
+{{end}}
 <p class="muted">{{tn "library.count" (len .Data.Rows)}}</p>
 {{template "rows" .Data.Rows}}
 {{end}}

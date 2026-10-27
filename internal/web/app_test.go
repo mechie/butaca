@@ -466,3 +466,40 @@ func TestLiveEvent(t *testing.T) {
 	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 item")
 	contains(t, "other city", c.get("/library?city=Chicago"), "0 items")
 }
+
+func TestSavedViews(t *testing.T) {
+	c := newClient(t)
+	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
+	c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "backlog"))
+	// The filter form sends every field; the view keeps only what's set.
+	loc := c.post("/views", form("name", "  Game  backlog ", "query", "type=game&status=backlog&q=&sort=score&dir=desc&junk=1"))
+	if loc != "/library?status=backlog&type=game" {
+		t.Fatalf("saved to %s", loc)
+	}
+	page := c.get(loc)
+	contains(t, "current view", page, `aria-current="page" href="/library?status=backlog&amp;type=game">Game backlog</a>`, "Quiet Valley")
+	if strings.Contains(page, "The Long Orbit") {
+		t.Error("the view isn't filtered")
+	}
+	// The same filters in another order are the same view.
+	contains(t, "same view", c.get("/library?type=game&status=backlog&dir=desc"), `aria-current="page"`)
+	contains(t, "other page", c.get("/library"), `href="/library?status=backlog&amp;type=game">Game backlog</a>`)
+	// Saving under the same name replaces the query.
+	// A–Z is title's default order, so dir=asc isn't kept.
+	c.post("/views", form("name", "game backlog", "query", "type=book&sort=title&dir=asc"))
+	contains(t, "replaced", c.get("/library"), `href="/library?sort=title&amp;type=book">Game backlog</a>`)
+	page = c.get("/library?type=book&sort=title")
+	m := regexp.MustCompile(`href="(/views/\d+/delete)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("no delete link in %s", page)
+	}
+	contains(t, "confirm", c.get(m[1]), "Delete the saved view", "Game backlog")
+	c.post(m[1], form())
+	if strings.Contains(c.get("/library"), "Game backlog") {
+		t.Error("deleted view still listed")
+	}
+	contains(t, "trash", c.get("/trash"), "Saved view", "Game backlog")
+	if w := c.req(http.MethodPost, "/views", form("name", " ", "query", "type=game")); w.Code < 400 {
+		t.Errorf("empty name: %d", w.Code)
+	}
+}

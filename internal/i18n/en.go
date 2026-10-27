@@ -214,6 +214,9 @@ var en = map[string]string{
 	"activity.date":  "When",
 
 	"library.title":          "Library",
+	"views.title":            "Saved views",
+	"views.name":             "Name this view",
+	"views.save":             "Save view",
 	"library.search":         "Search titles",
 	"library.filters":        "Filters",
 	"library.any":            "Any",
@@ -284,6 +287,7 @@ var en = map[string]string{
 	"confirm.delete_activity":       "Delete this date?",
 	"confirm.delete_recommendation": "Delete this recommendation?",
 	"confirm.delete_person":         "Delete",
+	"confirm.delete_view":           "Delete the saved view",
 	"confirm.delete_play":           "Delete this play?",
 
 	"trash.title":               "Trash",
@@ -296,6 +300,7 @@ var en = map[string]string{
 	"trash.kind.person":         "Person",
 	"trash.kind.play":           "Play",
 	"trash.kind.tag":            "Tag",
+	"trash.kind.view":           "Saved view",
 
 	"history.title":                 "Change history",
 	"history.op.insert":             "Added",
