@@ -169,6 +169,22 @@ govulncheck; the exact commands and tool versions are in
 `.github/workflows/ci.yml`. Tests never touch the network. `research/spike/` is a separate module with
 the SQLite driver comparison; it isn't part of the build.
 
+Browser tests live in `e2e/`, a separate module. They build the app, run
+it on scratch data, and tap through the core flows in headless Chrome at
+phone size. Run them before a PR that touches the UI:
+
+```
+cd e2e && go test ./...
+```
+
+They use `BUTACA_E2E_CHROME`, else `~/.cache/butaca-e2e/chrome`, else
+Chrome or Chromium on `PATH`, and skip when none is found (CI fails
+instead). Without Chrome, `e2e/getchrome.sh` fetches Chrome for Testing's
+headless shell, plus any missing libraries, into that cache folder (no
+root). A failing test saves a screenshot and the page's HTML under
+`$BUTACA_E2E_ARTIFACTS` (default: the temp dir's `butaca-e2e-artifacts`);
+CI uploads them.
+
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
 hardening, migrations, change-log triggers, snapshots, restore),
 `internal/db/migrations` (numbered SQL files, embedded; what they define
@@ -195,3 +211,8 @@ binary refuses to start on a database migrated by a newer version.
 
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
+
+Test only, in the `e2e/` module (never in the binary):
+`github.com/chromedp/chromedp` drives Chrome over the DevTools protocol
+from Go, so browser tests need no Node. It brings `chromedp/cdproto` and
+`go-json-experiment/json`.

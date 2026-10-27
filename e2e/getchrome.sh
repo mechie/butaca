@@ -1,0 +1,72 @@
+#!/bin/sh
+# Fetches Chrome for Testing's headless shell (linux64) into
+# ${XDG_CACHE_HOME:-~/.cache}/butaca-e2e, where the e2e tests look for it,
+# for machines with no Chrome installed. Shared libraries the system
+# lacks are fetched with `apt-get download` (no root needed) and unpacked
+# next to it. Nothing is installed system-wide and nothing goes in the repo.
+set -eu
+
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
+mkdir -p "$dir"
+cd "$dir"
+
+version=$(curl -fsS https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE)
+if [ ! -x "shell-$version/chrome-headless-shell-linux64/chrome-headless-shell" ]; then
+	echo "downloading chrome-headless-shell $version"
+	curl -fsSL -o shell.zip "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-headless-shell-linux64.zip"
+	rm -rf "shell-$version"
+	if command -v unzip >/dev/null; then
+		unzip -q shell.zip -d "shell-$version"
+	else
+		python3 -I -m zipfile -e shell.zip "shell-$version"
+		chmod +x "shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
+	fi
+	rm shell.zip
+fi
+bin="$dir/shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
+
+libs="$dir/libs/usr/lib/x86_64-linux-gnu"
+missing=$(LD_LIBRARY_PATH="$libs" ldd "$bin" | awk '/not found/ {print $1}')
+if [ -n "$missing" ]; then
+	pkgs=""
+	for lib in $missing; do
+		case "$lib" in
+		libnss3.so | libnssutil3.so | libsmime3.so) pkg=libnss3 ;;
+		libnspr4.so | libplc4.so | libplds4.so) pkg=libnspr4 ;;
+		libasound.so.2) pkg=libasound2t64 ;;
+		libgbm.so.1) pkg=libgbm1 ;;
+		libxkbcommon.so.0) pkg=libxkbcommon0 ;;
+		libdrm.so.2) pkg=libdrm2 ;;
+		libXcomposite.so.1) pkg=libxcomposite1 ;;
+		libXdamage.so.1) pkg=libxdamage1 ;;
+		libXrandr.so.2) pkg=libxrandr2 ;;
+		libXfixes.so.3) pkg=libxfixes3 ;;
+		libatk-1.0.so.0) pkg=libatk1.0-0t64 ;;
+		libatk-bridge-2.0.so.0) pkg=libatk-bridge2.0-0t64 ;;
+		libcups.so.2) pkg=libcups2t64 ;;
+		*)
+			echo "missing $lib: install the package that has it (see $(dirname "$bin")/deb.deps)" >&2
+			exit 1
+			;;
+		esac
+		case " $pkgs " in *" $pkg "*) ;; *) pkgs="$pkgs $pkg" ;; esac
+	done
+	echo "fetching libraries:$pkgs"
+	mkdir -p debs
+	(cd debs && apt-get download $pkgs)
+	for deb in debs/*.deb; do dpkg-deb -x "$deb" libs; done
+	rm -rf debs
+	still=$(LD_LIBRARY_PATH="$libs" ldd "$bin" | awk '/not found/ {print $1}')
+	if [ -n "$still" ]; then
+		echo "still missing: $still" >&2
+		exit 1
+	fi
+fi
+
+cat >chrome <<EOF
+#!/bin/sh
+LD_LIBRARY_PATH="$libs\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "$bin" "\$@"
+EOF
+chmod +x chrome
+"$dir/chrome" --version
+echo "ready: $dir/chrome (the e2e tests find it there; or set BUTACA_E2E_CHROME)"
