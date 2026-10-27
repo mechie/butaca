@@ -171,7 +171,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	}
 	var plays []store.Play
 	playDefaults := url.Values{}
-	dateForm(playDefaults, "date", fuzzy.DayOf(s.now()))
+	dateForm(playDefaults, "date", fuzzy.DayOf(s.today(r)))
 	if e.Work.Type == "board_game" {
 		if plays, err = s.store.Plays(ctx, u, id); err != nil {
 			s.fail(w, r, err)
