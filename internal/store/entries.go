@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -22,7 +23,8 @@ type Work struct {
 	ParentID      int64
 	SortIndex     int
 	IsCustom      bool
-	CoverPath     string // file name in the covers folder
+	CoverPath     string         // file name in the covers folder
+	ExternalIDs   map[string]any // provider IDs, e.g. {"tmdb": 438631}
 }
 
 // Entry is a user's library entry for a work.
@@ -124,16 +126,19 @@ func (s *Store) Duplicates(ctx context.Context, userID int64, typ, title string)
 const entrySelect = `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0),
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),
 	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(w.release_date, ''),
-	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, '')
+	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, ''), w.external_ids
 	FROM library_entries e JOIN works w ON w.id = e.work_id`
 
 func scanEntry(r scanner) (Entry, error) {
 	var e Entry
-	var date string
+	var date, ids string
 	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.Notes, &e.AddedAt, &e.DeletedAt,
 		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &date,
-		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath)
+		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids)
 	e.Work.ReleaseDate = fuzzy.Date(date)
+	if err == nil {
+		err = json.Unmarshal([]byte(ids), &e.Work.ExternalIDs)
+	}
 	return e, err
 }
 

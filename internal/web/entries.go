@@ -169,9 +169,13 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var source *sourceLink
+	if l, ok := sourceFor(e.Work); ok {
+		source = &l
+	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
+		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row, "Source": source,
 	})
 }
 

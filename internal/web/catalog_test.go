@@ -95,7 +95,14 @@ func TestSearchAndAdd(t *testing.T) {
 	}
 	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
 	item := alexC.get(entry)
-	contains(t, "item", item, "Paper Moons", "Lunas de Papel", "Season 1", "Season 2", "1 Apr 2022")
+	contains(t, "item", item, "Paper Moons", "Lunas de Papel", "Season 1", "Season 2", "1 Apr 2022",
+		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB")
+	settings := alexC.get("/settings")
+	contains(t, "credits", settings, `src="/static/brands/tmdb.svg"`, `href="https://www.themoviedb.org/"`,
+		"This product uses the TMDB API but is not endorsed or certified by TMDB.")
+	if w := alexC.req(http.MethodGet, "/static/brands/tmdb.svg", nil); w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/svg+xml") {
+		t.Errorf("TMDB logo: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
 	lacks(t, "item", item, "Specials")
 	contains(t, "search again", alexC.get("/add?type=show&q=paper"), "In your library", entry)
 
