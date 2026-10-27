@@ -1,0 +1,73 @@
+package store
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestCollections(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	add := func(title string) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title}))
+	}
+	one, two, three := add("The Long Orbit"), add("The Short Orbit"), add("Orbit's End")
+	must[int64](t)(s.AddPass(ctx, u, one, PassInput{Status: "done", Finished: "2024"}))
+
+	c := must[int64](t)(s.CollectionByName(ctx, u, " Orbit  trilogy ", "series"))
+	if again := must[int64](t)(s.CollectionByName(ctx, u, "orbit trilogy", "custom")); again != c {
+		t.Errorf("found by name %d, want %d", again, c)
+	}
+	check(t, s.AddToCollection(ctx, u, c, one, 0))
+	check(t, s.AddToCollection(ctx, u, c, three, 0))
+	check(t, s.AddToCollection(ctx, u, c, two, 2)) // ties with Orbit's End: release, then title
+	check(t, s.AddToCollection(ctx, u, c, one, 0)) // already in: nothing changes
+	order := func() []string {
+		_, items, err := s.Collection(ctx, u, c)
+		check(t, err)
+		var out []string
+		for _, it := range items {
+			out = append(out, it.Title)
+		}
+		return out
+	}
+	if got := order(); !slices.Equal(got, []string{"The Long Orbit", "Orbit's End", "The Short Orbit"}) {
+		t.Errorf("order %v", got)
+	}
+	coll, _, _ := s.Collection(ctx, u, c)
+	if coll.Name != "Orbit trilogy" || coll.Total != 3 || coll.Done != 1 {
+		t.Errorf("collection %+v", coll)
+	}
+	work := func(entry int64) int64 { return must[Entry](t)(s.Entry(ctx, u, entry)).Work.ID }
+	check(t, s.MoveInCollection(ctx, u, c, work(two), true))
+	if got := order(); !slices.Equal(got, []string{"The Long Orbit", "The Short Orbit", "Orbit's End"}) {
+		t.Errorf("after move %v", got)
+	}
+	if in := must[[]Collection](t)(s.WorkCollections(ctx, u, work(two))); len(in) != 1 || in[0].ID != c {
+		t.Errorf("work collections %+v", in)
+	}
+	check(t, s.RemoveFromCollection(ctx, u, c, work(three)))
+	if got := order(); len(got) != 2 {
+		t.Errorf("after remove %v", got)
+	}
+
+	// Other users can't see or change it.
+	other := user(t, s, "robin@example.com")
+	if _, _, err := s.Collection(ctx, other, c); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user saw it: %v", err)
+	}
+	if err := s.AddToCollection(ctx, other, c, one, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user added: %v", err)
+	}
+	check(t, s.UpdateCollection(ctx, u, c, "Orbit books", "custom", "a note"))
+	check(t, s.TrashCollection(ctx, u, c))
+	if cs := must[[]Collection](t)(s.Collections(ctx, u)); len(cs) != 0 {
+		t.Errorf("trashed collection listed %+v", cs)
+	}
+	check(t, s.Restore(ctx, u, "collection", c))
+	if cs := must[[]Collection](t)(s.Collections(ctx, u)); len(cs) != 1 || cs[0].Name != "Orbit books" || cs[0].Total != 2 {
+		t.Errorf("restored %+v", cs)
+	}
+}
