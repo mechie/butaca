@@ -3,6 +3,17 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: Browser tests with chromedp, in their own module
+`e2e/` drives the built binary in headless Chrome through
+`chromedp` (Go, CDP), not Playwright, which needs Node. It is a separate
+module so the app's `go.mod` keeps one dependency. Each test gets a fresh
+app and browser context; identity comes from an in-test proxy that sets
+`Tailscale-User-Login`, as Serve does (an extra header set from the browser
+would miss the service worker's fetches). They cover a core of flows, not
+every page; handler details stay in `internal/web` tests. The browser is
+one pinned Chrome for Testing headless shell, checked by sha256
+(`e2e/getchrome.sh`), so local runs and CI test the same build.
+
 ### 2026-10-27: The Keep extraction format
 Extraction (step two of the Keep migration, done offline) writes one JSON
 record per line ref: the items the line describes, or why it describes
