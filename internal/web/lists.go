@@ -36,6 +36,9 @@ func libraryFilter(q url.Values) store.Filter {
 		Unscored:     q.Get("unscored") == "1",
 		Format:       strings.TrimSpace(q.Get("format")),
 		Platform:     strings.TrimSpace(q.Get("platform")),
+		City:         strings.TrimSpace(q.Get("city")),
+		HoursMin:     hoursMin(q.Get("hours_min")),
+		Completion:   q.Get("completion"),
 		TagID:        formID(q, "tag"),
 		Recommender:  formID(q, "recommender"),
 		Companion:    formID(q, "companion"),
@@ -77,6 +80,11 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	cities, err := s.store.Cities(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	// The filter panel starts open when any filter beyond the search box
 	// is set.
 	open := false
@@ -87,8 +95,16 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	}
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
 		"Rows": rows, "Filter": f, "Types": store.WorkTypes, "Statuses": store.Statuses, "People": people,
-		"Tags": tags, "Formats": formats, "Platforms": platforms, "Sorts": store.Sorts, "Open": open,
+		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Sorts": store.Sorts, "Open": open, "Completions": store.Completions,
 	}})
+}
+
+func hoursMin(s string) float64 {
+	h, err := i18n.ParseNumber(s)
+	if err != nil || h < 0 {
+		return 0
+	}
+	return h
 }
 
 // group splits rows (sorted by type) into one list per type.
@@ -132,8 +148,13 @@ func (s *server) year(w http.ResponseWriter, r *http.Request) {
 	if !inInts(year, years) {
 		years = append(years, year)
 	}
+	plays, err := s.store.YearPlays(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "year", "year", "", map[string]any{
-		"Year": year, "Groups": groupByType(rows), "Years": years, "Count": len(rows),
+		"Year": year, "Groups": groupByType(rows), "Years": years, "Count": len(rows), "Plays": plays,
 	})
 }
 

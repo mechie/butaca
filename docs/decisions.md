@@ -3,6 +3,16 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-24: Plays and live events
+- **The play form** takes a date (defaults to today, day precision), the
+  outcome, "I played", "I won" (competitive), my score, other players and
+  who else won, all as typed names resolved through aliases. A winner not
+  listed as a player is added as one. A co-op play is won or lost by the
+  table, so it counts toward the win rate by its outcome.
+- **Live events** keep venue, city and performers in `passes.details`.
+  Edits merge into the JSON (`json_patch`), so keys an import adds stay;
+  an emptied field is removed, and an empty object is stored as NULL.
+
 ### 2026-10-24: Jobs table and the TMDB age limit
 - **`jobs`** holds background work that must survive restarts: kind, a
   key (one pending job per kind and key), a JSON payload, `run_after`,

@@ -331,7 +331,9 @@ func TestLibraryFilters(t *testing.T) {
 	pass(north, PassInput{Status: "done", Started: "2024-06-14", Finished: "2024-06-14", Score: 6, Companions: []string{"Sam"}})
 	check(t, s.AddRecommendation(ctx, u, north, "Sam", "", "", ""))
 	tide := add(NewEntry{Type: "game", Title: "Tidebreaker"})
-	pass(tide, PassInput{Status: "in_progress", Started: "2025"})
+	pass(tide, PassInput{Status: "in_progress", Started: "2025", Hours: 12})
+	lanterns := add(NewEntry{Type: "game", Title: "Hollow Lanterns"})
+	pass(lanterns, PassInput{Status: "done", Started: "2022", Finished: "2023", Hours: 62.5, Completion: "100%", Score: 8})
 	garden := add(NewEntry{Type: "comic", Title: "Iron Garden"})
 	pass(garden, PassInput{Status: "in_progress", Ongoing: true, Started: "2022"})
 	check(t, s.AddActivity(ctx, u, garden, "2025", "", true))
@@ -367,9 +369,11 @@ func TestLibraryFilters(t *testing.T) {
 		{"Q7 open seasons", Filter{OpenSeasons: true}, []string{"Paper Moons"}},
 		{"Q8 repeated", Filter{Repeated: true}, []string{"Salt and Static"}},
 		{"format", Filter{Format: "AUDIO"}, []string{"Salt and Static"}},
-		{"score range", Filter{ScoreMin: 7, ScoreMax: 9, Sort: "title"}, []string{"Salt and Static", "The Long Orbit"}},
+		{"score range", Filter{ScoreMin: 7, ScoreMax: 9, Sort: "title"}, []string{"Hollow Lanterns", "Salt and Static", "The Long Orbit"}},
 		{"has notes", Filter{HasNotes: true}, []string{"Salt and Static"}},
 		{"query", Filter{Query: "orbit"}, []string{"The Long Orbit"}},
+		{"Q9 over 50 hours", Filter{Types: []string{"game"}, HoursMin: 50}, []string{"Hollow Lanterns"}},
+		{"Q9 100%", Filter{Completion: "100%"}, []string{"Hollow Lanterns"}},
 		{"query with wildcard", Filter{Query: "%"}, nil},
 		{"unscored", Filter{Unscored: true, Sort: "title"}, []string{"Iron Garden", "Paper Moons", "Tidebreaker"}},
 	}
@@ -435,5 +439,100 @@ func TestTrashAndRestore(t *testing.T) {
 	}
 	if err := s.Restore(ctx, u, "entry", e); !errors.Is(err, ErrNotFound) {
 		t.Errorf("restoring a live entry: %v", err)
+	}
+}
+
+func TestPlays(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	movie := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	if _, err := s.AddPlay(ctx, u, movie, PlayInput{Outcome: "competitive", Played: true}); !isInvalid(err, "play") {
+		t.Errorf("play of a movie: %v", err)
+	}
+	if _, err := s.AddPlay(ctx, u, game, PlayInput{Outcome: "draw"}); !isInvalid(err, "outcome") {
+		t.Errorf("bad outcome: %v", err)
+	}
+	add := func(in PlayInput) int64 { return must[int64](t)(s.AddPlay(ctx, u, game, in)) }
+	add(PlayInput{Date: "2026-01-10", Outcome: "competitive", Played: true, IWon: true, MyScore: 82, Others: []string{"Sam"}})
+	add(PlayInput{Date: "2026-02-01", Outcome: "competitive", Played: true, Others: []string{"Sam", "Jordan"}, Winners: []string{"sam"}})
+	coop := add(PlayInput{Date: "2026-03-01", Outcome: "coop_win", Played: true, IWon: true, Others: []string{"Jordan"}})
+	add(PlayInput{Date: "2025-12-01", Outcome: "coop_loss", Played: true})
+	// A winner who wasn't listed as a player still played.
+	add(PlayInput{Date: "2026-04", Outcome: "competitive", Played: true, Winners: []string{"Riley"}})
+
+	plays := must[[]Play](t)(s.Plays(ctx, u, game))
+	if len(plays) != 5 || plays[0].Date != "2026-04" {
+		t.Fatalf("plays %+v", plays)
+	}
+	won := 0
+	for _, p := range plays {
+		if p.Won() {
+			won++
+		}
+	}
+	if won != 2 {
+		t.Errorf("won %d, want 2 (one competitive, one co-op)", won)
+	}
+	if p := plays[0]; len(p.Players) != 2 || !p.Players[0].Self || p.Players[1].Name != "Riley" || !p.Players[1].Winner {
+		t.Errorf("unlisted winner: %+v", p.Players)
+	}
+	if p := plays[3]; p.Players[0].Score != 82 || p.Players[0].Winner != true {
+		t.Errorf("first play %+v", p.Players)
+	}
+	stats := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))
+	if st := stats[game]; st.Plays != 4 || st.Wins != 2 {
+		t.Errorf("2026 stats %+v", st)
+	}
+	// Plays put the game in the year view.
+	if got := titles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
+		t.Errorf("2025: %v", got)
+	}
+	if _, err := s.TrashPlay(ctx, u, coop); err != nil {
+		t.Fatal(err)
+	}
+	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 3 || st.Wins != 1 {
+		t.Errorf("after trashing: %+v", st)
+	}
+	check(t, s.Restore(ctx, u, "play", coop))
+	other := user(t, s, "robin@example.com")
+	if _, err := s.TrashPlay(ctx, other, coop); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user trashed a play: %v", err)
+	}
+}
+
+func TestLiveEventDetails(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "live_event", Title: "The Glass Opera"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2025-05-03", Venue: "Teatro Azul", City: "Lisbon"}))
+	got := must[Pass](t)(s.Pass(ctx, u, p))
+	if got.Venue != "Teatro Azul" || got.City != "Lisbon" || got.Performers != "" {
+		t.Errorf("details %+v", got)
+	}
+	// An imported key survives an edit; cleared fields go away.
+	if _, err := s.DB.Exec(`UPDATE passes SET details = json_set(details, '$.seat', 'B12') WHERE id = ?`, p); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Finished: "2025-05-03", City: "Lisbon", Performers: "The Quiet Choir"}))
+	var details string
+	s.DB.QueryRow(`SELECT details FROM passes WHERE id = ?`, p).Scan(&details)
+	if details != `{"city":"Lisbon","seat":"B12","performers":"The Quiet Choir"}` {
+		t.Errorf("details after edit: %s", details)
+	}
+	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{City: "lisbon"}))); !slices.Equal(got, []string{"The Glass Opera"}) {
+		t.Errorf("city filter: %v", got)
+	}
+	if got := must[[]string](t)(s.Cities(ctx, u)); !slices.Equal(got, []string{"Lisbon"}) {
+		t.Errorf("cities %v", got)
+	}
+	// No details at all stays NULL.
+	p2 := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done"}))
+	var n int
+	s.DB.QueryRow(`SELECT count(*) FROM passes WHERE id = ? AND details IS NULL`, p2).Scan(&n)
+	if n != 1 {
+		t.Error("empty details stored as an object")
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -28,6 +29,9 @@ type Pass struct {
 	Hours       float64 // 0 = none
 	Progress    string
 	IsRepeat    bool
+	Venue       string // live events
+	City        string
+	Performers  string
 	Companions  []Person
 	CreatedAt   string
 	DeletedAt   string
@@ -49,7 +53,21 @@ type PassInput struct {
 	Hours      float64
 	Progress   string
 	IsRepeat   bool
+	Venue      string // live events, kept in details
+	City       string
+	Performers string
 	Companions []string
+}
+
+// detailsPatch is a JSON merge patch for passes.details: set fields are
+// written, empty ones removed, others (from an import, say) left alone.
+func (in *PassInput) detailsPatch() string {
+	b, _ := json.Marshal(map[string]any{
+		"venue":      nullString(in.Venue),
+		"city":       nullString(in.City),
+		"performers": nullString(in.Performers),
+	})
+	return string(b)
 }
 
 func (in *PassInput) validate() error {
@@ -114,11 +132,11 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
-			score, notes, format, platform, completion, hours, progress, is_repeat)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			score, notes, format, platform, completion, hours, progress, is_repeat, details)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(json_patch('{}', ?), '{}'))`,
 			entryID, nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
 			nullInt(in.Score), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
-			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat))
+			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat), in.detailsPatch())
 		if err != nil {
 			return err
 		}
@@ -154,10 +172,12 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, status = ?, ongoing = ?, started = ?, finished = ?,
 			score = ?, notes = ?, format = ?, platform = ?, completion = ?, hours = ?, progress = ?, is_repeat = ?,
+			details = nullif(json_patch(coalesce(details, '{}'), ?), '{}'),
 			updated_at = `+nowSQL+` WHERE id = ?`,
 			nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
 			nullInt(in.Score), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
-			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat), id); err != nil {
+			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat),
+			in.detailsPatch(), id); err != nil {
 			return err
 		}
 		return setCompanions(ctx, tx, userID, id, in.Companions)
@@ -215,7 +235,8 @@ func containsID(ids []int64, id int64) bool {
 const passSelect = `SELECT p.id, p.entry_id, coalesce(p.season_work_id, 0), coalesce(s.title, ''), coalesce(s.sort_index, 0),
 	p.status, p.ongoing, coalesce(p.started, ''), coalesce(p.finished, ''), coalesce(p.score, 0), coalesce(p.notes, ''),
 	coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), coalesce(p.hours, 0),
-	coalesce(p.progress, ''), p.is_repeat, p.created_at, coalesce(p.deleted_at, '')
+	coalesce(p.progress, ''), p.is_repeat, p.created_at, coalesce(p.deleted_at, ''),
+	coalesce(p.details ->> 'venue', ''), coalesce(p.details ->> 'city', ''), coalesce(p.details ->> 'performers', '')
 	FROM passes p JOIN library_entries e ON e.id = p.entry_id LEFT JOIN works s ON s.id = p.season_work_id`
 
 func scanPass(r scanner) (Pass, error) {
@@ -223,7 +244,7 @@ func scanPass(r scanner) (Pass, error) {
 	var started, finished string
 	err := r.Scan(&p.ID, &p.EntryID, &p.SeasonID, &p.SeasonTitle, &p.SeasonIndex, &p.Status, &p.Ongoing,
 		&started, &finished, &p.Score, &p.Notes, &p.Format, &p.Platform, &p.Completion, &p.Hours,
-		&p.Progress, &p.IsRepeat, &p.CreatedAt, &p.DeletedAt)
+		&p.Progress, &p.IsRepeat, &p.CreatedAt, &p.DeletedAt, &p.Venue, &p.City, &p.Performers)
 	p.Started, p.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 	return p, err
 }

@@ -352,7 +352,10 @@ func TestTemplateMessages(t *testing.T) {
 	for _, v := range i18n.Locales() {
 		dynamic = append(dynamic, "locale."+v)
 	}
-	for _, v := range []string{"entry", "pass", "activity", "recommendation", "person", "tag"} {
+	for _, v := range store.Outcomes {
+		dynamic = append(dynamic, "outcome."+v)
+	}
+	for _, v := range []string{"entry", "pass", "activity", "recommendation", "play", "person", "tag"} {
 		dynamic = append(dynamic, "trash.kind."+v)
 	}
 	for _, v := range []string{"insert", "update", "delete", "restore", "purge"} {
@@ -415,4 +418,41 @@ func TestTimeZone(t *testing.T) {
 	if strings.Contains(w.Body.String(), "data-tz") {
 		t.Error("POST response has data-tz")
 	}
+}
+
+func TestBoardGamePlays(t *testing.T) {
+	c := newClient(t)
+	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
+	item := c.get(e)
+	contains(t, "board game page", item, "Log a play", `name="date_y" value="2026"`, `name="date_d" value="24"`)
+	lacks(t, "board game page", item, "Log as finished")
+	c.post(e+"/plays", form("date_y", "2026", "date_m", "10", "date_d", "1", "outcome", "competitive", "played", "1", "won", "1", "my_score", "82", "players", "Sam"))
+	c.post(e+"/plays", form("date_y", "2026", "outcome", "competitive", "played", "1", "players", "Sam, Jordan", "winners", "Jordan"))
+	c.post(e+"/score", form("score", "7"))
+	item = c.get(e)
+	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", "(82)", "Jordan</a> 🏆", ">7<")
+	contains(t, "year", c.get("/year/2026"), "Harbor Lights", "2 plays · won 50%")
+	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "draw")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("bad outcome: %d", w.Code)
+	}
+	movie := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	if w := c.req(http.MethodPost, movie+"/plays", form("outcome", "competitive")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("play of a movie: %d", w.Code)
+	}
+	// Deleting a play asks first and goes to the Trash.
+	del := regexp.MustCompile(`/plays/\d+/delete`).FindString(c.get(e + "?edit=1"))
+	contains(t, "confirm", c.get(del), "Delete this play?")
+	c.post(del, form("back", e))
+	contains(t, "trash", c.get("/trash"), "Harbor Lights", "Play")
+	contains(t, "year after delete", c.get("/year/2026"), "1 play · won")
+}
+
+func TestLiveEvent(t *testing.T) {
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/log?status=done")
+	contains(t, "log sheet", c.get(e+"/log?status=done"), `name="venue"`, `name="city"`, `name="performers"`)
+	c.post(e+"/log", form("status", "done", "finished_y", "2025", "finished_m", "5", "finished_d", "3", "venue", "Teatro Azul", "city", "Lisbon"))
+	contains(t, "item", c.get(e), "Teatro Azul", "Lisbon")
+	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 item")
+	contains(t, "other city", c.get("/library?city=Chicago"), "0 items")
 }

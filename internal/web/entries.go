@@ -169,13 +169,23 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var plays []store.Play
+	playDefaults := url.Values{}
+	dateForm(playDefaults, "date", fuzzy.DayOf(s.today(r)))
+	if e.Work.Type == "board_game" {
+		if plays, err = s.store.Plays(ctx, u, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	var source *sourceLink
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row, "Source": source,
+		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
+		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,
 	})
 }
 
@@ -334,8 +344,13 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 	if err != nil {
 		return nil, err
 	}
+	cities, err := s.store.Cities(ctx, u)
+	if err != nil {
+		return nil, err
+	}
 	return &page{Title: title, Data: map[string]any{
-		"Entry": e, "Statuses": store.Statuses, "Completions": store.Completions,
+		"Cities": cities,
+		"Entry":  e, "Statuses": store.Statuses, "Completions": store.Completions,
 		"PeopleNames": names, "Formats": suggestions(defaultFormats[e.Work.Type], formats),
 		"Platforms": platforms,
 	}}, nil
@@ -436,6 +451,7 @@ func passInput(f url.Values) (store.PassInput, error) {
 		Started: started, Finished: finished, Score: formInt(f, "score"), Notes: f.Get("notes"),
 		Format: f.Get("format"), Platform: f.Get("platform"), Completion: f.Get("completion"),
 		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
+		Venue: f.Get("venue"), City: f.Get("city"), Performers: f.Get("performers"),
 		Companions: store.SplitNames(f.Get("companions")),
 	}, nil
 }
@@ -513,7 +529,7 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("hours", reqCtx(ctx).printer.Number(ps.Hours))
 	}
 	for k, v := range map[string]string{"notes": ps.Notes, "format": ps.Format, "platform": ps.Platform,
-		"completion": ps.Completion, "progress": ps.Progress} {
+		"completion": ps.Completion, "progress": ps.Progress, "venue": ps.Venue, "city": ps.City, "performers": ps.Performers} {
 		f.Set(k, v)
 	}
 	var names []string
@@ -793,4 +809,44 @@ func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/")
+}
+
+func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	date, err := formDate(f, "date")
+	if err == nil {
+		_, err = s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
+			Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
+			MyScore: formInt(f, "my_score"), Others: store.SplitNames(f.Get("players")),
+			Winners: store.SplitNames(f.Get("winners")), Notes: f.Get("notes"),
+		})
+	}
+	if err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, entryURL(id))
+}
+
+func (s *server) playDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	s.confirm(w, r, "confirm.delete_play", "", r.URL.Query().Get("back"))
+}
+
+func (s *server) playDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	entryID, err := s.store.TrashPlay(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, entryURL(entryID))
 }
