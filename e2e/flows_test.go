@@ -1,0 +1,424 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+// Selectors shared by the flows.
+const (
+	addForm  = `form[method=post][action="/add"]`
+	saveForm = `main form button.primary` // the one primary button of a form page
+)
+
+// row is a library-style row linking to entry id.
+func row(id string) string { return fmt.Sprintf(`li.row:has(a.title[href="/entries/%s"])`, id) }
+
+// addByHand adds a work through the add page's by-hand form and taps the
+// "then" button (start, done, backlog or none). release is a year or "".
+func (s *session) addByHand(typ, title, then, release string) {
+	s.t.Helper()
+	s.open("/add")
+	s.tap(addForm + ` label.chip:has(input[value=` + typ + `]) span`)
+	s.typeIn(addForm+` input[name=title]`, title)
+	if release != "" {
+		s.typeIn(addForm+` input[name=release_y]`, release)
+	}
+	s.tapToLoad(addForm + ` button[name=then][value=` + then + `]`)
+}
+
+// scoreChip is the log sheet's score n.
+func scoreChip(n int) string {
+	return fmt.Sprintf(`fieldset.scores label.chip:has(input[value="%d"]) span`, n)
+}
+
+func TestHomeAndTabs(t *testing.T) {
+	s := start(t)
+	s.open("/")
+	if n := s.count("main h2"); n < 2 {
+		t.Errorf("home has %d section headings, want at least 2", n)
+	}
+	s.wantContains("main", "Nothing in progress")
+
+	// app.js reports the device's zone and the service worker takes over.
+	if v, ok := s.cookie("tz"); !ok || v != "UTC" {
+		t.Errorf("tz cookie = %q (set: %v), want UTC", v, ok)
+	}
+	active := step(s, "service worker", chromedp.Evaluate[bool](
+		`navigator.serviceWorker.ready.then(r => !!r.active)`, chromedp.EvalAwaitPromise))
+	if !active {
+		t.Error("service worker isn't active")
+	}
+
+	// Every tab and menu page renders (through the service worker now).
+	for _, tab := range []string{"/library", "/add", "/backlog", "/year", "/"} {
+		s.tapToLoad(`nav.tabs a[href="` + tab + `"]`)
+		if got := s.attr(`nav.tabs a[href="`+tab+`"]`, "aria-current"); got != "page" {
+			t.Errorf("tab %s: aria-current = %q", tab, got)
+		}
+	}
+	for _, p := range []string{"/people", "/trash", "/settings"} {
+		s.tap(`details.menu summary`)
+		s.tapToLoad(`details.menu a[href="` + p + `"]`)
+		if got := s.path(); got != p {
+			t.Errorf("menu link %s went to %s", p, got)
+		}
+	}
+	if p := s.takeProblems(); len(p) > 0 {
+		t.Fatalf("browser problems on plain pages: %v", p)
+	}
+
+	// The watcher does catch a CSP violation: an inline script is refused.
+	step(s, "inject inline script", chromedp.Evaluate[bool](
+		`document.head.appendChild(Object.assign(document.createElement("script"), {textContent: "1"})), true`))
+	s.eventually("the CSP violation to be reported", func(context.Context) bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return slices.ContainsFunc(s.problems, func(p string) bool { return strings.Contains(p, "Content Security Policy") })
+	})
+	s.takeProblems()
+}
+
+func TestAddByHandAndLogFinished(t *testing.T) {
+	s := start(t)
+	const title = "The Paper Lantern"
+	s.addByHand("movie", title, "done", "2019")
+	if p := s.path(); !strings.HasSuffix(p, "/log?status=done") {
+		t.Fatalf("after adding: %s, want the log sheet", p)
+	}
+	if got := s.value(`input[name=status]:checked`); got != "done" {
+		t.Errorf("log sheet status = %q, want done", got)
+	}
+	s.setDate("main", "finished", "2024", "3", "")
+	s.tap(scoreChip(8))
+	s.tapToLoad(saveForm)
+
+	id := s.entryID()
+	s.wantText("header.item h1", title)
+	s.wantText("header.item .score", "8")
+	s.wantContains("header.item .meta", "Movie · 2019")
+	s.wantText("article.pass .dates", "finished Mar 2024")
+
+	s.tapToLoad(`nav.tabs a[href="/library"]`)
+	s.wantText(row(id)+" .score", "8")
+	s.wantContains(row(id)+" .meta", "Done")
+
+	s.open("/year/2024")
+	s.wantText(`section:has(a.title[href="/entries/`+id+`"]) h2`, "Movie (1)")
+	s.wantText(row(id)+" .score", "8")
+	s.open("/year/2023")
+	if s.count(row(id)) != 0 {
+		t.Error("the movie shows in 2023 too")
+	}
+}
+
+func TestHomeQuickDone(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Saltwater Static", "start", "")
+	if got := s.value(`input[name=status]:checked`); got != "in_progress" {
+		t.Errorf("log sheet status = %q, want in_progress", got)
+	}
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+
+	s.open("/")
+	card := `article.card:has(a.title[href="/entries/` + id + `"])`
+	s.wantContains(card, "In progress")
+	before := s.taps
+	s.tapToLoad(card + ` a.button.primary`) // Done
+	s.tapToLoad(`button[name=score][value="9"]`)
+	if taps := s.taps - before; taps > 3 {
+		t.Errorf("marking done with a score took %d taps, want at most 3", taps)
+	}
+	if p := s.path(); p != "/" {
+		t.Errorf("after the score: %s, want back home", p)
+	}
+	if s.count(card) != 0 {
+		t.Error("still in progress on home")
+	}
+	s.wantText(row(id)+" .score", "9")
+	s.wantContains(row(id), "Done")
+}
+
+func TestBacklogOrder(t *testing.T) {
+	s := start(t)
+	names := map[string]string{} // entry ID → title
+	var ids []string
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit"} {
+		s.addByHand("game", title, "backlog", "")
+		id := s.entryID()
+		s.wantContains("header.item .meta", "Backlog")
+		names[id] = title
+		ids = append(ids, id)
+	}
+	a, b, c := ids[0], ids[1], ids[2]
+	order := func(want ...string) {
+		t.Helper()
+		var titles []string
+		for _, id := range want {
+			titles = append(titles, names[id])
+		}
+		if got := s.texts(`ol.backlog li.row a.title`); !slices.Equal(got, titles) {
+			t.Errorf("backlog on %s: %q, want %q", s.path(), got, titles)
+		}
+	}
+	move := func(id, how string) {
+		t.Helper()
+		s.tapToLoad(`ol.backlog ` + row(id) + ` button[value=` + how + `]`)
+		if p := s.path(); p != "/backlog?type=game" {
+			t.Errorf("after moving: %s", p)
+		}
+	}
+
+	s.open("/backlog?type=game")
+	order(a, b, c)
+	if s.count(row(a)+` button[value=top][disabled]`) != 1 {
+		t.Error("the first item's top button isn't disabled")
+	}
+	move(c, "top")
+	order(c, a, b)
+	move(b, "up")
+	order(c, b, a)
+	move(c, "down")
+	order(b, c, a)
+
+	// It persists: a fresh load, the all-types backlog and home's "up next".
+	s.open("/backlog?type=game")
+	order(b, c, a)
+	s.tapToLoad(`nav.chips a.chip[href="/backlog"]`)
+	order(b, c, a)
+	s.open("/")
+	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
+		t.Errorf("home's up next: %q, want %q", got, want)
+	}
+}
+
+func TestPeopleCompanionsAndAliases(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Harbor Lights", "done", "")
+	s.typeIn(`input[name=companions]`, "Alex and Sam")
+	s.tapToLoad(saveForm)
+	first := s.entryID()
+	s.wantText("article.pass .people", "With Alex, Sam")
+
+	s.tapToLoad(`article.pass .people a:first-of-type`)
+	s.wantText("header.item h1", "Alex")
+	alex := s.path()
+	s.wantText(`section:has(h2) `+row(first)+` a.title`, "Harbor Lights")
+
+	// An alias, then a pass that names Alex only by it.
+	s.tapToLoad(`a.button[href="` + alex + `?edit=1"]`)
+	s.typeIn(`input[name=aliases]`, "Al")
+	s.tapToLoad(`form[action="` + alex + `/edit"] button.primary`)
+	s.wantText("header.item p.muted", "Aliases: Al")
+
+	s.addByHand("movie", "Night Ferry", "done", "")
+	s.typeIn(`input[name=companions]`, "Al")
+	s.tapToLoad(saveForm)
+	second := s.entryID()
+	s.wantText("article.pass .people", "With Alex")
+	if got := s.attr(`article.pass .people a`, "href"); got != alex {
+		t.Errorf("alias went to %s, want %s", got, alex)
+	}
+
+	s.open(alex)
+	for _, id := range []string{first, second} {
+		if s.count(row(id)) != 1 {
+			t.Errorf("entry %s missing from Alex's page", id)
+		}
+	}
+	s.open("/people")
+	if got := s.texts(`main li.row a.title`); !slices.Equal(got, []string{"Alex", "Sam"}) {
+		t.Errorf("people: %q, want Alex and Sam (the alias isn't a person)", got)
+	}
+}
+
+func TestEditDeleteRestore(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	id := s.entryID()
+	here := "/entries/" + id
+	if s.count(`a[href="`+here+`/delete"]`) != 0 {
+		t.Error("delete is offered before entering edit mode")
+	}
+
+	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
+	s.tapToLoad(`a.button[href="` + here + `/edit"]`)
+	const renamed = "Glass Orchard (Extended)"
+	s.set(`input[name=title]`, renamed)
+	s.typeIn(`textarea[name=notes]`, "Watched the long cut with Sam.")
+	s.tapToLoad(saveForm)
+	s.wantText("header.item h1", renamed)
+	s.wantText("header.item .notes", "Watched the long cut with Sam.")
+
+	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
+	s.tapToLoad(`a.danger[href="` + here + `/delete"]`)
+	s.wantContains("main form p", renamed)
+	s.tapToLoad(`main form button.danger`)
+	if p := s.path(); p != "/library" {
+		t.Errorf("after deleting: %s, want /library", p)
+	}
+	if s.count(row(id)) != 0 {
+		t.Error("deleted entry still in the library")
+	}
+
+	s.open("/trash")
+	item := `li.row:has(input[name=kind][value=entry]):has(input[name=id][value="` + id + `"])`
+	s.wantText(item+" .title", renamed)
+	s.tapToLoad(item + ` button`)
+	s.open("/trash")
+	if s.count(item) != 0 {
+		t.Error("restored entry still in the trash")
+	}
+	s.open("/library")
+	if s.count(row(id)) != 1 {
+		t.Error("restored entry missing from the library")
+	}
+}
+
+func TestFuzzyDates(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Lantern Season", "done", "1999")
+	s.setDate("main", "started", "2020", "", "")
+	s.setDate("main", "finished", "2021", "7", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	here := "/entries/" + id
+
+	s.wantText("header.item .meta", "Movie · 1999 · Done")
+	s.wantText("article.pass .dates", "Started 2020 · finished Jul 2021")
+
+	// The edit form holds just the stored parts.
+	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
+	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
+	if got, want := s.date("main", "started"), [3]string{"2020", "", ""}; got != want {
+		t.Errorf("started in the edit form: %q, want %q", got, want)
+	}
+	if got, want := s.date("main", "finished"), [3]string{"2021", "7", ""}; got != want {
+		t.Errorf("finished in the edit form: %q, want %q", got, want)
+	}
+
+	// A day-precise date shows the day.
+	s.open(here + "/log?status=done")
+	s.setDate("main", "finished", "2022", "2", "5")
+	s.tapToLoad(saveForm)
+	if got := s.texts("article.pass .dates"); !slices.Contains(got, "finished 5 Feb 2022") {
+		t.Errorf("passes' dates: %q, want one finished 5 Feb 2022", got)
+	}
+}
+
+func TestBoardGamePlays(t *testing.T) {
+	s := start(t)
+	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
+	id := s.entryID()
+	s.wantContains("main", "No plays logged yet.")
+
+	form := `form[action="/entries/` + id + `/plays"]`
+	play := func(y, m, d, outcome string, won bool, players string) {
+		t.Helper()
+		s.tap(`details:has(` + form + `) summary`)
+		s.setDate(form, "date", y, m, d)
+		s.tap(form + ` label.chip:has(input[value=` + outcome + `]) span`)
+		if won {
+			s.tap(form + ` label.check:has(input[name=won])`)
+		}
+		s.typeIn(form+` input[name=players]`, players)
+		s.tapToLoad(form + ` button.primary`)
+	}
+	play("2025", "5", "10", "competitive", true, "Alex, Sam")
+	play("2025", "6", "1", "coop_loss", false, "Sam")
+
+	metas := s.texts("article.pass p.meta")
+	for _, want := range []string{"10 May 2025 · Competitive Won", "1 Jun 2025 · Co-op, lost"} {
+		if !slices.Contains(metas, want) {
+			t.Errorf("plays: %q, want one %q", metas, want)
+		}
+	}
+	people := s.texts("article.pass p.people")
+	for _, want := range []string{"Me 🏆, Alex, Sam", "Me, Sam"} {
+		if !slices.Contains(people, want) {
+			t.Errorf("players: %q, want %q", people, want)
+		}
+	}
+
+	s.open("/year/2025")
+	s.wantText(row(id)+" .years", "2 plays · won 50%")
+}
+
+func TestTimeZoneFollowsDevice(t *testing.T) {
+	// 25 hours apart, so the two zones never share a date.
+	const server, device = "Pacific/Pago_Pago", "Pacific/Kiritimati"
+	s := start(t, zones(server, device))
+	step(s, "open /", chromedp.Navigate(s.base+"/"))
+	// The page was drawn in the server's zone; app.js stores the device's
+	// and reloads it once.
+	s.eventually("the page redrawn in "+device, func(ctx context.Context) bool {
+		tz, err := chromedp.Run(ctx, chromedp.Evaluate[string](
+			`document.readyState === "complete" ? document.documentElement.dataset.tz : ""`))
+		return err == nil && tz == device
+	})
+	s.checkPage()
+	if v, _ := s.cookie("tz"); v != url.QueryEscape(device) {
+		t.Errorf("tz cookie = %q, want %q", v, url.QueryEscape(device))
+	}
+
+	devLoc, err := time.LoadLocation(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvLoc, err := time.LoadLocation(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(t time.Time) [3]string {
+		return [3]string{strconv.Itoa(t.Year()), strconv.Itoa(int(t.Month())), strconv.Itoa(t.Day())}
+	}
+
+	// A play's date defaults to today on the device.
+	s.addByHand("board_game", "Clockwork Tides", "none", "")
+	before := time.Now()
+	got := s.date(`form[action$="/plays"]`, "date")
+	after := time.Now()
+	if got != day(before.In(devLoc)) && got != day(after.In(devLoc)) {
+		t.Errorf("play date default %q, want today in %s (%q)", got, device, day(after.In(devLoc)))
+	}
+	if got == day(after.In(srvLoc)) {
+		t.Errorf("play date default %q is today in the server's zone", got)
+	}
+
+	// The log sheet's finish defaults to this month on the device.
+	s.addByHand("movie", "Dateline Drift", "done", "")
+	before = time.Now()
+	month := s.date("main", "finished")
+	after = time.Now()
+	want := func(t time.Time) [3]string { d := day(t.In(devLoc)); d[2] = ""; return d }
+	if month != want(before) && month != want(after) {
+		t.Errorf("log sheet finished default %q, want this month in %s (%q)", month, device, want(after))
+	}
+}
+
+func TestWorksWithoutJavaScript(t *testing.T) {
+	s := start(t, withoutJS)
+	s.addByHand("movie", "Silent Reel", "start", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	s.wantContains("header.item .meta", "In progress")
+
+	s.open("/")
+	card := `article.card:has(a.title[href="/entries/` + id + `"])`
+	s.tapToLoad(card + ` a.button.primary`)
+	s.tapToLoad(`button[name=score][value="7"]`)
+	s.wantText(row(id)+" .score", "7")
+
+	if v, ok := s.cookie("tz"); ok {
+		t.Errorf("tz cookie %q is set, so scripts ran", v)
+	}
+}
