@@ -68,6 +68,9 @@ When in doubt, put it in `private/`.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
   triggers generated in `internal/db/audit.go`; a new table must be listed
   there as audited or not (a test checks).
+- **Browser tests before UI PRs**: `cd e2e && go test ./...` (see the
+  README's Development section). New UI flows get a test there when they
+  are core; keep selectors on `href`/`name`/`value`, not on text.
 - **Docs before a PR.** Before opening any non-trivial PR, reread the docs
   it touches, here and in `private/`. Fix what the change made stale, and
   cut what no longer helps: finished plans, one-off incidents, history

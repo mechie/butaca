@@ -1,0 +1,594 @@
+// Package e2e drives the real app in headless Chrome: it builds
+// cmd/butaca, runs `butaca serve` on a scratch database behind a small
+// proxy that adds the identity header (Tailscale Serve's job in
+// production), and taps through pages on a phone-sized screen.
+//
+// Chrome is found through BUTACA_E2E_CHROME, then the cache folder that
+// getchrome.sh fills, then the usual names on PATH. Without one the tests
+// skip, unless CI is set. Chrome runs sandboxed unless CI or
+// BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no provider keys and the
+// tests never search, so nothing leaves the machine.
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
+	cdplog "github.com/chromedp/cdproto/log"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+const (
+	login = "e2e@example.com"
+	// stepTimeout bounds one action: a wait that takes longer is a failure.
+	stepTimeout = 15 * time.Second
+	// Phone-sized screen (a common Android size).
+	screenW, screenH = 412, 915
+)
+
+var (
+	appBinary  string          // the butaca binary built for this run
+	browserCtx context.Context // the shared browser; each test gets its own browser context
+	skipReason string          // why tests skip, when no Chrome was found
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(run(m))
+}
+
+func run(m *testing.M) int {
+	chrome := findChrome()
+	if chrome == "" {
+		skipReason = "no Chrome found: set BUTACA_E2E_CHROME, or run e2e/getchrome.sh"
+		if os.Getenv("CI") != "" {
+			fmt.Fprintln(os.Stderr, "e2e:", skipReason, "(CI is set, so this fails)")
+			return 1
+		}
+		return m.Run()
+	}
+
+	tmp, err := os.MkdirTemp("", "butaca-e2e-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "e2e:", err)
+		return 1
+	}
+	defer os.RemoveAll(tmp)
+	appBinary = filepath.Join(tmp, "butaca")
+	build := exec.Command("go", "build", "-o", appBinary, "./cmd/butaca")
+	build.Dir = ".." // the repo root
+	if out, err := build.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: building the app: %v\n%s", err, out)
+		return 1
+	}
+
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath(chrome),
+		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
+	)
+	// Ubuntu 24.04 (CI's runners) only lets programs with an AppArmor
+	// profile create user namespaces, which the sandbox needs.
+	if os.Getenv("CI") != "" || os.Getenv("BUTACA_E2E_NO_SANDBOX") == "1" {
+		opts = append(opts, chromedp.NoSandbox)
+	}
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
+	defer cancelAlloc()
+	ctx, cancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(debugf), chromedp.WithLogf(debugf))
+	defer cancel()
+	if err := chromedp.Do(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: starting %s: %v\n", chrome, err)
+		return 1
+	}
+	browserCtx = ctx
+	return m.Run()
+}
+
+// debugf shows chromedp's own messages only when BUTACA_E2E_DEBUG is set.
+func debugf(format string, args ...any) {
+	if os.Getenv("BUTACA_E2E_DEBUG") != "" {
+		fmt.Fprintf(os.Stderr, "chromedp: "+format+"\n", args...)
+	}
+}
+
+func findChrome() string {
+	if p := os.Getenv("BUTACA_E2E_CHROME"); p != "" {
+		return p
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		p := filepath.Join(dir, "butaca-e2e", "chrome")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	for _, name := range []string{"chrome-headless-shell", "headless-shell", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// startApp runs `butaca serve` on a fresh database with its clock in zone
+// tz, and returns the URL of a proxy in front of it that signs requests
+// in as login.
+func startApp(t *testing.T, tz string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, d := range []string{"data", "backups"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A socket in the test's folder, not a port, so parallel tests can't
+	// pick the same address.
+	sock := filepath.Join(dir, "app.sock")
+	var logs syncBuffer
+	cmd := exec.Command(appBinary, "serve")
+	// A clean environment: no provider keys, whatever the shell has.
+	cmd.Env = []string{
+		"BUTACA_ADDR=unix:" + sock,
+		"BUTACA_DATA_DIR=" + filepath.Join(dir, "data"),
+		"BUTACA_BACKUP_DIR=" + filepath.Join(dir, "backups"),
+		"BUTACA_ALLOWED_LOGINS=" + login,
+		"TZ=" + tz,
+	}
+	cmd.Stdout, cmd.Stderr = &logs, &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		done := make(chan struct{})
+		go func() { cmd.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+		if t.Failed() {
+			t.Logf("app log:\n%s", logs.String())
+		}
+	})
+
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", sock)
+	}}
+	t.Cleanup(transport.CloseIdleConnections)
+	target := &url.URL{Scheme: "http", Host: "app"}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		res, err := (&http.Client{Transport: transport}).Get(target.String() + "/healthz")
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("app didn't become healthy: %v\n%s", err, logs.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: transport, Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		r.Out.Host = r.In.Host
+		r.Out.Header.Set("Tailscale-User-Login", login)
+		r.Out.Header.Set("Tailscale-User-Name", "E2E Tester")
+		// The tests read English text, whatever the machine's locale.
+		r.Out.Header.Set("Accept-Language", "en")
+	}})
+	t.Cleanup(proxy.Close)
+	return proxy.URL
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// session is one test's app and browser tab.
+type session struct {
+	t    *testing.T
+	ctx  context.Context
+	base string
+	taps int // taps and clicks so far
+
+	mu       sync.Mutex
+	problems []string // console errors, exceptions, CSP violations, error pages
+}
+
+type config struct {
+	serverTZ, browserTZ string
+	noJS                bool
+}
+
+type option func(*config)
+
+// zones runs the server's clock in one zone and the browser in another.
+func zones(server, browser string) option {
+	return func(c *config) { c.serverTZ, c.browserTZ = server, browser }
+}
+
+// withoutJS turns off JavaScript in the tab.
+func withoutJS(c *config) { c.noJS = true }
+
+// start launches an app and opens a tab on it, in its own browser context
+// (no cookies or service workers shared with other tests).
+func start(t *testing.T, opts ...option) *session {
+	t.Helper()
+	if skipReason != "" {
+		t.Skip(skipReason)
+	}
+	// Each test has its own app and browser context, so they can overlap.
+	t.Parallel()
+	// By default both clocks are in UTC, so app.js finds the zone the
+	// page was drawn in and never reloads it.
+	c := config{serverTZ: "UTC", browserTZ: "UTC"}
+	for _, o := range opts {
+		o(&c)
+	}
+	base := startApp(t, c.serverTZ)
+
+	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
+	t.Cleanup(cancel)
+	s := &session{t: t, ctx: ctx, base: base}
+	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width: screenW, Height: screenH, DeviceScaleFactor: 2.625, Mobile: true,
+			ScreenOrientation: &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypePortraitPrimary},
+		}); err != nil {
+			return err
+		}
+		if _, err := cdp.Call(ctx, tg, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true, MaxTouchPoints: 5}); err != nil {
+			return err
+		}
+		if _, err := cdp.Call(ctx, tg, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: c.browserTZ}); err != nil {
+			return err
+		}
+		_, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS})
+		return err
+	}))
+	if err != nil {
+		t.Fatalf("setting up the tab: %v", err)
+	}
+	s.watch()
+	t.Cleanup(s.finish)
+	return s
+}
+
+// watch records what a healthy page never produces.
+func (s *session) watch() {
+	exceptions := chromedp.Events(s.ctx, runtime.ExceptionThrown)
+	console := chromedp.Events(s.ctx, runtime.ConsoleAPICalled)
+	logs := chromedp.Events(s.ctx, cdplog.EntryAdded)
+	responses := chromedp.Events(s.ctx, network.ResponseReceived)
+	go func() {
+		for ev, err := range exceptions {
+			if err != nil {
+				return
+			}
+			d := ev.ExceptionDetails
+			msg := d.Text
+			if d.Exception != nil {
+				msg += " " + d.Exception.Description
+			}
+			s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
+		}
+	}()
+	go func() {
+		for ev, err := range console {
+			if err != nil {
+				return
+			}
+			if ev.Type == runtime.ConsoleAPICalledTypeError || ev.Type == runtime.ConsoleAPICalledTypeAssert {
+				var args []string
+				for _, a := range ev.Args {
+					args = append(args, a.Description+string(a.Value))
+				}
+				s.problem("console.%s: %s", ev.Type, strings.Join(args, " "))
+			}
+		}
+	}()
+	go func() {
+		for ev, err := range logs {
+			if err != nil {
+				return
+			}
+			// CSP violations arrive here as errors from the "security"
+			// source; failed loads as errors from "network".
+			if e := ev.Entry; e.Level == cdplog.EntryLevelError {
+				s.problem("log (%s): %s %s", e.Source, e.Text, e.URL)
+			}
+		}
+	}()
+	go func() {
+		for ev, err := range responses {
+			if err != nil {
+				return
+			}
+			if ev.Response.Status >= 400 {
+				s.problem("HTTP %d for %s", ev.Response.Status, ev.Response.URL)
+			}
+		}
+	}()
+}
+
+func (s *session) problem(format string, args ...any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.problems = append(s.problems, fmt.Sprintf(format, args...))
+}
+
+// takeProblems returns and forgets what watch recorded.
+func (s *session) takeProblems() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.problems
+	s.problems = nil
+	return p
+}
+
+// finish fails the test on recorded problems and, for a failed test, saves
+// a screenshot and the page's HTML.
+func (s *session) finish() {
+	for _, p := range s.takeProblems() {
+		s.t.Errorf("browser: %s", p)
+	}
+	if !s.t.Failed() {
+		return
+	}
+	dir := os.Getenv("BUTACA_E2E_ARTIFACTS")
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "butaca-e2e-artifacts")
+	}
+	dir = filepath.Join(dir, strings.NewReplacer("/", "_", " ", "_").Replace(s.t.Name()))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		s.t.Logf("artifacts: %v", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, stepTimeout)
+	defer cancel()
+	if png, err := chromedp.Run(ctx, chromedp.FullScreenshot(90)); err == nil {
+		os.WriteFile(filepath.Join(dir, "screenshot.png"), png, 0o644)
+	}
+	if html, err := chromedp.Run(ctx, chromedp.OuterHTML(chromedp.CSS("html"))); err == nil {
+		os.WriteFile(filepath.Join(dir, "page.html"), []byte(html), 0o644)
+	}
+	loc, _ := chromedp.Run(ctx, chromedp.Location())
+	s.t.Logf("last page %s; screenshot and HTML in %s", loc, dir)
+}
+
+// step runs one action with a timeout and fails the test if it fails.
+func step[T any](s *session, what string, a chromedp.Action[T]) T {
+	s.t.Helper()
+	ctx, cancel := context.WithTimeout(s.ctx, stepTimeout)
+	defer cancel()
+	v, err := chromedp.Run(ctx, a)
+	if err != nil {
+		s.t.Fatalf("%s: %v", what, err)
+	}
+	return v
+}
+
+// open loads a path and checks the page.
+func (s *session) open(path string) {
+	s.t.Helper()
+	res := step(s, "open "+path, chromedp.NavigateResponse(s.base+path))
+	if res.Status != http.StatusOK {
+		s.t.Fatalf("open %s: HTTP %d", path, res.Status)
+	}
+	s.checkPage()
+}
+
+// tap taps an element that changes the page in place (a chip, a summary).
+// Taps and typing wait for the element to be visible: a tap's effect, such
+// as opening a details element, can land after the call returns.
+func (s *session) tap(sel string) {
+	s.t.Helper()
+	s.taps++
+	step(s, "tap "+sel, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible))
+}
+
+// tapToLoad taps an element that loads a new page (a link, a submit
+// button) and waits for that page.
+func (s *session) tapToLoad(sel string) {
+	s.t.Helper()
+	s.taps++
+	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible)))
+	s.checkPage()
+}
+
+// typeIn types text into an empty field.
+func (s *session) typeIn(sel, text string) {
+	s.t.Helper()
+	step(s, "type in "+sel, chromedp.SendKeys(chromedp.CSS(sel), text, chromedp.NodeVisible))
+}
+
+// set replaces a field's value (for selects and prefilled fields).
+// chromedp.SetValue can't set "", so this sets the property itself.
+func (s *session) set(sel, value string) {
+	s.t.Helper()
+	step(s, "wait for "+sel, chromedp.WaitReady(chromedp.CSS(sel)))
+	args, _ := json.Marshal([]string{sel, value})
+	got := step(s, "set "+sel, chromedp.Evaluate[string](`(([sel, v]) => {
+		const e = document.querySelector(sel);
+		e.value = v;
+		e.dispatchEvent(new Event("input", {bubbles: true}));
+		e.dispatchEvent(new Event("change", {bubbles: true}));
+		return e.value;
+	})(`+string(args)+`)`))
+	if got != value {
+		s.t.Fatalf("set %s to %q: it holds %q", sel, value, got)
+	}
+}
+
+// setDate fills the fuzzy date input name inside the element scope;
+// empty parts are cleared.
+func (s *session) setDate(scope, name, y, m, d string) {
+	s.t.Helper()
+	s.set(fmt.Sprintf("%s input[name=%s_y]", scope, name), y)
+	s.set(fmt.Sprintf("%s select[name=%s_m]", scope, name), m)
+	s.set(fmt.Sprintf("%s input[name=%s_d]", scope, name), d)
+}
+
+// date returns the parts of the fuzzy date input name inside scope.
+func (s *session) date(scope, name string) [3]string {
+	s.t.Helper()
+	return [3]string{
+		s.value(fmt.Sprintf("%s input[name=%s_y]", scope, name)),
+		s.value(fmt.Sprintf("%s select[name=%s_m]", scope, name)),
+		s.value(fmt.Sprintf("%s input[name=%s_d]", scope, name)),
+	}
+}
+
+func (s *session) value(sel string) string {
+	s.t.Helper()
+	return step(s, "value of "+sel, chromedp.Value(chromedp.CSS(sel)))
+}
+
+// text returns an element's visible text with whitespace collapsed.
+func (s *session) text(sel string) string {
+	s.t.Helper()
+	return squash(step(s, "text of "+sel, chromedp.Text(chromedp.CSS(sel))))
+}
+
+// texts returns the visible text of every matching element.
+func (s *session) texts(sel string) []string {
+	s.t.Helper()
+	nodes := step(s, "find "+sel, chromedp.Nodes(chromedp.CSSAll(sel), chromedp.AtLeast(0)))
+	var out []string
+	for _, n := range nodes {
+		out = append(out, squash(step(s, "text of "+sel, chromedp.Text(chromedp.NodeIDs{n.NodeID}))))
+	}
+	return out
+}
+
+// count returns how many elements match, without waiting for any.
+func (s *session) count(sel string) int {
+	s.t.Helper()
+	return len(step(s, "find "+sel, chromedp.Nodes(chromedp.CSSAll(sel), chromedp.AtLeast(0))))
+}
+
+func (s *session) path() string {
+	s.t.Helper()
+	u, err := url.Parse(step(s, "location", chromedp.Location()))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if u.RawQuery != "" {
+		return u.Path + "?" + u.RawQuery
+	}
+	return u.Path
+}
+
+var entryPath = regexp.MustCompile(`^/entries/(\d+)`)
+
+// entryID returns the ID in the current /entries/{id} URL.
+func (s *session) entryID() string {
+	s.t.Helper()
+	p := s.path()
+	m := entryPath.FindStringSubmatch(p)
+	if m == nil {
+		s.t.Fatalf("not on an entry page: %s", p)
+	}
+	return m[1]
+}
+
+// Same pattern as internal/web's tests: a message ID rendered as "[id]".
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+
+// checkPage fails on untranslated messages.
+func (s *session) checkPage() {
+	s.t.Helper()
+	html := step(s, "page HTML", chromedp.OuterHTML(chromedp.CSS("html")))
+	if m := missingMessage.FindAllString(html, -1); m != nil {
+		s.t.Errorf("%s: untranslated messages %v", s.path(), m)
+	}
+}
+
+func (s *session) cookie(name string) (string, bool) {
+	s.t.Helper()
+	res := step(s, "cookies", func(ctx context.Context, tg *chromedp.Target) (network.GetCookiesResult, error) {
+		return cdp.Call(ctx, tg, network.GetCookies, network.GetCookiesParams{URLs: []string{s.base}})
+	})
+	for _, c := range res.Cookies {
+		if c.Name == name {
+			return c.Value, true
+		}
+	}
+	return "", false
+}
+
+func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func (s *session) wantText(sel, want string) {
+	s.t.Helper()
+	if got := s.text(sel); got != want {
+		s.t.Errorf("%s on %s: got %q, want %q", sel, s.path(), got, want)
+	}
+}
+
+func (s *session) wantContains(sel, want string) {
+	s.t.Helper()
+	if got := s.text(sel); !strings.Contains(got, want) {
+		s.t.Errorf("%s on %s: %q doesn't contain %q", sel, s.path(), got, want)
+	}
+}
+
+func (s *session) attr(sel, name string) string {
+	s.t.Helper()
+	return step(s, "attribute "+name+" of "+sel, chromedp.AttributeValue(chromedp.CSS(sel), name)).Value
+}
+
+// eventually polls cond until it holds, for conditions no single event
+// signals (a page that reloads itself, a message the browser logs).
+func (s *session) eventually(what string, cond func(ctx context.Context) bool) {
+	s.t.Helper()
+	deadline := time.Now().Add(stepTimeout)
+	for {
+		ctx, cancel := context.WithTimeout(s.ctx, time.Second)
+		ok := cond(ctx)
+		cancel()
+		if ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
