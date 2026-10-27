@@ -3,6 +3,22 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: The Keep extraction format
+Extraction (step two of the Keep migration, done offline) writes one JSON
+record per line ref: the items the line describes, or why it describes
+none (`keep.Extracted` in `internal/keep/extract.go` documents every
+field; `testdata/export.extracted.jsonl` is a worked example).
+- **Each record describes its line alone.** Status is that appearance's
+  (`done`, `dropped`, `started`, `listed`); whether a `~` item was paused
+  across years is decided at import from all of its appearances.
+- **Items carry a key** (`<type>:<slug>`) that names the work on every
+  line and year it appears on, so the import can chain appearances into
+  passes without a provider match. `thread` separates passes of one work
+  that run side by side.
+- **People stay as written** (aliases); they're resolved at import.
+- `butaca import keep -check` refuses unknown fields and requires exactly
+  one record per line, so nothing is silently dropped before reconciliation.
+
 ### 2026-10-24: Comics and podcasts
 - **ComicVine** gets one client per API resource (search, volume), each at
   one request per 20 s, as budgeted. The key is a query parameter, so
