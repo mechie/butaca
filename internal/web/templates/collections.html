@@ -1,0 +1,19 @@
+{{define "content"}}
+<ul class="rows">
+  {{range .Data.Collections}}
+  <li class="row">
+    <a class="title" href="/collections/{{.ID}}">{{.Name}}</a>
+    <span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span>
+  </li>
+  {{else}}
+  <li class="muted">{{t "collections.empty"}}</li>
+  {{end}}
+</ul>
+<h2>{{t "collections.new"}}</h2>
+<form method="post" action="/collections" class="stack">
+  <label>{{t "collections.name"}}<input name="name" required autocomplete="off"></label>
+  <label>{{t "collections.kind"}}
+    <select name="kind">{{range .Data.Kinds}}<option value="{{.}}">{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
+  <div class="actions"><button class="primary">{{t "action.add"}}</button></div>
+</form>
+{{end}}

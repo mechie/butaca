@@ -26,6 +26,9 @@ import (
 //   - an activity row: <the line it was on>#<season>[/<thread>]
 //   - a play: <its line>#<n>
 //   - a recommendation: keep:work:<item key>#rec:<person or text>
+//
+// A work's series becomes one of the user's collections (found by name,
+// or created as a series), with the work at its place in it.
 
 // KeepReport says what an import did (or, dry, would do).
 type KeepReport struct {
@@ -211,6 +214,15 @@ func (im *keepImport) work(w keep.PlanWork) (isNew bool, err error) {
 	}
 	for _, r := range w.Recommenders {
 		if err := im.recommend(entryID, ref, r); err != nil {
+			return false, err
+		}
+	}
+	if w.Series != "" {
+		cid, err := collectionByName(im.ctx, im.tx, im.user, w.Series, "series")
+		if err != nil {
+			return false, err
+		}
+		if err := addToCollection(im.ctx, im.tx, cid, workID, int(w.SeriesIndex)); err != nil {
 			return false, err
 		}
 	}

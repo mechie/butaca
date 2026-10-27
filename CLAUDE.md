@@ -21,7 +21,8 @@ extraction (`-check`, format in `internal/keep/extract.go`), plans
 (`-plan`) and commits it as custom works (`-commit`, `-rollback`). Next:
 matching those works to providers through the review queue. Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
-twelve acceptance questions have a UI path. Left in M4: collections, BGG
+twelve acceptance questions have a UI path. Collections are in (by hand
+and from the Keep import; provider-filled ones later). Left in M4: BGG
 (token pending), the Steam import. Read `docs/research/providers.md`
 first.
 
@@ -40,9 +41,11 @@ first.
 ## Keep this repo publishable
 
 The repo is meant to go public later without rewriting history. Tracked
-files, code comments, test fixtures and commit messages must contain no
-personal information: no real names or nicknames, no hostnames, tailnet
-names, IPs or local paths, no excerpts from anyone's real lists. Use
+files, code comments, test fixtures, commit messages, and PR titles,
+descriptions and comments must contain no personal information (that
+includes numbers from running code on the owner's data): no real names
+or nicknames, no hostnames, tailnet names, IPs or local paths, no
+excerpts from anyone's real lists. Use
 placeholders (`<host>`, `example.ts.net`) and invented sample data
 ("watched with Alex"). Personal material goes in `private/` (gitignored).
 When in doubt, put it in `private/`.

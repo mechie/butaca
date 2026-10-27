@@ -175,6 +175,20 @@
 </section>
 
 <section>
+  <h2>{{t "collections.title"}}</h2>
+  {{with .Data.Collections}}
+  <ul class="rows">
+    {{range .}}<li class="row"><a class="title" href="/collections/{{.ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></li>{{end}}
+  </ul>
+  {{end}}
+  <form method="post" action="{{$here}}/collections" class="inline-form">
+    <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required>
+    <datalist id="my-collections">{{range .Data.MyCollections}}<option value="{{.Name}}">{{end}}</datalist>
+    <button class="small">{{t "action.add"}}</button>
+  </form>
+</section>
+
+<section>
   <h2>{{t "tags.title"}}</h2>
   {{with .Data.Tags}}
   <p class="tags">

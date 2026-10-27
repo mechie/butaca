@@ -57,6 +57,16 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /year/{year}", s.year)
 	mux.HandleFunc("GET /backlog", s.backlog)
 
+	mux.HandleFunc("GET /collections", s.collections)
+	mux.HandleFunc("POST /collections", s.collectionAdd)
+	mux.HandleFunc("GET /collections/{id}", s.collection)
+	mux.HandleFunc("POST /collections/{id}/edit", s.collectionEdit)
+	mux.HandleFunc("GET /collections/{id}/delete", s.collectionDeleteConfirm)
+	mux.HandleFunc("POST /collections/{id}/delete", s.collectionDelete)
+	mux.HandleFunc("POST /collections/{id}/works/{work}/move", s.collectionMove)
+	mux.HandleFunc("POST /collections/{id}/works/{work}/remove", s.collectionRemove)
+	mux.HandleFunc("POST /entries/{id}/collections", s.entryCollect)
+
 	mux.HandleFunc("GET /people", s.people)
 	mux.HandleFunc("POST /people", s.personAdd)
 	mux.HandleFunc("GET /people/{id}", s.person)
