@@ -552,7 +552,7 @@ func TestCollectionsPages(t *testing.T) {
 	contains(t, "page", page, "<h1>Orbit books</h1>", "The Long Orbit", "Orbit&#39;s End")
 	lacks(t, "plain page", page, "/move")
 	edit := c.get(coll + "?edit=1")
-	m := regexp.MustCompile(`action="(` + coll + `/works/\d+)/move"`).FindAllStringSubmatch(edit, -1)
+	m := regexp.MustCompile(`action="(`+coll+`/works/\d+)/move"`).FindAllStringSubmatch(edit, -1)
 	if len(m) != 2 {
 		t.Fatalf("move forms %v", m)
 	}
