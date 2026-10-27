@@ -108,7 +108,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "restore":
 		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "import":
-		err = importCmd(rest, stdout, stderr)
+		err = importCmd(ctx, cfg, rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
 	case "version":

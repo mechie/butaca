@@ -1,0 +1,403 @@
+package store
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/rank"
+)
+
+// The Keep import writes a plan (keep.Assemble) into a user's library.
+// Every work is created as a custom work, so the whole history is in at
+// once; matching to providers comes after, through the review queue.
+// Every row it creates carries a source_ref, which makes a re-run skip
+// what's already there:
+//   - an entry: keep:work:<item key>
+//   - a pass: <the line that opened it>#<season>[/<thread>]
+//   - an activity row: <the line it was on>#<season>[/<thread>]
+//   - a play: <its line>#<n>
+//   - a recommendation: keep:work:<item key>#rec:<person or text>
+
+// KeepReport says what an import did (or, dry, would do).
+type KeepReport struct {
+	Works, NewWorks          int // works in the plan; of them, new to the library
+	Passes, NewPasses        int
+	Activity, NewActivity    int
+	Plays, NewPlays          int
+	Recommendations, NewRecs int
+	People, NewPeople        int // people named by aliases and lines; of them, created
+	Backlog                  int // new entries put on the backlog
+	Lines, SkippedLines      int
+	Gone                     []string // keys imported before that this plan no longer has
+}
+
+// errDryRun rolls a dry run's transaction back.
+var errDryRun = errors.New("dry run")
+
+// ImportKeep writes plan into the user's library in one transaction.
+// aliases seeds people and their aliases first (alias → people's names),
+// so a group code on a line names everyone in it. With dry set, nothing
+// is kept.
+func (s *Store) ImportKeep(ctx context.Context, userID int64, plan keep.Plan, aliases map[string][]string, dry bool) (KeepReport, error) {
+	var rep KeepReport
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		im := &keepImport{ctx: ctx, tx: tx, user: userID, rep: &rep}
+		if err := im.seedPeople(aliases); err != nil {
+			return err
+		}
+		var backlog []keep.PlanWork
+		keys := map[string]bool{}
+		for _, w := range plan.Works {
+			keys[w.Key] = true
+			isNew, err := im.work(w)
+			if err != nil {
+				return fmt.Errorf("%s: %w", w.Key, err)
+			}
+			if isNew && w.Backlog {
+				backlog = append(backlog, w)
+			}
+		}
+		if err := im.backlog(backlog); err != nil {
+			return err
+		}
+		for _, l := range plan.Lines {
+			rep.Lines++
+			if l.Skip != "" {
+				rep.SkippedLines++
+			}
+		}
+		gone, err := queryList(ctx, tx, func(r scanner) (string, error) {
+			var ref string
+			return ref, r.Scan(&ref)
+		}, `SELECT source_ref FROM library_entries WHERE user_id = ? AND deleted_at IS NULL AND source_ref LIKE 'keep:work:%'
+			ORDER BY source_ref`, userID)
+		if err != nil {
+			return err
+		}
+		for _, ref := range gone {
+			if k := strings.TrimPrefix(ref, "keep:work:"); !keys[k] {
+				rep.Gone = append(rep.Gone, k)
+			}
+		}
+		if dry {
+			return errDryRun
+		}
+		return nil
+	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
+	return rep, err
+}
+
+// RollbackKeep moves every entry a Keep import created to the Trash (its
+// passes, activity and plays go with it), so a fixed extraction can be
+// imported again. It returns how many entries it trashed.
+func (s *Store) RollbackKeep(ctx context.Context, userID int64) (int, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE user_id = ? AND deleted_at IS NULL AND source_ref LIKE 'keep:work:%'`, userID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+type keepImport struct {
+	ctx  context.Context
+	tx   *sql.Tx
+	user int64
+	rep  *KeepReport
+	seen map[int64]bool // people counted
+}
+
+func (im *keepImport) exec(q string, args ...any) (int64, error) {
+	res, err := im.tx.ExecContext(im.ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// exists reports whether a row of table with this source_ref exists under
+// the entry (or, for entries, the user).
+func (im *keepImport) exists(table string, entryID int64, ref string) (bool, error) {
+	owner, id := "entry_id", entryID
+	if table == "library_entries" {
+		owner, id = "user_id", im.user
+	}
+	var n int
+	err := im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM `+table+` WHERE `+owner+` = ? AND source_ref = ? AND deleted_at IS NULL`,
+		id, ref).Scan(&n)
+	return n > 0, err
+}
+
+// people resolves names and aliases, counting each person once.
+func (im *keepImport) people(names []string) ([]int64, error) {
+	before := 0
+	im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM people WHERE user_id = ?`, im.user).Scan(&before)
+	ids, err := resolvePeople(im.ctx, im.tx, im.user, names)
+	if err != nil {
+		return nil, err
+	}
+	after := 0
+	im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM people WHERE user_id = ?`, im.user).Scan(&after)
+	im.rep.NewPeople += after - before
+	if im.seen == nil {
+		im.seen = map[int64]bool{}
+	}
+	for _, id := range ids {
+		if !im.seen[id] {
+			im.seen[id] = true
+			im.rep.People++
+		}
+	}
+	return ids, nil
+}
+
+func (im *keepImport) seedPeople(aliases map[string][]string) error {
+	for _, alias := range slices.Sorted(maps.Keys(aliases)) {
+		for _, name := range aliases[alias] {
+			ids, err := im.people([]string{name})
+			if err != nil {
+				return err
+			}
+			if strings.EqualFold(alias, name) {
+				continue
+			}
+			if _, err := im.exec(`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) VALUES (?, ?, ?)`,
+				im.user, alias, ids[0]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// work imports one work; isNew says the entry didn't exist before.
+func (im *keepImport) work(w keep.PlanWork) (isNew bool, err error) {
+	im.rep.Works++
+	ref := "keep:work:" + w.Key
+	var entryID, workID int64
+	err = im.tx.QueryRowContext(im.ctx, `SELECT id, work_id FROM library_entries WHERE user_id = ? AND source_ref = ? AND deleted_at IS NULL`,
+		im.user, ref).Scan(&entryID, &workID)
+	if errors.Is(err, sql.ErrNoRows) {
+		isNew = true
+		im.rep.NewWorks++
+		if entryID, workID, err = im.create(w, ref); err != nil {
+			return false, err
+		}
+	} else if err != nil {
+		return false, err
+	}
+	for _, p := range w.Passes {
+		if err := im.pass(entryID, workID, p); err != nil {
+			return false, err
+		}
+	}
+	for i, p := range w.Plays {
+		if err := im.play(entryID, p, fmt.Sprintf("%s#%d", p.Ref, i+1)); err != nil {
+			return false, err
+		}
+	}
+	for _, r := range w.Recommenders {
+		if err := im.recommend(entryID, ref, r); err != nil {
+			return false, err
+		}
+	}
+	return isNew, nil
+}
+
+// create adds the custom work (with its seasons) and the entry. What the
+// lines said that matching may need (other titles, creator, series,
+// links, doubts) goes in the work's metadata.
+func (im *keepImport) create(w keep.PlanWork, ref string) (entryID, workID int64, err error) {
+	hints, _ := json.Marshal(map[string]any{"keep": map[string]any{
+		"key": w.Key, "alt_titles": w.AltTitles, "year": w.Year, "creator": w.Creator,
+		"series": w.Series, "series_index": w.SeriesIndex, "links": w.Links,
+		"uncertain": w.Uncertain, "doubts": w.Doubts, "refs": w.Refs,
+	}})
+	var release any
+	if w.Year > 0 {
+		release = strconv.Itoa(w.Year)
+	}
+	workID, err = im.exec(`INSERT INTO works (type, title, release_date, is_custom, metadata) VALUES (?, ?, ?, 1, ?)`,
+		w.Type, w.Title, release, string(hints))
+	if err != nil {
+		return 0, 0, err
+	}
+	for n := 1; n <= w.Seasons; n++ {
+		if err := insertSeason(im.ctx, im.tx, workID, n, w.Title); err != nil {
+			return 0, 0, err
+		}
+	}
+	entryID, err = im.exec(`INSERT INTO library_entries (user_id, work_id, notes, source_ref) VALUES (?, ?, ?, ?)`,
+		im.user, workID, nullString(w.Notes), ref)
+	return entryID, workID, err
+}
+
+func (im *keepImport) pass(entryID, workID int64, p keep.PlanPass) error {
+	im.rep.Passes++
+	suffix := "#" + strconv.Itoa(p.Season)
+	if p.Thread != "" {
+		suffix += "/" + p.Thread
+	}
+	ref := p.Ref + suffix
+	var passID int64
+	err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM passes WHERE entry_id = ? AND source_ref = ? AND deleted_at IS NULL`,
+		entryID, ref).Scan(&passID)
+	if errors.Is(err, sql.ErrNoRows) {
+		im.rep.NewPasses++
+		var season any
+		if p.Season > 0 {
+			var id int64
+			err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL`,
+				workID, p.Season).Scan(&id)
+			if err != nil {
+				return fmt.Errorf("season %d: %w", p.Season, err)
+			}
+			season = id
+		}
+		var hours any
+		if p.Hours > 0 {
+			hours = p.Hours
+		}
+		passID, err = im.exec(`INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished, notes,
+				format, platform, completion, hours, progress, is_repeat, source_ref, source_order)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			entryID, season, p.Status, boolInt(p.Ongoing), nullString(p.Started), nullString(p.Finished), nullString(p.Notes),
+			nullString(p.Format), nullString(p.Platform), nullString(p.Completion), hours, nullString(p.Progress),
+			boolInt(p.Repeat), ref, p.Order)
+		if err != nil {
+			return err
+		}
+		ids, err := im.people(p.Companions)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if _, err := im.exec(`INSERT OR IGNORE INTO pass_people (pass_id, person_id) VALUES (?, ?)`, passID, id); err != nil {
+				return err
+			}
+		}
+	} else if err != nil {
+		return err
+	}
+	for _, s := range p.Seen {
+		im.rep.Activity++
+		aref := s.Ref + suffix
+		if ok, err := im.exists("activity", entryID, aref); err != nil || ok {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		im.rep.NewActivity++
+		if _, err := im.exec(`INSERT INTO activity (entry_id, pass_id, date, source_ref) VALUES (?, ?, ?, ?)`,
+			entryID, passID, strconv.Itoa(s.Year), aref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (im *keepImport) play(entryID int64, p keep.PlanPlay, ref string) error {
+	im.rep.Plays++
+	if ok, err := im.exists("plays", entryID, ref); err != nil || ok {
+		return err
+	}
+	im.rep.NewPlays++
+	playID, err := im.exec(`INSERT INTO plays (entry_id, date, outcome, notes, source_ref) VALUES (?, ?, ?, ?, ?)`,
+		entryID, nullString(p.Date), p.Outcome, nullString(p.Notes), ref)
+	if err != nil {
+		return err
+	}
+	won := p.Won != nil && *p.Won && p.Outcome == "competitive"
+	var score any
+	if p.Score != nil {
+		score = *p.Score
+	}
+	if _, err := im.exec(`INSERT INTO play_players (play_id, person_id, is_self, is_winner, score) VALUES (?, NULL, 1, ?, ?)`,
+		playID, boolInt(won), score); err != nil {
+		return err
+	}
+	others, err := im.people(append(slices.Clone(p.Players), p.Winners...))
+	if err != nil {
+		return err
+	}
+	winners := map[int64]bool{}
+	if p.Outcome == "competitive" && len(p.Winners) > 0 {
+		ids, err := im.people(p.Winners)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			winners[id] = true
+		}
+	}
+	for _, id := range others {
+		if _, err := im.exec(`INSERT OR IGNORE INTO play_players (play_id, person_id, is_self, is_winner) VALUES (?, ?, 0, ?)`,
+			playID, id, boolInt(winners[id])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (im *keepImport) recommend(entryID int64, workRef string, r keep.Rec) error {
+	im.rep.Recommendations++
+	ref := workRef + "#rec:" + cmp.Or(r.Person, r.Text)
+	if ok, err := im.exists("recommendations", entryID, ref); err != nil || ok {
+		return err
+	}
+	im.rep.NewRecs++
+	if r.Text != "" {
+		_, err := im.exec(`INSERT INTO recommendations (entry_id, free_text, source_ref) VALUES (?, ?, ?)`, entryID, r.Text, ref)
+		return err
+	}
+	ids, err := im.people([]string{r.Person})
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := im.exec(`INSERT INTO recommendations (entry_id, person_id, source_ref) VALUES (?, ?, ?)`, entryID, id, ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// backlog puts new backlog entries at the bottom of the backlog, in the
+// order of the latest list each was on.
+func (im *keepImport) backlog(ws []keep.PlanWork) error {
+	slices.SortStableFunc(ws, func(a, b keep.PlanWork) int {
+		return cmp.Or(-cmp.Compare(a.BacklogOrder[0], b.BacklogOrder[0]), cmp.Compare(a.BacklogOrder[1], b.BacklogOrder[1]))
+	})
+	key, err := backlogKeyAtEnd(im.ctx, im.tx, im.user)
+	if err != nil {
+		return err
+	}
+	for i, w := range ws {
+		if i > 0 {
+			if key, err = rank.Between(key, ""); err != nil {
+				return err
+			}
+		}
+		if _, err := im.tx.ExecContext(im.ctx, `UPDATE library_entries SET in_backlog = 1, backlog_rank = ?, source_order = ?
+			WHERE user_id = ? AND source_ref = ? AND deleted_at IS NULL`,
+			key, w.BacklogOrder[1], im.user, "keep:work:"+w.Key); err != nil {
+			return err
+		}
+		im.rep.Backlog++
+	}
+	return nil
+}
