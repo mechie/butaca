@@ -19,9 +19,10 @@ are in too. Next: anime shows from AniList's SEQUEL chains (see the open
 question in `private/decisions.md`). Of M4, board game plays, live
 event details, ComicVine and Podcast Index are in; all twelve acceptance
 questions have a UI path. Left in M4: collections, BGG (token pending),
-the Steam import. M3 has its first step: `butaca import keep -lines`
-turns the export into JSONL lines with stable refs, the input for the
-offline extraction. Read `docs/research/providers.md` first.
+the Steam import. M3: `butaca import keep -lines` turns the export into JSONL lines with
+stable refs; the offline extraction's format (`internal/keep/extract.go`)
+and its checker (`-check`) are in. Next: the import itself (match,
+review queue, commit). Read `docs/research/providers.md` first.
 
 ## Read first
 
