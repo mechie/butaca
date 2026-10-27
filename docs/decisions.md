@@ -3,6 +3,33 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: Unfinished plays
+A play can be `unfinished` (ran out of time, a campaign abandoned): it
+counts as a play, but has no winner and stays out of the win rate. Same
+idea as a pass that's given up, so the notion holds across types. SQLite
+can't alter a CHECK, so migration 0006 rebuilds `plays` and
+`play_players`, with `legacy_alter_table` on so the views that read
+`plays` aren't rewritten to point at the renamed old table.
+
+### 2026-10-27: Drag to reorder, saved views, undo
+The M1 leftovers, built.
+- **Drag to reorder needs no htmx.** About 60 lines in `app.js` (pointer
+  events, so touch and mouse) post "place above entry X" to the same
+  endpoint the buttons use, which answers 204 for it. htmx stays out
+  until something needs partial page updates.
+- **Saved views** store the library's query string in a canonical form
+  (known parameters with a value, default sort left out), so the page can
+  tell when it's showing one.
+- **Undo** works on one change of an entry's history at a time: an
+  update's fields go back, an insert is trashed (a link removed), a
+  delete restored (a link re-inserted from the log). It's refused when
+  those fields have changed again since. Catalog changes and adding or
+  deleting the entry itself aren't undoable there (the Trash restores
+  entries). The undo is logged like any edit, so it can be undone too.
+- **Link tables keep hard deletes**: undo re-inserts a link from the
+  change log, so `deleted_at` on them would only add a filter to every
+  join.
+
 ### 2026-10-27: Browser tests with chromedp, in their own module
 `e2e/` drives the built binary in headless Chrome through
 `chromedp` (Go, CDP), not Playwright, which needs Node. It is a separate
