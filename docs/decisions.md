@@ -3,6 +3,28 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: The Keep import commits first, matches later
+The spec's order was match, review, commit. Instead `import keep -commit`
+writes the whole plan at once as custom works, and matching to providers
+becomes a later pass over those works (the review queue), so the history
+is usable at once and anime can wait for its AniList seasons.
+- One transaction, after a snapshot; it refuses a database that needs
+  migrating. `-dry-run` rolls the transaction back and reports.
+- Every row carries a `source_ref` (see `internal/store/keep.go`), so a
+  re-run skips what exists and adds what's new. Rows already imported
+  aren't updated from a newer export; works no longer in the extraction
+  are reported, not removed.
+- What the lines said that matching needs (other titles, creator, series,
+  links, doubts) is kept in `works.metadata` under `keep`.
+- `-rollback` trashes every entry a Keep import created (not per batch, as
+  the spec had it): with idempotent re-runs, "undo the import, fix the
+  extraction, run again" is the case that matters.
+- `-people` seeds people and aliases first (`alias<TAB>name; name`), so
+  group codes name everyone in them.
+- A work finished (or given up) and listed again on a later year's list
+  goes back on the backlog, keeping its passes: a rewatch to come. The
+  backlog is "want to (re)start", not only "no passes".
+
 ### 2026-10-27: Unfinished plays
 A play can be `unfinished` (ran out of time, a campaign abandoned): it
 counts as a play, but has no winner and stays out of the win rate. Same
