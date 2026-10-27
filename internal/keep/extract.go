@@ -45,6 +45,13 @@ type Item struct {
 	Year      int      `json:"year,omitempty"`       // release year, when the line gives one
 	Season    int      `json:"season,omitempty"`     // shows: the season as the line numbers it (a hint)
 	Creator   string   `json:"creator,omitempty"`    // author, director, studio, when given
+	// Series names the collection a work belongs to (a book series, a
+	// trilogy, a franchise), with the work's place in it when known.
+	Series      string  `json:"series,omitempty"`
+	SeriesIndex float64 `json:"series_index,omitempty"`
+	// Links are pages that identify the work (a store, a wiki, a
+	// catalogue), for matching and review.
+	Links []string `json:"links,omitempty"`
 	// Status is this appearance: "done" (finished), "dropped" (given
 	// up), "started" (in progress when the list was written) or "listed"
 	// (not started: the backlog). Board game plays have none.
@@ -78,7 +85,7 @@ type Rec struct {
 type Play struct {
 	Date    string   `json:"date"`              // YYYY-MM-DD, or YYYY when the line has no date
 	Players []string `json:"players,omitempty"` // others at the table, as aliases; empty = not recorded
-	Outcome string   `json:"outcome"`           // competitive, coop_win, coop_loss
+	Outcome string   `json:"outcome"`           // competitive, coop_win, coop_loss, unfinished
 	Won     *bool    `json:"won,omitempty"`     // competitive: whether I won; absent = unknown
 	Winners []string `json:"winners,omitempty"` // other winners, as aliases
 	Score   *int     `json:"score,omitempty"`   // my points
@@ -89,7 +96,7 @@ var (
 	workTypes = map[string]bool{"movie": true, "show": true, "book": true, "comic": true, "game": true,
 		"podcast": true, "live_event": true, "board_game": true, "other": true}
 	itemStatuses = map[string]bool{"done": true, "dropped": true, "started": true, "listed": true}
-	outcomes     = map[string]bool{"competitive": true, "coop_win": true, "coop_loss": true}
+	outcomes     = map[string]bool{"competitive": true, "coop_win": true, "coop_loss": true, "unfinished": true}
 	completions  = map[string]bool{"beaten": true, "100%": true, "endless": true}
 	keyPattern   = regexp.MustCompile(`^([a-z_]+):[a-z0-9]+(-[a-z0-9]+)*$`)
 )
@@ -178,6 +185,14 @@ func checkItem(l Line, it Item) []string {
 	if it.Hours < 0 {
 		bad("negative hours")
 	}
+	if it.SeriesIndex != 0 && it.Series == "" {
+		bad("series_index without a series")
+	}
+	for _, u := range it.Links {
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			bad("link %q isn't a URL", u)
+		}
+	}
 	if it.Ongoing && it.Status != "started" {
 		bad("ongoing but status %q", it.Status)
 	}
@@ -207,7 +222,7 @@ func checkItem(l Line, it Item) []string {
 			bad("play %d: date %s: use a day or the year", k+1, p.Date)
 		}
 		if !outcomes[p.Outcome] {
-			bad("play %d: outcome %q isn't competitive, coop_win or coop_loss", k+1, p.Outcome)
+			bad("play %d: outcome %q isn't competitive, coop_win, coop_loss or unfinished", k+1, p.Outcome)
 		}
 		if p.Won != nil && p.Outcome != "competitive" {
 			bad("play %d: won is for competitive plays", k+1)

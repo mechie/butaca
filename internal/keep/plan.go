@@ -25,6 +25,9 @@ type PlanWork struct {
 	AltTitles    []string   `json:"alt_titles,omitempty"`
 	Year         int        `json:"year,omitempty"`
 	Creator      string     `json:"creator,omitempty"`
+	Series       string     `json:"series,omitempty"`
+	SeriesIndex  float64    `json:"series_index,omitempty"`
+	Links        []string   `json:"links,omitempty"`
 	Seasons      int        `json:"seasons,omitempty"`      // shows: the highest season a line names
 	Backlog      bool       `json:"backlog,omitempty"`      // listed, never started
 	BacklogOrder [2]int     `json:"backlog_order,omitzero"` // year and index of the last listing: the latest list's order is the backlog's
@@ -151,6 +154,13 @@ func assembleWork(as []appearance, latest int) PlanWork {
 		}
 		w.Year = cmp.Or(w.Year, a.Year)
 		w.Creator = cmp.Or(w.Creator, a.Creator)
+		w.Series = cmp.Or(w.Series, a.Series)
+		w.SeriesIndex = cmp.Or(w.SeriesIndex, a.SeriesIndex)
+		for _, u := range a.Links {
+			if !slices.Contains(w.Links, u) {
+				w.Links = append(w.Links, u)
+			}
+		}
 		w.Seasons = max(w.Seasons, a.Season)
 		w.Uncertain = w.Uncertain || a.Uncertain
 		for _, r := range a.Recommenders {
