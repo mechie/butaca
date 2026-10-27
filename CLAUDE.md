@@ -13,16 +13,17 @@ this repo.
 M0 and M1 (core tracking by hand) are done; see `README.md` for what
 exists and how it runs. M2 (metadata) is in progress: the provider client,
 response cache, covers, TMDB, Hardcover, Open Library, IGDB and AniList
-(manga) are in.
-The jobs table and the refresh that keeps TMDB data under its age limit
-are in too. Next: anime shows from AniList's SEQUEL chains (see the open
-question in `private/decisions.md`). Of M4, board game plays, live
-event details, ComicVine and Podcast Index are in; all twelve acceptance
-questions have a UI path. Left in M4: collections, BGG (token pending),
-the Steam import. M3: `butaca import keep -lines` turns the export into JSONL lines with
-stable refs; the offline extraction's format (`internal/keep/extract.go`)
-and its checker (`-check`) are in. Next: the import itself (match,
-review queue, commit). Read `docs/research/providers.md` first.
+(manga) are in, with the jobs table and the refresh that keeps TMDB data
+under its age limit. Anime shows from AniList's season chains are
+specified (`private/spec.md`, revised after research) but not built.
+M3: `butaca import keep` reads the export (`-lines`), checks the offline
+extraction (`-check`, format in `internal/keep/extract.go`), plans
+(`-plan`) and commits it as custom works (`-commit`, `-rollback`). Next:
+matching those works to providers through the review queue. Of M4, board
+game plays, live event details, ComicVine and Podcast Index are in; all
+twelve acceptance questions have a UI path. Left in M4: collections, BGG
+(token pending), the Steam import. Read `docs/research/providers.md`
+first.
 
 ## Read first
 

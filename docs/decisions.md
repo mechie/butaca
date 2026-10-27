@@ -3,6 +3,55 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: The Keep import commits first, matches later
+The spec's order was match, review, commit. Instead `import keep -commit`
+writes the whole plan at once as custom works, and matching to providers
+becomes a later pass over those works (the review queue), so the history
+is usable at once and anime can wait for its AniList seasons.
+- One transaction, after a snapshot; it refuses a database that needs
+  migrating. `-dry-run` rolls the transaction back and reports.
+- Every row carries a `source_ref` (see `internal/store/keep.go`), so a
+  re-run skips what exists and adds what's new. Rows already imported
+  aren't updated from a newer export; works no longer in the extraction
+  are reported, not removed.
+- What the lines said that matching needs (other titles, creator, series,
+  links, doubts) is kept in `works.metadata` under `keep`.
+- `-rollback` trashes every entry a Keep import created (not per batch, as
+  the spec had it): with idempotent re-runs, "undo the import, fix the
+  extraction, run again" is the case that matters.
+- `-people` seeds people and aliases first (`alias<TAB>name; name`), so
+  group codes name everyone in them.
+- A work finished (or given up) and listed again on a later year's list
+  goes back on the backlog, keeping its passes: a rewatch to come. The
+  backlog is "want to (re)start", not only "no passes".
+
+### 2026-10-27: Unfinished plays
+A play can be `unfinished` (ran out of time, a campaign abandoned): it
+counts as a play, but has no winner and stays out of the win rate. Same
+idea as a pass that's given up, so the notion holds across types. SQLite
+can't alter a CHECK, so migration 0006 rebuilds `plays` and
+`play_players`, with `legacy_alter_table` on so the views that read
+`plays` aren't rewritten to point at the renamed old table.
+
+### 2026-10-27: Drag to reorder, saved views, undo
+The M1 leftovers, built.
+- **Drag to reorder needs no htmx.** About 60 lines in `app.js` (pointer
+  events, so touch and mouse) post "place above entry X" to the same
+  endpoint the buttons use, which answers 204 for it. htmx stays out
+  until something needs partial page updates.
+- **Saved views** store the library's query string in a canonical form
+  (known parameters with a value, default sort left out), so the page can
+  tell when it's showing one.
+- **Undo** works on one change of an entry's history at a time: an
+  update's fields go back, an insert is trashed (a link removed), a
+  delete restored (a link re-inserted from the log). It's refused when
+  those fields have changed again since. Catalog changes and adding or
+  deleting the entry itself aren't undoable there (the Trash restores
+  entries). The undo is logged like any edit, so it can be undone too.
+- **Link tables keep hard deletes**: undo re-inserts a link from the
+  change log, so `deleted_at` on them would only add a filter to every
+  join.
+
 ### 2026-10-27: Browser tests with chromedp, in their own module
 `e2e/` drives the built binary in headless Chrome through
 `chromedp` (Go, CDP), not Playwright, which needs Node. It is a separate
