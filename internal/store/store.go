@@ -1,0 +1,190 @@
+// Package store reads and writes Butaca's data. Every method takes the
+// acting user and only touches that user's rows (works are shared), so an
+// ID from a URL can't reach someone else's data. Writes run in one
+// transaction each; the database's triggers add the change log.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Store is the data layer over an open database.
+type Store struct {
+	DB *sql.DB
+}
+
+// ErrNotFound means the row doesn't exist, is deleted, or belongs to
+// another user.
+var ErrNotFound = errors.New("not found")
+
+// A ValidationError is a problem with user input; Field names the form
+// field and Msg is a message ID.
+type ValidationError struct {
+	Field, Msg string
+}
+
+func (e *ValidationError) Error() string { return e.Field + ": " + e.Msg }
+
+func invalid(field, msg string) error { return &ValidationError{Field: field, Msg: msg} }
+
+// nowSQL is the current UTC time in the schema's timestamp format.
+const nowSQL = `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
+
+// Work types, pass statuses and game completions, as stored.
+var (
+	WorkTypes   = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}
+	Statuses    = []string{"in_progress", "paused", "done", "dropped"}
+	Completions = []string{"beaten", "100%", "endless"}
+)
+
+func oneOf(v string, set []string) bool {
+	for _, s := range set {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// mustAffect turns "no row matched" into ErrNotFound.
+func mustAffect(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func nullString(s string) any {
+	if s = strings.TrimSpace(s); s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullInt(i int) any {
+	if i == 0 {
+		return nil
+	}
+	return i
+}
+
+func nullID(i int64) any {
+	if i == 0 {
+		return nil
+	}
+	return i
+}
+
+func nullFloat(f float64) any {
+	if f == 0 {
+		return nil
+	}
+	return f
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// placeholders returns "?, ?, ?" for n arguments.
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+}
+
+// User is a person signed in through Tailscale.
+type User struct {
+	ID          int64
+	DisplayName string
+	Login       string
+	Locale      string // "" = from the browser
+}
+
+// EnsureUser returns the user with this login, creating it on first
+// sight, and keeps the display name in step with Tailscale's.
+func (s *Store) EnsureUser(ctx context.Context, login, name string) (User, error) {
+	if name == "" {
+		name, _, _ = strings.Cut(login, "@")
+	}
+	var u User
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var locale sql.NullString
+		err := tx.QueryRowContext(ctx,
+			`SELECT id, display_name, auth_subject, locale FROM users WHERE auth_subject = ?`, login).
+			Scan(&u.ID, &u.DisplayName, &u.Login, &locale)
+		u.Locale = locale.String
+		if errors.Is(err, sql.ErrNoRows) {
+			res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, auth_subject) VALUES (?, ?)`, name, login)
+			if err != nil {
+				return err
+			}
+			u = User{DisplayName: name, Login: login}
+			u.ID, err = res.LastInsertId()
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if u.DisplayName != name {
+			u.DisplayName = name
+			_, err = tx.ExecContext(ctx, `UPDATE users SET display_name = ?, updated_at = `+nowSQL+` WHERE id = ?`, name, u.ID)
+		}
+		return err
+	})
+	return u, err
+}
+
+// SetLocale stores the user's language; "" goes back to the browser's.
+func (s *Store) SetLocale(ctx context.Context, userID int64, locale string) error {
+	return mustAffect(s.DB.ExecContext(ctx,
+		`UPDATE users SET locale = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(locale), userID))
+}
+
+// scanner is a *sql.Row or *sql.Rows.
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func queryList[T any](ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("%w\n%s", err, query)
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

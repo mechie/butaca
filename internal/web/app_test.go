@@ -1,0 +1,418 @@
+package web
+
+import (
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// client drives the app as one signed-in browser.
+type client struct {
+	t     *testing.T
+	h     http.Handler
+	login string
+	lang  string
+	tz    string // the tz cookie app.js would set
+}
+
+func newClient(t *testing.T) *client {
+	h, _ := newTest(t, alex, "robin@example.com")
+	return &client{t: t, h: h, login: alex}
+}
+
+func (c *client) as(login string) *client {
+	cp := *c
+	cp.login = login
+	return &cp
+}
+
+func (c *client) req(method, path string, form url.Values) *httptest.ResponseRecorder {
+	c.t.Helper()
+	var body *strings.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	} else {
+		body = strings.NewReader("")
+	}
+	r := httptest.NewRequest(method, "https://butaca.example.ts.net"+path, body)
+	r.Header.Set(loginHeader, c.login)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if c.lang != "" {
+		r.Header.Set("Accept-Language", c.lang)
+	}
+	if c.tz != "" {
+		r.AddCookie(&http.Cookie{Name: tzCookie, Value: url.QueryEscape(c.tz)})
+	}
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	w := httptest.NewRecorder()
+	c.h.ServeHTTP(w, r)
+	return w
+}
+
+// get fetches a page and checks it rendered without missing messages.
+func (c *client) get(path string) string {
+	c.t.Helper()
+	w := c.req(http.MethodGet, path, nil)
+	if w.Code != http.StatusOK {
+		c.t.Fatalf("GET %s: %d\n%s", path, w.Code, w.Body.String())
+	}
+	b := w.Body.String()
+	checkMessages(c.t, path, b)
+	return b
+}
+
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+
+func checkMessages(t *testing.T, path, body string) {
+	t.Helper()
+	if m := missingMessage.FindString(body); m != "" {
+		t.Errorf("%s: missing message %s", path, m)
+	}
+}
+
+// post submits a form and returns where it redirected to.
+func (c *client) post(path string, form url.Values) string {
+	c.t.Helper()
+	w := c.req(http.MethodPost, path, form)
+	if w.Code != http.StatusSeeOther {
+		c.t.Fatalf("POST %s: %d\n%s", path, w.Code, w.Body.String())
+	}
+	return w.Header().Get("Location")
+}
+
+func form(kv ...string) url.Values {
+	v := url.Values{}
+	for i := 0; i < len(kv); i += 2 {
+		v.Add(kv[i], kv[i+1])
+	}
+	return v
+}
+
+func contains(t *testing.T, what, body string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(body, w) {
+			t.Errorf("%s lacks %q", what, w)
+		}
+	}
+}
+
+func lacks(t *testing.T, what, body string, unwanted ...string) {
+	t.Helper()
+	for _, w := range unwanted {
+		if strings.Contains(body, w) {
+			t.Errorf("%s contains %q", what, w)
+		}
+	}
+}
+
+func TestCoreLoop(t *testing.T) {
+	c := newClient(t)
+	contains(t, "empty home", c.get("/"), "Nothing in progress.")
+
+	// Add a book and start it: the log sheet defaults to this month.
+	loc := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start"))
+	if !strings.HasSuffix(loc, "/log?status=in_progress") {
+		t.Fatalf("after add: %s", loc)
+	}
+	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
+	sheet := c.get(loc)
+	contains(t, "log sheet", sheet, `name="started_y" value="2026"`, `<option value="10" selected>Oct</option>`, "Format", `value="print"`)
+	lacks(t, "book log sheet", sheet, `name="platform"`)
+
+	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "10",
+		"companions", "Sam, Jordan", "recommender", "Riley", "format", "audio"))
+	home := c.get("/")
+	contains(t, "home", home, "The Long Orbit", "In progress", "/finish")
+
+	// Done + score from home: two taps.
+	passURL := regexp.MustCompile(`/passes/(\d+)/finish`).FindString(home)
+	finish := c.get(passURL)
+	contains(t, "finish page", finish, "How was it?", `name="score" value="9"`)
+	if loc := c.post(passURL, form("score", "9")); loc != "/" {
+		t.Errorf("after finish: %s", loc)
+	}
+	home = c.get("/")
+	contains(t, "home after finishing", home, "Recently finished", "The Long Orbit", "Oct 2026")
+	lacks(t, "home after finishing", home, "/finish")
+
+	item := c.get(entry)
+	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "finished Oct 2026")
+
+	// The second user sees none of it.
+	robin := c.as("robin@example.com")
+	if w := robin.req(http.MethodGet, entry, nil); w.Code != http.StatusNotFound {
+		t.Errorf("other user's entry: %d", w.Code)
+	}
+	lacks(t, "other user's library", robin.get("/library"), "The Long Orbit")
+	if w := robin.req(http.MethodPost, entry+"/delete", form()); w.Code != http.StatusNotFound {
+		t.Errorf("other user deleted entry: %d", w.Code)
+	}
+
+	// Library, year view and people.
+	contains(t, "library", c.get("/library?type=book&finished_from=2026"), "The Long Orbit", "1 item")
+	lacks(t, "library filtered", c.get("/library?type=game"), "The Long Orbit")
+	contains(t, "year", c.get("/year/2026"), "The Long Orbit", "Book")
+	people := c.get("/people")
+	contains(t, "people", people, "Sam", "Jordan", "Riley")
+	samURL := regexp.MustCompile(`/people/\d+`).FindAllString(people, -1)
+	if len(samURL) != 3 {
+		t.Fatalf("people links %v", samURL)
+	}
+	contains(t, "history", c.get(entry+"/history"), "Added", "Changed", "score")
+}
+
+func TestEditAndTrash(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
+
+	// Editing needs the explicit Edit step: no edit links on the plain page.
+	item := c.get(entry)
+	lacks(t, "item page", item, "/passes/1/edit", entry+"/delete")
+	item = c.get(entry + "?edit=1")
+	contains(t, "item page in edit mode", item, "/passes/1/edit", entry+"/delete")
+
+	// Edit the pass; a finish before the start is refused with a message.
+	w := c.req(http.MethodPost, "/passes/1/edit", form("status", "done", "started_y", "2025", "finished_y", "2024"))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "finish before it started") {
+		t.Errorf("bad dates: %d", w.Code)
+	}
+	w = c.req(http.MethodPost, "/passes/1/edit", form("status", "done", "finished_y", "2024", "finished_m", "2", "finished_d", "30"))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "doesn&#39;t exist") {
+		t.Errorf("bad date: %d", w.Code)
+	}
+	c.post("/passes/1/edit", form("status", "done", "finished_y", "2024", "finished_m", "6", "score", "7"))
+	contains(t, "after edit", c.get(entry), ">7<", "Jun 2024")
+
+	// Deleting asks first, then goes to the Trash.
+	contains(t, "confirm", c.get(entry+"/delete"), "Are you sure?", "Northbound")
+	c.post(entry+"/delete", form())
+	if w := c.req(http.MethodGet, entry, nil); w.Code != http.StatusNotFound {
+		t.Errorf("trashed entry: %d", w.Code)
+	}
+	trash := c.get("/trash")
+	contains(t, "trash", trash, "Northbound", "Item")
+	id := strings.TrimPrefix(entry, "/entries/")
+	c.post("/trash/restore", form("kind", "entry", "id", id))
+	contains(t, "restored", c.get(entry), "Northbound", ">7<")
+}
+
+func TestDuplicateWarning(t *testing.T) {
+	c := newClient(t)
+	c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
+	w := c.req(http.MethodPost, "/add", form("type", "game", "title", "tidebreaker", "then", "backlog"))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "You already have") {
+		t.Fatalf("no duplicate warning: %d", w.Code)
+	}
+	c.post("/add", form("type", "game", "title", "tidebreaker", "then", "backlog", "confirm", "1"))
+	contains(t, "backlog", c.get("/backlog?type=game"), "Tidebreaker", "tidebreaker")
+}
+
+func TestBacklogPage(t *testing.T) {
+	c := newClient(t)
+	a := c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
+	c.post("/add", form("type", "game", "title", "Starfall Tactics", "then", "backlog"))
+	b := c.post("/add", form("type", "game", "title", "Hollow Lanterns", "then", "backlog"))
+	order := func() []string {
+		page := c.get("/backlog?type=game")
+		return regexp.MustCompile(`(Quiet Valley|Starfall Tactics|Hollow Lanterns)</a>`).FindAllString(page, -1)
+	}
+	if loc := c.post(b+"/move", form("move", "top", "back", "/backlog?type=game")); loc != "/backlog?type=game" {
+		t.Errorf("back to %s", loc)
+	}
+	c.post(a+"/move", form("move", "down"))
+	got := strings.Join(order(), ",")
+	if got != "Hollow Lanterns</a>,Starfall Tactics</a>,Quiet Valley</a>" {
+		t.Errorf("order %s", got)
+	}
+	contains(t, "home up next", c.get("/"), "Up next", "Hollow Lanterns")
+	// An off-site back is ignored.
+	if loc := c.post(a+"/move", form("move", "up", "back", "//evil.example")); loc != "/backlog" {
+		t.Errorf("redirected to %s", loc)
+	}
+}
+
+func TestShowSeasons(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
+	item := c.get(entry)
+	contains(t, "show", item, "Paper Moons S1", "Paper Moons S2", "Not started")
+	sheet := c.get(entry + "/log?status=done")
+	contains(t, "season picker", sheet, "Paper Moons S1</option>")
+	s1 := regexp.MustCompile(`<option value="(\d+)" selected>Paper Moons S1`).FindStringSubmatch(sheet)
+	if s1 == nil {
+		t.Fatal("first unwatched season not preselected")
+	}
+	c.post(entry+"/log", form("season", s1[1], "status", "done", "finished_y", "2024"))
+	contains(t, "after S1", c.get("/library?open_seasons=1"), "0 items")
+	c.post(entry+"/seasons", form())
+	contains(t, "added season", c.get(entry), "Paper Moons S3", "1/3 seasons")
+}
+
+func TestPeoplePages(t *testing.T) {
+	c := newClient(t)
+	e := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(e+"/log", form("status", "done", "finished_y", "2024", "score", "8", "companions", "Sam"))
+	c.post(e+"/recommendations", form("people", "Sam"))
+	c.post(e+"/recommendations", form("free_text", "a podcast episode"))
+	p := c.post("/people", form("name", "Samm"))
+	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew"))
+	people := c.get("/people")
+	samLink := regexp.MustCompile(`/people/(\d+)">Sam<`).FindStringSubmatch(people)
+	if samLink == nil {
+		t.Fatal("no Sam")
+	}
+	sam := "/people/" + samLink[1]
+	page := c.get(sam)
+	contains(t, "person", page, "Northbound", "Average score 8 over 1 scored")
+	// Merge the typo into Sam.
+	c.post(sam+"/merge", form("from", strings.TrimPrefix(p, "/people/")))
+	contains(t, "after merge", c.get(sam), "Samm", "crew")
+	lacks(t, "people after merge", c.get("/people"), ">Samm<")
+	contains(t, "item recommendations", c.get(e), "a podcast episode")
+}
+
+func TestLocale(t *testing.T) {
+	c := newClient(t)
+	c.lang = "ca-ES,ca;q=0.9"
+	page := c.get("/")
+	contains(t, "Catalan home", page, `<html lang="ca"`)
+	c.post("/settings", form("locale", "en"))
+	contains(t, "after choosing English", c.get("/"), `<html lang="en"`)
+	c.post("/settings", form("locale", "xx"))
+	contains(t, "unknown locale resets", c.get("/"), `<html lang="ca"`)
+}
+
+func TestNotFound(t *testing.T) {
+	c := newClient(t)
+	for _, p := range []string{"/nope", "/entries/999", "/entries/abc", "/passes/1/edit", "/people/5", "/year/12"} {
+		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+}
+
+func TestPWA(t *testing.T) {
+	c := newClient(t)
+	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png")
+	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "test"`)
+	contains(t, "offline page", c.get("/offline"), "Offline")
+	for _, icon := range []string{"/static/icon-192.png", "/static/icon-512.png", "/static/icon-maskable-512.png", "/static/app.js"} {
+		if w := c.req(http.MethodGet, icon, nil); w.Code != http.StatusOK {
+			t.Errorf("%s: %d", icon, w.Code)
+		}
+	}
+}
+
+// Every message ID a template names exists in the English catalog, as do
+// the IDs built from stored values.
+func TestTemplateMessages(t *testing.T) {
+	p := i18n.For(i18n.Default)
+	re := regexp.MustCompile(`\b(t|tn) "([a-z_.0-9]+)"`)
+	files, _ := fs.Glob(templateFS, "templates/*.html")
+	for _, f := range files {
+		b, _ := fs.ReadFile(templateFS, f)
+		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+			id := m[2]
+			if m[1] == "tn" {
+				id += ".other"
+			}
+			if !p.Has(id) {
+				t.Errorf("%s: no message %s", f, id)
+			}
+		}
+	}
+	var dynamic []string
+	for _, v := range store.WorkTypes {
+		dynamic = append(dynamic, "type."+v)
+	}
+	for _, v := range store.Statuses {
+		dynamic = append(dynamic, "status."+v)
+	}
+	for _, v := range store.Completions {
+		dynamic = append(dynamic, "completion."+v)
+	}
+	for _, v := range store.Sorts {
+		dynamic = append(dynamic, "sort."+v)
+	}
+	for _, v := range i18n.Locales() {
+		dynamic = append(dynamic, "locale."+v)
+	}
+	for _, v := range []string{"entry", "pass", "activity", "recommendation", "person", "tag"} {
+		dynamic = append(dynamic, "trash.kind."+v)
+	}
+	for _, v := range []string{"insert", "update", "delete", "restore", "purge"} {
+		dynamic = append(dynamic, "history.op."+v)
+	}
+	for _, v := range []string{"library_entries", "works", "passes", "activity", "recommendations", "entry_tags", "pass_people"} {
+		dynamic = append(dynamic, "history.table."+v)
+	}
+	for _, id := range dynamic {
+		if !p.Has(id) {
+			t.Errorf("no message %s", id)
+		}
+	}
+}
+
+// "Today" is the user's date where their phone is, not the server's.
+func TestTimeZone(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",
+		Now: func() time.Time { return now }})
+	c := &client{t: t, h: h, login: alex}
+
+	entry := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	server := c.get(entry + "/log?status=in_progress")
+	contains(t, "server zone", server, `name="started_y" value="2026"`, `<option value="12" selected>`, `data-tz="UTC"`)
+
+	c.tz = "Pacific/Kiritimati"
+	phone := c.get(entry + "/log?status=in_progress")
+	contains(t, "phone zone", phone, `name="started_y" value="2027"`, `<option value="1" selected>`, `data-tz="Pacific/Kiritimati"`)
+	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "12"))
+	pass := regexp.MustCompile(`/passes/\d+/finish`).FindString(c.get("/"))
+	c.post(pass, form("score", "8"))
+	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
+	if loc := c.req(http.MethodGet, "/year", nil); !strings.Contains(loc.Body.String(), "<h1>2027</h1>") {
+		t.Error("year view defaults to the server's year")
+	}
+
+	// Samoa is still on the 31st when UTC is on the 1st.
+	now = time.Date(2027, 1, 1, 5, 0, 0, 0, time.UTC)
+	c.tz = "Pacific/Pago_Pago"
+	contains(t, "behind UTC", c.get(entry+"/log?status=done"), `name="finished_y" value="2026"`, `<option value="12" selected>`)
+
+	// Nonsense falls back to the server's zone.
+	for _, bad := range []string{"Not/AZone", "../../etc/passwd", "/etc/localtime", strings.Repeat("A", 80)} {
+		c.tz = bad
+		contains(t, "bad zone "+bad, c.get(entry+"/log?status=done"), `name="finished_y" value="2027"`, `data-tz="UTC"`)
+	}
+	// POST responses don't carry data-tz, so app.js never reloads them.
+	c.tz = ""
+	w := c.req(http.MethodPost, entry+"/log", form("status", "nope"))
+	if strings.Contains(w.Body.String(), "data-tz") {
+		t.Error("POST response has data-tz")
+	}
+}

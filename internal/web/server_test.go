@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db"
 )
@@ -20,9 +21,13 @@ func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test"}), &logs
+	now := func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
+	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test", Now: now}), &logs
 }
 
 type req struct {
@@ -166,8 +171,8 @@ func TestCrossOriginProtection(t *testing.T) {
 		hdr  map[string]string
 		want int
 	}{
-		// POST / isn't routed, so a request that gets past the check is a 405.
-		{"same-origin", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusMethodNotAllowed},
+		// POST / isn't routed, so a request that gets past the check is a 404.
+		{"same-origin", map[string]string{"Sec-Fetch-Site": "same-origin"}, http.StatusNotFound},
 		{"cross-site", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
 		{"same-site, other port", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://butaca.example.ts.net"}, http.StatusForbidden},
 	}

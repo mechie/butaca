@@ -1,0 +1,20 @@
+{{define "content"}}
+{{$e := .Data.Entry}}
+<form method="post" action="/entries/{{$e.ID}}/edit" class="stack">
+  {{if not $e.Work.IsCustom}}<p class="muted">{{t "entry.shared_work"}}</p>{{end}}
+  <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
+    <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
+  <label>{{t "work.original_title"}}
+    <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
+  {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+  {{if eq $e.Work.Type "board_game"}}
+  {{template "score_input" dict "Name" "score" "Value" (.Form.Get "score")}}
+  {{end}}
+  <label>{{t "entry.notes"}}
+    <textarea name="notes" rows="5">{{.Form.Get "notes"}}</textarea></label>
+  <div class="actions">
+    <button class="primary">{{t "action.save"}}</button>
+    <a class="button" href="/entries/{{$e.ID}}">{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}

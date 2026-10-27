@@ -1,0 +1,99 @@
+{{define "content"}}
+{{$f := .Form}}
+<form method="get" action="/library" class="filters">
+  <div class="inline-form">
+    <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}">
+    <button>{{t "action.search"}}</button>
+  </div>
+  <details{{if .Data.Open}} open{{end}}>
+    <summary>{{t "library.filters"}}</summary>
+    <div class="stack">
+      <fieldset class="chips">
+        <legend>{{t "add.type"}}</legend>
+        {{range .Data.Types}}<label class="chip"><input type="checkbox" name="type" value="{{.}}"{{if inList . (index $f "type")}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
+      </fieldset>
+      <label>{{t "pass.status"}}
+        <select name="status">
+          <option value="">{{t "library.any"}}</option>
+          {{$st := $f.Get "status"}}
+          {{range .Data.Statuses}}<option value="{{.}}"{{if eq . $st}} selected{{end}}>{{status .}}</option>{{end}}
+          <option value="backlog"{{if eq $st "backlog"}} selected{{end}}>{{t "badge.backlog"}}</option>
+        </select></label>
+      <fieldset class="range">
+        <legend>{{t "library.consumed_in"}}</legend>
+        <input name="year_from" value="{{$f.Get "year_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
+        –
+        <input name="year_to" value="{{$f.Get "year_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
+      </fieldset>
+      <fieldset class="range">
+        <legend>{{t "library.finished_in"}}</legend>
+        <input name="finished_from" value="{{$f.Get "finished_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
+        –
+        <input name="finished_to" value="{{$f.Get "finished_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
+      </fieldset>
+      <fieldset class="range">
+        <legend>{{t "score.label"}}</legend>
+        <input name="score_min" value="{{$f.Get "score_min"}}" inputmode="numeric" size="2" placeholder="1" aria-label="{{t "library.from"}}">
+        –
+        <input name="score_max" value="{{$f.Get "score_max"}}" inputmode="numeric" size="2" placeholder="10" aria-label="{{t "library.to"}}">
+        <label class="check"><input type="checkbox" name="unscored" value="1"{{if eq ($f.Get "unscored") "1"}} checked{{end}}> {{t "library.unscored"}}</label>
+      </fieldset>
+      <label>{{t "library.recommended_by"}}
+        <select name="recommender">
+          <option value="">{{t "library.anyone"}}</option>
+          {{$rec := $f.Get "recommender"}}
+          {{range .Data.People}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $rec}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+      <label>{{t "library.with"}}
+        <select name="companion">
+          <option value="">{{t "library.anyone"}}</option>
+          {{$comp := $f.Get "companion"}}
+          {{range .Data.People}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+      {{with .Data.Tags}}
+      <label>{{t "tags.title"}}
+        <select name="tag">
+          <option value="">{{t "library.any"}}</option>
+          {{$tag := $f.Get "tag"}}
+          {{range .}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $tag}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+      {{end}}
+      {{with .Data.Formats}}
+      <label>{{t "pass.format"}}
+        <select name="format">
+          <option value="">{{t "library.any"}}</option>
+          {{$fm := $f.Get "format"}}
+          {{range .}}<option{{if eq . $fm}} selected{{end}}>{{.}}</option>{{end}}
+        </select></label>
+      {{end}}
+      {{with .Data.Platforms}}
+      <label>{{t "pass.platform"}}
+        <select name="platform">
+          <option value="">{{t "library.any"}}</option>
+          {{$pl := $f.Get "platform"}}
+          {{range .}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
+        </select></label>
+      {{end}}
+      <label class="check"><input type="checkbox" name="notes" value="1"{{if eq ($f.Get "notes") "1"}} checked{{end}}> {{t "library.has_notes"}}</label>
+      <label class="check"><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
+      <label class="check"><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>
+      <label>{{t "library.sort"}}
+        <select name="sort">
+          {{$so := .Data.Filter.Sort}}
+          {{range .Data.Sorts}}<option value="{{.}}"{{if eq . $so}} selected{{end}}>{{t (printf "sort.%s" .)}}</option>{{end}}
+        </select></label>
+      <label>{{t "library.order"}}
+        <select name="dir">
+          <option value="desc"{{if .Data.Filter.Desc}} selected{{end}}>{{t "library.desc"}}</option>
+          <option value="asc"{{if not .Data.Filter.Desc}} selected{{end}}>{{t "library.asc"}}</option>
+        </select></label>
+      <div class="actions">
+        <button class="primary">{{t "action.apply"}}</button>
+        <a class="button" href="/library">{{t "action.clear"}}</a>
+      </div>
+    </div>
+  </details>
+</form>
+<p class="muted">{{tn "library.count" (len .Data.Rows)}}</p>
+{{template "rows" .Data.Rows}}
+{{end}}
