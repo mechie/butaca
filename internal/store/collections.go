@@ -1,0 +1,243 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+)
+
+// Collection kinds, as stored.
+var CollectionKinds = []string{"series", "franchise", "creator", "custom"}
+
+// Collection groups works across types: a series, a franchise, a
+// creator's work, or anything else.
+type Collection struct {
+	ID     int64
+	Name   string
+	Kind   string
+	Notes  string
+	Shared bool // filled from a provider, not the user's own
+	Total  int  // works in it
+	Done   int  // of them, ones the user has finished
+}
+
+// CollectionItem is a work in a collection, with the user's entry for it
+// if there is one.
+type CollectionItem struct {
+	WorkID   int64
+	Position int
+	Row      // EntryID 0: not in the library
+}
+
+// collectionSelect lists collections with the user's progress; ?1 is the
+// user.
+const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.user_id IS NULL,
+	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
+	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
+		WHERE cw.collection_id = c.id AND l.status = 'done')
+	FROM collections c`
+
+func scanCollection(r scanner) (Collection, error) {
+	var c Collection
+	return c, r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &c.Total, &c.Done)
+}
+
+// Collections lists the user's collections by name.
+func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, error) {
+	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
+		WHERE c.user_id = ?1 AND c.deleted_at IS NULL ORDER BY c.name COLLATE NOCASE, c.id`, userID)
+}
+
+// WorkCollections lists the collections (the user's own, or shared) that
+// hold a work.
+func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Collection, error) {
+	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
+		WHERE (c.user_id = ?1 OR c.user_id IS NULL) AND c.deleted_at IS NULL
+			AND c.id IN (SELECT collection_id FROM collection_works WHERE work_id = ?2)
+		ORDER BY c.name COLLATE NOCASE, c.id`, userID, workID)
+}
+
+// Collection returns one collection the user can see (their own, or a
+// shared one) and its works in order.
+func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, []CollectionItem, error) {
+	c, err := scanCollection(s.DB.QueryRowContext(ctx, collectionSelect+`
+		WHERE c.id = ?2 AND (c.user_id = ?1 OR c.user_id IS NULL) AND c.deleted_at IS NULL`, userID, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, nil, ErrNotFound
+	}
+	if err != nil {
+		return c, nil, err
+	}
+	items, err := queryList(ctx, s.DB, func(r scanner) (CollectionItem, error) {
+		var it CollectionItem
+		var entryID sql.NullInt64
+		var status, typ, title sql.NullString
+		var release, score, ongoing sql.NullInt64
+		err := r.Scan(&it.WorkID, &it.Position, &entryID, &typ, &title, &release, &status, &ongoing, &score)
+		it.EntryID, it.Type, it.Title = entryID.Int64, typ.String, title.String
+		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, int(score.Int64)
+		return it, err
+	}, `SELECT w.id, coalesce(cw.position, 0), l.entry_id, w.type, w.title, w.release_year,
+			l.status, l.ongoing, l.score
+		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
+		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?
+		WHERE cw.collection_id = ?
+		ORDER BY cw.position IS NULL, cw.position, w.release_date, w.title`, userID, id)
+	return c, items, err
+}
+
+// ownCollection checks the collection is the user's own (shared ones
+// aren't edited by hand).
+func ownCollection(ctx context.Context, tx *sql.Tx, userID, id int64) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM collections WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+		id, userID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CollectionByName finds the user's collection with this name (ignoring
+// case), creating it with kind if there's none.
+func (s *Store) CollectionByName(ctx context.Context, userID int64, name, kind string) (int64, error) {
+	var id int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		id, err = collectionByName(ctx, tx, userID, name, kind)
+		return err
+	})
+	return id, err
+}
+
+func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind string) (int64, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return 0, invalid("name", "error.required")
+	}
+	if !oneOf(kind, CollectionKinds) {
+		return 0, invalid("kind", "error.collection_kind")
+	}
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM collections WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
+		ORDER BY id LIMIT 1`, userID, name).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO collections (user_id, name, kind) VALUES (?, ?, ?)`, userID, name, kind)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// UpdateCollection renames a collection and sets its kind and notes.
+func (s *Store) UpdateCollection(ctx context.Context, userID, id int64, name, kind, notes string) error {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return invalid("name", "error.required")
+	}
+	if !oneOf(kind, CollectionKinds) {
+		return invalid("kind", "error.collection_kind")
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE collections SET name = ?, kind = ?, notes = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+			name, kind, nullString(strings.TrimSpace(notes)), id)
+		return err
+	})
+}
+
+// TrashCollection moves a collection to the Trash; its works stay.
+func (s *Store) TrashCollection(ctx context.Context, userID, id int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE collections SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id)
+		return err
+	})
+}
+
+// AddToCollection puts the work of one of the user's entries at the end
+// of a collection (position 0) or at a given position. Adding it again
+// changes nothing.
+func (s *Store) AddToCollection(ctx context.Context, userID, collectionID, entryID int64, position int) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
+			return err
+		}
+		workID, _, err := entryWork(ctx, tx, userID, entryID)
+		if err != nil {
+			return err
+		}
+		return addToCollection(ctx, tx, collectionID, workID, position)
+	})
+}
+
+func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64, position int) error {
+	if position <= 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?`,
+			collectionID).Scan(&position); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) VALUES (?, ?, ?)`,
+		collectionID, workID, position)
+	return err
+}
+
+// RemoveFromCollection takes a work out of one of the user's collections.
+func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM collection_works WHERE collection_id = ? AND work_id = ?`, collectionID, workID)
+		return err
+	})
+}
+
+// MoveInCollection swaps a work with its neighbour above (up) or below.
+// Positions are renumbered 1, 2, 3… first, so ties and gaps (from an
+// import's series numbers) don't get in the way.
+func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, workID int64, up bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
+			return err
+		}
+		ids, err := queryList(ctx, tx, scanID, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+			WHERE cw.collection_id = ? ORDER BY cw.position IS NULL, cw.position, w.release_date, w.title`, collectionID)
+		if err != nil {
+			return err
+		}
+		i := -1
+		for k, id := range ids {
+			if id == workID {
+				i = k
+			}
+		}
+		j := i + 1
+		if up {
+			j = i - 1
+		}
+		if i < 0 {
+			return ErrNotFound
+		}
+		if j >= 0 && j < len(ids) {
+			ids[i], ids[j] = ids[j], ids[i]
+		}
+		for k, id := range ids {
+			if _, err := tx.ExecContext(ctx, `UPDATE collection_works SET position = ? WHERE collection_id = ? AND work_id = ? AND position IS NOT ?`,
+				k+1, collectionID, id, k+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

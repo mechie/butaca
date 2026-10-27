@@ -183,7 +183,18 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
+	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
 		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,

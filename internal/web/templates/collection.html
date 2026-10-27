@@ -1,0 +1,42 @@
+{{define "content"}}
+{{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%d" $c.ID}}
+<h1>{{$c.Name}}</h1>
+<p class="meta">{{t (printf "collection.kind.%s" $c.Kind)}} · {{t "collections.progress" $c.Done $c.Total}}</p>
+{{with $c.Notes}}<p>{{.}}</p>{{end}}
+<ol class="rows">
+  {{range $i, $it := .Data.Items}}
+  <li class="row">
+    {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}<span class="title">{{$it.Title}}</span><span class="meta">{{typ $it.Type}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span>{{end}}
+    {{if and $editing (not $c.Shared)}}
+    <div class="actions">
+      <form method="post" action="{{$here}}/works/{{$it.WorkID}}/move">
+        <button class="small" name="dir" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
+        <button class="small" name="dir" value="down" aria-label="{{t "backlog.down"}}">↓</button>
+      </form>
+      <form method="post" action="{{$here}}/works/{{$it.WorkID}}/remove"><button class="small">{{t "collections.remove"}}</button></form>
+    </div>
+    {{end}}
+  </li>
+  {{else}}
+  <li class="muted">{{t "collections.no_works"}}</li>
+  {{end}}
+</ol>
+{{if not $c.Shared}}
+{{if $editing}}
+<h2>{{t "action.edit"}}</h2>
+<form method="post" action="{{$here}}/edit" class="stack">
+  <label>{{t "collections.name"}}<input name="name" value="{{$c.Name}}" required autocomplete="off"></label>
+  <label>{{t "collections.kind"}}
+    <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
+  <label>{{t "pass.notes"}}<textarea name="notes" rows="3">{{$c.Notes}}</textarea></label>
+  <div class="actions">
+    <button class="primary">{{t "action.save"}}</button>
+    <a class="button" href="{{$here}}">{{t "action.done"}}</a>
+    <a class="button danger" href="{{$here}}/delete">{{t "action.delete"}}</a>
+  </div>
+</form>
+{{else}}
+<p><a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a></p>
+{{end}}
+{{end}}
+{{end}}

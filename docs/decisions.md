@@ -3,6 +3,18 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-27: Collections, by hand first
+- A user's collections are made from an item's page (typing a name finds
+  or creates one, as a series) or the Collections page; kinds are series,
+  franchise, creator, custom. A collection page lists its works in order
+  with the user's status and score, and "N of M done".
+- Positions are integers, renumbered 1, 2, 3… when a work is moved, so
+  gaps and ties (an import's series numbers) sort out on the first move;
+  until then ties sort by release date, then title.
+- The Keep import turns an item's `series` into a collection.
+- Shared collections filled from providers (TMDB collections, Hardcover
+  series) come later; the page already shows them read-only.
+
 ### 2026-10-27: The Keep import commits first, matches later
 The spec's order was match, review, commit. Instead `import keep -commit`
 writes the whole plan at once as custom works, and matching to providers
