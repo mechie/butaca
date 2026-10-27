@@ -41,6 +41,7 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`. The user is the player with `is_self = 1`. |
 | `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared. |
+| `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `change_log` | change | See above. |
 | `users` | user | `auth_subject` is the Tailscale login. |
 

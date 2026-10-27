@@ -1,7 +1,8 @@
 "use strict";
-// Butaca works without JavaScript. This script installs the service worker
-// and tells the server the device's time zone (in the "tz" cookie), so
-// "today" is the date where the user is, not where the server is.
+// Butaca works without JavaScript. This script installs the service worker,
+// tells the server the device's time zone (in the "tz" cookie), so
+// "today" is the date where the user is, not where the server is, and lets
+// backlog rows be dragged (the buttons do the same without it).
 (function () {
   var tz;
   try {
@@ -21,7 +22,75 @@
       }
     }
   }
+  var list = document.querySelector("ol[data-reorder]");
+  if (list && window.fetch) {
+    reorder(list);
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
+  }
+
+  // Drag a row by its handle; on drop, tell the server which row it now
+  // sits above. Pointer events cover touch and mouse.
+  function reorder(list) {
+    var rows = function () {
+      return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
+    };
+    rows().forEach(function (li) {
+      var h = document.createElement("span");
+      h.className = "handle";
+      h.setAttribute("aria-hidden", "true");
+      h.textContent = "\u283f";
+      li.insertBefore(h, li.firstChild);
+      h.addEventListener("pointerdown", function (ev) {
+        drag(ev, h, li);
+      });
+    });
+    function drag(ev, h, li) {
+      ev.preventDefault();
+      h.setPointerCapture(ev.pointerId);
+      li.classList.add("dragging");
+      var from = li.nextElementSibling;
+      function move(e) {
+        if (e.clientY < 40) window.scrollBy(0, -12);
+        if (e.clientY > window.innerHeight - 100) window.scrollBy(0, 12);
+        rows().some(function (r) {
+          if (r === li) return false;
+          var b = r.getBoundingClientRect();
+          if (e.clientY < b.top || e.clientY >= b.bottom) return false;
+          list.insertBefore(li, e.clientY < b.top + b.height / 2 ? r : r.nextSibling);
+          return true;
+        });
+      }
+      function end() {
+        h.removeEventListener("pointermove", move);
+        h.removeEventListener("pointerup", end);
+        h.removeEventListener("pointercancel", end);
+        li.classList.remove("dragging");
+        var next = li.nextElementSibling;
+        if (next === from) return;
+        var body = new URLSearchParams({ js: "1" });
+        if (next && next.dataset.id) {
+          body.set("before", next.dataset.id);
+        } else {
+          body.set("move", "bottom");
+        }
+        fetch("/entries/" + li.dataset.id + "/move", { method: "POST", body: body, credentials: "same-origin" })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            rows().forEach(function (r, i) {
+              r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
+                b.disabled = i === 0;
+              });
+            });
+          })
+          .catch(function () {
+            location.reload();
+          });
+      }
+      h.addEventListener("pointermove", move);
+      h.addEventListener("pointerup", end);
+      h.addEventListener("pointercancel", end);
+    }
   }
 })();
