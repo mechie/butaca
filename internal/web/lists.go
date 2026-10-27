@@ -51,6 +51,42 @@ func libraryFilter(q url.Values) store.Filter {
 	}
 }
 
+// viewParams are the library's query parameters a saved view keeps.
+var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
+	"score_min", "score_max", "unscored", "format", "platform", "city", "hours_min", "completion",
+	"tag", "recommender", "companion", "notes", "repeated", "open_seasons", "sort", "dir"}
+
+// viewQuery is the canonical form of a library query: known parameters
+// with a value, the default sort and order left out, keys sorted. Two
+// queries showing the same view give the same string.
+func viewQuery(q url.Values) string {
+	f := libraryFilter(q)
+	out := url.Values{}
+	for _, k := range viewParams {
+		for _, v := range q[k] {
+			if v = strings.TrimSpace(v); v != "" {
+				out.Add(k, v)
+			}
+		}
+	}
+	out.Del("sort")
+	out.Del("dir")
+	if f.Sort != "score" {
+		out.Set("sort", f.Sort)
+	}
+	if f.Desc != (f.Sort != "title") {
+		out.Set("dir", map[bool]string{true: "desc", false: "asc"}[f.Desc])
+	}
+	return out.Encode()
+}
+
+// savedView is a saved view as the library page shows it.
+type savedView struct {
+	store.SavedView
+	URL     string
+	Current bool // it's the view on screen
+}
+
 func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
@@ -59,6 +95,20 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	saved, err := s.store.SavedViews(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	query := viewQuery(q)
+	var views []savedView
+	var current *savedView
+	for _, v := range saved {
+		views = append(views, savedView{SavedView: v, URL: "/library?" + v.Query, Current: v.Query == query})
+		if v.Query == query {
+			current = &views[len(views)-1]
+		}
 	}
 	people, err := s.store.People(ctx, u)
 	if err != nil {
@@ -96,7 +146,53 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
 		"Rows": rows, "Filter": f, "Types": store.WorkTypes, "Statuses": store.Statuses, "People": people,
 		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Sorts": store.Sorts, "Open": open, "Completions": store.Completions,
+		"Views": views, "Current": current, "Query": query,
 	}})
+}
+
+func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.PostFormValue("query"))
+	if err != nil {
+		s.fail(w, r, &store.ValidationError{Field: "query", Msg: "error.required"})
+		return
+	}
+	query := viewQuery(q)
+	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/library?"+query, http.StatusSeeOther)
+}
+
+func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	v, err := s.store.SavedView(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_view", v.Name, "/library?"+v.Query)
+}
+
+func (s *server) viewDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	v, err := s.store.SavedView(r.Context(), userID(r), id)
+	if err == nil {
+		err = s.store.DeleteView(r.Context(), userID(r), id)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/library?"+v.Query, http.StatusSeeOther)
 }
 
 func hoursMin(s string) float64 {

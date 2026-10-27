@@ -12,7 +12,7 @@ import (
 
 // TrashItem is something the user deleted, which can be restored.
 type TrashItem struct {
-	Kind      string // entry, pass, activity, recommendation, play, person, tag
+	Kind      string // entry, pass, activity, recommendation, play, person, tag, view
 	ID        int64
 	Label     string // what it was: a title, a name
 	Detail    string // e.g. the pass's dates, the season
@@ -48,6 +48,8 @@ var trashKinds = map[string]struct{ table, list string }{
 	"person": {"people", `SELECT 'person' AS kind, p.id AS id, p.name AS label,
 		coalesce((SELECT name FROM people m WHERE m.id = p.merged_into), '') AS detail, 0 AS entry_id, p.deleted_at AS deleted_at
 		FROM people p WHERE p.user_id = ?1 AND p.deleted_at IS NOT NULL`},
+	"view": {"saved_views", `SELECT 'view' AS kind, v.id AS id, v.name AS label, '' AS detail, 0 AS entry_id, v.deleted_at AS deleted_at
+		FROM saved_views v WHERE v.user_id = ?1 AND v.deleted_at IS NOT NULL`},
 	"tag": {"tags", `SELECT 'tag' AS kind, t.id AS id, t.name AS label, '' AS detail, 0 AS entry_id, t.deleted_at AS deleted_at FROM tags t WHERE t.user_id = ?1 AND t.deleted_at IS NOT NULL`},
 }
 
@@ -83,7 +85,7 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		if err != nil && kind == "entry" && strings.Contains(err.Error(), "UNIQUE") {
 			return invalid("restore", "error.restore_duplicate")
 		}
-		if err != nil && kind == "tag" && strings.Contains(err.Error(), "UNIQUE") {
+		if err != nil && (kind == "tag" || kind == "view") && strings.Contains(err.Error(), "UNIQUE") {
 			return invalid("restore", "error.restore_duplicate")
 		}
 		return err
