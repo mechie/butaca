@@ -5,10 +5,11 @@ One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
 
 Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
-dates, scores, companions and recommenders, keep a ranked backlog, filter
-the library, browse by year, manage people and aliases, and restore from
-the Trash. Installable as a PWA. **M2** (metadata) is under way: movies
-and shows come from TMDB (with seasons), books from Hardcover or Open
+dates, scores, companions and recommenders, keep a ranked backlog (drag
+to reorder), filter the library and save views, browse by year, manage
+people and aliases, undo changes, and restore from the Trash.
+Installable as a PWA. **M2** (metadata) is under way: movies and shows
+come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime (as
 shows built from AniList's season chains) comes next. From M4: board game
@@ -23,6 +24,7 @@ butaca snapshot     write a verified snapshot to the backup folder, prune old on
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
+butaca import keep -check FILE EXPORT  validate the extraction (step 2) against the export
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```

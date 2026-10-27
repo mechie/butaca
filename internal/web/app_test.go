@@ -244,6 +244,16 @@ func TestBacklogPage(t *testing.T) {
 	if loc := c.post(a+"/move", form("move", "up", "back", "//evil.example")); loc != "/backlog" {
 		t.Errorf("redirected to %s", loc)
 	}
+	// A drag and drop from app.js: above another row, no page back.
+	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/"), "js", "1"))
+	if w.Code != http.StatusNoContent {
+		t.Errorf("drop: %d", w.Code)
+	}
+	got = strings.Join(order(), ",")
+	if got != "Quiet Valley</a>,Hollow Lanterns</a>,Starfall Tactics</a>" {
+		t.Errorf("after drop %s", got)
+	}
+	contains(t, "drag markup", c.get("/backlog?type=game"), "data-reorder", `data-id="`)
 }
 
 func TestShowSeasons(t *testing.T) {
@@ -455,4 +465,71 @@ func TestLiveEvent(t *testing.T) {
 	contains(t, "item", c.get(e), "Teatro Azul", "Lisbon")
 	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 item")
 	contains(t, "other city", c.get("/library?city=Chicago"), "0 items")
+}
+
+func TestSavedViews(t *testing.T) {
+	c := newClient(t)
+	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
+	c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "backlog"))
+	// The filter form sends every field; the view keeps only what's set.
+	loc := c.post("/views", form("name", "  Game  backlog ", "query", "type=game&status=backlog&q=&sort=score&dir=desc&junk=1"))
+	if loc != "/library?status=backlog&type=game" {
+		t.Fatalf("saved to %s", loc)
+	}
+	page := c.get(loc)
+	contains(t, "current view", page, `aria-current="page" href="/library?status=backlog&amp;type=game">Game backlog</a>`, "Quiet Valley")
+	if strings.Contains(page, "The Long Orbit") {
+		t.Error("the view isn't filtered")
+	}
+	// The same filters in another order are the same view.
+	contains(t, "same view", c.get("/library?type=game&status=backlog&dir=desc"), `aria-current="page"`)
+	contains(t, "other page", c.get("/library"), `href="/library?status=backlog&amp;type=game">Game backlog</a>`)
+	// Saving under the same name replaces the query.
+	// A–Z is title's default order, so dir=asc isn't kept.
+	c.post("/views", form("name", "game backlog", "query", "type=book&sort=title&dir=asc"))
+	contains(t, "replaced", c.get("/library"), `href="/library?sort=title&amp;type=book">Game backlog</a>`)
+	page = c.get("/library?type=book&sort=title")
+	m := regexp.MustCompile(`href="(/views/\d+/delete)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("no delete link in %s", page)
+	}
+	contains(t, "confirm", c.get(m[1]), "Delete the saved view", "Game backlog")
+	c.post(m[1], form())
+	if strings.Contains(c.get("/library"), "Game backlog") {
+		t.Error("deleted view still listed")
+	}
+	contains(t, "trash", c.get("/trash"), "Saved view", "Game backlog")
+	if w := c.req(http.MethodPost, "/views", form("name", " ", "query", "type=game")); w.Code < 400 {
+		t.Errorf("empty name: %d", w.Code)
+	}
+}
+
+func TestUndo(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
+	c.post("/passes/1/edit", form("status", "done", "finished_y", "2024", "score", "8"))
+	links := regexp.MustCompile(`href="(`+entry+`/history/\d+/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
+	if len(links) < 2 {
+		t.Fatalf("undo links %v", links)
+	}
+	// Newest first: the edit. Undo asks first.
+	edit := links[0][1]
+	contains(t, "confirm", c.get(edit), "Undo this change:", "Changed · pass", ">Undo</button>")
+	if loc := c.post(edit, form()); loc != entry+"/history" {
+		t.Errorf("redirected to %s", loc)
+	}
+	contains(t, "score back", c.get(entry), ">6<")
+	// Undoing it again is refused with a message: the score moved on.
+	w := c.req(http.MethodPost, edit, form())
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "changed again since") {
+		t.Errorf("second undo: %d", w.Code)
+	}
+	robin := c.as("robin@example.com")
+	if w := robin.req(http.MethodPost, edit, form()); w.Code != http.StatusNotFound {
+		t.Errorf("other user: %d", w.Code)
+	}
+	if w := c.req(http.MethodGet, entry+"/history/99999/undo", nil); w.Code != http.StatusNotFound {
+		t.Errorf("unknown change: %d", w.Code)
+	}
 }
