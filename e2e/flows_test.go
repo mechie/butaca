@@ -65,6 +65,9 @@ func TestHomeAndTabs(t *testing.T) {
 			t.Errorf("tab %s: aria-current = %q", tab, got)
 		}
 	}
+	if !step(s, "service worker control", chromedp.Evaluate[bool](`navigator.serviceWorker.controller !== null`)) {
+		t.Error("the service worker doesn't control the page")
+	}
 	for _, p := range []string{"/people", "/trash", "/settings"} {
 		s.tap(`details.menu summary`)
 		s.tapToLoad(`details.menu a[href="` + p + `"]`)

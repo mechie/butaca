@@ -10,7 +10,9 @@ module so the app's `go.mod` keeps one dependency. Each test gets a fresh
 app and browser context; identity comes from an in-test proxy that sets
 `Tailscale-User-Login`, as Serve does (an extra header set from the browser
 would miss the service worker's fetches). They cover a core of flows, not
-every page; handler details stay in `internal/web` tests.
+every page; handler details stay in `internal/web` tests. The browser is
+one pinned Chrome for Testing headless shell, checked by sha256
+(`e2e/getchrome.sh`), so local runs and CI test the same build.
 
 ### 2026-10-24: Comics and podcasts
 - **ComicVine** gets one client per API resource (search, volume), each at
