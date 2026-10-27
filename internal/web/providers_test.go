@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"io/fs"
 	"testing"
 
 	"github.com/mechie/butaca/internal/store"
@@ -38,9 +39,14 @@ func TestSourceFor(t *testing.T) {
 			t.Errorf("%v: %q %v, want %q", c.w.ExternalIDs, got.URL, ok, c.want)
 		}
 	}
-	for id := range providers {
-		if providers[id].Home == "" {
+	for id, p := range providers {
+		if p.Home == "" {
 			t.Errorf("%s has no home page", id)
+		}
+		if p.Logo != "" {
+			if _, err := fs.Stat(staticFS, "static/"+p.Logo); err != nil {
+				t.Errorf("%s logo: %v", id, err)
+			}
 		}
 	}
 }
