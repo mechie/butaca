@@ -9,8 +9,8 @@ dates, scores, companions and recommenders, keep a ranked backlog, filter
 the library, browse by year, manage people and aliases, and restore from
 the Trash. Installable as a PWA. **M2** (metadata) is under way: movies
 and shows come from TMDB (with seasons), books from Hardcover or Open
-Library, games from IGDB, each with its cover. Anime and manga (AniList)
-come next.
+Library, games from IGDB, manga from AniList, each with its cover. Anime (as
+shows built from AniList's season chains) comes next.
 
 ## Commands
 
@@ -50,7 +50,8 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `TZ` | UTC | Time zone for snapshot names and the schedule. |
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
-| `HARDCOVER_API_KEY` | (none) | Hardcover token; enables book search there. Open Library needs no key and is always on. |
+| `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; data that couldn't be refreshed in time is dropped (the snapshot and cover, never your entries). **TMDB's terms allow at most 6 months: anything above ~180, or `0` (no limit), breaks them.** |
+| `HARDCOVER_API_KEY` | (none) | Hardcover token; enables book search there. Open Library (books) and AniList (manga) need no key and are always on. |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch app credentials; enable game search on IGDB. |
 
 A type without a configured provider is added by hand.
@@ -114,6 +115,8 @@ backup tool covers:
   rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
   always a complete, verified snapshot, in rollback-journal mode, so a
   stock `sqlite3` opens it with no `-wal`/`-shm` files.
+- Covers are mirrored into `covers/` in the backup folder after each
+  snapshot (a cover deleted from the app is deleted there too).
 - Kept: the newest snapshot of each of the last 14 days that have one, and
   of each of the last 12 months. Others are deleted. Files not named like
   snapshots are never touched.
@@ -129,7 +132,8 @@ backup tool covers:
    ```
 
    It verifies the snapshot, moves the current `butaca.db` (and any
-   `-wal`/`-shm`) into `/data/replaced-<time>/`, and copies the snapshot in.
+   `-wal`/`-shm`) into `/data/replaced-<time>/`, copies the snapshot in,
+   and copies back any backed-up covers that are missing.
    It refuses if `-wal`/`-shm` files exist, which means the app is still
    running; after a crash, add `-force`.
 3. Start it again: `docker compose start butaca`, check `docker ps` shows it
@@ -170,7 +174,8 @@ is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 `internal/provider` (the shared client every provider call goes through:
 pacing, backoff, circuit breaker, response cache) with one package per
 provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
-templates, static files), `internal/jobs` (nightly snapshot).
+templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
+`internal/refresh` (background refreshes and cover retries).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A

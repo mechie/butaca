@@ -53,10 +53,18 @@ func TestLoadConfig(t *testing.T) {
 	if c.SnapshotHour != 4 || c.SnapshotMin != 15 || c.LogLevel != slog.LevelDebug {
 		t.Errorf("%+v", c)
 	}
+	if c.TMDBMaxAge != 180*24*time.Hour {
+		t.Errorf("TMDB max age default %v", c.TMDBMaxAge)
+	}
+	env["BUTACA_TMDB_MAX_AGE_DAYS"] = "0"
+	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.TMDBMaxAge != 0 {
+		t.Errorf("TMDB max age 0: %v %v", c.TMDBMaxAge, err)
+	}
 	for k, v := range map[string]string{
-		"BUTACA_SNAPSHOT_TIME": "late",
-		"BUTACA_LOG_LEVEL":     "loud",
-		"BUTACA_ADDR":          "8080",
+		"BUTACA_SNAPSHOT_TIME":     "late",
+		"BUTACA_LOG_LEVEL":         "loud",
+		"BUTACA_ADDR":              "8080",
+		"BUTACA_TMDB_MAX_AGE_DAYS": "-1",
 	} {
 		if _, err := loadConfig(func(key string) string {
 			if key == k {
@@ -279,7 +287,7 @@ func TestProviderNames(t *testing.T) {
 	defer d.Close()
 	cfg := config{TMDBToken: "x", HardcoverToken: "x", IGDBClientID: "x", IGDBClientSecret: "x"}
 	sources := providers(cfg, d, slog.New(slog.DiscardHandler))
-	if len(sources) != 4 {
+	if len(sources) != 5 {
 		t.Errorf("%d providers", len(sources))
 	}
 	p := i18n.For(i18n.Default)
