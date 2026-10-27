@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -339,8 +340,20 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
+	type credit struct {
+		provider.Status
+		providerInfo
+	}
+	var status []credit
+	for _, src := range s.Sources {
+		st := credit{Status: provider.Status{Name: src.ID()}, providerInfo: providers[src.ID()]}
+		if c, ok := src.(interface{ Status() provider.Status }); ok {
+			st.BrokenUntil = c.Status().BrokenUntil
+		}
+		status = append(status, st)
+	}
 	s.render(w, r, http.StatusOK, "settings", "more", "settings.title", map[string]any{
-		"Locales": i18n.Locales(), "Version": s.Version,
+		"Locales": i18n.Locales(), "Version": s.Version, "Providers": status,
 	})
 }
 

@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-24: Provider plumbing
+- **One `provider.Client` per provider** does pacing (minimum interval +
+  requests in flight), Retry-After/backoff with a provider-wide pause,
+  the 5-failure/15-minute breaker and the response cache
+  (`provider_cache`, a table: 7 days for searches, 30 for fetches). Its
+  own small limiter rather than `golang.org/x/time/rate`: the budgets are
+  one request per interval, so a token bucket adds nothing but a module.
+- **Catalog works are shared by provider ID.** Adding a work that any user
+  already added from the same provider (`external_ids ->> '$.tmdb'`, same
+  type) reuses it and its seasons; custom works stay per add.
+- **Covers download when the work is added**, before redirecting (10 s
+  cap; a failure just leaves no cover). Hosts are allow-listed in
+  `internal/covers`, so provider data can't make the server fetch other
+  URLs. No jobs table yet: retries and refreshes arrive with it.
+- **TMDB seasons skip season 0** ("Specials").
+- Static files are cache-busted by a hash of their contents, not the
+  version, so a dev build ("dev") doesn't serve stale CSS.
+
 ### 2026-10-24: M1 UI choices
 - **Message catalog is in-house** (`internal/i18n`): a map per locale,
   `fmt` formats with `%[n]v` for reordering, plurals as `ID.one` /

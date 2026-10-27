@@ -31,21 +31,23 @@ type Row struct {
 	Tags         string
 	Notes        string
 	// For the home screen's quick actions: the latest pass.
-	PassID int64
+	PassID    int64
+	CoverPath string
 }
 
 const rowColumns = `l.entry_id, l.type, l.title, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
 	coalesce(l.score, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
-	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0)`
+	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
+	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), '')`
 
 func scanRow(r scanner) (Row, error) {
 	var x Row
 	var last string
 	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
-		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID)
+		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath)
 	x.LastFinished = fuzzy.Date(last)
 	return x, err
 }
