@@ -317,3 +317,20 @@ func TestImportKeepLines(t *testing.T) {
 		t.Errorf("missing file: %d", code)
 	}
 }
+
+func TestImportKeepCheck(t *testing.T) {
+	export := "../../internal/keep/testdata/export.json"
+	code, out, errOut := runCmd(t, "import", "keep", "-check", "../../internal/keep/testdata/export.extracted.jsonl", export)
+	if code != 0 || !strings.Contains(out, "10 lines, 10 records, 8 items, 2 skipped lines, 0 problems") {
+		t.Fatalf("%d %q %q", code, out, errOut)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.jsonl")
+	os.WriteFile(bad, []byte(`{"ref":"keep:read:2025:04778d62e5ad:1","skip":"summary"}`+"\n"), 0o644)
+	code, out, _ = runCmd(t, "import", "keep", "-check", bad, "-kind", "read", export)
+	if code != 1 || !strings.Contains(out, "no record") || !strings.Contains(out, "2 lines, 1 records") {
+		t.Errorf("%d %q", code, out)
+	}
+	if code, _, _ := runCmd(t, "import", "keep", "-lines", "-check", bad, export); code != 2 {
+		t.Errorf("-lines with -check: %d", code)
+	}
+}
