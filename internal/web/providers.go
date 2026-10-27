@@ -17,8 +17,10 @@ type providerInfo struct {
 
 // providers credits every metadata provider Butaca knows. Only TMDB
 // requires a logo (unmodified, less prominent than Butaca's own mark): the
-// settings page shows it with TMDB's notice, so it has none here. The
-// others ask for at most a link: see docs/research/providers.md.
+// settings page shows it with TMDB's notice, so it has none here.
+// Podcast Index licenses its brand for showing that its API is used, so
+// its icon sits by its name. The others ask for at most a link: see
+// docs/research/providers.md.
 var providers = map[string]providerInfo{
 	"tmdb":         {Home: "https://www.themoviedb.org/"},
 	"hardcover":    {Home: "https://hardcover.app/"},
@@ -26,7 +28,7 @@ var providers = map[string]providerInfo{
 	"igdb":         {Home: "https://www.igdb.com/"},
 	"anilist":      {Home: "https://anilist.co/"},
 	"comicvine":    {Home: "https://comicvine.gamespot.com/"},
-	"podcastindex": {Home: "https://podcastindex.org/"},
+	"podcastindex": {Home: "https://podcastindex.org/", Logo: "brands/podcastindex.svg"},
 }
 
 // sourceLink is a work's page at the provider it came from: credit where
