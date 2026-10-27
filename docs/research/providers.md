@@ -52,7 +52,7 @@ For a history of roughly 450 watch titles, 170 read titles, 100 games and
 | --- | --- | --- |
 | TMDB (search + details + season fetches) | ~1,300 | ~6 min |
 | Hardcover (search + book fetch) | ~350 | ~6 min; 7% of the daily quota |
-| AniList (manga, plus anime links if kept) | ~250 | ~13 min at 20/min |
+| AniList (manga; anime searches and season walks, batched) | ~40 | ~2 min at 20/min |
 | IGDB (search + game + covers) | ~250 | ~2 min |
 | BGG (search + batched `thing`) | ~60 | ~5 min |
 
@@ -166,6 +166,19 @@ docs.hardcover.app itself blocks non-browser clients.
   responses carry `X-RateLimit-Limit` / `X-RateLimit-Remaining`. A separate
   burst limiter exists. [Rate limiting](https://docs.anilist.co/guide/rate-limiting)
 - Endpoint: `POST https://graphql.anilist.co`, no auth for public data.
+- **Batching is free in rate terms** (measured 2026-10-27): each HTTP
+  request costs 1 from `X-RateLimit-Remaining` whatever it holds:
+  `Page { media(id_in: [...]) }` with 50 IDs, or 10 aliased searches.
+  50 entries with two levels of relations came back as ~1.6 MB in 1.5 s
+  with no complexity error. 200 responses carry no `X-RateLimit-Reset`.
+- **Only two levels of `relations` nest.** A third comes back as
+  `"edges": []` with HTTP 200 and no error; never read it as "no
+  relations". With `id_in` batching and two levels per request, walking a
+  ~15-entry season chain takes 3–6 requests instead of ~15.
+- Relations follow story order, not air order, aren't always symmetric
+  (A says SEQUEL → B, B says PARENT → A), and branch. PARENT can point at
+  another franchise's root. Announced entries can have `format: null`,
+  null episodes and no start date. Split cours are separate entries.
 
 ## ComicVine
 
