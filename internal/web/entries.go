@@ -381,7 +381,7 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 		status = "in_progress"
 	}
 	f.Set("status", status)
-	month := fuzzy.MonthOf(s.now())
+	month := fuzzy.MonthOf(s.today(r))
 	if status == "done" || status == "dropped" {
 		dateForm(f, "finished", month)
 	} else {
@@ -628,7 +628,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.FinishPass(ctx, u, id, fuzzy.MonthOf(s.now()), formInt(r.PostForm, "score")); err != nil {
+	if err := s.store.FinishPass(ctx, u, id, fuzzy.MonthOf(s.today(r)), formInt(r.PostForm, "score")); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -656,7 +656,7 @@ func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	year := fuzzy.Date(strconv.Itoa(s.now().Year()))
+	year := fuzzy.Date(strconv.Itoa(s.today(r).Year()))
 	if err := s.store.AddActivity(r.Context(), userID(r), id, year, "", true); err != nil {
 		s.fail(w, r, err)
 		return
