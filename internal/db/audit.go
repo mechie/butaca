@@ -31,6 +31,7 @@ var auditOwners = map[string]string{
 	"play_players":     "(SELECT e.user_id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.play_id)",
 	"collections":      "X.user_id",
 	"collection_works": "(SELECT user_id FROM collections WHERE id = X.collection_id)",
+	"saved_views":      "X.user_id",
 }
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"

@@ -39,8 +39,9 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `recommendations` | recommendation of an entry | By a person (`person_id`) or something else (`free_text`). |
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
-| `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`. The user is the player with `is_self = 1`. |
+| `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
 | `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared. |
+| `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `change_log` | change | See above. |
 | `users` | user | `auth_subject` is the Tailscale login. |
 
@@ -177,15 +178,17 @@ ORDER BY hours DESC
 ### 10. Board game plays in 2026: count per game and win rate
 
 A competitive play is a win when the user's player row has `is_winner`; a
-co-op play when `outcome = 'coop_win'`.
+co-op play when `outcome = 'coop_win'`. Unfinished plays count as plays
+but not toward the win rate.
 
 ```sql
 SELECT w.title, count(*) AS plays,
   round(100.0 * sum(CASE pl.outcome
     WHEN 'coop_win' THEN 1
     WHEN 'coop_loss' THEN 0
+    WHEN 'unfinished' THEN NULL
     ELSE coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0)
-  END) / count(*)) AS win_pct
+  END) / nullif(count(*) FILTER (WHERE pl.outcome IS NOT 'unfinished'), 0)) AS win_pct
 FROM plays pl
 JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
 JOIN works w ON w.id = e.work_id

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -294,6 +295,46 @@ const (
 // MoveBacklog moves an entry within the backlog of its own type: one place
 // up or down, or to the top or bottom. Only that entry's key changes.
 func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, move string) error {
+	switch move {
+	case MoveTop, MoveUp, MoveDown, MoveBottom:
+	default:
+		return invalid("move", "error.move")
+	}
+	return s.placeBacklog(ctx, userID, id, func(others []int64, pos int) (int, bool) {
+		switch move {
+		case MoveTop:
+			return 0, true
+		case MoveUp:
+			return max(pos-1, 0), true
+		case MoveDown:
+			return min(pos+1, len(others)), true
+		}
+		return len(others), true
+	})
+}
+
+// PlaceBacklog moves an entry just above another entry of the same type
+// in the backlog (a drag and drop), or to the bottom of its type when
+// before is 0.
+func (s *Store) PlaceBacklog(ctx context.Context, userID, id, before int64) error {
+	if before == id {
+		return nil
+	}
+	return s.placeBacklog(ctx, userID, id, func(others []int64, _ int) (int, bool) {
+		if before == 0 {
+			return len(others), true
+		}
+		i := slices.Index(others, before)
+		return i, i >= 0
+	})
+}
+
+// placeBacklog moves entry id within its type's backlog. where receives
+// the other entries of that type in order and the entry's position among
+// them, and says before which of them it goes (len(others) for the end),
+// or false when the target isn't there. Only the entry's key changes, and
+// keys stay ordered across types.
+func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(others []int64, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var typ string
 		err := tx.QueryRowContext(ctx, `SELECT w.type FROM library_entries e JOIN works w ON w.id = e.work_id
@@ -304,13 +345,12 @@ func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, move string) 
 		if err != nil {
 			return err
 		}
-		// The whole backlog, so keys stay ordered across types too.
 		type item struct {
 			id   int64
 			key  string
 			same bool
 		}
-		items, err := queryList(ctx, tx, func(r scanner) (item, error) {
+		all, err := queryList(ctx, tx, func(r scanner) (item, error) {
 			var it item
 			err := r.Scan(&it.id, &it.key, &it.same)
 			return it, err
@@ -319,43 +359,40 @@ func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, move string) 
 		if err != nil {
 			return err
 		}
-		pos := -1
-		var same []int // indexes of same-type items in items
-		for i, it := range items {
-			if it.same {
-				same = append(same, i)
-			}
+		// The backlog without the entry; same indexes its type's items.
+		var items []item
+		var same []int
+		var others []int64
+		pos := 0
+		for _, it := range all {
 			if it.id == id {
-				pos = len(same) - 1
+				pos = len(same)
+				continue
 			}
+			if it.same {
+				same = append(same, len(items))
+				others = append(others, it.id)
+			}
+			items = append(items, it)
 		}
-		// Place the entry between items[lo] and items[hi] (-1 / len = open).
-		var lo, hi int
-		switch move {
-		case MoveTop:
-			if pos == 0 {
-				return nil
-			}
-			lo, hi = -1, 0
-		case MoveBottom:
-			if pos == len(same)-1 {
-				return nil
-			}
-			lo, hi = len(items)-1, len(items)
-		case MoveUp:
-			if pos == 0 {
-				return nil
-			}
-			hi = same[pos-1]
-			lo = hi - 1
-		case MoveDown:
-			if pos == len(same)-1 {
-				return nil
-			}
-			lo = same[pos+1]
-			hi = lo + 1
+		to, ok := where(others, pos)
+		if !ok {
+			return ErrNotFound
+		}
+		if to == pos {
+			return nil
+		}
+		// Between items[lo] and items[hi] (-1 / len = open). The ends of
+		// the type go to the ends of the whole backlog.
+		lo, hi := -1, len(items)
+		switch {
+		case to == 0:
+			hi = 0
+		case to == len(same):
+			lo = len(items) - 1
 		default:
-			return invalid("move", "error.move")
+			hi = same[to]
+			lo = hi - 1
 		}
 		a, b := "", ""
 		if lo >= 0 {
@@ -364,7 +401,7 @@ func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, move string) 
 		if hi < len(items) {
 			b = items[hi].key
 		}
-		if a == b {
+		if a == b && a != "" {
 			// Two items share a key (e.g. imported data); nothing fits between.
 			return errors.New("backlog keys collide; reorder with distinct keys")
 		}
