@@ -1,0 +1,136 @@
+// Package i18n holds the UI's message catalogs and locale-aware
+// formatting. Every user-visible string goes through a Printer by message
+// ID; templates hold no hard-coded English.
+//
+// Messages are fmt formats, so translations can reorder arguments with
+// %[n]v. Plurals are two messages, ID.one and ID.other: English and
+// Catalan both use "one" for exactly 1.
+package i18n
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// Default is the locale used when nothing else matches, and the fallback
+// for messages missing from another catalog.
+const Default = "en"
+
+var catalogs = map[string]map[string]string{
+	"en": en,
+	"ca": ca,
+}
+
+// Locales lists the supported locales, default first.
+func Locales() []string { return []string{"en", "ca"} }
+
+// Supported reports whether lang has a catalog.
+func Supported(lang string) bool { _, ok := catalogs[lang]; return ok }
+
+// A Printer renders messages, dates and numbers for one locale.
+type Printer struct {
+	Lang string
+	msgs map[string]string
+}
+
+// For returns the Printer for lang, or for Default if lang isn't
+// supported.
+func For(lang string) *Printer {
+	if !Supported(lang) {
+		lang = Default
+	}
+	return &Printer{Lang: lang, msgs: catalogs[lang]}
+}
+
+func (p *Printer) lookup(id string) (string, bool) {
+	if m, ok := p.msgs[id]; ok {
+		return m, true
+	}
+	m, ok := en[id]
+	return m, ok
+}
+
+// T returns message id formatted with args. A missing ID renders as
+// "[id]" so it is easy to spot (and a test fails on it).
+func (p *Printer) T(id string, args ...any) string {
+	m, ok := p.lookup(id)
+	if !ok {
+		return "[" + id + "]"
+	}
+	if len(args) == 0 {
+		return m
+	}
+	return fmt.Sprintf(m, args...)
+}
+
+// N returns the plural form of id for n, formatted with n and then args.
+func (p *Printer) N(id string, n int, args ...any) string {
+	form := ".other"
+	if n == 1 {
+		form = ".one"
+	}
+	return p.T(id+form, append([]any{n}, args...)...)
+}
+
+// Has reports whether id exists in this locale or the default.
+func (p *Printer) Has(id string) bool { _, ok := p.lookup(id); return ok }
+
+// Date renders a fuzzy date at its own precision.
+func (p *Printer) Date(d fuzzy.Date) string {
+	switch d.Precision() {
+	case fuzzy.Year:
+		return strconv.Itoa(d.Year())
+	case fuzzy.Month:
+		return p.T("date.format.month", p.MonthName(d.Month()), d.Year())
+	case fuzzy.Day:
+		return p.T("date.format.day", p.MonthName(d.Month()), d.Year(), d.Day())
+	}
+	return ""
+}
+
+// MonthName returns the short name of month m (1–12).
+func (p *Printer) MonthName(m int) string { return p.T(fmt.Sprintf("month.%d", m)) }
+
+// Number renders f with the locale's decimal separator and no trailing
+// zeros.
+func (p *Printer) Number(f float64) string {
+	s := strconv.FormatFloat(f, 'f', -1, 64)
+	return strings.Replace(s, ".", p.T("number.decimal"), 1)
+}
+
+// ParseNumber reads a number typed with either decimal separator.
+func ParseNumber(s string) (float64, error) {
+	return strconv.ParseFloat(strings.Replace(strings.TrimSpace(s), ",", ".", 1), 64)
+}
+
+// Match picks the best supported locale for an Accept-Language header,
+// honouring q-values; "" if none matches.
+func Match(acceptLanguage string) string {
+	best, bestQ := "", 0.0
+	for part := range strings.SplitSeq(acceptLanguage, ",") {
+		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		q := 1.0
+		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				q = f
+			}
+		}
+		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
+		if Supported(base) && q > bestQ {
+			best, bestQ = base, q
+		}
+	}
+	return best
+}
+
+// IDs returns every message ID in the default catalog.
+func IDs() []string {
+	ids := make([]string, 0, len(en))
+	for id := range en {
+		ids = append(ids, id)
+	}
+	return ids
+}

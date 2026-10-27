@@ -1,0 +1,58 @@
+{{/* A library row's title line: links to the item, with its type, year,
+status and score. */}}
+{{define "row_head"}}
+<a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a>
+<span class="meta">
+  {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
+  {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
+  {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
+  {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
+  {{if .SeasonsTotal}} · {{t "seasons.progress" .SeasonsDone .SeasonsTotal}}{{end}}
+</span>
+{{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+{{end}}
+
+{{/* A list of library rows. */}}
+{{define "rows"}}
+<ul class="rows">
+{{range .}}
+  <li class="row">
+    {{template "row_head" .}}
+    {{if .FirstYear}}<span class="years">{{if eq .FirstYear .LastYear}}{{.FirstYear}}{{else}}{{.FirstYear}}–{{.LastYear}}{{end}}</span>{{end}}
+  </li>
+{{end}}
+</ul>
+{{end}}
+
+{{/* A fuzzy date input: year, optional month, optional day.
+dict: Name, Label, Form, Page */}}
+{{define "date_input"}}
+<fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
+  <legend>{{t .Label}}</legend>
+  <label><span class="sr">{{t "date.year"}}</span>
+    <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
+  <label><span class="sr">{{t "date.month"}}</span>
+    <select name="{{.Name}}_m">
+      <option value="">{{t "date.no_month"}}</option>
+      {{$m := .Form.Get (printf "%s_m" .Name)}}
+      {{range seq 1 12}}<option value="{{.}}"{{if eq (printf "%d" .) $m}} selected{{end}}>{{month .}}</option>{{end}}
+    </select></label>
+  <label><span class="sr">{{t "date.day"}}</span>
+    <input name="{{.Name}}_d" value="{{.Form.Get (printf "%s_d" .Name)}}" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" size="2" placeholder="{{t "date.day"}}"></label>
+</fieldset>
+{{end}}
+
+{{/* Score radio buttons 1–10 plus "none". dict: Name, Value */}}
+{{define "score_input"}}
+<fieldset class="scores">
+  <legend>{{t "score.label"}}</legend>
+  <label class="chip"><input type="radio" name="{{.Name}}" value=""{{if eq .Value ""}} checked{{end}}><span>{{t "score.none"}}</span></label>
+  {{$v := .Value}}{{$n := .Name}}
+  {{range seq 1 10}}<label class="chip"><input type="radio" name="{{$n}}" value="{{.}}"{{if eq (printf "%d" .) $v}} checked{{end}}><span>{{.}}</span></label>{{end}}
+</fieldset>
+{{end}}
+
+{{/* Datalist of people's names and aliases, for companion fields. */}}
+{{define "people_list"}}
+<datalist id="people">{{range .}}<option value="{{.}}">{{end}}</datalist>
+{{end}}

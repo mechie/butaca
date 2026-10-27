@@ -1,0 +1,336 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Each page template is parsed together with the layout and the shared
+// partials into its own set, so every page can define "content".
+var pages = mustPages()
+
+// funcStubs lets templates parse; the real, locale-bound functions are
+// installed per request in render.
+var funcStubs = template.FuncMap{
+	"t":      func(string, ...any) string { return "" },
+	"tn":     func(string, int, ...any) string { return "" },
+	"date":   func(fuzzy.Date) string { return "" },
+	"num":    func(float64) string { return "" },
+	"month":  func(int) string { return "" },
+	"typ":    func(string) string { return "" },
+	"status": func(string) string { return "" },
+	"seq":    seq,
+	"dict":   dict,
+	"inList": inList,
+}
+
+func mustPages() map[string]*template.Template {
+	base := template.Must(template.New("").Funcs(funcStubs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html"))
+	names, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil {
+		panic(err)
+	}
+	out := map[string]*template.Template{}
+	for _, n := range names {
+		name := path.Base(n)
+		if name == "layout.html" || name == "partials.html" {
+			continue
+		}
+		out[strings.TrimSuffix(name, ".html")] = template.Must(template.Must(base.Clone()).ParseFS(templateFS, n))
+	}
+	return out
+}
+
+func funcsFor(p *i18n.Printer) template.FuncMap {
+	return template.FuncMap{
+		"t":      p.T,
+		"tn":     p.N,
+		"date":   p.Date,
+		"num":    p.Number,
+		"month":  p.MonthName,
+		"typ":    func(t string) string { return p.T("type." + t) },
+		"status": func(s string) string { return p.T("status." + s) },
+	}
+}
+
+func seq(from, to int) []int {
+	var out []int
+	for i := from; i <= to; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+func dict(kv ...any) (map[string]any, error) {
+	if len(kv)%2 != 0 {
+		return nil, errors.New("dict: odd number of arguments")
+	}
+	m := map[string]any{}
+	for i := 0; i < len(kv); i += 2 {
+		k, ok := kv[i].(string)
+		if !ok {
+			return nil, errors.New("dict: key is not a string")
+		}
+		m[k] = kv[i+1]
+	}
+	return m, nil
+}
+
+func inList(v string, list []string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+// page is what every template gets: the request's user and locale plus
+// the handler's data.
+type page struct {
+	User    store.User
+	Login   string
+	Name    string
+	Lang    string
+	Version string
+	Nav     string     // the active tab
+	Title   string     // already translated
+	Today   fuzzy.Date // the user's date, in their time zone
+	Year    int
+	// TZ is the time zone Today was computed in, for app.js to check on
+	// pages it may redraw (GETs); empty otherwise.
+	TZ    string
+	URL   *url.URL
+	Data  map[string]any
+	Error string // a translated message for the whole form
+	Field string // the form field the error is about
+	Form  url.Values
+}
+
+// render writes a page with the request's locale. Rendering goes to a
+// buffer first, so a template error becomes a clean 500.
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, nav, title string, data map[string]any) {
+	s.renderPage(w, r, status, name, &page{Nav: nav, Title: title, Data: data})
+}
+
+func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, name string, p *page) {
+	rc := reqCtx(r.Context())
+	p.User = rc.user
+	p.Login = rc.identity.Login
+	p.Name = rc.identity.Name
+	p.Lang = rc.printer.Lang
+	p.Version = s.Version
+	now := s.today(r)
+	p.Today = fuzzy.DayOf(now)
+	p.Year = now.Year()
+	if r.Method == http.MethodGet {
+		p.TZ = now.Location().String()
+	}
+	p.URL = r.URL
+	if p.Form == nil && r.Method == http.MethodPost {
+		p.Form = r.PostForm
+	}
+	if p.Data == nil {
+		p.Data = map[string]any{}
+	}
+	if p.Title != "" {
+		p.Title = rc.printer.T(p.Title)
+	}
+	tmpl, ok := pages[name]
+	if !ok {
+		s.serverError(w, r, fmt.Errorf("no template %q", name))
+		return
+	}
+	t, err := tmpl.Clone()
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	var buf bytes.Buffer
+	if err := t.Funcs(funcsFor(rc.printer)).ExecuteTemplate(&buf, "layout", p); err != nil {
+		s.serverError(w, r, fmt.Errorf("render %s: %w", name, err))
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(buf.Bytes())
+}
+
+func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+
+// fail answers a handler's error: 404 for anything missing, 500 otherwise.
+func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	s.serverError(w, r, err)
+}
+
+func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusNotFound, "message", "", "notfound.title", map[string]any{"Message": "notfound.body"})
+}
+
+// formError re-renders a form with a validation error, or fails.
+func (s *server) formError(w http.ResponseWriter, r *http.Request, err error, name string, p *page) {
+	var v *store.ValidationError
+	if !errors.As(err, &v) {
+		s.fail(w, r, err)
+		return
+	}
+	p.Error = reqCtx(r.Context()).printer.T(v.Msg)
+	p.Field = v.Field
+	s.renderPage(w, r, http.StatusUnprocessableEntity, name, p)
+}
+
+// redirect sends the browser on after a POST. back, if a local path from
+// the form, wins over def.
+func redirect(w http.ResponseWriter, r *http.Request, def string) {
+	to := def
+	if b := r.PostFormValue("back"); strings.HasPrefix(b, "/") && !strings.HasPrefix(b, "//") && !strings.HasPrefix(b, `/\`) {
+		to = b
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func pathID(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// formInt reads an integer field; empty or invalid is 0.
+func formInt(v url.Values, name string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(v.Get(name)))
+	return n
+}
+
+func formID(v url.Values, name string) int64 {
+	n, _ := strconv.ParseInt(strings.TrimSpace(v.Get(name)), 10, 64)
+	return n
+}
+
+// formDate reads a fuzzy date from the fields name_y, name_m and name_d.
+func formDate(v url.Values, name string) (fuzzy.Date, error) {
+	d, err := fuzzy.FromParts(v.Get(name+"_y"), v.Get(name+"_m"), v.Get(name+"_d"))
+	if err != nil {
+		return "", &store.ValidationError{Field: name, Msg: "error.date"}
+	}
+	return d, nil
+}
+
+// dateForm fills the y/m/d fields of a form from a date.
+func dateForm(v url.Values, name string, d fuzzy.Date) {
+	if d == "" {
+		return
+	}
+	v.Set(name+"_y", strconv.Itoa(d.Year()))
+	if m := d.Month(); m != 0 {
+		v.Set(name+"_m", strconv.Itoa(m))
+	}
+	if day := d.Day(); day != 0 {
+		v.Set(name+"_d", strconv.Itoa(day))
+	}
+}
+
+// reqContext is what the user middleware puts in the request context.
+type reqContext struct {
+	identity Identity
+	user     store.User
+	printer  *i18n.Printer
+}
+
+type reqKey struct{}
+
+func reqCtx(ctx context.Context) *reqContext {
+	if rc, ok := ctx.Value(reqKey{}).(*reqContext); ok {
+		return rc
+	}
+	return &reqContext{printer: i18n.For(i18n.Default)}
+}
+
+// withUser loads (or creates) the signed-in user and picks the locale:
+// the user's setting, else the browser's, else the default. It also
+// parses POST forms (up to 1 MB), so handlers can read r.PostForm.
+func (s *server) withUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := IdentityFrom(r.Context())
+		u, err := s.store.EnsureUser(r.Context(), id.Login, id.Name)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		lang := u.Locale
+		if lang == "" {
+			lang = i18n.Match(r.Header.Get("Accept-Language"))
+		}
+		rc := &reqContext{identity: id, user: u, printer: i18n.For(lang)}
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), reqKey{}, rc)))
+	})
+}
+
+func userID(r *http.Request) int64 { return reqCtx(r.Context()).user.ID }
+
+// now is the server's clock.
+func (s *server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// tzCookie holds the device's IANA time zone, written by app.js.
+const tzCookie = "tz"
+
+// clientZone returns the time zone the browser reported, or nil.
+func clientZone(r *http.Request) *time.Location {
+	c, err := r.Cookie(tzCookie)
+	if err != nil || c.Value == "" || len(c.Value) > 64 {
+		return nil
+	}
+	name, err := url.QueryUnescape(c.Value)
+	if err != nil {
+		return nil
+	}
+	// LoadLocation refuses paths, so a cookie can't name a file.
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return loc
+}
+
+// today is the current time where the user is: in the time zone their
+// device reported (app.js keeps it current, so it follows them when they
+// travel), else in the server's. Form defaults and quick actions such as
+// "done this month" use it.
+func (s *server) today(r *http.Request) time.Time {
+	now := s.now()
+	if loc := clientZone(r); loc != nil {
+		return now.In(loc)
+	}
+	return now
+}

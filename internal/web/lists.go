@@ -1,0 +1,357 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// libraryFilter reads the library's filters from the query string.
+func libraryFilter(q url.Values) store.Filter {
+	sort := q.Get("sort")
+	if !inList(sort, store.Sorts) {
+		sort = "score"
+	}
+	// Scores, dates and years read best newest/highest first; titles A–Z.
+	desc := sort != "title"
+	if d := q.Get("dir"); d == "asc" {
+		desc = false
+	} else if d == "desc" {
+		desc = true
+	}
+	return store.Filter{
+		Types:        q["type"],
+		Status:       q.Get("status"),
+		YearFrom:     formInt(q, "year_from"),
+		YearTo:       formInt(q, "year_to"),
+		FinishedFrom: formInt(q, "finished_from"),
+		FinishedTo:   formInt(q, "finished_to"),
+		ScoreMin:     formInt(q, "score_min"),
+		ScoreMax:     formInt(q, "score_max"),
+		Unscored:     q.Get("unscored") == "1",
+		Format:       strings.TrimSpace(q.Get("format")),
+		Platform:     strings.TrimSpace(q.Get("platform")),
+		TagID:        formID(q, "tag"),
+		Recommender:  formID(q, "recommender"),
+		Companion:    formID(q, "companion"),
+		HasNotes:     q.Get("notes") == "1",
+		Repeated:     q.Get("repeated") == "1",
+		OpenSeasons:  q.Get("open_seasons") == "1",
+		Query:        q.Get("q"),
+		Sort:         sort,
+		Desc:         desc,
+	}
+}
+
+func (s *server) library(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	q := r.URL.Query()
+	f := libraryFilter(q)
+	rows, err := s.store.Library(ctx, u, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	people, err := s.store.People(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tags, err := s.store.Tags(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	formats, err := s.store.Formats(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	platforms, err := s.store.Platforms(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The filter panel starts open when any filter beyond the search box
+	// is set.
+	open := false
+	for k := range q {
+		if k != "q" && k != "sort" && k != "dir" {
+			open = true
+		}
+	}
+	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
+		"Rows": rows, "Filter": f, "Types": store.WorkTypes, "Statuses": store.Statuses, "People": people,
+		"Tags": tags, "Formats": formats, "Platforms": platforms, "Sorts": store.Sorts, "Open": open,
+	}})
+}
+
+// group splits rows (sorted by type) into one list per type.
+type group struct {
+	Type string
+	Rows []store.Row
+}
+
+func groupByType(rows []store.Row) []group {
+	var out []group
+	for _, r := range rows {
+		if len(out) == 0 || out[len(out)-1].Type != r.Type {
+			out = append(out, group{Type: r.Type})
+		}
+		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
+	}
+	return out
+}
+
+func (s *server) year(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	year := s.today(r).Year()
+	if v := r.PathValue("year"); v != "" {
+		y, err := strconv.Atoi(v)
+		if err != nil || y < 1000 || y > 2999 {
+			s.notFound(w, r)
+			return
+		}
+		year = y
+	}
+	rows, err := s.store.Year(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	years, err := s.store.Years(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !inInts(year, years) {
+		years = append(years, year)
+	}
+	s.render(w, r, http.StatusOK, "year", "year", "", map[string]any{
+		"Year": year, "Groups": groupByType(rows), "Years": years, "Count": len(rows),
+	})
+}
+
+func inInts(v int, list []int) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
+	typ := r.URL.Query().Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	rows, err := s.store.Backlog(r.Context(), userID(r), typ, 0)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", map[string]any{
+		"Rows": rows, "Type": typ, "Types": store.WorkTypes,
+	})
+}
+
+func (s *server) people(w http.ResponseWriter, r *http.Request) {
+	people, err := s.store.People(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "people", "more", "people.title", map[string]any{"People": people})
+}
+
+func (s *server) personAdd(w http.ResponseWriter, r *http.Request) {
+	id, err := s.store.AddPerson(r.Context(), userID(r), r.PostForm.Get("name"))
+	if err != nil {
+		people, perr := s.store.People(r.Context(), userID(r))
+		if perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
+		s.formError(w, r, err, "people", &page{Nav: "more", Title: "people.title", Data: map[string]any{"People": people}})
+		return
+	}
+	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+}
+
+func personURL(id int64) string { return "/people/" + strconv.FormatInt(id, 10) }
+
+func (s *server) personPage(r *http.Request, id int64) (*page, error) {
+	ctx, u := r.Context(), userID(r)
+	p, err := s.store.Person(ctx, u, id)
+	if err != nil {
+		return nil, err
+	}
+	rec, together, err := s.store.PersonEntries(ctx, u, id)
+	if err != nil {
+		return nil, err
+	}
+	people, err := s.store.People(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	// Average score of what they recommended, over scored entries.
+	var sum, n int
+	for _, row := range rec {
+		if row.Score != 0 {
+			sum += row.Score
+			n++
+		}
+	}
+	var avg float64
+	if n > 0 {
+		avg = float64(sum) / float64(n)
+	}
+	f := url.Values{}
+	f.Set("name", p.Name)
+	f.Set("notes", p.Notes)
+	f.Set("aliases", strings.Join(p.Aliases, ", "))
+	return &page{Nav: "more", Form: f, Data: map[string]any{
+		"Person": p, "Recommended": rec, "Together": together, "Average": avg, "Scored": n, "People": people,
+		"Editing": r.URL.Query().Get("edit") != "",
+	}}, nil
+}
+
+func (s *server) person(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	p, err := s.personPage(r, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.renderPage(w, r, http.StatusOK, "person", p)
+}
+
+func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	err := s.store.UpdatePerson(r.Context(), userID(r), id, f.Get("name"), f.Get("notes"), splitList(f.Get("aliases")))
+	if err != nil {
+		p, perr := s.personPage(r, id)
+		if perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
+		p.Form = f
+		p.Data["Editing"] = true
+		s.formError(w, r, err, "person", p)
+		return
+	}
+	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+}
+
+// splitList splits a comma-separated field.
+func splitList(s string) []string {
+	var out []string
+	for v := range strings.SplitSeq(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	// Merge the chosen duplicate into this person.
+	from := formID(r.PostForm, "from")
+	if err := s.store.MergePeople(r.Context(), userID(r), id, from); err != nil {
+		p, perr := s.personPage(r, id)
+		if perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
+		s.formError(w, r, err, "person", p)
+		return
+	}
+	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+}
+
+func (s *server) personDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	p, err := s.store.Person(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_person", p.Name, personURL(id))
+}
+
+func (s *server) personDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashPerson(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/people", http.StatusSeeOther)
+}
+
+func (s *server) trash(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.Trash(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "trash", "more", "trash.title", map[string]any{"Items": items})
+}
+
+func (s *server) restore(w http.ResponseWriter, r *http.Request) {
+	f := r.PostForm
+	if err := s.store.Restore(r.Context(), userID(r), f.Get("kind"), formID(f, "id")); err != nil {
+		items, terr := s.store.Trash(r.Context(), userID(r))
+		if terr != nil {
+			s.fail(w, r, terr)
+			return
+		}
+		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: map[string]any{"Items": items}})
+		return
+	}
+	http.Redirect(w, r, "/trash", http.StatusSeeOther)
+}
+
+func (s *server) settings(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "settings", "more", "settings.title", map[string]any{
+		"Locales": i18n.Locales(), "Version": s.Version,
+	})
+}
+
+func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
+	locale := r.PostForm.Get("locale")
+	if locale != "" && !i18n.Supported(locale) {
+		locale = ""
+	}
+	if err := s.store.SetLocale(r.Context(), userID(r), locale); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
