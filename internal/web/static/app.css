@@ -190,3 +190,16 @@ dl.changes dt { color: var(--muted); }
 dl.changes dd { margin: 0; overflow-wrap: anywhere; }
 del { color: var(--danger); }
 ins { color: var(--done); text-decoration: none; }
+
+/* Covers, served from Butaca's own disk. */
+.item .cover { float: right; width: 7rem; margin: 0 0 0.75rem 0.75rem; border-radius: 6px; }
+.card .thumb { float: left; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; margin: 0 0.75rem 0.25rem 0; }
+.card::after, .item::after { content: ""; display: block; clear: both; }
+.results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.results .actions { order: 5; flex-basis: 100%; }
+
+/* Provider credits. Logos stay smaller than Butaca's own name, as TMDB
+   requires, and are shown unmodified. */
+.brand-logo { height: 0.8rem; width: auto; vertical-align: middle; margin-right: 0.4rem; }
+.tmdb-credit { font-size: 0.85rem; color: var(--muted); }

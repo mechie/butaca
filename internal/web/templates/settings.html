@@ -19,5 +19,17 @@
   </ul>
   <p class="muted">{{t "settings.sql_hint"}}</p>
 </section>
-<p class="muted">Butaca {{.Data.Version}}</p>
+<section>
+  <h2>{{t "settings.about"}}</h2>
+  <p>{{t "about.data_sources"}}</p>
+  <ul class="plain">
+    {{range .Data.Providers}}
+    <li>{{with .Logo}}<img class="brand-logo" src="/static/{{.}}" alt="">{{end}}<a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    {{else}}
+    <li class="muted">{{t "about.no_providers"}}</li>
+    {{end}}
+  </ul>
+  <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
+  <p class="muted">Butaca {{.Data.Version}}</p>
+</section>
 {{end}}

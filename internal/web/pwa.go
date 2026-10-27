@@ -37,13 +37,13 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 // serviceWorker keeps the app shell for starting offline and shows the
 // offline page when a navigation fails. Pages themselves are never cached:
 // they hold personal data and must be fresh. The cache name carries the
-// version, so an upgrade replaces the shell.
+// static files' hash, so changing them replaces the shell.
 func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write([]byte(`"use strict";
-const CACHE = "butaca-" + ` + strconv.Quote(s.Version) + `;
-const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(s.Version) + `, "/static/icon-192.png", "/offline"];
+const CACHE = "butaca-" + ` + strconv.Quote(assetVersion) + `;
+const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/offline"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

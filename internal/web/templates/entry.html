@@ -2,6 +2,7 @@
 {{$e := .Data.Entry}}{{$row := .Data.Row}}{{$editing := .Data.Editing}}
 {{$here := printf "/entries/%d" $e.ID}}
 <header class="item">
+  {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
   <h1>{{$e.Work.Title}}</h1>
   {{with $e.Work.OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
   <p class="meta">
@@ -13,6 +14,7 @@
     {{with $row.Score}} <span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
   </p>
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
+  {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
 </header>
 
 <div class="actions">

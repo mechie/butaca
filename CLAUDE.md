@@ -11,8 +11,10 @@ this repo.
 ## Where things stand
 
 M0 and M1 (core tracking by hand) are done; see `README.md` for what
-exists and how it runs. M2 (metadata providers) is next; read
-`docs/research/providers.md` first.
+exists and how it runs. M2 (metadata) is in progress: the provider client,
+response cache, covers and TMDB are in. Next: Hardcover + OpenLibrary,
+IGDB, AniList, and the refresh job that keeps TMDB data under 6 months
+old. Read `docs/research/providers.md` first.
 
 ## Read first
 
@@ -39,9 +41,10 @@ When in doubt, put it in `private/`.
 ## Rules that are easy to break
 
 - **Provider rate limits.** Every outbound call goes through that
-  provider's limiter and the response cache, with the budgets in
-  `docs/research/providers.md`. No loops calling a provider directly; tests
-  never hit the network (recorded or synthetic fixtures only).
+  provider's `provider.Client` (limiter, backoff, breaker, cache), with the
+  budgets in `docs/research/providers.md`. No loops calling a provider
+  directly; tests never hit the network (synthetic fixtures in each
+  provider's `testdata/`).
 - **Secrets** live in `.env` (gitignored). Never copy values into docs,
   logs, fixtures or commits.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct

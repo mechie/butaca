@@ -7,7 +7,9 @@ to be installed on a phone as a PWA and reached over a tailnet only.
 Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
 dates, scores, companions and recommenders, keep a ranked backlog, filter
 the library, browse by year, manage people and aliases, and restore from
-the Trash. Metadata providers come in M2. Installable as a PWA.
+the Trash. Installable as a PWA. **M2** (metadata) has started: movies
+and shows can be searched on TMDB and added with their seasons and
+covers; the other providers come next.
 
 ## Commands
 
@@ -33,8 +35,8 @@ file). It runs one statement per call.
 
 ## Configuration
 
-Environment variables; secrets (provider keys, from M2) go in an env file
-outside the repo.
+Environment variables; secrets (provider keys) go in an env file outside
+the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -45,6 +47,7 @@ outside the repo.
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names and the schedule. |
+| `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. Without it, those are added by hand. |
 
 ## Security model
 
@@ -157,7 +160,10 @@ hardening, migrations, change-log triggers, snapshots, restore),
 is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 (every read and write the app makes, scoped to the signed-in user),
 `internal/fuzzy` (partial dates), `internal/rank` (backlog sort keys),
-`internal/i18n` (message catalogs; every UI string goes through it), `internal/web` (handlers, middleware,
+`internal/i18n` (message catalogs; every UI string goes through it),
+`internal/provider` (the shared client every provider call goes through:
+pacing, backoff, circuit breaker, response cache) with one package per
+provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.

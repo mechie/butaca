@@ -40,6 +40,8 @@ const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
 var unaudited = map[string]bool{
 	"schema_migrations": true,
 	"change_log":        true,
+	"provider_cache":    true, // provider responses, re-fetchable
+	"provider_state":    true, // provider tokens; may hold secrets
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats
