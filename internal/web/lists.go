@@ -109,7 +109,7 @@ func groupByType(rows []store.Row) []group {
 
 func (s *server) year(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	year := s.now().Year()
+	year := s.today(r).Year()
 	if v := r.PathValue("year"); v != "" {
 		y, err := strconv.Atoi(v)
 		if err != nil || y < 1000 || y > 2999 {
