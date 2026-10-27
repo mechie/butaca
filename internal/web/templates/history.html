@@ -10,6 +10,7 @@
       {{range .}}<dt>{{.Field}}</dt><dd>{{with .Before}}<del>{{.}}</del> {{end}}{{with .After}}<ins>{{.}}</ins>{{end}}</dd>{{end}}
     </dl>
     {{end}}
+    {{if .Undoable}}<a class="button small" href="/entries/{{$e.ID}}/history/{{.ID}}/undo">{{t "history.undo"}}</a>{{end}}
   </li>
   {{end}}
 </ol>

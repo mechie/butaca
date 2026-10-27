@@ -503,3 +503,33 @@ func TestSavedViews(t *testing.T) {
 		t.Errorf("empty name: %d", w.Code)
 	}
 }
+
+func TestUndo(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
+	c.post("/passes/1/edit", form("status", "done", "finished_y", "2024", "score", "8"))
+	links := regexp.MustCompile(`href="(`+entry+`/history/\d+/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
+	if len(links) < 2 {
+		t.Fatalf("undo links %v", links)
+	}
+	// Newest first: the edit. Undo asks first.
+	edit := links[0][1]
+	contains(t, "confirm", c.get(edit), "Undo this change:", "Changed · pass", ">Undo</button>")
+	if loc := c.post(edit, form()); loc != entry+"/history" {
+		t.Errorf("redirected to %s", loc)
+	}
+	contains(t, "score back", c.get(entry), ">6<")
+	// Undoing it again is refused with a message: the score moved on.
+	w := c.req(http.MethodPost, edit, form())
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "changed again since") {
+		t.Errorf("second undo: %d", w.Code)
+	}
+	robin := c.as("robin@example.com")
+	if w := robin.req(http.MethodPost, edit, form()); w.Code != http.StatusNotFound {
+		t.Errorf("other user: %d", w.Code)
+	}
+	if w := c.req(http.MethodGet, entry+"/history/99999/undo", nil); w.Code != http.StatusNotFound {
+		t.Errorf("unknown change: %d", w.Code)
+	}
+}

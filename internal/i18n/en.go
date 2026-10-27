@@ -288,6 +288,8 @@ var en = map[string]string{
 	"confirm.delete_recommendation": "Delete this recommendation?",
 	"confirm.delete_person":         "Delete",
 	"confirm.delete_view":           "Delete the saved view",
+	"confirm.undo":                  "Undo this change:",
+	"confirm.undo_note":             "The undo is a change too, and shows in the history.",
 	"confirm.delete_play":           "Delete this play?",
 
 	"trash.title":               "Trash",
@@ -303,6 +305,7 @@ var en = map[string]string{
 	"trash.kind.view":           "Saved view",
 
 	"history.title":                 "Change history",
+	"history.undo":                  "Undo",
 	"history.op.insert":             "Added",
 	"history.op.update":             "Changed",
 	"history.op.delete":             "Deleted",
@@ -332,6 +335,7 @@ var en = map[string]string{
 
 	"error.title":                   "Something's not right",
 	"error.required":                "This can't be empty.",
+	"error.undo_changed":            "This has changed again since. Undo the later change first.",
 	"error.type":                    "Pick a type.",
 	"error.seasons":                 "Only shows have seasons.",
 	"error.season":                  "That season belongs to another show.",
