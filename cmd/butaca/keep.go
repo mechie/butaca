@@ -1,23 +1,32 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"sort"
+	"strings"
+	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/store"
 )
 
 const importUsage = `usage: butaca import keep -lines EXPORT
        butaca import keep -check [-kind KIND] EXPORT EXTRACTED...
        butaca import keep -plan EXPORT EXTRACTED...
+       butaca import keep -commit [-dry-run] -login LOGIN [-people FILE] EXPORT EXTRACTED...
+       butaca import keep -rollback -login LOGIN
 
 The Keep migration's steps, run on a Google Keep export (a Takeout Keep
-folder, or its notes concatenated into one JSON file). Nothing is written
-to the database.
+folder, or its notes concatenated into one JSON file). Only -commit and
+-rollback write to the database.
 
 -lines: step one. Prints every line of the yearly lists as JSON, one per
 line, for the extraction step. Each line carries a stable ref
@@ -35,9 +44,19 @@ problems and a summary; exits non-zero if there are any.
 would make of it as JSON: every work with its passes, sightings
 (activity rows) and plays, and what became of every line. A summary goes
 to stderr.
+
+-commit: writes the plan into LOGIN's library (the user is created if
+new), in one transaction, after a snapshot. Every work is added as a
+custom work; matching to providers comes later. -people seeds people and
+aliases first: one per line, "alias<TAB>name; name" (an alias may name a
+group). Rows carry where they came from, so running it again only adds
+what's new. -dry-run reports without writing.
+
+-rollback: moves every entry a Keep import created to the Trash, after a
+snapshot.
 `
 
-func importCmd(args []string, stdout, stderr io.Writer) error {
+func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(fs.Output(), importUsage) }
@@ -45,6 +64,11 @@ func importCmd(args []string, stdout, stderr io.Writer) error {
 	check := fs.Bool("check", false, "validate extraction files against the export")
 	plan := fs.Bool("plan", false, "print what the import would create")
 	kind := fs.String("kind", "", "with -check: expect only this list kind's lines")
+	commit := fs.Bool("commit", false, "write the plan into the database")
+	rollback := fs.Bool("rollback", false, "trash everything a Keep import created")
+	dry := fs.Bool("dry-run", false, "with -commit: report without writing")
+	login := fs.String("login", "", "with -commit and -rollback: whose library")
+	peopleFile := fs.String("people", "", "with -commit: people and aliases to seed")
 	if len(args) == 0 || args[0] != "keep" {
 		fs.Usage()
 		return flag.ErrHelp
@@ -53,12 +77,24 @@ func importCmd(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	modes := 0
-	for _, m := range []bool{*lines, *check, *plan} {
+	for _, m := range []bool{*lines, *check, *plan, *commit, *rollback} {
 		if m {
 			modes++
 		}
 	}
-	if modes != 1 || fs.NArg() < 1 || *lines != (fs.NArg() == 1) {
+	needLogin := *commit || *rollback
+	if modes != 1 || needLogin != (*login != "") || (*dry && !*commit) {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	if *rollback {
+		if fs.NArg() != 0 {
+			fs.Usage()
+			return flag.ErrHelp
+		}
+		return keepRollback(ctx, cfg, *login, stdout)
+	}
+	if fs.NArg() < 1 || *lines != (fs.NArg() == 1) {
 		fs.Usage()
 		return flag.ErrHelp
 	}
@@ -88,10 +124,17 @@ func importCmd(args []string, stdout, stderr io.Writer) error {
 		if *plan {
 			out = stderr
 		}
+		if *commit {
+			out = stderr
+		}
 		if err := checkExtracted(expected, recs, out); err != nil || *check {
 			return err
 		}
-		return printPlan(keep.Assemble(expected, recs), stdout, stderr)
+		p := keep.Assemble(expected, recs)
+		if *commit {
+			return keepCommit(ctx, cfg, p, *login, *peopleFile, *dry, stdout)
+		}
+		return printPlan(p, stdout, stderr)
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false)
@@ -202,4 +245,117 @@ func printPlan(p keep.Plan, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stderr, "%d works (%d on the backlog), %d passes (%d done, %d dropped, %d in progress, %d paused), %d activity rows, %d plays\n",
 		len(p.Works), backlog, passes, status["done"], status["dropped"], status["in_progress"], status["paused"], sightings, plays)
 	return nil
+}
+
+// openForImport opens the database for an import, refusing one that
+// needs migrating, and snapshots it first unless dry.
+func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) (*sql.DB, error) {
+	if _, err := os.Stat(cfg.dbPath()); err != nil {
+		return nil, fmt.Errorf("no database (run butaca migrate first): %w", err)
+	}
+	d, err := db.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return nil, err
+	}
+	pending, err := db.Pending(ctx, d, db.Migrations)
+	if err == nil && len(pending) > 0 {
+		err = errors.New("the database needs migrating: run butaca migrate first")
+	}
+	if err == nil && !dry {
+		var path string
+		if path, err = db.Snapshot(ctx, d, cfg.BackupDir, time.Now()); err == nil {
+			fmt.Fprintln(stdout, "snapshot", path)
+		}
+	}
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+func keepCommit(ctx context.Context, cfg config, p keep.Plan, login, peopleFile string, dry bool, stdout io.Writer) error {
+	aliases := map[string][]string{}
+	if peopleFile != "" {
+		var err error
+		if aliases, err = readPeople(peopleFile); err != nil {
+			return err
+		}
+	}
+	d, err := openForImport(ctx, cfg, dry, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, login, "")
+	if err != nil {
+		return err
+	}
+	rep, err := st.ImportKeep(ctx, u.ID, p, aliases, dry)
+	if err != nil {
+		return err
+	}
+	verb := "imported"
+	if dry {
+		verb = "would import (dry run)"
+	}
+	fmt.Fprintf(stdout, "%s: %d lines (%d skipped)\n", verb, rep.Lines, rep.SkippedLines)
+	for _, c := range []struct {
+		name     string
+		all, new int
+	}{
+		{"works", rep.Works, rep.NewWorks}, {"passes", rep.Passes, rep.NewPasses}, {"activity rows", rep.Activity, rep.NewActivity},
+		{"plays", rep.Plays, rep.NewPlays}, {"recommendations", rep.Recommendations, rep.NewRecs}, {"people", rep.People, rep.NewPeople},
+	} {
+		fmt.Fprintf(stdout, "  %-16s %5d, %5d new\n", c.name, c.all, c.new)
+	}
+	fmt.Fprintf(stdout, "  %-16s %5d new\n", "on the backlog", rep.Backlog)
+	if len(rep.Gone) > 0 {
+		fmt.Fprintf(stdout, "imported before, not in this extraction (left alone): %s\n", strings.Join(rep.Gone, ", "))
+	}
+	return nil
+}
+
+func keepRollback(ctx context.Context, cfg config, login string, stdout io.Writer) error {
+	d, err := openForImport(ctx, cfg, false, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, login, "")
+	if err != nil {
+		return err
+	}
+	n, err := st.RollbackKeep(ctx, u.ID)
+	if err == nil {
+		fmt.Fprintf(stdout, "moved %d imported entries to the Trash\n", n)
+	}
+	return err
+}
+
+// readPeople reads "alias<TAB>name; name" lines; # starts a comment.
+func readPeople(path string) (map[string][]string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for i, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		alias, names, ok := strings.Cut(line, "\t")
+		if !ok {
+			return nil, fmt.Errorf("%s:%d: want alias<TAB>names", path, i+1)
+		}
+		for n := range strings.SplitSeq(names, ";") {
+			if n = strings.TrimSpace(n); n != "" {
+				out[strings.TrimSpace(alias)] = append(out[strings.TrimSpace(alias)], n)
+			}
+		}
+	}
+	return out, nil
 }
