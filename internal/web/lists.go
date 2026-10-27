@@ -340,9 +340,13 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
-	var status []provider.Status
+	type credit struct {
+		provider.Status
+		providerInfo
+	}
+	var status []credit
 	for _, src := range s.Sources {
-		st := provider.Status{Name: src.ID()}
+		st := credit{Status: provider.Status{Name: src.ID()}, providerInfo: providers[src.ID()]}
 		if c, ok := src.(interface{ Status() provider.Status }); ok {
 			st.BrokenUntil = c.Status().BrokenUntil
 		}

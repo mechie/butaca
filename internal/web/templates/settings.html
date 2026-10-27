@@ -24,12 +24,12 @@
   <p>{{t "about.data_sources"}}</p>
   <ul class="plain">
     {{range .Data.Providers}}
-    <li>{{t (printf "provider.%s" .Name)}}{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    <li>{{with .Logo}}<img class="brand-logo" src="/static/{{.}}" alt="">{{end}}<a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
     {{else}}
     <li class="muted">{{t "about.no_providers"}}</li>
     {{end}}
   </ul>
-  <p class="muted">{{t "about.tmdb"}} <a href="https://www.themoviedb.org/">themoviedb.org</a></p>
+  <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
   <p class="muted">Butaca {{.Data.Version}}</p>
 </section>
 {{end}}

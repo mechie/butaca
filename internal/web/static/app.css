@@ -198,3 +198,8 @@ ins { color: var(--done); text-decoration: none; }
 .results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .results .actions { order: 5; flex-basis: 100%; }
+
+/* Provider credits. Logos stay smaller than Butaca's own name, as TMDB
+   requires, and are shown unmodified. */
+.brand-logo { height: 0.8rem; width: auto; vertical-align: middle; margin-right: 0.4rem; }
+.tmdb-credit { font-size: 0.85rem; color: var(--muted); }

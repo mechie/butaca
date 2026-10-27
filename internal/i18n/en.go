@@ -131,6 +131,7 @@ var en = map[string]string{
 	"entry.edit":        "Edit details",
 	"entry.delete":      "Delete",
 	"entry.notes":       "Notes",
+	"entry.on_source":   "View on %s",
 	"entry.shared_work": "This item's details come from a provider and are shared; only your notes can be edited here.",
 	"entry.plays_later": "Board game plays come in a later version.",
 
