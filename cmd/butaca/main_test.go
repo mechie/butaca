@@ -320,17 +320,33 @@ func TestImportKeepLines(t *testing.T) {
 
 func TestImportKeepCheck(t *testing.T) {
 	export := "../../internal/keep/testdata/export.json"
-	code, out, errOut := runCmd(t, "import", "keep", "-check", "../../internal/keep/testdata/export.extracted.jsonl", export)
+	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
+	code, out, errOut := runCmd(t, "import", "keep", "-check", export, extracted)
 	if code != 0 || !strings.Contains(out, "10 lines, 10 records, 8 items, 2 skipped lines, 0 problems") {
 		t.Fatalf("%d %q %q", code, out, errOut)
 	}
 	bad := filepath.Join(t.TempDir(), "bad.jsonl")
 	os.WriteFile(bad, []byte(`{"ref":"keep:read:2025:04778d62e5ad:1","skip":"summary"}`+"\n"), 0o644)
-	code, out, _ = runCmd(t, "import", "keep", "-check", bad, "-kind", "read", export)
+	code, out, _ = runCmd(t, "import", "keep", "-check", "-kind", "read", export, bad)
 	if code != 1 || !strings.Contains(out, "no record") || !strings.Contains(out, "2 lines, 1 records") {
 		t.Errorf("%d %q", code, out)
 	}
-	if code, _, _ := runCmd(t, "import", "keep", "-lines", "-check", bad, export); code != 2 {
-		t.Errorf("-lines with -check: %d", code)
+	for _, args := range [][]string{
+		{"-lines", "-check", export, bad},
+		{"-check", export},
+		{"-lines", export, bad},
+	} {
+		if code, _, _ := runCmd(t, append([]string{"import", "keep"}, args...)...); code != 2 {
+			t.Errorf("%v: %d", args, code)
+		}
+	}
+	// -plan refuses an extraction with problems, and prints the plan of a good one.
+	if code, _, _ := runCmd(t, "import", "keep", "-plan", export, bad); code != 1 {
+		t.Errorf("plan of a bad extraction: %d", code)
+	}
+	code, out, errOut = runCmd(t, "import", "keep", "-plan", export, extracted)
+	if code != 0 || !strings.Contains(out, `"key": "movie:northbound"`) ||
+		!strings.Contains(errOut, "6 works (0 on the backlog), 5 passes") {
+		t.Errorf("plan: %d %q", code, errOut)
 	}
 }
