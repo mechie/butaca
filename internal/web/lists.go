@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -158,7 +159,13 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 	}
 	query := viewQuery(q)
 	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
-		s.fail(w, r, err)
+		var v *store.ValidationError
+		if !errors.As(err, &v) {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusUnprocessableEntity, "message", "library", "views.title",
+			map[string]any{"Message": v.Msg, "Back": "/library?" + query})
 		return
 	}
 	http.Redirect(w, r, "/library?"+query, http.StatusSeeOther)

@@ -5,10 +5,11 @@ One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
 
 Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
-dates, scores, companions and recommenders, keep a ranked backlog, filter
-the library, browse by year, manage people and aliases, and restore from
-the Trash. Installable as a PWA. **M2** (metadata) is under way: movies
-and shows come from TMDB (with seasons), books from Hardcover or Open
+dates, scores, companions and recommenders, keep a ranked backlog (drag
+to reorder), filter the library and save views, browse by year, manage
+people and aliases, undo changes, and restore from the Trash.
+Installable as a PWA. **M2** (metadata) is under way: movies and shows
+come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime (as
 shows built from AniList's season chains) comes next. From M4: board game

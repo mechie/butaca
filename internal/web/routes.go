@@ -30,6 +30,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /entries/{id}/tags", s.entryTag)
 	mux.HandleFunc("POST /entries/{id}/tags/{tag}/remove", s.entryUntag)
 	mux.HandleFunc("GET /entries/{id}/history", s.entryHistory)
+	mux.HandleFunc("GET /entries/{id}/history/{change}/undo", s.undoConfirm)
+	mux.HandleFunc("POST /entries/{id}/history/{change}/undo", s.undo)
 	mux.HandleFunc("POST /entries/{id}/plays", s.playAdd)
 	mux.HandleFunc("GET /plays/{id}/delete", s.playDeleteConfirm)
 	mux.HandleFunc("POST /plays/{id}/delete", s.playDelete)

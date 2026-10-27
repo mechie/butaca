@@ -100,6 +100,9 @@ type Change struct {
 	Op     string
 	Label  string // for link rows: who or what was linked
 	Fields []FieldChange
+	// Undoable: a change of a kind UndoChange can reverse (it may still
+	// refuse, if the row has changed again since).
+	Undoable bool
 }
 
 // FieldChange is one field's value before and after a change, as JSON
@@ -127,6 +130,7 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 			return c, err
 		}
 		c.Fields = diff(before.String, after.String)
+		c.Undoable = undoable(c.Table, c.Op)
 		return c, nil
 	}, `WITH my_passes AS (SELECT id FROM passes WHERE entry_id = ?2)
 		SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,

@@ -74,10 +74,10 @@ owner, dataset or server are recorded privately, not here.
   `fmt` formats with `%[n]v` for reordering, plurals as `ID.one` /
   `ID.other`. English and Catalan both use "one" only for 1, so
   `golang.org/x/text` would add a dependency for nothing yet.
-- **No htmx yet** (open: decide when something needs it). Every page is a
-  plain form that posts and redirects, which already meets "done + score
-  in three taps" (two). htmx gets vendored when something needs partial
-  updates (e.g. drag to reorder).
+- **No htmx yet.** Every page is a plain form that posts and redirects,
+  which already meets "done + score in three taps" (two). htmx gets
+  vendored when something needs partial updates (drag to reorder didn't;
+  see 2026-10-27).
 - **"Today" is the phone's date** (revised 2026-10-27; first M1 draft used
   the server's clock). Travel across 6+ hours, around New Year especially,
   would put things in the wrong year. `app.js` writes the device's IANA
@@ -91,22 +91,17 @@ owner, dataset or server are recorded privately, not here.
   before the start falls back to the start date.
 - **Each custom add creates its own work.** Works are only shared once
   they come from a provider (M2); a duplicate title gets a warning.
-- **Backlog order** is changed with top/up/down buttons within a type.
+- **Backlog order** is changed with top/up/down buttons within a type (and
+  by dragging, with JavaScript).
 - **Edit and delete sit behind an Edit step** on the item page, deletes
   ask for confirmation, and the Trash restores. The change history is
-  shown per item but can't yet be undone from there.
+  shown per item, and single changes can be undone from it.
 - **A show's status** is its latest pass's, unless every season has a
   done pass (then done): "Done · 1/2 seasons" when the latest season
   watched was finished but an earlier one wasn't (confirmed 2026-10-27).
-- **Deferred, not dropped** (2026-10-27), to revisit after M3:
-  - saved library views;
-  - drag-to-reorder in the backlog (up/down/top buttons until then);
-  - undoing a change from the history view (deletes are restored from the
-    Trash meanwhile);
-  - whether to vendor htmx (above);
-  - whether link tables (companions, tags, aliases, players, collection
-    members) should get `deleted_at` instead of being deleted with the
-    change logged (see the change-log entry below).
+- **Deferred** (2026-10-27) and built the same day: saved views, drag to
+  reorder, undo from the history (see "Drag to reorder, saved views,
+  undo").
 
 ### 2026-10-24: The change log is written by generated triggers
 Every audited table gets `AFTER INSERT/UPDATE/DELETE` triggers that write
