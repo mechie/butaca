@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -30,6 +32,7 @@ var Hosts = map[string]bool{
 	"covers.openlibrary.org": true,
 	"s4.anilist.co":          true,
 	"assets.hardcover.app":   true,
+	"comicvine.gamespot.com": true,
 }
 
 // redirectDomains may be redirected to from an allowed host: Open
@@ -54,6 +57,39 @@ func allowed(u *url.URL, redirect bool) bool {
 	return false
 }
 
+// OpenSources are providers whose covers live on arbitrary hosts (a
+// podcast's artwork is wherever its feed says). Their covers may come from
+// any https host, but only over connections to public IP addresses, so a
+// feed can't point Butaca at the tailnet, the LAN or the host itself.
+var OpenSources = map[string]bool{"podcastindex": true}
+
+// publicIP reports whether ip is on the public internet: not loopback,
+// private, link-local, multicast, unspecified, or CGNAT (100.64.0.0/10,
+// which Tailscale uses).
+func publicIP(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1]&0xc0 == 64 {
+		return false
+	}
+	return true
+}
+
+// publicOnly refuses connections to non-public addresses. It runs after
+// DNS resolution, so a hostname can't smuggle in a private address.
+func publicOnly(network, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if !publicIP(net.ParseIP(host)) {
+		return fmt.Errorf("%w: %w: address %s is not public", provider.ErrRefused, ErrHost, host)
+	}
+	return nil
+}
+
 // hostLimits: 2 requests/s per image host (docs/research/providers.md).
 var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 2}
 
@@ -76,10 +112,14 @@ func New(dir, userAgent string, log *slog.Logger) *Store {
 	return &Store{Dir: dir, UserAgent: userAgent, Log: log, clients: map[string]*provider.Client{}}
 }
 
-func (s *Store) client(host string) *provider.Client {
+func (s *Store) client(host string, open bool) *provider.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c, ok := s.clients[host]; ok {
+	key := host
+	if open {
+		key = "open:" + host
+	}
+	if c, ok := s.clients[key]; ok {
 		return c
 	}
 	var c *provider.Client
@@ -87,9 +127,18 @@ func (s *Store) client(host string) *provider.Client {
 		c = s.newClient(host)
 	} else {
 		c = provider.NewClient("covers:"+host, s.UserAgent, hostLimits, nil, s.Log)
+		if open {
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.Proxy = nil
+			tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: publicOnly}).DialContext
+			c.HTTP.Transport = tr
+		}
 	}
 	c.HTTP.CheckRedirect = checkRedirect
-	s.clients[host] = c
+	if open {
+		c.HTTP.CheckRedirect = checkOpenRedirect
+	}
+	s.clients[key] = c
 	return c
 }
 
@@ -105,14 +154,24 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// checkOpenRedirect allows https redirects anywhere; the dialer still
+// refuses non-public addresses.
+func checkOpenRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 3 || req.URL.Scheme != "https" {
+		return fmt.Errorf("%w: redirect to %s", provider.ErrRefused, req.URL.Redacted())
+	}
+	return nil
+}
+
 // Download fetches rawURL and saves it as workID's cover, returning the
-// file name.
-func (s *Store) Download(ctx context.Context, workID int64, rawURL string) (string, error) {
+// file name. source is the provider the URL came from (see OpenSources).
+func (s *Store) Download(ctx context.Context, workID int64, rawURL, source string) (string, error) {
 	u, err := url.Parse(rawURL)
-	if err != nil || !allowed(u, false) {
+	open := OpenSources[source]
+	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
 		return "", fmt.Errorf("%w: %q", ErrHost, rawURL)
 	}
-	body, err := s.client(u.Hostname()).Do(ctx, provider.Request{URL: u.String()})
+	body, err := s.client(u.Hostname(), open).Do(ctx, provider.Request{URL: u.String()})
 	if err != nil {
 		return "", err
 	}
