@@ -40,6 +40,11 @@ func TestImportKeep(t *testing.T) {
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
 	plan := examplePlan(t)
+	for i := range plan.Works {
+		if plan.Works[i].Type == "book" {
+			plan.Works[i].Series = "Orbit books"
+		}
+	}
 	aliases := map[string][]string{"crew": {"Sam", "Jordan"}}
 
 	// A dry run writes nothing.
@@ -81,6 +86,10 @@ func TestImportKeep(t *testing.T) {
 		}
 	}
 
+	// Series become collections.
+	if cs := must[[]Collection](t)(s.Collections(ctx, u)); len(cs) != 1 || cs[0].Name != "Orbit books" || cs[0].Total != 2 || cs[0].Done != 1 {
+		t.Errorf("collections %+v", cs)
+	}
 	// Again: nothing new.
 	again := must[KeepReport](t)(s.ImportKeep(ctx, u, plan, aliases, false))
 	if again.NewWorks+again.NewPasses+again.NewActivity+again.NewPlays+again.NewRecs+again.NewPeople+again.Backlog != 0 {

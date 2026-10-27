@@ -533,3 +533,39 @@ func TestUndo(t *testing.T) {
 		t.Errorf("unknown change: %d", w.Code)
 	}
 }
+
+func TestCollectionsPages(t *testing.T) {
+	c := newClient(t)
+	one := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
+	two := c.post("/add", form("type", "book", "title", "Orbit's End", "then", "none"))
+	c.post(one+"/log", form("status", "done", "finished_y", "2024"))
+	// From an item page, by name: created as a series.
+	if loc := c.post(one+"/collections", form("name", "Orbit books")); loc != one {
+		t.Errorf("redirected to %s", loc)
+	}
+	c.post(two+"/collections", form("name", "orbit books"))
+	contains(t, "item page", c.get(two), "Collections", "Orbit books", "1 of 2 done")
+	list := c.get("/collections")
+	contains(t, "list", list, "Orbit books", "Series · 1 of 2 done")
+	coll := regexp.MustCompile(`href="(/collections/\d+)"`).FindStringSubmatch(list)[1]
+	page := c.get(coll)
+	contains(t, "page", page, "<h1>Orbit books</h1>", "The Long Orbit", "Orbit&#39;s End")
+	lacks(t, "plain page", page, "/move")
+	edit := c.get(coll + "?edit=1")
+	m := regexp.MustCompile(`action="(` + coll + `/works/\d+)/move"`).FindAllStringSubmatch(edit, -1)
+	if len(m) != 2 {
+		t.Fatalf("move forms %v", m)
+	}
+	c.post(m[1][1]+"/move", form("dir", "up"))
+	if p := c.get(coll); strings.Index(p, "Orbit&#39;s End") > strings.Index(p, "The Long Orbit") {
+		t.Error("move up didn't reorder")
+	}
+	c.post(coll+"/edit", form("name", "Orbit novels", "kind", "custom", "notes", ""))
+	contains(t, "renamed", c.get(coll), "<h1>Orbit novels</h1>", "Collection · 1 of 2 done")
+	contains(t, "confirm", c.get(coll+"/delete"), "Delete the collection")
+	c.post(coll+"/delete", form())
+	contains(t, "trash", c.get("/trash"), "Orbit novels")
+	if w := c.as("robin@example.com").req(http.MethodGet, coll, nil); w.Code != http.StatusNotFound {
+		t.Errorf("other user: %d", w.Code)
+	}
+}
