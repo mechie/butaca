@@ -1,0 +1,4 @@
+{"error":"OK","limit":15,"offset":0,"number_of_page_results":2,"number_of_total_results":2,"status_code":1,"results":[
+ {"id":4001,"name":"Lantern City","start_year":"2015","count_of_issues":12,"deck":"A city of lamps.","publisher":{"id":1,"name":"Nightjar Press"},"image":{"medium_url":"https://comicvine.gamespot.com/a/uploads/scale_medium/1/2/lantern.jpg"},"site_detail_url":"https://comicvine.gamespot.com/lantern-city/4050-4001/","resource_type":"volume"},
+ {"id":4002,"name":"Lantern City Annual","start_year":null,"count_of_issues":0,"deck":null,"publisher":null,"image":{"medium_url":"https://comicvine.gamespot.com/a/uploads/scale_medium/11122/111222211/6373148-blank.png"},"site_detail_url":"https://comicvine.gamespot.com/x/4050-4002/","resource_type":"volume"}
+],"version":"1.0"}
