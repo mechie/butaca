@@ -102,7 +102,8 @@ var statusRank = map[string]int{"listed": 0, "started": 1, "done": 2, "dropped":
 //     kind's latest list, and paused otherwise (each new list dropped the
 //     tildes, so plain on a later list means untouched that year);
 //   - every started or finished appearance is a sighting (activity row);
-//   - a work with no passes and a listed line is on the backlog.
+//   - a work with no passes and a listed line is on the backlog, and so is
+//     a finished one listed again on a later year's list (to rewatch).
 //
 // recs must have passed Check against lines.
 func Assemble(lines []Line, recs []Extracted) Plan {
@@ -203,7 +204,14 @@ func assembleWork(as []appearance, latest int) PlanWork {
 	for _, u := range units {
 		w.Passes = append(w.Passes, assemblePasses(byUnit[u], latest)...)
 	}
-	w.Backlog = len(w.Passes) == 0 && len(w.Plays) == 0 && w.BacklogOrder != [2]int{}
+	// On the backlog: listed and never started, or listed on a later
+	// year's list than every pass's end (a rewatch to come).
+	w.Backlog = len(w.Plays) == 0 && w.BacklogOrder != [2]int{}
+	for _, p := range w.Passes {
+		if p.Status == "in_progress" || p.Status == "paused" || p.Seen[len(p.Seen)-1].Year >= w.BacklogOrder[0] {
+			w.Backlog = false
+		}
+	}
 	if !w.Backlog {
 		w.BacklogOrder = [2]int{}
 	}
