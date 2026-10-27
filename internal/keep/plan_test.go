@@ -114,6 +114,21 @@ func TestAssembleBacklogAndDetails(t *testing.T) {
 		t.Errorf("backlog: %+v", w)
 	}
 
+	// Finished, then listed again a later year: a rewatch on the backlog.
+	// Listed the same year it was finished, or while a pass is open: not.
+	for steps, want := range map[[3]string]bool{
+		{"2023:done", "2025:listed", "2026:listed"}:    true,
+		{"2023:dropped", "2024:listed", "2024:listed"}: true,
+		{"2024:listed", "2024:done", "2024:listed"}:    false,
+		{"2023:started", "2024:listed", "2025:listed"}: false,
+		{"2022:done", "2023:started", "2024:listed"}:   false,
+	} {
+		lines, recs := history(t, Watch, steps[:]...)
+		if w := Assemble(lines, recs).Works[0]; w.Backlog != want {
+			t.Errorf("%v: backlog %v", steps, w.Backlog)
+		}
+	}
+
 	lines, recs = history(t, Watch, "2024:started", "2025:started", "2026:started")
 	recs[0].Items[0].Companions = []string{"Sam"}
 	recs[1].Items[0].Companions = []string{"Sam", "Jordan"}
