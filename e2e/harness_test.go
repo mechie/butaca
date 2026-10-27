@@ -5,8 +5,9 @@
 //
 // Chrome is found through BUTACA_E2E_CHROME, then the cache folder that
 // getchrome.sh fills, then the usual names on PATH. Without one the tests
-// skip, unless CI is set. The app gets no provider keys and the tests
-// never search, so nothing leaves the machine.
+// skip, unless CI is set. Chrome runs sandboxed unless CI or
+// BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no provider keys and the
+// tests never search, so nothing leaves the machine.
 package e2e
 
 import (
@@ -83,11 +84,13 @@ func run(m *testing.M) int {
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome),
-		// The tests load only the local app; Chrome's sandbox needs user
-		// namespaces that CI runners and containers often lack.
-		chromedp.NoSandbox,
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
 	)
+	// Ubuntu 24.04 (CI's runners) only lets programs with an AppArmor
+	// profile create user namespaces, which the sandbox needs.
+	if os.Getenv("CI") != "" || os.Getenv("BUTACA_E2E_NO_SANDBOX") == "1" {
+		opts = append(opts, chromedp.NoSandbox)
+	}
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	defer cancelAlloc()
 	ctx, cancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(debugf), chromedp.WithLogf(debugf))
@@ -136,12 +139,14 @@ func startApp(t *testing.T, tz string) string {
 			t.Fatal(err)
 		}
 	}
-	addr := freeAddr(t)
+	// A socket in the test's folder, not a port, so parallel tests can't
+	// pick the same address.
+	sock := filepath.Join(dir, "app.sock")
 	var logs syncBuffer
 	cmd := exec.Command(appBinary, "serve")
 	// A clean environment: no provider keys, whatever the shell has.
 	cmd.Env = []string{
-		"BUTACA_ADDR=" + addr,
+		"BUTACA_ADDR=unix:" + sock,
 		"BUTACA_DATA_DIR=" + filepath.Join(dir, "data"),
 		"BUTACA_BACKUP_DIR=" + filepath.Join(dir, "backups"),
 		"BUTACA_ALLOWED_LOGINS=" + login,
@@ -166,10 +171,14 @@ func startApp(t *testing.T, tz string) string {
 		}
 	})
 
-	target := &url.URL{Scheme: "http", Host: addr}
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", sock)
+	}}
+	t.Cleanup(transport.CloseIdleConnections)
+	target := &url.URL{Scheme: "http", Host: "app"}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		res, err := http.Get(target.String() + "/healthz")
+		res, err := (&http.Client{Transport: transport}).Get(target.String() + "/healthz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
@@ -182,7 +191,7 @@ func startApp(t *testing.T, tz string) string {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	proxy := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
 		r.Out.Header.Set("Tailscale-User-Login", login)
@@ -192,16 +201,6 @@ func startApp(t *testing.T, tz string) string {
 	}})
 	t.Cleanup(proxy.Close)
 	return proxy.URL
-}
-
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().String()
 }
 
 type syncBuffer struct {
@@ -416,10 +415,12 @@ func (s *session) open(path string) {
 }
 
 // tap taps an element that changes the page in place (a chip, a summary).
+// Taps and typing wait for the element to be visible: a tap's effect, such
+// as opening a details element, can land after the call returns.
 func (s *session) tap(sel string) {
 	s.t.Helper()
 	s.taps++
-	step(s, "tap "+sel, chromedp.Tap(chromedp.CSS(sel)))
+	step(s, "tap "+sel, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible))
 }
 
 // tapToLoad taps an element that loads a new page (a link, a submit
@@ -427,14 +428,14 @@ func (s *session) tap(sel string) {
 func (s *session) tapToLoad(sel string) {
 	s.t.Helper()
 	s.taps++
-	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel))))
+	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible)))
 	s.checkPage()
 }
 
 // typeIn types text into an empty field.
 func (s *session) typeIn(sel, text string) {
 	s.t.Helper()
-	step(s, "type in "+sel, chromedp.SendKeys(chromedp.CSS(sel), text))
+	step(s, "type in "+sel, chromedp.SendKeys(chromedp.CSS(sel), text, chromedp.NodeVisible))
 }
 
 // set replaces a field's value (for selects and prefilled fields).

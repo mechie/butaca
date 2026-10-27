@@ -177,11 +177,13 @@ phone size. Run them before a PR that touches the UI:
 cd e2e && go test ./...
 ```
 
-They use `BUTACA_E2E_CHROME`, else `~/.cache/butaca-e2e/chrome`, else
-Chrome or Chromium on `PATH`, and skip when none is found (CI fails
-instead). Without Chrome, `e2e/getchrome.sh` fetches Chrome for Testing's
-headless shell, plus any missing libraries, into that cache folder (no
-root). A failing test saves a screenshot and the page's HTML under
+`e2e/getchrome.sh` fetches the Chrome for Testing headless shell that CI
+uses too (version and checksum at the script's top), plus any missing
+libraries, into `~/.cache/butaca-e2e` (no root); rerun it after a bump.
+The tests use `BUTACA_E2E_CHROME`, else that copy, else Chrome or Chromium
+on `PATH`, and skip when none is found (CI fails instead). Chrome runs
+sandboxed unless `CI` or `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test
+saves a screenshot and the page's HTML under
 `$BUTACA_E2E_ARTIFACTS` (default: the temp dir's `butaca-e2e-artifacts`);
 CI uploads them.
 

@@ -1,29 +1,42 @@
 #!/bin/sh
-# Fetches Chrome for Testing's headless shell (linux64) into
-# ${XDG_CACHE_HOME:-~/.cache}/butaca-e2e, where the e2e tests look for it,
-# for machines with no Chrome installed. Shared libraries the system
-# lacks are fetched with `apt-get download` (no root needed) and unpacked
-# next to it. Nothing is installed system-wide and nothing goes in the repo.
+# Fetches the pinned Chrome for Testing headless shell (linux64) into
+# ${XDG_CACHE_HOME:-~/.cache}/butaca-e2e, where the e2e tests look for it.
+# Local runs and CI both use it, so they test the same browser. Shared
+# libraries the system lacks are fetched with `apt-get download` (no root
+# needed) and unpacked next to it. Nothing is installed system-wide and
+# nothing goes in the repo.
+#
+# To bump: pick a version from
+# https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
+# (the download URL below is the one listed there for chrome-headless-shell,
+# linux64), set version, and set sha256 to `sha256sum` of that zip.
 set -eu
+
+version=156.0.8078.73
+sha256=77eb8d52798efc7a857ab61abcc62a456d8ea9635b02341d06dffee2761768c8
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
 mkdir -p "$dir"
 cd "$dir"
 
-version=$(curl -fsS https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE)
-if [ ! -x "shell-$version/chrome-headless-shell-linux64/chrome-headless-shell" ]; then
+bin="$dir/shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
+if [ ! -x "$bin" ]; then
 	echo "downloading chrome-headless-shell $version"
 	curl -fsSL -o shell.zip "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-headless-shell-linux64.zip"
-	rm -rf "shell-$version"
+	if ! echo "$sha256  shell.zip" | sha256sum -c --quiet -; then
+		echo "shell.zip: sha256 $(sha256sum shell.zip | cut -d' ' -f1), want $sha256" >&2
+		rm shell.zip
+		exit 1
+	fi
+	rm -rf shell-*
 	if command -v unzip >/dev/null; then
 		unzip -q shell.zip -d "shell-$version"
 	else
 		python3 -I -m zipfile -e shell.zip "shell-$version"
-		chmod +x "shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
+		chmod +x "$bin"
 	fi
 	rm shell.zip
 fi
-bin="$dir/shell-$version/chrome-headless-shell-linux64/chrome-headless-shell"
 
 libs="$dir/libs/usr/lib/x86_64-linux-gnu"
 missing=$(LD_LIBRARY_PATH="$libs" ldd "$bin" | awk '/not found/ {print $1}')
@@ -63,10 +76,17 @@ if [ -n "$missing" ]; then
 	fi
 fi
 
-cat >chrome <<EOF
+if [ -d "$libs" ]; then
+	cat >chrome <<EOF
 #!/bin/sh
 LD_LIBRARY_PATH="$libs\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "$bin" "\$@"
 EOF
+else
+	cat >chrome <<EOF
+#!/bin/sh
+exec "$bin" "\$@"
+EOF
+fi
 chmod +x chrome
 "$dir/chrome" --version
 echo "ready: $dir/chrome (the e2e tests find it there; or set BUTACA_E2E_CHROME)"
