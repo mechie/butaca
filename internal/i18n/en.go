@@ -164,6 +164,7 @@ var en = map[string]string{
 	"outcome.competitive": "Competitive",
 	"outcome.coop_win":    "Co-op, won",
 	"outcome.coop_loss":   "Co-op, lost",
+	"outcome.unfinished":  "Unfinished",
 	"passes.none":         "Not started yet.",
 
 	"log.title":          "Log",

@@ -519,6 +519,14 @@ func TestPlays(t *testing.T) {
 		t.Errorf("after trashing: %+v", st)
 	}
 	check(t, s.Restore(ctx, u, "play", coop))
+	// An unfinished play counts as a play, but not toward the win rate.
+	unfinished := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2026-05-01", Outcome: "unfinished", Played: true, IWon: true}))
+	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 5 || st.Decided != 4 || st.Wins != 2 {
+		t.Errorf("with an unfinished play: %+v", st)
+	}
+	if ps := must[[]Play](t)(s.Plays(ctx, u, game)); ps[0].ID != unfinished || ps[0].Won() {
+		t.Errorf("unfinished play won: %+v", ps[0])
+	}
 	other := user(t, s, "robin@example.com")
 	if _, err := s.TrashPlay(ctx, other, coop); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user trashed a play: %v", err)

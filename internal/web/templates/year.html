@@ -13,7 +13,7 @@
     {{range .Rows}}{{$st := index $.Data.Plays .EntryID}}
     <li class="row">
       {{template "row_head" .}}
-      {{if $st.Plays}}<span class="years">{{tn "year.plays" $st.Plays}} · {{t "year.win_rate" (pct $st.Wins $st.Plays)}}</span>{{end}}
+      {{if $st.Plays}}<span class="years">{{tn "year.plays" $st.Plays}}{{if $st.Decided}} · {{t "year.win_rate" (pct $st.Wins $st.Decided)}}{{end}}</span>{{end}}
     </li>
     {{end}}
   </ul>
