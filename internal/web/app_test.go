@@ -2,13 +2,17 @@ package web
 
 import (
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -19,6 +23,7 @@ type client struct {
 	h     http.Handler
 	login string
 	lang  string
+	tz    string // the tz cookie app.js would set
 }
 
 func newClient(t *testing.T) *client {
@@ -45,6 +50,9 @@ func (c *client) req(method, path string, form url.Values) *httptest.ResponseRec
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	if c.lang != "" {
 		r.Header.Set("Accept-Language", c.lang)
+	}
+	if c.tz != "" {
+		r.AddCookie(&http.Cookie{Name: tzCookie, Value: url.QueryEscape(c.tz)})
 	}
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -282,11 +290,11 @@ func TestLocale(t *testing.T) {
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
-	contains(t, "Catalan home", page, `<html lang="ca">`)
+	contains(t, "Catalan home", page, `<html lang="ca"`)
 	c.post("/settings", form("locale", "en"))
-	contains(t, "after choosing English", c.get("/"), `<html lang="en">`)
+	contains(t, "after choosing English", c.get("/"), `<html lang="en"`)
 	c.post("/settings", form("locale", "xx"))
-	contains(t, "unknown locale resets", c.get("/"), `<html lang="ca">`)
+	contains(t, "unknown locale resets", c.get("/"), `<html lang="ca"`)
 }
 
 func TestNotFound(t *testing.T) {
@@ -357,5 +365,54 @@ func TestTemplateMessages(t *testing.T) {
 		if !p.Has(id) {
 			t.Errorf("no message %s", id)
 		}
+	}
+}
+
+// "Today" is the user's date where their phone is, not the server's.
+func TestTimeZone(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",
+		Now: func() time.Time { return now }})
+	c := &client{t: t, h: h, login: alex}
+
+	entry := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	server := c.get(entry + "/log?status=in_progress")
+	contains(t, "server zone", server, `name="started_y" value="2026"`, `<option value="12" selected>`, `data-tz="UTC"`)
+
+	c.tz = "Pacific/Kiritimati"
+	phone := c.get(entry + "/log?status=in_progress")
+	contains(t, "phone zone", phone, `name="started_y" value="2027"`, `<option value="1" selected>`, `data-tz="Pacific/Kiritimati"`)
+	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "12"))
+	pass := regexp.MustCompile(`/passes/\d+/finish`).FindString(c.get("/"))
+	c.post(pass, form("score", "8"))
+	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
+	if loc := c.req(http.MethodGet, "/year", nil); !strings.Contains(loc.Body.String(), "<h1>2027</h1>") {
+		t.Error("year view defaults to the server's year")
+	}
+
+	// Samoa is still on the 31st when UTC is on the 1st.
+	now = time.Date(2027, 1, 1, 5, 0, 0, 0, time.UTC)
+	c.tz = "Pacific/Pago_Pago"
+	contains(t, "behind UTC", c.get(entry+"/log?status=done"), `name="finished_y" value="2026"`, `<option value="12" selected>`)
+
+	// Nonsense falls back to the server's zone.
+	for _, bad := range []string{"Not/AZone", "../../etc/passwd", "/etc/localtime", strings.Repeat("A", 80)} {
+		c.tz = bad
+		contains(t, "bad zone "+bad, c.get(entry+"/log?status=done"), `name="finished_y" value="2027"`, `data-tz="UTC"`)
+	}
+	// POST responses don't carry data-tz, so app.js never reloads them.
+	c.tz = ""
+	w := c.req(http.MethodPost, entry+"/log", form("status", "nope"))
+	if strings.Contains(w.Body.String(), "data-tz") {
+		t.Error("POST response has data-tz")
 	}
 }

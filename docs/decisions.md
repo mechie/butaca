@@ -29,9 +29,14 @@ owner, dataset or server are recorded privately, not here.
 - **No htmx yet.** Every page is a plain form that posts and redirects,
   which already meets "done + score in three taps" (two). htmx gets
   vendored when something needs partial updates (e.g. drag to reorder).
-- **"Today" comes from the server's clock** (`TZ`) for form defaults and
-  quick actions, not the phone's. The two only differ around midnight in
-  another time zone.
+- **"Today" is the phone's date** (revised 2026-10-27; first M1 draft used
+  the server's clock). Travel across 6+ hours, around New Year especially,
+  would put things in the wrong year. `app.js` writes the device's IANA
+  zone to a `tz` cookie; form defaults and quick actions use the current
+  time in that zone, falling back to the server's (`TZ`) without
+  JavaScript. GET pages carry the zone they were drawn in (`data-tz`), and
+  app.js redraws a page once when the zone just changed, e.g. after a
+  flight. The server validates the zone with `time.LoadLocation`.
 - **Quick "done" sets the finish to this month**, the log sheet's default
   precision, and keeps any score already given. A finish that would fall
   before the start falls back to the start date.

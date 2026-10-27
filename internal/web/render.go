@@ -126,16 +126,19 @@ type page struct {
 	Name    string
 	Lang    string
 	Version string
-	Assets  string // cache-busting key for static files
-	Nav     string // the active tab
-	Title   string // already translated
-	Today   fuzzy.Date
+	Assets  string     // cache-busting key for static files
+	Nav     string     // the active tab
+	Title   string     // already translated
+	Today   fuzzy.Date // the user's date, in their time zone
 	Year    int
-	URL     *url.URL
-	Data    map[string]any
-	Error   string // a translated message for the whole form
-	Field   string // the form field the error is about
-	Form    url.Values
+	// TZ is the time zone Today was computed in, for app.js to check on
+	// pages it may redraw (GETs); empty otherwise.
+	TZ    string
+	URL   *url.URL
+	Data  map[string]any
+	Error string // a translated message for the whole form
+	Field string // the form field the error is about
+	Form  url.Values
 }
 
 // render writes a page with the request's locale. Rendering goes to a
@@ -152,9 +155,12 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	p.Lang = rc.printer.Lang
 	p.Version = s.Version
 	p.Assets = assetVersion
-	now := s.now()
+	now := s.today(r)
 	p.Today = fuzzy.DayOf(now)
 	p.Year = now.Year()
+	if r.Method == http.MethodGet {
+		p.TZ = now.Location().String()
+	}
 	p.URL = r.URL
 	if p.Form == nil && r.Method == http.MethodPost {
 		p.Form = r.PostForm
@@ -309,11 +315,43 @@ func (s *server) withUser(next http.Handler) http.Handler {
 
 func userID(r *http.Request) int64 { return reqCtx(r.Context()).user.ID }
 
-// now is the server's clock, in the configured time zone. User-facing
-// "today" defaults come from it.
+// now is the server's clock.
 func (s *server) now() time.Time {
 	if s.Now != nil {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+// tzCookie holds the device's IANA time zone, written by app.js.
+const tzCookie = "tz"
+
+// clientZone returns the time zone the browser reported, or nil.
+func clientZone(r *http.Request) *time.Location {
+	c, err := r.Cookie(tzCookie)
+	if err != nil || c.Value == "" || len(c.Value) > 64 {
+		return nil
+	}
+	name, err := url.QueryUnescape(c.Value)
+	if err != nil {
+		return nil
+	}
+	// LoadLocation refuses paths, so a cookie can't name a file.
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return loc
+}
+
+// today is the current time where the user is: in the time zone their
+// device reported (app.js keeps it current, so it follows them when they
+// travel), else in the server's. Form defaults and quick actions such as
+// "done this month" use it.
+func (s *server) today(r *http.Request) time.Time {
+	now := s.now()
+	if loc := clientZone(r); loc != nil {
+		return now.In(loc)
+	}
+	return now
 }
