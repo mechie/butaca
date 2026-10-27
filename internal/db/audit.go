@@ -1,0 +1,167 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+)
+
+// Every write to a user-editable table is recorded in change_log, in the
+// same transaction, by triggers generated here from the live schema. The
+// migration runner drops them before each migration (so a migration can
+// alter tables freely and its own data fixes aren't logged as user edits)
+// and recreates them after it, in the same transaction.
+
+// auditOwners lists the audited tables, each with an SQL expression for
+// the user who owns a row; X stands for OLD or NEW.
+var auditOwners = map[string]string{
+	"users":            "X.id",
+	"works":            "NULL",
+	"people":           "X.user_id",
+	"person_aliases":   "X.user_id",
+	"library_entries":  "X.user_id",
+	"recommendations":  entryOwner,
+	"tags":             "X.user_id",
+	"entry_tags":       entryOwner,
+	"passes":           entryOwner,
+	"pass_people":      "(SELECT e.user_id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.pass_id)",
+	"activity":         entryOwner,
+	"plays":            entryOwner,
+	"play_players":     "(SELECT e.user_id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.play_id)",
+	"collections":      "X.user_id",
+	"collection_works": "(SELECT user_id FROM collections WHERE id = X.collection_id)",
+}
+
+const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
+
+// unaudited tables are deliberately left out of change_log. A test fails
+// on any table in neither list, so each new table gets a decision.
+var unaudited = map[string]bool{
+	"schema_migrations": true,
+	"change_log":        true,
+}
+
+// auditSkipColumns are left out of the logged JSON: updated_at repeats
+// change_log.at, and works.metadata is a provider snapshot that can be
+// fetched again. An update that changes only these isn't logged.
+var auditSkipColumns = map[string]bool{
+	"updated_at": true,
+	"metadata":   true,
+}
+
+// jsonColumns hold JSON and are logged as JSON rather than as strings.
+var jsonColumns = map[string]bool{
+	"external_ids": true,
+	"details":      true,
+}
+
+const auditPrefix = "audit_"
+
+func dropAuditTriggers(ctx context.Context, tx *sql.Tx) error {
+	names, err := queryStrings(ctx, tx,
+		`SELECT name FROM sqlite_schema WHERE type = 'trigger' AND name GLOB ?`, auditPrefix+"*")
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		if _, err := tx.ExecContext(ctx, `DROP TRIGGER `+quoteIdent(n)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
+	tables, err := queryStrings(ctx, tx,
+		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
+	if err != nil {
+		return err
+	}
+	for _, t := range tables {
+		owner, ok := auditOwners[t]
+		if !ok {
+			continue
+		}
+		// table_info leaves out generated columns, which can't be written.
+		cols, err := queryStrings(ctx, tx, `SELECT name FROM pragma_table_info(?) ORDER BY cid`, t)
+		if err != nil {
+			return err
+		}
+		for _, stmt := range auditTriggers(t, owner, cols) {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("audit trigger on %s: %w", t, err)
+			}
+		}
+	}
+	return nil
+}
+
+// auditTriggers returns the CREATE TRIGGER statements for one table.
+func auditTriggers(table, owner string, cols []string) []string {
+	softDelete := false
+	for _, c := range cols {
+		if c == "deleted_at" {
+			softDelete = true
+		}
+	}
+	row := func(x string) string {
+		var args []string
+		for _, c := range cols {
+			if auditSkipColumns[c] {
+				continue
+			}
+			v := x + "." + quoteIdent(c)
+			if jsonColumns[c] {
+				v = "json(" + v + ")"
+			}
+			args = append(args, quoteString(c), v)
+		}
+		return "json_object(" + strings.Join(args, ", ") + ")"
+	}
+	own := func(x string) string { return strings.ReplaceAll(owner, "X.", x+".") }
+	q := quoteIdent(table)
+	name := func(op string) string { return quoteIdent(auditPrefix + table + "_" + op) }
+	insert := `INSERT INTO change_log (user_id, table_name, row_id, op, before, after) VALUES `
+
+	updateOp := "'update'"
+	deleteOp := "'delete'"
+	if softDelete {
+		updateOp = `CASE WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN 'delete'
+			WHEN OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL THEN 'restore'
+			ELSE 'update' END`
+		deleteOp = "'purge'"
+	}
+	return []string{
+		fmt.Sprintf("CREATE TRIGGER %s AFTER INSERT ON %s BEGIN\n\t%s(%s, %s, NEW.rowid, 'insert', NULL, %s);\nEND",
+			name("insert"), q, insert, own("NEW"), quoteString(table), row("NEW")),
+		fmt.Sprintf("CREATE TRIGGER %s AFTER UPDATE ON %s WHEN %s IS NOT %s BEGIN\n\t%s(%s, %s, NEW.rowid, %s, %s, %s);\nEND",
+			name("update"), q, row("OLD"), row("NEW"), insert, own("NEW"), quoteString(table), updateOp, row("OLD"), row("NEW")),
+		fmt.Sprintf("CREATE TRIGGER %s AFTER DELETE ON %s BEGIN\n\t%s(%s, %s, OLD.rowid, %s, %s, NULL);\nEND",
+			name("delete"), q, insert, own("OLD"), quoteString(table), deleteOp, row("OLD")),
+	}
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryStrings(ctx context.Context, q querier, query string, args ...any) ([]string, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func quoteIdent(s string) string  { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+func quoteString(s string) string { return `'` + strings.ReplaceAll(s, `'`, `''`) + `'` }
