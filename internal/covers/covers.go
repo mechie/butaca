@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,28 @@ var Hosts = map[string]bool{
 	"covers.openlibrary.org": true,
 	"s4.anilist.co":          true,
 	"assets.hardcover.app":   true,
+}
+
+// redirectDomains may be redirected to from an allowed host: Open
+// Library serves covers from archive.org mirrors (ia800100.us.archive.org).
+var redirectDomains = []string{".archive.org"}
+
+func allowed(u *url.URL, redirect bool) bool {
+	if u.Scheme != "https" {
+		return false
+	}
+	h := u.Hostname()
+	if Hosts[h] {
+		return true
+	}
+	if redirect {
+		for _, d := range redirectDomains {
+			if strings.HasSuffix(h, d) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hostLimits: 2 requests/s per image host (docs/research/providers.md).
@@ -65,17 +88,28 @@ func (s *Store) client(host string) *provider.Client {
 	} else {
 		c = provider.NewClient("covers:"+host, s.UserAgent, hostLimits, nil, s.Log)
 	}
+	c.HTTP.CheckRedirect = checkRedirect
 	s.clients[host] = c
 	return c
 }
 
 var ErrHost = errors.New("cover host not allowed")
 
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 3 {
+		return fmt.Errorf("%w: too many redirects", provider.ErrRefused)
+	}
+	if !allowed(req.URL, true) {
+		return fmt.Errorf("%w: %w: redirect to %s", provider.ErrRefused, ErrHost, req.URL.Hostname())
+	}
+	return nil
+}
+
 // Download fetches rawURL and saves it as workID's cover, returning the
 // file name.
 func (s *Store) Download(ctx context.Context, workID int64, rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Scheme != "https" || !Hosts[u.Hostname()] {
+	if err != nil || !allowed(u, false) {
 		return "", fmt.Errorf("%w: %q", ErrHost, rawURL)
 	}
 	body, err := s.client(u.Hostname()).Do(ctx, provider.Request{URL: u.String()})

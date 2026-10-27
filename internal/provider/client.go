@@ -39,6 +39,9 @@ var (
 	ErrRateLimited = errors.New("provider rate limit")
 	// ErrNotFound: the provider has no such item (HTTP 404).
 	ErrNotFound = errors.New("not found at provider")
+	// ErrRefused wraps errors a caller's CheckRedirect returns to refuse a
+	// redirect; such requests aren't retried.
+	ErrRefused = errors.New("request refused")
 )
 
 // StatusError is an unexpected HTTP status from a provider.
@@ -64,6 +67,9 @@ type Client struct {
 	UserAgent string
 	Cache     *Cache // may be nil
 	Log       *slog.Logger
+	// OnResponse, if set, sees every response's headers, for providers
+	// that announce their remaining quota (Hardcover, AniList).
+	OnResponse func(status int, h http.Header)
 
 	// Now and Sleep are the clock; tests replace them.
 	Now   func() time.Time
@@ -207,9 +213,15 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 		if ctx.Err() != nil {
 			return nil, -1, ctx.Err()
 		}
+		if errors.Is(err, ErrRefused) {
+			return nil, -1, fmt.Errorf("%s: %w", c.Name, redactURL(err))
+		}
 		return nil, 0, fmt.Errorf("%s: %w", c.Name, redactURL(err))
 	}
 	defer resp.Body.Close()
+	if c.OnResponse != nil {
+		c.OnResponse(resp.StatusCode, resp.Header)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
@@ -393,4 +405,40 @@ func (c *Cache) Prune(ctx context.Context, now time.Time) (int64, error) {
 func BodyKey(endpoint string, body []byte) string {
 	sum := sha256.Sum256(body)
 	return "POST " + endpoint + " " + hex.EncodeToString(sum[:12])
+}
+
+// State keeps small per-provider values (e.g. an access token) in the
+// database, so they survive restarts. Values may be secret: never log
+// them.
+type State struct {
+	DB *sql.DB
+}
+
+// Get returns a value that hasn't expired.
+func (s *State) Get(ctx context.Context, provider, key string, now time.Time) (string, bool, error) {
+	var v string
+	err := s.DB.QueryRowContext(ctx, `SELECT value FROM provider_state WHERE provider = ? AND key = ?
+		AND (expires_at IS NULL OR expires_at > ?)`, provider, key, now.UTC().Format(tsLayout)).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
+// Set stores a value until expires (zero: no expiry).
+func (s *State) Set(ctx context.Context, provider, key, value string, expires time.Time) error {
+	var exp any
+	if !expires.IsZero() {
+		exp = expires.UTC().Format(tsLayout)
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO provider_state (provider, key, value, expires_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (provider, key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
+		provider, key, value, exp)
+	return err
+}
+
+// Delete forgets a value.
+func (s *State) Delete(ctx context.Context, provider, key string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM provider_state WHERE provider = ? AND key = ?`, provider, key)
+	return err
 }

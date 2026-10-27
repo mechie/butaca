@@ -1,0 +1,213 @@
+// Package igdb searches IGDB for games. Auth is a Twitch app access
+// token from client credentials, kept in provider_state and renewed a week
+// before it expires or when IGDB says it's invalid.
+//
+// Limits (docs/research/providers.md): 4 req/s with at most 8 open;
+// Butaca uses 3 req/s and 4 in flight.
+package igdb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mechie/butaca/internal/provider"
+)
+
+var Limits = provider.Limits{Interval: 334 * time.Millisecond, MaxInFlight: 4}
+
+// TokenLimits paces token requests, which happen about every two months.
+var TokenLimits = provider.Limits{Interval: 5 * time.Second, MaxInFlight: 1}
+
+const (
+	searchTTL   = 7 * 24 * time.Hour
+	fetchTTL    = 30 * 24 * time.Hour
+	renewBefore = 7 * 24 * time.Hour
+	imageBase   = "https://images.igdb.com/igdb/image/upload/t_cover_big/"
+	steamSource = 1 // external_game_source for Steam
+)
+
+// Source is the IGDB client.
+type Source struct {
+	Client       *provider.Client // api.igdb.com
+	Tokens       *provider.Client // id.twitch.tv
+	State        *provider.State
+	ClientID     string
+	ClientSecret string
+	Base         string
+	TokenURL     string
+}
+
+// New returns an IGDB source.
+func New(api, tokens *provider.Client, state *provider.State, clientID, secret string) *Source {
+	return &Source{
+		Client: api, Tokens: tokens, State: state, ClientID: clientID, ClientSecret: secret,
+		Base: "https://api.igdb.com/v4", TokenURL: "https://id.twitch.tv/oauth2/token",
+	}
+}
+
+func (s *Source) ID() string              { return "igdb" }
+func (s *Source) Types() []string         { return []string{"game"} }
+func (s *Source) Status() provider.Status { return s.Client.Status() }
+
+// token returns a valid access token, fetching a new one if needed.
+func (s *Source) token(ctx context.Context, renew bool) (string, error) {
+	now := s.Client.Now()
+	if !renew {
+		if t, ok, err := s.State.Get(ctx, "igdb", "token", now.Add(renewBefore)); err != nil || ok {
+			return t, err
+		}
+	}
+	q := url.Values{"client_id": {s.ClientID}, "client_secret": {s.ClientSecret}, "grant_type": {"client_credentials"}}
+	body, err := s.Tokens.Do(ctx, provider.Request{Method: http.MethodPost, URL: s.TokenURL + "?" + q.Encode()})
+	if err != nil {
+		return "", fmt.Errorf("igdb token: %w", err)
+	}
+	var resp struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil || resp.AccessToken == "" {
+		return "", errors.New("igdb token: unexpected response")
+	}
+	exp := now.Add(time.Duration(resp.ExpiresIn) * time.Second)
+	if err := s.State.Set(ctx, "igdb", "token", resp.AccessToken, exp); err != nil {
+		return "", err
+	}
+	return resp.AccessToken, nil
+}
+
+// query posts an Apicalypse query, renewing the token once if IGDB
+// rejects it.
+func (s *Source) query(ctx context.Context, endpoint, q string, ttl time.Duration, out any) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		tok, err := s.token(ctx, attempt > 0)
+		if err != nil {
+			return nil, err
+		}
+		body, err := s.Client.Do(ctx, provider.Request{
+			Method: http.MethodPost, URL: s.Base + "/" + endpoint, Body: []byte(q),
+			Header: http.Header{
+				"Client-ID":     {s.ClientID},
+				"Authorization": {"Bearer " + tok},
+				"Content-Type":  {"text/plain"},
+				"Accept":        {"application/json"},
+			},
+			CacheKey: provider.BodyKey(endpoint, []byte(q)), TTL: ttl,
+		})
+		var se *provider.StatusError
+		if errors.As(err, &se) && se.Status == http.StatusUnauthorized && attempt == 0 {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(body, out); err != nil {
+			return nil, fmt.Errorf("igdb: %w", err)
+		}
+		return body, nil
+	}
+}
+
+// quote makes a string safe inside an Apicalypse double-quoted literal.
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ").Replace(s) + `"`
+}
+
+type game struct {
+	ID               int64  `json:"id"`
+	Name             string `json:"name"`
+	FirstReleaseDate int64  `json:"first_release_date"`
+	Summary          string `json:"summary"`
+	Cover            *struct {
+		ImageID string `json:"image_id"`
+	} `json:"cover"`
+	Platforms []struct {
+		Name         string `json:"name"`
+		Abbreviation string `json:"abbreviation"`
+	} `json:"platforms"`
+	ExternalGames []struct {
+		UID    string `json:"uid"`
+		Source int    `json:"external_game_source"`
+	} `json:"external_games"`
+	Collections []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"collections"`
+}
+
+func (g game) candidate() provider.Candidate {
+	c := provider.Candidate{
+		Source: "igdb", ID: strconv.FormatInt(g.ID, 10), Type: "game", Title: g.Name, Overview: g.Summary,
+	}
+	if g.FirstReleaseDate > 0 {
+		c.ReleaseDate = provider.Date(time.Unix(g.FirstReleaseDate, 0).UTC().Format("2006-01-02"))
+	}
+	if g.Cover != nil && g.Cover.ImageID != "" {
+		c.CoverURL = imageBase + g.Cover.ImageID + ".jpg"
+	}
+	var plats []string
+	for _, p := range g.Platforms {
+		name := p.Abbreviation
+		if name == "" {
+			name = p.Name
+		}
+		plats = append(plats, name)
+	}
+	c.Hint = strings.Join(plats, ", ")
+	return c
+}
+
+const searchFields = "name,first_release_date,summary,cover.image_id,platforms.name,platforms.abbreviation"
+
+// Search finds games by name.
+func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	if typ != "game" {
+		return nil, fmt.Errorf("igdb: can't search %s", typ)
+	}
+	var games []game
+	q := "search " + quote(query) + "; fields " + searchFields + "; limit 15;"
+	if _, err := s.query(ctx, "games", q, searchTTL, &games); err != nil {
+		return nil, err
+	}
+	out := make([]provider.Candidate, 0, len(games))
+	for _, g := range games {
+		out = append(out, g.candidate())
+	}
+	return out, nil
+}
+
+// Fetch returns one game, with its Steam app ID if IGDB knows it.
+func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if typ != "game" || err != nil {
+		return nil, fmt.Errorf("igdb: bad %s id %q", typ, id)
+	}
+	var games []game
+	q := fmt.Sprintf("fields %s,collections.name,external_games.uid,external_games.external_game_source; where id = %d;", searchFields, n)
+	raw, err := s.query(ctx, "games", q, fetchTTL, &games)
+	if err != nil {
+		return nil, err
+	}
+	if len(games) == 0 {
+		return nil, provider.ErrNotFound
+	}
+	g := games[0]
+	ids := map[string]any{"igdb": g.ID}
+	for _, eg := range g.ExternalGames {
+		if eg.Source == steamSource && eg.UID != "" {
+			ids["steam"] = eg.UID
+			break
+		}
+	}
+	if len(g.Collections) > 0 {
+		ids["igdb_collection"] = g.Collections[0].ID
+	}
+	return &provider.Work{Candidate: g.candidate(), ExternalIDs: ids, Raw: raw}, nil
+}

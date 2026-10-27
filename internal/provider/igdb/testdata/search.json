@@ -1,0 +1,4 @@
+[
+ {"id":7001,"name":"Tidebreaker","first_release_date":1600300800,"summary":"Sail against the storm.","cover":{"id":1,"image_id":"co1abc"},"platforms":[{"id":6,"name":"PC (Microsoft Windows)","abbreviation":"PC"},{"id":130,"name":"Nintendo Switch","abbreviation":"Switch"}]},
+ {"id":7002,"name":"Tidebreaker","first_release_date":815011200,"platforms":[{"id":13,"name":"DOS"}]}
+]

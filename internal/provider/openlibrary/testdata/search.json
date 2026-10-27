@@ -1,0 +1,5 @@
+{"numFound":3,"start":0,"numFoundExact":true,"docs":[
+ {"key":"/works/OL1001W","title":"The Long Orbit","author_name":["Ada Quill"],"first_publish_year":2019,"cover_i":555,"edition_count":4},
+ {"key":"/works/OL1002W","title":"Orbit Tales","author_name":["Ada Quill","Ben Okafor"],"edition_count":1},
+ {"key":"/books/OL9M","title":"An edition, not a work"}
+]}
