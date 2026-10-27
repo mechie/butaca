@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -109,5 +110,41 @@ func TestParseClock(t *testing.T) {
 		if _, _, err := ParseClock(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestMirrorCovers(t *testing.T) {
+	src, dst := t.TempDir(), filepath.Join(t.TempDir(), "covers")
+	write := func(dir, name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(src, "1.jpg", "one")
+	write(src, "2.png", "two")
+	write(src, ".cover-123", "partial download")
+	if c, d, err := MirrorCovers(src, dst, true); err != nil || c != 2 || d != 0 {
+		t.Fatalf("first mirror: %d copied, %d deleted, %v", c, d, err)
+	}
+	if c, d, err := MirrorCovers(src, dst, true); err != nil || c != 0 || d != 0 {
+		t.Errorf("unchanged: %d copied, %d deleted, %v", c, d, err)
+	}
+	os.Remove(filepath.Join(src, "1.jpg"))
+	write(src, "3.jpg", "three")
+	if c, d, err := MirrorCovers(src, dst, true); err != nil || c != 1 || d != 1 {
+		t.Errorf("after changes: %d copied, %d deleted, %v", c, d, err)
+	}
+	names, _ := filepath.Glob(filepath.Join(dst, "*"))
+	if len(names) != 2 {
+		t.Errorf("backup holds %v", names)
+	}
+	// Without prune (restoring), nothing is deleted.
+	os.Remove(filepath.Join(src, "2.png"))
+	if _, d, err := MirrorCovers(src, dst, false); err != nil || d != 0 {
+		t.Errorf("copy-only deleted %d, %v", d, err)
+	}
+	// No covers yet is fine.
+	if _, _, err := MirrorCovers(filepath.Join(t.TempDir(), "missing"), dst, true); err != nil {
+		t.Errorf("missing source: %v", err)
 	}
 }

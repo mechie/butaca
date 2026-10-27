@@ -12,9 +12,11 @@ this repo.
 
 M0 and M1 (core tracking by hand) are done; see `README.md` for what
 exists and how it runs. M2 (metadata) is in progress: the provider client,
-response cache, covers, TMDB, Hardcover, Open Library and IGDB are in.
-Next: AniList (anime seasons from SEQUEL chains; manga), and the refresh
-job that keeps TMDB data under 6 months old. Read `docs/research/providers.md` first.
+response cache, covers, TMDB, Hardcover, Open Library, IGDB and AniList
+(manga) are in.
+The jobs table and the refresh that keeps TMDB data under its age limit
+are in too. Next: anime shows from AniList's SEQUEL chains (see the open
+question in `private/decisions.md`). Read `docs/research/providers.md` first.
 
 ## Read first
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -57,9 +58,9 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 			ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, is_custom)
-				VALUES (?, ?, ?, ?, ?, ?, 0)`,
-				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata))
+			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, is_custom)
+				VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, 0)`,
+				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata))
 			if err != nil {
 				return err
 			}
@@ -149,4 +150,70 @@ func (s *Store) CatalogEntry(ctx context.Context, userID int64, typ, source, id 
 		return 0, nil
 	}
 	return entryID, err
+}
+
+// WorkRef names a provider work for background jobs.
+type WorkRef struct {
+	ID       int64
+	Type     string
+	SourceID string // the work's ID at the provider
+	Cover    string // current cover file, if any
+}
+
+// ProviderWorks returns the live, top-level works from source whose
+// metadata was fetched before cutoff (or never).
+func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
+		var w WorkRef
+		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+	}, `SELECT id, type, CAST(external_ids ->> ? AS TEXT), coalesce(cover_path, '') FROM works
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
+		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
+		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format("2006-01-02T15:04:05Z"))
+}
+
+// Work returns a work's provider reference.
+func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
+	var w WorkRef
+	err := s.DB.QueryRowContext(ctx, `SELECT id, type, coalesce(CAST(external_ids ->> ? AS TEXT), ''), coalesce(cover_path, '')
+		FROM works WHERE id = ? AND deleted_at IS NULL`, "$."+source, id).Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+	if errors.Is(err, sql.ErrNoRows) {
+		return w, ErrNotFound
+	}
+	return w, err
+}
+
+// RefreshWork stores newly fetched provider data for a work: titles,
+// release date, IDs (merged), the snapshot, and any new seasons. Seasons
+// that went away are kept: passes may point at them.
+func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
+	if w.Title == "" {
+		return fmt.Errorf("refresh of work %d: no title", workID)
+	}
+	ids, err := json.Marshal(w.ExternalIDs)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
+			external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+			WHERE id = ? AND is_custom = 0`,
+			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), workID)); err != nil {
+			return err
+		}
+		for _, se := range w.Seasons {
+			if _, err := ensureSeason(ctx, tx, workID, se); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// DropProviderData forgets a work's provider snapshot and cover (when it
+// can't be refreshed in time, under TMDB's terms). Titles, IDs and every
+// bit of user data stay.
+func (s *Store) DropProviderData(ctx context.Context, workID int64) error {
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
+		updated_at = `+nowSQL+` WHERE id = ?`, workID))
 }

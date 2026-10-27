@@ -1,0 +1,204 @@
+// Package refresh keeps provider data fresh in the background: it
+// re-fetches works whose snapshot is getting old, retries cover downloads,
+// and, for providers whose terms cap how long data may be kept (TMDB: 6
+// months), drops what couldn't be refreshed in time. User data is never
+// touched.
+package refresh
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Job kinds.
+const (
+	KindRefresh = "refresh_work"
+	KindCover   = "cover"
+)
+
+// Refresher holds what the jobs need.
+type Refresher struct {
+	Store   *store.Store
+	Queue   *jobs.Queue
+	Sources []provider.Source
+	Covers  *covers.Store // nil: no covers
+	Log     *slog.Logger
+	// MaxAge caps how old a source's data may get, by source ID; 0 or
+	// missing means no cap. Works are refreshed Lead before the cap.
+	MaxAge map[string]time.Duration
+	Lead   time.Duration
+	Now    func() time.Time
+}
+
+func (r *Refresher) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *Refresher) source(id string) provider.Source {
+	for _, s := range r.Sources {
+		if s.ID() == id {
+			return s
+		}
+	}
+	return nil
+}
+
+// Handlers returns the job handlers to register with a jobs.Runner.
+func (r *Refresher) Handlers() map[string]jobs.Handler {
+	return map[string]jobs.Handler{
+		KindRefresh: r.refresh,
+		KindCover:   r.cover,
+	}
+}
+
+type refreshJob struct {
+	WorkID int64  `json:"work_id"`
+	Source string `json:"source"`
+}
+
+type coverJob struct {
+	WorkID int64  `json:"work_id"`
+	URL    string `json:"url"`
+}
+
+func workKey(id int64) string { return "work:" + strconv.FormatInt(id, 10) }
+
+// QueueCover schedules a cover download (e.g. after one failed while the
+// user waited).
+func (r *Refresher) QueueCover(ctx context.Context, workID int64, url string) error {
+	return r.Queue.Enqueue(ctx, KindCover, workKey(workID), coverJob{workID, url}, r.now().Add(time.Minute))
+}
+
+// Schedule queues refreshes for works nearing their source's cap and
+// drops the data of works past it. Run it daily.
+func (r *Refresher) Schedule(ctx context.Context) error {
+	now := r.now()
+	for src, maxAge := range r.MaxAge {
+		if maxAge <= 0 {
+			continue
+		}
+		lead := min(r.Lead, maxAge/2)
+		// Past the cap: drop. A refresh may still be queued; if it
+		// succeeds later the data comes back.
+		expired, err := r.Store.ProviderWorks(ctx, src, now.Add(-maxAge))
+		if err != nil {
+			return err
+		}
+		for _, w := range expired {
+			if err := r.drop(ctx, w); err != nil {
+				return err
+			}
+			r.Log.Warn("refresh: dropped provider data past its age limit", "source", src, "work", w.ID)
+		}
+		stale, err := r.Store.ProviderWorks(ctx, src, now.Add(-(maxAge - lead)))
+		if err != nil {
+			return err
+		}
+		if r.source(src) == nil {
+			if len(stale) > 0 {
+				r.Log.Warn("refresh: provider not configured; its data will be dropped at the age limit", "source", src, "works", len(stale))
+			}
+			continue
+		}
+		// Spread them out a little rather than all at once.
+		for i, w := range stale {
+			at := now.Add(time.Duration(i) * 10 * time.Second)
+			if err := r.Queue.Enqueue(ctx, KindRefresh, workKey(w.ID), refreshJob{w.ID, src}, at); err != nil {
+				return err
+			}
+		}
+		if len(stale) > 0 {
+			r.Log.Info("refresh: queued", "source", src, "works", len(stale))
+		}
+	}
+	return nil
+}
+
+func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
+	if err := r.Store.DropProviderData(ctx, w.ID); err != nil {
+		return err
+	}
+	if w.Cover != "" && r.Covers != nil {
+		if err := os.Remove(filepath.Join(r.Covers.Dir, w.Cover)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error {
+	var j refreshJob
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	src := r.source(j.Source)
+	if src == nil {
+		return jobs.Permanent(fmt.Errorf("source %q not configured", j.Source))
+	}
+	w, err := r.Store.Work(ctx, j.WorkID, j.Source)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && w.SourceID == "") {
+		return jobs.Permanent(fmt.Errorf("work %d gone or not from %s", j.WorkID, j.Source))
+	}
+	if err != nil {
+		return err
+	}
+	fetched, err := src.Fetch(provider.Fresh(ctx), w.Type, w.SourceID)
+	if errors.Is(err, provider.ErrNotFound) {
+		// The provider deleted it. Under a cap, the data has to go.
+		if r.MaxAge[j.Source] > 0 {
+			return r.drop(ctx, w)
+		}
+		return jobs.Permanent(err)
+	}
+	if err != nil {
+		return err
+	}
+	cw := store.CatalogWork{
+		Type: w.Type, Title: fetched.Title, OriginalTitle: fetched.OriginalTitle, ReleaseDate: fetched.ReleaseDate,
+		Source: j.Source, ExternalIDs: fetched.ExternalIDs, Metadata: fetched.Raw,
+	}
+	for _, se := range fetched.Seasons {
+		cw.Seasons = append(cw.Seasons, store.CatalogSeason{Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs})
+	}
+	if err := r.Store.RefreshWork(ctx, w.ID, cw); err != nil {
+		return err
+	}
+	// A cover dropped at the cap (or never fetched) comes back.
+	if w.Cover == "" && fetched.CoverURL != "" && r.Covers != nil {
+		return r.QueueCover(ctx, w.ID, fetched.CoverURL)
+	}
+	return nil
+}
+
+func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
+	var j coverJob
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	if r.Covers == nil {
+		return nil
+	}
+	name, err := r.Covers.Download(ctx, j.WorkID, j.URL)
+	if errors.Is(err, covers.ErrHost) || errors.Is(err, provider.ErrNotFound) {
+		return jobs.Permanent(err)
+	}
+	if err != nil {
+		return err
+	}
+	return r.Store.SetCover(ctx, j.WorkID, name)
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -27,9 +28,10 @@ type Config struct {
 	AllowedLogins []string
 	Log           *slog.Logger
 	Version       string
-	Now           func() time.Time  // nil: time.Now
-	Sources       []provider.Source // configured metadata providers
-	Covers        *covers.Store     // nil: no cover downloads
+	Now           func() time.Time   // nil: time.Now
+	Sources       []provider.Source  // configured metadata providers
+	Covers        *covers.Store      // nil: no cover downloads
+	Refresh       *refresh.Refresher // nil: failed cover downloads aren't retried
 }
 
 // New returns the app's root handler.
