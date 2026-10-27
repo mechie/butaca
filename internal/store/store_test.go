@@ -286,6 +286,29 @@ func TestBacklog(t *testing.T) {
 	if got := games(); !slices.Equal(got, []string{"G3", "G2", "G1"}) {
 		t.Errorf("top: %v", got)
 	}
+	// Drag and drop: above another entry, or to the end.
+	check(t, s.PlaceBacklog(ctx, u, g1, g3))
+	if got := games(); !slices.Equal(got, []string{"G1", "G3", "G2"}) {
+		t.Errorf("G1 above G3: %v", got)
+	}
+	check(t, s.PlaceBacklog(ctx, u, g1, g2))
+	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
+		t.Errorf("G1 above G2: %v", got)
+	}
+	check(t, s.PlaceBacklog(ctx, u, g1, g2)) // already there: no-op
+	check(t, s.PlaceBacklog(ctx, u, g3, 0))
+	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
+		t.Errorf("G3 to the end: %v", got)
+	}
+	if err := s.PlaceBacklog(ctx, u, g1, 999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("above a missing entry: %v", err)
+	}
+	check(t, s.MoveBacklog(ctx, u, g3, MoveTop))
+	check(t, s.MoveBacklog(ctx, u, g1, MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g2, MoveBottom))
+	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
+		t.Errorf("reset: %v", got)
+	}
 	// The book stays where it was relative to everything.
 	all := titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0)))
 	if len(all) != 4 || !slices.Contains(all, "B1") {

@@ -296,8 +296,20 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move")); err != nil {
+	var err error
+	if r.PostFormValue("before") != "" {
+		// A drag and drop (app.js): above that entry.
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, formID(r.PostForm, "before"))
+	} else {
+		err = s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move"))
+	}
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if r.PostFormValue("js") == "1" {
+		// app.js has already moved the row; no page to draw.
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirect(w, r, "/backlog")

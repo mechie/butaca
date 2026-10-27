@@ -244,6 +244,16 @@ func TestBacklogPage(t *testing.T) {
 	if loc := c.post(a+"/move", form("move", "up", "back", "//evil.example")); loc != "/backlog" {
 		t.Errorf("redirected to %s", loc)
 	}
+	// A drag and drop from app.js: above another row, no page back.
+	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/"), "js", "1"))
+	if w.Code != http.StatusNoContent {
+		t.Errorf("drop: %d", w.Code)
+	}
+	got = strings.Join(order(), ",")
+	if got != "Quiet Valley</a>,Hollow Lanterns</a>,Starfall Tactics</a>" {
+		t.Errorf("after drop %s", got)
+	}
+	contains(t, "drag markup", c.get("/backlog?type=game"), "data-reorder", `data-id="`)
 }
 
 func TestShowSeasons(t *testing.T) {
