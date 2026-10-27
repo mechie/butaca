@@ -298,3 +298,22 @@ func TestProviderNames(t *testing.T) {
 		}
 	}
 }
+
+func TestImportKeepLines(t *testing.T) {
+	code, out, errOut := runCmd(t, "import", "keep", "-lines", "../../internal/keep/testdata/export.json")
+	if code != 0 {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	if n := strings.Count(out, "\n"); n != 15 {
+		t.Errorf("%d output lines, want 10 lines + 5 skipped", n)
+	}
+	if !strings.Contains(errOut, "5 notes, 10 lines, 5 skipped") || !strings.Contains(errOut, "watch 2024") {
+		t.Errorf("summary %q", errOut)
+	}
+	if code, _, _ := runCmd(t, "import", "keep", "missing.json"); code != 2 {
+		t.Errorf("without -lines: %d", code)
+	}
+	if code, _, _ := runCmd(t, "import", "keep", "-lines", "missing.json"); code != 1 {
+		t.Errorf("missing file: %d", code)
+	}
+}

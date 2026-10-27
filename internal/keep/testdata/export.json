@@ -1,0 +1,15 @@
+{"color":"DEFAULT","isTrashed":false,"isPinned":false,"isArchived":true,"title":"Watchlist (2024)","createdTimestampUsec":1704067200000000,"userEditedTimestampUsec":1735000000000000,"labels":[],"listContent":[
+ {"textHtml":"<p>Paper Moons S2</p>","text":"Paper Moons S2","isChecked":false},
+ {"textHtml":"","text":"~ Iron Garden (ongoing)","isChecked":false},
+ {"textHtml":"","text":"","isChecked":false},
+ {"textHtml":"","text":"Northbound (w/ Sam)","isChecked":true},
+ {"textHtml":"","text":"northbound  (W/ Sam)","isChecked":true},
+ {"textHtml":"","text":"Paper Moons S1 (gave up 2 eps in)","isChecked":true}
+]}
+{"color":"DEFAULT","isTrashed":false,"isPinned":true,"isArchived":false,"title":"Readlist (2025)","createdTimestampUsec":1735689600000000,"userEditedTimestampUsec":1760000000000000,"labels":[],"listContent":[
+ {"text":"~The Long Orbit [via Jordan]","isChecked":false},
+ {"text":"Salt and Static (audiobook, reread)","isChecked":true}
+]}
+{"color":"DEFAULT","isTrashed":false,"isPinned":false,"isArchived":false,"title":"Boardgame Log (2025)","createdTimestampUsec":1735689600000000,"userEditedTimestampUsec":1760000000000000,"labels":[],"textContent":"Template: date - game (who played, result)\n01/10 - Harbor Lights (Sam, Jordan, I won with 82 points)\n\n??/?? - Harbor Lights (crew, lost)\r\n"}
+{"color":"DEFAULT","isTrashed":true,"isPinned":false,"isArchived":false,"title":"Gamelist (2023)","createdTimestampUsec":1672531200000000,"userEditedTimestampUsec":1672531200000000,"labels":[],"listContent":[{"text":"Tidebreaker","isChecked":false}]}
+{"color":"DEFAULT","isTrashed":false,"isPinned":false,"isArchived":false,"title":"Groceries","createdTimestampUsec":1672531200000000,"userEditedTimestampUsec":1672531200000000,"labels":[],"listContent":[{"text":"Milk","isChecked":false}]}
