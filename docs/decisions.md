@@ -3,6 +3,33 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Catalan
+- **The UI is fully translated**, and `TestCatalogs` (part of
+  `go test ./...`, so CI) fails when `ca.go` lacks an ID from `en.go` or
+  has one `en.go` doesn't, or when a translation drops or mistypes one of
+  the English message's arguments (each is filled with a sample value
+  that must show up). The fallback to English stays for robustness, not
+  as a way to ship untranslated text.
+- **Every tested page is rendered in Catalan too**: the web tests'
+  client fetches each page again with `Accept-Language: ca` and fails on
+  `[id]` or on English catalog text, which would mean a page used the
+  wrong printer.
+- **Language setting**: `users.locale` (from the first schema) is NULL for
+  "same as the browser", the default, or `en`/`ca`. Settings has a plain
+  select; an unknown value resets to the browser's.
+- **Dates**: short month names as CLDR has them (`gen.`, `febr.`, `març`
+  …). A month alone is "oct. 2026"; after a day the month takes "de" or
+  "d'" ("4 de març 2026", "12 d'oct. 2026"), so `date.format.day` uses
+  its own `month.of.N` messages (English repeats the short names).
+  Decimal comma; "%d %%" with a space, as Catalan writes it.
+- **Wording**: imperative and "tu", as in most Catalan software (Desa,
+  Cancel·la, Elimina). A pass is a "vegada"; the backlog is "Pendents";
+  given up is "Ho he deixat". Status labels are masculine ("Acabat"),
+  read as agreeing with "element".
+- **Not yet**: provider metadata in Catalan (localized titles and
+  descriptions where TMDB and others offer them). It touches the
+  response cache and every provider, so it is its own change.
+
 ### 2026-10-28: Android share target
 The manifest's `share_target` sends what another app shares to
 `GET /share?title=…&text=…&url=…`.
