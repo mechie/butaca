@@ -188,7 +188,22 @@ func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Ti
 	}, `SELECT id, type, CAST(external_ids ->> ? AS TEXT), coalesce(cover_path, '') FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
 		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
-		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format("2006-01-02T15:04:05Z"))
+		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format(tsLayout))
+}
+
+// AiringTMDBShows returns the TMDB shows still in production (new
+// seasons may come) whose snapshot is older than cutoff, stalest first.
+func (s *Store) AiringTMDBShows(ctx context.Context, cutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
+		var w WorkRef
+		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works
+		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
+		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL
+		AND (metadata ->> '$.in_production' = 1
+			OR metadata ->> '$.status' IN ('Returning Series', 'In Production', 'Planned', 'Pilot'))
+		AND (metadata_at IS NULL OR metadata_at < ?)
+		ORDER BY metadata_at, id`, cutoff.UTC().Format(tsLayout))
 }
 
 // Work returns a work's provider reference.
