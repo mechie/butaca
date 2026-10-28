@@ -21,8 +21,9 @@ The Keep import's custom works are matched to providers afterwards
   Board games (no BGG yet), live events and other aren't matched.
   **Anime shows aren't matched to AniList**: Keep doesn't say which shows
   are anime, and its season numbers need mapping onto AniList's season
-  entries. A show gets TMDB candidates only; keep an anime show as
-  entered for now.
+  entries. A show gets TMDB candidates only and always goes to review
+  (a trial auto-accepted anime shows as TMDB shows); keep an anime show
+  as entered for now.
 - **Scoring** (standard library only): titles are normalized (case,
   accents, punctuation, "&", roman numerals II–IX, a leading article in
   six languages); similarity is the mean of an edit-distance ratio of the

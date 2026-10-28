@@ -288,3 +288,16 @@ func TestNoProvider(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestAutoAccept(t *testing.T) {
+	clear := []store.MatchCandidate{{Source: "tmdb", ID: "1", Score: 1}, {Source: "tmdb", ID: "2", Score: 0.5}}
+	if !autoAccept("movie", false, clear) {
+		t.Error("a clear movie match went to review")
+	}
+	if autoAccept("movie", true, clear) {
+		t.Error("an unsure line was accepted")
+	}
+	if autoAccept("show", false, clear) {
+		t.Error("a show was accepted without review")
+	}
+}
