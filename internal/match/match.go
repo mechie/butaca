@@ -161,7 +161,7 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 			break
 		}
 	}
-	if Decisive(cands) && !mt.Hints.Uncertain {
+	if autoAccept(mt.Type, mt.Hints.Uncertain, cands) {
 		best := cands[0]
 		_, err := m.Accept(ctx, j.UserID, mt.ID, best.Source, best.ID, "auto", best.Score)
 		if errors.Is(err, store.ErrNotFound) {
@@ -176,6 +176,14 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 		cands = cands[:keepCandidates]
 	}
 	return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, cands, "")
+}
+
+// autoAccept reports whether a match can be accepted without review: a
+// decisive best candidate, for a line that wasn't itself unsure. Shows
+// always go to review for now: some are anime, whose seasons come from
+// AniList, and nothing tells them apart from TMDB shows yet.
+func autoAccept(typ string, uncertain bool, ranked []store.MatchCandidate) bool {
+	return Decisive(ranked) && !uncertain && typ != "show"
 }
 
 // Rank sorts candidates best first (ties keep the provider's order).
