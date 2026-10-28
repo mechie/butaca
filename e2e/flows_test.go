@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 )
 
@@ -202,6 +205,88 @@ func TestBacklogOrder(t *testing.T) {
 	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
 		t.Errorf("home's up next: %q, want %q", got, want)
 	}
+}
+
+// dragRow drags a backlog row by its handle with a finger and drops it at
+// frac (0 top, 1 bottom) of row onto's height.
+func (s *session) dragRow(id, onto string, frac float64) {
+	s.t.Helper()
+	handle := `ol.backlog ` + row(id) + ` .handle`
+	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
+	args, _ := json.Marshal([]any{handle, `ol.backlog ` + row(onto), frac})
+	at := step(s, "measure the drag", chromedp.Evaluate[[]float64](`(([h, onto, frac]) => {
+		document.querySelector("ol.backlog").scrollIntoView({block: "center"});
+		const a = document.querySelector(h).getBoundingClientRect();
+		const b = document.querySelector(onto).getBoundingClientRect();
+		return [a.x + a.width / 2, a.y + a.height / 2, b.y + b.height * frac];
+	})(`+string(args)+`)`))
+	touch := func(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chromedp.Void] {
+		return chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			var points []*input.TouchPoint
+			if typ != input.DispatchTouchEventTypeTouchEnd {
+				points = []*input.TouchPoint{{X: x, Y: y}}
+			}
+			_, err := cdp.Call(ctx, tg, input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: typ, TouchPoints: points})
+			return err
+		})
+	}
+	x, y, to := at[0], at[1], at[2]
+	s.taps++
+	step(s, "drag "+id, chromedp.Steps(
+		touch(input.DispatchTouchEventTypeTouchStart, x, y),
+		touch(input.DispatchTouchEventTypeTouchMove, x, (y+to)/2),
+		touch(input.DispatchTouchEventTypeTouchMove, x, to),
+		touch(input.DispatchTouchEventTypeTouchEnd, 0, 0),
+	))
+}
+
+func TestBacklogDrag(t *testing.T) {
+	s := start(t)
+	names := map[string]string{}
+	var ids []string
+	for _, title := range []string{"Fern Gully Run", "Brass Comet", "Low Tide Club"} {
+		s.addByHand("game", title, "backlog", "")
+		names[s.entryID()] = title
+		ids = append(ids, s.entryID())
+	}
+	a, b, c := ids[0], ids[1], ids[2]
+	order := func(want ...string) {
+		t.Helper()
+		var titles []string
+		for _, id := range want {
+			titles = append(titles, names[id])
+		}
+		if got := s.texts(`ol.backlog li.row a.title`); !slices.Equal(got, titles) {
+			t.Errorf("backlog: %q, want %q", got, titles)
+		}
+	}
+	// app.js enables the first row's top and up buttons only once the
+	// server has taken the move, so a new first row's disabled buttons
+	// say the drop is saved.
+	saved := func(first, was string) {
+		t.Helper()
+		step(s, "the move to be saved", chromedp.WaitReady(chromedp.CSS(row(first)+` button[value=up][disabled]`)))
+		if s.count(row(was)+` button[value=top][disabled]`) != 0 {
+			t.Errorf("the old first row's top button is still disabled")
+		}
+	}
+
+	s.open("/backlog?type=game")
+	if n := s.count(`ol.backlog .handle`); n != 3 {
+		t.Fatalf("%d drag handles, want 3", n)
+	}
+	s.dragRow(c, a, 0.25) // to the top
+	order(c, a, b)
+	saved(c, a)
+	s.dragRow(c, b, 0.75) // to the bottom
+	order(a, b, c)
+	saved(a, c)
+	s.dragRow(a, b, 0.75) // between two rows
+	order(b, a, c)
+	saved(b, a)
+
+	s.open("/backlog?type=game")
+	order(b, a, c)
 }
 
 func TestPeopleCompanionsAndAliases(t *testing.T) {
