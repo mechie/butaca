@@ -30,6 +30,9 @@ owner, dataset or server are recorded privately, not here.
   only pass, and isn't marked as a repeat; they never go down. Steam only
   reports lifetime playtime, so on a replay it would count every earlier
   playthrough: replays, and finished passes, keep hours by hand.
+- **Platform**: what comes from Steam is played on PC: the log sheet
+  opened from the inbox says so, and a synced pass without a platform
+  gets "PC".
 - **Sync**: a `steam_sync` job per user (jobs table), queued by the daily
   chores, on saving a Steam ID, and by "Sync now" (which also pulls a
   waiting retry forward). One Steam call per sync, no response cache.

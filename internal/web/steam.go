@@ -218,7 +218,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		if then == afterDone {
 			status = "done"
 		}
-		q := url.Values{"status": {status}}
+		q := url.Values{"status": {status}, "platform": {store.SteamPlatform}}
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}
