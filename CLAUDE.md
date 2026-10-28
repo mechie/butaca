@@ -29,7 +29,9 @@ and from the Keep import; provider-filled ones later). The Steam
 import is in (daily sync, inbox, hours onto first playthroughs), and so is
 the full export (`butaca export`, Settings; its CSV import isn't built).
 Left in M4: BGG (token pending). Of M6, year rankings and the Android share target
-(`/share`, `internal/sharelink`) are in. Read `docs/research/providers.md` first.
+(`/share`, `internal/sharelink`) are in. M5: the UI is fully in Catalan
+(Settings → Language); provider metadata in Catalan is still to do. Read
+`docs/research/providers.md` first.
 
 ## Read first
 
@@ -70,8 +72,10 @@ When in doubt, put it in `private/`.
 - **No Node, no npm, no build step** for the frontend. Pages must work
   without JavaScript.
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
-  the English message to `internal/i18n/en.go` (a test fails on unknown
-  IDs and on `[id]` in rendered pages).
+  the English message to `internal/i18n/en.go` and its Catalan
+  translation to `ca.go` (tests fail on unknown IDs, on an ID missing
+  from either catalog, and on `[id]` or English text in pages rendered
+  in Catalan).
 - **Every store method takes the user ID** and scopes its query by it,
   including lookups by ID from a URL.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by

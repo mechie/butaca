@@ -22,6 +22,8 @@ in a Steam inbox where you pick what to track, and tracked games' hours
 follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
 drag or buttons, and the Android share target: share a link from any app
 to Butaca and it lands in the backlog with a "Recommended by" prompt.
+From M5: the whole UI in Catalan as well as English; Settings → Language
+picks one, or follows the browser's language (the default).
 
 ## Commands
 
@@ -212,7 +214,8 @@ hardening, migrations, change-log triggers, snapshots, restore),
 is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 (every read and write the app makes, scoped to the signed-in user),
 `internal/fuzzy` (partial dates), `internal/rank` (backlog and year-ranking sort keys),
-`internal/i18n` (message catalogs; every UI string goes through it),
+`internal/i18n` (English and Catalan message catalogs and date/number
+formats; every UI string goes through it),
 `internal/provider` (the shared client every provider call goes through:
 pacing, backoff, circuit breaker, response cache) with one package per
 provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
