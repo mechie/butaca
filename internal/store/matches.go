@@ -49,6 +49,9 @@ type KeepHints struct {
 	Links       []string `json:"links,omitempty"`
 	Uncertain   bool     `json:"uncertain,omitempty"`
 	Doubts      []string `json:"doubts,omitempty"`
+	Anime       bool     `json:"anime,omitempty"`
+	// SeasonTitles are seasons' own names (an arc), by Keep's number.
+	SeasonTitles map[int]string `json:"season_titles,omitempty"`
 }
 
 // MatchCandidate is a provider search hit kept for review, with its score.
