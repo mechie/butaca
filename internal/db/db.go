@@ -61,6 +61,22 @@ func OpenReadOnly(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// OpenImmutable opens a SQLite file that isn't Butaca's (an import's
+// source, untrusted) for reading only, hardened as OpenReadOnly, and
+// immutable: SQLite takes no locks and creates nothing next to it (no
+// -journal, -wal or -shm), so the file is never touched.
+func OpenImmutable(ctx context.Context, path string) (*sql.DB, error) {
+	db, err := driver.Open(dsn(path, "mode=ro&immutable=1&_pragma=query_only(1)"), hardenReadOnly)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open %s read-only: %w", path, err)
+	}
+	return db, nil
+}
+
 func hardenReadOnly(c *sqlite3.Conn) error {
 	c.Limit(sqlite3.LIMIT_ATTACHED, 0)
 	return c.SetAuthorizer(readOnlyAuthorizer)

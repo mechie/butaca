@@ -28,11 +28,12 @@ twelve acceptance questions have a UI path. Collections are in (by hand
 and from the Keep import; provider-filled ones later). The Steam
 import is in (daily sync, inbox, hours onto first playthroughs), and so is
 the full export (`butaca export`, Settings; its CSV import isn't built).
-Left in M4: BGG (token pending). Of M6, year rankings and the Android share target
-(`/share`, `internal/sharelink`) are in, and `butaca mcp` (`internal/mcp`), a
-local read-only MCP server over stdio, and remote MCP (opt-in: a Funnel
-sidecar, `internal/remote` and `internal/oauth`; not deployed yet;
-`docs/research/mcp.md`). M5: the UI is fully in Catalan
+Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
+(`/share`, `internal/sharelink`), the AntennaPod import of podcast history
+(`butaca import antennapod`, `internal/antennapod`), and `butaca mcp`
+(`internal/mcp`), a local read-only MCP server over stdio, and remote MCP
+(opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
+deployed yet; `docs/research/mcp.md`) are in. M5: the UI is fully in Catalan
 (Settings → Language); provider metadata in Catalan is still to do. Read
 `docs/research/providers.md` first.
 

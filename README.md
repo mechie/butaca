@@ -46,6 +46,10 @@ butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would ma
 butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
 butaca import keep -rollback -login L          trash everything a Keep import created
 butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
+butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
+butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
+butaca import antennapod -rollback -login L    trash what AntennaPod imports added
+butaca import antennapod -match -login L       same as import keep -match (both imports' works)
 butaca export -login L [-format json|csv] [-o FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
@@ -146,7 +150,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_ADDR` | `:8080` | `host:port`, or `unix:/path` for a Unix socket (the compose setup). |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
-| `TZ` | UTC | Time zone for snapshot names and the schedule. |
+| `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
 | `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; data that couldn't be refreshed in time is dropped (the snapshot and cover, never your entries). **TMDB's terms allow at most 6 months: anything above ~180, or `0` (no limit), breaks them.** |
