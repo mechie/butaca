@@ -85,9 +85,9 @@ func writeBackup(t *testing.T, path string, feeds []fd) {
 	}
 }
 
-// exampleFeeds: invented podcasts covering each rule. The newest listen
-// is 2026-09-30, so "ended" is before 2025-09-30 and "recent" after
-// 2026-03-31.
+// exampleFeeds: invented podcasts covering each rule. The backup's
+// newest timestamp is 2026-10-01 (an episode), so "ended" means nothing
+// new since 2026-07-03 and "recent" means heard after 2026-03-31.
 func exampleFeeds() []fd {
 	hour := time.Hour
 	return []fd{
@@ -113,7 +113,8 @@ func exampleFeeds() []fd {
 			{pub: "2024-06-08T08:00:00Z", read: 0, duration: hour, played: 30 * time.Second, last: "2026-08-01T10:00:00Z"},
 			{pub: "2026-08-01T08:00:00Z", read: -1, duration: hour},
 		}},
-		// Archived with every episode played: done, though recent.
+		// Every episode played, nothing new for over 90 days: done,
+		// archived or not.
 		{title: "Short Run", url: "https://feeds.example.com/short-run.rss", state: Archived, eps: []ep{
 			{pub: "2026-05-01T08:00:00Z", read: 1, duration: hour, played: hour, last: "2026-05-02T10:00:00Z"},
 		}},
@@ -125,9 +126,15 @@ func exampleFeeds() []fd {
 		{title: "Members Hour", url: "https://members.example.com/rss/members?auth=abc123", eps: []ep{
 			{pub: "2026-09-01T08:00:00Z", read: 1, duration: hour, played: hour, last: "2026-09-10T10:00:00Z"},
 		}},
-		// Subscribed, all marked played by hand, never heard: skipped.
+		// Every episode played, but one came out in the last 90 days:
+		// not done yet.
+		{title: "Recent Run", url: "https://feeds.example.com/recent-run.rss", eps: []ep{
+			{pub: "2026-08-15T08:00:00Z", read: 1, duration: hour, played: hour, last: "2026-08-16T10:00:00Z"},
+		}},
+		// Subscribed, all marked played by hand, never heard: skipped. Its
+		// episode is the backup's newest timestamp.
 		{title: "Quiet Feed", url: "https://feeds.example.com/quiet.rss", eps: []ep{
-			{pub: "2026-01-01T08:00:00Z", read: 1, duration: hour},
+			{pub: "2026-10-01T08:00:00Z", read: 1, duration: hour},
 		}},
 		// A local folder: skipped.
 		{title: "Phone recordings", url: "antennapod_local:content://folder", eps: []ep{
@@ -155,7 +162,7 @@ func TestReadAndAssemble(t *testing.T) {
 	if files, _ := os.ReadDir(filepath.Dir(path)); len(files) != 1 {
 		t.Errorf("files next to the backup: %v", files)
 	}
-	if len(feeds) != 8 || feeds[2].Title != "Old Wires (archive)" || feeds[0].Episodes != 3 || feeds[0].Played != 2 {
+	if len(feeds) != 9 || feeds[2].Title != "Old Wires (archive)" || feeds[0].Episodes != 3 || feeds[0].Played != 2 {
 		t.Fatalf("feeds %+v", feeds)
 	}
 
@@ -164,7 +171,7 @@ func TestReadAndAssemble(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := Assemble(feeds, madrid)
-	if got := p.AsOf.Format(time.RFC3339); got != "2026-09-30T19:00:01Z" {
+	if got := p.AsOf.Format(time.RFC3339); got != "2026-10-01T08:00:00Z" {
 		t.Errorf("as of %s", got)
 	}
 	type want struct {
@@ -178,6 +185,7 @@ func TestReadAndAssemble(t *testing.T) {
 		"The Lighthouse Case": {StatusDone, false, "2024-02-01", "2024-03-05", []int{2024}},
 		"Old Wires (archive)": {StatusPaused, false, "2025-01-15", "", []int{2025}},
 		"Short Run":           {StatusDone, false, "2026-05-02", "2026-05-02", []int{2026}},
+		"Recent Run":          {StatusInProgress, true, "2026-08-16", "", []int{2026}},
 		"Guest Spot":          {StatusPaused, false, "2026-09-02", "", []int{2026}},
 		"Members Hour":        {StatusInProgress, true, "2026-09-10", "", []int{2026}},
 	}

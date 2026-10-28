@@ -186,11 +186,11 @@ func millis(ms int64) (time.Time, bool) {
 // clean collapses runs of white space (feed titles carry newlines).
 func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// How long after its newest episode a feed counts as ended, and how
-// recent a listen keeps a podcast in progress, both measured back from
-// the backup's newest listen.
+// How long without a new episode a feed counts as ended, and how recent
+// a listen keeps a podcast in progress, both measured back from the
+// backup's own time (Plan.AsOf).
 const (
-	endedAfter    = 365 * 24 * time.Hour
+	endedAfter    = 90 * 24 * time.Hour
 	currentWithin = 183 * 24 * time.Hour
 )
 
@@ -215,8 +215,10 @@ type Podcast struct {
 
 // Plan is what the import would write.
 type Plan struct {
-	// AsOf is the backup's newest listen: "recent" and "ended" are
-	// measured from it, so an old backup reads as it did then.
+	// AsOf is the backup's own time: the newest timestamp it holds (a
+	// listen, or an episode's publication). "Recent" and "ended" are
+	// measured from it, not from today, so an old backup reads the same
+	// whenever it is imported.
 	AsOf     time.Time `json:"as_of"`
 	Podcasts []Podcast `json:"podcasts"`
 	Unheard  []Feed    `json:"unheard,omitempty"` // web feeds with no dated listen: skipped
@@ -225,9 +227,9 @@ type Plan struct {
 
 // Assemble turns feeds into a plan. Dates and years are taken in loc.
 //
-//   - A podcast is done when every episode is marked played and the feed
-//     has ended: archived, or no new episode for a year. It finished on
-//     its last listen.
+//   - A podcast is done when every episode is marked played and no new
+//     episode came out in the 90 days before the backup, whatever the
+//     feed's state. It finished on its last listen.
 //   - Otherwise it is in progress (ongoing: still releasing, so its years
 //     come only from its listens) when still subscribed and listened to
 //     in the half year before the backup; else paused.
@@ -239,6 +241,9 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 			if t.After(p.AsOf) {
 				p.AsOf = t
 			}
+		}
+		if f.Newest.After(p.AsOf) {
+			p.AsOf = f.Newest
 		}
 	}
 	for _, f := range feeds {
@@ -262,7 +267,7 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 			}
 		}
 		slices.Sort(pc.Years)
-		ended := f.State == Archived || (!f.Newest.IsZero() && p.AsOf.Sub(f.Newest) > endedAfter)
+		ended := !f.Newest.IsZero() && p.AsOf.Sub(f.Newest) > endedAfter
 		switch {
 		case f.Episodes > 0 && f.Played == f.Episodes && ended:
 			pc.Status, pc.Finished = StatusDone, pc.Last

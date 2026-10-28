@@ -14,8 +14,9 @@ import (
 
 // The AntennaPod import writes a plan (antennapod.Assemble) into a user's
 // library: per podcast, one pass and an activity row per year listened.
-// Rows carry where they came from, so importing a newer backup adds new
-// years without duplicating anything:
+// Rows carry where they came from, so importing a newer backup adds what
+// is new (podcasts, years) without duplicating anything, and never
+// changes a value already stored:
 //   - a pass: antennapod:<feed URL>
 //   - an activity row: antennapod:<feed URL>#<year>
 //   - an entry it created: antennapod:<feed URL>
@@ -35,7 +36,7 @@ type AntennaPodReport struct {
 	Podcasts   []AntennaPodRow
 	NewEntries int // entries created (custom works, or catalog works new to the library)
 	NewPasses  int
-	Updated    int // passes from an earlier import whose dates or status changed
+	Filled     int // passes from an earlier import whose empty dates were filled
 	NewYears   int // activity rows added
 }
 
@@ -48,8 +49,9 @@ type AntennaPodRow struct {
 	// (a provider work new to the library), "imported" (an earlier
 	// AntennaPod import), "feed URL" or "title" (an entry already there).
 	Found string
-	// Pass: "new", "updated", "same", or "kept" (the entry has passes of
-	// its own: only years were added).
+	// Pass: "new", "filled" (empty dates of the import's pass filled),
+	// "same", or "kept" (the entry has passes of its own: only years were
+	// added).
 	Pass     string
 	NewYears []int
 }
@@ -255,8 +257,8 @@ func (im *apImport) podcast(p antennapod.Podcast, rep *AntennaPodReport) (Antenn
 	switch row.Pass {
 	case "new":
 		rep.NewPasses++
-	case "updated":
-		rep.Updated++
+	case "filled":
+		rep.Filled++
 	}
 	for _, y := range p.Years {
 		aref := ref + "#" + strconv.Itoa(y)
@@ -288,25 +290,28 @@ func (im *apImport) pass(entryID int64, ref string, p antennapod.Podcast, row *A
 	var id int64
 	var status, started string
 	var finished sql.NullString
-	var ongoing bool
-	err := im.tx.QueryRowContext(im.ctx, `SELECT id, status, ongoing, coalesce(started, ''), finished FROM passes
+	err := im.tx.QueryRowContext(im.ctx, `SELECT id, status, coalesce(started, ''), finished FROM passes
 		WHERE entry_id = ? AND source_ref = ? AND deleted_at IS NULL ORDER BY id LIMIT 1`, entryID, ref).
-		Scan(&id, &status, &ongoing, &started, &finished)
+		Scan(&id, &status, &started, &finished)
 	if err == nil {
-		// The import's own pass: the newer backup knows better, except
-		// that the first listen only moves earlier (an older backup, or
-		// one whose oldest episodes left the feed).
-		newStarted := p.Started
-		if started != "" && started < newStarted {
-			newStarted = started
+		// The import's own pass, from an earlier run: a value already
+		// stored is never changed, whoever wrote it. Only empty dates are
+		// filled: the start, and the finish of a pass already done (a
+		// podcast finished since is marked done by the user, not here).
+		fill := map[string]string{}
+		if started == "" && p.Started != "" {
+			fill["started"] = p.Started
 		}
-		if status == p.Status && ongoing == p.Ongoing && started == newStarted && finished.String == p.Finished {
+		if !finished.Valid && status == antennapod.StatusDone && p.Finished != "" {
+			fill["finished"] = p.Finished
+		}
+		if len(fill) == 0 {
 			row.Pass = "same"
 			return id, nil
 		}
-		row.Pass = "updated"
-		_, err := im.tx.ExecContext(im.ctx, `UPDATE passes SET status = ?, ongoing = ?, started = ?, finished = ?, updated_at = `+nowSQL+`
-			WHERE id = ?`, p.Status, boolInt(p.Ongoing), newStarted, nullString(p.Finished), id)
+		row.Pass = "filled"
+		_, err := im.tx.ExecContext(im.ctx, `UPDATE passes SET started = coalesce(started, ?), finished = coalesce(finished, ?),
+			updated_at = `+nowSQL+` WHERE id = ?`, nullString(fill["started"]), nullString(fill["finished"]), id)
 		return id, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

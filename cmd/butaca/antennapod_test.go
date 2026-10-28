@@ -76,12 +76,12 @@ func TestImportAntennaPodCmd(t *testing.T) {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, errOut = runCmd(t, "import", "antennapod", "-login", "alex@example.com", backup)
-	if code != 0 || !strings.Contains(out, "snapshot") || !strings.Contains(out, "1 new entries, 1 new passes, 0 passes updated, 2 new years") {
+	if code != 0 || !strings.Contains(out, "snapshot") || !strings.Contains(out, "1 new entries, 1 new passes, 0 passes with empty dates filled, 2 new years") {
 		t.Fatalf("import: %d\n%s\n%s", code, out, errOut)
 	}
 	clearSnapshots()
 	code, out, errOut = runCmd(t, "import", "antennapod", "-login", "alex@example.com", backup)
-	if code != 0 || !strings.Contains(out, "0 new entries, 0 new passes, 0 passes updated, 0 new years") || !strings.Contains(out, "imported") {
+	if code != 0 || !strings.Contains(out, "0 new entries, 0 new passes, 0 passes with empty dates filled, 0 new years") || !strings.Contains(out, "imported") {
 		t.Fatalf("again: %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, _ = runCmd(t, "sql", "SELECT started, status, ongoing FROM passes")

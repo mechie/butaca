@@ -71,7 +71,7 @@ func TestImportAntennaPod(t *testing.T) {
 	}
 
 	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
-	if rep.NewEntries != 3 || rep.NewPasses != 4 || rep.Updated != 0 || rep.NewYears != 6 {
+	if rep.NewEntries != 3 || rep.NewPasses != 4 || rep.Filled != 0 || rep.NewYears != 6 {
 		t.Errorf("report %+v", rep)
 	}
 	found := map[string]string{}
@@ -116,27 +116,47 @@ func TestImportAntennaPod(t *testing.T) {
 		t.Errorf("queued %d matches, want the two custom works", len(queued))
 	}
 
-	// A newer backup: Harbor Talk heard in 2027 too, The Lighthouse Case
-	// unchanged, Night Signals heard again. Nothing is duplicated.
+	// Meanwhile the user paused Harbor Talk, and The Lighthouse Case's
+	// dates went empty.
+	harbor := must[[]Pass](t)(s.Passes(ctx, u, backlog))[0]
+	check(t, s.SetPassStatus(ctx, u, harbor.ID, "paused"))
+	check(t, exec(s, `UPDATE passes SET started = NULL, finished = NULL WHERE source_ref = 'antennapod:https://feeds.example.com/lighthouse.rss'`))
+
+	// A newer backup: Harbor Talk and Night Signals heard in 2027, Members
+	// Hour finished, a new podcast. New years and the new podcast come
+	// in; nothing stored changes; only the empty dates are filled.
 	plan.Podcasts[0].Years = []int{2025, 2026, 2027}
+	plan.Podcasts[0].Status, plan.Podcasts[0].Ongoing, plan.Podcasts[0].Finished = "done", false, "2027-02-01"
 	plan.Podcasts[2].Years = []int{2024, 2027}
 	plan.Podcasts[4].Status, plan.Podcasts[4].Ongoing, plan.Podcasts[4].Finished = "done", false, "2027-01-02"
+	plan.Podcasts = append(plan.Podcasts, podcast("Fresh Feed", "https://feeds.example.com/fresh.rss", "in_progress", true, "2027-01-05", "", 2027))
 	again := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
-	if again.NewEntries != 0 || again.NewPasses != 0 || again.Updated != 1 || again.NewYears != 2 {
+	if again.NewEntries != 1 || again.NewPasses != 1 || again.Filled != 1 || again.NewYears != 3 {
 		t.Errorf("again %+v", again)
 	}
 	for _, r := range again.Podcasts {
-		if r.Found != "imported" {
+		if r.Found != "imported" && r.Title != "Fresh Feed" {
 			t.Errorf("%s found by %s on a re-run", r.Title, r.Found)
 		}
 	}
-	if got := podcastYears(t, s, u, 2027); !mapsEqual(got, map[string]bool{"harbor  TALK": false, "Night Signals": false, "Members Hour": true}) {
+	if ps := must[[]Pass](t)(s.Passes(ctx, u, backlog)); ps[0].Status != "paused" || ps[0].Finished != "" {
+		t.Errorf("the user's change was overwritten: %+v", ps[0])
+	}
+	var lhDates, membersPass string
+	check(t, s.DB.QueryRowContext(ctx, `SELECT
+		(SELECT started || ' ' || finished FROM passes WHERE source_ref = 'antennapod:https://feeds.example.com/lighthouse.rss'),
+		(SELECT status || ' ' || coalesce(finished, '-') FROM passes WHERE source_ref = 'antennapod:https://members.example.com/rss?auth=abc123')`).
+		Scan(&lhDates, &membersPass))
+	if lhDates != "2024-02-01 2024-03-05" || membersPass != "in_progress -" {
+		t.Errorf("lighthouse %q, members %q", lhDates, membersPass)
+	}
+	if got := podcastYears(t, s, u, 2027); !mapsEqual(got, map[string]bool{"harbor  TALK": false, "Night Signals": false, "Fresh Feed": false}) {
 		t.Errorf("2027: %v", got)
 	}
 	var passes, activity int
 	check(t, s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM passes WHERE source_ref LIKE 'antennapod:%'),
 		(SELECT count(*) FROM activity WHERE source_ref LIKE 'antennapod:%')`).Scan(&passes, &activity))
-	if passes != 4 || activity != 8 {
+	if passes != 5 || activity != 9 {
 		t.Errorf("%d passes, %d activity rows", passes, activity)
 	}
 	// Nothing touched the other user.
@@ -148,7 +168,7 @@ func TestImportAntennaPod(t *testing.T) {
 	// user's own entries are trashed; their own pass stays.
 	entries, rows, err := s.RollbackAntennaPod(ctx, u)
 	check(t, err)
-	if entries != 3 || rows != 6 { // Harbor Talk's pass and 3 years, Night Signals' 2 years
+	if entries != 4 || rows != 6 { // Harbor Talk's pass and 3 years, Night Signals' 2 years
 		t.Errorf("rolled back %d entries, %d rows", entries, rows)
 	}
 	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))); !slices.Equal(got, []string{"harbor  TALK", "Night Signals"}) {
@@ -172,4 +192,9 @@ func mapsEqual[V comparable](a, b map[string]V) bool {
 		}
 	}
 	return true
+}
+
+func exec(s *Store, q string) error {
+	_, err := s.DB.Exec(q)
+	return err
 }
