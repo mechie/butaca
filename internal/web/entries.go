@@ -29,8 +29,13 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	unscored, err := s.store.RateQueue(ctx, u, store.RateFilter{Unscored: true})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent,
+		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "Unscored": unscored.Total,
 	})
 }
 
