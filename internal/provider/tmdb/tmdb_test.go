@@ -1,6 +1,7 @@
 package tmdb
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,10 +15,13 @@ import (
 func fake(t *testing.T) *Source {
 	t.Helper()
 	routes := map[string]string{
-		"/search/movie": "search_movie.json",
-		"/search/tv":    "search_tv.json",
-		"/movie/101":    "movie_101.json",
-		"/tv/201":       "tv_201.json",
+		"/search/movie":   "search_movie.json",
+		"/search/tv":      "search_tv.json",
+		"/movie/101":      "movie_101.json",
+		"/tv/201":         "tv_201.json",
+		"/find/tt0000101": "find_tt0000101.json",
+		"/find/tt0000301": "find_tt0000301.json",
+		"/find/tt0000999": "find_tt0000999.json",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
@@ -95,5 +99,26 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "movie", "../tv/201"); err == nil {
 		t.Error("path in an id accepted")
+	}
+}
+
+func TestResolve(t *testing.T) {
+	s := fake(t)
+	for ref, want := range map[string][2]string{
+		"tt0000101": {"movie", "101"},
+		"tt0000301": {"show", "201"}, // an episode: its show
+	} {
+		typ, id, err := s.Resolve(t.Context(), provider.RefIMDb, ref)
+		if err != nil || typ != want[0] || id != want[1] {
+			t.Errorf("%s: %s %s %v", ref, typ, id, err)
+		}
+	}
+	if _, _, err := s.Resolve(t.Context(), provider.RefIMDb, "tt0000999"); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("unknown IMDb ID: %v", err)
+	}
+	for _, bad := range [][2]string{{provider.RefIMDb, "tt1/../x"}, {provider.RefIMDb, "nm0000001"}, {provider.RefSlug, "dune"}} {
+		if _, _, err := s.Resolve(t.Context(), bad[0], bad[1]); err == nil || errors.Is(err, provider.ErrNotFound) {
+			t.Errorf("%v accepted: %v", bad, err)
+		}
 	}
 }
