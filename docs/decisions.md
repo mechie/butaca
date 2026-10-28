@@ -3,6 +3,51 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: AntennaPod import
+`butaca import antennapod` fills in podcast history from AntennaPod's
+database export (format: `docs/research/antennapod.md`). Podcasts stay
+show-level: per podcast one pass, plus an activity row per year listened.
+- **Listened in year Y** = an episode with a last-played or history time
+  in Y (local to `TZ`) and at least a minute of it played, or half. The
+  backup keeps only each episode's last listen, so a year with only
+  replays of older episodes is lost; episodes marked played by hand have
+  no date and count for no year.
+- **The pass**: started on the first dated listen. **Done** (finished on
+  the last listen) when every episode is marked played and the feed has
+  ended: archived, or no new episode for a year before the backup's
+  newest listen (measured from the backup, not today, so an old backup
+  reads as it did then). Otherwise **in progress and ongoing** when still
+  subscribed and heard in the half year before that newest listen, else
+  **paused**. Ongoing and paused passes don't span years (`v_entry_years`),
+  so membership comes only from the listens; a done pass spans first to
+  last listen, like any finished work.
+- **Skipped**: feeds never listened to (subscribed but unheard, or only
+  marked played): listed, not put on the backlog. Local folders. Feeds
+  removed in AntennaPod are deleted with their history, so they can't be
+  imported; archived ones can.
+- **Re-runs** are keyed by `source_ref`: the pass is
+  `antennapod:<feed URL>`, each year `antennapod:<feed URL>#<year>`. A
+  newer backup adds new years and updates the import's own pass (status,
+  ongoing, finished; the start only moves earlier), leaving score and
+  notes alone. One transaction after a snapshot; `-dry-run`, `-plan`
+  (JSON, no database) and `-rollback` as for the Keep import, which here
+  also trashes the passes and years added to entries it didn't create.
+- **Existing podcasts are reused**, looked up in the user's library by
+  those refs, then by feed URL (a Podcast Index work's
+  `external_ids.feed_url`, ignoring scheme, `www.` and a trailing slash),
+  then by title (case and spacing ignored). An entry with passes of its
+  own only gets the activity rows, so it isn't "consumed twice"; an entry
+  without passes gets the pass and leaves the backlog, as logging by hand
+  does. A provider work in the catalog with the feed URL gets a new
+  entry; anything else is a custom work with `metadata.antennapod` hints
+  (author, website, feed URL).
+- **Matching** reuses the Keep matching (`-match` on either import queues
+  both imports' works). A podcast with a feed URL is first looked up with
+  Podcast Index's `/podcasts/byfeedurl` (through its client): a hit is the
+  same feed, accepted with score 1; a miss falls back to the title search.
+  A feed URL with user info or a query string is treated as private (paid
+  feeds carry their token there) and never sent: those match by title.
+
 ### 2026-10-28: Catalan
 - **The UI is fully translated**, and `TestCatalogs` (part of
   `go test ./...`, so CI) fails when `ca.go` lacks an ID from `en.go` or

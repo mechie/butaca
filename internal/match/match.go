@@ -74,7 +74,7 @@ func (m *Matcher) Handlers() map[string]jobs.Handler {
 // works not yet matched (anime ones in batches: anime.go), and returns
 // how many are pending.
 func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
-	pending, err := m.Store.QueueKeepMatches(ctx, userID)
+	pending, err := m.Store.QueueImportMatches(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
@@ -142,6 +142,15 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	if len(sources) == 0 {
 		return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, nil, NoProvider)
 	}
+	if mt.Hints.FeedURL != "" {
+		found, err := m.byFeedURL(ctx, sources, mt.Hints.FeedURL)
+		if err != nil {
+			return err
+		}
+		if found != nil {
+			return m.decide(ctx, j.UserID, mt, []store.MatchCandidate{*found})
+		}
+	}
 	subject := SubjectOf(mt)
 	queries := []string{mt.Title}
 	if len(mt.Hints.AltTitles) > 0 {
@@ -175,6 +184,35 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 		}
 	}
 	return m.decide(ctx, j.UserID, mt, cands)
+}
+
+// FeedLookup is a podcast source that can find a podcast by its feed
+// URL (Podcast Index).
+type FeedLookup interface {
+	ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error)
+}
+
+// byFeedURL looks a podcast's feed up at the sources that can: the same
+// feed is the same podcast, so a hit is a sure match (score 1). Nil if
+// none knows it.
+func (m *Matcher) byFeedURL(ctx context.Context, sources []provider.Source, feedURL string) (*store.MatchCandidate, error) {
+	for _, src := range sources {
+		fl, ok := src.(FeedLookup)
+		if !ok {
+			continue
+		}
+		c, err := fl.ByFeedURL(ctx, feedURL)
+		if errors.Is(err, provider.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s feed lookup: %w", src.ID(), err)
+		}
+		mc := candidate(c)
+		mc.Score = 1
+		return &mc, nil
+	}
+	return nil, nil
 }
 
 // decide accepts a match's best candidate or leaves the match in review.

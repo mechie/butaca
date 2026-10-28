@@ -55,6 +55,7 @@ commands:
   sql QUERY    run one read-only query and print the result
   restore FILE replace the database with a snapshot (app must be stopped)
   import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
+  import antennapod -login L [-dry-run] BACKUP  import podcast history from an AntennaPod backup
   export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
@@ -66,7 +67,7 @@ environment:
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
-  TZ                     time zone for snapshot names and schedule
+  TZ                     time zone for snapshot names and schedule, and imported dates
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
   TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB)
   BUTACA_TMDB_MAX_AGE_DAYS  days TMDB data may be kept before it must be refreshed

@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mechie/butaca/internal/antennapod"
+	"github.com/mechie/butaca/internal/store"
+)
+
+const antennapodUsage = `usage: butaca import antennapod -plan BACKUP
+       butaca import antennapod -login LOGIN [-dry-run] BACKUP
+       butaca import antennapod -rollback -login LOGIN
+       butaca import antennapod -match -login LOGIN
+
+Imports podcast history from an AntennaPod database export (in the app:
+Settings, Import/Export, Database export). The file is only read.
+
+Each podcast with an episode listened to (a minute of it, or half) gets
+one pass and an activity row for each year it was listened in, in LOGIN's
+library: done when every episode is played and the feed has ended
+(archived, or nothing new for a year); in progress (ongoing) when still
+subscribed and listened to in the half year before the backup's newest
+listen; paused otherwise. Dates are local to TZ. Podcasts never listened
+to are skipped and listed.
+
+A podcast already in the library (by feed URL or title) is reused, and an
+entry with passes of its own only gets the years. Rows carry where they
+came from, so importing a newer backup adds new years and updates the
+import's own passes without duplicating anything. One transaction, after
+a snapshot; -dry-run reports without writing.
+
+-plan: prints what the import would make of the backup as JSON, without
+opening the database.
+
+-rollback: trashes what AntennaPod imports added, after a snapshot.
+
+-match: queues LOGIN's imported custom works for matching, as
+butaca import keep -match does (both imports' works). Podcasts are looked
+up on Podcast Index by feed URL first (unless the URL looks private).
+`
+
+func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("import antennapod", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(fs.Output(), antennapodUsage) }
+	plan := fs.Bool("plan", false, "print what the import would make of the backup")
+	rollback := fs.Bool("rollback", false, "trash what AntennaPod imports added")
+	matchFlag := fs.Bool("match", false, "queue imported works for matching to providers")
+	dry := fs.Bool("dry-run", false, "report without writing")
+	login := fs.String("login", "", "whose library")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	modes := 0
+	for _, m := range []bool{*plan, *rollback, *matchFlag} {
+		if m {
+			modes++
+		}
+	}
+	wantFile := !*rollback && !*matchFlag
+	if modes > 1 || *plan == (*login != "") || (*dry && modes > 0) || wantFile != (fs.NArg() == 1) || (!wantFile && fs.NArg() != 0) {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	switch {
+	case *rollback:
+		return antennapodRollback(ctx, cfg, *login, stdout)
+	case *matchFlag:
+		return keepMatch(ctx, cfg, *login, stdout)
+	}
+	feeds, err := antennapod.Read(ctx, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	p := antennapod.Assemble(feeds, time.Local)
+	if *plan {
+		enc := json.NewEncoder(stdout)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(p); err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, "%d podcasts listened to, %d never listened to, %d local folders skipped (as of %s)\n",
+			len(p.Podcasts), len(p.Unheard), len(p.NotWeb), p.AsOf.In(time.Local).Format(time.DateOnly))
+		return nil
+	}
+	d, err := openForImport(ctx, cfg, *dry, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, *login, "")
+	if err != nil {
+		return err
+	}
+	rep, err := st.ImportAntennaPod(ctx, u.ID, p, *dry)
+	if err != nil {
+		return err
+	}
+	printAntennaPod(stdout, p, rep, *dry)
+	return nil
+}
+
+func printAntennaPod(w io.Writer, p antennapod.Plan, rep store.AntennaPodReport, dry bool) {
+	verb := "imported"
+	if dry {
+		verb = "would import (dry run)"
+	}
+	fmt.Fprintf(w, "%s: %d podcasts, as of %s\n", verb, len(rep.Podcasts), p.AsOf.In(time.Local).Format(time.DateOnly))
+	for _, r := range rep.Podcasts {
+		years := make([]string, len(r.Years))
+		for i, y := range r.Years {
+			years[i] = strconv.Itoa(y)
+			if slices.Contains(r.NewYears, y) {
+				years[i] += "+"
+			}
+		}
+		fmt.Fprintf(w, "  %-11s %-26s %-8s %-8s %s\n", r.Status, strings.Join(years, " "), r.Found, r.Pass, r.Title)
+	}
+	fmt.Fprintf(w, "%d new entries, %d new passes, %d passes updated, %d new years (marked +)\n",
+		rep.NewEntries, rep.NewPasses, rep.Updated, rep.NewYears)
+	if len(p.Unheard) > 0 {
+		titles := make([]string, len(p.Unheard))
+		for i, f := range p.Unheard {
+			titles[i] = f.Title
+		}
+		fmt.Fprintf(w, "never listened to (skipped): %s\n", strings.Join(titles, "; "))
+	}
+	if len(p.NotWeb) > 0 {
+		fmt.Fprintf(w, "%d local folders skipped\n", len(p.NotWeb))
+	}
+}
+
+func antennapodRollback(ctx context.Context, cfg config, login string, stdout io.Writer) error {
+	d, err := openForImport(ctx, cfg, false, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, login, "")
+	if err != nil {
+		return err
+	}
+	entries, rows, err := st.RollbackAntennaPod(ctx, u.ID)
+	if err == nil {
+		fmt.Fprintf(stdout, "moved %d imported entries, and %d passes and activity rows added to other entries, to the Trash\n", entries, rows)
+	}
+	return err
+}
