@@ -66,6 +66,18 @@ type ChainApplied struct {
 // them (passes may point at them). Films become movie works, shared like
 // any provider work, in a shared collection with the show.
 func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain) (ChainApplied, error) {
+	var res ChainApplied
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		res, err = applyAnimeChain(ctx, tx, showID, ch, true)
+		return err
+	})
+	return res, err
+}
+
+// applyAnimeChain is ApplyAnimeChain in a transaction. Of the shows keyed
+// by the root (else of all), showID wins if own, else the oldest other.
+func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChain, own bool) (ChainApplied, error) {
 	res := ChainApplied{NewFilms: map[int64]int64{}}
 	if len(ch.Seasons) == 0 || ch.Root.AniList == 0 || ch.Root.Title == "" {
 		return res, errors.New("anime chain without seasons")
@@ -75,7 +87,7 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 		seasonIDs[i] = se.AniList
 	}
 	inChain, _ := json.Marshal(seasonIDs)
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		type show struct {
 			id, key int64
 			cover   string
@@ -88,7 +100,7 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 				external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))
 				OR id IN (SELECT parent_id FROM works WHERE parent_id IS NOT NULL AND deleted_at IS NULL
 					AND external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))))
-			ORDER BY external_ids ->> '$.anilist' = ?2 DESC, id = ?3 DESC, id`, string(inChain), ch.Root.AniList, showID)
+			ORDER BY external_ids ->> '$.anilist' = ?2 DESC, (id = ?3) = ?4 DESC, id`, string(inChain), ch.Root.AniList, showID, own)
 		if err != nil || len(shows) == 0 {
 			return err
 		}
@@ -202,7 +214,7 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 			return nil
 		}
 		return showCollection(ctx, tx, target.id, ch, string(inChain), films)
-	})
+	}()
 	return res, err
 }
 

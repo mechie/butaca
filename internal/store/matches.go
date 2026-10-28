@@ -87,13 +87,16 @@ type Match struct {
 	// FirstSeen is the earliest year the user consumed the work (passes
 	// and activity); 0 if never. A work can't be released much later.
 	FirstSeen int
+	// Proposal is an anime show's picked AniList entry and season
+	// mapping (anime_match.go); nil if none.
+	Proposal *AnimeProposal
 }
 
 const matchSelect = `SELECT m.id, m.work_id, coalesce((SELECT e.id FROM library_entries e
 		WHERE e.user_id = m.user_id AND e.work_id = coalesce(m.into_work_id, m.work_id) AND e.deleted_at IS NULL), 0),
 	w.type, w.title, coalesce(w.release_date, ''), m.status, m.hints, m.candidates, coalesce(m.score, 0),
 	coalesce(m.source, ''), coalesce(m.source_id, ''), coalesce(m.decided_by, ''), coalesce(m.into_work_id, 0),
-	coalesce(m.error, ''),
+	coalesce(m.error, ''), coalesce(m.proposal, ''),
 	coalesce((SELECT min(y) FROM (
 		SELECT p.started_year AS y FROM passes p JOIN library_entries e ON e.id = p.entry_id
 			WHERE e.user_id = m.user_id AND e.work_id = m.work_id AND p.deleted_at IS NULL
@@ -105,11 +108,17 @@ const matchSelect = `SELECT m.id, m.work_id, coalesce((SELECT e.id FROM library_
 
 func scanMatch(r scanner) (Match, error) {
 	var m Match
-	var hints, cands string
+	var hints, cands, proposal string
 	err := r.Scan(&m.ID, &m.WorkID, &m.EntryID, &m.Type, &m.Title, &m.Release, &m.Status, &hints, &cands, &m.Score,
-		&m.Source, &m.SourceID, &m.DecidedBy, &m.IntoWorkID, &m.Error, &m.FirstSeen)
+		&m.Source, &m.SourceID, &m.DecidedBy, &m.IntoWorkID, &m.Error, &proposal, &m.FirstSeen)
 	if err != nil {
 		return m, err
+	}
+	if proposal != "" {
+		m.Proposal = new(AnimeProposal)
+		if err := json.Unmarshal([]byte(proposal), m.Proposal); err != nil {
+			return m, fmt.Errorf("match %d proposal: %w", m.ID, err)
+		}
 	}
 	if err := json.Unmarshal([]byte(hints), &m.Hints); err != nil {
 		return m, fmt.Errorf("match %d hints: %w", m.ID, err)
@@ -120,13 +129,19 @@ func scanMatch(r scanner) (Match, error) {
 	return m, nil
 }
 
+// QueuedMatch is a pending match to queue a job for.
+type QueuedMatch struct {
+	ID    int64
+	Anime bool // an anime show or film (the Keep hints say so)
+}
+
 // QueueKeepMatches gives every live custom work the user's Keep import
 // created (of a type with a provider) a match row, sends failed ones
-// back to pending, and returns the IDs of all pending rows, for their
-// jobs to be queued.
-func (s *Store) QueueKeepMatches(ctx context.Context, userID int64) ([]int64, error) {
+// back to pending, and returns all pending rows, for their jobs to be
+// queued.
+func (s *Store) QueueKeepMatches(ctx context.Context, userID int64) ([]QueuedMatch, error) {
 	types, _ := json.Marshal(MatchTypes)
-	var ids []int64
+	var ids []QueuedMatch
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
 			SELECT e.user_id, w.id, w.metadata -> '$.keep' FROM library_entries e JOIN works w ON w.id = e.work_id
@@ -142,10 +157,12 @@ func (s *Store) QueueKeepMatches(ctx context.Context, userID int64) ([]int64, er
 			return err
 		}
 		var err error
-		ids, err = queryList(ctx, tx, func(r scanner) (int64, error) {
-			var id int64
-			return id, r.Scan(&id)
-		}, `SELECT id FROM matches WHERE user_id = ? AND status = 'pending' ORDER BY id`, userID)
+		ids, err = queryList(ctx, tx, func(r scanner) (QueuedMatch, error) {
+			var q QueuedMatch
+			return q, r.Scan(&q.ID, &q.Anime)
+		}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
+			FROM matches m JOIN works w ON w.id = m.work_id
+			WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
 		return err
 	})
 	return ids, err

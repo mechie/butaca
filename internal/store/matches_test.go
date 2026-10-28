@@ -13,10 +13,10 @@ func importedMatches(t *testing.T, s *Store, userID int64) map[string]Match {
 	t.Helper()
 	ctx := t.Context()
 	must[KeepReport](t)(s.ImportKeep(ctx, userID, examplePlan(t), nil, false))
-	ids := must[[]int64](t)(s.QueueKeepMatches(ctx, userID))
+	ids := must[[]QueuedMatch](t)(s.QueueKeepMatches(ctx, userID))
 	out := map[string]Match{}
-	for _, id := range ids {
-		m := must[Match](t)(s.Match(ctx, userID, id))
+	for _, q := range ids {
+		m := must[Match](t)(s.Match(ctx, userID, q.ID))
 		out[m.Title] = m
 	}
 	return out
@@ -58,10 +58,10 @@ func TestQueueKeepMatches(t *testing.T) {
 		t.Errorf("Northbound first seen %d", nb.FirstSeen)
 	}
 	// Queueing again adds nothing; another user sees none of it.
-	if ids := must[[]int64](t)(s.QueueKeepMatches(ctx, alex)); len(ids) != 5 {
+	if ids := must[[]QueuedMatch](t)(s.QueueKeepMatches(ctx, alex)); len(ids) != 5 {
 		t.Errorf("queued again: %v", ids)
 	}
-	if ids := must[[]int64](t)(s.QueueKeepMatches(ctx, robin)); len(ids) != 0 {
+	if ids := must[[]QueuedMatch](t)(s.QueueKeepMatches(ctx, robin)); len(ids) != 0 {
 		t.Errorf("robin's queue %v", ids)
 	}
 	if _, err := s.Match(ctx, robin, pm.ID); !errors.Is(err, ErrNotFound) {
@@ -91,7 +91,7 @@ func TestQueueKeepMatches(t *testing.T) {
 		t.Errorf("counts %v", counts)
 	}
 	// Queueing again retries the failed one; the kept one stays.
-	if ids := must[[]int64](t)(s.QueueKeepMatches(ctx, alex)); len(ids) != 4 || slices.Contains(ids, pm.ID) {
+	if ids := must[[]QueuedMatch](t)(s.QueueKeepMatches(ctx, alex)); len(ids) != 4 || slices.Contains(ids, QueuedMatch{ID: pm.ID}) {
 		t.Errorf("requeued %v", ids)
 	}
 }
