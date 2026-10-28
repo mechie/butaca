@@ -29,8 +29,13 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	matches, err := s.store.MatchCounts(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent,
+		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
 	})
 }
 

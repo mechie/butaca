@@ -1,0 +1,84 @@
+{{define "content"}}
+{{$d := .Data}}{{$m := .Data.Match}}
+<p><a href="/review">{{t "review.back"}}</a></p>
+<section class="review-work">
+  <h2>{{$m.Title}} <span class="muted">({{typ $m.Type}})</span></h2>
+  {{if $m.EntryID}}<p><a href="/entries/{{$m.EntryID}}">{{t "review.open_entry"}}</a></p>{{end}}
+  {{if ne $m.Status "review"}}<p class="muted" role="status">{{t (printf "review.status.%s" $m.Status)}}</p>{{end}}
+  {{with $m.Hints}}
+  <h3>{{t "review.hints"}}</h3>
+  <dl class="hints">
+    {{with .AltTitles}}<dt>{{t "review.hint.other_titles"}}</dt><dd>{{range $i, $a := .}}{{if $i}}; {{end}}{{$a}}{{end}}</dd>{{end}}
+    {{with .Year}}<dt>{{t "review.hint.year"}}</dt><dd>{{.}}</dd>{{end}}
+    {{with .Creator}}<dt>{{t "review.hint.creator"}}</dt><dd>{{.}}</dd>{{end}}
+    {{with .Series}}<dt>{{t "review.hint.series"}}</dt><dd>{{.}}{{with $m.Hints.SeriesIndex}} #{{num .}}{{end}}</dd>{{end}}
+    {{with $d.Links}}<dt>{{t "review.hint.links"}}</dt><dd>{{range .}}<a href="{{.}}" rel="noreferrer">{{.}}</a> {{end}}</dd>{{end}}
+    {{with .Doubts}}<dt>{{t "review.hint.doubts"}}</dt><dd>{{range .}}<p>{{.}}</p>{{end}}</dd>{{end}}
+  </dl>
+  {{if .Uncertain}}<p class="warning">{{t "review.hint.uncertain"}}</p>{{end}}
+  {{end}}
+  {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
+  {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
+  {{if eq $m.Type "show"}}<p class="muted">{{t "review.shows_tmdb_only"}}</p>{{end}}
+</section>
+
+{{with .Data.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
+
+{{if .Data.Open}}
+<section>
+  <h2>{{t "review.candidates"}}</h2>
+  {{template "review_candidates" dict "Items" .Data.Candidates "Match" $m}}
+  {{if not .Data.Candidates}}<p class="muted">{{t "review.no_candidates"}}</p>{{end}}
+</section>
+
+{{if .Data.Sources}}
+<section>
+  <h2>{{t "review.search_again"}}</h2>
+  <form method="get" action="/review/{{$m.ID}}" class="stack">
+    {{if gt (len .Data.Sources) 1}}
+    <fieldset class="chips">
+      <legend>{{t "add.source"}}</legend>
+      {{range .Data.Sources}}<label class="chip"><input type="radio" name="src" value="{{.ID}}"{{if eq .ID $d.Source}} checked{{end}}><span>{{t (printf "provider.%s" .ID)}}</span></label>{{end}}
+    </fieldset>
+    {{end}}
+    <div class="inline-form">
+      <input type="search" name="q" value="{{.Data.Query}}" aria-label="{{t "work.title"}}" autocomplete="off">
+      <button class="primary">{{t "action.search"}}</button>
+    </div>
+  </form>
+  {{if .Data.Searched}}
+  {{template "review_candidates" dict "Items" .Data.Results "Match" $m}}
+  {{if not .Data.Results}}{{if not .Data.Problem}}<p class="muted">{{t "add.no_results"}}</p>{{end}}{{end}}
+  {{end}}
+</section>
+{{end}}
+
+<section>
+  <h2>{{t "review.keep_custom"}}</h2>
+  <form method="post" action="/review/{{$m.ID}}/keep" class="stack">
+    <p class="muted">{{t "review.keep_custom_hint"}}</p>
+    <button name="keep" value="1">{{t "review.keep_custom"}}</button>
+  </form>
+</section>
+{{end}}
+{{end}}
+
+{{define "review_candidates"}}
+{{$m := .Match}}
+<ul class="rows results">
+  {{range .Items}}
+  <li class="row">
+    <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
+    <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{t (printf "provider.%s" .Source)}} · {{t "review.score" .Percent}}</span>
+    {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+    {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
+    <form method="post" action="/review/{{$m.ID}}/pick" class="actions">
+      <input type="hidden" name="source" value="{{.Source}}">
+      <input type="hidden" name="work" value="{{.ID}}">
+      <input type="hidden" name="score" value="{{.Score}}">
+      <button class="small primary">{{t "review.pick"}}</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{end}}

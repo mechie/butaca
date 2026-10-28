@@ -1,4 +1,5 @@
 {{define "content"}}
+{{with .Data.ToReview}}<p class="notice"><a href="/review">{{tn "review.notice" .}}</a></p>{{end}}
 <section>
   <h2>{{t "home.in_progress"}}</h2>
   {{$year := .Year}}

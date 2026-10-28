@@ -21,11 +21,15 @@ var seedSQL string
 //go:embed testdata/seed_steam.sql
 var seedSteamSQL string
 
+//go:embed testdata/seed_matches.sql
+var seedMatchesSQL string
+
 func seeded(t *testing.T) *sql.DB {
 	t.Helper()
 	db, _ := migrated(t)
 	mustExec(t, db, seedSQL)
 	mustExec(t, db, seedSteamSQL)
+	mustExec(t, db, seedMatchesSQL)
 	return db
 }
 
@@ -367,6 +371,7 @@ func TestSchemaDocExamples(t *testing.T) {
 		11: {"Chicago", "Lisbon"},
 		12: {"Deep Field", "Small Hours"},
 		13: {"Lantern Drift"},
+		14: {"Iron Garden", "A Quiet Engine"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
@@ -388,8 +393,8 @@ func TestSchemaDocExamples(t *testing.T) {
 			t.Errorf("question %d: got %q", n, got)
 		}
 	}
-	if found != 13 {
-		t.Errorf("found %d example queries, want 13", found)
+	if found != 14 {
+		t.Errorf("found %d example queries, want 14", found)
 	}
 	// Spot checks beyond the first column.
 	if got := column(t, db, `SELECT win_pct FROM (`+exampleQuery(t, doc, 10)+`)`); !slices.Equal(got, []string{"67"}) {

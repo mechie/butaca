@@ -27,6 +27,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -77,6 +78,7 @@ environment:
   PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
   STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
   BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
+  BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
 `
 
 func main() {
@@ -155,6 +157,7 @@ type config struct {
 	PodcastIndexSecret string
 	SteamKey           string
 	SteamBase          string
+	TMDBBase           string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -181,6 +184,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
 		SteamKey:           get("STEAM_API_KEY", ""),
 		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
+		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
@@ -265,6 +269,8 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
+	matcher := &match.Matcher{Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Refresh: refresher, Log: log}
+	maps.Copy(handlers, matcher.Handlers())
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })
 	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
@@ -272,6 +278,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+			Matcher: matcher,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -318,7 +325,11 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	}
 	var out []provider.Source
 	if cfg.TMDBToken != "" {
-		out = append(out, tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken))
+		t := tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken)
+		if cfg.TMDBBase != "" {
+			t.Base = strings.TrimSuffix(cfg.TMDBBase, "/")
+		}
+		out = append(out, t)
 	}
 	if cfg.HardcoverToken != "" {
 		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))

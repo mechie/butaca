@@ -162,6 +162,8 @@ fieldset.range label.check { margin-left: 0.5rem; }
 .invalid input, .invalid select, .invalid textarea, fieldset.invalid { outline: 2px solid var(--danger); outline-offset: 2px; }
 .error { color: var(--danger); font-weight: 600; }
 .warning { border: 1px solid var(--paused); border-radius: var(--radius); padding: 0 0.75rem; }
+.notice { border: 1px solid var(--paused); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
+dl.hints dd p { margin: 0; }
 details > summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
 .filters details { margin: 0.5rem 0; }
 
@@ -190,9 +192,9 @@ nav.years a[aria-current="page"] { font-weight: 700; text-decoration: none; }
 
 ol.history { list-style: none; padding: 0; }
 ol.history li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
-dl.changes { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
-dl.changes dt { color: var(--muted); }
-dl.changes dd { margin: 0; overflow-wrap: anywhere; }
+dl.changes, dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
+dl.changes dt, dl.hints dt { color: var(--muted); }
+dl.changes dd, dl.hints dd { margin: 0; overflow-wrap: anywhere; }
 del { color: var(--danger); }
 ins { color: var(--done); text-decoration: none; }
 

@@ -45,6 +45,7 @@ var unaudited = map[string]bool{
 	"provider_state":    true, // provider tokens; may hold secrets
 	"jobs":              true, // background work queue
 	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
+	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats
