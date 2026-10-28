@@ -85,6 +85,9 @@ var tables = []table{
 	{"collections", "t.id IN my_collections"},
 	{"collection_works", "t.collection_id IN my_collections"},
 	{"saved_views", "t.user_id = ?1"},
+	// The Steam mirror: re-fetchable, but which games were ignored is the
+	// user's call.
+	{"steam_games", "t.user_id = ?1"},
 }
 
 // internal tables are never exported. A test fails on a table in neither
