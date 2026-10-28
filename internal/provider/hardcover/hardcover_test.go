@@ -36,6 +36,8 @@ func fake(t *testing.T, rateLimit string) (*Source, *[]time.Duration) {
 		switch {
 		case strings.Contains(req.Query, "search("):
 			file = "search.json"
+		case strings.Contains(req.Query, "slug: {_eq: $slug}") && req.Variables["slug"] == "the-long-orbit":
+			file = "slug_501.json"
 		case strings.Contains(req.Query, "books(") && req.Variables["id"] == 501.0:
 			file = "book_501.json"
 		case strings.Contains(req.Query, "books("):
@@ -90,6 +92,25 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "book", "x"); err == nil {
 		t.Error("bad id accepted")
+	}
+}
+
+func TestResolve(t *testing.T) {
+	s, _ := fake(t, "")
+	typ, id, err := s.Resolve(t.Context(), provider.RefSlug, "the-long-orbit")
+	if err != nil || typ != "book" || id != "501" {
+		t.Errorf("slug: %s %s %v", typ, id, err)
+	}
+	if _, _, err := s.Resolve(t.Context(), provider.RefSlug, "no-such-book"); err != provider.ErrNotFound {
+		t.Errorf("missing: %v", err)
+	}
+	for _, bad := range []string{"", "Upper", `x"}) { id }`, "../x"} {
+		if _, _, err := s.Resolve(t.Context(), provider.RefSlug, bad); err == nil {
+			t.Errorf("slug %q accepted", bad)
+		}
+	}
+	if _, _, err := s.Resolve(t.Context(), provider.RefIMDb, "tt1"); err == nil {
+		t.Error("IMDb ID accepted")
 	}
 }
 
