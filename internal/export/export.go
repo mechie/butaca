@@ -104,6 +104,12 @@ var internal = map[string]bool{
 	"jobs":              true,
 	"provider_cache":    true,
 	"provider_state":    true, // may hold secrets
+	// Remote MCP credentials: token hashes and the grants they hang off,
+	// not anything the user recorded.
+	"oauth_clients": true,
+	"oauth_grants":  true,
+	"oauth_codes":   true,
+	"oauth_tokens":  true,
 }
 
 // columnExprs replace a column's value. works.metadata is a raw provider

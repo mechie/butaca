@@ -67,3 +67,85 @@ func TestMcpCmd(t *testing.T) {
 		t.Error("a missing database was opened")
 	}
 }
+
+func TestLoadConfigRemoteMCP(t *testing.T) {
+	env := map[string]string{
+		"BUTACA_ADDR":       "unix:/run/butaca/butaca.sock",
+		"BUTACA_MCP_ADDR":   "unix:/run/butaca-mcp/mcp.sock",
+		"BUTACA_MCP_URL":    "https://butaca-mcp.example.ts.net",
+		"BUTACA_APP_URL":    "https://butaca.example.ts.net",
+		"BUTACA_MCP_LOGINS": "alex@example.com, ",
+	}
+	get := func(k string) string { return env[k] }
+	c, err := loadConfig(get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.MCPLogins) != 1 || len(c.MCPRedirectURIs) != 1 || c.MCPRedirectURIs[0] != "https://claude.ai/api/mcp/auth_callback" {
+		t.Errorf("remote MCP config: %+v", c)
+	}
+	for k, v := range map[string]string{
+		"BUTACA_MCP_ADDR": "127.0.0.1:8443", // a port: refused
+		"BUTACA_MCP_URL":  "",
+		"BUTACA_APP_URL":  "",
+	} {
+		old := env[k]
+		env[k] = v
+		if _, err := loadConfig(get); err == nil {
+			t.Errorf("%s=%q accepted", k, v)
+		}
+		env[k] = old
+	}
+	env["BUTACA_MCP_ADDR"] = env["BUTACA_ADDR"]
+	if _, err := loadConfig(get); err == nil {
+		t.Error("the app's socket accepted as the MCP socket")
+	}
+}
+
+func TestMcpGrantsCmd(t *testing.T) {
+	dataDir, _ := testEnv(t)
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	cmd := func(args ...string) (string, error) {
+		var out bytes.Buffer
+		err := mcpCmd(t.Context(), cfg, log, args, strings.NewReader(""), &out, io.Discard)
+		return out.String(), err
+	}
+	if _, err := cmd("grants"); err == nil {
+		t.Error("grants on a missing database")
+	}
+	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
+		t.Fatal(errOut)
+	}
+	d, err := db.Open(t.Context(), filepath.Join(dataDir, "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.Exec(`INSERT INTO users (id, display_name, auth_subject) VALUES (1, 'Alex', 'alex@example.com');
+		INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c1', 'Claude', '[]', '2026-10-01T00:00:00Z');
+		INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at, used_at)
+		VALUES (7, 1, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-01T00:00:00Z', '2999-01-01T00:00:00Z', '2999-01-01T00:00:00Z')`)
+	d.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd("grants")
+	if err != nil || !strings.Contains(out, "alex@example.com") || !strings.Contains(out, "active") {
+		t.Errorf("grants: %v\n%s", err, out)
+	}
+	if out, err := cmd("revoke", "7"); err != nil || !strings.Contains(out, "revoked grant 7") {
+		t.Errorf("revoke: %v %s", err, out)
+	}
+	if _, err := cmd("revoke", "7"); err == nil {
+		t.Error("revoked twice")
+	}
+	if out, _ := cmd("grants"); strings.Contains(out, "alex@example.com") {
+		t.Errorf("a revoked grant listed without -all:\n%s", out)
+	}
+	if out, _ := cmd("grants", "-all"); !strings.Contains(out, "revoked (operator)") {
+		t.Errorf("grants -all:\n%s", out)
+	}
+}
