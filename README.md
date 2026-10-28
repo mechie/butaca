@@ -21,7 +21,10 @@ venue/city/performers for live events, and a Steam sync: owned games land
 in a Steam inbox where you pick what to track, and tracked games' hours
 follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
 drag or buttons, and the Android share target: share a link from any app
-to Butaca and it lands in the backlog with a "Recommended by" prompt.
+to Butaca and it lands in the backlog with a "Recommended by" prompt;
+and stats (More → Stats): items per year by type, companions (by type),
+recommenders, repeats, board game win rates, scoring coverage, backlog
+and stalled items, and a review page for each year.
 From M5: the whole UI in Catalan as well as English; Settings → Language
 picks one, or follows the browser's language (the default).
 

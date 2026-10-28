@@ -4,7 +4,7 @@
   {{range .Data.Years}}<a href="/year/{{.}}"{{if eq . $y}} aria-current="page"{{end}}>{{.}}</a>{{end}}
 </nav>
 <h1>{{t "year.title" $y}}</h1>
-<p class="muted">{{tn "year.count" .Data.Count}}{{if .Data.Count}} · <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a>{{end}}</p>
+<p class="muted">{{tn "year.count" .Data.Count}}{{if .Data.Count}} · <a href="/stats/{{$y}}">{{t "stats.review_link"}}</a> · <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a>{{end}}</p>
 {{if .Data.Ranks}}
 <nav class="chips" aria-label="{{t "library.sort"}}">
   <a class="chip" href="/year/{{$y}}"{{if eq .Data.Sort "score"}} aria-current="page"{{end}}>{{t "sort.score"}}</a>

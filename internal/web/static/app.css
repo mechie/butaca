@@ -13,6 +13,17 @@
   --paused: #8a6d1d;
   --dropped: #7a7a80;
   --danger: #a3202f;
+  /* One color per work type in charts, in a fixed order checked for
+     colour-blind contrast between neighbours; "other" is gray. */
+  --c-movie: #2a78d6;
+  --c-show: #eb6834;
+  --c-book: #1baf7a;
+  --c-comic: #eda100;
+  --c-game: #e87ba4;
+  --c-podcast: #008300;
+  --c-live_event: #6250d6;
+  --c-board_game: #e34948;
+  --c-other: #8a8a90;
   --radius: 10px;
   --tap: 44px;
 }
@@ -30,6 +41,15 @@
     --paused: #d9b55a;
     --dropped: #9a9aa0;
     --danger: #ef6b7b;
+    --c-movie: #3987e5;
+    --c-show: #d95926;
+    --c-book: #199e70;
+    --c-comic: #c98500;
+    --c-game: #d55181;
+    --c-podcast: #008300;
+    --c-live_event: #9085e9;
+    --c-board_game: #e66767;
+    --c-other: #7a7a80;
   }
 }
 
@@ -229,3 +249,51 @@ ins { color: var(--done); text-decoration: none; }
 }
 .rate-pick .skip { width: 100%; color: var(--muted); }
 .saved { border-left: 3px solid var(--done); padding-left: 0.6rem; }
+
+/* Stats. Charts are inline SVG with presentation attributes and classes:
+   the CSP allows no inline styles. Every chart has its numbers in text. */
+.toc { margin-bottom: 0.5rem; }
+.tiles { list-style: none; margin: 0.75rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.5rem; }
+.tiles li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem 0.75rem; }
+.tiles strong { display: block; font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.tiles li > span { color: var(--muted); font-size: 0.85rem; }
+.bars { list-style: none; margin: 0.5rem 0; padding: 0; }
+.bars li { padding: 0.35rem 0; }
+.bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+.bar-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.bar-head .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bars .meta { margin: 0.1rem 0 0; color: var(--muted); font-size: 0.85rem; }
+svg.bar { display: block; width: 100%; height: 0.7rem; margin-top: 0.2rem; overflow: visible; }
+svg.bar.stacked { height: 1rem; }
+svg.bar.stacked rect { stroke: var(--bg); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+svg.bar a:focus-visible rect { stroke: var(--fg); }
+.fill { fill: var(--accent); }
+.track { fill: var(--line); }
+.t-movie { fill: var(--c-movie); }
+.t-show { fill: var(--c-show); }
+.t-book { fill: var(--c-book); }
+.t-comic { fill: var(--c-comic); }
+.t-game { fill: var(--c-game); }
+.t-podcast { fill: var(--c-podcast); }
+.t-live_event { fill: var(--c-live_event); }
+.t-board_game { fill: var(--c-board_game); }
+.t-other { fill: var(--c-other); }
+.legend { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; }
+.legend li { display: inline-flex; align-items: center; gap: 0.3rem; }
+svg.swatch { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
+.scroll { overflow-x: auto; }
+table.numbers { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+table.numbers th, table.numbers td { padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--line); text-align: right; }
+table.numbers thead th { font-weight: 500; color: var(--muted); vertical-align: bottom; }
+table.numbers th[scope="row"] { text-align: left; }
+figure.chart { margin: 0.5rem 0; }
+svg.columns { display: block; width: 100%; max-width: 30rem; height: auto; }
+svg.columns text { font-size: 11px; font-variant-numeric: tabular-nums; }
+svg.columns .axis { fill: var(--muted); }
+svg.columns .value { fill: var(--fg); }
+svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
+.times { font-weight: 700; color: var(--accent); order: 2; font-variant-numeric: tabular-nums; }
+.delta { font-size: 0.85rem; }
+.up { color: var(--done); }
+.down { color: var(--danger); }
+.same { color: var(--muted); }
