@@ -25,7 +25,15 @@ func fake(t *testing.T, remaining string) (*Source, *[]time.Duration) {
 		b, _ := io.ReadAll(r.Body)
 		json.Unmarshal(b, &req)
 		file := "search.json"
-		if strings.Contains(req.Query, "Media(id:") {
+		if strings.Contains(req.Query, "type: ANIME") {
+			file = "anime_search.json"
+		}
+		if strings.Contains(req.Query, "Media(id: $id, type: ANIME)") {
+			file = "media_missing.json"
+			if req.Variables["id"] == 7001.0 {
+				file = "anime_7001.json"
+			}
+		} else if strings.Contains(req.Query, "Media(id:") {
 			file = "media_missing.json"
 			if req.Variables["id"] == 9001.0 {
 				file = "media_9001.json"
@@ -64,8 +72,8 @@ func TestSearch(t *testing.T) {
 	if m := got[1]; m.Title != "Tetsu no Hana" || m.OriginalTitle != "鉄の花" || m.ReleaseDate != "" || m.Hint != "1 vol." {
 		t.Errorf("second %+v", m)
 	}
-	if _, err := s.Search(t.Context(), "show", "x"); err == nil {
-		t.Error("searched shows")
+	if _, err := s.Search(t.Context(), "game", "x"); err == nil {
+		t.Error("searched games")
 	}
 }
 
@@ -89,5 +97,44 @@ func TestPausesWhenLow(t *testing.T) {
 	s.Search(t.Context(), "comic", "b")
 	if len(*slept) != 1 || (*slept)[0] != time.Minute {
 		t.Errorf("slept %v, want a minute", *slept)
+	}
+}
+
+func TestSearchAnime(t *testing.T) {
+	s, _ := fake(t, "29")
+	shows, err := s.Search(t.Context(), "show", "kaze")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The 3-episode ONA is a film; the airing ONA of unknown length a show.
+	if len(shows) != 2 || shows[0].ID != "7001" || shows[1].ID != "7003" {
+		t.Fatalf("shows %+v", shows)
+	}
+	if m := shows[0]; m.Type != "show" || m.Title != "The Wind Library" || m.Hint != "TV · 24 ep. · Studio Kumo" || m.ReleaseDate != "2022-10-07" {
+		t.Errorf("first %+v", m)
+	}
+	films, err := s.Search(t.Context(), "movie", "kaze")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(films) != 2 || films[0].ID != "7002" || films[1].ID != "7004" || films[1].Hint != "MOVIE" {
+		t.Errorf("films %+v", films)
+	}
+}
+
+func TestFetchAnimeShow(t *testing.T) {
+	s, _ := fake(t, "29")
+	w, err := s.Fetch(t.Context(), "show", "7001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Type != "show" || w.ExternalIDs["anilist"] != int64(7001) || w.ExternalIDs["mal"] != int64(17001) || len(w.Seasons) != 1 {
+		t.Fatalf("%+v", w)
+	}
+	if se := w.Seasons[0]; se.Number != 1 || se.Title != "The Wind Library" || se.ExternalIDs["anilist"] != int64(7001) || se.ReleaseDate != "2022-10-07" {
+		t.Errorf("season %+v", se)
+	}
+	if _, err := s.Fetch(t.Context(), "show", "1"); err == nil {
+		t.Error("missing anime fetched")
 	}
 }
