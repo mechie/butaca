@@ -185,6 +185,9 @@ func TestSyncSteamHours(t *testing.T) {
 			t.Errorf("%s: %v hours, want %v", c.name, got, c.want)
 		}
 	}
+	if p := must[Pass](t)(s.Pass(ctx, u, first[0])).Platform; p != SteamPlatform {
+		t.Errorf("synced pass on %q", p)
+	}
 	if h := must[float64](t)(s.SteamHours(ctx, u, twoEntry)); h != 1.5 {
 		t.Errorf("SteamHours %v", h)
 	}

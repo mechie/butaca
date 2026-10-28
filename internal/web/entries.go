@@ -29,8 +29,13 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	unscored, err := s.store.RateQueue(ctx, u, store.RateFilter{Unscored: true})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent,
+		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "Unscored": unscored.Total,
 	})
 }
 
@@ -431,9 +436,12 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 		status = "in_progress"
 	}
 	f.Set("status", status)
-	// Hours known elsewhere (the Steam inbox) come in the query.
+	// Hours and platform known elsewhere (the Steam inbox) come in the query.
 	if h, err := strconv.ParseFloat(r.URL.Query().Get("hours"), 64); err == nil && h > 0 && h < 1e6 {
 		f.Set("hours", reqCtx(r.Context()).printer.Number(h))
+	}
+	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
+		f.Set("platform", p)
 	}
 	month := fuzzy.MonthOf(s.today(r))
 	if status == "done" || status == "dropped" {

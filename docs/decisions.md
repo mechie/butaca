@@ -52,6 +52,9 @@ document or a zip of CSV files (format in `docs/schema.md`).
   only pass, and isn't marked as a repeat; they never go down. Steam only
   reports lifetime playtime, so on a replay it would count every earlier
   playthrough: replays, and finished passes, keep hours by hand.
+- **Platform**: what comes from Steam is played on PC: the log sheet
+  opened from the inbox says so, and a synced pass without a platform
+  gets "PC".
 - **Sync**: a `steam_sync` job per user (jobs table), queued by the daily
   chores, on saving a Steam ID, and by "Sync now" (which also pulls a
   waiting retry forward). One Steam call per sync, no response cache.
@@ -89,6 +92,28 @@ works). Choices the spec left open:
   (`metadata.open`), and for shows never walked (their first walk failed
   for good). A finished show isn't walked again, so a sequel
   announced years later isn't picked up (open question).
+
+### 2026-10-27: Quick-rating mode
+`/rate` shows one card at a time with the finish page's ten score
+buttons and a Skip link.
+- **A card is a pass that is done or given up**, scored on the pass (a
+  season's pass shows the season). Board games are scored on the entry,
+  so a board game with at least one play and no score is a card too;
+  in-progress and paused passes aren't.
+- **Newest first** (a pass's finish, else start; a board game's latest
+  play), so the freshest memories come first. Cards are ordered by
+  (date, kind, ID), and the page carries the last card's key as `after=`:
+  scoring and skipping both move past it, so a skipped card doesn't come
+  back until "Start over".
+- **Filters**: work type, a year (by pass, through `v_entry_years`, so a
+  pass counts in the same years as on the year page) and "unscored only",
+  on by default. The form sends a hidden `unscored=0` before the checkbox
+  so an unticked box is told apart from the default.
+- A score is written with `SetPassScore` (or `SetEntryScore`), so the
+  change log, history and undo see it like any edit. The next page names
+  what was just scored with a link to change it, for mis-taps.
+- Reached from the More menu, home ("N finished items have no score") and
+  the year page (that year's cards).
 
 ### 2026-10-27: Collections, by hand first
 - A user's collections are made from an item's page (typing a name finds
