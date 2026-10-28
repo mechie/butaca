@@ -7,7 +7,7 @@ package podcastindex
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- the API's auth header is a SHA-1
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -44,7 +44,7 @@ func (s *Source) Status() provider.Status { return s.Client.Status() }
 
 func (s *Source) get(ctx context.Context, path string, q url.Values, ttl time.Duration, v any) ([]byte, error) {
 	date := strconv.FormatInt(s.Client.Now().Unix(), 10)
-	sum := sha1.Sum([]byte(s.Key + s.Secret + date))
+	sum := sha1.Sum([]byte(s.Key + s.Secret + date)) // #nosec G401 -- see the import
 	body, err := s.Client.Do(ctx, provider.Request{
 		URL: s.Base + path + "?" + q.Encode(),
 		Header: http.Header{

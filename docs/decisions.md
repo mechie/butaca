@@ -472,6 +472,17 @@ works). Choices the spec left open:
   (`metadata.open`), monthly for the rest, and at once for shows never
   walked (their first walk failed for good). See "The refresh sweep".
 
+### 2026-10-28: gosec in CI
+`make lint` (so CI) runs gosec after staticcheck, pinned like the other
+tools. Four rules are off (the reasons are next to the command in the
+`Makefile`); every other finding is fixed or marked
+`#nosec G### -- why` on its line, and CI refuses a `#nosec` without a
+rule or a reason. G710 is off because its taint analysis flags every
+redirect, the checked `back` field included: `localPath` guards the only
+redirect a request can steer, and its test covers the bypasses (a tab
+or a backslash after the slash). gosec needs a Go 1.27 build to
+read the SQLite driver's generic methods; `go run` with Go 1.27 gets one.
+
 ### 2026-10-28: Dependency and vulnerability watch
 
 The repo is private on a free plan, so CodeQL, secret scanning, the

@@ -308,7 +308,7 @@ entries.
 Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 
 ```
-make check   # gofmt, go mod tidy, vet, staticcheck, tests with -race, govulncheck
+make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 ```
 
