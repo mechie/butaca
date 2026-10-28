@@ -68,3 +68,73 @@ dict: Name, Label, Form, Page */}}
   <label>{{t "form.note"}} <input name="note" value="{{.Form.Get "note"}}" autocomplete="off"></label>
 </fieldset>
 {{end}}
+
+{{/* A horizontal bar, N of Max, drawn in SVG (the CSP allows no inline
+styles). Track: draw the whole bar's length too, with N as the filled
+part. dict: N, Max, Track (optional), Class (optional, default fill) */}}
+{{define "bar"}}<svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+{{- with .Track}}<rect class="track" width="{{scale . $.Max}}" height="10"/>{{end -}}
+<rect class="{{or .Class "fill"}}" width="{{scale .N .Max}}" height="10"/></svg>{{end}}
+
+{{/* Top companions with a type filter. dict: Base (the page's path), C
+(store.Companions), With (the type picked, or "") */}}
+{{define "stat_companions"}}
+<section id="companions">
+  <h2>{{t "stats.companions"}}</h2>
+  <p class="muted">{{t "stats.companions_hint"}}</p>
+  {{if .C.Types}}
+  <nav class="chips" aria-label="{{t "stats.companions_filter"}}">
+    <a class="chip" href="{{.Base}}#companions"{{if not .With}} aria-current="page"{{end}}>{{t "stats.any_type"}}</a>
+    {{range .C.Types}}<a class="chip" href="{{$.Base}}?with={{.}}#companions"{{if eq . $.With}} aria-current="page"{{end}}>{{t (printf "stats.type.%s" .)}}</a>{{end}}
+  </nav>
+  {{end}}
+  {{with .C.People}}{{$max := (index . 0).Times}}
+  <ul class="bars companions">
+    {{range .}}
+    <li>
+      <div class="bar-head"><a href="/people/{{.PersonID}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
+      {{template "bar" (dict "N" .Times "Max" $max)}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p class="muted">{{t "stats.companions_empty"}}</p>{{end}}
+</section>
+{{end}}
+
+{{/* Board game plays: win rates, co-op and competitive apart, and the
+most played games. dict: G (store.BoardGames), Top (its first games) */}}
+{{define "stat_board_games"}}
+<ul class="tiles">
+  <li><strong>{{.G.Plays}}</strong><span>{{t "stats.tile.plays"}}</span></li>
+  {{with .G.Competitive}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_competitive" .Wins .Decided}}</span></li>{{end}}{{end}}
+  {{with .G.Coop}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_coop" .Wins .Decided}}</span></li>{{end}}{{end}}
+</ul>
+{{with .G.Unfinished}}<p class="muted">{{tn "stats.unfinished" .}}</p>{{end}}
+{{with .Top}}{{$max := (index . 0).Plays}}
+<h3>{{t "stats.most_played"}}</h3>
+<ul class="bars">
+  {{range .}}
+  <li>
+    <div class="bar-head"><a href="/entries/{{.EntryID}}">{{.Title}}</a><span class="n">{{tn "year.plays" .Plays}}{{if .Decided}} · {{t "year.win_rate" (pct .Wins .Decided)}}{{end}}</span></div>
+    {{template "bar" (dict "N" .Plays "Max" $max)}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{end}}
+
+{{/* The most repeated items. A list of store.Repeated. */}}
+{{define "stat_repeated"}}
+<ul class="rows">
+  {{range .}}
+  <li class="row">
+    <a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a>
+    <span class="times">{{t "stats.times_x" .Times}}</span>
+    <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{/* A change from the year before: an int. */}}
+{{define "delta"}}{{if eq . 0}}<span class="same">{{t "stats.same"}}</span>{{else}}<span class="{{if gt . 0}}up{{else}}down{{end}}">{{t "stats.delta" .}}</span>{{end}}{{end}}

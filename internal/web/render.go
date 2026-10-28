@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -56,6 +57,9 @@ var funcStubs = template.FuncMap{
 	"dict":   dict,
 	"inList": inList,
 	"pct":    pct,
+	"scale":  scale,
+	"fixed":  fixed,
+	"avg":    avg,
 }
 
 func mustPages() map[string]*template.Template {
@@ -93,6 +97,29 @@ func pct(part, whole int) int {
 		return 0
 	}
 	return (200*part + whole) / (2 * whole) // rounded half up
+}
+
+// scale is n as a share of most, in an SVG bar's 0–100 viewBox units.
+// Anything above zero stays visible.
+func scale(n, most int) string {
+	if n <= 0 || most <= 0 {
+		return "0"
+	}
+	return fixed(max(1, 100*float64(n)/float64(most)))
+}
+
+// fixed writes a number for an SVG attribute: a dot, two decimals at
+// most, whatever the locale.
+func fixed(f float64) string {
+	return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64)
+}
+
+// avg is sum/n to one decimal, 0 when n is 0.
+func avg(sum, n int) float64 {
+	if n == 0 {
+		return 0
+	}
+	return math.Round(10*float64(sum)/float64(n)) / 10
 }
 
 func seq(from, to int) []int {
