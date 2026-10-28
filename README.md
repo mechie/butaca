@@ -32,6 +32,7 @@ butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) 
 butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
 butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
 butaca import keep -rollback -login L          trash everything a Keep import created
+butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
 butaca export -login L [-format json|csv] [-o FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
@@ -69,6 +70,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `COMICVINE_API_KEY` | (none) | Enables Western comics search on ComicVine. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |
 | `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
+| `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
 
 A type without a configured provider is added by hand.

@@ -3,6 +3,59 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Matching imported works
+The Keep import's custom works are matched to providers afterwards
+(`internal/match`; see "The Keep import commits first, matches later").
+- **One `match_work` job per work**, queued by `butaca import keep -match`
+  or the review page's button, run by the app's runner, so every request
+  goes through the provider's client and budget. A `matches` row
+  (migration 0009) per user and work holds the state, the top 5
+  candidates for review, and the Keep hints, which leave `works.metadata`
+  once a provider snapshot replaces them. Not audited: what accepting does
+  is logged on works and entries. Exported per user (minus the
+  candidates): it holds the user's picks and keep-custom choices.
+- **Sources per type**: TMDB for movies and shows; Hardcover, then Open
+  Library only if Hardcover found nothing decisive; IGDB; AniList manga
+  and ComicVine both, compared; Podcast Index. A search per source with
+  the title, and with the first other title if that wasn't decisive.
+  Board games (no BGG yet), live events and other aren't matched.
+  **Anime shows aren't matched to AniList**: Keep doesn't say which shows
+  are anime, and its season numbers need mapping onto AniList's season
+  entries. A show gets TMDB candidates only; keep an anime show as
+  entered for now.
+- **Scoring** (standard library only): titles are normalized (case,
+  accents, punctuation, "&", roman numerals II–IX, a leading article in
+  six languages); similarity is the mean of an edit-distance ratio of the
+  sorted words and a word-set ratio that doesn't treat a subset as a
+  match ("Dune" vs "Dune Messiah" is 0.5). A match on the part before a
+  subtitle counts × 0.88. The best pair over the work's titles × the
+  candidate's title and original title, then: same year +0.10, one year
+  off +0.05, more than two off −0.15; released over a year after the
+  user first consumed it −0.30; for books, comics and podcasts, the
+  Keep creator's surname in the candidate's hint +0.10, else −0.10.
+- **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from
+  the same provider (the same work at another provider isn't a rival).
+  So an identical title with no evidence against it is accepted unless
+  another work has the same title (a remake: review), and a subtitle
+  match needs the year or the author. A line the list itself hedged
+  (`uncertain`) always goes to review. Constants in `internal/match/score.go`.
+- **Accepting** fetches the work. If a live provider work with that ID
+  exists, the custom work merges into it (`internal/store/merge.go`, the
+  anime merge generalized): seasons by number, custom seasons with no
+  counterpart moved after the provider's; entries, passes, activity,
+  recommendations, tags and collections move; a user with entries on
+  both ends up with one. Otherwise the work converts in place: provider
+  titles, date, IDs and snapshot; its seasons take the provider's by
+  number, missing ones are added, extra ones stay. User data is never
+  changed. The cover is queued as a job.
+- **The review page** (`/review`, linked from Settings and from home when
+  something waits) shows one work at a time: the Keep hints, the
+  candidates with their scores, a search with the matcher's sources for
+  the type (prefilled with the title), and "keep as entered", which stops
+  it being matched again. Candidates show no covers: the CSP keeps
+  third-party images off pages, and covers are only downloaded for
+  works added.
+
 ### 2026-10-28: The portable export
 `butaca export` and two links in Settings write one user's data as a JSON
 document or a zip of CSV files (format in `docs/schema.md`).
