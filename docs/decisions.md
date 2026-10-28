@@ -3,6 +3,41 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Steam import
+- **The key is server config, the Steam ID is the user's.**
+  `STEAM_API_KEY` turns the sync on; each user sets their own SteamID64
+  (or a `/profiles/<id>` link) in Settings, stored in `users.steam_id`.
+  An env Steam ID couldn't say which user it belongs to, and Steam's
+  terms want a user's data fetched only when that user asks. Vanity
+  `/id/<name>` links aren't resolved (another API call for a one-time
+  paste).
+- **`steam_games` mirrors the library**, one row per user and app,
+  rewritten by each sync and not audited (it's Steam's data; the one
+  choice in it, ignoring, is undone from the inbox). Rows are never
+  deleted; games missing from the latest sync are hidden.
+- **Tracked is derived, not stored**: a game is tracked when the user has
+  a live game entry whose work names its Steam app or its IGDB game in
+  `external_ids`. So games added from the add page, or matched later by
+  the review queue, leave the inbox by themselves; trashing the entry
+  brings the game back.
+- **The inbox** lists untracked games from the latest sync: played (most
+  recent first), never played, ignored. Track adds the IGDB game (shared
+  catalog, cover) or, without a match, a custom game whose
+  `external_ids.steam` keeps the link; "Playing"/"Finished" go on to the
+  log sheet with Steam's hours filled in, "Backlog" stays in the inbox.
+- **Hours** (the sum over the user's apps that map to the entry) are
+  copied onto the entry's pass when it is in progress, is the entry's
+  only pass, and isn't marked as a repeat; they never go down. Steam only
+  reports lifetime playtime, so on a replay it would count every earlier
+  playthrough: replays, and finished passes, keep hours by hand.
+- **Sync**: a `steam_sync` job per user (jobs table), queued by the daily
+  chores, on saving a Steam ID, and by "Sync now" (which also pulls a
+  waiting retry forward). One Steam call per sync, no response cache.
+  Then apps IGDB hasn't been asked about (or didn't know 30 days ago) are
+  mapped 500 per `external_games` request; a failed lookup doesn't fail
+  the sync. A private profile or a refused key gives up at once and
+  Settings says why.
+
 ### 2026-10-28: Anime shows from AniList season chains
 Built as specified (one season per AniList entry, found by walking
 SEQUEL/PREQUEL relations both ways; films in the chain become movie
