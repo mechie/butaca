@@ -13,7 +13,7 @@ import (
 // A response with errors fails, even with HTTP 200. The cache key covers
 // the query and variables, never the headers (which hold credentials).
 func GraphQL(ctx context.Context, c *Client, endpoint string, header http.Header, query string, vars map[string]any, ttl time.Duration, out any) (json.RawMessage, error) {
-	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	body, err := graphQLBody(query, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -54,4 +54,51 @@ func GraphQL(ctx context.Context, c *Client, endpoint string, header http.Header
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
 	return env.Data, nil
+}
+
+func graphQLBody(query string, vars map[string]any) ([]byte, error) {
+	return json.Marshal(map[string]any{"query": query, "variables": vars})
+}
+
+// CachedGraphQL decodes the live cached answer to a query, as GraphQL
+// would return it, into out; ok is false when there is none (or ctx asks
+// for fresh data).
+func CachedGraphQL(ctx context.Context, c *Client, endpoint, query string, vars map[string]any, out any) (ok bool, err error) {
+	if c.Cache == nil || IsFresh(ctx) {
+		return false, nil
+	}
+	body, err := graphQLBody(query, vars)
+	if err != nil {
+		return false, err
+	}
+	resp, ok, err := c.Cache.Get(ctx, c.Name, BodyKey(endpoint, body), c.Now())
+	if err != nil || !ok {
+		return false, err
+	}
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(resp, &env) != nil || json.Unmarshal(env.Data, out) != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
+// CacheGraphQL stores data as the answer to a query, so that a later
+// GraphQL call with the same query and variables is served from the
+// cache: how a batched request (several aliased queries in one) caches
+// each of its parts.
+func CacheGraphQL(ctx context.Context, c *Client, endpoint, query string, vars map[string]any, data json.RawMessage, ttl time.Duration) error {
+	if c.Cache == nil || ttl <= 0 {
+		return nil
+	}
+	body, err := graphQLBody(query, vars)
+	if err != nil {
+		return err
+	}
+	resp, err := json.Marshal(map[string]json.RawMessage{"data": data})
+	if err != nil {
+		return err
+	}
+	return c.Cache.Put(ctx, c.Name, BodyKey(endpoint, body), resp, c.Now(), ttl)
 }
