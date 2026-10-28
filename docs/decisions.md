@@ -12,24 +12,30 @@ show-level: per podcast one pass, plus an activity row per year listened.
   backup keeps only each episode's last listen, so a year with only
   replays of older episodes is lost; episodes marked played by hand have
   no date and count for no year.
+- **The backup's own time** is the newest timestamp it holds (a listen
+  or an episode's publication). "Recent" and "ended" are measured from
+  it, not from today, so importing an old backup again gives the same
+  answer.
 - **The pass**: started on the first dated listen. **Done** (finished on
-  the last listen) when every episode is marked played and the feed has
-  ended: archived, or no new episode for a year before the backup's
-  newest listen (measured from the backup, not today, so an old backup
-  reads as it did then). Otherwise **in progress and ongoing** when still
-  subscribed and heard in the half year before that newest listen, else
-  **paused**. Ongoing and paused passes don't span years (`v_entry_years`),
+  the last listen) when every episode is marked played and no new
+  episode came out in the 90 days before the backup's time, whatever the
+  feed's state (subscribed or archived). Otherwise **in progress and
+  ongoing** when still subscribed and heard in the half year before it,
+  else **paused**. Ongoing and paused passes don't span years (`v_entry_years`),
   so membership comes only from the listens; a done pass spans first to
   last listen, like any finished work.
 - **Skipped**: feeds never listened to (subscribed but unheard, or only
   marked played): listed, not put on the backlog. Local folders. Feeds
   removed in AntennaPod are deleted with their history, so they can't be
   imported; archived ones can.
-- **Re-runs** are keyed by `source_ref`: the pass is
-  `antennapod:<feed URL>`, each year `antennapod:<feed URL>#<year>`. A
-  newer backup adds new years and updates the import's own pass (status,
-  ongoing, finished; the start only moves earlier), leaving score and
-  notes alone. One transaction after a snapshot; `-dry-run`, `-plan`
+- **Re-runs add, never overwrite.** They are keyed by `source_ref`: the
+  pass is `antennapod:<feed URL>`, each year `antennapod:<feed URL>#<year>`.
+  A newer backup adds activity rows for new years, and entries and passes
+  for newly heard podcasts. It fills a date that is still empty (the
+  start; the finish of a pass already done), but never changes a value
+  already stored (status, dates, notes), whether the import or the user
+  wrote it. So a podcast finished after its first import isn't marked
+  done by a re-import: the user marks it. One transaction after a snapshot; `-dry-run`, `-plan`
   (JSON, no database) and `-rollback` as for the Keep import, which here
   also trashes the passes and years added to entries it didn't create.
 - **Existing podcasts are reused**, looked up in the user's library by

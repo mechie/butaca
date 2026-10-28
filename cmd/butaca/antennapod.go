@@ -25,17 +25,19 @@ Settings, Import/Export, Database export). The file is only read.
 
 Each podcast with an episode listened to (a minute of it, or half) gets
 one pass and an activity row for each year it was listened in, in LOGIN's
-library: done when every episode is played and the feed has ended
-(archived, or nothing new for a year); in progress (ongoing) when still
-subscribed and listened to in the half year before the backup's newest
-listen; paused otherwise. Dates are local to TZ. Podcasts never listened
-to are skipped and listed.
+library: done when every episode is played and no new episode came out
+in the 90 days before the backup's newest timestamp; in progress
+(ongoing) when still subscribed and listened to in the half year before
+it; paused otherwise. Dates are local to TZ. Podcasts never listened to
+are skipped and listed.
 
 A podcast already in the library (by feed URL or title) is reused, and an
 entry with passes of its own only gets the years. Rows carry where they
-came from, so importing a newer backup adds new years and updates the
-import's own passes without duplicating anything. One transaction, after
-a snapshot; -dry-run reports without writing.
+came from, so importing a newer backup adds new podcasts and years
+without duplicating anything. It never changes a value already stored
+(a podcast finished since the last import stays as it was: mark it done
+by hand); it only fills empty dates. One transaction, after a snapshot;
+-dry-run reports without writing.
 
 -plan: prints what the import would make of the backup as JSON, without
 opening the database.
@@ -126,8 +128,8 @@ func printAntennaPod(w io.Writer, p antennapod.Plan, rep store.AntennaPodReport,
 		}
 		fmt.Fprintf(w, "  %-11s %-26s %-8s %-8s %s\n", r.Status, strings.Join(years, " "), r.Found, r.Pass, r.Title)
 	}
-	fmt.Fprintf(w, "%d new entries, %d new passes, %d passes updated, %d new years (marked +)\n",
-		rep.NewEntries, rep.NewPasses, rep.Updated, rep.NewYears)
+	fmt.Fprintf(w, "%d new entries, %d new passes, %d passes with empty dates filled, %d new years (marked +)\n",
+		rep.NewEntries, rep.NewPasses, rep.Filled, rep.NewYears)
 	if len(p.Unheard) > 0 {
 		titles := make([]string, len(p.Unheard))
 		for i, f := range p.Unheard {
