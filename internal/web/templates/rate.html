@@ -1,0 +1,68 @@
+{{define "content"}}
+{{$d := .Data}}{{$f := $d.Filter}}{{$q := $d.Queue}}
+<form method="get" action="/rate" class="rate-filters">
+  <label><span class="sr">{{t "add.type"}}</span>
+    <select name="type" aria-label="{{t "add.type"}}">
+      <option value="">{{t "rate.any_type"}}</option>
+      {{range $d.Types}}<option value="{{.}}"{{if eq . $f.Type}} selected{{end}}>{{typ .}}</option>{{end}}
+    </select></label>
+  <label><span class="sr">{{t "library.consumed_in"}}</span>
+    <select name="year" aria-label="{{t "library.consumed_in"}}">
+      <option value="">{{t "rate.any_year"}}</option>
+      {{range $d.Years}}<option value="{{.}}"{{if eq . $f.Year}} selected{{end}}>{{.}}</option>{{end}}
+    </select></label>
+  <input type="hidden" name="unscored" value="0">
+  <label class="check"><input type="checkbox" name="unscored" value="1"{{if $f.Unscored}} checked{{end}}> {{t "library.unscored"}}</label>
+  <button class="small">{{t "action.apply"}}</button>
+</form>
+
+{{with $d.Saved}}
+<p class="saved" role="status">{{t "rate.saved" .Title .Score}}
+  <a href="{{if .Key.IsPass}}/passes/{{.Key.ID}}/edit{{else}}/entries/{{.EntryID}}{{end}}">{{t "rate.change"}}</a></p>
+{{end}}
+
+{{with $q.Card}}
+<p class="muted">{{tn "rate.left" $q.Left}}</p>
+<article class="card rate-card">
+  {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}" alt="">{{end}}
+  <h2><a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a></h2>
+  {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
+  <p class="meta">
+    {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
+    {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
+    {{if .IsRepeat}} <span class="badge">{{t "badge.repeat"}}</span>{{end}}
+  </p>
+  {{if or .Started .Finished}}
+  <p class="dates">
+    {{if .Started}}{{t "pass.started_on" (date .Started)}}{{end}}
+    {{if and .Started .Finished}} · {{end}}
+    {{if .Finished}}{{t "pass.finished_on" (date .Finished)}}{{end}}
+  </p>
+  {{end}}
+  {{if .Plays}}<p class="dates">{{tn "year.plays" .Plays}}{{with .Key.Date}} · {{t "rate.last_played" (date .)}}{{end}}</p>{{end}}
+  {{if or .Format .Platform}}<p class="details">{{with .Format}}<span>{{.}}</span>{{end}}{{with .Platform}}<span>{{.}}</span>{{end}}</p>{{end}}
+  {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</p>{{end}}
+  {{with .PassNotes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
+  {{if and .EntryNotes (ne .EntryNotes .PassNotes)}}<blockquote class="notes">{{.EntryNotes}}</blockquote>{{end}}
+</article>
+
+<div class="rate-pick">
+  <form method="post" action="/rate">
+    <input type="hidden" name="card" value="{{.Key}}">
+    {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
+    {{$score := .Score}}
+    <div class="score-buttons" role="group" aria-label="{{t "score.label"}}">
+      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+    </div>
+  </form>
+  <a class="button skip" href="{{$d.Skip}}">{{t "rate.skip"}}</a>
+</div>
+{{else}}
+{{if $q.Total}}
+<p>{{t "rate.end"}}{{if $f.Unscored}} {{tn "rate.skipped" $q.Total}}{{end}}</p>
+<p><a class="button primary" href="{{$d.Again}}">{{t "rate.again"}}</a></p>
+{{else}}
+<p class="muted">{{if $f.Unscored}}{{t "rate.all_scored"}}{{else}}{{t "rate.none"}}{{end}}</p>
+{{end}}
+{{end}}
+{{end}}
