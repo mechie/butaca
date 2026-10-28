@@ -33,7 +33,8 @@ Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
 (`butaca import antennapod`, `internal/antennapod`), and `butaca mcp`
 (`internal/mcp`), a local read-only MCP server over stdio, and remote MCP
 (opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
-deployed yet; `docs/research/mcp.md`) are in. M5: the UI is fully in Catalan
+deployed yet; `docs/research/mcp.md`) are in, as are the first stats pages (`/stats`,
+`/stats/{year}`, `internal/store/stats.go`). M5: the UI is fully in Catalan
 (Settings → Language); provider metadata in Catalan is still to do. Read
 `docs/research/providers.md` first.
 

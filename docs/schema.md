@@ -268,6 +268,27 @@ ORDER BY r.rank, r.entry_id
 LIMIT 5
 ```
 
+### 16. Top companions: passes and board game plays together
+
+What the stats page counts: each pass with them (a show's season is one)
+and each play they were at with the user.
+
+```sql
+SELECT pe.name, count(*) AS times
+FROM (
+  SELECT pp.person_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id
+  WHERE p.user_id = 1
+  UNION ALL
+  SELECT ppl.person_id FROM plays pl
+  JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
+  JOIN play_players ppl ON ppl.play_id = pl.id AND ppl.is_self = 0
+  WHERE e.user_id = 1 AND pl.deleted_at IS NULL
+    AND EXISTS (SELECT 1 FROM play_players me WHERE me.play_id = pl.id AND me.is_self)
+) t JOIN people pe ON pe.id = t.person_id AND pe.deleted_at IS NULL
+GROUP BY pe.id
+ORDER BY times DESC, pe.name
+```
+
 ## Export
 
 `butaca export -login L [-format json|csv] [-o FILE]`, or the links in

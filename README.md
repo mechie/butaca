@@ -22,7 +22,10 @@ venue/city/performers for live events, and a Steam sync: owned games land
 in a Steam inbox where you pick what to track, and tracked games' hours
 follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
 drag or buttons, and the Android share target: share a link from any app
-to Butaca and it lands in the backlog with a "Recommended by" prompt.
+to Butaca and it lands in the backlog with a "Recommended by" prompt;
+and stats (More → Stats): items per year by type, companions (by type),
+recommenders, repeats, board game win rates, scoring coverage, backlog
+and stalled items, and a review page for each year.
 Also from M6: `butaca mcp`, a read-only MCP server so Claude Code on the
 server can answer questions about the library, and an opt-in remote MCP
 endpoint so Claude on the phone can too (OAuth, consent on the tailnet).
