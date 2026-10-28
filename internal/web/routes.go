@@ -87,5 +87,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
 	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
 
+	mux.HandleFunc("GET /export/{format}", s.export)
+
 	mux.HandleFunc("/", s.notFound)
 }

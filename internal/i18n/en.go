@@ -345,6 +345,9 @@ var en = map[string]string{
 	"settings.data":          "Your data",
 	"settings.about":         "About",
 	"settings.sql_hint":      "Everything is in one SQLite file; see docs/schema.md in the repository for how to query it.",
+	"settings.export":        "Download everything you've recorded, trashed items included:",
+	"settings.export_json":   "One JSON file",
+	"settings.export_csv":    "CSV files, one per table (zip)",
 	"locale.en":              "English",
 	"locale.ca":              "Català",
 
