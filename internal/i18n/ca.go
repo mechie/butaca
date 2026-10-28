@@ -48,11 +48,11 @@ var ca = map[string]string{
 	"status.in_progress": "En curs",
 	"status.paused":      "En pausa",
 	"status.done":        "Acabat",
-	"status.dropped":     "Ho he deixat",
+	"status.dropped":     "Abandonat",
 
 	"completion.beaten":  "Superat",
 	"completion.100%":    "100%",
-	"completion.endless": "Sense final",
+	"completion.endless": "Interminable",
 
 	"badge.backlog":  "Pendent",
 	"badge.ongoing":  "En emissió",
@@ -404,7 +404,6 @@ var ca = map[string]string{
 	"error.plays_board_games":       "Només els jocs de taula tenen partides.",
 	"error.restore_duplicate":       "Ja n'hi ha una còpia activa; elimina-la primer.",
 
-	// From the anime, Steam, export, matching, ranking and share branches.
 	"action.reload":   "Torna a carregar",
 	"seasons.walking": "Cercant les altres temporades a AniList…",
 

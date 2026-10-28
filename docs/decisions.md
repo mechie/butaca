@@ -24,7 +24,7 @@ owner, dataset or server are recorded privately, not here.
   Decimal comma; "%d %%" with a space, as Catalan writes it.
 - **Wording**: imperative and "tu", as in most Catalan software (Desa,
   Cancel·la, Elimina). A pass is a "vegada"; the backlog is "Pendents";
-  given up is "Ho he deixat". Status labels are masculine ("Acabat"),
+  given up is "Abandonat". Status labels are masculine ("Acabat"),
   read as agreeing with "element".
 - **Not yet**: provider metadata in Catalan (localized titles and
   descriptions where TMDB and others offer them). It touches the
