@@ -12,8 +12,10 @@ Installable as a PWA. **M2** (metadata) is under way: movies and shows
 come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime (as
-shows built from AniList's season chains) comes next. From M4: board game
-plays with win rates, and venue/city/performers for live events.
+shows built from AniList's season chains) comes next. From M3: the Keep
+import (below) and quick-rating mode, which steps through finished items
+one card at a time to backfill scores. From M4: board game plays with win
+rates, and venue/city/performers for live events.
 
 ## Commands
 
