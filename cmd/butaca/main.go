@@ -79,6 +79,7 @@ environment:
   STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
   BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
   BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
+  BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
 `
 
 func main() {
@@ -158,6 +159,7 @@ type config struct {
 	SteamKey           string
 	SteamBase          string
 	TMDBBase           string
+	AniListBase        string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -185,6 +187,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		SteamKey:           get("STEAM_API_KEY", ""),
 		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
 		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
+		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
@@ -335,7 +338,11 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
 	}
 	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
-	out = append(out, anilist.New(client("anilist", anilist.Limits)))
+	a := anilist.New(client("anilist", anilist.Limits))
+	if cfg.AniListBase != "" {
+		a.Endpoint = cfg.AniListBase
+	}
+	out = append(out, a)
 	if cfg.ComicVineKey != "" {
 		// One client per API resource, each with its own budget. The key
 		// is in the URL; the cache keys leave it out.

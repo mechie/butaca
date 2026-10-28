@@ -72,6 +72,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
 | `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
+| `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
 
 A type without a configured provider is added by hand.
 

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -88,8 +90,13 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		return
 	}
 	var sources []provider.Source
+	var anime *animeReview
 	if s.Matcher != nil {
-		sources = s.Matcher.SourcesFor(m.Type)
+		sources = s.Matcher.ReviewSources(m)
+		if anime, err = s.animeReview(ctx, u, m); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	subject := match.SubjectOf(m)
 	cands := make([]reviewCandidate, len(m.Candidates))
@@ -101,7 +108,11 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	data := map[string]any{
 		"Match": m, "Candidates": cands, "Sources": sources, "Open": m.Status == store.MatchReview || m.Status == store.MatchPending ||
 			m.Status == store.MatchFailed,
-		"Query": query, "Links": safeLinks(m.Hints.Links), "Problem": problem,
+		"Query": query, "Links": safeLinks(m.Hints.Links), "Problem": problem, "Anime": anime,
+		"Note": m.Error,
+	}
+	if anime != nil && anime.Error != "" {
+		data["Note"] = anime.Error
 	}
 	if data["Query"] == "" {
 		data["Query"] = m.Title
@@ -149,7 +160,8 @@ func safeLinks(links []string) []string {
 	return out
 }
 
-// reviewPick accepts a candidate (from the list or a new search).
+// reviewPick accepts a candidate (from the list or a new search). An
+// AniList show is walked first: the page then shows its seasons.
 func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok || s.Matcher == nil {
@@ -165,7 +177,20 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 	score, _ := strconv.ParseFloat(f.Get("score"), 64)
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
-	_, err := s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
+	m, err := s.store.Match(ctx, userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if match.AnimeShow(m.Type, source) {
+		if err := s.Matcher.PickAnimeShow(ctx, userID(r), id, workID, score); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		http.Redirect(w, r, "/review/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
+	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
 	switch {
 	case err == nil:
 		s.nextReview(w, r)
@@ -174,6 +199,144 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.Log.Warn("accepting a match failed", "match", id, "provider", source, "err", err)
 		s.renderReviewItem(w, r, http.StatusBadGateway, providerProblem(err))
+	}
+}
+
+// animeReview is an anime show's proposal as the review page shows it:
+// the imported show's seasons, each with a choice of the chain's.
+type animeReview struct {
+	Seed    int64
+	Walking bool   // the walk is still to run
+	Error   string // why there's no chain to map onto
+	Picked  string // the picked entry's title
+	Chain   []chainSeason
+	Seasons []seasonChoice
+}
+
+type chainSeason struct {
+	ID     int64
+	Number int
+	Title  string
+	Year   int
+}
+
+type seasonChoice struct {
+	WorkID   int64
+	Number   int    // as the lists numbered it
+	Title    string // its own name from the lists
+	Selected int64  // the chain season proposed; 0: none
+	Passes   []passLine
+}
+
+type passLine struct {
+	Status string
+	Years  string
+}
+
+// walkFailed is the note on a proposal whose walk gave up.
+const walkFailed = "walk_failed"
+
+func (s *server) animeReview(ctx context.Context, userID int64, m store.Match) (*animeReview, error) {
+	p := m.Proposal
+	if p == nil || m.Type != "show" {
+		return nil, nil
+	}
+	a := &animeReview{Seed: p.Seed, Error: p.Error}
+	if len(p.Chain) == 0 && p.Error == "" {
+		walking, err := s.Matcher.Walking(ctx, m.ID, p.Seed)
+		if err != nil {
+			return nil, err
+		}
+		a.Walking = walking
+		if !walking {
+			a.Error = walkFailed
+		}
+		return a, nil
+	}
+	if p.Error != "" {
+		return a, nil
+	}
+	var ch anilist.Chain
+	if err := json.Unmarshal(p.Chain, &ch); err != nil {
+		return nil, err
+	}
+	for i, e := range ch.Seasons {
+		a.Chain = append(a.Chain, chainSeason{ID: e.ID, Number: i + 1, Title: ch.SeasonTitle(i), Year: e.Start.Year()})
+	}
+	for _, l := range [][]anilist.Entry{ch.Seasons, ch.Films, ch.Pending, ch.Recuts} {
+		for _, e := range l {
+			if e.ID == p.Seed {
+				a.Picked, _ = e.Titles()
+			}
+		}
+	}
+	seasons, err := s.store.KeepSeasons(ctx, userID, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	proposed := map[int64]int64{}
+	for _, sm := range p.Seasons {
+		proposed[sm.WorkID] = sm.AniList
+	}
+	for _, k := range seasons {
+		c := seasonChoice{WorkID: k.WorkID, Number: k.Number, Title: k.Title, Selected: proposed[k.WorkID]}
+		for _, ps := range k.Passes {
+			c.Passes = append(c.Passes, passLine{ps.Status, years(ps.Started, ps.Finished)})
+		}
+		a.Seasons = append(a.Seasons, c)
+	}
+	return a, nil
+}
+
+// years shows a pass's years: "2020", "2020–2021", or "".
+func years(started, finished int) string {
+	switch {
+	case started == 0 && finished == 0:
+		return ""
+	case started == 0 || finished == 0 || started == finished:
+		return strconv.Itoa(max(started, finished))
+	}
+	return strconv.Itoa(started) + "–" + strconv.Itoa(finished)
+}
+
+// reviewSeasons accepts an anime show with the seasons the user chose
+// (season_<work ID> = a chain season's AniList ID, or 0 for none).
+func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok || s.Matcher == nil {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	seed, err := strconv.ParseInt(f.Get("seed"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	seasons := map[int64]int64{}
+	for k, v := range f {
+		rest, ok := strings.CutPrefix(k, "season_")
+		if !ok {
+			continue
+		}
+		work, err1 := strconv.ParseInt(rest, 10, 64)
+		to, err2 := strconv.ParseInt(v[0], 10, 64)
+		if err1 != nil || err2 != nil {
+			s.renderReviewItem(w, r, http.StatusBadRequest, "review.anime.stale")
+			return
+		}
+		seasons[work] = to
+	}
+	_, err = s.Matcher.AcceptAnimeSeasons(r.Context(), userID(r), id, seed, seasons)
+	switch {
+	case err == nil:
+		s.nextReview(w, r)
+	case errors.Is(err, store.ErrNotFound):
+		s.notFound(w, r)
+	case errors.Is(err, match.ErrStale):
+		s.renderReviewItem(w, r, http.StatusConflict, "review.anime.stale")
+	default:
+		s.fail(w, r, err)
 	}
 }
 

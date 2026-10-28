@@ -83,6 +83,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /review/{id}", s.reviewItem)
 	mux.HandleFunc("POST /review/{id}/pick", s.reviewPick)
 	mux.HandleFunc("POST /review/{id}/keep", s.reviewKeep)
+	mux.HandleFunc("POST /review/{id}/seasons", s.reviewSeasons)
 
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsSave)
