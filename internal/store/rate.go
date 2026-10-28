@@ -1,0 +1,219 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// Quick-rating mode shows one card at a time: a pass that is done or
+// given up, or a played board game (scored on the entry). Cards come
+// newest first, by a key that stays put while scores change, so the
+// screen can step through them with a cursor.
+
+// RateKey identifies a card and its place in the order: the card's date
+// (a pass's finish, else start; a board game's latest play), then its
+// kind ("p" pass, "e" board-game entry), then its ID. Cards sort by it,
+// descending.
+type RateKey struct {
+	Date fuzzy.Date
+	Kind string
+	ID   int64
+}
+
+// String is the key as it travels in URLs and forms: "2024-03_p17".
+func (k RateKey) String() string {
+	if k.ID == 0 {
+		return ""
+	}
+	return string(k.Date) + "_" + k.Kind + strconv.FormatInt(k.ID, 10)
+}
+
+// ParseRateKey reads a key written by String.
+func ParseRateKey(s string) (RateKey, bool) {
+	date, rest, ok := strings.Cut(s, "_")
+	if !ok || len(rest) < 2 || (rest[0] != 'p' && rest[0] != 'e') {
+		return RateKey{}, false
+	}
+	id, err := strconv.ParseInt(rest[1:], 10, 64)
+	if err != nil || id <= 0 {
+		return RateKey{}, false
+	}
+	if date != "" {
+		if _, err := fuzzy.Parse(date); err != nil {
+			return RateKey{}, false
+		}
+	}
+	return RateKey{Date: fuzzy.Date(date), Kind: rest[:1], ID: id}, true
+}
+
+// IsPass says whether the card is a pass (else a board game's entry).
+func (k RateKey) IsPass() bool { return k.Kind == "p" }
+
+// RateFilter narrows the cards. Zero values don't filter.
+type RateFilter struct {
+	Type     string // a work type
+	Year     int    // consumed in, as v_entry_years says (by pass for passes)
+	Unscored bool
+	After    RateKey // only cards after this one
+}
+
+// RateCard is one thing to score.
+type RateCard struct {
+	Key         RateKey
+	EntryID     int64
+	Type        string
+	Title       string
+	ReleaseYear int
+	CoverPath   string
+	SeasonTitle string
+	Status      string // passes: done or dropped
+	IsRepeat    bool
+	Started     fuzzy.Date
+	Finished    fuzzy.Date
+	Score       int // 0 = none
+	PassNotes   string
+	EntryNotes  string
+	Format      string
+	Platform    string
+	Companions  []Person
+	Plays       int // board games
+}
+
+// RateQueue is the card to show and how many there are.
+type RateQueue struct {
+	Card  *RateCard // nil when no card is left after the cursor
+	Left  int       // cards from Card on
+	Total int       // cards matching the filter, wherever the cursor is
+}
+
+// rateCards is a CTE named cards: the user's cards matching f, cursor
+// aside. Its columns match scanRateCard, with d, kind and id first.
+func rateCards(userID int64, f RateFilter) (string, []any) {
+	var passWhere, gameWhere []string
+	var passArgs, gameArgs []any
+	if f.Type != "" {
+		passWhere = append(passWhere, "w.type = ?")
+		passArgs = append(passArgs, f.Type)
+		gameWhere = append(gameWhere, "w.type = ?")
+		gameArgs = append(gameArgs, f.Type)
+	}
+	if f.Year != 0 {
+		passWhere = append(passWhere, "p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)")
+		passArgs = append(passArgs, f.Year)
+		gameWhere = append(gameWhere, "e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)")
+		gameArgs = append(gameArgs, f.Year)
+	}
+	if f.Unscored {
+		passWhere = append(passWhere, "p.score IS NULL")
+		gameWhere = append(gameWhere, "e.score IS NULL")
+	}
+	and := func(conds []string) string {
+		if len(conds) == 0 {
+			return ""
+		}
+		return " AND " + strings.Join(conds, " AND ")
+	}
+	q := `WITH cards AS (
+		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
+			p.entry_id, w.type, w.title, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
+			coalesce(s.title, ''), p.status, p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
+			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
+			coalesce(p.format, ''), coalesce(p.platform, ''), 0
+		FROM passes p
+		JOIN library_entries e ON e.id = p.entry_id
+		JOIN works w ON w.id = e.work_id
+		LEFT JOIN works s ON s.id = p.season_work_id
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND p.deleted_at IS NULL
+			AND p.status IN ('done', 'dropped') AND w.type <> 'board_game'` + and(passWhere) + `
+		UNION ALL
+		SELECT coalesce(max(pl.date), ''), 'e', e.id,
+			e.id, w.type, w.title, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
+			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', count(*)
+		FROM library_entries e
+		JOIN works w ON w.id = e.work_id
+		JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = 'board_game'` + and(gameWhere) + `
+		GROUP BY e.id)`
+	args := append([]any{userID}, passArgs...)
+	args = append(args, userID)
+	return q, append(args, gameArgs...)
+}
+
+func scanRateCard(r scanner) (RateCard, error) {
+	var c RateCard
+	var d, started, finished string
+	err := r.Scan(&d, &c.Key.Kind, &c.Key.ID, &c.EntryID, &c.Type, &c.Title, &c.ReleaseYear, &c.CoverPath,
+		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.PassNotes, &c.EntryNotes,
+		&c.Format, &c.Platform, &c.Plays)
+	c.Key.Date, c.Started, c.Finished = fuzzy.Date(d), fuzzy.Date(started), fuzzy.Date(finished)
+	return c, err
+}
+
+// RateQueue returns the next card for quick-rating mode after f.After,
+// with counts.
+func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (RateQueue, error) {
+	var out RateQueue
+	cte, args := rateCards(userID, f)
+	after, afterArgs := "1", []any(nil)
+	if f.After.ID != 0 {
+		after = "(d, kind, id) < (?, ?, ?)"
+		afterArgs = []any{string(f.After.Date), f.After.Kind, f.After.ID}
+	}
+	err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*), count(*) FILTER (WHERE `+after+`) FROM cards`,
+		append(args, afterArgs...)...).Scan(&out.Total, &out.Left)
+	if err != nil || out.Left == 0 {
+		return out, err
+	}
+	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE `+after+`
+		ORDER BY d DESC, kind DESC, id DESC LIMIT 1`, append(args, afterArgs...)...))
+	if err != nil {
+		return out, err
+	}
+	if err := s.loadCardCompanions(ctx, &c); err != nil {
+		return out, err
+	}
+	out.Card = &c
+	return out, nil
+}
+
+// RateCard returns one of the user's cards by kind and ID, whatever its
+// score or the filter (to confirm what was just scored).
+func (s *Store) RateCard(ctx context.Context, userID int64, kind string, id int64) (RateCard, error) {
+	cte, args := rateCards(userID, RateFilter{})
+	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
+		append(args, kind, id)...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	if err != nil {
+		return c, err
+	}
+	return c, s.loadCardCompanions(ctx, &c)
+}
+
+func (s *Store) loadCardCompanions(ctx context.Context, c *RateCard) error {
+	if !c.Key.IsPass() {
+		return nil
+	}
+	ps := []Pass{{ID: c.Key.ID}}
+	if err := s.loadCompanions(ctx, ps); err != nil {
+		return err
+	}
+	c.Companions = ps[0].Companions
+	return nil
+}
+
+// SetPassScore scores one of the user's live passes (0 clears it).
+func (s *Store) SetPassScore(ctx context.Context, userID, id int64, score int) error {
+	if score < 0 || score > 10 {
+		return invalid("score", "error.score")
+	}
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE passes SET score = ?, updated_at = `+nowSQL+`
+		WHERE id = ? AND deleted_at IS NULL
+		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`, nullInt(score), id, userID))
+}

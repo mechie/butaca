@@ -18,7 +18,8 @@ under its age limit. Anime shows from AniList's season chains are
 specified (`private/spec.md`, revised after research) but not built.
 M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
-(`-plan`) and commits it as custom works (`-commit`, `-rollback`). Next:
+(`-plan`) and commits it as custom works (`-commit`, `-rollback`).
+Quick-rating mode (`/rate`) backfills scores for that history. Next:
 matching those works to providers through the review queue. Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Collections are in (by hand
