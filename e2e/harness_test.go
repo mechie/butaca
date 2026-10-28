@@ -432,7 +432,18 @@ func (s *session) open(path string) {
 func (s *session) tap(sel string) {
 	s.t.Helper()
 	s.taps++
+	s.center(sel)
 	step(s, "tap "+sel, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible))
+}
+
+// center scrolls an element to the middle of the screen, as a thumb
+// would before tapping it: scrolled only into view, an element low on a
+// long page sits under the fixed bottom navigation, which gets the tap.
+func (s *session) center(sel string) {
+	s.t.Helper()
+	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
+	arg, _ := json.Marshal(sel)
+	step(s, "scroll to "+sel, chromedp.Evaluate[bool](`(document.querySelector(`+string(arg)+`).scrollIntoView({block: "center"}), true)`))
 }
 
 // tapToLoad taps an element that loads a new page (a link, a submit
@@ -440,6 +451,7 @@ func (s *session) tap(sel string) {
 func (s *session) tapToLoad(sel string) {
 	s.t.Helper()
 	s.taps++
+	s.center(sel)
 	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible)))
 	s.checkPage()
 }
