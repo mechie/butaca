@@ -38,8 +38,10 @@ e2e-lint:
 e2e-vuln:
 	cd e2e && $(GOVULNCHECK) ./...
 
+# -count=1: the tests build the app in a subprocess, which Go's test cache
+# doesn't track, so a cached pass could hide a change to the app.
 e2e-test: chrome
-	cd e2e && go test ./...
+	cd e2e && go test -count=1 ./...
 
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:
