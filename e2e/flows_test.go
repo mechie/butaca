@@ -154,6 +154,35 @@ func TestHomeQuickDone(t *testing.T) {
 	s.wantContains(row(id), "Done")
 }
 
+func TestPauseThenFinish(t *testing.T) {
+	s := start(t)
+	s.addByHand("book", "The Copper Atlas", "start", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	here := "/entries/" + id
+
+	s.open("/")
+	card := `article.card:has(a.title[href="` + here + `"])`
+	s.tapToLoad(card + ` form[action$="/status"]:has(input[name=status][value=paused]) button`)
+	if p := s.path(); p != "/" {
+		t.Errorf("after pausing: %s, want home", p)
+	}
+	if s.count(card) != 0 {
+		t.Error("a paused book is still in progress on home")
+	}
+
+	// The item page finishes it and comes back.
+	s.open(here)
+	s.wantText("header.item .meta .status", "Paused")
+	s.tapToLoad(`article.pass a.button[href^="/passes/"][href*="/finish?back="]`)
+	s.tapToLoad(`button[name=score][value="6"]`)
+	if p := s.path(); p != here {
+		t.Errorf("after finishing: %s, want %s", p, here)
+	}
+	s.wantText("header.item .meta .status", "Done")
+	s.wantText("article.pass .score", "6")
+}
+
 func TestBacklogOrder(t *testing.T) {
 	s := start(t)
 	names := map[string]string{} // entry ID → title
@@ -437,6 +466,26 @@ func TestBoardGamePlays(t *testing.T) {
 		}
 	}
 
+	s.open("/year/2025")
+	s.wantText(row(id)+" .years", "2 plays · won 50%")
+
+	// Delete the lost play (it asks first): the win rate follows, and the
+	// Trash brings the play back.
+	here := "/entries/" + id
+	s.open(here + "?edit=1")
+	del := `article.pass:not(:has(.badge)) a.danger[href^="/plays/"]`
+	playID := strings.Split(s.attr(del, "href"), "/")[2]
+	s.tapToLoad(del)
+	s.tapToLoad(`main form button.danger`)
+	if p := s.path(); p != here {
+		t.Errorf("after deleting the play: %s, want %s", p, here)
+	}
+	if n := s.count("article.pass"); n != 1 {
+		t.Errorf("%d plays after deleting one of 2", n)
+	}
+	s.open("/year/2025")
+	s.wantText(row(id)+" .years", "1 play · won 100%")
+	s.restore("play", playID)
 	s.open("/year/2025")
 	s.wantText(row(id)+" .years", "2 plays · won 50%")
 }
