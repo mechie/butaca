@@ -58,12 +58,15 @@ what's new. -dry-run reports without writing.
 -rollback: moves every entry a Keep import created to the Trash, after a
 snapshot.
 
--match: queues a match job for each custom work LOGIN's Keep import
-created that isn't matched yet (movies, shows, books, games, comics,
+-match: queues a match job for each custom work LOGIN's Keep and
+AntennaPod imports created that isn't matched yet (movies, shows, books, games, comics,
 podcasts; failed ones are retried). The running app works through them
 in the background, each provider at its own pace: a confident match is
 accepted, anything else waits in the review queue (/review). Shows are
 matched on TMDB only (not anime seasons on AniList yet).
+
+butaca import antennapod imports podcast history from an AntennaPod
+backup: see butaca import antennapod -h.
 `
 
 func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
@@ -80,6 +83,9 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 	dry := fs.Bool("dry-run", false, "with -commit: report without writing")
 	login := fs.String("login", "", "with -commit and -rollback: whose library")
 	peopleFile := fs.String("people", "", "with -commit: people and aliases to seed")
+	if len(args) > 0 && args[0] == "antennapod" {
+		return antennapodCmd(ctx, cfg, args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "keep" {
 		fs.Usage()
 		return flag.ErrHelp

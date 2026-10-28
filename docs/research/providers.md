@@ -224,7 +224,7 @@ docs.hardcover.app itself blocks non-browser clients.
   say they set and enforce limits at their discretion and ask you not to
   circumvent them.
 - Useful endpoints: `/search/byterm`, `/search/bytitle`, `/podcasts/byfeedurl`
-  (for the AntennaPod stretch import: AntennaPod stores feed URLs),
+  (matching AntennaPod imports, which know each podcast's feed URL),
   `/podcasts/byitunesid`.
 
 ## BoardGameGeek
