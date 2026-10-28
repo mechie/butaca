@@ -3,6 +3,81 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Stats pages
+`/stats` (overview, from the More menu) and `/stats/{year}` (year in
+review, linked from the year page): read-only queries in
+`internal/store/stats.go`, every one scoped by user.
+- **What's on them**: items per year by type and lifetime totals; top
+  companions, filterable by type (`?with=board_game`); a recommenders
+  scoreboard (recommended, got to, average score); repeat share and the
+  most revisited; board games (plays per year, win rates with co-op and
+  competitive apart, most played; no calendar heatmap); scoring coverage
+  and score spread, linking to `/rate`; backlog by type and stalled
+  passes. The review shows the year's counts with the change from the
+  year before, the best of the year (the ranking where there is one,
+  else the top scores), companions, new people, repeats, board games and
+  scoring coverage. A separate page rather than sections on existing
+  ones, so the year and people pages stay quick to scan.
+- **A year counts everything touched** (`v_entry_years`), as the year
+  page does; a pass counts in each year it touched. Exceptions: plays
+  count by their date; **stalled** uses a pass's start and activity
+  rows, not `v_entry_years`, because an in-progress pass spans every
+  year up to now and so would never look stalled (stalled = paused, or
+  in progress and not ongoing, latest of its work or season, nothing
+  logged in the last `store.StalledYears` years).
+- **A show counts by season** (a season pass is one item, and one
+  "time" with a companion); a show-level row such as an activity row
+  counts only when no season of it does. Shows count once where the data
+  is per entry: the backlog, recommendations, and the review's best of
+  the year (rankings rank entries). Labels say "Show seasons" or
+  "Shows" accordingly.
+- **Board game co-players are companions**, for plays the user was at.
+  Repeats leave board games out (plays are replays by nature). Repeats
+  are a pass marked `is_repeat` or one with an earlier pass of the same
+  work or season; "times" is passes plus those marks, a lower bound.
+- **Shipped before the score backfill**: the spread shows from 10
+  scored items, a recommender's average from 3 scored picks; below
+  that the page says so and links to `/rate`. Coverage counts what
+  quick-rating mode counts (done or given-up passes, played board
+  games), so the two agree.
+- **Rendering: inline SVG, no exception to the CSP.** Bars are `<svg>`
+  with `<rect width=…>` presentation attributes and classes (attributes
+  aren't inline styles, so `style-src 'self'` allows them), one
+  categorical color per type from a palette checked for colour-blind
+  contrast between neighbours, with light and dark steps. Every chart
+  has its numbers in text (counts beside bars, a table under the
+  per-year chart, `<title>` tooltips, `aria-label`s), and every bar
+  links into the library, backlog or `/rate`. Options weighed:
+  - *SVG (chosen)*: no JavaScript, works without it, no new policy; the
+    cost is laying out in Go (offsets, scales) and only simple shapes.
+  - *A `style-src` hash or nonce*: hashes only fit fixed strings, so
+    per-bar widths would need a nonce on a `<style>` block per response
+    (or `'unsafe-hashes'` for attributes): more policy to get right for
+    no visual gain over SVG.
+  - *A vendored chart library*: interactivity (hover, zoom), but
+    JavaScript-only charts break the no-JS rule, most libraries set
+    inline styles (the CSP blocks them), and it adds a dependency to
+    justify. Worth it only for charts SVG can't draw well (dense time
+    series, interactive filtering), which nothing here needs yet.
+- **Runtimes, page counts and genres** (wanted, not built). Sources:
+  TMDB movie details already hold `runtime` and `genres`, TV details
+  `episode_run_time`, `genres` and each season's `episode_count`, all in
+  `works.metadata`; Hardcover's query already asks for `pages`; AniList
+  has `episodes` but its query would need `duration` and `genres`, IGDB's
+  `genres`, Open Library's `number_of_pages_median`. Custom works (the
+  Keep import until matched) have none. TMDB snapshots are dropped past
+  `BUTACA_TMDB_MAX_AGE_DAYS` when a refresh fails, so TMDB-based totals
+  would quietly shrink. Copying the few numbers into columns doesn't
+  escape that: a runtime copied from TMDB is still TMDB data held by
+  Butaca, and its terms' six-month limit would apply to the column too
+  (to confirm against the terms before relying on either reading).
+  Recommendation: read them from `works.metadata` with `->>` at query
+  time, per provider, show coverage ("runtime known for N of M") as the
+  scores do, and let the refresh job keep TMDB's under the limit; ask
+  the other providers for the missing fields. Columns only if query time
+  becomes a problem, and then only for non-TMDB values. Hours a user
+  types on a pass are theirs and stay.
+
 ### 2026-10-28: AntennaPod import
 `butaca import antennapod` fills in podcast history from AntennaPod's
 database export (format: `docs/research/antennapod.md`). Podcasts stay
