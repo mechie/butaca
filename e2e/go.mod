@@ -3,7 +3,7 @@ module github.com/mechie/butaca/e2e
 go 1.27
 
 require (
-	github.com/chromedp/cdproto v0.157.8
+	github.com/chromedp/cdproto v0.158.5
 	github.com/chromedp/chromedp v0.21.0
 )
 
