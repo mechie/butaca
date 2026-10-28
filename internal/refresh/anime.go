@@ -41,7 +41,7 @@ func (r *Refresher) Walking(ctx context.Context, workID int64) (bool, error) {
 }
 
 // scheduleWalks queues a fresh walk for each anime show whose last walk
-// left something open and is a week old.
+// left something open and is a week old, or that was never walked.
 func (r *Refresher) scheduleWalks(ctx context.Context) error {
 	if r.AniList == nil {
 		return nil
@@ -93,15 +93,15 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	snapshot, err := json.Marshal(ch)
+	if err != nil {
+		return err
+	}
 	if !ch.HasSeason(seed) {
 		// Picked as a show, but a recut or film in its chain: it stays a
 		// show of its own.
 		r.Log.Info("anime walk: the picked entry isn't a season of its chain", "work", w.ID, "anilist", seed)
-		return nil
-	}
-	snapshot, err := json.Marshal(ch)
-	if err != nil {
-		return err
+		return r.Store.SetAnimeChainSnapshot(ctx, w.ID, snapshot, ch.Open)
 	}
 	ac := store.AnimeChain{Open: ch.Open, Snapshot: snapshot}
 	for i, e := range ch.Seasons {

@@ -155,6 +155,11 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 	if alexProv.WorkID != prov.WorkID || alexProv.Existed {
 		t.Fatalf("%+v", alexProv)
 	}
+	// Kit added it too, then trashed it.
+	kit := user(t, s, "kit@example.com")
+	kitEntry := anime(t, s, kit, 12).EntryID
+	_, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, kitEntry)
+	check(t, err)
 	alexPass := must[int64](t)(s.AddPass(ctx, alex, alexProv.EntryID, PassInput{SeasonID: prov.Season, Status: "done", Finished: "2026"}))
 	setNotes(t, s, alexProv.EntryID, "even better")
 	// A stray duplicate of season 11 in the provisional show, with a pass.
@@ -198,6 +203,11 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, alex)) {
 		t.Errorf("in the Trash: %+v", it)
 	}
+	var trashedOn int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ?`, kitEntry).Scan(&trashedOn))
+	if trashedOn != show.WorkID {
+		t.Errorf("trashed entry still on %d", trashedOn)
+	}
 	var merged int64
 	check(t, s.DB.QueryRowContext(ctx, `SELECT merged_into FROM works WHERE id = ? AND deleted_at IS NOT NULL`, prov.WorkID).Scan(&merged))
 	if merged != show.WorkID {
@@ -214,12 +224,17 @@ func TestAnimeShowsToWalk(t *testing.T) {
 	c.Open = true
 	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, open.WorkID, c))
 	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, closed.WorkID, chain([]int64{30})))
-	_ = fresh // never walked: its walk is already queued
 	got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour)))
-	if len(got) != 1 || got[0].ID != open.WorkID || got[0].SourceID != "10" {
+	if len(got) != 2 || got[0].ID != fresh.WorkID || got[1].ID != open.WorkID || got[1].SourceID != "10" {
 		t.Errorf("%+v", got)
 	}
-	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(-time.Hour))); len(got) != 0 {
-		t.Errorf("walked just now, yet %+v", got)
+	// Walked just now: only the one never walked is due.
+	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(-time.Hour))); len(got) != 1 || got[0].ID != fresh.WorkID {
+		t.Errorf("%+v", got)
+	}
+	// A walk that changed nothing still counts as one.
+	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{}`), false))
+	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour))); len(got) != 1 || got[0].ID != open.WorkID {
+		t.Errorf("after a snapshot: %+v", got)
 	}
 }
