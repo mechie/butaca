@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -33,8 +34,10 @@ import (
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/web"
 )
@@ -71,6 +74,8 @@ environment:
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
   COMICVINE_API_KEY      enables Western comics search (ComicVine)
   PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
+  STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
+  BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
 `
 
 func main() {
@@ -145,6 +150,8 @@ type config struct {
 	ComicVineKey       string
 	PodcastIndexKey    string
 	PodcastIndexSecret string
+	SteamKey           string
+	SteamBase          string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -169,6 +176,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 		ComicVineKey:       get("COMICVINE_API_KEY", ""),
 		PodcastIndexKey:    get("PODCASTINDEX_API_KEY", ""),
 		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
+		SteamKey:           get("STEAM_API_KEY", ""),
+		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
@@ -248,13 +257,18 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if cfg.TMDBMaxAge > 180*24*time.Hour || cfg.TMDBMaxAge == 0 {
 		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: refresher.Handlers(), Log: log}
+	handlers := refresher.Handlers()
+	steamSync := steamSyncer(cfg, d, queue, sources, log)
+	if steamSync != nil {
+		maps.Copy(handlers, steamSync.Handlers())
+	}
+	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })
-	background.Go(func() { maintain(ctx, d, queue, refresher, log) })
+	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
 	srv := &http.Server{
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-			Sources: sources, Covers: coverStore, Refresh: refresher,
+			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -331,10 +345,33 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	return out
 }
 
+// steamSyncer returns the Steam sync, or nil without STEAM_API_KEY. It
+// matches games through IGDB when IGDB is configured.
+func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, log *slog.Logger) *steamsync.Syncer {
+	if cfg.SteamKey == "" {
+		return nil
+	}
+	// No response cache: a sync wants today's playtime, and the URL
+	// carries the key.
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
+	if cfg.SteamBase != "" {
+		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
+	}
+	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Queue: queue, Steam: api, Log: log}
+	for _, src := range sources {
+		if m, ok := src.(steamsync.Matcher); ok {
+			s.IGDB = m
+		}
+	}
+	log.Info("steam sync enabled", "igdb_matching", s.IGDB != nil)
+	return s
+}
+
 // maintain runs the daily chores, at startup and every day after:
-// expired provider responses and old jobs go, and works nearing their
-// provider's age limit are queued for a refresh.
-func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, log *slog.Logger) {
+// expired provider responses and old jobs go, works nearing their
+// provider's age limit are queued for a refresh, and Steam libraries are
+// queued for a sync.
+func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, steamSync *steamsync.Syncer, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
@@ -349,6 +386,11 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 		}
 		if err := r.Schedule(ctx); err != nil && ctx.Err() == nil {
 			log.Error("scheduling refreshes", "err", err)
+		}
+		if steamSync != nil {
+			if err := steamSync.Schedule(ctx); err != nil && ctx.Err() == nil {
+				log.Error("scheduling Steam syncs", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

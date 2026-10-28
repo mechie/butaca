@@ -15,7 +15,9 @@ podcasts from Podcast Index, each with its cover. Anime shows and films
 come from AniList too: a show's seasons are the entries of its
 SEQUEL/PREQUEL chain, found in the background after it's added and kept
 up to date while anything in it airs. From M4: board game
-plays with win rates, and venue/city/performers for live events.
+plays with win rates, venue/city/performers for live events, and a Steam
+sync: owned games land in a Steam inbox where you pick what to track,
+and tracked games' hours follow Steam.
 
 ## Commands
 
@@ -65,6 +67,8 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch app credentials; enable game search on IGDB. |
 | `COMICVINE_API_KEY` | (none) | Enables Western comics search on ComicVine. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |
+| `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
+| `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
 
 A type without a configured provider is added by hand.
 
