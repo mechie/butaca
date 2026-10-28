@@ -56,6 +56,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /year", s.year)
 	mux.HandleFunc("GET /year/{year}", s.year)
 	mux.HandleFunc("GET /backlog", s.backlog)
+	mux.HandleFunc("GET /rate", s.rate)
+	mux.HandleFunc("POST /rate", s.rateSave)
 
 	mux.HandleFunc("GET /collections", s.collections)
 	mux.HandleFunc("POST /collections", s.collectionAdd)
