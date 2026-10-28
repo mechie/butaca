@@ -1,0 +1,401 @@
+package mcp
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db"
+)
+
+// seeded returns the path of a database holding the sample data in
+// internal/db/testdata (users 1 and 2), and a read-only connection to it.
+func seeded(t *testing.T) (string, *sql.DB) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "butaca.db")
+	rw, err := db.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"seed.sql", "seed_steam.sql", "seed_matches.sql"} {
+		b, err := os.ReadFile(filepath.Join("..", "db", "testdata", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rw.Exec(string(b)); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	rw.Close()
+	ro, err := db.OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ro.Close() })
+	return path, ro
+}
+
+func library(t *testing.T, d *sql.DB, login string) *Library {
+	t.Helper()
+	u, err := FindUser(t.Context(), d, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Library{DB: d, User: u}
+}
+
+// call runs a tool directly and returns its text, failing the test on a
+// tool error unless wantErr.
+func call(t *testing.T, l *Library, name, args string, wantErr bool) string {
+	t.Helper()
+	for _, tool := range l.Tools() {
+		if tool.Name == name {
+			text, err := tool.Call(t.Context(), json.RawMessage(args))
+			if (err != nil) != wantErr {
+				t.Fatalf("%s %s: text %q, err %v", name, args, text, err)
+			}
+			if err != nil {
+				return err.Error()
+			}
+			return text
+		}
+	}
+	t.Fatalf("no tool %s", name)
+	return ""
+}
+
+func wantLines(t *testing.T, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w+"\n") && !strings.HasSuffix(got, w) {
+			t.Errorf("missing line %q in:\n%s", w, got)
+		}
+	}
+}
+
+func TestFindUser(t *testing.T) {
+	_, d := seeded(t)
+	if u, err := FindUser(t.Context(), d, "ROBIN@example.com"); err != nil || u.ID != 2 || u.DisplayName != "Robin" {
+		t.Errorf("by login: %+v %v", u, err)
+	}
+	if _, err := FindUser(t.Context(), d, "nobody@example.com"); err == nil {
+		t.Error("unknown login accepted")
+	}
+	if _, err := FindUser(t.Context(), d, ""); err == nil || !strings.Contains(err.Error(), "-login") {
+		t.Errorf("two users, no login: %v", err)
+	}
+}
+
+func TestSearchLibrary(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+
+	got := call(t, l, "search_library", `{"type":"book"}`, false)
+	want := "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\n" +
+		"3\tA Quiet Engine\tbook\t\tdone\t10\t2021\t\n" +
+		"1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t\n" +
+		"2\tSalt and Static\tbook\t2021\tdone\t8\t2024-2026\t\n" +
+		"19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t\n" +
+		"4 entries.\n"
+	if got != want {
+		t.Errorf("books:\n%s\nwant:\n%s", got, want)
+	}
+
+	got = call(t, l, "search_library", `{"title":"LANTERN","sort":"title"}`, false)
+	wantLines(t, got, "4\tHollow Lanterns\tgame\t2020\tdone\t8\t2022-2025\t", "19\tLanterns at Sea\tbook\t\tdropped\t5\t2024\t", "2 entries.")
+	if strings.Index(got, "Hollow") > strings.Index(got, "Lanterns at Sea") {
+		t.Errorf("sort by title:\n%s", got)
+	}
+
+	got = call(t, l, "search_library", `{"year":2025,"type":"podcast"}`, false)
+	wantLines(t, got, "13\tSmall Hours\tpodcast\t\tdone\t\t2025\t", "14\tDeep Field\tpodcast\t\tpaused\t\t2025\t", "2 entries.")
+
+	wantLines(t, call(t, l, "search_library", `{"status":"in_progress","type":"comic"}`, false),
+		"10\tIron Garden\tcomic\t\tin_progress (ongoing)\t\t2022-2025\t")
+	wantLines(t, call(t, l, "search_library", `{"in_backlog":true}`, false), "16\tQuiet Valley\tgame\t\tnone\t\t\tyes", "2 entries.")
+	wantLines(t, call(t, l, "search_library", `{"status":"none","in_backlog":false}`, false), "11\tHarbor Lights\tboard_game\t\tnone\t7\t2025-2026\t")
+	wantLines(t, call(t, l, "search_library", `{"tag":"Comfort"}`, false), "1\tThe Long Orbit\tbook\t2019\tdone\t9\t2023\t", "1 entries.")
+	wantLines(t, call(t, l, "search_library", `{"min_score":9}`, false), "3 entries.")
+	if got := call(t, l, "search_library", `{"title":"100%_"}`, false); got != "No entries match." {
+		t.Errorf("wildcards not escaped: %q", got)
+	}
+	// The row limit.
+	got = call(t, l, "search_library", `{"limit":2}`, false)
+	if n := strings.Count(got, "\n"); n != 4 || !strings.HasSuffix(got, "First 2 of 16 entries; narrow the filters or raise limit.\n") {
+		t.Errorf("limit 2:\n%s", got)
+	}
+	for _, args := range []string{`{"type":"novel"}`, `{"limit":501}`, `{"limit":-1}`, `{"sort":"rating"}`, `{"titel":"x"}`, `{"year":"2024"}`} {
+		call(t, l, "search_library", args, true)
+	}
+}
+
+func TestEntry(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+
+	got := call(t, l, "entry", `{"id":12}`, false)
+	want := "The Glass Opera (live_event), entry 12\nstatus: done\nscore: 9\npasses: 1\nadded: "
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)
+	}
+	wantLines(t, got, "11\t\tdone\t2025-05-03\t2025-05-03\t9\t\tcity=Lisbon; venue=Teatro Azul\t")
+
+	got = call(t, l, "entry", `{"title":"paper moons"}`, false)
+	wantLines(t, got, "Paper Moons (show, 2022), entry 6", "seasons done: 1 of 2",
+		"7\t1\tdone\t2024-01\t2024-03\t8\tSam\t\t", "8\t2\tin_progress\t2024-10\t\t\tSam\t\t")
+
+	got = call(t, l, "entry", `{"title":"Salt and Static"}`, false)
+	wantLines(t, got, "recommended by: a podcast episode",
+		"2\t\tdone\t2024\t2024\t7\t\tformat=audio\t", "3\t\tdone\t2026-01\t2026-02\t8\t\tformat=ebook\t")
+	wantLines(t, call(t, l, "entry", `{"id":4}`, false), "recommended by: Sam", "5\t\tdone\t2022\t2025\t8\t\tplatform=PC; completion=100%; hours=62.5\t")
+	wantLines(t, call(t, l, "entry", `{"id":10}`, false), "activity: 2024, 2025")
+	wantLines(t, call(t, l, "entry", `{"id":11}`, false), "plays: 4 (2025-12-01-2026-03-01)")
+	wantLines(t, call(t, l, "entry", `{"id":1}`, false), "tags: comfort", "recommended by: Jordan")
+
+	got = call(t, l, "entry", `{"title":"lantern"}`, false)
+	wantLines(t, got, "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
+
+	call(t, l, "entry", `{}`, true)
+	call(t, l, "entry", `{"title":"Nothing Like It"}`, true)
+	// Robin's entry, by id: not Alex's.
+	call(t, l, "entry", `{"id":18}`, true)
+}
+
+func TestYearSummary(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+
+	got := call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false)
+	// The Long Orbit is ranked in 2024 but isn't in that year: not shown,
+	// and it takes no place.
+	want := "2024: 2 entries.\n" +
+		"book: 2 (done 1, dropped 1), average score 6.5 of 2 scored\n" +
+		"\nbook:\nrank\tentry\ttitle\tstatus\tscore\tfinished\n" +
+		"1\t2\tSalt and Static\tdone\t8\t2024\n" +
+		"2\t19\tLanterns at Sea\tdropped\t5\t\n"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+
+	got = call(t, l, "year_summary", `{"year":2026}`, false)
+	wantLines(t, got, "\t11\tHarbor Lights\tnone\t7\t3 plays", "\t2\tSalt and Static\tdone\t8\t2026-02")
+	if got := call(t, l, "year_summary", `{"year":1990}`, false); got != "Nothing recorded in 1990." {
+		t.Errorf("empty year: %q", got)
+	}
+	call(t, l, "year_summary", `{}`, true)
+	call(t, l, "year_summary", `{"year":2024,"type":"books"}`, true)
+}
+
+func TestPerson(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+
+	got := call(t, l, "person", `{"name":"s"}`, false) // an alias
+	want := "Sam (person 1)\naliases: S\n" +
+		"recommended: 2, average score 7.0 of 2 scored\n" +
+		"entry\ttitle\ttype\tstatus\tscore\n" +
+		"4\tHollow Lanterns\tgame\tdone\t8\n" +
+		"9\tNorthbound\tmovie\tdone\t6\n" +
+		"with them: 2\n" +
+		"entry\ttitle\ttype\tscore\tyears\n" +
+		"6\tPaper Moons\tshow\t8\t"
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)
+	}
+	wantLines(t, got, "9\tNorthbound\tmovie\t6\t2024", "board game plays together: 2 (they won 1)")
+
+	// Question 6: watched with Sam in 2024, movies and shows.
+	got = call(t, l, "person", `{"name":"Sam","year":2024,"type":"movie"}`, false)
+	wantLines(t, got, "with them in 2024: 1", "9\tNorthbound\tmovie\t6\t2024")
+
+	got = call(t, l, "person", `{"name":"crew"}`, false) // a group
+	if !strings.HasPrefix(got, "Jordan (person 2)\naliases: crew\n") || !strings.Contains(got, "\nRiley (person 3)\naliases: crew\n") {
+		t.Errorf("group:\n%s", got)
+	}
+	got = call(t, l, "person", `{"name":"Nobody"}`, true)
+	if !strings.Contains(got, "known people: Jordan, Riley, Sam") {
+		t.Errorf("unknown person: %s", got)
+	}
+	call(t, l, "person", `{}`, true)
+}
+
+func TestBacklog(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+	got := call(t, l, "backlog", `{"type":"game"}`, false)
+	lines := strings.Split(got, "\n")
+	if len(lines) != 5 || lines[0] != "#\tentry\ttitle\ttype\treleased\tstatus\trecommended by\tadded" ||
+		!strings.HasPrefix(lines[1], "1\t16\tQuiet Valley\tgame\t\t\t\t") ||
+		!strings.HasPrefix(lines[2], "2\t15\tStarfall Tactics\tgame\t\t\t\t") ||
+		lines[3] != "2 in the backlog." {
+		t.Errorf("backlog:\n%s", got)
+	}
+	if got := call(t, l, "backlog", `{"type":"book"}`, false); got != "The backlog is empty." {
+		t.Errorf("book backlog: %q", got)
+	}
+	wantLines(t, call(t, l, "backlog", `{"limit":1}`, false), "First 1 of 2 in the backlog; narrow the filters or raise limit.")
+}
+
+// The task tools never show another user's rows: Robin shares works and a
+// person's name with Alex.
+func TestUserScoping(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "robin@example.com")
+	if got := call(t, l, "search_library", `{}`, false); got != "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\n18\tNorthbound\tmovie\t2024\tdone\t2\t2024\t\n1 entries.\n" {
+		t.Errorf("search:\n%s", got)
+	}
+	got := call(t, l, "year_summary", `{"year":2024}`, false)
+	wantLines(t, got, "2024: 1 entries.", "1\t18\tNorthbound\tdone\t2\t2024-07")
+	got = call(t, l, "person", `{"name":"Sam"}`, false)
+	if !strings.HasPrefix(got, "Sam (person 4)\n") || strings.Contains(got, "Hollow Lanterns") || strings.Contains(got, "person 1") {
+		t.Errorf("person:\n%s", got)
+	}
+	call(t, l, "person", `{"name":"Jordan"}`, true)
+	call(t, l, "entry", `{"id":12}`, true)
+	call(t, l, "entry", `{"title":"Paper Moons"}`, true)
+	if got := call(t, l, "backlog", `{}`, false); got != "The backlog is empty." {
+		t.Errorf("backlog: %q", got)
+	}
+	if got := call(t, l, "schema", `{}`, false); !strings.HasPrefix(got, "Your user_id is 2:") {
+		t.Errorf("schema: %.80s", got)
+	}
+	for _, tool := range l.Tools() {
+		if tool.Name == "query" && !strings.Contains(tool.Description, "user_id = 2") {
+			t.Errorf("query description: %s", tool.Description)
+		}
+	}
+}
+
+func TestQuery(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+
+	got := call(t, l, "query", `{"sql":"SELECT title, score, NULL AS n, x'0a' AS b FROM v_library WHERE user_id = 1 AND type = 'book' ORDER BY title"}`, false)
+	want := "title\tscore\tn\tb\n" +
+		"A Quiet Engine\t10\tNULL\tx'0a'\n" +
+		"Lanterns at Sea\t5\tNULL\tx'0a'\n" +
+		"Salt and Static\t8\tNULL\tx'0a'\n" +
+		"The Long Orbit\t9\tNULL\tx'0a'\n" +
+		"(4 rows)\n"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	// Newlines and tabs stay inside their cell.
+	if got := call(t, l, "query", `{"sql":"SELECT 'a' || char(10) || 'b' || char(9) || 'c'"}`, false); !strings.Contains(got, "\na\\nb\\tc\n") {
+		t.Errorf("escaping: %q", got)
+	}
+	wantLines(t, call(t, l, "query", `{"sql":"PRAGMA table_info(works)"}`, false), "2\ttitle\tTEXT\t1\tNULL\t0")
+
+	// Row limits: the default, an explicit one, and the cap.
+	count := `{"sql":"WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 5000) SELECT x FROM c"`
+	got = call(t, l, "query", count+`}`, false)
+	if !strings.HasSuffix(got, "\n100\n(first 100 rows; more exist: narrow the query or raise limit)\n") {
+		t.Errorf("default limit: %.200s", got[len(got)-200:])
+	}
+	got = call(t, l, "query", count+`,"limit":3}`, false)
+	if got != "x\n1\n2\n3\n(first 3 rows; more exist: narrow the query or raise limit)\n" {
+		t.Errorf("limit 3: %q", got)
+	}
+	call(t, l, "query", count+`,"limit":1001}`, true)
+	call(t, l, "query", `{"sql":"  "}`, true)
+
+	// Long cells are cut, and a large result stops early.
+	got = call(t, l, "query", `{"sql":"WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x, printf('%.3000c', 'a') FROM c","limit":1000}`, false)
+	if !strings.Contains(got, "…[+1000 chars]\n") || !strings.Contains(got, "rows: output too large") || len(got) > maxOutput+2*maxSQLCell+200 {
+		t.Errorf("large output: %d bytes, ends %q", len(got), got[len(got)-100:])
+	}
+	call(t, l, "query", `{"sql":"SELECT * FROM no_such_table"}`, true)
+}
+
+// Nothing reaching the query tool can write to the database, change its
+// settings or reach another file.
+func TestQueryReadOnly(t *testing.T) {
+	path, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+	dir := filepath.Dir(path)
+	other := filepath.Join(dir, "other.db")
+	for _, q := range []string{
+		`INSERT INTO users (display_name, auth_subject) VALUES ('x', 'x@example.com')`,
+		`UPDATE passes SET score = 1`,
+		`DELETE FROM users`,
+		`REPLACE INTO tags (id, user_id, name) VALUES (1, 1, 'x')`,
+		`CREATE TABLE t (x)`,
+		`CREATE TEMP TABLE t (x)`,
+		`CREATE TEMP VIEW v AS SELECT 1`,
+		`DROP VIEW v_library`,
+		`ALTER TABLE works ADD COLUMN x`,
+		`ATTACH DATABASE '` + other + `' AS x`,
+		`ATTACH ':memory:' AS m`,
+		`DETACH DATABASE main`,
+		`VACUUM`,
+		`VACUUM INTO '` + other + `'`,
+		`REINDEX`,
+		`ANALYZE`,
+		`PRAGMA query_only = 0`,
+		`PRAGMA query_only = OFF`,
+		`PRAGMA journal_mode = DELETE`,
+		`PRAGMA user_version = 99`,
+		`PRAGMA foreign_keys = 0`,
+		`PRAGMA writable_schema = 1`,
+		`PRAGMA wal_checkpoint`,
+		`PRAGMA optimize`,
+		`SELECT 1; DELETE FROM users`,
+		`WITH x AS (SELECT 1) DELETE FROM users`,
+		`SELECT load_extension('x')`,
+	} {
+		raw, _ := json.Marshal(map[string]string{"sql": q})
+		call(t, l, "query", string(raw), true)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Errorf("a file was created: %v", err)
+	}
+	rw, err := db.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rw.Close()
+	var users, scored, version int
+	var journal string
+	if err := rw.QueryRow(`SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM passes WHERE score = 1), (SELECT user_version FROM pragma_user_version), (SELECT journal_mode FROM pragma_journal_mode)`).
+		Scan(&users, &scored, &version, &journal); err != nil {
+		t.Fatal(err)
+	}
+	if users != 2 || scored != 0 || version == 99 || journal != "wal" {
+		t.Errorf("database changed: users %d, passes scored 1: %d, user_version %d, journal %s", users, scored, version, journal)
+	}
+	got := call(t, l, "query", `{"sql":"DELETE FROM users"}`, true)
+	if !strings.HasPrefix(got, "refused: this connection only reads") {
+		t.Errorf("refusal message: %s", got)
+	}
+}
+
+// The library over the protocol, end to end.
+func TestLibraryServer(t *testing.T) {
+	_, d := seeded(t)
+	c := connect(t, library(t, d, "alex@example.com").NewServer("test"))
+	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
+	if !strings.Contains(string(r.Result), `user_id = 1`) {
+		t.Errorf("instructions: %s", r.Result)
+	}
+	r = c.roundTrip(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	for _, name := range []string{"search_library", "entry", "year_summary", "person", "backlog", "schema", "query"} {
+		if !strings.Contains(string(r.Result), `"name":"`+name+`"`) {
+			t.Errorf("tools/list lacks %s", name)
+		}
+	}
+	r = c.roundTrip(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"backlog","arguments":{"limit":1}}}`)
+	if !strings.Contains(string(r.Result), `Quiet Valley`) || strings.Contains(string(r.Result), `isError`) {
+		t.Errorf("backlog call: %s", r.Result)
+	}
+	r = c.roundTrip(`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"butaca://docs/schema.md"}}`)
+	if !strings.Contains(string(r.Result), `# Schema`) {
+		t.Errorf("schema resource: %.200s", r.Result)
+	}
+}

@@ -3,6 +3,42 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: A local MCP server, in-house
+`butaca mcp` serves the library to Claude Code or Claude Desktop on the
+server over stdio (`docker exec -i butaca butaca mcp`). Remote access is
+designed in `research/mcp.md`, not built.
+- **Same connection as `butaca sql`** (`db.OpenReadOnly`; see "`butaca
+  sql` hardening"), so nothing sent to it can write, ATTACH or set a
+  pragma; a test sends the usual attempts through the `query` tool. No
+  port: the client starts the process.
+- **No SDK.** The stdio subset (initialize, ping, tools, two resource
+  methods) is a few hundred lines on `encoding/json`. The official Go
+  SDK (v1.8) would add ten modules from several authors (JWT, JSON
+  Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) for
+  transports and auth this doesn't use. Reconsider for the remote
+  endpoint, where its Streamable HTTP and OAuth code would earn its place.
+- **Protocol versions**: 2025-11-25 down to 2024-11-05, echoing the
+  client's when spoken, else the latest. 2026-07-28 (stateless) clients
+  try `server/discover` first; its method-not-found error sends them
+  back to `initialize`, as that version allows. Batches (2025-03-26
+  only) are accepted.
+- **Task tools over SQL.** `search_library`, `entry`, `year_summary`,
+  `person` and `backlog` answer the common questions in one call, scoped
+  to the `-login` user (default: the only user). `schema` and `query`
+  remain for the rest. Output is tab-separated text with a header, fixed
+  sort orders and row counts, cheaper in tokens than JSON. `query` has a
+  row limit (100, at most 1000), a cell and output cap, and a 10-second
+  timeout per call (`-timeout`).
+- **`query` isn't row-scoped**: it reads the whole file, like `butaca
+  sql`, and its description names the user's `user_id`. Locally that adds
+  no access (whoever can run it can run `butaca sql`); a remote endpoint
+  must not offer it as is.
+- **Tool descriptions aren't i18n.** They're written for the model, not
+  shown in the UI, so they stay English in the code.
+- **TMDB**: as for `butaca sql` (see "TMDB's AI clause needs no special
+  handling"); the task tools return titles and the user's own data, not
+  provider metadata.
+
 ### 2026-10-28: Catalan
 - **The UI is fully translated**, and `TestCatalogs` (part of
   `go test ./...`, so CI) fails when `ca.go` lacks an ID from `en.go` or
