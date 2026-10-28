@@ -90,8 +90,8 @@ var tables = []table{
 	{"steam_games", "t.user_id = ?1"},
 	// Matching imported works to providers: what the user decided (picked,
 	// kept custom) and the import's hints, which leave works.metadata when
-	// a work is matched. The candidates are provider search results: left
-	// out, like snapshots.
+	// a work is matched. The candidates and an anime show's proposed
+	// seasons are provider data: left out, like snapshots.
 	{"matches", "t.user_id = ?1"},
 }
 
@@ -118,7 +118,7 @@ var columnExprs = map[string]map[string]string{
 
 var omitColumns = map[string]map[string]bool{
 	"works":   {"metadata_at": true},
-	"matches": {"candidates": true},
+	"matches": {"candidates": true, "proposal": true},
 }
 
 // jsonColumns hold JSON text; the JSON export embeds them as JSON.

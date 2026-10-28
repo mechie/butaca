@@ -37,9 +37,8 @@ const NoProvider = "no_provider"
 // types whose sources are all searched and compared (comics: manga on
 // AniList, Western comics on ComicVine); otherwise a later source is
 // only asked when the earlier ones found nothing decisive (books: Open
-// Library after Hardcover). Shows are TMDB only: anime shows from
-// AniList need season chains mapped onto Keep's season numbers, which
-// this doesn't do yet.
+// Library after Hardcover). Shows and films the lists marked as anime
+// are searched on AniList instead (anime.go).
 var plan = map[string]struct {
 	sources []string
 	all     bool
@@ -68,26 +67,37 @@ type job struct {
 
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (m *Matcher) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{Kind: m.run}
+	return map[string]jobs.Handler{Kind: m.run, KindAnime: m.runAnime, KindAnimeWalk: m.runWalk}
 }
 
 // QueueAll queues a match job for each of the user's imported custom
-// works not yet matched, and returns how many are pending.
+// works not yet matched (anime ones in batches: anime.go), and returns
+// how many are pending.
 func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
-	ids, err := m.Store.QueueKeepMatches(ctx, userID)
+	pending, err := m.Store.QueueKeepMatches(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	for _, id := range ids {
-		if err := m.Queue.Enqueue(ctx, Kind, "match:"+strconv.FormatInt(id, 10), job{userID, id}, time.Time{}); err != nil {
+	var anime []int64
+	for _, q := range pending {
+		if q.Anime {
+			anime = append(anime, q.ID)
+			continue
+		}
+		if err := m.Queue.Enqueue(ctx, Kind, "match:"+strconv.FormatInt(q.ID, 10), job{userID, q.ID}, time.Time{}); err != nil {
 			return 0, err
 		}
 	}
-	return len(ids), nil
+	for batch := range slices.Chunk(anime, animeBatch) {
+		if err := m.Queue.Enqueue(ctx, KindAnime, batchKey(batch), animeJob{userID, batch}, time.Time{}); err != nil {
+			return 0, err
+		}
+	}
+	return len(pending), nil
 }
 
 // SourcesFor returns the configured sources a type is matched against,
-// in plan order.
+// in plan order (anime: AnimeSources).
 func (m *Matcher) SourcesFor(typ string) []provider.Source {
 	var out []provider.Source
 	for _, id := range plan[typ].sources {
@@ -125,6 +135,9 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	if mt.EntryID == 0 {
 		return m.Store.FailMatch(ctx, j.UserID, mt.ID, "the entry is in the Trash")
 	}
+	if IsAnime(mt) {
+		return m.matchAnime(ctx, j.UserID, []store.Match{mt})
+	}
 	sources := m.SourcesFor(mt.Type)
 	if len(sources) == 0 {
 		return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, nil, NoProvider)
@@ -161,9 +174,14 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 			break
 		}
 	}
+	return m.decide(ctx, j.UserID, mt, cands)
+}
+
+// decide accepts a match's best candidate or leaves the match in review.
+func (m *Matcher) decide(ctx context.Context, userID int64, mt store.Match, cands []store.MatchCandidate) error {
 	if autoAccept(mt.Type, mt.Hints.Uncertain, cands) {
 		best := cands[0]
-		_, err := m.Accept(ctx, j.UserID, mt.ID, best.Source, best.ID, "auto", best.Score)
+		_, err := m.Accept(ctx, userID, mt.ID, best.Source, best.ID, "auto", best.Score)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // dealt with meanwhile
 		}
@@ -175,13 +193,14 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	if len(cands) > keepCandidates {
 		cands = cands[:keepCandidates]
 	}
-	return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, cands, "")
+	return m.Store.SetMatchReview(ctx, userID, mt.ID, cands, "")
 }
 
 // autoAccept reports whether a match can be accepted without review: a
-// decisive best candidate, for a line that wasn't itself unsure. Shows
-// always go to review for now: some are anime, whose seasons come from
-// AniList, and nothing tells them apart from TMDB shows yet.
+// decisive best candidate, for a line that wasn't itself unsure. TMDB
+// shows always go to review: the lists may have missed marking an anime
+// show, whose seasons should come from AniList. (Anime shows have their
+// own rule: anime.go.)
 func autoAccept(typ string, uncertain bool, ranked []store.MatchCandidate) bool {
 	return Decisive(ranked) && !uncertain && typ != "show"
 }
@@ -230,6 +249,9 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	src := m.source(sourceID)
 	if src == nil || !slices.Contains(src.Types(), mt.Type) {
 		return res, fmt.Errorf("source %q can't provide a %s: %w", sourceID, mt.Type, store.ErrNotFound)
+	}
+	if AnimeShow(mt.Type, sourceID) {
+		return res, errors.New("an AniList show needs its seasons mapped: use PickAnimeShow")
 	}
 	work, err := src.Fetch(ctx, mt.Type, id)
 	if err != nil {
