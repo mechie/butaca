@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,17 +121,27 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if added.Created && s.Refresh != nil {
+		if err := s.Refresh.AfterAdd(r.Context(), src.ID(), typ, added.WorkID); err != nil {
+			s.Log.Error("queueing work's follow-up", "work", added.WorkID, "err", err)
+		}
+	}
 	if !added.Existed {
 		s.fetchCovers(r.Context(), added, work)
 	}
 	entry := entryURL(added.EntryID)
+	log := entry + "/log?status="
+	if added.Season != 0 {
+		// Picked by one of the show's seasons: log that one.
+		log = entry + "/log?season=" + strconv.FormatInt(added.Season, 10) + "&status="
+	}
 	switch {
 	case added.Existed:
 		http.Redirect(w, r, entry, http.StatusSeeOther)
 	case then == afterStart:
-		http.Redirect(w, r, entry+"/log?status=in_progress", http.StatusSeeOther)
+		http.Redirect(w, r, log+"in_progress", http.StatusSeeOther)
 	case then == afterDone:
-		http.Redirect(w, r, entry+"/log?status=done", http.StatusSeeOther)
+		http.Redirect(w, r, log+"done", http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, entry, http.StatusSeeOther)
 	}

@@ -3,6 +3,34 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Anime shows from AniList season chains
+Built as specified (one season per AniList entry, found by walking
+SEQUEL/PREQUEL relations both ways; films in the chain become movie
+works). Choices the spec left open:
+- **A show can be found by any of its seasons' IDs** (AniList IDs are one
+  namespace). Picking "Season 2" of a show already in the catalog adds that
+  show and opens the log sheet on that season; no provisional show.
+- **The merge** (a provisional show whose chain turns out to hold an
+  existing show's seasons) gathers every live AniList show keyed by, or
+  holding, one of the chain's seasons. The one keyed by the root wins, else
+  the walked show. Seasons move over by AniList ID; a duplicate season
+  hands its passes over and is soft-deleted. A user with entries on both
+  shows ends up with one: passes, activity, recommendations and tags move,
+  notes are joined, and the other entry gets `merged_into` (migration
+  0007) and stays out of the Trash, since restoring it would bring back an
+  empty entry on a deleted work.
+- **Seasons the chain doesn't name stay**, numbered after it (a season
+  added by hand, a stale one): passes may point at them.
+- **A picked entry that the walk finds is a recut or a film** stays a
+  one-season show of its own; a walk never merges shows that way.
+- **Films go into a shared collection** (kind series, keyed by the root's
+  AniList ID): the show first, then the films by date, undated last. No
+  collection when a chain has no films.
+- **The weekly walk** only runs for shows whose last walk found something
+  airing, on hiatus, announced, without a format, or cut off at the limit
+  (`metadata.open`). A finished show isn't walked again, so a sequel
+  announced years later isn't picked up (open question).
+
 ### 2026-10-27: Collections, by hand first
 - A user's collections are made from an item's page (typing a name finds
   or creates one, as a series) or the Collections page; kinds are series,

@@ -50,6 +50,14 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	return err
 }
 
+// Pending reports whether a job of this kind and key is waiting to run
+// (or being retried).
+func (q *Queue) Pending(ctx context.Context, kind, key string) (bool, error) {
+	var n int
+	err := q.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND key = ? AND done_at IS NULL`, kind, key).Scan(&n)
+	return n > 0, err
+}
+
 // Handler does one job. Returning Permanent(err) gives up at once.
 type Handler func(ctx context.Context, payload json.RawMessage) error
 

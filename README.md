@@ -11,8 +11,10 @@ people and aliases, group works into collections, undo changes, and restore from
 Installable as a PWA. **M2** (metadata) is under way: movies and shows
 come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
-podcasts from Podcast Index, each with its cover. Anime (as
-shows built from AniList's season chains) comes next. From M4: board game
+podcasts from Podcast Index, each with its cover. Anime shows and films
+come from AniList too: a show's seasons are the entries of its
+SEQUEL/PREQUEL chain, found in the background after it's added and kept
+up to date while anything in it airs. From M4: board game
 plays with win rates, and venue/city/performers for live events.
 
 ## Commands
@@ -59,7 +61,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
 | `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; data that couldn't be refreshed in time is dropped (the snapshot and cover, never your entries). **TMDB's terms allow at most 6 months: anything above ~180, or `0` (no limit), breaks them.** |
-| `HARDCOVER_API_KEY` | (none) | Hardcover token; enables book search there. Open Library (books) and AniList (manga) need no key and are always on. |
+| `HARDCOVER_API_KEY` | (none) | Hardcover token; enables book search there. Open Library (books) and AniList (manga, anime) need no key and are always on. |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch app credentials; enable game search on IGDB. |
 | `COMICVINE_API_KEY` | (none) | Enables Western comics search on ComicVine. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |

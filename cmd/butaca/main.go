@@ -240,6 +240,11 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Covers: coverStore, Log: log,
 		MaxAge: map[string]time.Duration{"tmdb": cfg.TMDBMaxAge}, Lead: 30 * 24 * time.Hour,
 	}
+	for _, s := range sources {
+		if a, ok := s.(*anilist.Source); ok {
+			refresher.AniList = a
+		}
+	}
 	if cfg.TMDBMaxAge > 180*24*time.Hour || cfg.TMDBMaxAge == 0 {
 		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
 	}

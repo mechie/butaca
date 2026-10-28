@@ -179,6 +179,12 @@ docs.hardcover.app itself blocks non-browser clients.
   (A says SEQUEL → B, B says PARENT → A), and branch. PARENT can point at
   another franchise's root. Announced entries can have `format: null`,
   null episodes and no start date. Split cours are separate entries.
+- **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
+  a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
+  two levels of relations), at most 10 requests and 40 entries per walk.
+  Entries are cached one by one for 30 days; the weekly re-walk of shows
+  with something airing or announced skips that cache. Adding a show
+  costs one fetch, then its walk (one to a few requests) as a job.
 
 ## ComicVine
 

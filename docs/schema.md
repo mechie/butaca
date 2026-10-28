@@ -31,8 +31,8 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 
 | Table | One row per | Notes |
 | --- | --- | --- |
-| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. |
-| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. |
+| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
 | `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. |
@@ -40,7 +40,7 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
-| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared. |
+| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared (e.g. an anime show with its films, keyed by `external_ids.anilist`). |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `change_log` | change | See above. |
 | `users` | user | `auth_subject` is the Tailscale login. |

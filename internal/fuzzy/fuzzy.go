@@ -132,6 +132,20 @@ func (d Date) Before(e Date) bool {
 	return d[:n] < e[:n]
 }
 
+// Compare orders d and e as strings (2019 < 2019-03 < 2019-03-14 <
+// 2019-04), with the empty date after every other.
+func (d Date) Compare(e Date) int {
+	switch {
+	case d == e:
+		return 0
+	case d == "":
+		return 1
+	case e == "":
+		return -1
+	}
+	return strings.Compare(string(d), string(e))
+}
+
 // MonthOf returns the date for t's month: "today's month" for a form default.
 func MonthOf(t time.Time) Date { return Date(t.Format("2006-01")) }
 
