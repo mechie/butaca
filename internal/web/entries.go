@@ -188,6 +188,13 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	walking := false
+	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
+		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	mine, err := s.store.Collections(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -196,7 +203,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
+		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
 		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,
 	})
 }

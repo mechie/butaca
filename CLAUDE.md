@@ -13,9 +13,9 @@ this repo.
 M0 and M1 (core tracking by hand) are done; see `README.md` for what
 exists and how it runs. M2 (metadata) is in progress: the provider client,
 response cache, covers, TMDB, Hardcover, Open Library, IGDB and AniList
-(manga) are in, with the jobs table and the refresh that keeps TMDB data
-under its age limit. Anime shows from AniList's season chains are
-specified (`private/spec.md`, revised after research) but not built.
+(manga, and anime shows built from season chains: `internal/store/anime.go`)
+are in, with the jobs table and the refresh that keeps TMDB data under
+its age limit.
 M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
 (`-plan`) and commits it as custom works (`-commit`, `-rollback`). Next:

@@ -28,6 +28,7 @@ var en = map[string]string{
 	"action.log":            "Log",
 	"action.log_finished":   "Log as finished",
 	"action.pause":          "Pause",
+	"action.reload":         "Reload",
 	"action.restore":        "Restore",
 	"action.save":           "Save",
 	"action.search":         "Search",
@@ -143,6 +144,7 @@ var en = map[string]string{
 	"seasons.title":       "Seasons",
 	"seasons.add":         "Add a season",
 	"seasons.not_started": "Not started",
+	"seasons.walking":     "Finding the other seasons on AniList…",
 	"seasons.progress":    "%d/%d seasons",
 
 	"passes.title": "History",

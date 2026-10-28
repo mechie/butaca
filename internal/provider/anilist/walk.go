@@ -70,7 +70,7 @@ func chainRel(rel string) bool { return rel == "SEQUEL" || rel == "PREQUEL" }
 type Chain struct {
 	Seed    int64
 	Seasons []Entry
-	Films   []Entry // by start date
+	Films   []Entry // by start date, undated last
 	// Pending entries have no format yet: neither seasons nor films.
 	Pending []Entry
 	// Recuts are TV-like entries that re-edit an earlier season.
@@ -432,7 +432,7 @@ func Build(entries map[int64]*Entry, seed int64, truncated bool) *Chain {
 		c.Seasons = append(c.Seasons, *entries[id])
 	}
 	slices.SortFunc(c.Films, func(a, b Entry) int {
-		return cmp.Or(cmp.Compare(a.Start, b.Start), byRank(a.ID, b.ID))
+		return cmp.Or(a.Start.Compare(b.Start), byRank(a.ID, b.ID))
 	})
 	slices.SortFunc(c.Pending, func(a, b Entry) int { return byRank(a.ID, b.ID) })
 	slices.SortFunc(c.Recuts, func(a, b Entry) int { return byRank(a.ID, b.ID) })

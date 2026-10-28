@@ -211,10 +211,11 @@ func TestWalkFilmBetweenSeasons(t *testing.T) {
 		node{id: 20, format: "MOVIE", start: "2020-09-01"},
 		node{id: 21, format: "OVA", start: "2020-10-01", eps: 2},
 		node{id: 11, format: "TV", start: "2021-04-01"},
+		node{id: 19, format: "MOVIE", status: "NOT_YET_RELEASED"},
 	)...)
 	c, _ := walk(t, g, 10)
 	check(t, "seasons", c.Seasons, 10, 11)
-	check(t, "films", c.Films, 20, 21)
+	check(t, "films", c.Films, 20, 21, 19)
 }
 
 // Story order, not air order: the prequels of the first season to air

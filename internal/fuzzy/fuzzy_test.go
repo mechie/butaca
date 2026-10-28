@@ -94,3 +94,11 @@ func TestOf(t *testing.T) {
 		t.Error(MonthOf(now), DayOf(now))
 	}
 }
+
+func TestCompare(t *testing.T) {
+	ds := []Date{"", "2020-01-02", "2019", "2019-03", "2020"}
+	slices.SortFunc(ds, Date.Compare)
+	if want := []Date{"2019", "2019-03", "2020", "2020-01-02", ""}; !slices.Equal(ds, want) {
+		t.Errorf("%v", ds)
+	}
+}
