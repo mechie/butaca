@@ -56,13 +56,9 @@ filtering of its own.
 
 ## Options
 
-**Where the public listener lives**
-1. *A second sidecar node* (`butaca-mcp`), Funnel on 443, proxying to a
-   second Unix socket on which Butaca serves only the MCP and OAuth token
-   routes. The app's own node and socket stay tailnet-only and unchanged.
-2. *The existing node, Funnel on 8443*, with only those routes behind
-   that port. One container fewer, but one Serve config now mixes public
-   and private, and a mistake there exposes the app.
+**Where the public listener lives**: a second sidecar node, or Funnel on
+port 8443 of the existing one. Compared in "Second node or port 8443"
+below; the second node is recommended.
 
 **Who authenticates the user**
 1. *Butaca is its own authorization server, with the consent page on the
@@ -72,7 +68,7 @@ filtering of its own.
    (`https://butaca.example.ts.net/oauth/authorize`), where
    `Tailscale-User-Login` already identifies the user: no password, no
    new identity. The phone must be on the tailnet when connecting (and
-   when a refresh token runs out). Token, registration and metadata
+   when re-consenting, at most every 90 days). Token, registration and metadata
    routes go on the public listener. Needs three small tables (clients,
    codes, tokens; tokens stored hashed) and a Settings page to see and
    revoke connections.
@@ -91,6 +87,8 @@ filtering of its own.
    when stale. Raw SQL for every user, at the cost of building copies.
 3. *Plus `query` only while the database has one user*, refused
    otherwise.
+
+Chosen with the owner: 1. Revisit 2 if the task tools fall short.
 
 ## What changes in the threat model
 
@@ -125,33 +123,160 @@ port, identity from Tailscale. With a remote endpoint:
   Anthropic's published ranges, if Funnel passes the client address
   reliably (*verify* `X-Forwarded-For` behavior).
 
+## Second node or port 8443
+
+Both put a public Funnel listener in front of a **second Unix socket** on
+which Butaca serves only `/mcp`, the token, registration and metadata
+routes; the app's socket (`/run/butaca/butaca.sock`) is never funneled.
+They differ in which Tailscale node carries it.
+
+*A. A second node* (`butaca-mcp`, its own sidecar container, tag and
+auth key). Its `serve.json` has one Web entry, `:443` with `AllowFunnel`,
+proxying to `unix:/run/butaca-mcp/mcp.sock` in a volume only it and
+Butaca mount; it doesn't mount the app's socket volume.
+- *Isolation and blast radius*: the app's node never has Funnel. Funnel
+  needs the `funnel` node attribute in the tailnet policy; grant it to
+  `tag:butaca-mcp` only, and no mistake in the app's `serve.json` can
+  publish the app. A mistake in the MCP node's config can only publish
+  what its container can reach: the MCP socket.
+- *Origins and cookies*: a different host, so a different origin and a
+  different cookie jar (cookies ignore ports, not hosts). The app sets no
+  cookies today, but that stays true by construction rather than by care.
+- *Certificates*: its own `butaca-mcp.<tailnet>.ts.net` certificate,
+  issued and renewed by its sidecar like the app's. Both names are in
+  Certificate Transparency logs either way.
+- *What a finder of the URL reaches*: port 443 of that name, and only
+  the MCP routes behind it. The consent page lives on the app's tailnet
+  name, which stays unreachable from the internet.
+- *Operational cost*: one more container (~18 MB, as the first sidecar),
+  one more state volume and a one-time auth key, one more image to keep
+  updated; the connector URL is a plain `https://` name on 443.
+- *Failure modes*: if it is down, only remote MCP fails; the app and its
+  sidecar restart independently of it (the socket pattern again). If
+  Butaca restarts, Claude gets a 502 until the socket is back.
+- *Fit*: the existing pattern, repeated: sidecar node + socket volume.
+
+*B. Funnel on 8443 of the existing node.* Its `serve.json` gains a
+`:8443` Web entry to the MCP socket and `"AllowFunnel": {"<host>:8443":
+true}`.
+- *Isolation and blast radius*: the app's node needs the `funnel`
+  attribute, and one config file mixes public and private. One wrong key
+  (`AllowFunnel` on `:443`, or `/` added under `:8443`) puts the app on the
+  internet. Requests from Funnel carry no identity, so the app would
+  still answer 403, but its HTTP surface would be public.
+- *Origins and cookies*: `:8443` is another origin but the same host and
+  site: cookies set by either port go to both, and `SameSite` doesn't
+  separate them. Go's `CrossOriginProtection` still refuses same-site
+  posts, so the app stays safe from CSRF, but anything the MCP listener
+  ever serves shares the app's cookie jar.
+- *Certificates*: the app's certificate, nothing new.
+- *What a finder of the URL reaches*: port 8443 only (Funnel answers
+  only funneled ports), but the public DNS name is the app's own.
+- *Operational cost*: none new; the connector URL carries `:8443`
+  (*verify* that connectors accept a port).
+- *Failure modes*: one sidecar for both; a bad edit to `serve.json` or a
+  sidecar restart takes the app and remote MCP down together.
+- *Fit*: one more handler in the existing config.
+
+**Recommendation: A, the second node.** It costs a small container and a
+key once. In return, the app's node never gets Funnel, and that is
+enforced by the tailnet policy, not by care with a config file. It also
+gets its own origin and cookie jar and fails on its own.
+
+## Tokens and consent
+
+Opaque random tokens (256 bits), stored hashed, looked up on every
+request, so revocation is immediate. The numbers below follow the IETF's
+OAuth 2.0 Security Best Current Practice (RFC 9700, 2025): short-lived,
+audience- and scope-restricted access tokens, and refresh tokens that
+rotate on use with reuse detection. They also follow OAuth 2.1 (draft),
+which requires rotation or sender-constraining for public clients, and
+MCP's authorization spec, which asks for short-lived access tokens and
+for rotating public clients' refresh tokens. The lengths are in line with
+large providers' defaults for comparable delegated read access (*verify*
+before building): Google's access tokens last an hour; GitHub Apps'
+user tokens last 8 hours with 6-month refresh tokens; Auth0's default
+refresh tokens are absolute 30 days, idle 15 days.
+
+| What | Value | Why |
+| --- | --- | --- |
+| Authorization code | 60 s, single use, PKCE S256 | RFC 9700; a code is redeemed at once |
+| Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
+| Refresh token | rotated on every use; reuse of an old one revokes the whole grant | RFC 9700 §4.14 |
+| Idle limit | 30 days without a refresh ends the grant | a phone that stopped asking needs no access |
+| Absolute limit (re-consent) | 90 days from consent, however active | caps a stolen refresh chain; consent is one tap on the tailnet |
+| Revocation | per grant in Settings, plus the RFC 7009 endpoint; immediate | tokens are looked up, not self-contained |
+
+A grant also ends when its login leaves the allow-list or loses remote
+access (checked on every request and refresh). Revoked and expired rows
+get `revoked_at`/`expires_at`, not deleted, per the soft-delete rule;
+expired ones are pruned with the provider cache.
+
+## Several users
+
+Nothing changes in the transport or exposure; identity flows from the
+consent step.
+- **Identity at consent**: the authorization page is on the tailnet
+  origin, so `Tailscale-User-Login` identifies the person, and the login
+  must be allowed. The login maps to `users.auth_subject` → `user_id`, as
+  the app does today (creating the row on first visit). The consent
+  screen names the user and the read-only scope. The grant stores that
+  `user_id`; the token never carries one the client chose.
+- **Per-user tokens and scoping**: every request resolves token → grant →
+  `user_id`, and builds the tools for that user (`mcp.Library{User}`, as
+  `-login` does locally). No tool takes a user ID as an argument. One
+  Claude client registration serves every user; grants are per user and
+  client.
+- **Shared catalog vs. per-user data**: `works` and shared collections
+  are common to all users, and custom works (including Keep-imported
+  ones) are made from one user's own words. So remote tools reach works
+  only through the user's own entries, and shared collections only
+  through those works, as the local task tools already do. A
+  catalog-wide search tool would leak other users' custom titles: don't
+  add one remotely. People, tags, passes, rankings and notes are
+  per-user rows and filtered by `user_id`. No `query` remotely; if it
+  comes later, it runs on a per-user copy.
+- **Revocation per user**: each user sees and revokes only their own
+  grants in Settings. The operator lists and revokes any grant from the
+  CLI (`butaca mcp-grants`, say), not from the web.
+- **Rate limits per user**: per grant (e.g. 60 calls a minute), per user
+  across their grants, one call at a time per user, and two at a time
+  overall, so one user can't starve the others or the app.
+- **No admin role** in the web app: the operator already has the shell,
+  which is stronger. That keeps the web app's model flat.
+- **`BUTACA_ALLOWED_LOGINS`** stays the one list of who may use Butaca at
+  all. Remote access is opt-in on top: `BUTACA_MCP_LOGINS`, a subset, empty
+  by default. Turning remote MCP on for the owner doesn't turn it on for
+  everyone else, and the operator can switch one person off without
+  removing their account.
+
 ## Recommendation
 
 Build it when the data model has settled (as the spec says), as:
-- a **second sidecar node with Funnel**, proxying to a **second socket**
-  that serves only `/mcp`, the token, registration and metadata routes;
+- a **second sidecar node with Funnel** (`tag:butaca-mcp`, the only tag
+  with the `funnel` attribute), proxying to a **second socket** that
+  serves only `/mcp`, the token, registration and metadata routes;
 - **Butaca as its own OAuth 2.1 authorization server with the consent page
   on the tailnet origin** (identity from Tailscale, as now), PKCE,
-  resource-bound opaque tokens, registration limited to Claude's redirect
-  URI;
+  resource-bound opaque tokens with the lifetimes above, registration
+  limited to Claude's redirect URI;
 - **Streamable HTTP, stateless**, reusing `internal/mcp`'s dispatcher;
   at that point, weigh the official Go SDK again (its auth and HTTP
   transport code would then be used);
-- **task tools only** at first; a scoped `query` later if they fall short;
-- per-token and global rate limits (e.g. 60 calls a minute per token, 2
-  at a time overall) and a Settings page listing connections.
+- **task tools only**, no raw SQL;
+- per-grant, per-user and global rate limits, a Settings page listing a
+  user's connections, and `BUTACA_MCP_LOGINS` to opt users in.
 
-## Open questions for the owner
+## The owner's answers (2026-10-28)
 
-1. Is joining the tailnet on the phone once per connection (and when a
-   refresh token expires, e.g. every 30 days) acceptable, or should
-   consent work off the tailnet (which needs a password or passkey)?
-2. A second Tailscale node and auth key for the public side, or Funnel
-   on the existing node's port 8443?
-3. Is losing raw SQL from the phone acceptable at first?
-4. Does the prompt-injection risk change which other connectors you'd
-   use in the same Claude conversations?
-5. How long may a phone stay connected without re-consenting (refresh
-   token lifetime)?
-6. Should other users of the same Butaca be able to connect their own
-   Claude, or only the owner at first?
+1. Being on the tailnet when connecting is fine: the phone always is.
+2. Second node or port 8443: asked for a comparison; see "Second node or
+   port 8443" (recommended: the second node).
+3. No raw SQL from the phone at first: fine.
+4. The prompt-injection risk changes nothing for them.
+5. Token and consent lifetimes: current best practice; see "Tokens and
+   consent".
+6. Other users: asked how the design changes; see "Several users".
+
+Still open: whether to enable it for anyone besides the owner at first
+(`BUTACA_MCP_LOGINS`), and the items marked *verify*.
