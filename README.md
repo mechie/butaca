@@ -20,7 +20,8 @@ time to backfill scores. From M4: board game plays with win rates,
 venue/city/performers for live events, and a Steam sync: owned games land
 in a Steam inbox where you pick what to track, and tracked games' hours
 follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
-drag or buttons.
+drag or buttons, and the Android share target: share a link from any app
+to Butaca and it lands in the backlog with a "Recommended by" prompt.
 
 ## Commands
 

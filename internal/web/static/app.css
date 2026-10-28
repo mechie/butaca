@@ -198,6 +198,7 @@ ol.history li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
 dl.changes, dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
 dl.changes dt, dl.hints dt { color: var(--muted); }
 dl.changes dd, dl.hints dd { margin: 0; overflow-wrap: anywhere; }
+.shared-link { overflow-wrap: anywhere; }
 del { color: var(--danger); }
 ins { color: var(--done); text-decoration: none; }
 

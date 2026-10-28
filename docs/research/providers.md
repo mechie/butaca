@@ -87,6 +87,8 @@ Beyond that:
   v3 endpoints (`TMDB_READ_ACCESS_TOKEN`).
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
   `/configuration`. Use `w500` for covers.
+- `/find/<imdb id>?external_source=imdb_id` maps an IMDb ID to a movie,
+  show, or an episode's or season's `show_id` (one request).
   [Image basics](https://developer.themoviedb.org/docs/image-basics)
 - Terms ([API terms of use](https://www.themoviedb.org/api-terms-of-use)):
   - Non-commercial use only.
@@ -122,6 +124,8 @@ Beyond that:
   IGDB doesn't know (tools, redistributables, delisted games) are simply
   missing. A game can have several Steam apps (editions, re-releases), so
   several apps may map to one IGDB game.
+- `games` can be filtered by `slug` (`where slug = "…"`), the last part of
+  an igdb.com/games/ URL (the share target uses it).
 - Images: `https://images.igdb.com/igdb/image/upload/t_cover_big/<image_id>.jpg`.
 - Terms: free for non-commercial use under the Twitch Developer Service
   Agreement. Local caching is explicitly welcome ("we prefer if you store and
@@ -146,7 +150,9 @@ docs.hardcover.app itself blocks non-browser clients.
   `min(t)` when `r` is 0.
 - Other limits: query timeout 30 s, **search timeout 2 s**; `_like`,
   `_ilike`, `_regex` and similar operators are disabled, so title search
-  must go through the `search` query, not `where` filters.
+  must go through the `search` query, not `where` filters. `_eq` works:
+  `books(where: {slug: {_eq: $slug}})` finds a hardcover.app/books/ URL's
+  book.
 - Status codes: 401 expired/invalid token, 403 scope/capacity, 408 timeout,
   429 throttled, 503 retry.
 - Terms: API is "heavily in flux"; don't use it to train public/commercial
