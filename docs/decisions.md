@@ -3,6 +3,28 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: The portable export
+`butaca export` and two links in Settings write one user's data as a JSON
+document or a zip of CSV files (format in `docs/schema.md`).
+- **One user only**: their rows and the catalog rows they reference,
+  never another user's. The CLI resolves `-login` and reads through the
+  read-only connection `butaca sql` uses; every table is read in one read
+  transaction, so the rows agree even while the app writes.
+- **Trashed rows are included**, with `deleted_at`, so nothing recorded is
+  lost; the change log isn't (a SQLite snapshot keeps the history).
+- **No provider snapshots**: `works.metadata` keeps only the Keep
+  import's hints; external IDs are enough to fetch the rest, and TMDB's
+  terms limit how long its data may be kept. Covers aren't included.
+- **Columns come from the live schema** (minus those few), so a new
+  column is exported without a code change; a test fails on a new table
+  that is neither exported nor listed as internal. `version` in the header
+  is for changes a reader would misread.
+- CSV can't tell NULL from an empty string; an empty field is NULL in a
+  nullable column (the app stores blanks as NULL). The JSON is exact.
+- **No import yet.** The spec's CSV import needs answers first: into an
+  empty database or merged into a library, how IDs and shared works are
+  matched, what happens to rows that already exist.
+
 ### 2026-10-28: Steam import
 - **The key is server config, the Steam ID is the user's.**
   `STEAM_API_KEY` turns the sync on; each user sets their own SteamID64
