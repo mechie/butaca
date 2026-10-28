@@ -314,7 +314,9 @@ go vet ./...
 
 CI also runs gofmt, `go mod tidy -diff`, staticcheck, `go test -race` and
 govulncheck; the exact commands and tool versions are in
-`.github/workflows/ci.yml`. govulncheck also runs daily on its own
+`.github/workflows/ci.yml`. Run `-race` locally with the same `-gcflags`
+as CI, which leave the driver's SQLite (C translated to Go) out of the
+race detector; without them the suite is about 7x slower. govulncheck also runs daily on its own
 (`.github/workflows/security.yml`), and Dependabot watches Go modules,
 Actions and images; see `SECURITY.md`. Tests never touch the network. `research/spike/` is a separate module with
 the SQLite driver comparison; it isn't part of the build.
