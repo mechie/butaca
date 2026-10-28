@@ -163,3 +163,18 @@ func TestAssembleExample(t *testing.T) {
 		t.Errorf("%d line fates", len(plan.Lines))
 	}
 }
+
+func TestAssembleAnimeHints(t *testing.T) {
+	lines, recs := history(t, Watch, "2023:done:1", "2024:done:2", "2025:started:3")
+	recs[1].Items[0].Anime = true
+	recs[1].Items[0].SeasonTitle = "The Second Arc"
+	recs[2].Items[0].SeasonTitle = "Final Season"
+	p := Assemble(lines, recs)
+	if len(p.Works) != 1 {
+		t.Fatalf("%d works", len(p.Works))
+	}
+	w := p.Works[0]
+	if !w.Anime || w.SeasonTitles[2] != "The Second Arc" || w.SeasonTitles[3] != "Final Season" || len(w.SeasonTitles) != 2 {
+		t.Errorf("anime %v, season titles %v", w.Anime, w.SeasonTitles)
+	}
+}

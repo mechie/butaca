@@ -78,6 +78,8 @@ func TestCheckProblems(t *testing.T) {
 		{"series index alone", func(r []Extracted) []Extracted { r[6].Items[0].SeriesIndex = 2; return r }, "series_index without a series"},
 		{"link", func(r []Extracted) []Extracted { r[6].Items[0].Links = []string{"example.com/x"}; return r }, "isn't a URL"},
 		{"outcome", func(r []Extracted) []Extracted { r[8].Items[0].Plays[0].Outcome = "draw"; return r }, `outcome "draw"`},
+		{"season title alone", func(r []Extracted) []Extracted { r[2].Items[0].SeasonTitle = "Part 2"; return r }, "season_title without a season"},
+		{"anime book", func(r []Extracted) []Extracted { r[6].Items[0].Anime = true; return r }, "anime on a book"},
 		{"status on plays", func(r []Extracted) []Extracted { r[8].Items[0].Status = "done"; return r }, "has no status"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
