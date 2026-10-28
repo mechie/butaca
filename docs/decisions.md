@@ -18,7 +18,8 @@ works). Choices the spec left open:
   shows ends up with one: passes, activity, recommendations and tags move,
   notes are joined, and the other entry gets `merged_into` (migration
   0007) and stays out of the Trash, since restoring it would bring back an
-  empty entry on a deleted work.
+  empty entry on a deleted work. Entries already in the Trash move to the
+  surviving show.
 - **Seasons the chain doesn't name stay**, numbered after it (a season
   added by hand, a stale one): passes may point at them.
 - **A picked entry that the walk finds is a recut or a film** stays a
@@ -28,7 +29,8 @@ works). Choices the spec left open:
   collection when a chain has no films.
 - **The weekly walk** only runs for shows whose last walk found something
   airing, on hiatus, announced, without a format, or cut off at the limit
-  (`metadata.open`). A finished show isn't walked again, so a sequel
+  (`metadata.open`), and for shows never walked (their first walk failed
+  for good). A finished show isn't walked again, so a sequel
   announced years later isn't picked up (open question).
 
 ### 2026-10-27: Collections, by hand first

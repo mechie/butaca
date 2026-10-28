@@ -206,6 +206,18 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 	return res, err
 }
 
+// SetAnimeChainSnapshot records a walk that changed nothing (the picked
+// entry turned out not to be a season of its chain), so the show is only
+// walked again if the chain is open.
+func (s *Store) SetAnimeChainSnapshot(ctx context.Context, showID int64, snapshot json.RawMessage, open bool) error {
+	meta, err := json.Marshal(map[string]any{"anilist_chain": snapshot, "open": open})
+	if err != nil {
+		return err
+	}
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE id = ? AND type = 'show' AND parent_id IS NULL AND is_custom = 0`, string(meta), showID))
+}
+
 // showCollection keeps the shared collection of a show and its films:
 // the show first, then the films by date, undated last.
 func showCollection(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChain, inChain string, films []int64) error {
@@ -294,6 +306,8 @@ func mergeShow(ctx context.Context, tx *sql.Tx, into, from int64) error {
 		}
 	}
 	for _, q := range []string{
+		// Entries in the Trash follow, so restoring one finds its show.
+		`UPDATE library_entries SET work_id = :into, updated_at = ` + nowSQL + ` WHERE work_id = :from AND deleted_at IS NOT NULL AND merged_into IS NULL`,
 		`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) SELECT collection_id, :into, position FROM collection_works WHERE work_id = :from`,
 		`DELETE FROM collection_works WHERE work_id = :from`,
 	} {
@@ -335,16 +349,18 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 	return nil
 }
 
-// AnimeShowsToWalk returns the AniList shows whose last walk found
-// something still open (airing, announced, unknown) and is older than
-// cutoff, with the AniList ID each is keyed by.
+// AnimeShowsToWalk returns the AniList shows due a walk: never walked
+// (their first walk failed for good), or last walked before cutoff with
+// something still open (airing, announced, unknown). SourceID is the
+// AniList ID each is keyed by.
 func (s *Store) AnimeShowsToWalk(ctx context.Context, cutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
 		var w WorkRef
 		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
 	}, `SELECT id, type, CAST(external_ids ->> '$.anilist' AS TEXT), coalesce(cover_path, '') FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
-		AND external_ids ->> '$.anilist' IS NOT NULL AND metadata ->> '$.open' = 1
+		AND external_ids ->> '$.anilist' IS NOT NULL
 		AND (metadata_at IS NULL OR metadata_at < ?)
+		AND (metadata ->> '$.open' = 1 OR metadata ->> '$.anilist_chain' IS NULL)
 		ORDER BY metadata_at, id`, cutoff.UTC().Format("2006-01-02T15:04:05Z"))
 }
