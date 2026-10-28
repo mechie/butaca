@@ -250,7 +250,6 @@ func TestWalkBranchAndAsymmetry(t *testing.T) {
 		// Reachable only through 4's own PREQUEL edge.
 		node{id: 4, format: "MOVIE", start: "2022-01-01", rels: []rel{{"PREQUEL", 2}}},
 	)
-	g[1] = node{id: 1, format: "TV", start: "2020-01-01", rels: []rel{{"SEQUEL", 2}, {"SEQUEL", 3}}}
 	c, _ := walk(t, g, 4)
 	// 4 → 2 → 1 → 3: found from either side.
 	check(t, "seasons", c.Seasons, 1, 3, 2)
