@@ -44,7 +44,13 @@ type Item struct {
 	AltTitles []string `json:"alt_titles,omitempty"` // other names the line gives
 	Year      int      `json:"year,omitempty"`       // release year, when the line gives one
 	Season    int      `json:"season,omitempty"`     // shows: the season as the line numbers it (a hint)
-	Creator   string   `json:"creator,omitempty"`    // author, director, studio, when given
+	// SeasonTitle is the season's own name when the line gives one (an
+	// arc, "Final Season", "Part 2"): anime seasons are matched by it.
+	SeasonTitle string `json:"season_title,omitempty"`
+	// Anime marks Japanese animation (shows and films), whose metadata
+	// comes from AniList rather than TMDB.
+	Anime   bool   `json:"anime,omitempty"`
+	Creator string `json:"creator,omitempty"` // author, director, studio, when given
 	// Series names the collection a work belongs to (a book series, a
 	// trilogy, a franchise), with the work's place in it when known.
 	Series      string  `json:"series,omitempty"`
@@ -178,6 +184,12 @@ func checkItem(l Line, it Item) []string {
 	}
 	if it.Season < 0 || (it.Season > 0 && it.Type != "show") {
 		bad("season %d on a %s", it.Season, it.Type)
+	}
+	if it.SeasonTitle != "" && it.Season == 0 {
+		bad("season_title without a season")
+	}
+	if it.Anime && it.Type != "show" && it.Type != "movie" {
+		bad("anime on a %s", it.Type)
 	}
 	if it.Completion != "" && !completions[it.Completion] {
 		bad("completion %q isn't beaten, 100%% or endless", it.Completion)

@@ -1,0 +1,40 @@
+{{define "content"}}
+{{with .Data.Entry}}
+<header class="item">
+  {{with .Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
+  <h1>{{.Work.Title}}</h1>
+  {{with .Work.OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}{{if .InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}</p>
+</header>
+<p role="status">{{t "share.in_library"}} <a href="/entries/{{.ID}}">{{t "share.open"}}</a></p>
+{{if not .InBacklog}}
+<form method="post" action="/entries/{{.ID}}/backlog" class="actions">
+  <input type="hidden" name="on" value="1">
+  <button>{{t "action.backlog_add"}}</button>
+</form>
+{{end}}
+<form method="post" action="/entries/{{.ID}}/recommendations" class="stack">
+  {{template "recommender_fields" dict "Form" $.Form}}
+  <button class="primary">{{t "share.save_recommendation"}}</button>
+</form>
+{{end}}
+
+{{with .Data.Work}}
+<header class="item">
+  <h1>{{.Title}}</h1>
+  {{with .OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{t (printf "provider.%s" .Source)}}</p>
+  {{with .Overview}}<p class="notes">{{.}}</p>{{end}}
+</header>
+<form method="post" action="/share" class="stack">
+  <input type="hidden" name="source" value="{{.Source}}">
+  <input type="hidden" name="type" value="{{.Type}}">
+  <input type="hidden" name="id" value="{{.ID}}">
+  {{template "recommender_fields" dict "Form" $.Form}}
+  <button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>
+</form>
+{{end}}
+
+<p><a href="{{.Data.Search}}">{{t "share.not_this"}}</a></p>
+{{template "people_list" .Data.PeopleNames}}
+{{end}}

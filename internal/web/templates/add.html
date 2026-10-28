@@ -1,6 +1,8 @@
 {{define "content"}}
-{{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}
+{{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}{{$shared := .Form.Get "shared"}}
+{{with $shared}}<p class="muted shared-link">{{t "share.from"}} <a href="{{.}}" rel="noreferrer">{{.}}</a></p>{{end}}
 <form method="get" action="/add" class="stack">
+  {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
   <fieldset class="chips">
     <legend>{{t "add.type"}}</legend>
     {{range .Data.Types}}<label class="chip"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
@@ -27,7 +29,9 @@
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{t (printf "provider.%s" .Source)}}</span>
     {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-    {{if .EntryID}}
+    {{if $shared}}
+    <div class="actions"><a class="button small{{if not .EntryID}} primary{{end}}" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{if .EntryID}}{{t "add.in_library"}}{{else}}{{t "share.pick"}}{{end}}</a></div>
+    {{else if .EntryID}}
     <div class="actions"><a class="button small" href="/entries/{{.EntryID}}">{{t "add.in_library"}}</a></div>
     {{else}}
     <form method="post" action="/add/catalog" class="actions">
@@ -65,14 +69,18 @@
     <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>
     {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+    {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
     <label{{if eq .Field "seasons"}} class="invalid"{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "add.seasons_hint"}}</span></span>
       <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric"></label>
+    {{if $shared}}{{template "recommender_fields" dict "Form" .Form}}{{end}}
     <div class="actions">
-      <button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
+      {{if $shared}}<button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
+      <button{{if not $shared}} class="primary"{{end}} name="then" value="start">{{t "add.then_start"}}</button>
       <button name="then" value="done">{{t "add.then_done"}}</button>
-      <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
+      {{if not $shared}}<button name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
       <button name="then" value="none">{{t "add.then_none"}}</button>
     </div>
   </form>
 </details>
+{{if $shared}}{{template "people_list" .Data.PeopleNames}}{{end}}
 {{end}}

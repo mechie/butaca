@@ -3,7 +3,10 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/ncruces/go-sqlite3"
@@ -24,12 +27,18 @@ var ErrMultipleStatements = errors.New("only one statement is allowed")
 type Result struct {
 	Columns []string
 	Rows    [][]any
+	More    bool // QueryLimit stopped with rows left
 }
 
 // Query runs one read-only statement on a connection from db, which should
 // come from OpenReadOnly. Statements SQLite doesn't consider read-only are
 // refused before they run.
 func Query(ctx context.Context, db *sql.DB, query string) (*Result, error) {
+	return QueryLimit(ctx, db, query, 0)
+}
+
+// QueryLimit is Query, stopping after maxRows rows (0: no limit).
+func QueryLimit(ctx context.Context, db *sql.DB, query string, maxRows int) (*Result, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
@@ -62,6 +71,10 @@ func Query(ctx context.Context, db *sql.DB, query string) (*Result, error) {
 			res.Columns = append(res.Columns, stmt.ColumnName(i))
 		}
 		for stmt.Step() {
+			if maxRows > 0 && len(res.Rows) == maxRows {
+				res.More = true
+				break
+			}
 			row := make([]any, len(res.Columns))
 			for i := range row {
 				switch stmt.ColumnType(i) {
@@ -90,3 +103,23 @@ func onlyComments(c *sqlite3.Conn, sql string) bool {
 	}
 	return err == nil && stmt == nil
 }
+
+// CellText renders a Result value on one line: NULL, numbers, x'hex' for
+// blobs, and text with backslashes, newlines and tabs escaped.
+func CellText(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "NULL"
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case float64:
+		return strconv.FormatFloat(v, 'g', -1, 64)
+	case []byte:
+		return "x'" + hex.EncodeToString(v) + "'"
+	case string:
+		return cellEscaper.Replace(v)
+	}
+	return fmt.Sprint(v)
+}
+
+var cellEscaper = strings.NewReplacer("\\", `\\`, "\n", `\n`, "\r", `\r`, "\t", `\t`)

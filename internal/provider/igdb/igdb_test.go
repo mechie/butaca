@@ -53,6 +53,15 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 			}
 			data, _ := os.ReadFile("testdata/" + file)
 			w.Write(data)
+		case "/v4/external_games":
+			if r.Header.Get("Authorization") != "Bearer "+f.valid.Load().(string) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			b, _ := io.ReadAll(r.Body)
+			f.queries = append(f.queries, string(b))
+			data, _ := os.ReadFile("testdata/external_games.json")
+			w.Write(data)
 		default:
 			http.NotFound(w, r)
 		}
@@ -121,5 +130,31 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "game", "1; fields *"); err == nil {
 		t.Error("injection in id accepted")
+	}
+}
+
+func TestSteamGames(t *testing.T) {
+	s, f := fake(t)
+	apps := make([]int64, 0, 501)
+	for i := range int64(501) {
+		apps = append(apps, 999001+i)
+	}
+	got, err := s.SteamGames(t.Context(), apps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[999001] != 7001 || got[999004] != 7001 || got[999002] != 7002 {
+		t.Errorf("mapped %v", got)
+	}
+	// 501 apps take two requests of at most 500, Steam's uids quoted.
+	if len(f.queries) != 2 {
+		t.Fatalf("%d queries", len(f.queries))
+	}
+	if q := f.queries[0]; !strings.HasPrefix(q, `fields game,uid; where external_game_source = 1 & uid = ("999001","999002",`) ||
+		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); limit 500;") {
+		t.Errorf("first query %.120q…", q)
+	}
+	if q := f.queries[1]; !strings.Contains(q, `uid = ("999501")`) {
+		t.Errorf("second query %q", q)
 	}
 }

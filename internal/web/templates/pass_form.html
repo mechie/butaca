@@ -16,8 +16,8 @@
     {{$st := $f.Get "status"}}
     {{range .Data.Statuses}}<label class="chip"><input type="radio" name="status" value="{{.}}" required{{if eq . $st}} checked{{end}}><span>{{status .}}</span></label>{{end}}
   </fieldset>
-  <label class="check"><input type="checkbox" name="ongoing" value="1"{{if eq ($f.Get "ongoing") "1"}} checked{{end}}> {{t "pass.ongoing"}}
-    <span class="muted">{{t "pass.ongoing_hint"}}</span></label>
+  <label class="check"><input type="checkbox" name="ongoing" value="1"{{if eq ($f.Get "ongoing") "1"}} checked{{end}}>
+    <span>{{t "pass.ongoing"}} <span class="muted">{{t "pass.ongoing_hint"}}</span></span></label>
 
   {{template "date_input" dict "Name" "started" "Label" "pass.started" "Form" $f "Page" .}}
   {{template "date_input" dict "Name" "finished" "Label" "pass.finished" "Form" $f "Page" .}}

@@ -27,7 +27,8 @@ INSERT INTO works (id, type, title, parent_id, sort_index, release_date, is_cust
   (14, 'podcast',    'Deep Field',       NULL, NULL, NULL, 1),
   (15, 'game',       'Starfall Tactics', NULL, NULL, NULL, 1),
   (16, 'game',       'Quiet Valley',     NULL, NULL, NULL, 1),
-  (17, 'live_event', 'Night Choir',      NULL, NULL, NULL, 1);
+  (17, 'live_event', 'Night Choir',      NULL, NULL, NULL, 1),
+  (18, 'book',       'Lanterns at Sea',  NULL, NULL, NULL, 1);
 
 INSERT INTO library_entries (id, user_id, work_id, in_backlog, backlog_rank, score) VALUES
   (1, 1, 1, 0, NULL, NULL), (2, 1, 2, 0, NULL, NULL), (3, 1, 3, 0, NULL, NULL),
@@ -35,7 +36,7 @@ INSERT INTO library_entries (id, user_id, work_id, in_backlog, backlog_rank, sco
   (9, 1, 9, 0, NULL, NULL), (10, 1, 10, 0, NULL, NULL), (11, 1, 11, 0, NULL, 7),
   (12, 1, 12, 0, NULL, NULL), (13, 1, 13, 0, NULL, NULL), (14, 1, 14, 0, NULL, NULL),
   (15, 1, 15, 1, 'a1', NULL), (16, 1, 16, 1, 'a0', NULL), (17, 1, 17, 0, NULL, NULL),
-  (18, 2, 9, 0, NULL, NULL);
+  (18, 2, 9, 0, NULL, NULL), (19, 1, 18, 0, NULL, NULL);
 
 INSERT INTO passes (id, entry_id, season_work_id, status, ongoing, started, finished, score, format, platform, completion, hours, details, is_repeat) VALUES
   (1,  1,  NULL, 'done',        0, '2023-04',    '2023-05',    9,    'print', NULL, NULL,   NULL, NULL, 0),
@@ -52,7 +53,8 @@ INSERT INTO passes (id, entry_id, season_work_id, status, ongoing, started, fini
   (12, 17, NULL, 'done',        0, '2024-11-02', '2024-11-02', 7,    NULL,    NULL, NULL,   NULL, '{"city":"Chicago"}', 0),
   (13, 13, NULL, 'done',        0, '2025-02',    '2025-09',    NULL, NULL,    NULL, NULL,   NULL, NULL, 0),
   (14, 14, NULL, 'paused',      0, '2025-03',    NULL,         NULL, NULL,    NULL, NULL,   NULL, NULL, 0),
-  (15, 18, NULL, 'done',        0, '2024-07',    '2024-07',    2,    NULL,    NULL, NULL,   NULL, NULL, 0);
+  (15, 18, NULL, 'done',        0, '2024-07',    '2024-07',    2,    NULL,    NULL, NULL,   NULL, NULL, 0),
+  (16, 19, NULL, 'dropped',     0, '2024-02',    NULL,         5,    NULL,    NULL, NULL,   NULL, NULL, 0);
 
 INSERT INTO pass_people (pass_id, person_id) VALUES (7, 1), (8, 1), (9, 1), (15, 4);
 
@@ -74,3 +76,12 @@ INSERT INTO play_players (play_id, person_id, is_self, is_winner, score) VALUES
 
 INSERT INTO tags (id, user_id, name) VALUES (1, 1, 'comfort');
 INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1);
+
+-- Tables from migration 7 on. TestUnfinishedPlaysMigration seeds only
+-- what's above, before migration 6.
+
+-- 2024's book ranking. The Long Orbit (2023 only) was ranked in 2024 by
+-- mistake: it isn't in that year, so it doesn't show.
+INSERT INTO year_ranks (user_id, year, entry_id, rank) VALUES
+  (1, 2024, 2, 'V'), (1, 2024, 19, 'k'), (1, 2024, 1, 'a'),
+  (2, 2024, 18, 'V');

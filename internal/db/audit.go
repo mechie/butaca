@@ -32,6 +32,7 @@ var auditOwners = map[string]string{
 	"collections":      "X.user_id",
 	"collection_works": "(SELECT user_id FROM collections WHERE id = X.collection_id)",
 	"saved_views":      "X.user_id",
+	"year_ranks":       "X.user_id",
 }
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
@@ -44,6 +45,12 @@ var unaudited = map[string]bool{
 	"provider_cache":    true, // provider responses, re-fetchable
 	"provider_state":    true, // provider tokens; may hold secrets
 	"jobs":              true, // background work queue
+	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
+	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries
+	"oauth_clients":     true, // remote MCP credentials (internal/oauth): hashes and their bookkeeping
+	"oauth_grants":      true,
+	"oauth_codes":       true,
+	"oauth_tokens":      true,
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

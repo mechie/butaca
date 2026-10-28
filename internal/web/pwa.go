@@ -28,6 +28,14 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 			icon("/static/icon-512.png", "512x512", "any"),
 			icon("/static/icon-maskable-512.png", "512x512", "maskable"),
 		},
+		// Android's share sheet lists the installed app and opens
+		// /share with what was shared (see share.go). GET, so it's a
+		// plain navigation: nothing to post across origins.
+		"share_target": map[string]any{
+			"action": "/share",
+			"method": "GET",
+			"params": map[string]string{"title": "title", "text": "text", "url": "url"},
+		},
 	}
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("Cache-Control", "no-cache")

@@ -49,6 +49,9 @@ type NewEntry struct {
 	ReleaseDate   fuzzy.Date
 	Seasons       int // shows: how many seasons to create
 	Backlog       bool
+	// ExternalIDs links the custom work to what it came from, e.g. a
+	// Steam app ({"steam": "620"}); nil for none.
+	ExternalIDs map[string]any
 }
 
 func (n *NewEntry) validate() error {
@@ -72,11 +75,18 @@ func (s *Store) AddEntry(ctx context.Context, userID int64, n NewEntry) (int64, 
 	if err := n.validate(); err != nil {
 		return 0, err
 	}
+	ids := []byte("{}")
+	if len(n.ExternalIDs) > 0 {
+		var err error
+		if ids, err = json.Marshal(n.ExternalIDs); err != nil {
+			return 0, err
+		}
+	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO works (type, title, original_title, release_date, is_custom) VALUES (?, ?, ?, ?, 1)`,
-			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null())
+			`INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom) VALUES (?, ?, ?, ?, ?, 1)`,
+			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null(), string(ids))
 		if err != nil {
 			return err
 		}

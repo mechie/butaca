@@ -5,21 +5,29 @@
 </nav>
 <h1>{{t "year.title" $y}}</h1>
 <p class="muted">{{tn "year.count" .Data.Count}}{{if .Data.Count}} · <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a>{{end}}</p>
+{{if .Data.Ranks}}
+<nav class="chips" aria-label="{{t "library.sort"}}">
+  <a class="chip" href="/year/{{$y}}"{{if eq .Data.Sort "score"}} aria-current="page"{{end}}>{{t "sort.score"}}</a>
+  <a class="chip" href="/year/{{$y}}?sort=rank"{{if eq .Data.Sort "rank"}} aria-current="page"{{end}}>{{t "sort.rank"}}</a>
+</nav>
+{{end}}
 {{range .Data.Groups}}
 <section>
-  <h2>{{typ .Type}} <span class="muted">({{len .Rows}})</span></h2>
-  {{if eq .Type "board_game"}}
+  <div class="group-head">
+    <h2>{{typ .Type}} <span class="muted">({{len .Rows}})</span></h2>
+    <a class="button small" href="/year/{{$y}}/rank/{{.Type}}">{{t "rank.link"}}</a>
+  </div>
   <ul class="rows">
-    {{range .Rows}}{{$st := index $.Data.Plays .EntryID}}
+    {{range .Rows}}
     <li class="row">
+      {{with index $.Data.Ranks .EntryID}}<span class="rank">{{t "rank.number" .}}</span>{{end}}
       {{template "row_head" .}}
+      {{if eq .Type "board_game"}}{{$st := index $.Data.Plays .EntryID}}
       {{if $st.Plays}}<span class="years">{{tn "year.plays" $st.Plays}}{{if $st.Decided}} · {{t "year.win_rate" (pct $st.Wins $st.Decided)}}{{end}}</span>{{end}}
+      {{else if .FirstYear}}<span class="years">{{if eq .FirstYear .LastYear}}{{.FirstYear}}{{else}}{{.FirstYear}}–{{.LastYear}}{{end}}</span>{{end}}
     </li>
     {{end}}
   </ul>
-  {{else}}
-  {{template "rows" .Rows}}
-  {{end}}
 </section>
 {{else}}
 <p class="muted">{{t "year.empty"}}</p>

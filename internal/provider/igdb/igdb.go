@@ -211,3 +211,39 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	}
 	return &provider.Work{Candidate: g.candidate(), ExternalIDs: ids, Raw: raw}, nil
 }
+
+// steamBatch is how many Steam app IDs one external_games query maps:
+// IGDB's largest limit.
+const steamBatch = 500
+
+// SteamGames maps Steam app IDs to IGDB game IDs, 500 per request. Apps
+// IGDB doesn't know (tools, delisted games) are missing from the result.
+// Several apps may map to one game (editions, re-releases).
+func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	for len(appIDs) > 0 {
+		n := min(len(appIDs), steamBatch)
+		chunk := appIDs[:n]
+		appIDs = appIDs[n:]
+		uids := make([]string, len(chunk))
+		for i, id := range chunk {
+			uids[i] = quote(strconv.FormatInt(id, 10))
+		}
+		q := fmt.Sprintf("fields game,uid; where external_game_source = %d & uid = (%s); limit %d;",
+			steamSource, strings.Join(uids, ","), steamBatch)
+		var rows []struct {
+			Game int64  `json:"game"`
+			UID  string `json:"uid"`
+		}
+		if _, err := s.query(ctx, "external_games", q, fetchTTL, &rows); err != nil {
+			return out, err
+		}
+		for _, r := range rows {
+			app, err := strconv.ParseInt(r.UID, 10, 64)
+			if err == nil && r.Game > 0 {
+				out[app] = r.Game
+			}
+		}
+	}
+	return out, nil
+}
