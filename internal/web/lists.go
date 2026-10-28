@@ -499,8 +499,14 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		s.fail(w, r, err)
 		return
 	}
+	remote, err := s.remoteSettings(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: map[string]any{
 		"Locales": i18n.Locales(), "Version": s.Version, "Providers": status, "Steam": steam,
+		"Remote": remote,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(r.Context()).printer.T(problem)

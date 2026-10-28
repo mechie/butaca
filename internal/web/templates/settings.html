@@ -34,6 +34,25 @@
   {{end}}
   {{end}}
 </section>
+{{with .Data.Remote}}
+<section id="connections">
+  <h2>{{t "oauth.settings"}}</h2>
+  {{if .Access}}
+  <p>{{t "oauth.settings_hint"}}</p>
+  <p><code>{{.URL}}</code></p>
+  {{else}}
+  <p class="muted">{{t "oauth.settings_off"}}</p>
+  {{end}}
+  <ul class="plain">
+    {{range .Grants}}
+    <li>{{.Client}} · {{t "oauth.grant" (date .Connected) (date .Until)}}
+      <form method="post" action="/settings/connections/{{.ID}}/revoke"><button class="small">{{t "oauth.revoke"}}</button></form></li>
+    {{else}}
+    <li class="muted">{{t "oauth.no_grants"}}</li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
 <section>
   <h2>{{t "settings.data"}}</h2>
   <ul class="plain">

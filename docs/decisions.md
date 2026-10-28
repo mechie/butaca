@@ -54,6 +54,90 @@ show-level: per podcast one pass, plus an activity row per year listened.
   A feed URL with user info or a query string is treated as private (paid
   feeds carry their token there) and never sent: those match by title.
 
+### 2026-10-28: The refresh sweep
+Beyond the refreshes TMDB's age cap forces, a daily chore queues a small
+slice of each provider's budget to keep long-lived works current
+(`internal/refresh/sweep.go`):
+- **What**: anime shows are walked again (weekly while something in the
+  chain is open, monthly otherwise, so a sequel announced years later
+  turns up); TMDB shows still in production (`in_production`, or a status
+  like Returning Series) are re-fetched weekly for new seasons. Films,
+  books and games don't change enough to spend requests on; ended TMDB
+  shows only get the age-cap refresh.
+- **How much**: one job per interval per source, spread over the day
+  (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
+  most 288), stalest first, so background work never bursts and searches
+  made while the user waits stay quick. Each job goes through the
+  provider's client, which still paces, backs off and obeys AniList's
+  remaining-quota header. A source whose breaker is open gets no slice
+  that day.
+
+### 2026-10-28: Remote MCP through a Funnel node, Butaca as its own OAuth server
+Claude's connectors call from Anthropic's cloud, so the endpoint is
+public. Details and the threat model: `research/mcp.md`.
+- **A second sidecar node** (`tag:butaca-mcp`), the only tag with the
+  `funnel` attribute, proxies to a second Unix socket on which Butaca
+  serves `/mcp` and the OAuth routes and 404s the rest. Not Funnel on
+  8443 of the app's node: then one wrong key in a shared `serve.json`
+  publishes the app, and the two would share cookies.
+- **Own authorization server** (`internal/oauth`), not an external
+  identity provider: consent happens on the tailnet origin, where
+  Tailscale already says who the user is, so there is no password and no
+  new party holding the keys. Authorization code + PKCE S256, DCR limited
+  to Claude's redirect URI (no CIMD: it would make the server fetch
+  client-named URLs), public clients, opaque hashed tokens bound to the
+  MCP URL, refresh rotation with reuse detection, lifetimes per RFC 9700
+  (1 h access, 30 days idle, 90 days absolute).
+- **Opt-in per user**: `BUTACA_MCP_LOGINS` ∩ `BUTACA_ALLOWED_LOGINS`,
+  checked at consent and on every request; each grant reads only its
+  user's library. Users revoke their own in Settings; the operator any,
+  from the CLI. No admin role in the web app.
+- **Task tools only remotely**: no `query`, no `schema`.
+- **Stateless Streamable HTTP**, no sessions or SSE: quick read-only
+  tools never need them. Still no SDK: its HTTP transport is the small
+  part, and it has no authorization server.
+- **Rate limits in memory**, global for unauthenticated routes: behind
+  Funnel and a socket there is no reliable client address yet.
+- The consent page's CSP adds the redirect origin to `form-action`:
+  browsers apply it to the redirect answering the form (an e2e test
+  covers it in Chrome).
+
+### 2026-10-28: A local MCP server, in-house
+`butaca mcp` serves the library to Claude Code or Claude Desktop on the
+server over stdio (`docker exec -i butaca butaca mcp`). Remote access:
+see the entry above.
+- **Same connection as `butaca sql`** (`db.OpenReadOnly`; see "`butaca
+  sql` hardening"), so nothing sent to it can write, ATTACH or set a
+  pragma; a test sends the usual attempts through the `query` tool. No
+  port: the client starts the process.
+- **No SDK.** The stdio subset (initialize, ping, tools, two resource
+  methods) is a few hundred lines on `encoding/json`. The official Go
+  SDK (v1.8) would add ten modules from several authors (JWT, JSON
+  Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) for
+  transports and auth this doesn't use. Reconsider for the remote
+  endpoint, where its Streamable HTTP and OAuth code would earn its place.
+- **Protocol versions**: 2025-11-25 down to 2024-11-05, echoing the
+  client's when spoken, else the latest. 2026-07-28 (stateless) clients
+  try `server/discover` first; its method-not-found error sends them
+  back to `initialize`, as that version allows. Batches (2025-03-26
+  only) are accepted.
+- **Task tools over SQL.** `search_library`, `entry`, `year_summary`,
+  `person` and `backlog` answer the common questions in one call, scoped
+  to the `-login` user (default: the only user). `schema` and `query`
+  remain for the rest. Output is tab-separated text with a header, fixed
+  sort orders and row counts, cheaper in tokens than JSON. `query` has a
+  row limit (100, at most 1000), a cell and output cap, and a 10-second
+  timeout per call (`-timeout`).
+- **`query` isn't row-scoped**: it reads the whole file, like `butaca
+  sql`, and its description names the user's `user_id`. Locally that adds
+  no access (whoever can run it can run `butaca sql`); a remote endpoint
+  must not offer it as is.
+- **Tool descriptions aren't i18n.** They're written for the model, not
+  shown in the UI, so they stay English in the code.
+- **TMDB**: as for `butaca sql` (see "TMDB's AI clause needs no special
+  handling"); the task tools return titles and the user's own data, not
+  provider metadata.
+
 ### 2026-10-28: Catalan
 - **The UI is fully translated**, and `TestCatalogs` (part of
   `go test ./...`, so CI) fails when `ca.go` lacks an ID from `en.go` or
@@ -75,7 +159,7 @@ show-level: per podcast one pass, plus an activity row per year listened.
   Decimal comma; "%d %%" with a space, as Catalan writes it.
 - **Wording**: imperative and "tu", as in most Catalan software (Desa,
   Cancel·la, Elimina). A pass is a "vegada"; the backlog is "Pendents";
-  given up is "Ho he deixat". Status labels are masculine ("Acabat"),
+  given up is "Abandonat". Status labels are masculine ("Acabat"),
   read as agreeing with "element".
 - **Not yet**: provider metadata in Catalan (localized titles and
   descriptions where TMDB and others offer them). It touches the
@@ -308,11 +392,10 @@ works). Choices the spec left open:
 - **Films go into a shared collection** (kind series, keyed by the root's
   AniList ID): the show first, then the films by date, undated last. No
   collection when a chain has no films.
-- **The weekly walk** only runs for shows whose last walk found something
+- **Walks again**: weekly for shows whose last walk found something
   airing, on hiatus, announced, without a format, or cut off at the limit
-  (`metadata.open`), and for shows never walked (their first walk failed
-  for good). A finished show isn't walked again, so a sequel
-  announced years later isn't picked up (open question).
+  (`metadata.open`), monthly for the rest, and at once for shows never
+  walked (their first walk failed for good). See "The refresh sweep".
 
 ### 2026-10-27: Quick-rating mode
 `/rate` shows one card at a time with the finish page's ten score

@@ -90,10 +90,10 @@ func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source st
 }
 
 // Schedule queues refreshes for works nearing their source's cap, drops
-// the data of works past it, and queues anime walks due again. Run it
-// daily.
+// the data of works past it, and queues the day's sweep (sweep.go). Run
+// it daily.
 func (r *Refresher) Schedule(ctx context.Context) error {
-	if err := r.scheduleWalks(ctx); err != nil {
+	if err := r.sweep(ctx); err != nil {
 		return err
 	}
 	now := r.now()
