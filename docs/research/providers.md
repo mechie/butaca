@@ -191,6 +191,12 @@ docs.hardcover.app itself blocks non-browser clients.
   Entries are cached one by one for 30 days; the weekly re-walk of shows
   with something airing or announced skips that cache. Adding a show
   costs one fetch, then its walk (one to a few requests) as a job.
+- **Matching imported anime** (`internal/match/anime.go`): searches go
+  10 to a request as aliased `Page` fields (one request per 10 works,
+  plus one for the other titles of those still undecided); each answer is
+  cached as its single search would be (7 days). Each matched show is
+  then walked; the per-entry cache makes walks of overlapping chains
+  cheap.
 
 ## ComicVine
 
