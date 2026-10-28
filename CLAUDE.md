@@ -20,8 +20,8 @@ M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
 (`-plan`) and commits it as custom works (`-commit`, `-rollback`).
 Matching those works to providers is in (`-match`, `internal/match`, the
-`/review` queue; merges in `internal/store/merge.go`), except anime shows,
-which only get TMDB candidates. Of M4, board
+`/review` queue; merges in `internal/store/merge.go`); anime works go to
+AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Collections are in (by hand
 and from the Keep import; provider-filled ones later). The Steam

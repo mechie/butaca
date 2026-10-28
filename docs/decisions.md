@@ -3,6 +3,48 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Matching anime
+Shows and films whose Keep line the extraction marked `anime` are
+matched on AniList only (`internal/match/anime.go`).
+- **Batched searches**: `butaca import keep -match` (or the review page's
+  button) queues them as `match_anime` jobs of 10 works. A job asks all
+  titles in one GraphQL request (10 aliased `Page` searches), then the
+  other titles of those still undecided in one more. Each answer is
+  cached as its single search would be, so "search again" in review hits
+  the cache. Scoring and the 0.9/0.1 rule are the ones above.
+- **Films** are accepted or reviewed like any other work; accepting one
+  merges into the film work a walked chain already made (same AniList ID).
+- **Shows**: a decisive entry, on a line that wasn't `uncertain`, is
+  walked by a `match_anime_walk` job (its own job, so a failed walk
+  retries without searching again). The imported show's seasons, numbered
+  as the lists had them, are mapped onto the chain's:
+  - by the season's own name (`season_titles`) when it has one: title
+    similarity against each chain season's English and romaji title, as
+    is, after the show's title ("Final Season"), and against its subtitle
+    ("<show>: Second Arc"). The best at 0.6 or more is proposed;
+  - else by number (the lists' S2 is the chain's second season) if the
+    chain has that many; else none (the season stays as entered,
+    numbered after the chain).
+  Several seasons may map to one entry (one long AniList season); they
+  become one season, the passes handed over.
+- **Auto-accept** needs a sure mapping: every season with passes mapped
+  by a title at 0.85 or more and 0.1 ahead of any other chain season, or
+  by number with no name given. Otherwise the show waits in review with
+  the proposal. Constants in `internal/match/anime.go`.
+- **The proposal** (picked entry, the walked chain, the mapping) is kept
+  on the match row (`matches.proposal`, migration 0010) until accepted;
+  provider data, so not exported. In review, picking an AniList entry
+  for any show queues its walk (a walk can take 10–20 s, so no request
+  waits on it), the page says it's finding the seasons, and then shows
+  each of the lists' seasons (name, passes) with a choice of the chain's
+  seasons or none, prefilled. Shows and films can be searched on AniList
+  as well as TMDB in review, whatever the lists said.
+- **Accepting** keys the custom show by the chain's root, sets each mapped
+  season's AniList ID, and stores the chain as a walk does
+  (`ApplyAnimeChain`): season works keep their IDs (so passes stay), and
+  a show of the chain already in the catalog wins the merge. Passes,
+  notes, dates and people are never changed.
+
 ### 2026-10-28: Matching imported works
 The Keep import's custom works are matched to providers afterwards
 (`internal/match`; see "The Keep import commits first, matches later").
@@ -19,11 +61,9 @@ The Keep import's custom works are matched to providers afterwards
   and ComicVine both, compared; Podcast Index. A search per source with
   the title, and with the first other title if that wasn't decisive.
   Board games (no BGG yet), live events and other aren't matched.
-  **Anime shows aren't matched to AniList**: Keep doesn't say which shows
-  are anime, and its season numbers need mapping onto AniList's season
-  entries. A show gets TMDB candidates only and always goes to review
-  (a trial auto-accepted anime shows as TMDB shows); keep an anime show
-  as entered for now.
+  Works the extraction marked as anime go to AniList instead ("Matching
+  anime" below). Other shows get TMDB candidates and always go to review,
+  in case the extraction missed an anime show.
 - **Scoring** (standard library only): titles are normalized (case,
   accents, punctuation, "&", roman numerals II–IX, a leading article in
   six languages); similarity is the mean of an edit-distance ratio of the
