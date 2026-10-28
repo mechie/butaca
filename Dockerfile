@@ -8,13 +8,15 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY docs/docs.go docs/schema.md ./docs/
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/butaca ./cmd/butaca
 # Mount points owned by the runtime user, so a new named volume mounted on
-# /data or /run/butaca (the socket folder) inherits that ownership.
-RUN mkdir -p /out/data /out/backups /out/run/butaca
+# /data, /run/butaca or /run/butaca-mcp (the socket folders) inherits that
+# ownership.
+RUN mkdir -p /out/data /out/backups /out/run/butaca /out/run/butaca-mcp
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:18f4cc26c9ffa7f20a359298be7deadac5c607c8e03a02b8119f1a5fc2f82c99
 COPY --from=build /out/butaca /usr/local/bin/butaca

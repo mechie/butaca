@@ -9,6 +9,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -29,13 +30,19 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	matches, err := s.store.MatchCounts(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	unscored, err := s.store.RateQueue(ctx, u, store.RateFilter{Unscored: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "Unscored": unscored.Total,
+		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
+		"Unscored": unscored.Total,
 	})
 }
 
@@ -54,6 +61,16 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Results": results, "Problem": problem}
 	if src != nil {
 		data["Source"] = src.ID()
+	}
+	// Share mode (see share.go): keep the link and ask who recommended it.
+	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
+		form.Set("shared", shared)
+		names, err := s.store.PeopleNames(r.Context(), userID(r))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data["PeopleNames"] = names
 	}
 	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
 }
@@ -87,6 +104,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	n := store.NewEntry{
 		Type: f.Get("type"), Title: f.Get("title"), OriginalTitle: f.Get("original_title"),
 		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
+		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
 	// Warn once about a duplicate; the form then carries confirm=1.
 	if f.Get("confirm") == "" {
@@ -104,6 +122,10 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.AddEntry(ctx, u, n)
 	if err != nil {
 		s.formError(w, r, err, "add", p)
+		return
+	}
+	if err := s.addRecommender(r, id); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	entry := "/entries/" + strconv.FormatInt(id, 10)
@@ -193,6 +215,13 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	walking := false
+	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
+		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	mine, err := s.store.Collections(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -201,7 +230,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
+		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
 		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,
 	})
 }
@@ -429,6 +458,13 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 		status = "in_progress"
 	}
 	f.Set("status", status)
+	// Hours and platform known elsewhere (the Steam inbox) come in the query.
+	if h, err := strconv.ParseFloat(r.URL.Query().Get("hours"), 64); err == nil && h > 0 && h < 1e6 {
+		f.Set("hours", reqCtx(r.Context()).printer.Number(h))
+	}
+	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
+		f.Set("platform", p)
+	}
 	month := fuzzy.MonthOf(s.today(r))
 	if status == "done" || status == "dropped" {
 		dateForm(f, "finished", month)

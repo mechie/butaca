@@ -231,12 +231,13 @@ func (im *keepImport) work(w keep.PlanWork) (isNew bool, err error) {
 
 // create adds the custom work (with its seasons) and the entry. What the
 // lines said that matching may need (other titles, creator, series,
-// links, doubts) goes in the work's metadata.
+// links, doubts, anime and season names) goes in the work's metadata.
 func (im *keepImport) create(w keep.PlanWork, ref string) (entryID, workID int64, err error) {
 	hints, _ := json.Marshal(map[string]any{"keep": map[string]any{
 		"key": w.Key, "alt_titles": w.AltTitles, "year": w.Year, "creator": w.Creator,
 		"series": w.Series, "series_index": w.SeriesIndex, "links": w.Links,
 		"uncertain": w.Uncertain, "doubts": w.Doubts, "refs": w.Refs,
+		"anime": w.Anime, "season_titles": w.SeasonTitles,
 	}})
 	var release any
 	if w.Year > 0 {

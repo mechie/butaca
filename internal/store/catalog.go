@@ -36,7 +36,9 @@ type Added struct {
 	EntryID int64
 	WorkID  int64
 	Seasons []int64 // the show's season works, by number
+	Season  int64   // for a season-keyed source: the season whose ID was picked
 	Existed bool    // the user already had this work
+	Created bool    // the work is new to the catalog
 }
 
 // AddFromCatalog adds a provider work to the user's library. The work
@@ -56,8 +58,15 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 		err := tx.QueryRowContext(ctx, `SELECT id FROM works
 			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND CAST(external_ids ->> ? AS TEXT) = ?
 			ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
+		if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
+			// Maybe a later season of a show already here.
+			err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
+				WHERE p.type = ? AND p.deleted_at IS NULL AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
+				ORDER BY p.id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
+		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
+			a.Created = true
 			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, is_custom)
 				VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, 0)`,
 				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata))
@@ -76,6 +85,13 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 				return err
 			}
 			a.Seasons = append(a.Seasons, id)
+		}
+		if seasonKeyed[w.Source] && w.Type == "show" {
+			err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id = ? AND deleted_at IS NULL AND CAST(external_ids ->> ? AS TEXT) = ?
+				ORDER BY id LIMIT 1`, a.WorkID, "$."+w.Source, srcID).Scan(&a.Season)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		err = tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
 			userID, a.WorkID).Scan(&a.EntryID)
@@ -140,12 +156,15 @@ func (s *Store) SetCover(ctx context.Context, workID int64, file string) error {
 }
 
 // CatalogEntry returns the user's live entry for a provider work, if any:
-// to mark search results already in the library.
+// to mark search results already in the library. For a season-keyed
+// source, a show holding the ID as a season counts.
 func (s *Store) CatalogEntry(ctx context.Context, userID int64, typ, source, id string) (int64, error) {
 	var entryID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = ? AND w.parent_id IS NULL
-		AND CAST(w.external_ids ->> ? AS TEXT) = ?`, userID, typ, "$."+source, id).Scan(&entryID)
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = ?2 AND w.parent_id IS NULL
+		AND (CAST(w.external_ids ->> ?3 AS TEXT) = ?4 OR (?5 AND w.id IN (SELECT parent_id FROM works
+			WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND CAST(external_ids ->> ?3 AS TEXT) = ?4)))
+		LIMIT 1`, userID, typ, "$."+source, id, seasonKeyed[source]).Scan(&entryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

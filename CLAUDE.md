@@ -13,19 +13,28 @@ this repo.
 M0 and M1 (core tracking by hand) are done; see `README.md` for what
 exists and how it runs. M2 (metadata) is in progress: the provider client,
 response cache, covers, TMDB, Hardcover, Open Library, IGDB and AniList
-(manga) are in, with the jobs table and the refresh that keeps TMDB data
-under its age limit. Anime shows from AniList's season chains are
-specified (`private/spec.md`, revised after research) but not built.
+(manga, and anime shows built from season chains: `internal/store/anime.go`)
+are in, with the jobs table and the refresh that keeps TMDB data under
+its age limit.
 M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
 (`-plan`) and commits it as custom works (`-commit`, `-rollback`).
-Quick-rating mode (`/rate`) backfills scores for that history. Next:
-matching those works to providers through the review queue. Of M4, board
+Quick-rating mode (`/rate`) backfills scores for that history.
+Matching those works to providers is in (`-match`, `internal/match`, the
+`/review` queue; merges in `internal/store/merge.go`); anime works go to
+AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Collections are in (by hand
-and from the Keep import; provider-filled ones later). Left in M4: BGG
-(token pending), the Steam import. Read `docs/research/providers.md`
-first.
+and from the Keep import; provider-filled ones later). The Steam
+import is in (daily sync, inbox, hours onto first playthroughs), and so is
+the full export (`butaca export`, Settings; its CSV import isn't built).
+Left in M4: BGG (token pending). Of M6, year rankings and the Android share target
+(`/share`, `internal/sharelink`) are in, and `butaca mcp` (`internal/mcp`), a
+local read-only MCP server over stdio, and remote MCP (opt-in: a Funnel
+sidecar, `internal/remote` and `internal/oauth`; not deployed yet;
+`docs/research/mcp.md`). M5: the UI is fully in Catalan
+(Settings → Language); provider metadata in Catalan is still to do. Read
+`docs/research/providers.md` first.
 
 ## Read first
 
@@ -66,8 +75,10 @@ When in doubt, put it in `private/`.
 - **No Node, no npm, no build step** for the frontend. Pages must work
   without JavaScript.
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
-  the English message to `internal/i18n/en.go` (a test fails on unknown
-  IDs and on `[id]` in rendered pages).
+  the English message to `internal/i18n/en.go` and its Catalan
+  translation to `ca.go` (tests fail on unknown IDs, on an ID missing
+  from either catalog, and on `[id]` or English text in pages rendered
+  in Catalan).
 - **Every store method takes the user ID** and scopes its query by it,
   including lookups by ID from a URL.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by

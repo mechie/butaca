@@ -56,3 +56,15 @@ dict: Name, Label, Form, Page */}}
 {{define "people_list"}}
 <datalist id="people">{{range .}}<option value="{{.}}">{{end}}</datalist>
 {{end}}
+
+{{/* "Recommended by" fields, as on the item page. dict: Form */}}
+{{define "recommender_fields"}}
+<fieldset class="stack">
+  <legend>{{t "recommendations.title"}} <span class="muted">{{t "form.optional"}}</span></legend>
+  <label>{{t "recommendations.people"}}
+    <input name="people" list="people" value="{{.Form.Get "people"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+  <label>{{t "recommendations.free_text"}}
+    <input name="free_text" value="{{.Form.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
+  <label>{{t "form.note"}} <input name="note" value="{{.Form.Get "note"}}" autocomplete="off"></label>
+</fieldset>
+{{end}}

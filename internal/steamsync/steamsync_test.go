@@ -1,0 +1,194 @@
+package steamsync
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider/steam"
+	"github.com/mechie/butaca/internal/store"
+)
+
+type fakeSteam struct {
+	games []steam.Game
+	err   error
+	calls int
+}
+
+func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {
+	f.calls++
+	return f.games, f.err
+}
+
+type fakeIGDB struct {
+	known map[int64]int64
+	asked [][]int64
+	err   error
+}
+
+func (f *fakeIGDB) SteamGames(_ context.Context, apps []int64) (map[int64]int64, error) {
+	f.asked = append(f.asked, slices.Clone(apps))
+	out := map[int64]int64{}
+	for _, a := range apps {
+		if g, ok := f.known[a]; ok {
+			out[a] = g
+		}
+	}
+	return out, f.err
+}
+
+func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := &fakeSteam{games: []steam.Game{
+		{AppID: 10, Name: "Lantern Drift", Minutes: 90, LastPlayed: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)},
+		{AppID: 20, Name: "Moss Circuit"},
+	}}
+	fi := &fakeIGDB{known: map[int64]int64{10: 7010}}
+	log := slog.New(slog.DiscardHandler)
+	q := &jobs.Queue{DB: d}
+	s := &Syncer{Store: st, Queue: q, Steam: fs, IGDB: fi, Log: log}
+	return s, fs, fi, &jobs.Runner{Queue: q, Handlers: s.Handlers(), Log: log}, u.ID
+}
+
+func runAll(t *testing.T, r *jobs.Runner) {
+	t.Helper()
+	for {
+		ran, err := r.RunOne(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ran {
+			return
+		}
+	}
+}
+
+func TestSync(t *testing.T) {
+	s, fs, fi, r, u := setup(t)
+	ctx := t.Context()
+	// No Steam ID: nothing scheduled.
+	if err := s.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if fs.calls != 0 {
+		t.Fatalf("%d Steam calls without a Steam ID", fs.calls)
+	}
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.Status(ctx, u); !st.Pending {
+		t.Error("not pending after scheduling")
+	}
+	runAll(t, r)
+	if fs.calls != 1 {
+		t.Errorf("%d Steam calls", fs.calls)
+	}
+	if st, err := s.Status(ctx, u); err != nil || st.Pending || st.Problem != "" {
+		t.Errorf("status %+v, %v", st, err)
+	}
+	g, err := s.Store.SteamGame(ctx, u, 10)
+	if err != nil || g.IGDBID != 7010 || g.Minutes != 90 {
+		t.Errorf("game 10 %+v, %v", g, err)
+	}
+	if g, _ := s.Store.SteamGame(ctx, u, 20); !g.Matched || g.IGDBID != 0 {
+		t.Errorf("game 20 %+v", g)
+	}
+
+	// The next sync doesn't ask IGDB again, and hours reach a tracked
+	// game's pass.
+	entry, err := s.Store.AddEntry(ctx, u, store.NewEntry{Type: "game", Title: "Lantern Drift", ExternalIDs: map[string]any{"igdb": 7010}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, err := s.Store.AddPass(ctx, u, entry, store.PassInput{Status: "in_progress", Started: "2026-09"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs.games[0].Minutes = 150
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if len(fi.asked) != 1 {
+		t.Errorf("IGDB asked %d times: %v", len(fi.asked), fi.asked)
+	}
+	if p, _ := s.Store.Pass(ctx, u, pass); p.Hours != 2.5 {
+		t.Errorf("pass hours %v", p.Hours)
+	}
+}
+
+func TestSyncFailures(t *testing.T) {
+	s, fs, fi, r, u := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	// IGDB failing doesn't fail the sync: the library is saved and
+	// matching waits for the next one.
+	fi.err = errors.New("igdb down")
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if st, _ := s.Status(ctx, u); st.Problem != "" {
+		t.Errorf("status after IGDB failure %+v", st)
+	}
+	if g, _ := s.Store.SteamGame(ctx, u, 10); g.Matched || g.Name != "Lantern Drift" {
+		t.Errorf("game after IGDB failure %+v", g)
+	}
+
+	// A private profile gives up at once and says why.
+	fs.err = steam.ErrPrivate
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if st, _ := s.Status(ctx, u); st.Pending || st.Problem != "steam.private" {
+		t.Errorf("status after private profile %+v", st)
+	}
+
+	// Anything else is retried later; Sync now brings it forward.
+	fs.err = errors.New("steam: HTTP 500")
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if st, _ := s.Status(ctx, u); !st.Pending || st.Problem != "steam.sync_failed" {
+		t.Errorf("status after a server error %+v", st)
+	}
+	calls := fs.calls
+	fs.err = nil
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if fs.calls != calls+1 {
+		t.Errorf("Sync now didn't run the waiting retry")
+	}
+	if st, _ := s.Status(ctx, u); st.Pending || st.Problem != "" {
+		t.Errorf("status after recovering %+v", st)
+	}
+}

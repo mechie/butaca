@@ -50,6 +50,51 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	return err
 }
 
+// Pending reports whether a job of this kind and key is waiting to run
+// (or being retried).
+func (q *Queue) Pending(ctx context.Context, kind, key string) (bool, error) {
+	var n int
+	err := q.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND key = ? AND done_at IS NULL`, kind, key).Scan(&n)
+	return n > 0, err
+}
+
+// EnqueueNow adds a job to run now, or moves the pending one with the same
+// kind and key up to now (e.g. waiting out a retry): the user asked.
+func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) error {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
+		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET run_after = min(run_after, excluded.run_after)`,
+		kind, key, string(b), q.now().UTC().Format(tsLayout))
+	if err == nil && q.wake != nil {
+		select {
+		case q.wake <- struct{}{}:
+		default:
+		}
+	}
+	return err
+}
+
+// State is the latest job of a kind and key.
+type State struct {
+	Pending   bool   // not done yet (maybe waiting to retry)
+	Failed    bool   // gave up
+	LastError string // the latest attempt's error, if it failed
+}
+
+// Latest returns the state of the newest job with this kind and key; ok
+// is false if there is none.
+func (q *Queue) Latest(ctx context.Context, kind, key string) (st State, ok bool, err error) {
+	err = q.DB.QueryRowContext(ctx, `SELECT done_at IS NULL, failed, coalesce(last_error, '') FROM jobs
+		WHERE kind = ? AND key = ? ORDER BY id DESC LIMIT 1`, kind, key).Scan(&st.Pending, &st.Failed, &st.LastError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, false, nil
+	}
+	return st, err == nil, err
+}
+
 // Handler does one job. Returning Permanent(err) gives up at once.
 type Handler func(ctx context.Context, payload json.RawMessage) error
 

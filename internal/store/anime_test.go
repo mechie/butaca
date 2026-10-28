@@ -1,0 +1,240 @@
+package store
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// anime adds an AniList show as the add page does: the picked entry is
+// its only season.
+func anime(t *testing.T, s *Store, userID, picked int64) Added {
+	t.Helper()
+	return must[Added](t)(s.AddFromCatalog(t.Context(), userID, CatalogWork{
+		Type: "show", Title: fmt.Sprintf("Entry %d", picked), Source: "anilist",
+		ExternalIDs: map[string]any{"anilist": picked},
+		Seasons:     []CatalogSeason{{Number: 1, Title: fmt.Sprintf("Entry %d", picked), ExternalIDs: map[string]any{"anilist": picked}}},
+	}, false))
+}
+
+func chain(seasons []int64, films ...int64) AnimeChain {
+	e := func(id int64, year int) ChainEntry {
+		return ChainEntry{AniList: id, Mal: id + 1000, Title: fmt.Sprintf("Title %d", id), ReleaseDate: fuzzy.Date(fmtDate(year))}
+	}
+	var c AnimeChain
+	for i, id := range seasons {
+		c.Seasons = append(c.Seasons, e(id, 2010+i*2))
+	}
+	for i, id := range films {
+		c.Films = append(c.Films, e(id, 2011+i*2))
+	}
+	c.Root = c.Seasons[0]
+	c.Snapshot = json.RawMessage(`{"seasons":[]}`)
+	return c
+}
+
+func setNotes(t *testing.T, s *Store, entryID int64, notes string) {
+	t.Helper()
+	_, err := s.DB.ExecContext(t.Context(), `UPDATE library_entries SET notes = ? WHERE id = ?`, notes, entryID)
+	check(t, err)
+}
+
+func fmtDate(year int) string { return fmt.Sprintf("%d-04-01", year) }
+
+type seasonRow struct {
+	ID      int64
+	Index   int
+	AniList int64
+	Title   string
+}
+
+func showSeasons(t *testing.T, s *Store, showID int64) []seasonRow {
+	t.Helper()
+	return must[[]seasonRow](t)(queryList(t.Context(), s.DB, func(r scanner) (seasonRow, error) {
+		var x seasonRow
+		return x, r.Scan(&x.ID, &x.Index, &x.AniList, &x.Title)
+	}, `SELECT id, sort_index, coalesce(external_ids ->> '$.anilist', 0), title FROM works
+		WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index`, showID))
+}
+
+func aniIDs(rows []seasonRow) []int64 {
+	var out []int64
+	for _, r := range rows {
+		out = append(out, r.AniList)
+	}
+	return out
+}
+
+func TestApplyAnimeChain(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	// Picked at the third season, logged at once.
+	a := anime(t, s, u, 12)
+	if !a.Created || a.Season != a.Seasons[0] {
+		t.Fatalf("%+v", a)
+	}
+	pass := must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: a.Season, Status: "done", Finished: "2024"}))
+
+	res := must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12}, 20)))
+	if res.ShowID != a.WorkID || !res.NeedsCover || len(res.Merged) != 0 || res.NewFilms[20] == 0 {
+		t.Fatalf("%+v", res)
+	}
+	seasons := showSeasons(t, s, a.WorkID)
+	if got := aniIDs(seasons); !slices.Equal(got, []int64{10, 11, 12}) || seasons[2].ID != a.Season || seasons[2].Title != "Title 12" {
+		t.Errorf("seasons %+v", seasons)
+	}
+	e := must[Entry](t)(s.Entry(ctx, u, a.EntryID))
+	if e.Work.Title != "Title 10" || e.Work.ReleaseDate != "2010-04-01" || e.Work.ExternalIDs["anilist"] != 10.0 || e.Work.ExternalIDs["mal"] != 1010.0 {
+		t.Errorf("show %+v", e.Work)
+	}
+	if ps := must[[]Pass](t)(s.Passes(ctx, u, a.EntryID)); len(ps) != 1 || ps[0].ID != pass || ps[0].SeasonIndex != 3 {
+		t.Errorf("passes %+v", ps)
+	}
+	// The film is a movie work, with the show in a shared collection.
+	cs := must[[]Collection](t)(s.WorkCollections(ctx, u, a.WorkID))
+	if len(cs) != 1 || !cs[0].Shared || cs[0].Name != "Title 10" || cs[0].Total != 2 {
+		t.Fatalf("collections %+v", cs)
+	}
+	_, items := must2c(t)(s.Collection(ctx, u, cs[0].ID))
+	if len(items) != 2 || items[0].WorkID != a.WorkID || items[1].WorkID != res.NewFilms[20] {
+		t.Errorf("collection items %+v", items)
+	}
+
+	// Picking a season that's already there finds the show.
+	again := anime(t, s, user(t, s, "sam@example.com"), 11)
+	if again.WorkID != a.WorkID || again.Created || again.Season != seasons[1].ID {
+		t.Errorf("by season: %+v", again)
+	}
+	if id := must[int64](t)(s.CatalogEntry(ctx, u, "show", "anilist", "11")); id != a.EntryID {
+		t.Errorf("search result not marked: %d", id)
+	}
+
+	// A walk again, with a new season and the same film: nothing doubles.
+	check(t, s.SetCover(ctx, a.WorkID, "1.jpg"))
+	res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20)))
+	if res.NeedsCover || len(res.NewFilms) != 0 {
+		t.Errorf("second walk %+v", res)
+	}
+	if got := aniIDs(showSeasons(t, s, a.WorkID)); !slices.Equal(got, []int64{10, 11, 12, 13}) {
+		t.Errorf("seasons after a new one %v", got)
+	}
+	if _, items := must2c(t)(s.Collection(ctx, u, cs[0].ID)); len(items) != 2 {
+		t.Errorf("collection grew: %+v", items)
+	}
+}
+
+func must2c(t *testing.T) func(Collection, []CollectionItem, error) (Collection, []CollectionItem) {
+	return func(c Collection, items []CollectionItem, err error) (Collection, []CollectionItem) {
+		t.Helper()
+		check(t, err)
+		return c, items
+	}
+}
+
+func TestApplyAnimeChainMerges(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	alex, sam := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
+	// Alex's show, walked: two seasons, plus one added by hand.
+	show := anime(t, s, alex, 10)
+	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
+	check(t, s.SetCover(ctx, show.WorkID, "1.jpg"))
+	check(t, s.AddSeason(ctx, alex, show.EntryID))
+	setNotes(t, s, show.EntryID, "great")
+
+	// A third season appears; Sam picks it, then Alex does too, before any
+	// walk: both get the provisional show.
+	prov := anime(t, s, sam, 12)
+	samPass := must[int64](t)(s.AddPass(ctx, sam, prov.EntryID, PassInput{SeasonID: prov.Season, Status: "in_progress", Started: "2026"}))
+	alexProv := anime(t, s, alex, 12)
+	if alexProv.WorkID != prov.WorkID || alexProv.Existed {
+		t.Fatalf("%+v", alexProv)
+	}
+	// Kit added it too, then trashed it.
+	kit := user(t, s, "kit@example.com")
+	kitEntry := anime(t, s, kit, 12).EntryID
+	_, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, kitEntry)
+	check(t, err)
+	alexPass := must[int64](t)(s.AddPass(ctx, alex, alexProv.EntryID, PassInput{SeasonID: prov.Season, Status: "done", Finished: "2026"}))
+	setNotes(t, s, alexProv.EntryID, "even better")
+	// A stray duplicate of season 11 in the provisional show, with a pass.
+	var dup int64
+	check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, external_ids)
+		VALUES ('show', 'dup', ?, 2, '{"anilist": 11}') RETURNING id`, prov.WorkID).Scan(&dup))
+	dupPass := must[int64](t)(s.AddPass(ctx, sam, prov.EntryID, PassInput{SeasonID: dup, Status: "done", Finished: "2025"}))
+
+	res := must[ChainApplied](t)(s.ApplyAnimeChain(ctx, prov.WorkID, chain([]int64{10, 11, 12})))
+	if res.ShowID != show.WorkID || !slices.Equal(res.Merged, []int64{prov.WorkID}) || res.NeedsCover {
+		t.Fatalf("%+v", res)
+	}
+	seasons := showSeasons(t, s, show.WorkID)
+	if got := aniIDs(seasons); !slices.Equal(got, []int64{10, 11, 12, 0}) || seasons[2].ID != prov.Season {
+		t.Errorf("seasons %+v", seasons)
+	}
+	// Sam's entry moved over whole.
+	samEntry := must[Entry](t)(s.Entry(ctx, sam, prov.EntryID))
+	if samEntry.Work.ID != show.WorkID {
+		t.Errorf("sam's entry on %d", samEntry.Work.ID)
+	}
+	ps := must[[]Pass](t)(s.Passes(ctx, sam, prov.EntryID))
+	byID := map[int64]Pass{}
+	for _, p := range ps {
+		byID[p.ID] = p
+	}
+	if len(ps) != 2 || byID[samPass].SeasonIndex != 3 || byID[dupPass].SeasonID != seasons[1].ID {
+		t.Errorf("sam's passes %+v", ps)
+	}
+	// Alex's two entries became one.
+	ps = must[[]Pass](t)(s.Passes(ctx, alex, show.EntryID))
+	if len(ps) != 1 || ps[0].ID != alexPass || ps[0].SeasonIndex != 3 {
+		t.Errorf("alex's passes %+v", ps)
+	}
+	if e := must[Entry](t)(s.Entry(ctx, alex, show.EntryID)); e.Notes != "great\n\neven better" {
+		t.Errorf("notes %q", e.Notes)
+	}
+	if _, err := s.Entry(ctx, alex, alexProv.EntryID); err == nil {
+		t.Error("merged entry still live")
+	}
+	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, alex)) {
+		t.Errorf("in the Trash: %+v", it)
+	}
+	var trashedOn int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ?`, kitEntry).Scan(&trashedOn))
+	if trashedOn != show.WorkID {
+		t.Errorf("trashed entry still on %d", trashedOn)
+	}
+	var merged int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT merged_into FROM works WHERE id = ? AND deleted_at IS NOT NULL`, prov.WorkID).Scan(&merged))
+	if merged != show.WorkID {
+		t.Errorf("provisional show merged into %d", merged)
+	}
+}
+
+func TestAnimeShowsToWalk(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	open, closed, fresh := anime(t, s, u, 10), anime(t, s, u, 30), anime(t, s, u, 50)
+	c := chain([]int64{10})
+	c.Open = true
+	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, open.WorkID, c))
+	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, closed.WorkID, chain([]int64{30})))
+	got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour)))
+	if len(got) != 2 || got[0].ID != fresh.WorkID || got[1].ID != open.WorkID || got[1].SourceID != "10" {
+		t.Errorf("%+v", got)
+	}
+	// Walked just now: only the one never walked is due.
+	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(-time.Hour))); len(got) != 1 || got[0].ID != fresh.WorkID {
+		t.Errorf("%+v", got)
+	}
+	// A walk that changed nothing still counts as one.
+	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{}`), false))
+	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour))); len(got) != 1 || got[0].ID != open.WorkID {
+		t.Errorf("after a snapshot: %+v", got)
+	}
+}

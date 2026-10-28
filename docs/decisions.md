@@ -3,6 +3,332 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Remote MCP through a Funnel node, Butaca as its own OAuth server
+Claude's connectors call from Anthropic's cloud, so the endpoint is
+public. Details and the threat model: `research/mcp.md`.
+- **A second sidecar node** (`tag:butaca-mcp`), the only tag with the
+  `funnel` attribute, proxies to a second Unix socket on which Butaca
+  serves `/mcp` and the OAuth routes and 404s the rest. Not Funnel on
+  8443 of the app's node: then one wrong key in a shared `serve.json`
+  publishes the app, and the two would share cookies.
+- **Own authorization server** (`internal/oauth`), not an external
+  identity provider: consent happens on the tailnet origin, where
+  Tailscale already says who the user is, so there is no password and no
+  new party holding the keys. Authorization code + PKCE S256, DCR limited
+  to Claude's redirect URI (no CIMD: it would make the server fetch
+  client-named URLs), public clients, opaque hashed tokens bound to the
+  MCP URL, refresh rotation with reuse detection, lifetimes per RFC 9700
+  (1 h access, 30 days idle, 90 days absolute).
+- **Opt-in per user**: `BUTACA_MCP_LOGINS` ∩ `BUTACA_ALLOWED_LOGINS`,
+  checked at consent and on every request; each grant reads only its
+  user's library. Users revoke their own in Settings; the operator any,
+  from the CLI. No admin role in the web app.
+- **Task tools only remotely**: no `query`, no `schema`.
+- **Stateless Streamable HTTP**, no sessions or SSE: quick read-only
+  tools never need them. Still no SDK: its HTTP transport is the small
+  part, and it has no authorization server.
+- **Rate limits in memory**, global for unauthenticated routes: behind
+  Funnel and a socket there is no reliable client address yet.
+- The consent page's CSP adds the redirect origin to `form-action`:
+  browsers apply it to the redirect answering the form (an e2e test
+  covers it in Chrome).
+
+### 2026-10-28: A local MCP server, in-house
+`butaca mcp` serves the library to Claude Code or Claude Desktop on the
+server over stdio (`docker exec -i butaca butaca mcp`). Remote access:
+see the entry above.
+- **Same connection as `butaca sql`** (`db.OpenReadOnly`; see "`butaca
+  sql` hardening"), so nothing sent to it can write, ATTACH or set a
+  pragma; a test sends the usual attempts through the `query` tool. No
+  port: the client starts the process.
+- **No SDK.** The stdio subset (initialize, ping, tools, two resource
+  methods) is a few hundred lines on `encoding/json`. The official Go
+  SDK (v1.8) would add ten modules from several authors (JWT, JSON
+  Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) for
+  transports and auth this doesn't use. Reconsider for the remote
+  endpoint, where its Streamable HTTP and OAuth code would earn its place.
+- **Protocol versions**: 2025-11-25 down to 2024-11-05, echoing the
+  client's when spoken, else the latest. 2026-07-28 (stateless) clients
+  try `server/discover` first; its method-not-found error sends them
+  back to `initialize`, as that version allows. Batches (2025-03-26
+  only) are accepted.
+- **Task tools over SQL.** `search_library`, `entry`, `year_summary`,
+  `person` and `backlog` answer the common questions in one call, scoped
+  to the `-login` user (default: the only user). `schema` and `query`
+  remain for the rest. Output is tab-separated text with a header, fixed
+  sort orders and row counts, cheaper in tokens than JSON. `query` has a
+  row limit (100, at most 1000), a cell and output cap, and a 10-second
+  timeout per call (`-timeout`).
+- **`query` isn't row-scoped**: it reads the whole file, like `butaca
+  sql`, and its description names the user's `user_id`. Locally that adds
+  no access (whoever can run it can run `butaca sql`); a remote endpoint
+  must not offer it as is.
+- **Tool descriptions aren't i18n.** They're written for the model, not
+  shown in the UI, so they stay English in the code.
+- **TMDB**: as for `butaca sql` (see "TMDB's AI clause needs no special
+  handling"); the task tools return titles and the user's own data, not
+  provider metadata.
+
+### 2026-10-28: Catalan
+- **The UI is fully translated**, and `TestCatalogs` (part of
+  `go test ./...`, so CI) fails when `ca.go` lacks an ID from `en.go` or
+  has one `en.go` doesn't, or when a translation drops or mistypes one of
+  the English message's arguments (each is filled with a sample value
+  that must show up). The fallback to English stays for robustness, not
+  as a way to ship untranslated text.
+- **Every tested page is rendered in Catalan too**: the web tests'
+  client fetches each page again with `Accept-Language: ca` and fails on
+  `[id]` or on English catalog text, which would mean a page used the
+  wrong printer.
+- **Language setting**: `users.locale` (from the first schema) is NULL for
+  "same as the browser", the default, or `en`/`ca`. Settings has a plain
+  select; an unknown value resets to the browser's.
+- **Dates**: short month names as CLDR has them (`gen.`, `febr.`, `març`
+  …). A month alone is "oct. 2026"; after a day the month takes "de" or
+  "d'" ("4 de març 2026", "12 d'oct. 2026"), so `date.format.day` uses
+  its own `month.of.N` messages (English repeats the short names).
+  Decimal comma; "%d %%" with a space, as Catalan writes it.
+- **Wording**: imperative and "tu", as in most Catalan software (Desa,
+  Cancel·la, Elimina). A pass is a "vegada"; the backlog is "Pendents";
+  given up is "Abandonat". Status labels are masculine ("Acabat"),
+  read as agreeing with "element".
+- **Not yet**: provider metadata in Catalan (localized titles and
+  descriptions where TMDB and others offer them). It touches the
+  response cache and every provider, so it is its own change.
+
+### 2026-10-28: Android share target
+The manifest's `share_target` sends what another app shares to
+`GET /share?title=…&text=…&url=…`.
+- **GET, not POST**: a plain navigation, so no cross-origin POST for
+  `CrossOriginProtection` to refuse, and reloading it is harmless.
+  `/share` never writes; saving is an ordinary same-origin `POST /share`.
+  The service worker passes navigations through untouched.
+- **The link is only parsed, never fetched** (no SSRF). It's the `url`
+  field, else the first link in `text`, where many apps put it.
+  `internal/sharelink` maps it to a provider reference: TMDB, AniList
+  manga, Open Library works, ComicVine volumes and Podcast Index carry
+  the provider's ID; IMDb (TMDB `/find`), Hardcover and IGDB slugs, and
+  Steam app IDs (IGDB `external_games`) take one lookup through that
+  provider's client (`provider.Resolver`).
+- **A known work** shows its details with "Recommended by" (the item
+  page's fields: names resolve through people and aliases) and "Add to
+  backlog", saved in one POST. Already in the library (checked by
+  provider ID first, without calling the provider): it says so and
+  offers the recommendation, and the backlog if it's not there.
+- **Anything else goes to the add page in share mode** (`shared=<link>`),
+  with the shared title (site names like " - YouTube" and a trailing
+  year dropped) and a type when the site makes it obvious (Letterboxd →
+  movie, Goodreads → book, BoardGameGeek → board game, AniList anime →
+  show). Its results lead back to `/share` for that work; adding by hand
+  takes the recommendation too. A BoardGameGeek ID is kept in the
+  custom work's `external_ids` (`bgg`) until BGG is a provider.
+- No cover before adding: the CSP allows only same-origin images, and
+  covers download when the work is added, as from the add page.
+
+### 2026-10-28: Year rankings
+A ranking orders some of what a user consumed in a year, per work type
+(`year_ranks`, migration 0011): "Rank" on each type of the year page.
+- **It ranks entries, not passes** (the spec sketched `pass_id`): a
+  reread in the same year would otherwise be two items, and board games
+  have no passes. The type isn't stored; it's the entry's work's.
+- **Membership is `v_entry_years`'s.** A ranked row whose entry is
+  trashed or no longer in the year is hidden, not deleted, and comes
+  back in its place when that's undone.
+- **Fractional keys** (`internal/rank`), as for the backlog: a drag
+  rewrites one row, so the change log gets one change per move. Keys that
+  collide (hand-edited data) are renumbered on the next move.
+- **A link table**: removing an item deletes the row (logged), as for the
+  other link tables. Not part of an item's history or undo.
+- Drag reuses the backlog's code (each row carries its `data-move` URL);
+  top/up/down buttons without JavaScript. New items go to the bottom.
+- The year page shows each ranked item's place ("#1") and can sort by
+  the ranking (ranked first, then the rest by score); score stays the
+  default.
+
+### 2026-10-28: Matching anime
+Shows and films whose Keep line the extraction marked `anime` are
+matched on AniList only (`internal/match/anime.go`).
+- **Batched searches**: `butaca import keep -match` (or the review page's
+  button) queues them as `match_anime` jobs of 10 works. A job asks all
+  titles in one GraphQL request (10 aliased `Page` searches), then the
+  other titles of those still undecided in one more. Each answer is
+  cached as its single search would be, so "search again" in review hits
+  the cache. Scoring and the 0.9/0.1 rule are the ones above.
+- **Films** are accepted or reviewed like any other work; accepting one
+  merges into the film work a walked chain already made (same AniList ID).
+- **Shows**: a decisive entry, on a line that wasn't `uncertain`, is
+  walked by a `match_anime_walk` job (its own job, so a failed walk
+  retries without searching again). The imported show's seasons, numbered
+  as the lists had them, are mapped onto the chain's:
+  - by the season's own name (`season_titles`) when it has one: title
+    similarity against each chain season's English and romaji title, as
+    is, after the show's title ("Final Season"), and against its subtitle
+    ("<show>: Second Arc"). The best at 0.6 or more is proposed;
+  - else by number (the lists' S2 is the chain's second season) if the
+    chain has that many; else none (the season stays as entered,
+    numbered after the chain).
+  Several seasons may map to one entry (one long AniList season); they
+  become one season, the passes handed over.
+- **Auto-accept** needs a sure mapping: every season with passes mapped
+  by a title at 0.85 or more and 0.1 ahead of any other chain season, or
+  by number with no name given. Otherwise the show waits in review with
+  the proposal. Constants in `internal/match/anime.go`.
+- **The proposal** (picked entry, the walked chain, the mapping) is kept
+  on the match row (`matches.proposal`, migration 0010) until accepted;
+  provider data, so not exported. In review, picking an AniList entry
+  for any show queues its walk (a walk can take 10–20 s, so no request
+  waits on it), the page says it's finding the seasons, and then shows
+  each of the lists' seasons (name, passes) with a choice of the chain's
+  seasons or none, prefilled. Shows and films can be searched on AniList
+  as well as TMDB in review, whatever the lists said.
+- **Accepting** keys the custom show by the chain's root, sets each mapped
+  season's AniList ID, and stores the chain as a walk does
+  (`ApplyAnimeChain`): season works keep their IDs (so passes stay), and
+  a show of the chain already in the catalog wins the merge. Passes,
+  notes, dates and people are never changed.
+
+### 2026-10-28: Matching imported works
+The Keep import's custom works are matched to providers afterwards
+(`internal/match`; see "The Keep import commits first, matches later").
+- **One `match_work` job per work**, queued by `butaca import keep -match`
+  or the review page's button, run by the app's runner, so every request
+  goes through the provider's client and budget. A `matches` row
+  (migration 0009) per user and work holds the state, the top 5
+  candidates for review, and the Keep hints, which leave `works.metadata`
+  once a provider snapshot replaces them. Not audited: what accepting does
+  is logged on works and entries. Exported per user (minus the
+  candidates): it holds the user's picks and keep-custom choices.
+- **Sources per type**: TMDB for movies and shows; Hardcover, then Open
+  Library only if Hardcover found nothing decisive; IGDB; AniList manga
+  and ComicVine both, compared; Podcast Index. A search per source with
+  the title, and with the first other title if that wasn't decisive.
+  Board games (no BGG yet), live events and other aren't matched.
+  Works the extraction marked as anime go to AniList instead ("Matching
+  anime" below). Other shows get TMDB candidates and always go to review,
+  in case the extraction missed an anime show.
+- **Scoring** (standard library only): titles are normalized (case,
+  accents, punctuation, "&", roman numerals II–IX, a leading article in
+  six languages); similarity is the mean of an edit-distance ratio of the
+  sorted words and a word-set ratio that doesn't treat a subset as a
+  match ("Dune" vs "Dune Messiah" is 0.5). A match on the part before a
+  subtitle counts × 0.88. The best pair over the work's titles × the
+  candidate's title and original title, then: same year +0.10, one year
+  off +0.05, more than two off −0.15; released over a year after the
+  user first consumed it −0.30; for books, comics and podcasts, the
+  Keep creator's surname in the candidate's hint +0.10, else −0.10.
+- **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from
+  the same provider (the same work at another provider isn't a rival).
+  So an identical title with no evidence against it is accepted unless
+  another work has the same title (a remake: review), and a subtitle
+  match needs the year or the author. A line the list itself hedged
+  (`uncertain`) always goes to review. Constants in `internal/match/score.go`.
+- **Accepting** fetches the work. If a live provider work with that ID
+  exists, the custom work merges into it (`internal/store/merge.go`, the
+  anime merge generalized): seasons by number, custom seasons with no
+  counterpart moved after the provider's; entries, passes, activity,
+  recommendations, tags and collections move; a user with entries on
+  both ends up with one. Otherwise the work converts in place: provider
+  titles, date, IDs and snapshot; its seasons take the provider's by
+  number, missing ones are added, extra ones stay. User data is never
+  changed. The cover is queued as a job.
+- **The review page** (`/review`, linked from Settings and from home when
+  something waits) shows one work at a time: the Keep hints, the
+  candidates with their scores, a search with the matcher's sources for
+  the type (prefilled with the title), and "keep as entered", which stops
+  it being matched again. Candidates show no covers: the CSP keeps
+  third-party images off pages, and covers are only downloaded for
+  works added.
+
+### 2026-10-28: The portable export
+`butaca export` and two links in Settings write one user's data as a JSON
+document or a zip of CSV files (format in `docs/schema.md`).
+- **One user only**: their rows and the catalog rows they reference,
+  never another user's. The CLI resolves `-login` and reads through the
+  read-only connection `butaca sql` uses; every table is read in one read
+  transaction, so the rows agree even while the app writes.
+- **Trashed rows are included**, with `deleted_at`, so nothing recorded is
+  lost; the change log isn't (a SQLite snapshot keeps the history).
+- **No provider snapshots**: `works.metadata` keeps only the Keep
+  import's hints; external IDs are enough to fetch the rest, and TMDB's
+  terms limit how long its data may be kept. Covers aren't included.
+- **Columns come from the live schema** (minus those few), so a new
+  column is exported without a code change; a test fails on a new table
+  that is neither exported nor listed as internal. `version` in the header
+  is for changes a reader would misread.
+- CSV can't tell NULL from an empty string; an empty field is NULL in a
+  nullable column (the app stores blanks as NULL). The JSON is exact.
+- **No import yet.** The spec's CSV import needs answers first: into an
+  empty database or merged into a library, how IDs and shared works are
+  matched, what happens to rows that already exist.
+
+### 2026-10-28: Steam import
+- **The key is server config, the Steam ID is the user's.**
+  `STEAM_API_KEY` turns the sync on; each user sets their own SteamID64
+  (or a `/profiles/<id>` link) in Settings, stored in `users.steam_id`.
+  An env Steam ID couldn't say which user it belongs to, and Steam's
+  terms want a user's data fetched only when that user asks. Vanity
+  `/id/<name>` links aren't resolved (another API call for a one-time
+  paste).
+- **`steam_games` mirrors the library**, one row per user and app,
+  rewritten by each sync and not audited (it's Steam's data; the one
+  choice in it, ignoring, is undone from the inbox). Rows are never
+  deleted; games missing from the latest sync are hidden.
+- **Tracked is derived, not stored**: a game is tracked when the user has
+  a live game entry whose work names its Steam app or its IGDB game in
+  `external_ids`. So games added from the add page, or matched later by
+  the review queue, leave the inbox by themselves; trashing the entry
+  brings the game back.
+- **The inbox** lists untracked games from the latest sync: played (most
+  recent first), never played, ignored. Track adds the IGDB game (shared
+  catalog, cover) or, without a match, a custom game whose
+  `external_ids.steam` keeps the link; "Playing"/"Finished" go on to the
+  log sheet with Steam's hours filled in, "Backlog" stays in the inbox.
+- **Hours** (the sum over the user's apps that map to the entry) are
+  copied onto the entry's pass when it is in progress, is the entry's
+  only pass, and isn't marked as a repeat; they never go down. Steam only
+  reports lifetime playtime, so on a replay it would count every earlier
+  playthrough: replays, and finished passes, keep hours by hand.
+- **Platform**: what comes from Steam is played on PC: the log sheet
+  opened from the inbox says so, and a synced pass without a platform
+  gets "PC".
+- **Sync**: a `steam_sync` job per user (jobs table), queued by the daily
+  chores, on saving a Steam ID, and by "Sync now" (which also pulls a
+  waiting retry forward). One Steam call per sync, no response cache.
+  Then apps IGDB hasn't been asked about (or didn't know 30 days ago) are
+  mapped 500 per `external_games` request; a failed lookup doesn't fail
+  the sync. A private profile or a refused key gives up at once and
+  Settings says why.
+
+### 2026-10-28: Anime shows from AniList season chains
+Built as specified (one season per AniList entry, found by walking
+SEQUEL/PREQUEL relations both ways; films in the chain become movie
+works). Choices the spec left open:
+- **A show can be found by any of its seasons' IDs** (AniList IDs are one
+  namespace). Picking "Season 2" of a show already in the catalog adds that
+  show and opens the log sheet on that season; no provisional show.
+- **The merge** (a provisional show whose chain turns out to hold an
+  existing show's seasons) gathers every live AniList show keyed by, or
+  holding, one of the chain's seasons. The one keyed by the root wins, else
+  the walked show. Seasons move over by AniList ID; a duplicate season
+  hands its passes over and is soft-deleted. A user with entries on both
+  shows ends up with one: passes, activity, recommendations and tags move,
+  notes are joined, and the other entry gets `merged_into` (migration
+  0007) and stays out of the Trash, since restoring it would bring back an
+  empty entry on a deleted work. Entries already in the Trash move to the
+  surviving show.
+- **Seasons the chain doesn't name stay**, numbered after it (a season
+  added by hand, a stale one): passes may point at them.
+- **A picked entry that the walk finds is a recut or a film** stays a
+  one-season show of its own; a walk never merges shows that way.
+- **Films go into a shared collection** (kind series, keyed by the root's
+  AniList ID): the show first, then the films by date, undated last. No
+  collection when a chain has no films.
+- **The weekly walk** only runs for shows whose last walk found something
+  airing, on hiatus, announced, without a format, or cut off at the limit
+  (`metadata.open`), and for shows never walked (their first walk failed
+  for good). A finished show isn't walked again, so a sequel
+  announced years later isn't picked up (open question).
+
 ### 2026-10-27: Quick-rating mode
 `/rate` shows one card at a time with the finish page's ten score
 buttons and a Skip link.

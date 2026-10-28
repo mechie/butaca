@@ -1,0 +1,6 @@
+{"response":{"game_count":4,"games":[
+ {"appid":999001,"name":"Tidebreaker","playtime_forever":754,"img_icon_url":"0a1b2c","playtime_windows_forever":600,"playtime_mac_forever":0,"playtime_linux_forever":0,"playtime_deck_forever":154,"rtime_last_played":1792800000,"playtime_disconnected":0},
+ {"appid":999002,"name":"  Moss Circuit ","playtime_forever":0,"img_icon_url":"","playtime_windows_forever":0,"playtime_mac_forever":0,"playtime_linux_forever":0,"playtime_deck_forever":0,"rtime_last_played":0,"playtime_disconnected":0},
+ {"appid":999003,"name":"","playtime_forever":42,"playtime_2weeks":42,"img_icon_url":"","rtime_last_played":1792900000},
+ {"appid":0,"name":"Broken row","playtime_forever":5}
+]}}

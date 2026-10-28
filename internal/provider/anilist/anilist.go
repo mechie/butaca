@@ -1,5 +1,6 @@
-// Package anilist searches AniList for manga (comics). Anime, as shows
-// whose seasons come from AniList's SEQUEL chains, is a later step.
+// Package anilist searches AniList for manga (comics) and anime: shows,
+// whose seasons are the entries of a SEQUEL/PREQUEL chain (see Walk), and
+// films.
 //
 // Limits (docs/research/providers.md): 90/min nominal, degraded to 30/min,
 // so Butaca makes one request every 3 s and pauses when
@@ -52,7 +53,7 @@ func New(c *provider.Client) *Source {
 }
 
 func (s *Source) ID() string              { return "anilist" }
-func (s *Source) Types() []string         { return []string{"comic"} }
+func (s *Source) Types() []string         { return []string{"comic", "show", "movie"} }
 func (s *Source) Status() provider.Status { return s.Client.Status() }
 
 const mediaFields = `id idMal type format status
@@ -171,9 +172,13 @@ func stripTags(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// Search finds manga (and one-shots).
+// Search finds manga (and one-shots), anime shows or anime films.
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
-	if typ != "comic" {
+	switch typ {
+	case "show", "movie":
+		return s.searchAnime(ctx, typ, query)
+	case "comic":
+	default:
 		return nil, fmt.Errorf("anilist: can't search %s", typ)
 	}
 	var resp struct {
@@ -192,11 +197,18 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 	return out, nil
 }
 
-// Fetch returns one manga.
+// Fetch returns one manga, anime film, or anime entry as a show.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
-	n, err := strconv.ParseInt(id, 10, 64)
-	if typ != "comic" || err != nil {
-		return nil, fmt.Errorf("anilist: bad %s id %q", typ, id)
+	n, err := parseID(typ, id)
+	if err != nil {
+		return nil, err
+	}
+	switch typ {
+	case "show", "movie":
+		return s.fetchAnime(ctx, typ, n)
+	case "comic":
+	default:
+		return nil, fmt.Errorf("anilist: can't fetch %s", typ)
 	}
 	var resp struct {
 		Media *media `json:"Media"`

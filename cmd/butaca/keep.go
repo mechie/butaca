@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -23,6 +25,7 @@ const importUsage = `usage: butaca import keep -lines EXPORT
        butaca import keep -plan EXPORT EXTRACTED...
        butaca import keep -commit [-dry-run] -login LOGIN [-people FILE] EXPORT EXTRACTED...
        butaca import keep -rollback -login LOGIN
+       butaca import keep -match -login LOGIN
 
 The Keep migration's steps, run on a Google Keep export (a Takeout Keep
 folder, or its notes concatenated into one JSON file). Only -commit and
@@ -54,6 +57,13 @@ what's new. -dry-run reports without writing.
 
 -rollback: moves every entry a Keep import created to the Trash, after a
 snapshot.
+
+-match: queues a match job for each custom work LOGIN's Keep import
+created that isn't matched yet (movies, shows, books, games, comics,
+podcasts; failed ones are retried). The running app works through them
+in the background, each provider at its own pace: a confident match is
+accepted, anything else waits in the review queue (/review). Shows are
+matched on TMDB only (not anime seasons on AniList yet).
 `
 
 func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
@@ -66,6 +76,7 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 	kind := fs.String("kind", "", "with -check: expect only this list kind's lines")
 	commit := fs.Bool("commit", false, "write the plan into the database")
 	rollback := fs.Bool("rollback", false, "trash everything a Keep import created")
+	matchFlag := fs.Bool("match", false, "queue imported works for matching to providers")
 	dry := fs.Bool("dry-run", false, "with -commit: report without writing")
 	login := fs.String("login", "", "with -commit and -rollback: whose library")
 	peopleFile := fs.String("people", "", "with -commit: people and aliases to seed")
@@ -77,12 +88,12 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 		return err
 	}
 	modes := 0
-	for _, m := range []bool{*lines, *check, *plan, *commit, *rollback} {
+	for _, m := range []bool{*lines, *check, *plan, *commit, *rollback, *matchFlag} {
 		if m {
 			modes++
 		}
 	}
-	needLogin := *commit || *rollback
+	needLogin := *commit || *rollback || *matchFlag
 	if modes != 1 || needLogin != (*login != "") || (*dry && !*commit) {
 		fs.Usage()
 		return flag.ErrHelp
@@ -93,6 +104,13 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 			return flag.ErrHelp
 		}
 		return keepRollback(ctx, cfg, *login, stdout)
+	}
+	if *matchFlag {
+		if fs.NArg() != 0 {
+			fs.Usage()
+			return flag.ErrHelp
+		}
+		return keepMatch(ctx, cfg, *login, stdout)
 	}
 	if fs.NArg() < 1 || *lines != (fs.NArg() == 1) {
 		fs.Usage()
@@ -333,6 +351,35 @@ func keepRollback(ctx context.Context, cfg config, login string, stdout io.Write
 		fmt.Fprintf(stdout, "moved %d imported entries to the Trash\n", n)
 	}
 	return err
+}
+
+// keepMatch queues the user's imported works for matching. It only adds
+// match rows and jobs, so it takes no snapshot.
+func keepMatch(ctx context.Context, cfg config, login string, stdout io.Writer) error {
+	d, err := openForImport(ctx, cfg, true, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, login, "")
+	if err != nil {
+		return err
+	}
+	m := &match.Matcher{Store: st, Queue: &jobs.Queue{DB: d}}
+	n, err := m.QueueAll(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	counts, err := st.MatchCounts(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "%d works queued for matching; the running app matches them in the background (see /review)\n", n)
+	for _, status := range store.MatchStatuses {
+		fmt.Fprintf(stdout, "  %-12s %5d\n", status, counts[status])
+	}
+	return nil
 }
 
 // readPeople reads "alias<TAB>name; name" lines; # starts a comment.

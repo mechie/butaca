@@ -6,6 +6,8 @@ What's in Butaca's database and how to query it. The tables are defined in
 Query the live database read-only with
 `docker exec butaca butaca sql "<query>"` (add `-json` for JSON), or a
 snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
+`butaca mcp` serves this page, the same read-only connection and a few
+task-shaped tools to Claude (see the README).
 
 ## Conventions
 
@@ -31,8 +33,8 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 
 | Table | One row per | Notes |
 | --- | --- | --- |
-| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. |
-| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. |
+| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
 | `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. |
@@ -40,10 +42,14 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
-| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared. |
+| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared (e.g. an anime show with its films, keyed by `external_ids.anilist`). |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
+| `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. |
-| `users` | user | `auth_subject` is the Tailscale login. |
+| `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). |
+| `matches` | user × imported custom work | Matching it to a provider work (`internal/match`). `status`: `pending` (its job hasn't run), `review` (waiting for the user, with up to 5 `candidates`, JSON, best first, each with its `score`), `accepted` (`source`/`source_id`, `score`, `decided_by` `auto` or `user`; `into_work_id` is the work it became: itself, or the provider work it merged into), `kept_custom`, `failed` (`error`; queueing again retries it). `hints` keeps what the Keep line said (`works.metadata.keep`), which an accepted work's provider snapshot replaces. `proposal` (JSON, anime shows): the picked AniList entry (`seed`), the walked `chain`, and `seasons`, which of the imported show's season works (`work_id`) is which chain season (`anilist`, 0 = none) and `how` (`title`, `number`, `user`); `sure` when it can be accepted unseen, `error` when the walk failed. Not audited, never deleted. |
+| `steam_games` | user × owned Steam app | Rewritten by each Steam sync: `name`, `minutes` (lifetime playtime), `last_played` (UTC), `synced_at`. `igdb_id` is IGDB's game for the app (NULL: none, or not asked yet: `matched_at` NULL). `ignored_at`: hidden from the Steam inbox. Not audited, never deleted: a game missing from the latest sync keeps its older `synced_at`. A game is tracked when the user has a live game entry whose work's `external_ids` has its `steam` app or its `igdb` game; see question 13. |
+| `oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens` | remote MCP client; user's consent to it; authorization code; access or refresh token | Remote MCP's OAuth server (`internal/oauth`). A grant is one connection in Settings: `user_id`, `client_id`, `resource` (the MCP URL its tokens work for), `created_at` (consent), `expires_at` (consent + 90 days), `used_at` (last refresh; 30 days idle ends it), `revoked_at` with `revoked_by` (`user`, `operator`, `client`, `reuse` of a spent code or refresh token, `access` when the login lost remote access). Codes and tokens are stored as SHA-256 `hash`es only; a refresh token's `used_at` is set when it is rotated out. Not audited, not exported; expired codes and tokens, and clients that never got a grant, are pruned daily, grants never. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
 and passes, `source_order` (position in the source list).
@@ -72,7 +78,7 @@ and passes, `source_order` (position in the source list).
 
 ## Example queries
 
-The acceptance questions, answered in SQL. `internal/db/schema_test.go`
+The acceptance questions, and a few more, answered in SQL. `internal/db/schema_test.go`
 runs each of these against sample data, so they stay correct.
 
 ### 1. Top 10 books finished 2023–2026, by score
@@ -216,3 +222,78 @@ WHERE l.user_id = 1 AND l.type = 'podcast'
   AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2025)
 ORDER BY l.title
 ```
+
+### 13. Played on Steam but not in the library (the Steam inbox)
+
+Games from the latest sync, not ignored, with no live game entry naming
+their Steam app or IGDB game.
+
+```sql
+SELECT g.name, round(g.minutes / 60.0, 1) AS hours, g.last_played
+FROM steam_games g
+WHERE g.user_id = 1 AND g.minutes > 0 AND g.ignored_at IS NULL
+  AND g.synced_at = (SELECT max(synced_at) FROM steam_games WHERE user_id = g.user_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM library_entries e JOIN works w ON w.id = e.work_id
+    WHERE e.user_id = g.user_id AND e.deleted_at IS NULL AND w.deleted_at IS NULL
+      AND w.type = 'game'
+      AND (CAST(w.external_ids ->> '$.steam' AS TEXT) = CAST(g.app_id AS TEXT)
+        OR CAST(w.external_ids ->> '$.igdb' AS TEXT) = CAST(g.igdb_id AS TEXT)))
+ORDER BY g.last_played DESC
+```
+
+### 14. Imported works waiting for review, with the best candidate
+
+```sql
+SELECT w.title, m.candidates -> '$[0].title' AS best, m.score
+FROM matches m JOIN works w ON w.id = m.work_id
+WHERE m.user_id = 1 AND m.status = 'review'
+ORDER BY m.score DESC NULLS LAST, w.title
+```
+
+### 15. My top 5 books of 2024, in my order
+
+The ranking's own order, not the scores. Ranked rows whose entry is no
+longer in that year are left out, as on the year page.
+
+```sql
+SELECT l.title, l.score
+FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
+WHERE r.user_id = 1 AND r.year = 2024 AND l.type = 'book'
+  AND r.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2024)
+ORDER BY r.rank, r.entry_id
+LIMIT 5
+```
+
+## Export
+
+`butaca export -login L [-format json|csv] [-o FILE]`, or the links in
+Settings, write one user's data in a portable form (the SQLite file stays
+the complete export). Built in `internal/export`.
+
+- **What's in it.** The user's row in `users`, their rows of every user
+  table, and the catalog rows those reference: the works of their entries
+  and collections, each work's parent and seasons, and shared collections
+  holding any of their works. Trashed rows are included, with
+  `deleted_at`. Never another user's rows.
+- **What's left out.** `change_log`, `jobs`, `provider_cache`,
+  `provider_state` and `schema_migrations`; generated columns
+  (`*_year`); `works.metadata_at`; `matches.candidates` and `matches.proposal` (provider search
+  results and walked chains); and `works.metadata` except the Keep
+  import's hints (`{"keep": {...}}`): provider snapshots can be fetched
+  again from the external IDs, and TMDB's terms limit how long they may
+  be kept. Covers aren't included.
+- **Rows keep their IDs** and the foreign keys between them, so an import
+  can remap them. Columns are the table's, in schema order, minus the
+  above; look them up by name, since a migration may add some.
+- **JSON**: one object, `{"format": "butaca-export", "version": 1,
+  "schema_version": N, "exported_at": "...Z", "user_id": N, "tables":
+  {"users": [{...}], "works": [...], ...}}`. Every exported table is
+  present, in an order where each row's references come first. NULL is
+  `null`; JSON columns (`external_ids`, `details`, `metadata`,
+  `hints`) are embedded as JSON; booleans stay `0`/`1`.
+- **CSV**: a zip of `<table>.csv` files (a header row of column names,
+  then rows) and `manifest.json` (the same header fields, and per table
+  its file, columns with `type` and `not_null`, and row count). An empty
+  field is NULL in a nullable column; JSON columns hold JSON text.
+- `version` changes only when a reader would misread the old shape.

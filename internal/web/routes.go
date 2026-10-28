@@ -12,6 +12,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /add", s.add)
 	mux.HandleFunc("POST /add/catalog", s.addCatalog)
 	mux.HandleFunc("GET /covers/{name}", s.cover)
+	mux.HandleFunc("GET /share", s.share)
+	mux.HandleFunc("POST /share", s.shareSave)
 
 	mux.HandleFunc("GET /entries/{id}", s.entry)
 	mux.HandleFunc("GET /entries/{id}/edit", s.entryEditForm)
@@ -55,6 +57,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /views/{id}/delete", s.viewDelete)
 	mux.HandleFunc("GET /year", s.year)
 	mux.HandleFunc("GET /year/{year}", s.year)
+	mux.HandleFunc("GET /year/{year}/rank/{type}", s.ranking)
+	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/add", s.rankingAdd)
+	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/remove", s.rankingRemove)
+	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/move", s.rankingMove)
 	mux.HandleFunc("GET /backlog", s.backlog)
 	mux.HandleFunc("GET /rate", s.rate)
 	mux.HandleFunc("POST /rate", s.rateSave)
@@ -80,8 +86,27 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /trash", s.trash)
 	mux.HandleFunc("POST /trash/restore", s.restore)
 
+	mux.HandleFunc("GET /review", s.review)
+	mux.HandleFunc("POST /review/match", s.reviewMatch)
+	mux.HandleFunc("GET /review/{id}", s.reviewItem)
+	mux.HandleFunc("POST /review/{id}/pick", s.reviewPick)
+	mux.HandleFunc("POST /review/{id}/keep", s.reviewKeep)
+	mux.HandleFunc("POST /review/{id}/seasons", s.reviewSeasons)
+
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsSave)
+	mux.HandleFunc("POST /settings/steam", s.steamIDSave)
+	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
+	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
+
+	mux.HandleFunc("GET /oauth/authorize", s.authorize)
+	mux.HandleFunc("POST /oauth/authorize", s.authorize)
+
+	mux.HandleFunc("GET /steam", s.steamInbox)
+	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
+	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
+
+	mux.HandleFunc("GET /export/{format}", s.export)
 
 	mux.HandleFunc("/", s.notFound)
 }

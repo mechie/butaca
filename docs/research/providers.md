@@ -18,7 +18,7 @@ about it is urgent.
 | ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s per resource, 1 req/s global | 1 per 5 s | `api_key` query param; custom User-Agent |
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, batch up to 20 IDs per `thing` call | none (no token yet) | `Authorization: Bearer <app token>` (registration + approval) |
-| Steam Web API | 100,000 calls/day | 1 req/s; sync is ~1 call/day | 1 call | `key` query param + SteamID64 |
+| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | 1 call | `key` query param + SteamID64 |
 
 ## Rules every client follows
 
@@ -87,6 +87,8 @@ Beyond that:
   v3 endpoints (`TMDB_READ_ACCESS_TOKEN`).
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
   `/configuration`. Use `w500` for covers.
+- `/find/<imdb id>?external_source=imdb_id` maps an IMDb ID to a movie,
+  show, or an episode's or season's `show_id` (one request).
   [Image basics](https://developer.themoviedb.org/docs/image-basics)
 - Terms ([API terms of use](https://www.themoviedb.org/api-terms-of-use)):
   - Non-commercial use only.
@@ -115,7 +117,15 @@ Beyond that:
   (`fields …; where …; limit …;`). `/multiquery` bundles up to 10 queries in
   one request.
 - Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
-  `uid = "<steam appid>"`; the old `category` field is deprecated.
+  `uid = "<steam appid>"`; the old `category` field is deprecated. Batched
+  (measured 2026-10-27): `fields game,uid; where external_game_source = 1 &
+  uid = ("620","400",…); limit 500;` maps 500 app IDs in one request
+  (~200 ms); 500 is IGDB's maximum `limit`. One row per mapped app; apps
+  IGDB doesn't know (tools, redistributables, delisted games) are simply
+  missing. A game can have several Steam apps (editions, re-releases), so
+  several apps may map to one IGDB game.
+- `games` can be filtered by `slug` (`where slug = "…"`), the last part of
+  an igdb.com/games/ URL (the share target uses it).
 - Images: `https://images.igdb.com/igdb/image/upload/t_cover_big/<image_id>.jpg`.
 - Terms: free for non-commercial use under the Twitch Developer Service
   Agreement. Local caching is explicitly welcome ("we prefer if you store and
@@ -140,7 +150,9 @@ docs.hardcover.app itself blocks non-browser clients.
   `min(t)` when `r` is 0.
 - Other limits: query timeout 30 s, **search timeout 2 s**; `_like`,
   `_ilike`, `_regex` and similar operators are disabled, so title search
-  must go through the `search` query, not `where` filters.
+  must go through the `search` query, not `where` filters. `_eq` works:
+  `books(where: {slug: {_eq: $slug}})` finds a hardcover.app/books/ URL's
+  book.
 - Status codes: 401 expired/invalid token, 403 scope/capacity, 408 timeout,
   429 throttled, 503 retry.
 - Terms: API is "heavily in flux"; don't use it to train public/commercial
@@ -179,6 +191,18 @@ docs.hardcover.app itself blocks non-browser clients.
   (A says SEQUEL → B, B says PARENT → A), and branch. PARENT can point at
   another franchise's root. Announced entries can have `format: null`,
   null episodes and no start date. Split cours are separate entries.
+- **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
+  a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
+  two levels of relations), at most 10 requests and 40 entries per walk.
+  Entries are cached one by one for 30 days; the weekly re-walk of shows
+  with something airing or announced skips that cache. Adding a show
+  costs one fetch, then its walk (one to a few requests) as a job.
+- **Matching imported anime** (`internal/match/anime.go`): searches go
+  10 to a request as aliased `Page` fields (one request per 10 works,
+  plus one for the other titles of those still undecided); each answer is
+  cached as its single search would be (7 days). Each matched show is
+  then walked; the per-entry cache makes walks of overlapping chains
+  cheap.
 
 ## ComicVine
 
@@ -223,14 +247,30 @@ re-read that page in a browser when the token arrives.
 
 ## Steam Web API
 
-- Limit: 100,000 calls/day. [Terms](https://steamcommunity.com/dev/apiterms)
-- `IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1`
-  returns every owned game with `playtime_forever` (minutes) and
-  `rtime_last_played`. One call covers the whole sync.
-- The profile's "Game details" privacy setting must be public for the owner's
-  own key to see playtime (verify in exploration).
-- Terms: data for end users' personal use; don't imply a relationship with
-  Valve.
+Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
+[IPlayerService](https://partner.steamgames.com/doc/webapi/IPlayerService)).
+
+- Limit: 100,000 calls/day per key. No rate headers (only `X-eresult`);
+  responses say `Cache-Control: no-cache`. Butaca: 1 req/s, one in flight,
+  and a sync is one call per user per day (plus "Sync now").
+- `GET https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1`
+  returns `{"response": {"game_count": N, "games": [...]}}`, every owned
+  game in one call (no paging): `appid`, `name` (with `include_appinfo`),
+  `playtime_forever` (minutes, all platforms), per-platform
+  `playtime_windows_forever` / `_mac_` / `_linux_` / `playtime_deck_forever`,
+  `playtime_2weeks` (only when recent), `rtime_last_played` (Unix seconds,
+  0 if never), `img_icon_url`. DLC isn't listed (games only). `appids_filter` narrows
+  the result to given apps.
+- Privacy: games come back only if the profile's game details are visible
+  to the key's owner. A private profile gets `{"response": {}}` with HTTP
+  200, not an error (widely reported; not measured here, so the client
+  treats a missing `game_count` as private).
+- The key is a query parameter: keep it out of cache keys, logs and error
+  messages. Steam asks that keys stay confidential. Nothing to cache: each
+  sync wants today's playtime.
+- Terms: fetch a user's data only when that user asks for it (they set
+  their own Steam ID); data for the user's personal use; say which Steam
+  data is stored; don't imply any relationship with Valve.
 
 ## What the exploratory calls showed (2026-10-23)
 

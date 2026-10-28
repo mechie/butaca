@@ -19,25 +19,27 @@ type Plan struct {
 
 // PlanWork is one work and the user's history with it.
 type PlanWork struct {
-	Key          string     `json:"key"`
-	Type         string     `json:"type"`
-	Title        string     `json:"title"`
-	AltTitles    []string   `json:"alt_titles,omitempty"`
-	Year         int        `json:"year,omitempty"`
-	Creator      string     `json:"creator,omitempty"`
-	Series       string     `json:"series,omitempty"`
-	SeriesIndex  float64    `json:"series_index,omitempty"`
-	Links        []string   `json:"links,omitempty"`
-	Seasons      int        `json:"seasons,omitempty"`      // shows: the highest season a line names
-	Backlog      bool       `json:"backlog,omitempty"`      // listed, never started
-	BacklogOrder [2]int     `json:"backlog_order,omitzero"` // year and index of the last listing: the latest list's order is the backlog's
-	Recommenders []Rec      `json:"recommenders,omitempty"`
-	Notes        string     `json:"notes,omitempty"` // from lines that started no pass
-	Passes       []PlanPass `json:"passes,omitempty"`
-	Plays        []PlanPlay `json:"plays,omitempty"`
-	Uncertain    bool       `json:"uncertain,omitempty"`
-	Doubts       []string   `json:"doubts,omitempty"` // "<ref>: <doubt>"
-	Refs         []string   `json:"refs"`             // every line that fed it, in list order
+	Key          string         `json:"key"`
+	Type         string         `json:"type"`
+	Title        string         `json:"title"`
+	AltTitles    []string       `json:"alt_titles,omitempty"`
+	Year         int            `json:"year,omitempty"`
+	Creator      string         `json:"creator,omitempty"`
+	Series       string         `json:"series,omitempty"`
+	SeriesIndex  float64        `json:"series_index,omitempty"`
+	Links        []string       `json:"links,omitempty"`
+	Seasons      int            `json:"seasons,omitempty"`       // shows: the highest season a line names
+	SeasonTitles map[int]string `json:"season_titles,omitempty"` // shows: a season's own name, by number
+	Anime        bool           `json:"anime,omitempty"`
+	Backlog      bool           `json:"backlog,omitempty"`      // listed, never started
+	BacklogOrder [2]int         `json:"backlog_order,omitzero"` // year and index of the last listing: the latest list's order is the backlog's
+	Recommenders []Rec          `json:"recommenders,omitempty"`
+	Notes        string         `json:"notes,omitempty"` // from lines that started no pass
+	Passes       []PlanPass     `json:"passes,omitempty"`
+	Plays        []PlanPlay     `json:"plays,omitempty"`
+	Uncertain    bool           `json:"uncertain,omitempty"`
+	Doubts       []string       `json:"doubts,omitempty"` // "<ref>: <doubt>"
+	Refs         []string       `json:"refs"`             // every line that fed it, in list order
 }
 
 // PlanPass is one pass, built from consecutive appearances of a season
@@ -163,6 +165,13 @@ func assembleWork(as []appearance, latest int) PlanWork {
 			}
 		}
 		w.Seasons = max(w.Seasons, a.Season)
+		if a.SeasonTitle != "" && w.SeasonTitles[a.Season] == "" {
+			if w.SeasonTitles == nil {
+				w.SeasonTitles = map[int]string{}
+			}
+			w.SeasonTitles[a.Season] = a.SeasonTitle
+		}
+		w.Anime = w.Anime || a.Anime
 		w.Uncertain = w.Uncertain || a.Uncertain
 		for _, r := range a.Recommenders {
 			if !slices.Contains(w.Recommenders, r) {
