@@ -42,6 +42,7 @@
 {{with .Data.Recent}}
 <section>
   <h2>{{t "home.recent"}}</h2>
+  {{with $.Data.Unscored}}<p class="muted">{{tn "rate.unscored" .}} <a href="/rate">{{t "rate.start"}}</a></p>{{end}}
   <ul class="rows">
     {{range .}}
     <li class="row">

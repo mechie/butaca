@@ -4,7 +4,7 @@
   {{range .Data.Years}}<a href="/year/{{.}}"{{if eq . $y}} aria-current="page"{{end}}>{{.}}</a>{{end}}
 </nav>
 <h1>{{t "year.title" $y}}</h1>
-<p class="muted">{{tn "year.count" .Data.Count}}</p>
+<p class="muted">{{tn "year.count" .Data.Count}}{{if .Data.Count}} · <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a>{{end}}</p>
 {{range .Data.Groups}}
 <section>
   <h2>{{typ .Type}} <span class="muted">({{len .Rows}})</span></h2>
