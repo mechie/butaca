@@ -1,14 +1,39 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directory: /
+    directories: ["/", "/e2e"]
     schedule:
-      interval: weekly
+      interval: daily
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      go:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  # research/spike/ isn't part of the build: monthly is enough.
+  - package-ecosystem: gomod
+    directory: /research/spike
+    schedule:
+      interval: monthly
+    groups:
+      spike:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    groups:
+      actions:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  # The Go and distroless images in the Dockerfile, pinned by digest.
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+  # The Tailscale sidecar pinned in compose.example.yml.
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
