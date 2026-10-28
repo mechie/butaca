@@ -472,6 +472,16 @@ works). Choices the spec left open:
   (`metadata.open`), monthly for the rest, and at once for shows never
   walked (their first walk failed for good). See "The refresh sweep".
 
+### 2026-10-28: Dependency and vulnerability watch
+
+The repo is private on a free plan, so CodeQL, secret scanning, the
+dependency review action and private vulnerability reporting aren't
+available. What is: Dependabot alerts and security updates (turned on in
+the repo settings), daily grouped version updates (`.github/dependabot.yml`),
+and govulncheck in CI plus a daily scheduled run
+(`.github/workflows/security.yml`). Revisit CodeQL and private reporting
+when the repo goes public; both are free then.
+
 ### 2026-10-27: Quick-rating mode
 `/rate` shows one card at a time with the finish page's ten score
 buttons and a Skip link.

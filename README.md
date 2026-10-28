@@ -314,7 +314,9 @@ go vet ./...
 
 CI also runs gofmt, `go mod tidy -diff`, staticcheck, `go test -race` and
 govulncheck; the exact commands and tool versions are in
-`.github/workflows/ci.yml`. Tests never touch the network. `research/spike/` is a separate module with
+`.github/workflows/ci.yml`. govulncheck also runs daily on its own
+(`.github/workflows/security.yml`), and Dependabot watches Go modules,
+Actions and images; see `SECURITY.md`. Tests never touch the network. `research/spike/` is a separate module with
 the SQLite driver comparison; it isn't part of the build.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
