@@ -3,10 +3,40 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Remote MCP through a Funnel node, Butaca as its own OAuth server
+Claude's connectors call from Anthropic's cloud, so the endpoint is
+public. Details and the threat model: `research/mcp.md`.
+- **A second sidecar node** (`tag:butaca-mcp`), the only tag with the
+  `funnel` attribute, proxies to a second Unix socket on which Butaca
+  serves `/mcp` and the OAuth routes and 404s the rest. Not Funnel on
+  8443 of the app's node: then one wrong key in a shared `serve.json`
+  publishes the app, and the two would share cookies.
+- **Own authorization server** (`internal/oauth`), not an external
+  identity provider: consent happens on the tailnet origin, where
+  Tailscale already says who the user is, so there is no password and no
+  new party holding the keys. Authorization code + PKCE S256, DCR limited
+  to Claude's redirect URI (no CIMD: it would make the server fetch
+  client-named URLs), public clients, opaque hashed tokens bound to the
+  MCP URL, refresh rotation with reuse detection, lifetimes per RFC 9700
+  (1 h access, 30 days idle, 90 days absolute).
+- **Opt-in per user**: `BUTACA_MCP_LOGINS` ∩ `BUTACA_ALLOWED_LOGINS`,
+  checked at consent and on every request; each grant reads only its
+  user's library. Users revoke their own in Settings; the operator any,
+  from the CLI. No admin role in the web app.
+- **Task tools only remotely**: no `query`, no `schema`.
+- **Stateless Streamable HTTP**, no sessions or SSE: quick read-only
+  tools never need them. Still no SDK: its HTTP transport is the small
+  part, and it has no authorization server.
+- **Rate limits in memory**, global for unauthenticated routes: behind
+  Funnel and a socket there is no reliable client address yet.
+- The consent page's CSP adds the redirect origin to `form-action`:
+  browsers apply it to the redirect answering the form (an e2e test
+  covers it in Chrome).
+
 ### 2026-10-28: A local MCP server, in-house
 `butaca mcp` serves the library to Claude Code or Claude Desktop on the
-server over stdio (`docker exec -i butaca butaca mcp`). Remote access is
-designed in `research/mcp.md`, not built.
+server over stdio (`docker exec -i butaca butaca mcp`). Remote access:
+see the entry above.
 - **Same connection as `butaca sql`** (`db.OpenReadOnly`; see "`butaca
   sql` hardening"), so nothing sent to it can write, ATTACH or set a
   pragma; a test sends the usual attempts through the `query` tool. No

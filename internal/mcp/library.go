@@ -98,6 +98,24 @@ func (l *Library) NewServer(version string) *Server {
 	}
 }
 
+// RemoteTools are the tools offered over the remote endpoint: the task
+// tools, each scoped to the library's user. Not query, which reads the
+// whole file, nor schema, which only serves query.
+var RemoteTools = []string{"search_library", "entry", "year_summary", "person", "backlog"}
+
+// NewRemoteServer returns an MCP server offering only RemoteTools, with no
+// resources, for the remote endpoint.
+func (l *Library) NewRemoteServer(version string) *Server {
+	tools := slices.DeleteFunc(l.Tools(), func(t Tool) bool { return !slices.Contains(RemoteTools, t.Name) })
+	return &Server{
+		Name: "butaca", Title: "Butaca", Version: version,
+		Instructions: fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, read-only.
+search_library, entry, year_summary, person and backlog answer questions about it; each reads only this user's library.
+Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName),
+		Tools: tools,
+	}
+}
+
 func (l *Library) instructions() string {
 	return fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, read-only.
 Prefer the task tools: search_library, entry, year_summary, person and backlog answer most questions in one call.
