@@ -32,7 +32,7 @@ func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
 			Data: map[string]any{"Collections": cs, "Kinds": store.CollectionKinds}})
 		return
 	}
-	http.Redirect(w, r, collectionURL(id), http.StatusSeeOther)
+	seeOther(w, r, collectionURL(id))
 }
 
 func (s *server) collection(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +69,7 @@ func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
 		}})
 		return
 	}
-	http.Redirect(w, r, collectionURL(id), http.StatusSeeOther)
+	seeOther(w, r, collectionURL(id))
 }
 
 func (s *server) collectionDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +96,7 @@ func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/collections", http.StatusSeeOther)
+	seeOther(w, r, "/collections")
 }
 
 func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +110,7 @@ func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, collectionURL(id)+"?edit=1", http.StatusSeeOther)
+	seeOther(w, r, collectionURL(id)+"?edit=1")
 }
 
 func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +124,7 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, collectionURL(id)+"?edit=1", http.StatusSeeOther)
+	seeOther(w, r, collectionURL(id)+"?edit=1")
 }
 
 // entryCollect adds an entry's work to a collection named on the item
@@ -144,5 +144,5 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, entryURL(id), http.StatusSeeOther)
+	seeOther(w, r, entryURL(id))
 }

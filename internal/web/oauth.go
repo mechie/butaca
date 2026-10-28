@@ -30,6 +30,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	var ae *oauth.AuthError
 	if errors.As(err, &ae) {
 		if ae.Redirect {
+			// #nosec G710 -- a redirect URI CheckAuthorize found registered and allowed
 			http.Redirect(w, r, s.OAuth.ErrorRedirect(a, ae), http.StatusSeeOther)
 			return
 		}
@@ -59,6 +60,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// #nosec G710 -- the client's redirect URI, as above
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
@@ -124,5 +126,5 @@ func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/settings#connections", http.StatusSeeOther)
+	seeOther(w, r, "/settings#connections")
 }

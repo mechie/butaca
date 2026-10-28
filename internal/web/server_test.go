@@ -201,3 +201,21 @@ func TestLogsOnlyLogin(t *testing.T) {
 		t.Errorf("log lacks login:\n%s", out)
 	}
 }
+
+func TestSeeOtherStaysOnSite(t *testing.T) {
+	for to, want := range map[string]string{
+		"/entries/7?edit=1":     "/entries/7?edit=1",
+		"/settings#steam":       "/settings#steam",
+		"//evil.example":        "/",
+		`/\evil.example`:        "/",
+		"/\t/evil.example":      "/",
+		"https://evil.example/": "/",
+		"":                      "/",
+	} {
+		w := httptest.NewRecorder()
+		seeOther(w, httptest.NewRequest(http.MethodPost, "/x", nil), to)
+		if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != want {
+			t.Errorf("%q: %d to %q, want %q", to, w.Code, got, want)
+		}
+	}
+}

@@ -264,7 +264,17 @@ func redirect(w http.ResponseWriter, r *http.Request, def string) {
 	if b := r.PostFormValue("back"); localPath(b) {
 		to = b
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	seeOther(w, r, to)
+}
+
+// seeOther redirects to a page on this site, or else to the home page.
+// Every redirect but OAuth's goes through here, so a target built from a
+// request can't leave the site; gosec's G710 flags any that doesn't.
+func seeOther(w http.ResponseWriter, r *http.Request, to string) {
+	if !localPath(to) {
+		to = "/"
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- localPath checked to
 }
 
 // localPath says whether a redirect to p stays on this site. Browsers read
