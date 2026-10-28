@@ -15,8 +15,9 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
-// Default is the locale used when nothing else matches, and the fallback
-// for messages missing from another catalog.
+// Default is the locale used when nothing else matches. Every other
+// catalog must translate every message (TestCatalogs); the fallback to
+// Default only matters while a message is being added.
 const Default = "en"
 
 var catalogs = map[string]map[string]string{
@@ -86,7 +87,7 @@ func (p *Printer) Date(d fuzzy.Date) string {
 	case fuzzy.Month:
 		return p.T("date.format.month", p.MonthName(d.Month()), d.Year())
 	case fuzzy.Day:
-		return p.T("date.format.day", p.MonthName(d.Month()), d.Year(), d.Day())
+		return p.T("date.format.day", p.T(fmt.Sprintf("month.of.%d", d.Month())), d.Year(), d.Day())
 	}
 	return ""
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -26,6 +27,8 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -33,8 +36,10 @@ import (
 	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/web"
 )
@@ -49,8 +54,11 @@ commands:
   migrate      apply pending migrations
   snapshot     write a verified snapshot to the backup folder and prune old ones
   sql QUERY    run one read-only query and print the result
+  mcp          serve the library read-only to an MCP client over stdio
+  mcp grants   list remote MCP connections (OAuth grants); mcp revoke ID ends one
   restore FILE replace the database with a snapshot (app must be stopped)
   import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
+  export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
 
@@ -60,6 +68,14 @@ environment:
   BUTACA_ADDR            listen address: host:port or unix:/path (default :8080)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
+  BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
+                         only /mcp and the OAuth routes, for a Funnel sidecar
+  BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net)
+  BUTACA_APP_URL         the app's tailnet origin (https://butaca.<tailnet>.ts.net), for consent
+  BUTACA_MCP_LOGINS      comma-separated logins (also in BUTACA_ALLOWED_LOGINS) that may
+                         connect remotely (default: none)
+  BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs clients may register
+                         (default https://claude.ai/api/mcp/auth_callback)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
   TZ                     time zone for snapshot names and schedule
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
@@ -71,6 +87,10 @@ environment:
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
   COMICVINE_API_KEY      enables Western comics search (ComicVine)
   PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
+  STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
+  BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
+  BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
+  BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
 `
 
 func main() {
@@ -105,10 +125,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = snapshot(ctx, cfg, stdout)
 	case "sql":
 		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
+	case "mcp":
+		err = mcpCmd(ctx, cfg, log, rest, os.Stdin, stdout, stderr)
 	case "restore":
 		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "import":
 		err = importCmd(ctx, cfg, rest, stdout, stderr)
+	case "export":
+		err = exportCmd(ctx, cfg, rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
 	case "version":
@@ -145,6 +169,14 @@ type config struct {
 	ComicVineKey       string
 	PodcastIndexKey    string
 	PodcastIndexSecret string
+	SteamKey           string
+	SteamBase          string
+	TMDBBase           string
+	AniListBase        string
+	MCPAddr            string // "": remote MCP off
+	MCPURL, AppURL     string
+	MCPLogins          []string
+	MCPRedirectURIs    []string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -169,17 +201,22 @@ func loadConfig(getenv func(string) string) (config, error) {
 		ComicVineKey:       get("COMICVINE_API_KEY", ""),
 		PodcastIndexKey:    get("PODCASTINDEX_API_KEY", ""),
 		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
+		SteamKey:           get("STEAM_API_KEY", ""),
+		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
+		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
+		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
+		MCPAddr:            get("BUTACA_MCP_ADDR", ""),
+		MCPURL:             get("BUTACA_MCP_URL", ""),
+		AppURL:             get("BUTACA_APP_URL", ""),
+		MCPLogins:          list(getenv("BUTACA_MCP_LOGINS")),
+		MCPRedirectURIs:    list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
 		return c, fmt.Errorf("BUTACA_TMDB_MAX_AGE_DAYS: want a number of days, 0 for no limit")
 	}
 	c.TMDBMaxAge = time.Duration(days) * 24 * time.Hour
-	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			c.AllowedLogins = append(c.AllowedLogins, l)
-		}
-	}
+	c.AllowedLogins = list(getenv("BUTACA_ALLOWED_LOGINS"))
 	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
 		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)
 	}
@@ -193,7 +230,29 @@ func loadConfig(getenv func(string) string) (config, error) {
 	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
 	}
+	if c.MCPAddr != "" {
+		// A socket only: the public listener is reached through its own
+		// sidecar, never through a port.
+		path, ok := strings.CutPrefix(c.MCPAddr, "unix:")
+		if !ok || !filepath.IsAbs(path) || c.MCPAddr == c.Addr {
+			return c, fmt.Errorf("BUTACA_MCP_ADDR: want unix:/absolute/path, not BUTACA_ADDR's")
+		}
+		if c.MCPURL == "" || c.AppURL == "" {
+			return c, fmt.Errorf("BUTACA_MCP_ADDR needs BUTACA_MCP_URL and BUTACA_APP_URL")
+		}
+	}
 	return c, nil
+}
+
+// list splits a comma-separated setting.
+func list(v string) []string {
+	var out []string
+	for l := range strings.SplitSeq(v, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func serve(ctx context.Context, cfg config, log *slog.Logger) error {
@@ -215,6 +274,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if len(cfg.AllowedLogins) == 0 {
 		log.Warn("BUTACA_ALLOWED_LOGINS is empty: every request will be refused; copy the login from a refused request's log line")
 	}
+	remoteMCP, err := remoteSetup(ctx, cfg, d, log)
+	if err != nil {
+		return err
+	}
+	if remoteMCP != nil {
+		defer remoteMCP.readOnly.Close()
+	}
 	log.Info("starting", "version", version, "addr", cfg.Addr, "allowed_logins", len(cfg.AllowedLogins))
 
 	nightly := &jobs.Nightly{
@@ -233,6 +299,15 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		background.Wait()
 		return err
 	}
+	var mcpLn net.Listener
+	if remoteMCP != nil {
+		if mcpLn, err = listen(cfg.MCPAddr); err != nil {
+			ln.Close()
+			stop()
+			background.Wait()
+			return err
+		}
+	}
 	sources := providers(cfg, d, log)
 	coverStore := covers.New(cfg.coversDir(), userAgent(), log)
 	queue := &jobs.Queue{DB: d}
@@ -248,13 +323,21 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if cfg.TMDBMaxAge > 180*24*time.Hour || cfg.TMDBMaxAge == 0 {
 		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
 	}
-	runner := &jobs.Runner{Queue: queue, Handlers: refresher.Handlers(), Log: log}
+	handlers := refresher.Handlers()
+	steamSync := steamSyncer(cfg, d, queue, sources, log)
+	if steamSync != nil {
+		maps.Copy(handlers, steamSync.Handlers())
+	}
+	matcher := &match.Matcher{Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Refresh: refresher, Log: log}
+	maps.Copy(handlers, matcher.Handlers())
+	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })
-	background.Go(func() { maintain(ctx, d, queue, refresher, log) })
+	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
 	srv := &http.Server{
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-			Sources: sources, Covers: coverStore, Refresh: refresher,
+			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+			Matcher: matcher, OAuth: remoteMCP.authServer(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -262,21 +345,32 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
-
-	select {
-	case err := <-errc:
-		stop()
-		background.Wait()
-		return err
-	case <-ctx.Done():
+	var mcpSrv *http.Server
+	if remoteMCP != nil {
+		mcpSrv = remoteMCP.server(log)
+		go func() { errc <- mcpSrv.Serve(mcpLn) }()
+		log.Info("remote MCP listening", "addr", cfg.MCPAddr, "url", remoteMCP.auth.Resource())
 	}
-	log.Info("shutting down")
+
+	var serveErr error
+	select {
+	case serveErr = <-errc:
+		stop()
+	case <-ctx.Done():
+		log.Info("shutting down")
+	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutCtx)
+	if mcpSrv != nil {
+		err = errors.Join(err, mcpSrv.Shutdown(shutCtx))
+	}
 	background.Wait()
+	if serveErr != nil {
+		return serveErr
+	}
 	return err
 }
 
@@ -301,13 +395,21 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	}
 	var out []provider.Source
 	if cfg.TMDBToken != "" {
-		out = append(out, tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken))
+		t := tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken)
+		if cfg.TMDBBase != "" {
+			t.Base = strings.TrimSuffix(cfg.TMDBBase, "/")
+		}
+		out = append(out, t)
 	}
 	if cfg.HardcoverToken != "" {
 		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
 	}
 	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
-	out = append(out, anilist.New(client("anilist", anilist.Limits)))
+	a := anilist.New(client("anilist", anilist.Limits))
+	if cfg.AniListBase != "" {
+		a.Endpoint = cfg.AniListBase
+	}
+	out = append(out, a)
 	if cfg.ComicVineKey != "" {
 		// One client per API resource, each with its own budget. The key
 		// is in the URL; the cache keys leave it out.
@@ -331,10 +433,33 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	return out
 }
 
+// steamSyncer returns the Steam sync, or nil without STEAM_API_KEY. It
+// matches games through IGDB when IGDB is configured.
+func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, log *slog.Logger) *steamsync.Syncer {
+	if cfg.SteamKey == "" {
+		return nil
+	}
+	// No response cache: a sync wants today's playtime, and the URL
+	// carries the key.
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
+	if cfg.SteamBase != "" {
+		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
+	}
+	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Queue: queue, Steam: api, Log: log}
+	for _, src := range sources {
+		if m, ok := src.(steamsync.Matcher); ok {
+			s.IGDB = m
+		}
+	}
+	log.Info("steam sync enabled", "igdb_matching", s.IGDB != nil)
+	return s
+}
+
 // maintain runs the daily chores, at startup and every day after:
-// expired provider responses and old jobs go, and works nearing their
-// provider's age limit are queued for a refresh.
-func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, log *slog.Logger) {
+// expired provider responses and old jobs go, works nearing their
+// provider's age limit are queued for a refresh, and Steam libraries are
+// queued for a sync.
+func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, steamSync *steamsync.Syncer, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
@@ -349,6 +474,14 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 		}
 		if err := r.Schedule(ctx); err != nil && ctx.Err() == nil {
 			log.Error("scheduling refreshes", "err", err)
+		}
+		if _, err := oauth.Prune(ctx, d, time.Now()); err != nil && ctx.Err() == nil {
+			log.Warn("pruning OAuth codes and tokens", "err", err)
+		}
+		if steamSync != nil {
+			if err := steamSync.Schedule(ctx); err != nil && ctx.Err() == nil {
+				log.Error("scheduling Steam syncs", "err", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

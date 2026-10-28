@@ -1,0 +1,233 @@
+// Package oauth makes Butaca its own OAuth 2.1 authorization server for
+// the remote MCP endpoint, as MCP's authorization spec asks of HTTP
+// servers: authorization code with PKCE (S256) only, Dynamic Client
+// Registration limited to known redirect URIs, opaque tokens bound to the
+// MCP URL (RFC 8707), rotating refresh tokens with reuse detection, and
+// revocation. The design and its lifetimes are in docs/research/mcp.md.
+//
+// Users consent on the app's tailnet origin, where Tailscale identifies
+// them (internal/web serves that page through Server.CheckAuthorize and
+// Server.IssueCode); everything else here is served on the public
+// listener (internal/remote).
+//
+// Tokens and codes are 256-bit random strings, stored only as SHA-256
+// hashes and looked up on every use, so revocation is immediate. Nothing
+// here logs a token, a code or a verifier.
+package oauth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Scope is the only scope: reading the user's library.
+const Scope = "library:read"
+
+// Lifetimes; see the table in docs/research/mcp.md.
+const (
+	CodeTTL   = 60 * time.Second
+	AccessTTL = time.Hour
+	IdleLimit = 30 * 24 * time.Hour // without a refresh, the grant ends
+	GrantTTL  = 90 * 24 * time.Hour // from consent, however active
+
+	maxClients      = 100            // registered clients at once
+	unusedClientTTL = 24 * time.Hour // a client with no grant is pruned after this
+)
+
+// ErrNotFound: no such grant for this user (or no longer live).
+var ErrNotFound = errors.New("not found")
+
+// Config is what the authorization server needs.
+type Config struct {
+	DB *sql.DB // read-write
+	// Issuer is the public origin of the MCP listener, e.g.
+	// https://butaca-mcp.example.ts.net. The MCP endpoint is Issuer/mcp.
+	Issuer string
+	// AppURL is the app's tailnet origin, e.g. https://butaca.example.ts.net,
+	// where users consent (AppURL/oauth/authorize).
+	AppURL string
+	// RedirectURIs are the only redirect URIs a client may register.
+	RedirectURIs []string
+	// A user has remote access when their login is in both lists
+	// (BUTACA_ALLOWED_LOGINS and BUTACA_MCP_LOGINS).
+	AllowedLogins, MCPLogins []string
+	Now                      func() time.Time // nil: time.Now
+	Log                      *slog.Logger
+}
+
+// Server is the authorization server. Its methods are safe for
+// concurrent use.
+type Server struct {
+	db           *sql.DB
+	issuer       string
+	appURL       string
+	resource     string
+	redirectURIs map[string]bool
+	access       map[string]bool
+	now          func() time.Time
+	log          *slog.Logger
+}
+
+// New checks cfg and returns a server.
+func New(cfg Config) (*Server, error) {
+	issuer, err := origin("issuer", cfg.Issuer)
+	if err != nil {
+		return nil, err
+	}
+	app, err := origin("app URL", cfg.AppURL)
+	if err != nil {
+		return nil, err
+	}
+	if issuer == app {
+		return nil, errors.New("the MCP URL and the app URL must be different hosts: the app's must never be public")
+	}
+	s := &Server{
+		db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
+		redirectURIs: map[string]bool{}, access: map[string]bool{},
+		now: cfg.Now, log: cfg.Log,
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.log == nil {
+		s.log = slog.New(slog.DiscardHandler)
+	}
+	for _, u := range cfg.RedirectURIs {
+		p, err := url.Parse(u)
+		if err != nil || !p.IsAbs() || p.Fragment != "" || p.Host == "" {
+			return nil, fmt.Errorf("redirect URI %q: want an absolute URL without a fragment", u)
+		}
+		s.redirectURIs[u] = true
+	}
+	if len(s.redirectURIs) == 0 {
+		return nil, errors.New("no redirect URIs allowed")
+	}
+	allowed := loginSet(cfg.AllowedLogins)
+	for l := range loginSet(cfg.MCPLogins) {
+		if allowed[l] {
+			s.access[l] = true
+		}
+	}
+	return s, nil
+}
+
+// origin checks that u is an https origin (no path, query or fragment)
+// and returns it without a trailing slash.
+func origin(what, u string) (string, error) {
+	p, err := url.Parse(strings.TrimSuffix(u, "/"))
+	if err != nil || p.Scheme != "https" || p.Host == "" || p.User != nil ||
+		(p.Path != "" && p.Path != "/") || p.RawQuery != "" || p.Fragment != "" {
+		return "", fmt.Errorf("%s %q: want https://host with no path", what, u)
+	}
+	return "https://" + strings.ToLower(p.Host), nil
+}
+
+func loginSet(logins []string) map[string]bool {
+	m := map[string]bool{}
+	for _, l := range logins {
+		if l = strings.ToLower(strings.TrimSpace(l)); l != "" {
+			m[l] = true
+		}
+	}
+	return m
+}
+
+// Issuer is the authorization server's identifier, the public origin.
+func (s *Server) Issuer() string { return s.issuer }
+
+// Resource is the MCP endpoint's URL, the audience of every token.
+func (s *Server) Resource() string { return s.resource }
+
+// ResourceMetadataURL is where the protected resource metadata is.
+func (s *Server) ResourceMetadataURL() string {
+	return s.issuer + "/.well-known/oauth-protected-resource/mcp"
+}
+
+// HasAccess reports whether login may use the remote endpoint.
+func (s *Server) HasAccess(login string) bool {
+	return s.access[strings.ToLower(strings.TrimSpace(login))]
+}
+
+// AnyAccess reports whether anyone may use the remote endpoint.
+func (s *Server) AnyAccess() bool { return len(s.access) > 0 }
+
+// Times are stored as UTC text, as everywhere else in the schema, so
+// they compare as strings.
+const tsLayout = "2006-01-02T15:04:05Z"
+
+func ts(t time.Time) string { return t.UTC().Format(tsLayout) }
+
+func parseTS(s string) time.Time {
+	t, _ := time.Parse(tsLayout, s)
+	return t
+}
+
+// newSecret returns a 256-bit random token with a prefix naming its kind
+// (so a leaked one is recognisable), and the hash it is stored under.
+func newSecret(prefix string) (token, hash string) {
+	b := make([]byte, 32)
+	rand.Read(b) // never fails
+	token = prefix + base64.RawURLEncoding.EncodeToString(b)
+	return token, hashSecret(token)
+}
+
+// hashSecret is what a token or code is stored and looked up under. A
+// lookup by hash leaks nothing useful through timing: the hash of a
+// guess says nothing about the stored one.
+func hashSecret(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// Token prefixes.
+const (
+	prefixCode    = "butaca_c_"
+	prefixAccess  = "butaca_a_"
+	prefixRefresh = "butaca_r_"
+)
+
+// parseScope checks a requested scope: library:read, plus offline_access,
+// which some clients add to ask for refresh tokens (always issued here).
+// Empty means library:read.
+func parseScope(s string) (string, bool) {
+	for f := range strings.FieldsSeq(s) {
+		if f != Scope && f != "offline_access" {
+			return "", false
+		}
+	}
+	return Scope, true
+}
+
+// checkResource checks RFC 8707 resource parameters: each must name the
+// MCP endpoint. None means the MCP endpoint, the only resource here.
+func (s *Server) checkResource(values []string) bool {
+	for _, v := range values {
+		p, err := url.Parse(v)
+		if err != nil || p.Scheme != "https" || p.User != nil || p.RawQuery != "" || p.Fragment != "" ||
+			"https://"+strings.ToLower(p.Host)+strings.TrimSuffix(p.EscapedPath(), "/") != s.resource {
+			return false
+		}
+	}
+	return true
+}
+
+// revokeGrant ends a grant unless it already ended.
+func revokeGrant(ctx context.Context, q execer, id int64, by string, now time.Time) error {
+	_, err := q.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL`,
+		ts(now), by, id)
+	return err
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}

@@ -8,6 +8,13 @@
 # Butaca listens on no TCP port and publishes none, so neither the host nor
 # any other container can connect to it and forge the header. The two
 # containers share nothing else, so either can restart on its own.
+#
+# Optional, remote MCP (Claude on the phone; docs/research/mcp.md): a
+# second sidecar, butaca-mcp-ts, is its own node with Tailscale Funnel on,
+# publishing to the internet a second socket on which Butaca serves only
+# /mcp and the OAuth routes. It mounts only that socket's volume, never the
+# app's. Leave out the BUTACA_MCP_* lines, the butaca-mcp-sock mount and
+# that service to run without it.
 services:
   butaca:
     image: ghcr.io/mechie/butaca:0.0.1
@@ -18,10 +25,16 @@ services:
       - TZ=<your time zone> # e.g. Europe/Madrid; names and schedules snapshots
       - BUTACA_ADDR=unix:/run/butaca/butaca.sock
       - BUTACA_ALLOWED_LOGINS=<tailnet login> # copy from the first refused request's log line
+      # Remote MCP (optional):
+      - BUTACA_MCP_ADDR=unix:/run/butaca-mcp/mcp.sock
+      - BUTACA_MCP_URL=https://butaca-mcp.<tailnet>.ts.net # the second sidecar's name
+      - BUTACA_APP_URL=https://butaca.<tailnet>.ts.net # where users consent, on the tailnet
+      - BUTACA_MCP_LOGINS=<tailnet login> # who may connect from Claude; a subset of the above
     volumes:
       - butaca-data:/data # live DB and covers: named volume, not a host folder
       - <backups dir>:/backups # snapshots; covered by the host's backup tool
       - butaca-sock:/run/butaca # the socket Serve connects to
+      - butaca-mcp-sock:/run/butaca-mcp # remote MCP's socket, for the Funnel sidecar
     networks:
       - butaca # outbound only: metadata providers and their image hosts
     mem_limit: 128m
@@ -59,10 +72,41 @@ services:
       timeout: 5s
       start_period: 30s
 
+  # Remote MCP (optional): public through Funnel, so its own node.
+  butaca-mcp-ts:
+    image: tailscale/tailscale:v1.104.2@sha256:b11583ad2e93e4671128538c88cf11f460444a5d7e449311dd1933a400ab849d
+    container_name: butaca-mcp-ts
+    hostname: butaca-mcp
+    restart: unless-stopped
+    depends_on:
+      - butaca
+    env_file: ./butaca/tailscale-mcp.env # TS_AUTHKEY=tskey-auth-... for tag:butaca-mcp; only used on first login
+    environment:
+      - TS_HOSTNAME=butaca-mcp
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_AUTH_ONCE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+      - TS_ENABLE_HEALTH_CHECK=true
+      - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
+    volumes:
+      - butaca-mcp-ts-state:/var/lib/tailscale
+      - ./butaca/serve-mcp:/config:ro # a folder holding serve.json (a copy of deploy/tailscale/serve-mcp.json)
+      - butaca-mcp-sock:/run/butaca-mcp # only the MCP socket: never butaca-sock
+    networks:
+      - butaca
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+
 volumes:
   butaca-data:
   butaca-ts-state:
   butaca-sock:
+  butaca-mcp-ts-state:
+  butaca-mcp-sock:
 
 networks:
   butaca:

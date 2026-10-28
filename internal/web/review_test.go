@@ -1,0 +1,170 @@
+package web
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// reviewSetup imports the example Keep lists for alex and runs the
+// matching jobs against the fake TMDB.
+func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID int64) {
+	t.Helper()
+	ctx := t.Context()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	st = &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("../keep/testdata/export.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	notes, err := keep.ReadNotes(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := os.Open("../keep/testdata/export.extracted.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	recs, err := keep.ReadExtracted(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ImportKeep(ctx, u.ID, keep.Assemble(keep.Parse(notes).Lines, recs), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	q := &jobs.Queue{DB: d}
+	m := &match.Matcher{Store: st, Queue: q, Sources: []provider.Source{&fakeSource{}}, Log: log}
+	if _, err := m.QueueAll(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}
+	for {
+		ran, err := runner.RunOne(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ran {
+			break
+		}
+	}
+	// Shows always wait for review; this one is picked at once.
+	if _, err := m.Accept(ctx, u.ID, matchID(t, st, u.ID, "show:paper-moons"), "tmdb", "201", "user", 1); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{
+		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
+		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
+		Sources: []provider.Source{&fakeSource{}}, Matcher: m,
+	})
+	a := &client{t: t, h: h, login: alex}
+	return a, a.as("robin@example.com"), st, u.ID
+}
+
+func matchID(t *testing.T, st *store.Store, userID int64, key string) int64 {
+	t.Helper()
+	for _, status := range store.MatchStatuses {
+		ms, err := st.Matches(t.Context(), userID, status, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			if m.Hints.Key == key {
+				return m.ID
+			}
+		}
+	}
+	t.Fatalf("no match for %s", key)
+	return 0
+}
+
+func TestReviewQueue(t *testing.T) {
+	alexC, robin, st, alexID := reviewSetup(t)
+
+	// Northbound matched on its own and Paper Moons by a pick; Iron
+	// Garden found nothing; the books have no provider here.
+	contains(t, "home", alexC.get("/"), `href="/review"`, "3 imported items need a look.")
+	lacks(t, "robin's home", robin.get("/"), "need a look")
+	list := alexC.get("/review")
+	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>3</strong>",
+		"Iron Garden", "The Long Orbit", "No candidates found.", `action="/review/match"`)
+	lacks(t, "review list", list, ">Northbound<")
+	contains(t, "settings", alexC.get("/settings"), `href="/review"`)
+
+	ig := matchID(t, st, alexID, "show:iron-garden")
+	igPath := "/review/" + strconv.FormatInt(ig, 10)
+	item := alexC.get(igPath)
+	contains(t, "item", item, "Iron Garden", "First on your lists in 2024.", "If this one is anime", `name="q" value="Iron Garden"`,
+		`action="`+igPath+`/keep"`)
+	if w := robin.req(http.MethodGet, igPath, nil); w.Code != http.StatusNotFound {
+		t.Errorf("robin saw alex's match: %d", w.Code)
+	}
+	if w := robin.req(http.MethodPost, igPath+"/keep", form()); w.Code != http.StatusNotFound {
+		t.Errorf("robin kept alex's match: %d", w.Code)
+	}
+	if w := robin.req(http.MethodPost, igPath+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
+		t.Errorf("robin picked for alex's match: %d", w.Code)
+	}
+
+	// Search again: Paper Moons is in the library already, so picking it
+	// merges the two.
+	found := alexC.get(igPath + "?q=paper")
+	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`)
+	next := alexC.post(igPath+"/pick", form("source", "tmdb", "work", "201", "score", "0.4"))
+	if !strings.HasPrefix(next, "/review/") || next == igPath {
+		t.Errorf("after picking: %s", next)
+	}
+	m, err := st.Match(t.Context(), alexID, ig)
+	if err != nil || m.Status != store.MatchAccepted || m.DecidedBy != "user" || m.Score != 0.4 {
+		t.Errorf("picked: %+v, %v", m, err)
+	}
+	contains(t, "decided", alexC.get(igPath), "Matched.")
+	lacks(t, "decided", alexC.get(igPath), `/pick"`)
+
+	// Keep the books as entered.
+	books := []int64{matchID(t, st, alexID, "book:the-long-orbit"), matchID(t, st, alexID, "book:salt-and-static")}
+	book := "/review/" + strconv.FormatInt(books[0], 10)
+	contains(t, "book", alexC.get(book), "No provider for this type is set up")
+	if next := alexC.post(book+"/keep", form()); next != "/review/"+strconv.FormatInt(books[1], 10) {
+		t.Errorf("after keeping: %s", next)
+	}
+	if next := alexC.post("/review/"+strconv.FormatInt(books[1], 10)+"/keep", form()); next != "/review" {
+		t.Errorf("after the last one: %s", next)
+	}
+	contains(t, "done", alexC.get("/review"), "Nothing to review.", "Kept as entered: <strong>2</strong>")
+	lacks(t, "home", alexC.get("/"), "need a look")
+	// Matching again finds nothing new.
+	if loc := alexC.post("/review/match", form()); loc != "/review" {
+		t.Errorf("match all: %s", loc)
+	}
+	// A decided match takes no more picks.
+	if w := alexC.req(http.MethodPost, book+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
+		t.Errorf("picked for a decided match: %d", w.Code)
+	}
+}

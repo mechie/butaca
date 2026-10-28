@@ -1,0 +1,734 @@
+package remote
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/web"
+)
+
+const (
+	alex     = "alex@example.com"
+	robin    = "robin@example.com"
+	mcpURL   = "https://butaca-mcp.example.ts.net"
+	appURL   = "https://butaca.example.ts.net"
+	callback = "https://claude.ai/api/mcp/auth_callback"
+	resource = mcpURL + "/mcp"
+)
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// env is a seeded database (users alex and robin, from
+// internal/db/testdata) with the app's handler and the public one in
+// front of it, sharing a clock.
+type env struct {
+	t        *testing.T
+	rw, ro   *sql.DB
+	clock    *clock
+	auth     *oauth.Server
+	public   http.Handler
+	app      http.Handler
+	logs     *bytes.Buffer
+	clientID string
+}
+
+func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "butaca.db")
+	rw, err := db.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rw.Close() })
+	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join("..", "db", "testdata", "seed.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Exec(string(b)); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := db.OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ro.Close() })
+	e := &env{t: t, rw: rw, ro: ro, clock: &clock{t: time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)}, logs: &bytes.Buffer{}}
+	log := slog.New(slog.NewJSONHandler(&lockedWriter{w: e.logs}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e.auth, err = oauth.New(oauth.Config{
+		DB: rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
+		AllowedLogins: []string{alex, robin}, MCPLogins: mcpLogins, Now: e.clock.Now, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.public = Handler(Config{OAuth: e.auth, DB: ro, Version: "test", Log: log, Limits: limits, Now: e.clock.Now})
+	e.app = web.New(web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth})
+	return e
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// do sends a request to the public handler.
+func (e *env) do(method, path, contentType, body string, hdr ...string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	r := httptest.NewRequest(method, mcpURL+path, strings.NewReader(body))
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
+	w := httptest.NewRecorder()
+	e.public.ServeHTTP(w, r)
+	return w
+}
+
+func (e *env) post(path string, form url.Values) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return e.do(http.MethodPost, path, "application/x-www-form-urlencoded", form.Encode())
+}
+
+func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("not JSON (%d): %s", w.Code, w.Body)
+	}
+	return m
+}
+
+// register registers a client the way Claude does.
+func (e *env) register() string {
+	e.t.Helper()
+	w := e.do(http.MethodPost, "/oauth/register", "application/json",
+		`{"redirect_uris":["`+callback+`"],"client_name":"Claude","grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}`)
+	if w.Code != http.StatusCreated {
+		e.t.Fatalf("register: %d %s", w.Code, w.Body)
+	}
+	m := decode(e.t, w)
+	if m["token_endpoint_auth_method"] != "none" || m["client_secret"] != nil {
+		e.t.Errorf("registration: %v", m)
+	}
+	return m["client_id"].(string)
+}
+
+// app sends a request to the app as a Tailscale login.
+func (e *env) appReq(login, method, path string, form url.Values, site string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	var body io.Reader = http.NoBody
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequest(method, appURL+path, body)
+	r.Header.Set("Tailscale-User-Login", login)
+	r.Header.Set("Tailscale-User-Name", strings.ToUpper(login[:1])+login[1:strings.Index(login, "@")])
+	r.Header.Set("Sec-Fetch-Site", site)
+	r.Header.Set("Accept-Language", "en")
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	w := httptest.NewRecorder()
+	e.app.ServeHTTP(w, r)
+	return w
+}
+
+func pkce() (verifier, challenge string) {
+	verifier = strings.Repeat("v", 20) + base64.RawURLEncoding.EncodeToString([]byte("a verifier of enough length"))
+	sum := sha256.Sum256([]byte(verifier))
+	return verifier, base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func (e *env) authQuery(clientID, challenge string) url.Values {
+	return url.Values{
+		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {callback},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
+		"state": {"st-123"}, "scope": {"library:read"}, "resource": {resource},
+	}
+}
+
+// consent runs the consent page as login and returns the code from the
+// redirect to the client.
+func (e *env) consent(login, clientID, challenge string) string {
+	e.t.Helper()
+	q := e.authQuery(clientID, challenge)
+	w := e.appReq(login, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	if w.Code != http.StatusOK {
+		e.t.Fatalf("consent page as %s: %d\n%s", login, w.Code, w.Body)
+	}
+	q.Set("decision", "allow")
+	w = e.appReq(login, http.MethodPost, "/oauth/authorize", q, "same-origin")
+	if w.Code != http.StatusSeeOther {
+		e.t.Fatalf("consent as %s: %d\n%s", login, w.Code, w.Body)
+	}
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	if !strings.HasPrefix(loc.String(), callback+"?") || loc.Query().Get("state") != "st-123" || loc.Query().Get("iss") != mcpURL {
+		e.t.Fatalf("redirect after consent: %s", loc)
+	}
+	return loc.Query().Get("code")
+}
+
+type tokens struct{ access, refresh string }
+
+func (e *env) exchange(clientID, code, verifier string) (tokens, *httptest.ResponseRecorder) {
+	e.t.Helper()
+	w := e.post("/oauth/token", url.Values{
+		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback},
+		"client_id": {clientID}, "code_verifier": {verifier}, "resource": {resource},
+	})
+	return tokensOf(e.t, w), w
+}
+
+func (e *env) refresh(clientID, refresh string) (tokens, *httptest.ResponseRecorder) {
+	e.t.Helper()
+	w := e.post("/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {clientID}})
+	return tokensOf(e.t, w), w
+}
+
+func tokensOf(t *testing.T, w *httptest.ResponseRecorder) tokens {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		return tokens{}
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Error("token response is cacheable")
+	}
+	m := decode(t, w)
+	if m["token_type"] != "Bearer" || m["scope"] != "library:read" {
+		t.Errorf("token response: %v", m)
+	}
+	return tokens{m["access_token"].(string), m["refresh_token"].(string)}
+}
+
+// connect runs the whole flow as login and returns its tokens.
+func (e *env) connect(login string) tokens {
+	e.t.Helper()
+	if e.clientID == "" {
+		e.clientID = e.register()
+	}
+	verifier, challenge := pkce()
+	tk, w := e.exchange(e.clientID, e.consent(login, e.clientID, challenge), verifier)
+	if w.Code != http.StatusOK {
+		e.t.Fatalf("token exchange: %d %s", w.Code, w.Body)
+	}
+	return tk
+}
+
+// rpc posts one JSON-RPC message to /mcp with a token.
+func (e *env) rpc(token, msg string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return e.do(http.MethodPost, "/mcp", "application/json", msg,
+		"Authorization", "Bearer "+token, "Accept", "application/json, text/event-stream", "MCP-Protocol-Version", "2025-11-25")
+}
+
+func (e *env) callTool(token, name, args string) (string, int) {
+	e.t.Helper()
+	w := e.rpc(token, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"`+name+`","arguments":`+args+`}}`)
+	if w.Code != http.StatusOK {
+		return w.Body.String(), w.Code
+	}
+	var res struct {
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || len(res.Result.Content) == 0 {
+		e.t.Fatalf("tools/call %s: %s", name, w.Body)
+	}
+	return res.Result.Content[0].Text, w.Code
+}
+
+func TestOAuthFlowAndMCP(t *testing.T) {
+	e := newEnv(t, []string{alex, robin}, Limits{})
+
+	// Discovery: a request without a token points at the metadata.
+	w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Header().Get("WWW-Authenticate"),
+		`resource_metadata="`+mcpURL+`/.well-known/oauth-protected-resource/mcp"`) {
+		t.Fatalf("no token: %d %q", w.Code, w.Header().Get("WWW-Authenticate"))
+	}
+	prm := decode(t, e.do(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", "", ""))
+	if prm["resource"] != resource || prm["authorization_servers"].([]any)[0] != mcpURL {
+		t.Errorf("resource metadata: %v", prm)
+	}
+	as := decode(t, e.do(http.MethodGet, "/.well-known/oauth-authorization-server", "", ""))
+	if as["issuer"] != mcpURL || as["authorization_endpoint"] != appURL+"/oauth/authorize" ||
+		as["token_endpoint"] != mcpURL+"/oauth/token" || as["code_challenge_methods_supported"].([]any)[0] != "S256" ||
+		as["client_id_metadata_document_supported"] != nil {
+		t.Errorf("server metadata: %v", as)
+	}
+
+	// Registration takes only the allowed redirect URI.
+	w = e.do(http.MethodPost, "/oauth/register", "application/json", `{"redirect_uris":["https://evil.example/cb"],"client_name":"x"}`)
+	if w.Code != http.StatusBadRequest || decode(t, w)["error"] != "invalid_redirect_uri" {
+		t.Errorf("foreign redirect URI: %d %s", w.Code, w.Body)
+	}
+	e.clientID = e.register()
+
+	// The consent page names the client, the user and where it goes back.
+	verifier, challenge := pkce()
+	q := e.authQuery(e.clientID, challenge)
+	w = e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	if w.Code != http.StatusOK {
+		t.Fatalf("consent page: %d %s", w.Code, w.Body)
+	}
+	for _, want := range []string{"Claude wants to read your Butaca library", "claude.ai", "Alex (alex@example.com)", `name="decision" value="allow"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("consent page lacks %q", want)
+		}
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' https://claude.ai;") {
+		t.Errorf("consent CSP: %s", csp)
+	}
+
+	// A cross-site POST of the consent form is refused.
+	allow := e.authQuery(e.clientID, challenge)
+	allow.Set("decision", "allow")
+	if w := e.appReq(alex, http.MethodPost, "/oauth/authorize", allow, "cross-site"); w.Code != http.StatusForbidden {
+		t.Errorf("cross-site consent: %d", w.Code)
+	}
+	// Declining goes back with access_denied.
+	deny := e.authQuery(e.clientID, challenge)
+	deny.Set("decision", "deny")
+	w = e.appReq(alex, http.MethodPost, "/oauth/authorize", deny, "same-origin")
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "error=access_denied") || !strings.Contains(loc, "state=st-123") {
+		t.Errorf("deny: %d %s", w.Code, loc)
+	}
+
+	// A wrong verifier spends the code.
+	code := e.consent(alex, e.clientID, challenge)
+	other, _ := pkce()
+	other = strings.Replace(other, "v", "w", 1)
+	if _, w := e.exchange(e.clientID, code, other); w.Code != http.StatusBadRequest || decode(t, w)["error"] != "invalid_grant" {
+		t.Errorf("wrong verifier: %d %s", w.Code, w.Body)
+	}
+	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusBadRequest {
+		t.Errorf("code after a failed attempt: %d", w.Code)
+	}
+
+	// The right one gets tokens; using the code again revokes the grant.
+	code = e.consent(alex, e.clientID, challenge)
+	first, w := e.exchange(e.clientID, code, verifier)
+	if w.Code != http.StatusOK {
+		t.Fatalf("exchange: %d %s", w.Code, w.Body)
+	}
+	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusBadRequest {
+		t.Errorf("code reused: %d", w.Code)
+	}
+	if w := e.rpc(first.access, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); w.Code != http.StatusUnauthorized ||
+		!strings.Contains(w.Header().Get("WWW-Authenticate"), `error="invalid_token"`) {
+		t.Errorf("token of a grant whose code was reused: %d", w.Code)
+	}
+
+	// MCP over HTTP, as Alex and as Robin.
+	a, r := e.connect(alex), e.connect(robin)
+	w = e.rpc(a.access, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"claude-ai","version":"0"}}}`)
+	if w.Code != http.StatusOK || w.Header().Get("Mcp-Session-Id") != "" || !strings.Contains(w.Body.String(), `"protocolVersion":"2025-11-25"`) {
+		t.Errorf("initialize: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if w := e.rpc(a.access, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); w.Code != http.StatusAccepted || w.Body.Len() != 0 {
+		t.Errorf("notification: %d %s", w.Code, w.Body)
+	}
+	w = e.rpc(a.access, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	var list struct {
+		Result struct{ Tools []struct{ Name string } }
+	}
+	json.Unmarshal(w.Body.Bytes(), &list)
+	var names []string
+	for _, tool := range list.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, " ") != "search_library entry year_summary person backlog" {
+		t.Errorf("remote tools: %v", names)
+	}
+	if w := e.rpc(a.access, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query","arguments":{"sql":"SELECT 1"}}}`); !strings.Contains(w.Body.String(), "unknown tool: query") {
+		t.Errorf("query over the remote endpoint: %s", w.Body)
+	}
+	if w := e.rpc(a.access, `{"jsonrpc":"2.0","id":3,"method":"resources/list"}`); strings.Contains(w.Body.String(), "schema") {
+		t.Errorf("resources: %s", w.Body)
+	}
+	if text, _ := e.callTool(a.access, "search_library", `{}`); !strings.Contains(text, "The Long Orbit") {
+		t.Errorf("Alex's library: %s", text)
+	}
+	text, _ := e.callTool(r.access, "search_library", `{}`)
+	if strings.Contains(text, "The Long Orbit") || !strings.Contains(text, "Northbound") {
+		t.Errorf("Robin's library: %s", text)
+	}
+	if text, _ := e.callTool(r.access, "entry", `{"id":1}`); strings.Contains(text, "The Long Orbit") {
+		t.Errorf("Robin read Alex's entry: %s", text)
+	}
+
+	// Refresh tokens rotate; the old one coming back ends the grant.
+	a2, w := e.refresh(e.clientID, a.refresh)
+	if w.Code != http.StatusOK || a2.refresh == a.refresh {
+		t.Fatalf("refresh: %d %s", w.Code, w.Body)
+	}
+	if text, _ := e.callTool(a2.access, "backlog", `{}`); !strings.Contains(text, "Quiet Valley") {
+		t.Errorf("after refresh: %s", text)
+	}
+	if _, w := e.refresh(e.clientID, a.refresh); w.Code != http.StatusBadRequest || decode(t, w)["error"] != "invalid_grant" {
+		t.Errorf("reused refresh token: %d %s", w.Code, w.Body)
+	}
+	if _, code := e.callTool(a2.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("access token after refresh reuse: %d", code)
+	}
+	if _, w := e.refresh(e.clientID, a2.refresh); w.Code != http.StatusBadRequest {
+		t.Errorf("newest refresh token after reuse: %d", w.Code)
+	}
+	if !strings.Contains(e.logs.String(), "refresh token reused") {
+		t.Error("reuse not logged")
+	}
+
+	// Robin's grant is untouched; her own Settings list it, Alex can't
+	// revoke it, she can.
+	if _, code := e.callTool(r.access, "backlog", `{}`); code != http.StatusOK {
+		t.Errorf("Robin after Alex's reuse: %d", code)
+	}
+	grants, err := e.auth.Grants(t.Context(), 2)
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("Robin's grants: %v %v", grants, err)
+	}
+	settings := e.appReq(robin, http.MethodGet, "/settings", nil, "same-origin")
+	revokePath := "/settings/connections/" + itoa(grants[0].ID) + "/revoke"
+	if !strings.Contains(settings.Body.String(), `action="`+revokePath+`"`) || !strings.Contains(settings.Body.String(), resource) {
+		t.Errorf("Robin's settings lack the connection:\n%s", settings.Body)
+	}
+	if w := e.appReq(alex, http.MethodPost, revokePath, url.Values{}, "same-origin"); w.Code != http.StatusNotFound {
+		t.Errorf("Alex revoking Robin's grant: %d", w.Code)
+	}
+	if w := e.appReq(robin, http.MethodPost, revokePath, url.Values{}, "same-origin"); w.Code != http.StatusSeeOther {
+		t.Errorf("Robin revoking her grant: %d", w.Code)
+	}
+	if _, code := e.callTool(r.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("after revoking in Settings: %d", code)
+	}
+	if _, w := e.refresh(e.clientID, r.refresh); w.Code != http.StatusBadRequest {
+		t.Errorf("refresh after revoking: %d", w.Code)
+	}
+
+	// RFC 7009 revocation by the client.
+	a3 := e.connect(alex)
+	if w := e.post("/oauth/revoke", url.Values{"token": {a3.refresh}, "client_id": {e.clientID}}); w.Code != http.StatusOK {
+		t.Errorf("revoke endpoint: %d", w.Code)
+	}
+	if _, code := e.callTool(a3.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("after the client revoked: %d", code)
+	}
+
+	// No secret reaches the log.
+	for _, secret := range []string{a.access, a.refresh, a2.access, a2.refresh, r.access, verifier, code} {
+		if strings.Contains(e.logs.String(), secret) {
+			t.Fatalf("a secret is in the log")
+		}
+	}
+	// And the database keeps only hashes.
+	var n int
+	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens WHERE hash IN (?, ?)`, a2.access, a2.refresh).Scan(&n)
+	if n != 0 {
+		t.Error("a token is stored as is")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestExpiry(t *testing.T) {
+	e := newEnv(t, []string{alex}, Limits{})
+	tk := e.connect(alex)
+
+	// The access token lasts an hour; refreshing gets a new one.
+	e.clock.advance(61 * time.Minute)
+	if _, code := e.callTool(tk.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("access token after an hour: %d", code)
+	}
+	tk, w := e.refresh(e.clientID, tk.refresh)
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh: %d %s", w.Code, w.Body)
+	}
+
+	// 30 days without a refresh end the grant.
+	e.clock.advance(30*24*time.Hour + time.Minute)
+	if _, w := e.refresh(e.clientID, tk.refresh); w.Code != http.StatusBadRequest {
+		t.Errorf("refresh after 30 idle days: %d", w.Code)
+	}
+
+	// However active, a grant ends 90 days after consent.
+	tk = e.connect(alex)
+	for range 4 {
+		e.clock.advance(20 * 24 * time.Hour)
+		var w *httptest.ResponseRecorder
+		if tk, w = e.refresh(e.clientID, tk.refresh); w.Code != http.StatusOK {
+			t.Fatalf("refresh within 90 days: %d %s", w.Code, w.Body)
+		}
+	}
+	e.clock.advance(10*24*time.Hour + time.Minute)
+	if _, w := e.refresh(e.clientID, tk.refresh); w.Code != http.StatusBadRequest {
+		t.Errorf("refresh after 90 days: %d %s", w.Code, w.Body)
+	}
+
+	// An authorization code lasts a minute.
+	verifier, challenge := pkce()
+	code := e.consent(alex, e.clientID, challenge)
+	e.clock.advance(61 * time.Second)
+	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusBadRequest {
+		t.Errorf("code after a minute: %d", w.Code)
+	}
+
+	// Pruning drops expired tokens and codes, keeps grants.
+	if _, err := e.auth.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var tokensLeft, grants int
+	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens`).Scan(&tokensLeft)
+	e.rw.QueryRow(`SELECT count(*) FROM oauth_grants`).Scan(&grants)
+	if grants != 2 || tokensLeft != 0 {
+		t.Errorf("after pruning: %d grants, %d tokens", grants, tokensLeft)
+	}
+}
+
+func TestAccess(t *testing.T) {
+	// Robin is allowed in the app but not remotely.
+	e := newEnv(t, []string{alex}, Limits{})
+	e.clientID = e.register()
+	_, challenge := pkce()
+	q := e.authQuery(e.clientID, challenge)
+	if w := e.appReq(robin, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site"); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), "BUTACA_MCP_LOGINS") {
+		t.Errorf("consent without remote access: %d", w.Code)
+	}
+	q.Set("decision", "allow")
+	if w := e.appReq(robin, http.MethodPost, "/oauth/authorize", q, "same-origin"); w.Code != http.StatusForbidden {
+		t.Errorf("consent post without remote access: %d", w.Code)
+	}
+	// Someone not in the allow-list never reaches the page.
+	if w := e.appReq("mallory@example.com", http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site"); w.Code != http.StatusForbidden {
+		t.Errorf("consent as a stranger: %d", w.Code)
+	}
+
+	// Bad requests: an unknown client or redirect URI is shown, not
+	// redirected; a missing PKCE challenge goes back as an error.
+	bad := e.authQuery("nobody", challenge)
+	if w := e.appReq(alex, http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil, "cross-site"); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown client: %d", w.Code)
+	}
+	bad = e.authQuery(e.clientID, challenge)
+	bad.Set("redirect_uri", "https://claude.ai/api/mcp/auth_callback/x")
+	if w := e.appReq(alex, http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil, "cross-site"); w.Code != http.StatusBadRequest {
+		t.Errorf("other redirect URI: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	for k, v := range map[string]string{"code_challenge_method": "plain", "code_challenge": "", "resource": "https://elsewhere.example/mcp", "scope": "admin"} {
+		bad = e.authQuery(e.clientID, challenge)
+		bad.Set(k, v)
+		w := e.appReq(alex, http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil, "cross-site")
+		if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, callback+"?") || !strings.Contains(loc, "error=") {
+			t.Errorf("%s=%s: %d %s", k, v, w.Code, loc)
+		}
+	}
+
+	// A token for another audience is refused (minted directly: the
+	// server never issues one).
+	tk := e.connect(alex)
+	if _, err := e.rw.Exec(`UPDATE oauth_grants SET resource = 'https://other.example.ts.net/mcp'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := e.callTool(tk.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("token for another resource: %d", code)
+	}
+	e.rw.Exec(`UPDATE oauth_grants SET resource = ?`, resource)
+
+	// Taking Alex off BUTACA_MCP_LOGINS ends his grant on its next use.
+	off, err := oauth.New(oauth.Config{DB: e.rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
+		AllowedLogins: []string{alex}, Now: e.clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Handler(Config{OAuth: off, DB: e.ro, Version: "test", Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
+	r := httptest.NewRequest(http.MethodPost, mcpURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+tk.access)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("after losing remote access: %d", w.Code)
+	}
+	var by string
+	e.rw.QueryRow(`SELECT revoked_by FROM oauth_grants ORDER BY id DESC LIMIT 1`).Scan(&by)
+	if by != "access" {
+		t.Errorf("grant revoked_by = %q", by)
+	}
+}
+
+func TestPublicHandlerServesNothingElse(t *testing.T) {
+	e := newEnv(t, []string{alex}, Limits{})
+	for _, p := range []string{"/", "/settings", "/entries/1", "/healthz", "/oauth/authorize", "/static/app.css",
+		"/library", "/export/json", "/mcp/", "/.well-known/openid-configuration"} {
+		for _, m := range []string{http.MethodGet, http.MethodPost} {
+			w := e.do(m, p, "application/x-www-form-urlencoded", "", "Tailscale-User-Login", alex)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("%s %s: %d, want 404", m, p, w.Code)
+			}
+			if strings.Contains(w.Body.String(), "<html") {
+				t.Errorf("%s %s: an app page", m, p)
+			}
+		}
+	}
+	// The identity header means nothing on /mcp.
+	w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "Tailscale-User-Login", alex)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("/mcp with an identity header: %d", w.Code)
+	}
+	// Tokens are read from the header only, never the query string.
+	tk := e.connect(alex)
+	w = e.do(http.MethodPost, "/mcp?access_token="+tk.access, "application/json", `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("token in the query string: %d", w.Code)
+	}
+	// Transport rules: POST only, JSON only, a known protocol version, our
+	// Origin or none, bounded bodies.
+	auth := []string{"Authorization", "Bearer " + tk.access}
+	if w := e.do(http.MethodGet, "/mcp", "", "", auth...); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET /mcp: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "text/plain", "{}", auth...); w.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("text body: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"ping"}`,
+		append(auth, "MCP-Protocol-Version", "1999-01-01")...); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown protocol version: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"ping"}`,
+		append(auth, "Origin", "https://evil.example")...); w.Code != http.StatusForbidden {
+		t.Errorf("foreign Origin: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"ping"}`,
+		append(auth, "Origin", mcpURL)...); w.Code != http.StatusOK {
+		t.Errorf("own Origin: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", "{"+strings.Repeat(" ", maxBody)+"}", auth...); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("huge body: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", `{not json`, auth...); w.Code != http.StatusBadRequest {
+		t.Errorf("bad JSON: %d", w.Code)
+	}
+	if w := e.do(http.MethodPost, "/oauth/token", "application/x-www-form-urlencoded", "grant_type="+strings.Repeat("x", 20<<10)); w.Code != http.StatusBadRequest {
+		t.Errorf("huge token request: %d", w.Code)
+	}
+}
+
+func TestRateLimits(t *testing.T) {
+	e := newEnv(t, []string{alex, robin}, Limits{
+		PerGrant: 3, PerUser: 4, UserConcurrency: 1, Concurrency: 2, Wait: 50 * time.Millisecond,
+		Token: 100, Register: 2, FailedAuth: 2,
+	})
+	a1, a2, r := e.connect(alex), e.connect(alex), e.connect(robin)
+	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	for i := range 3 {
+		if w := e.rpc(a1.access, ping); w.Code != http.StatusOK {
+			t.Fatalf("call %d: %d", i, w.Code)
+		}
+	}
+	w := e.rpc(a1.access, ping)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("4th call in a minute on one grant: %d", w.Code)
+	}
+	// Alex's other grant shares his per-user budget (4): one more call.
+	if w := e.rpc(a2.access, ping); w.Code != http.StatusOK {
+		t.Errorf("other grant: %d", w.Code)
+	}
+	if w := e.rpc(a2.access, ping); w.Code != http.StatusTooManyRequests {
+		t.Errorf("past the per-user budget: %d", w.Code)
+	}
+	// Robin isn't affected.
+	if w := e.rpc(r.access, ping); w.Code != http.StatusOK {
+		t.Errorf("Robin: %d", w.Code)
+	}
+	// The budget refills.
+	e.clock.advance(time.Minute)
+	if w := e.rpc(a1.access, ping); w.Code != http.StatusOK {
+		t.Errorf("after a minute: %d", w.Code)
+	}
+	// Registration: two an hour here (one was used by connect).
+	e.register()
+	if w := e.do(http.MethodPost, "/oauth/register", "application/json", `{"redirect_uris":["`+callback+`"]}`); w.Code != http.StatusTooManyRequests {
+		t.Errorf("third registration: %d", w.Code)
+	}
+	// Failed authentication: two a minute, then 429.
+	for range 2 {
+		e.do(http.MethodPost, "/mcp", "application/json", ping, "Authorization", "Bearer nope")
+	}
+	if w := e.do(http.MethodPost, "/mcp", "application/json", ping, "Authorization", "Bearer nope"); w.Code != http.StatusTooManyRequests {
+		t.Errorf("failed auth flood: %d", w.Code)
+	}
+	if w := e.rpc(r.access, ping); w.Code != http.StatusOK {
+		t.Errorf("a valid token during a flood: %d", w.Code)
+	}
+}
+
+func TestSlots(t *testing.T) {
+	s := newSlots(1, 2)
+	ctx := t.Context()
+	rel1, ok := s.acquire(ctx, 1, time.Millisecond)
+	if !ok {
+		t.Fatal("first slot")
+	}
+	if _, ok := s.acquire(ctx, 1, 10*time.Millisecond); ok {
+		t.Error("a second call for the same user ran at once")
+	}
+	rel2, ok := s.acquire(ctx, 2, time.Millisecond)
+	if !ok {
+		t.Fatal("another user")
+	}
+	if _, ok := s.acquire(ctx, 3, 10*time.Millisecond); ok {
+		t.Error("a third call overall ran at once")
+	}
+	rel1()
+	rel3, ok := s.acquire(ctx, 3, time.Millisecond)
+	if !ok {
+		t.Error("slot not freed")
+	}
+	rel2()
+	rel3()
+}

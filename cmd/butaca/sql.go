@@ -3,12 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -61,7 +59,7 @@ func writeTable(w io.Writer, res *db.Result) error {
 	for _, row := range res.Rows {
 		cells := make([]string, len(row))
 		for i, v := range row {
-			cells[i] = tableCell(v)
+			cells[i] = db.CellText(v)
 		}
 		fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
@@ -70,23 +68,6 @@ func writeTable(w io.Writer, res *db.Result) error {
 	}
 	_, err := fmt.Fprintf(w, "(%d rows)\n", len(res.Rows))
 	return err
-}
-
-// tableCell renders a value on one line, so the table stays aligned.
-func tableCell(v any) string {
-	switch v := v.(type) {
-	case nil:
-		return "NULL"
-	case int64:
-		return strconv.FormatInt(v, 10)
-	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
-	case []byte:
-		return "x'" + hex.EncodeToString(v) + "'"
-	case string:
-		return strings.NewReplacer("\\", `\\`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(v)
-	}
-	return fmt.Sprint(v)
 }
 
 // writeJSON prints rows as objects with keys in column order. Blobs are

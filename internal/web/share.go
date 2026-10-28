@@ -1,0 +1,149 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/sharelink"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// share is the Web Share Target (the manifest's share_target): sharing a
+// link from another app opens GET /share?title=…&text=…&url=…. It never
+// writes, and never fetches the shared link: it parses it, and asks that
+// link's provider about the work through the provider's client.
+//
+// A link a provider knows shows the work with a "Recommended by" prompt
+// and an add-to-backlog button (POST /share), or says the work is already
+// in the library. Anything else goes to the add page, prefilled, which
+// keeps the link and the prompt (share mode). The add page's results then
+// come back here as source, type and id.
+func (s *server) share(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	l := sharelink.Parse(sharelink.Find(q.Get("url"), q.Get("text")))
+	title := sharelink.Title(l, q.Get("title"), q.Get("text"))
+	if src := q.Get("source"); src != "" {
+		// Picked on the add page in share mode.
+		l.Source, l.Kind, l.Ref, l.Type = src, sharelink.KindID, q.Get("id"), q.Get("type")
+	}
+	src := s.source(l.Source)
+	if !l.Recognized() || src == nil || (l.Type != "" && !inList(l.Type, src.Types())) {
+		s.shareFallback(w, r, l, title)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
+	defer cancel()
+	typ, id := l.Type, l.Ref
+	if l.Kind != sharelink.KindID {
+		res, ok := src.(provider.Resolver)
+		if !ok {
+			s.shareFallback(w, r, l, title)
+			return
+		}
+		var err error
+		if typ, id, err = res.Resolve(ctx, l.Kind, l.Ref); err != nil || !inList(typ, src.Types()) {
+			if err != nil {
+				s.Log.Warn("share: resolving link failed", "provider", src.ID(), "kind", l.Kind, "err", err)
+			}
+			s.shareFallback(w, r, l, title)
+			return
+		}
+	}
+	// Already in the library: no need to ask the provider.
+	entryID, err := s.store.CatalogEntry(r.Context(), userID(r), typ, src.ID(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data := map[string]any{"Link": l.URL, "Search": shareSearchURL(typ, title, l.URL)}
+	if entryID != 0 {
+		e, err := s.store.Entry(r.Context(), userID(r), entryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data["Entry"] = e
+	} else {
+		work, err := src.Fetch(ctx, typ, id)
+		if err != nil {
+			s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
+			s.shareFallback(w, r, l, title)
+			return
+		}
+		data["Work"] = work
+	}
+	names, err := s.store.PeopleNames(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data["PeopleNames"] = names
+	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
+}
+
+// shareFallback sends a link no provider can look up to the add page,
+// with the type the link's site makes obvious and the shared title.
+func (s *server) shareFallback(w http.ResponseWriter, r *http.Request, l sharelink.Link, title string) {
+	http.Redirect(w, r, shareSearchURL(l.Type, title, l.URL), http.StatusSeeOther)
+}
+
+// shareSearchURL is the add page in share mode.
+func shareSearchURL(typ, title, link string) string {
+	v := url.Values{"q": {title}, "shared": {link}}
+	if typ != "" {
+		v.Set("type", typ)
+	}
+	return "/add?" + v.Encode()
+}
+
+// shareSave adds a provider work to the backlog with its recommendation,
+// in one step, and opens it.
+func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
+	f := r.PostForm
+	typ, id := f.Get("type"), f.Get("id")
+	src := s.source(f.Get("source"))
+	if src == nil || !inList(typ, src.Types()) || id == "" {
+		s.notFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
+	defer cancel()
+	work, err := src.Fetch(ctx, typ, id)
+	if err != nil {
+		s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
+		s.render(w, r, http.StatusBadGateway, "message", "add", "share.title", map[string]any{"Message": providerProblem(err)})
+		return
+	}
+	added, err := s.addFetched(r, src, typ, work, true)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.addRecommender(r, added.EntryID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, entryURL(added.EntryID), http.StatusSeeOther)
+}
+
+// addRecommender records the share form's "Recommended by", if filled.
+func (s *server) addRecommender(r *http.Request, entryID int64) error {
+	f := r.PostForm
+	if len(store.SplitNames(f.Get("people"))) == 0 && strings.TrimSpace(f.Get("free_text")) == "" {
+		return nil
+	}
+	return s.store.AddRecommendation(r.Context(), userID(r), entryID, f.Get("people"), f.Get("free_text"), f.Get("note"), "")
+}
+
+// sharedExternalIDs is what a custom work added from a shared link keeps
+// of it: the BoardGameGeek ID, until BGG is a provider.
+func sharedExternalIDs(link string) map[string]any {
+	if id, err := strconv.ParseInt(sharelink.Parse(link).BGGID(), 10, 64); err == nil {
+		return map[string]any{"bgg": id}
+	}
+	return nil
+}

@@ -236,15 +236,16 @@ func TestBacklogOrder(t *testing.T) {
 	}
 }
 
-// dragRow drags a backlog row by its handle with a finger and drops it at
-// frac (0 top, 1 bottom) of row onto's height.
+// dragRow drags a row of a reorderable list (the backlog, a year ranking)
+// by its handle with a finger and drops it at frac (0 top, 1 bottom) of
+// row onto's height.
 func (s *session) dragRow(id, onto string, frac float64) {
 	s.t.Helper()
-	handle := `ol.backlog ` + row(id) + ` .handle`
+	handle := `ol[data-reorder] ` + row(id) + ` .handle`
 	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
-	args, _ := json.Marshal([]any{handle, `ol.backlog ` + row(onto), frac})
+	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + row(onto), frac})
 	at := step(s, "measure the drag", chromedp.Evaluate[[]float64](`(([h, onto, frac]) => {
-		document.querySelector("ol.backlog").scrollIntoView({block: "center"});
+		document.querySelector("ol[data-reorder]").scrollIntoView({block: "center"});
 		const a = document.querySelector(h).getBoundingClientRect();
 		const b = document.querySelector(onto).getBoundingClientRect();
 		return [a.x + a.width / 2, a.y + a.height / 2, b.y + b.height * frac];

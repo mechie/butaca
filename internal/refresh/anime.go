@@ -65,15 +65,40 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	snapshot, err := json.Marshal(ch)
-	if err != nil {
-		return err
-	}
 	if !ch.HasSeason(seed) {
+		snapshot, err := json.Marshal(ch)
+		if err != nil {
+			return err
+		}
 		// Picked as a show, but a recut or film in its chain: it stays a
 		// show of its own.
 		r.Log.Info("anime walk: the picked entry isn't a season of its chain", "work", w.ID, "anilist", seed)
 		return r.Store.SetAnimeChainSnapshot(ctx, w.ID, snapshot, ch.Open)
+	}
+	ac, err := StoreChain(ch)
+	if err != nil {
+		return err
+	}
+	res, err := r.Store.ApplyAnimeChain(ctx, w.ID, ac)
+	if err != nil {
+		return err
+	}
+	if len(res.Merged) > 0 {
+		r.Log.Info("anime walk: merged shows", "into", res.ShowID, "merged", res.Merged)
+	}
+	return r.QueueChainCovers(ctx, res, ch)
+}
+
+// StoreChain turns a walked chain with seasons into what the store keeps:
+// seasons titled and numbered in order, the root naming the show, the
+// films, and the walk itself as the show's snapshot.
+func StoreChain(ch *anilist.Chain) (store.AnimeChain, error) {
+	if len(ch.Seasons) == 0 {
+		return store.AnimeChain{}, errors.New("anime chain without seasons")
+	}
+	snapshot, err := json.Marshal(ch)
+	if err != nil {
+		return store.AnimeChain{}, err
 	}
 	ac := store.AnimeChain{Open: ch.Open, Snapshot: snapshot}
 	for i, e := range ch.Seasons {
@@ -85,17 +110,17 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	for _, e := range ch.Films {
 		ac.Films = append(ac.Films, chainEntry(e))
 	}
-	res, err := r.Store.ApplyAnimeChain(ctx, w.ID, ac)
-	if err != nil {
-		return err
-	}
-	if len(res.Merged) > 0 {
-		r.Log.Info("anime walk: merged shows", "into", res.ShowID, "merged", res.Merged)
-	}
-	if r.Covers == nil {
+	return ac, nil
+}
+
+// QueueChainCovers queues the covers a stored chain needs: the show's
+// (the root's), if it has none or was newly keyed by the root, and the
+// new films'.
+func (r *Refresher) QueueChainCovers(ctx context.Context, res store.ChainApplied, ch *anilist.Chain) error {
+	if r.Covers == nil || res.ShowID == 0 {
 		return nil
 	}
-	if res.NeedsCover && ch.Seasons[0].Cover != "" {
+	if res.NeedsCover && len(ch.Seasons) > 0 && ch.Seasons[0].Cover != "" {
 		if err := r.QueueCover(ctx, res.ShowID, ch.Seasons[0].Cover, "anilist"); err != nil {
 			return err
 		}
