@@ -114,12 +114,16 @@ var internal = map[string]bool{
 
 // columnExprs replace a column's value. works.metadata is a raw provider
 // snapshot (large, re-fetchable, and TMDB's terms limit how long it may be
-// kept); only the hints the Keep import stored there (under "keep", from
-// the user's own lists) go out. metadata_at dates the snapshot.
+// kept); only the hints an import stored there go out: the Keep
+// import's (under "keep", from the user's own lists) and the AntennaPod
+// import's ("antennapod", from the user's podcast app). metadata_at dates
+// the snapshot.
 var columnExprs = map[string]map[string]string{
 	"works": {
 		"metadata": `CASE WHEN json_type(t.metadata, '$.keep') IS NOT NULL
-			THEN json_object('keep', json(t.metadata -> '$.keep')) END`,
+				THEN json_object('keep', json(t.metadata -> '$.keep'))
+			WHEN json_type(t.metadata, '$.antennapod') IS NOT NULL
+				THEN json_object('antennapod', json(t.metadata -> '$.antennapod')) END`,
 	},
 }
 
