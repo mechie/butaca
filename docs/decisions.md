@@ -5,7 +5,7 @@ owner, dataset or server are recorded privately, not here.
 
 ### 2026-10-28: Year rankings
 A ranking orders some of what a user consumed in a year, per work type
-(`year_ranks`, migration 0007): "Rank" on each type of the year page.
+(`year_ranks`, migration 0011): "Rank" on each type of the year page.
 - **It ranks entries, not passes** (the spec sketched `pass_id`): a
   reread in the same year would otherwise be two items, and board games
   have no passes. The type isn't stored; it's the entry's work's.
