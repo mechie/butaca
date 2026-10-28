@@ -74,6 +74,10 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 			break
 		}
 	}
+	// Shows always wait for review; this one is picked at once.
+	if _, err := m.Accept(ctx, u.ID, matchID(t, st, u.ID, "show:paper-moons"), "tmdb", "201", "user", 1); err != nil {
+		t.Fatal(err)
+	}
 	h := New(Config{
 		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
@@ -103,8 +107,8 @@ func matchID(t *testing.T, st *store.Store, userID int64, key string) int64 {
 func TestReviewQueue(t *testing.T) {
 	alexC, robin, st, alexID := reviewSetup(t)
 
-	// Northbound and Paper Moons matched on their own; Iron Garden found
-	// nothing; the books have no provider here.
+	// Northbound matched on its own and Paper Moons by a pick; Iron
+	// Garden found nothing; the books have no provider here.
 	contains(t, "home", alexC.get("/"), `href="/review"`, "3 imported items need a look.")
 	lacks(t, "robin's home", robin.get("/"), "need a look")
 	list := alexC.get("/review")
