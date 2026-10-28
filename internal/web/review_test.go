@@ -120,7 +120,7 @@ func TestReviewQueue(t *testing.T) {
 	ig := matchID(t, st, alexID, "show:iron-garden")
 	igPath := "/review/" + strconv.FormatInt(ig, 10)
 	item := alexC.get(igPath)
-	contains(t, "item", item, "Iron Garden", "First on your lists in 2024.", "TMDB for now", `name="q" value="Iron Garden"`,
+	contains(t, "item", item, "Iron Garden", "First on your lists in 2024.", "If this one is anime", `name="q" value="Iron Garden"`,
 		`action="`+igPath+`/keep"`)
 	if w := robin.req(http.MethodGet, igPath, nil); w.Code != http.StatusNotFound {
 		t.Errorf("robin saw alex's match: %d", w.Code)

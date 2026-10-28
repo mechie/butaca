@@ -19,12 +19,39 @@
   {{end}}
   {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
   {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
-  {{if eq $m.Type "show"}}<p class="muted">{{t "review.shows_tmdb_only"}}</p>{{end}}
+  {{if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
 </section>
 
 {{with .Data.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
 
 {{if .Data.Open}}
+{{with .Data.Anime}}
+<section class="anime-seasons">
+  <h2>{{t "review.anime.seasons"}}</h2>
+  {{if .Walking}}
+  <p class="meta" role="status">{{t "review.anime.walking"}} <a href="/review/{{$m.ID}}">{{t "action.reload"}}</a></p>
+  {{else if .Error}}
+  <p class="error">{{t (printf "review.anime.error.%s" .Error)}}</p>
+  {{else}}
+  {{with .Picked}}<p>{{t "review.anime.picked" .}}</p>{{end}}
+  <p class="muted">{{t "review.anime.hint"}}</p>
+  <form method="post" action="/review/{{$m.ID}}/seasons" class="stack">
+    <input type="hidden" name="seed" value="{{.Seed}}">
+    {{range .Seasons}}{{$sel := .Selected}}
+    <label><span>{{t "review.anime.list_season" .Number}}{{with .Title}}: {{.}}{{end}}
+      <span class="muted">{{range $i, $p := .Passes}}{{if $i}}; {{end}}{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
+      <select name="season_{{.WorkID}}">
+        <option value="0"{{if not $sel}} selected{{end}}>{{t "review.anime.none"}}</option>
+        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Number}}. {{.Title}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+      </select></label>
+    {{else}}
+    <p class="muted">{{t "review.anime.no_list_seasons"}}</p>
+    {{end}}
+    <button class="primary">{{t "review.anime.accept"}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
 <section>
   <h2>{{t "review.candidates"}}</h2>
   {{template "review_candidates" dict "Items" .Data.Candidates "Match" $m}}
