@@ -10,6 +10,8 @@ permissions:
   contents: read
 
 jobs:
+  # The commands live in the Makefile, which local runs use too. Steps
+  # call its smaller targets so each one's time shows separately.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -17,25 +19,13 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - name: go mod tidy
-        run: go mod tidy -diff
-      - run: go vet ./...
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - name: test
-        run: go test -race ./...
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - run: make lint
+      - run: make test
+      - run: make vuln
 
-  # Browser tests (e2e/, its own module) in the Chrome that getchrome.sh pins,
-  # as local runs use.
+  # Browser tests (e2e/, its own module) in the Chrome that getchrome.sh pins.
   e2e:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -44,17 +34,10 @@ jobs:
           cache-dependency-path: |
             go.sum
             e2e/go.sum
-      - name: go mod tidy
-        run: go mod tidy -diff
-      - run: go vet ./...
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-      - name: chrome
-        run: sh getchrome.sh
-      - name: test
-        run: go test ./...
+      - run: make e2e-lint
+      - run: make e2e-vuln
+      - run: make chrome
+      - run: make e2e-test
         env:
           BUTACA_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
       - if: failure()

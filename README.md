@@ -305,31 +305,28 @@ entries.
 
 ## Development
 
-Go 1.27. No CGO, no Node, no frontend build step.
+Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 
 ```
-go test ./...
-go vet ./...
+make check   # gofmt, go mod tidy, vet, staticcheck, tests with -race, govulncheck
+make e2e     # the same for e2e/, then the browser tests
 ```
 
-CI also runs gofmt, `go mod tidy -diff`, staticcheck, `go test -race` and
-govulncheck; the exact commands and tool versions are in
-`.github/workflows/ci.yml`. govulncheck also runs daily on its own
-(`.github/workflows/security.yml`), and Dependabot watches Go modules,
-Actions and images; see `SECURITY.md`. Tests never touch the network. `research/spike/` is a separate module with
-the SQLite driver comparison; it isn't part of the build.
+Run `make check` before a PR, and `make e2e` too when it touches the UI.
+CI runs the same targets; the `Makefile` has the commands and tool
+versions. Plain `go test ./...` is fine while working; `make test` adds
+the race detector with the flags that keep it fast. govulncheck also runs
+daily on its own (`.github/workflows/security.yml`), and Dependabot
+watches Go modules, Actions and images; see `SECURITY.md`. Tests never
+touch the network. `research/spike/` is a separate module with the SQLite
+driver comparison; it isn't part of the build.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
-phone size. Run them before a PR that touches the UI:
-
-```
-cd e2e && go test ./...
-```
-
-`e2e/getchrome.sh` fetches the Chrome for Testing headless shell that CI
-uses too (version and checksum at the script's top), plus any missing
-libraries, into `~/.cache/butaca-e2e` (no root); rerun it after a bump.
+phone size. `make e2e` runs `e2e/getchrome.sh`, which fetches the pinned
+Chrome for Testing headless shell that CI uses too (version and checksum
+at the script's top), plus any missing libraries, into
+`~/.cache/butaca-e2e` (no root).
 The tests use `BUTACA_E2E_CHROME`, else that copy, else Chrome or Chromium
 on `PATH`, and skip when none is found (CI fails instead). Chrome runs
 sandboxed unless `CI` or `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test
