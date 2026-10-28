@@ -1,0 +1,37 @@
+{{define "content"}}
+{{$d := .Data}}
+<nav class="chips" aria-label="{{t "steam.filter"}}">
+  {{range .Data.Filters}}<a class="chip"{{if eq . $d.Filter}} aria-current="page"{{end}} href="{{if eq . "played"}}/steam{{else}}/steam?show={{.}}{{end}}">{{t (printf "steam.filter.%s" .)}} ({{index $d.Steam.Summary.Counts .}})</a>{{end}}
+</nav>
+<p class="muted">{{t (printf "steam.hint.%s" .Data.Filter)}}</p>
+<ul class="rows">
+  {{range .Data.Games}}
+  <li class="row">
+    <span class="title">{{.Name}}</span>
+    <span class="meta">{{if .Minutes}}{{t "pass.hours" (num .Hours)}} · {{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
+    <div class="actions">
+      {{if .Ignored}}
+      <form method="post" action="/steam/{{.AppID}}/ignore">
+        <input type="hidden" name="show" value="{{$d.Filter}}">
+        <button class="small" name="ignore" value="0">{{t "steam.unignore"}}</button>
+      </form>
+      {{else}}
+      <form method="post" action="/steam/{{.AppID}}/track">
+        <input type="hidden" name="show" value="{{$d.Filter}}">
+        <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
+        <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+        <button class="small" name="then" value="backlog">{{t "steam.track_backlog"}}</button>
+      </form>
+      <form method="post" action="/steam/{{.AppID}}/ignore">
+        <input type="hidden" name="show" value="{{$d.Filter}}">
+        <button class="small" name="ignore" value="1">{{t "steam.ignore"}}</button>
+      </form>
+      {{end}}
+    </div>
+  </li>
+  {{else}}
+  <li class="muted">{{t "steam.empty"}}</li>
+  {{end}}
+</ul>
+{{if not .Data.Steam.SteamID}}<p class="muted"><a href="/settings#steam">{{t "steam.setup"}}</a></p>{{end}}
+{{end}}

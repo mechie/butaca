@@ -44,6 +44,7 @@ var unaudited = map[string]bool{
 	"provider_cache":    true, // provider responses, re-fetchable
 	"provider_state":    true, // provider tokens; may hold secrets
 	"jobs":              true, // background work queue
+	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

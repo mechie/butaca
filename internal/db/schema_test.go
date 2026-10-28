@@ -18,10 +18,14 @@ import (
 //go:embed testdata/seed.sql
 var seedSQL string
 
+//go:embed testdata/seed_steam.sql
+var seedSteamSQL string
+
 func seeded(t *testing.T) *sql.DB {
 	t.Helper()
 	db, _ := migrated(t)
 	mustExec(t, db, seedSQL)
+	mustExec(t, db, seedSteamSQL)
 	return db
 }
 
@@ -342,7 +346,7 @@ func TestLibraryView(t *testing.T) {
 	}
 }
 
-// The example queries in docs/schema.md, run against testdata/seed.sql.
+// The example queries in docs/schema.md, run against testdata/seed*.sql.
 // Each want is the first column of the expected rows, in order.
 func TestSchemaDocExamples(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/schema.md")
@@ -362,6 +366,7 @@ func TestSchemaDocExamples(t *testing.T) {
 		10: {"Harbor Lights"},
 		11: {"Chicago", "Lisbon"},
 		12: {"Deep Field", "Small Hours"},
+		13: {"Lantern Drift"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
@@ -383,8 +388,8 @@ func TestSchemaDocExamples(t *testing.T) {
 			t.Errorf("question %d: got %q", n, got)
 		}
 	}
-	if found != 12 {
-		t.Errorf("found %d example queries, want 12", found)
+	if found != 13 {
+		t.Errorf("found %d example queries, want 13", found)
 	}
 	// Spot checks beyond the first column.
 	if got := column(t, db, `SELECT win_pct FROM (`+exampleQuery(t, doc, 10)+`)`); !slices.Equal(got, []string{"67"}) {

@@ -43,7 +43,8 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared (e.g. an anime show with its films, keyed by `external_ids.anilist`). |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `change_log` | change | See above. |
-| `users` | user | `auth_subject` is the Tailscale login. |
+| `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). |
+| `steam_games` | user × owned Steam app | Rewritten by each Steam sync: `name`, `minutes` (lifetime playtime), `last_played` (UTC), `synced_at`. `igdb_id` is IGDB's game for the app (NULL: none, or not asked yet: `matched_at` NULL). `ignored_at`: hidden from the Steam inbox. Not audited, never deleted: a game missing from the latest sync keeps its older `synced_at`. A game is tracked when the user has a live game entry whose work's `external_ids` has its `steam` app or its `igdb` game; see question 13. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
 and passes, `source_order` (position in the source list).
@@ -215,4 +216,23 @@ FROM v_library l
 WHERE l.user_id = 1 AND l.type = 'podcast'
   AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2025)
 ORDER BY l.title
+```
+
+### 13. Played on Steam but not in the library (the Steam inbox)
+
+Games from the latest sync, not ignored, with no live game entry naming
+their Steam app or IGDB game.
+
+```sql
+SELECT g.name, round(g.minutes / 60.0, 1) AS hours, g.last_played
+FROM steam_games g
+WHERE g.user_id = 1 AND g.minutes > 0 AND g.ignored_at IS NULL
+  AND g.synced_at = (SELECT max(synced_at) FROM steam_games WHERE user_id = g.user_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM library_entries e JOIN works w ON w.id = e.work_id
+    WHERE e.user_id = g.user_id AND e.deleted_at IS NULL AND w.deleted_at IS NULL
+      AND w.type = 'game'
+      AND (CAST(w.external_ids ->> '$.steam' AS TEXT) = CAST(g.app_id AS TEXT)
+        OR CAST(w.external_ids ->> '$.igdb' AS TEXT) = CAST(g.igdb_id AS TEXT)))
+ORDER BY g.last_played DESC
 ```

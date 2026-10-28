@@ -6,8 +6,9 @@
 // Chrome is found through BUTACA_E2E_CHROME, then the cache folder that
 // getchrome.sh fills, then the usual names on PATH. Without one the tests
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
-// BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no provider keys and the
-// tests never search, so nothing leaves the machine.
+// BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no real provider keys and
+// the tests never search; the Steam test points the app at a fake Steam
+// on this machine. Nothing leaves the machine.
 package e2e
 
 import (
@@ -131,7 +132,7 @@ func findChrome() string {
 // startApp runs `butaca serve` on a fresh database with its clock in zone
 // tz, and returns the URL of a proxy in front of it that signs requests
 // in as login.
-func startApp(t *testing.T, tz string) string {
+func startApp(t *testing.T, tz string, env ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -152,6 +153,7 @@ func startApp(t *testing.T, tz string) string {
 		"BUTACA_ALLOWED_LOGINS=" + login,
 		"TZ=" + tz,
 	}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -234,6 +236,7 @@ type session struct {
 type config struct {
 	serverTZ, browserTZ string
 	noJS                bool
+	env                 []string // extra app environment, KEY=value
 }
 
 type option func(*config)
@@ -245,6 +248,12 @@ func zones(server, browser string) option {
 
 // withoutJS turns off JavaScript in the tab.
 func withoutJS(c *config) { c.noJS = true }
+
+// withEnv adds KEY=value settings to the app's environment, e.g. to
+// point a provider at a fake server on this machine.
+func withEnv(kv ...string) option {
+	return func(c *config) { c.env = append(c.env, kv...) }
+}
 
 // start launches an app and opens a tab on it, in its own browser context
 // (no cookies or service workers shared with other tests).
@@ -261,7 +270,7 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base := startApp(t, c.serverTZ)
+	base := startApp(t, c.serverTZ, c.env...)
 
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)

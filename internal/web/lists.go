@@ -464,6 +464,12 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
+	s.renderSettings(w, r, http.StatusOK, "", "")
+}
+
+// renderSettings draws the settings page, with a message ID and the
+// field it's about when a form on it was refused.
+func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int, problem, field string) {
 	type credit struct {
 		provider.Status
 		providerInfo
@@ -476,9 +482,18 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		status = append(status, st)
 	}
-	s.render(w, r, http.StatusOK, "settings", "more", "settings.title", map[string]any{
-		"Locales": i18n.Locales(), "Version": s.Version, "Providers": status,
-	})
+	steam, err := s.steamSettings(r.Context(), r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: map[string]any{
+		"Locales": i18n.Locales(), "Version": s.Version, "Providers": status, "Steam": steam,
+	}}
+	if problem != "" {
+		p.Error = reqCtx(r.Context()).printer.T(problem)
+	}
+	s.renderPage(w, r, code, "settings", p)
 }
 
 func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
