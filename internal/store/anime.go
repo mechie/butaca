@@ -161,7 +161,7 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 			}
 		}
 		for _, sh := range shows[1:] {
-			if err := mergeShow(ctx, tx, target.id, sh.id); err != nil {
+			if err := mergeWorks(ctx, tx, target.id, sh.id); err != nil {
 				return err
 			}
 			res.Merged = append(res.Merged, sh.id)
@@ -269,84 +269,6 @@ func jsonValues(m map[int64]int64) string {
 	}
 	b, _ := json.Marshal(vals)
 	return string(b)
-}
-
-// mergeWork soft-deletes work from as merged into work into.
-func mergeWork(ctx context.Context, tx *sql.Tx, into, from int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE works SET merged_into = ?, deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, into, from)
-	return err
-}
-
-// mergeShow folds show from into show into, once their seasons are
-// sorted out: each user's entry moves over, or, if the user has one for
-// both, everything hanging off it moves into the other; collections that
-// held from hold into.
-func mergeShow(ctx context.Context, tx *sql.Tx, into, from int64) error {
-	type entry struct{ id, user, other int64 }
-	entries, err := queryList(ctx, tx, func(r scanner) (entry, error) {
-		var e entry
-		var other sql.NullInt64
-		err := r.Scan(&e.id, &e.user, &other)
-		e.other = other.Int64
-		return e, err
-	}, `SELECT f.id, f.user_id, (SELECT i.id FROM library_entries i WHERE i.user_id = f.user_id AND i.work_id = ?1 AND i.deleted_at IS NULL)
-		FROM library_entries f WHERE f.work_id = ?2 AND f.deleted_at IS NULL`, into, from)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.other == 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`, into, e.id); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := mergeEntry(ctx, tx, e.other, e.id); err != nil {
-			return err
-		}
-	}
-	for _, q := range []string{
-		// Entries in the Trash follow, so restoring one finds its show.
-		`UPDATE library_entries SET work_id = :into, updated_at = ` + nowSQL + ` WHERE work_id = :from AND deleted_at IS NOT NULL AND merged_into IS NULL`,
-		`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) SELECT collection_id, :into, position FROM collection_works WHERE work_id = :from`,
-		`DELETE FROM collection_works WHERE work_id = :from`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, sql.Named("into", into), sql.Named("from", from)); err != nil {
-			return err
-		}
-	}
-	return mergeWork(ctx, tx, into, from)
-}
-
-// mergeEntry moves everything hanging off entry from (one user's) into
-// entry into, the way a person merge does: passes, activity,
-// recommendations, plays and tags move; into keeps its own notes, score
-// and backlog place, taking from's where it has none; from is
-// soft-deleted with merged_into set.
-func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
-	for _, q := range []string{
-		`UPDATE passes SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
-		`UPDATE activity SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
-		`UPDATE recommendations SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
-		`UPDATE plays SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
-		`INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) SELECT :into, tag_id FROM entry_tags WHERE entry_id = :from`,
-		`DELETE FROM entry_tags WHERE entry_id = :from`,
-		`UPDATE library_entries AS i SET
-			notes = CASE WHEN coalesce(i.notes, '') = '' THEN f.notes
-				WHEN coalesce(f.notes, '') IN ('', i.notes) THEN i.notes ELSE i.notes || char(10) || char(10) || f.notes END,
-			score = coalesce(i.score, f.score),
-			backlog_rank = CASE WHEN i.in_backlog = 0 AND f.in_backlog = 1 THEN f.backlog_rank ELSE i.backlog_rank END,
-			in_backlog = max(i.in_backlog, f.in_backlog),
-			updated_at = ` + nowSQL + `
-			FROM (SELECT notes, score, in_backlog, backlog_rank FROM library_entries WHERE id = :from) AS f
-			WHERE i.id = :into`,
-		`UPDATE library_entries SET merged_into = :into, deleted_at = ` + nowSQL + `, updated_at = ` + nowSQL + ` WHERE id = :from`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, sql.Named("into", into), sql.Named("from", from)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // AnimeShowsToWalk returns the AniList shows due a walk: never walked
