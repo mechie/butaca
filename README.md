@@ -7,8 +7,8 @@ to be installed on a phone as a PWA and reached over a tailnet only.
 Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
 dates, scores, companions and recommenders, keep a ranked backlog (drag
 to reorder), filter the library and save views, browse by year, manage
-people and aliases, group works into collections, undo changes, and restore from the Trash.
-Installable as a PWA. **M2** (metadata) is under way: movies and shows
+people and aliases, group works into collections, undo changes, restore from the Trash,
+and download all your data as JSON or CSV. Installable as a PWA. **M2** (metadata) is under way: movies and shows
 come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime shows and films
@@ -32,13 +32,14 @@ butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) 
 butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
 butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
 butaca import keep -rollback -login L          trash everything a Keep import created
+butaca export -login L [-format json|csv] [-o FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```
 
 In the container: `docker exec butaca butaca sql "SELECT * FROM v_library"`.
 [`docs/schema.md`](docs/schema.md) describes the tables and views, with
-example queries.
+example queries, and the export format.
 
 `butaca sql` opens the database with `mode=ro` and `query_only`, sets
 `SQLITE_LIMIT_ATTACHED` to 0, installs an authorizer that allows only
@@ -210,7 +211,8 @@ pacing, backoff, circuit breaker, response cache) with one package per
 provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
 `internal/refresh` (background refreshes and cover retries),
-`internal/keep` (reads Google Keep exports for the migration).
+`internal/keep` (reads Google Keep exports for the migration),
+`internal/export` (one user's data as JSON or CSV).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A

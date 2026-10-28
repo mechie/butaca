@@ -23,8 +23,9 @@ matching those works to providers through the review queue. Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Collections are in (by hand
 and from the Keep import; provider-filled ones later). The Steam
-import is in (daily sync, inbox, hours onto first playthroughs). Left in
-M4: BGG (token pending). Read `docs/research/providers.md` first.
+import is in (daily sync, inbox, hours onto first playthroughs), and so is
+the full export (`butaca export`, Settings; its CSV import isn't built).
+Left in M4: BGG (token pending). Read `docs/research/providers.md` first.
 
 ## Read first
 

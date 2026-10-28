@@ -236,3 +236,35 @@ WHERE g.user_id = 1 AND g.minutes > 0 AND g.ignored_at IS NULL
         OR CAST(w.external_ids ->> '$.igdb' AS TEXT) = CAST(g.igdb_id AS TEXT)))
 ORDER BY g.last_played DESC
 ```
+
+## Export
+
+`butaca export -login L [-format json|csv] [-o FILE]`, or the links in
+Settings, write one user's data in a portable form (the SQLite file stays
+the complete export). Built in `internal/export`.
+
+- **What's in it.** The user's row in `users`, their rows of every user
+  table, and the catalog rows those reference: the works of their entries
+  and collections, each work's parent and seasons, and shared collections
+  holding any of their works. Trashed rows are included, with
+  `deleted_at`. Never another user's rows.
+- **What's left out.** `change_log`, `jobs`, `provider_cache`,
+  `provider_state` and `schema_migrations`; generated columns
+  (`*_year`); `works.metadata_at`; and `works.metadata` except the Keep
+  import's hints (`{"keep": {...}}`): provider snapshots can be fetched
+  again from the external IDs, and TMDB's terms limit how long they may
+  be kept. Covers aren't included.
+- **Rows keep their IDs** and the foreign keys between them, so an import
+  can remap them. Columns are the table's, in schema order, minus the
+  above; look them up by name, since a migration may add some.
+- **JSON**: one object, `{"format": "butaca-export", "version": 1,
+  "schema_version": N, "exported_at": "...Z", "user_id": N, "tables":
+  {"users": [{...}], "works": [...], ...}}`. Every exported table is
+  present, in an order where each row's references come first. NULL is
+  `null`; JSON columns (`external_ids`, `details`, `metadata`) are
+  embedded as JSON; booleans stay `0`/`1`.
+- **CSV**: a zip of `<table>.csv` files (a header row of column names,
+  then rows) and `manifest.json` (the same header fields, and per table
+  its file, columns with `type` and `not_null`, and row count). An empty
+  field is NULL in a nullable column; JSON columns hold JSON text.
+- `version` changes only when a reader would misread the old shape.

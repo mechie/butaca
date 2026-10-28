@@ -54,6 +54,7 @@ commands:
   sql QUERY    run one read-only query and print the result
   restore FILE replace the database with a snapshot (app must be stopped)
   import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
+  export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
 
@@ -114,6 +115,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "import":
 		err = importCmd(ctx, cfg, rest, stdout, stderr)
+	case "export":
+		err = exportCmd(ctx, cfg, rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
 	case "version":
