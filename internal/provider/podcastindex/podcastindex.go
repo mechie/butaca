@@ -110,6 +110,24 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 	return out, nil
 }
 
+// ByFeedURL finds the podcast whose feed is at feedURL (as an AntennaPod
+// backup names it): provider.ErrNotFound if Podcast Index doesn't know
+// that URL.
+func (s *Source) ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error) {
+	var resp struct {
+		Feed json.RawMessage `json:"feed"`
+	}
+	if _, err := s.get(ctx, "/podcasts/byfeedurl", url.Values{"url": {feedURL}}, fetchTTL, &resp); err != nil {
+		return provider.Candidate{}, err
+	}
+	// An unknown URL comes back as an empty list, as an unknown ID does.
+	var f feed
+	if len(resp.Feed) == 0 || resp.Feed[0] != '{' || json.Unmarshal(resp.Feed, &f) != nil || f.ID == 0 {
+		return provider.Candidate{}, provider.ErrNotFound
+	}
+	return f.candidate(), nil
+}
+
 // Fetch returns one podcast by feed ID.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	n, err := strconv.ParseInt(id, 10, 64)

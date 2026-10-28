@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
@@ -299,5 +300,66 @@ func TestAutoAccept(t *testing.T) {
 	}
 	if autoAccept("show", false, clear) {
 		t.Error("a show was accepted without review")
+	}
+}
+
+// feedFake is a podcast source that also looks feeds up by URL.
+type feedFake struct {
+	*fake
+	urls map[string]string // feed URL → ID
+}
+
+func (f *feedFake) ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error) {
+	if id, ok := f.urls[feedURL]; ok {
+		for _, w := range f.works {
+			if w.ID == id {
+				return w.Candidate, nil
+			}
+		}
+	}
+	return provider.Candidate{}, provider.ErrNotFound
+}
+
+func TestMatchByFeedURL(t *testing.T) {
+	s := newSetup(t)
+	ctx := t.Context()
+	pi := &feedFake{
+		fake: &fake{id: "podcastindex", types: []string{"podcast"}, works: []provider.Work{
+			work("podcastindex", "5001", "podcast", "Small Hours", "", "Night Owl Audio"),
+		}},
+		urls: map[string]string{"https://feeds.example.com/small-hours.rss": "5001"},
+	}
+	s.m.Sources = append(s.m.Sources, pi)
+	pod := func(title, feed string) antennapod.Podcast {
+		return antennapod.Podcast{Feed: antennapod.Feed{URL: feed, Title: title}, Status: "paused", Started: "2025-01-01", Years: []int{2025}}
+	}
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		// A title the search wouldn't settle, but a known feed.
+		pod("Small Hours (after midnight)", "https://feeds.example.com/small-hours.rss"),
+		pod("Unlisted Show", "https://feeds.example.com/unlisted.rss"),
+	}}
+	if _, err := s.store.ImportAntennaPod(ctx, s.user, plan, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms, err := s.store.Matches(ctx, s.user, store.MatchAccepted, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(ms, func(m store.Match) bool { return m.Source == "podcastindex" }); i < 0 || ms[i].SourceID != "5001" || ms[i].Title != "Small Hours" {
+		t.Errorf("accepted %+v", ms)
+	}
+	if !slices.Equal(pi.searches, []string{"Unlisted Show"}) {
+		t.Errorf("searched for %v (the known feed needs no search)", pi.searches)
+	}
+	review, err := s.store.Matches(ctx, s.user, store.MatchReview, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Title == "Unlisted Show" }) {
+		t.Errorf("review %+v", review)
 	}
 }
