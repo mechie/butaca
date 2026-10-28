@@ -31,7 +31,9 @@
   }
 
   // Drag a row by its handle; on drop, tell the server which row it now
-  // sits above. Pointer events cover touch and mouse.
+  // sits above. Pointer events cover touch and mouse. The list captures
+  // the pointer, not the handle: moving the row in the DOM would release
+  // the handle's capture and lose the rest of the gesture.
   function reorder(list) {
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
@@ -43,15 +45,16 @@
       h.textContent = "\u283f";
       li.insertBefore(h, li.firstChild);
       h.addEventListener("pointerdown", function (ev) {
-        drag(ev, h, li);
+        drag(ev, li);
       });
     });
-    function drag(ev, h, li) {
+    function drag(ev, li) {
       ev.preventDefault();
-      h.setPointerCapture(ev.pointerId);
+      list.setPointerCapture(ev.pointerId);
       li.classList.add("dragging");
       var from = li.nextElementSibling;
       function move(e) {
+        if (e.pointerId !== ev.pointerId) return;
         if (e.clientY < 40) window.scrollBy(0, -12);
         if (e.clientY > window.innerHeight - 100) window.scrollBy(0, 12);
         rows().some(function (r) {
@@ -62,10 +65,11 @@
           return true;
         });
       }
-      function end() {
-        h.removeEventListener("pointermove", move);
-        h.removeEventListener("pointerup", end);
-        h.removeEventListener("pointercancel", end);
+      function end(e) {
+        if (e.pointerId !== ev.pointerId) return;
+        list.removeEventListener("pointermove", move);
+        list.removeEventListener("pointerup", end);
+        list.removeEventListener("pointercancel", end);
         li.classList.remove("dragging");
         var next = li.nextElementSibling;
         if (next === from) return;
@@ -88,9 +92,9 @@
             location.reload();
           });
       }
-      h.addEventListener("pointermove", move);
-      h.addEventListener("pointerup", end);
-      h.addEventListener("pointercancel", end);
+      list.addEventListener("pointermove", move);
+      list.addEventListener("pointerup", end);
+      list.addEventListener("pointercancel", end);
     }
   }
 })();
