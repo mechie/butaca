@@ -1,0 +1,940 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/mechie/butaca/docs"
+	"github.com/mechie/butaca/internal/db"
+	"github.com/ncruces/go-sqlite3"
+)
+
+// Library is one user's library, read through a connection from
+// db.OpenReadOnly. Its task tools only ever return that user's rows; the
+// query tool runs any read-only SQL on the whole file, like `butaca sql`.
+type Library struct {
+	DB   *sql.DB
+	User User
+}
+
+// User is the person whose library the tools read.
+type User struct {
+	ID          int64
+	DisplayName string
+}
+
+// FindUser returns the user with this login (users.auth_subject), or with
+// no login the only user, if there is exactly one.
+func FindUser(ctx context.Context, d *sql.DB, login string) (User, error) {
+	var u User
+	if login != "" {
+		err := d.QueryRowContext(ctx, `SELECT id, display_name FROM users WHERE auth_subject = ?`, login).Scan(&u.ID, &u.DisplayName)
+		if errors.Is(err, sql.ErrNoRows) {
+			return u, fmt.Errorf("no user with login %q", login)
+		}
+		return u, err
+	}
+	rows, err := d.QueryContext(ctx, `SELECT id, display_name FROM users ORDER BY id LIMIT 2`)
+	if err != nil {
+		return u, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		if err := rows.Scan(&u.ID, &u.DisplayName); err != nil {
+			return u, err
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return u, err
+	}
+	switch n {
+	case 0:
+		return u, errors.New("the database has no users yet")
+	case 1:
+		return u, nil
+	}
+	return User{}, errors.New("the database has several users: pass -login")
+}
+
+// Limits on what the tools return, to keep answers small.
+const (
+	defaultListRows = 50
+	maxListRows     = 500
+	defaultSQLRows  = 100
+	maxSQLRows      = 1000
+	maxSQLCell      = 2000      // runes per cell in query results
+	maxNotes        = 4000      // runes of a pass's notes in entry
+	maxOutput       = 100 << 10 // bytes of one query result
+)
+
+var (
+	workTypes  = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}
+	statuses   = []string{"in_progress", "paused", "done", "dropped", "none"}
+	searchSort = []string{"score", "title", "recent", "added"}
+)
+
+// NewServer returns an MCP server offering the library's tools.
+func (l *Library) NewServer(version string) *Server {
+	return &Server{
+		Name: "butaca", Title: "Butaca", Version: version,
+		Instructions: l.instructions(),
+		Tools:        l.Tools(),
+		Resources: []Resource{{
+			URI: "butaca://docs/schema.md", Name: "schema.md", Title: "Butaca schema",
+			Description: "The database's tables and views in plain words, with example queries.",
+			MIMEType:    "text/markdown", Text: docs.Schema,
+		}},
+	}
+}
+
+func (l *Library) instructions() string {
+	return fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, read-only.
+Prefer the task tools: search_library, entry, year_summary, person and backlog answer most questions in one call.
+For anything else, read schema once, then use query (SQL against the v_* views, with user_id = %d).
+Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName, l.User.ID)
+}
+
+// Tools returns the library's tools.
+func (l *Library) Tools() []Tool {
+	typeProp := map[string]any{"type": "string", "enum": workTypes, "description": "Work type. A show's seasons belong to the show's entry."}
+	return []Tool{
+		{
+			Name:  "search_library",
+			Title: "Search the library",
+			Description: "Find entries in the library by title, type, status, year, score, tag or backlog. " +
+				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, and whether it's in the backlog. " +
+				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
+			InputSchema: object(map[string]any{
+				"title":      map[string]any{"type": "string", "description": "Part of the title or original title, case-insensitive."},
+				"type":       typeProp,
+				"status":     map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
+				"year":       map[string]any{"type": "integer", "description": "Consumed in this year."},
+				"min_score":  map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
+				"tag":        map[string]any{"type": "string"},
+				"in_backlog": map[string]any{"type": "boolean"},
+				"sort":       map[string]any{"type": "string", "enum": searchSort, "description": "score (default, best first), title, recent (last consumed first), added (newest first)."},
+				"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
+			}),
+			Call: l.searchLibrary,
+		},
+		{
+			Name:  "entry",
+			Title: "One entry in detail",
+			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, " +
+				"and each pass (each time it was consumed: dates, score, companions, format, platform, hours, venue, notes). " +
+				"Give id (from another tool) or title; an ambiguous title lists the matches.",
+			InputSchema: object(map[string]any{
+				"id":    map[string]any{"type": "integer", "description": "Entry id."},
+				"title": map[string]any{"type": "string", "description": "Exact title, or part of it."},
+			}),
+			Call: l.entry,
+		},
+		{
+			Name:  "year_summary",
+			Title: "A year in review",
+			Description: "What was consumed in a year: counts, status and average score per type, then each entry with its status, score, " +
+				"finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked).",
+			InputSchema: object(map[string]any{
+				"year": map[string]any{"type": "integer"},
+				"type": typeProp,
+			}, "year"),
+			Call: l.yearSummary,
+		},
+		{
+			Name:  "person",
+			Title: "A person's recommendations and shared passes",
+			Description: "What a person recommended (with the user's scores and their average) and what the user watched, read or played with them (and in which years). " +
+				"name matches a person's name or alias, case-insensitive; an alias can name a group. Unknown names list the people known.",
+			InputSchema: object(map[string]any{
+				"name": map[string]any{"type": "string"},
+				"type": typeProp,
+				"year": map[string]any{"type": "integer", "description": "Only shared passes in this year."},
+			}, "name"),
+			Call: l.person,
+		},
+		{
+			Name:        "backlog",
+			Title:       "The backlog",
+			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each.",
+			InputSchema: object(map[string]any{
+				"type":  typeProp,
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
+			}),
+			Call: l.backlog,
+		},
+		{
+			Name:  "schema",
+			Title: "Database schema guide",
+			Description: "The database's tables and views in plain words, its conventions (fuzzy dates, soft delete, year membership) and worked SQL examples. " +
+				"Read it before writing SQL for query.",
+			InputSchema: object(nil),
+			Call:        l.schema,
+		},
+		{
+			Name:  "query",
+			Title: "Run read-only SQL",
+			Description: fmt.Sprintf("Run one read-only SQLite statement and get a tab-separated table. Use it when the task tools can't answer. "+
+				"Read schema first. Filter by user_id = %d and prefer the v_* views (they skip deleted rows). "+
+				"Writes, ATTACH and setting pragmas are refused. Long cells are cut; at most %d rows.", l.User.ID, maxSQLRows),
+			InputSchema: object(map[string]any{
+				"sql":   map[string]any{"type": "string"},
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxSQLRows, "description": fmt.Sprintf("Rows to return; default %d.", defaultSQLRows)},
+			}, "sql"),
+			Call: l.query,
+		},
+	}
+}
+
+func object(props map[string]any, required ...string) map[string]any {
+	if props == nil {
+		props = map[string]any{}
+	}
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// decodeArgs reads a tool's arguments, refusing unknown ones so a typo
+// isn't silently ignored.
+func decodeArgs(raw json.RawMessage, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	return nil
+}
+
+func checkEnum(name, v string, allowed []string) error {
+	if v != "" && !slices.Contains(allowed, v) {
+		return fmt.Errorf("%s must be one of %s", name, strings.Join(allowed, ", "))
+	}
+	return nil
+}
+
+func listLimit(n int) (int, error) {
+	switch {
+	case n == 0:
+		return defaultListRows, nil
+	case n < 0 || n > maxListRows:
+		return 0, fmt.Errorf("limit must be between 1 and %d", maxListRows)
+	}
+	return n, nil
+}
+
+// likePattern matches s anywhere, with LIKE's wildcards escaped (use
+// ESCAPE '\').
+func likePattern(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
+}
+
+// rows runs a query and returns its rows with every value as text, ""
+// for NULL.
+func (l *Library) rows(ctx context.Context, q string, args ...any) ([][]string, error) {
+	rs, err := l.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	cols, err := rs.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out [][]string
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	for rs.Next() {
+		if err := rs.Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		row := make([]string, len(cols))
+		for i, v := range vals {
+			switch v := v.(type) {
+			case nil:
+			case []byte:
+				row[i] = string(v)
+			case string:
+				row[i] = v
+			default:
+				row[i] = db.CellText(v)
+			}
+		}
+		out = append(out, row)
+	}
+	return out, rs.Err()
+}
+
+// table writes rows as tab-separated lines under a header, with newlines
+// and tabs in values escaped so each row stays on one line.
+func table(b *strings.Builder, header []string, rows [][]string) {
+	b.WriteString(strings.Join(header, "\t"))
+	b.WriteByte('\n')
+	for _, r := range rows {
+		for i, v := range r {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			b.WriteString(db.CellText(v))
+		}
+		b.WriteByte('\n')
+	}
+}
+
+// cut shortens s to at most n runes, saying how much was left out.
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n]) + fmt.Sprintf("…[+%d chars]", len(r)-n)
+}
+
+func span(first, last string) string {
+	if first == "" || first == last {
+		return first
+	}
+	return first + "-" + last
+}
+
+func status(s, ongoing string) string {
+	if s == "" {
+		s = "none"
+	}
+	if ongoing == "1" {
+		s += " (ongoing)"
+	}
+	return s
+}
+
+func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Title     string `json:"title"`
+		Type      string `json:"type"`
+		Status    string `json:"status"`
+		Year      int    `json:"year"`
+		MinScore  int    `json:"min_score"`
+		Tag       string `json:"tag"`
+		InBacklog *bool  `json:"in_backlog"`
+		Sort      string `json:"sort"`
+		Limit     int    `json:"limit"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	limit, err := listLimit(a.Limit)
+	if err != nil {
+		return "", err
+	}
+	if err := errors.Join(checkEnum("type", a.Type, workTypes), checkEnum("status", a.Status, statuses),
+		checkEnum("sort", a.Sort, searchSort)); err != nil {
+		return "", err
+	}
+	where := []string{"l.user_id = ?"}
+	args := []any{l.User.ID}
+	add := func(cond string, v ...any) {
+		where = append(where, cond)
+		args = append(args, v...)
+	}
+	if t := strings.TrimSpace(a.Title); t != "" {
+		p := likePattern(t)
+		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')`, p, p)
+	}
+	if a.Type != "" {
+		add("l.type = ?", a.Type)
+	}
+	switch a.Status {
+	case "":
+	case "none":
+		add("l.status IS NULL")
+	default:
+		add("l.status = ?", a.Status)
+	}
+	if a.Year != 0 {
+		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)", a.Year)
+	}
+	if a.MinScore != 0 {
+		add("l.score >= ?", a.MinScore)
+	}
+	if a.Tag != "" {
+		add(`EXISTS (SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
+			WHERE et.entry_id = l.entry_id AND t.deleted_at IS NULL AND t.user_id = l.user_id AND t.name = ?)`, a.Tag)
+	}
+	if a.InBacklog != nil {
+		add("l.in_backlog = ?", *a.InBacklog)
+	}
+	order := "l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id"
+	switch a.Sort {
+	case "title":
+		order = "l.title COLLATE NOCASE, l.entry_id"
+	case "recent":
+		order = "l.last_year DESC NULLS LAST, l.last_finished DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id"
+	case "added":
+		order = "l.added_at DESC, l.entry_id DESC"
+	}
+	rows, err := l.rows(ctx, `
+		SELECT l.entry_id, l.title, l.type, l.release_year, l.status, l.ongoing, l.score,
+		       l.first_year, l.last_year, l.in_backlog, count(*) OVER ()
+		FROM v_library l
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY `+order+`
+		LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "No entries match.", nil
+	}
+	out := make([][]string, len(rows))
+	for i, r := range rows {
+		backlog := ""
+		if r[9] == "1" {
+			backlog = "yes"
+		}
+		out[i] = []string{r[0], r[1], r[2], r[3], status(r[4], r[5]), r[6], span(r[7], r[8]), backlog}
+	}
+	var b strings.Builder
+	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog"}, out)
+	footer(&b, len(rows), rows[0][10], "entries")
+	return b.String(), nil
+}
+
+// footer says how many rows were shown out of how many.
+func footer(b *strings.Builder, shown int, total, noun string) {
+	if strconv.Itoa(shown) == total {
+		fmt.Fprintf(b, "%s %s.\n", total, noun)
+		return
+	}
+	fmt.Fprintf(b, "First %d of %s %s; narrow the filters or raise limit.\n", shown, total, noun)
+}
+
+func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		ID    int64  `json:"id"`
+		Title string `json:"title"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	const cols = `l.entry_id, l.title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
+		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id, substr(l.added_at, 1, 10)`
+	var rows [][]string
+	var err error
+	switch t := strings.TrimSpace(a.Title); {
+	case a.ID != 0:
+		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, a.ID)
+	case t != "":
+		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.title = ? COLLATE NOCASE
+			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t)
+		if err == nil && len(rows) == 0 {
+			rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+				AND (l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')
+				ORDER BY l.title COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t))
+		}
+	default:
+		return "", errors.New("give id or title")
+	}
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case len(rows) == 0:
+		return "", errors.New("no such entry; try search_library")
+	case len(rows) > 1:
+		var b strings.Builder
+		b.WriteString("Several entries match; call entry again with an id.\n")
+		out := make([][]string, 0, len(rows))
+		for _, r := range rows[:min(len(rows), 20)] {
+			out = append(out, []string{r[0], r[1], r[2], r[3]})
+		}
+		table(&b, []string{"entry", "title", "type", "released"}, out)
+		if len(rows) > 20 {
+			b.WriteString("More match; use a longer title.\n")
+		}
+		return b.String(), nil
+	}
+	e := rows[0]
+	id := e[0]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s", db.CellText(e[1]), e[2])
+	if e[3] != "" {
+		fmt.Fprintf(&b, ", %s", e[3])
+	}
+	fmt.Fprintf(&b, "), entry %s\n", id)
+	line := func(k, v string) {
+		if v != "" {
+			fmt.Fprintf(&b, "%s: %s\n", k, db.CellText(v))
+		}
+	}
+	line("original title", e[4])
+	line("status", status(e[5], e[6]))
+	line("score", e[7])
+	line("passes", e[8])
+	if e[9] != "" && e[9] != "0" {
+		line("seasons done", e[10]+" of "+e[9])
+	}
+	if e[11] == "1" {
+		line("in backlog", "yes")
+	}
+	line("added", e[15])
+	line("tags", e[13])
+	line("notes", cut(e[12], maxNotes))
+
+	recs, err := l.rows(ctx, `
+		SELECT coalesce(pe.name, r.free_text, '?'), r.date, r.note
+		FROM recommendations r LEFT JOIN people pe ON pe.id = r.person_id AND pe.deleted_at IS NULL
+		WHERE r.entry_id = ? AND r.deleted_at IS NULL ORDER BY r.id`, id)
+	if err != nil {
+		return "", err
+	}
+	var parts []string
+	for _, r := range recs {
+		s := r[0]
+		var extra []string
+		for _, x := range r[1:] {
+			if x != "" {
+				extra = append(extra, x)
+			}
+		}
+		if len(extra) > 0 {
+			s += " (" + strings.Join(extra, "; ") + ")"
+		}
+		parts = append(parts, s)
+	}
+	line("recommended by", strings.Join(parts, ", "))
+
+	colls, err := l.rows(ctx, `
+		SELECT c.name || ' (' || c.kind || ')'
+		FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		WHERE cw.work_id = ? AND c.deleted_at IS NULL AND (c.user_id = ? OR c.user_id IS NULL)
+		ORDER BY c.name, c.id`, e[14], l.User.ID)
+	if err != nil {
+		return "", err
+	}
+	line("collections", joinFirst(colls))
+
+	acts, err := l.rows(ctx, `SELECT date FROM activity WHERE entry_id = ? AND deleted_at IS NULL ORDER BY date, id`, id)
+	if err != nil {
+		return "", err
+	}
+	line("activity", joinFirst(acts))
+
+	plays, err := l.rows(ctx, `SELECT count(*), min(date), max(date) FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, id)
+	if err != nil {
+		return "", err
+	}
+	if p := plays[0]; p[0] != "0" {
+		line("plays", p[0]+" ("+span(p[1], p[2])+")")
+	}
+
+	passes, err := l.rows(ctx, `
+		SELECT p.id, s.sort_index, p.status, p.ongoing, p.is_repeat, p.started, p.finished, p.score,
+		  (SELECT group_concat(name, ', ') FROM (SELECT pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
+		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name)),
+		  p.format, p.platform, p.completion, p.hours, p.progress, p.details, p.notes
+		FROM v_passes p LEFT JOIN works s ON s.id = p.season_work_id
+		WHERE p.entry_id = ?
+		ORDER BY s.sort_index NULLS FIRST, coalesce(p.started, p.finished) NULLS LAST, p.id`, id)
+	if err != nil {
+		return "", err
+	}
+	if len(passes) > 0 {
+		out := make([][]string, len(passes))
+		for i, p := range passes {
+			st := status(p[2], p[3])
+			if p[4] == "1" {
+				st += " (repeat)"
+			}
+			var det []string
+			for j, k := range []string{"format", "platform", "completion", "hours", "progress"} {
+				if v := p[9+j]; v != "" {
+					det = append(det, k+"="+v)
+				}
+			}
+			det = append(det, detailsText(p[14])...)
+			out[i] = []string{p[0], p[1], st, p[5], p[6], p[7], p[8], strings.Join(det, "; "), cut(p[15], maxNotes)}
+		}
+		b.WriteString("passes:\n")
+		table(&b, []string{"pass", "season", "status", "started", "finished", "score", "with", "details", "notes"}, out)
+	}
+	return b.String(), nil
+}
+
+func joinFirst(rows [][]string) string {
+	vals := make([]string, len(rows))
+	for i, r := range rows {
+		vals[i] = r[0]
+	}
+	return strings.Join(vals, ", ")
+}
+
+// detailsText flattens a pass's details JSON (city, venue, performers)
+// into key=value pairs, keys sorted.
+func detailsText(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(s), &m) != nil {
+		return []string{"details=" + s}
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		v := m[k]
+		var text string
+		switch v := v.(type) {
+		case string:
+			text = v
+		default:
+			j, _ := json.Marshal(v)
+			text = string(j)
+		}
+		out = append(out, k+"="+text)
+	}
+	return out
+}
+
+func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Year int    `json:"year"`
+		Type string `json:"type"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	if a.Year < 1000 || a.Year > 2999 {
+		return "", errors.New("year must be between 1000 and 2999")
+	}
+	if err := checkEnum("type", a.Type, workTypes); err != nil {
+		return "", err
+	}
+	// Ranks count only entries that are live and in the year, as on the
+	// year page; position is per work type.
+	rows, err := l.rows(ctx, `
+		WITH y AS (SELECT DISTINCT entry_id FROM v_entry_years WHERE year = ?1),
+		ranked AS (
+		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
+		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
+		  WHERE r.user_id = ?2 AND r.year = ?1 AND r.entry_id IN (SELECT entry_id FROM y))
+		SELECT l.type, rk.pos, l.entry_id, l.title, l.status, l.ongoing, l.score,
+		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1),
+		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1)
+		FROM v_library l LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
+		WHERE l.user_id = ?2 AND l.entry_id IN (SELECT entry_id FROM y) AND (?3 = '' OR l.type = ?3)
+		ORDER BY l.type, rk.pos NULLS LAST, l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`,
+		a.Year, l.User.ID, a.Type)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return fmt.Sprintf("Nothing recorded in %d.", a.Year), nil
+	}
+	type group struct {
+		typ      string
+		rows     [][]string
+		statuses map[string]int
+		sum, n   int
+	}
+	var groups []*group
+	for _, r := range rows {
+		if len(groups) == 0 || groups[len(groups)-1].typ != r[0] {
+			groups = append(groups, &group{typ: r[0], statuses: map[string]int{}})
+		}
+		g := groups[len(groups)-1]
+		g.statuses[status(r[4], "")]++
+		if s, err := strconv.Atoi(r[6]); err == nil {
+			g.sum += s
+			g.n++
+		}
+		when := r[7]
+		if r[8] != "0" {
+			when = r[8] + " plays"
+		}
+		g.rows = append(g.rows, []string{r[1], r[2], r[3], status(r[4], r[5]), r[6], when})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
+	for _, g := range groups {
+		fmt.Fprintf(&b, "%s: %d (", g.typ, len(g.rows))
+		for i, st := range slices.Sorted(maps.Keys(g.statuses)) {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "%s %d", st, g.statuses[st])
+		}
+		b.WriteString(")")
+		if g.n > 0 {
+			fmt.Fprintf(&b, ", average score %.1f of %d scored", float64(g.sum)/float64(g.n), g.n)
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range groups {
+		fmt.Fprintf(&b, "\n%s:\n", g.typ)
+		table(&b, []string{"rank", "entry", "title", "status", "score", "finished"}, g.rows)
+	}
+	return b.String(), nil
+}
+
+func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+		Year int    `json:"year"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		return "", errors.New("name is required")
+	}
+	if err := checkEnum("type", a.Type, workTypes); err != nil {
+		return "", err
+	}
+	people, err := l.rows(ctx, `
+		SELECT id, name, notes FROM people
+		WHERE user_id = ?1 AND deleted_at IS NULL AND (name = ?2 COLLATE NOCASE
+		  OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND alias = ?2))
+		ORDER BY name COLLATE NOCASE, id`, l.User.ID, name)
+	if err == nil && len(people) == 0 {
+		people, err = l.rows(ctx, `
+			SELECT id, name, notes FROM people
+			WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\'
+			ORDER BY name COLLATE NOCASE, id`, l.User.ID, likePattern(name))
+	}
+	if err != nil {
+		return "", err
+	}
+	if len(people) == 0 {
+		known, err := l.rows(ctx, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
+			ORDER BY name COLLATE NOCASE, id LIMIT 101`, l.User.ID)
+		if err != nil {
+			return "", err
+		}
+		if len(known) == 0 {
+			return "", errors.New("no people recorded")
+		}
+		msg := "no person matches " + strconv.Quote(name) + "; known people: " + joinFirst(known[:min(len(known), 100)])
+		if len(known) > 100 {
+			msg += ", …"
+		}
+		return "", errors.New(msg)
+	}
+	const maxPeople = 5
+	var b strings.Builder
+	if len(people) > maxPeople {
+		fmt.Fprintf(&b, "%d people match; showing the first %d. Use a full name.\n\n", len(people), maxPeople)
+		people = people[:maxPeople]
+	}
+	for i, p := range people {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		if err := l.writePerson(ctx, &b, p, a.Type, a.Year); err != nil {
+			return "", err
+		}
+	}
+	return b.String(), nil
+}
+
+func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []string, typ string, year int) error {
+	id := p[0]
+	aliases, err := l.rows(ctx, `SELECT alias FROM person_aliases WHERE user_id = ? AND person_id = ? ORDER BY alias`, l.User.ID, id)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(b, "%s (person %s)\n", db.CellText(p[1]), id)
+	if len(aliases) > 0 {
+		fmt.Fprintf(b, "aliases: %s\n", db.CellText(joinFirst(aliases)))
+	}
+	if p[2] != "" {
+		fmt.Fprintf(b, "notes: %s\n", db.CellText(cut(p[2], maxNotes)))
+	}
+
+	recs, err := l.rows(ctx, `
+		SELECT l.entry_id, l.title, l.type, l.status, l.ongoing, l.score
+		FROM v_library l
+		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2) AND l.entry_id IN (
+		  SELECT r.entry_id FROM recommendations r WHERE r.person_id = ?3 AND r.deleted_at IS NULL)
+		ORDER BY l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id)
+	if err != nil {
+		return err
+	}
+	sum, n := 0, 0
+	out := make([][]string, len(recs))
+	for i, r := range recs {
+		if s, err := strconv.Atoi(r[5]); err == nil {
+			sum += s
+			n++
+		}
+		out[i] = []string{r[0], r[1], r[2], status(r[3], r[4]), r[5]}
+	}
+	fmt.Fprintf(b, "recommended: %d", len(recs))
+	if n > 0 {
+		fmt.Fprintf(b, ", average score %.1f of %d scored", float64(sum)/float64(n), n)
+	}
+	b.WriteString("\n")
+	if len(out) > 0 {
+		table(b, []string{"entry", "title", "type", "status", "score"}, out)
+	}
+
+	// Years come from the shared passes only: v_entry_years rows carry
+	// the pass that put the entry in the year.
+	shared, err := l.rows(ctx, `
+		WITH yrs AS (
+		  SELECT y.entry_id, group_concat(y.year, ', ') AS years, max(y.year) AS last
+		  FROM (SELECT DISTINCT y.entry_id, y.year FROM v_entry_years y
+		        JOIN pass_people pp ON pp.pass_id = y.pass_id
+		        WHERE pp.person_id = ?3 ORDER BY y.entry_id, y.year) y
+		  GROUP BY y.entry_id)
+		SELECT l.entry_id, l.title, l.type, l.score, yrs.years
+		FROM v_library l LEFT JOIN yrs ON yrs.entry_id = l.entry_id
+		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2)
+		  AND EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id
+		              WHERE p.entry_id = l.entry_id AND pp.person_id = ?3)
+		  AND (?4 = 0 OR EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
+		              WHERE y.entry_id = l.entry_id AND pp.person_id = ?3 AND y.year = ?4))
+		ORDER BY yrs.last DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id, year)
+	if err != nil {
+		return err
+	}
+	if year != 0 {
+		fmt.Fprintf(b, "with them in %d: %d\n", year, len(shared))
+	} else {
+		fmt.Fprintf(b, "with them: %d\n", len(shared))
+	}
+	if len(shared) > 0 {
+		table(b, []string{"entry", "title", "type", "score", "years"}, shared)
+	}
+
+	plays, err := l.rows(ctx, `
+		SELECT count(*), sum(pp.is_winner) FROM play_players pp
+		JOIN plays pl ON pl.id = pp.play_id AND pl.deleted_at IS NULL
+		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
+		WHERE pp.person_id = ?1 AND e.user_id = ?2 AND (?3 = 0 OR pl.year = ?3)`, id, l.User.ID, year)
+	if err != nil {
+		return err
+	}
+	if plays[0][0] != "0" {
+		fmt.Fprintf(b, "board game plays together: %s (they won %s)\n", plays[0][0], plays[0][1])
+	}
+	return nil
+}
+
+func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Type  string `json:"type"`
+		Limit int    `json:"limit"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	limit, err := listLimit(a.Limit)
+	if err != nil {
+		return "", err
+	}
+	if err := checkEnum("type", a.Type, workTypes); err != nil {
+		return "", err
+	}
+	rows, err := l.rows(ctx, `
+		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id), l.entry_id, l.title, l.type, l.release_year,
+		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10), count(*) OVER ()
+		FROM v_library l
+		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2)
+		ORDER BY l.backlog_rank, l.entry_id
+		LIMIT ?3`, l.User.ID, a.Type, limit)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "The backlog is empty.", nil
+	}
+	out := make([][]string, len(rows))
+	for i, r := range rows {
+		st := ""
+		if r[5] != "" {
+			st = status(r[5], r[6])
+		}
+		out[i] = []string{r[0], r[1], r[2], r[3], r[4], st, r[7], r[8]}
+	}
+	var b strings.Builder
+	table(&b, []string{"#", "entry", "title", "type", "released", "status", "recommended by", "added"}, out)
+	footer(&b, len(rows), rows[0][9], "in the backlog")
+	return b.String(), nil
+}
+
+func (l *Library) schema(_ context.Context, raw json.RawMessage) (string, error) {
+	var a struct{}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Your user_id is %d: use it where the examples say user_id = 1.\n\n%s", l.User.ID, docs.Schema), nil
+}
+
+func (l *Library) query(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		SQL   string `json:"sql"`
+		Limit int    `json:"limit"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	limit := a.Limit
+	switch {
+	case limit == 0:
+		limit = defaultSQLRows
+	case limit < 0 || limit > maxSQLRows:
+		return "", fmt.Errorf("limit must be between 1 and %d", maxSQLRows)
+	}
+	if strings.TrimSpace(a.SQL) == "" {
+		return "", errors.New("sql is required")
+	}
+	res, err := db.QueryLimit(ctx, l.DB, a.SQL, limit)
+	if errors.Is(err, sqlite3.AUTH) || errors.Is(err, db.ErrNotReadOnly) {
+		return "", fmt.Errorf("refused: this connection only reads (no writes, ATTACH or setting pragmas): %w", err)
+	}
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString(strings.Join(res.Columns, "\t"))
+	b.WriteByte('\n')
+	shown := 0
+	for _, row := range res.Rows {
+		if b.Len() > maxOutput {
+			break
+		}
+		for i, v := range row {
+			if i > 0 {
+				b.WriteByte('\t')
+			}
+			b.WriteString(cut(db.CellText(v), maxSQLCell))
+		}
+		b.WriteByte('\n')
+		shown++
+	}
+	switch {
+	case shown < len(res.Rows):
+		fmt.Fprintf(&b, "(first %d rows: output too large; select fewer columns or rows)\n", shown)
+	case res.More:
+		fmt.Fprintf(&b, "(first %d rows; more exist: narrow the query or raise limit)\n", shown)
+	default:
+		fmt.Fprintf(&b, "(%d rows)\n", shown)
+	}
+	return b.String(), nil
+}

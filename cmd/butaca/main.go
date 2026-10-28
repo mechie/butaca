@@ -53,6 +53,7 @@ commands:
   migrate      apply pending migrations
   snapshot     write a verified snapshot to the backup folder and prune old ones
   sql QUERY    run one read-only query and print the result
+  mcp          serve the library read-only to an MCP client over stdio
   restore FILE replace the database with a snapshot (app must be stopped)
   import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
   export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
@@ -114,6 +115,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = snapshot(ctx, cfg, stdout)
 	case "sql":
 		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
+	case "mcp":
+		err = mcpCmd(ctx, cfg, log, rest, os.Stdin, stdout, stderr)
 	case "restore":
 		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "import":

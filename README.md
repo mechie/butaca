@@ -22,6 +22,8 @@ in a Steam inbox where you pick what to track, and tracked games' hours
 follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
 drag or buttons, and the Android share target: share a link from any app
 to Butaca and it lands in the backlog with a "Recommended by" prompt.
+Also from M6: `butaca mcp`, a read-only MCP server so Claude Code on the
+server can answer questions about the library.
 From M5: the whole UI in Catalan as well as English; Settings → Language
 picks one, or follows the browser's language (the default).
 
@@ -32,6 +34,7 @@ butaca serve        run the app (applies pending migrations first)
 butaca migrate      apply pending migrations
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
+butaca mcp [-login L] [-db FILE]  serve L's library read-only to Claude (MCP over stdio)
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
 butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) against the export
@@ -53,6 +56,47 @@ example queries, and the export format.
 reads, functions and read-only pragmas, and refuses any statement SQLite
 doesn't consider read-only (such as `VACUUM INTO`, which would write a new
 file). It runs one statement per call.
+
+### Asking Claude: `butaca mcp`
+
+`butaca mcp` is a read-only [Model Context Protocol](https://modelcontextprotocol.io)
+server on stdin/stdout, for an MCP client on the server itself (Claude
+Code, Claude Desktop). It opens the database exactly as `butaca sql`
+does, so it cannot write, attach other files or change settings, and it
+opens no port. Register it with Claude Code:
+
+```
+claude mcp add butaca -- docker exec -i butaca butaca mcp
+```
+
+or in a project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "butaca": {"command": "docker", "args": ["exec", "-i", "butaca", "butaca", "mcp"]}
+  }
+}
+```
+
+With several users, add `-login <login>`; against a snapshot, run
+`butaca mcp -db <snapshot>` instead. Its tools:
+
+| Tool | Answers |
+| --- | --- |
+| `search_library` | entries by title, type, status, year consumed, score, tag, backlog |
+| `entry` | one entry in full: passes, companions, notes, recommenders, collections |
+| `year_summary` | a year by type: counts, average scores, the year's ranking |
+| `person` | what someone recommended (with the average score) and what was shared with them |
+| `backlog` | the backlog in priority order |
+| `schema` | `docs/schema.md`, for writing SQL |
+| `query` | one read-only SQL statement (100 rows by default, at most 1000; 10 s) |
+
+The task tools only return the `-login` user's rows; `query` reads the
+whole file, as `butaca sql` does (anyone who can run it can run that).
+Output is tab-separated text, sorted deterministically. Logs go to stderr.
+A remote endpoint, for Claude on the phone, is designed but not built:
+see [`docs/research/mcp.md`](docs/research/mcp.md).
 
 ## Configuration
 
@@ -236,6 +280,11 @@ binary refuses to start on a database migrated by a newer version.
 
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
+
+The MCP server (`internal/mcp`) is written against the standard library:
+the stdio subset it needs is a few hundred lines, while the official Go
+SDK would bring ten more modules (JWT, JSON Schema, URI templates, a JSON
+encoder, `x/oauth2`, `x/tools`, ...). See `docs/decisions.md`.
 
 Test only, in the `e2e/` module (never in the binary):
 `github.com/chromedp/chromedp` drives Chrome over the DevTools protocol

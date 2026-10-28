@@ -6,6 +6,8 @@ What's in Butaca's database and how to query it. The tables are defined in
 Query the live database read-only with
 `docker exec butaca butaca sql "<query>"` (add `-json` for JSON), or a
 snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
+`butaca mcp` serves this page, the same read-only connection and a few
+task-shaped tools to Claude (see the README).
 
 ## Conventions
 
