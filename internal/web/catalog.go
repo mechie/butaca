@@ -45,13 +45,19 @@ type result struct {
 // search runs the add page's provider search, if the form asks for one.
 // It returns the results, or a message ID explaining why there are none.
 func (s *server) search(r *http.Request, typ, query, srcID string) (src provider.Source, results []result, problem string) {
-	sources := s.sourcesFor(typ)
+	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcID)
+}
+
+// searchIn searches one of sources: srcID's, else the first.
+func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query, srcID string) (src provider.Source, results []result, problem string) {
 	if len(sources) == 0 || strings.TrimSpace(query) == "" {
 		return nil, nil, ""
 	}
 	src = sources[0]
-	if alt := s.source(srcID); alt != nil && inList(typ, alt.Types()) {
-		src = alt
+	for _, alt := range sources {
+		if alt.ID() == srcID {
+			src = alt
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()

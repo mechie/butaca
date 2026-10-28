@@ -1,0 +1,250 @@
+// Package match finds provider works for the custom works an import
+// created (the Keep migration's matching step). Each work is a
+// match_work job: it searches the type's providers through their
+// clients (so every request keeps to the provider's budget and cache),
+// scores the candidates, and either accepts the best one or leaves the
+// work in the review queue with the top few.
+package match
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Kind is the job kind.
+const Kind = "match_work"
+
+// keepCandidates is how many candidates a work in review keeps.
+const keepCandidates = 5
+
+// NoProvider is the note on a match whose type has no configured
+// provider; the review page explains it.
+const NoProvider = "no_provider"
+
+// plan lists the sources searched for each type, in order. all marks
+// types whose sources are all searched and compared (comics: manga on
+// AniList, Western comics on ComicVine); otherwise a later source is
+// only asked when the earlier ones found nothing decisive (books: Open
+// Library after Hardcover). Shows are TMDB only: anime shows from
+// AniList need season chains mapped onto Keep's season numbers, which
+// this doesn't do yet.
+var plan = map[string]struct {
+	sources []string
+	all     bool
+}{
+	"movie":   {sources: []string{"tmdb"}},
+	"show":    {sources: []string{"tmdb"}},
+	"book":    {sources: []string{"hardcover", "openlibrary"}},
+	"game":    {sources: []string{"igdb"}},
+	"comic":   {sources: []string{"anilist", "comicvine"}, all: true},
+	"podcast": {sources: []string{"podcastindex"}},
+}
+
+// Matcher runs match jobs.
+type Matcher struct {
+	Store   *store.Store
+	Queue   *jobs.Queue
+	Sources []provider.Source
+	Refresh *refresh.Refresher // queues cover downloads; nil: none
+	Log     *slog.Logger
+}
+
+type job struct {
+	UserID  int64 `json:"user_id"`
+	MatchID int64 `json:"match_id"`
+}
+
+// Handlers returns the job handlers to register with a jobs.Runner.
+func (m *Matcher) Handlers() map[string]jobs.Handler {
+	return map[string]jobs.Handler{Kind: m.run}
+}
+
+// QueueAll queues a match job for each of the user's imported custom
+// works not yet matched, and returns how many are pending.
+func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
+	ids, err := m.Store.QueueKeepMatches(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if err := m.Queue.Enqueue(ctx, Kind, "match:"+strconv.FormatInt(id, 10), job{userID, id}, time.Time{}); err != nil {
+			return 0, err
+		}
+	}
+	return len(ids), nil
+}
+
+// SourcesFor returns the configured sources a type is matched against,
+// in plan order.
+func (m *Matcher) SourcesFor(typ string) []provider.Source {
+	var out []provider.Source
+	for _, id := range plan[typ].sources {
+		if src := m.source(id); src != nil && slices.Contains(src.Types(), typ) {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
+func (m *Matcher) source(id string) provider.Source {
+	for _, s := range m.Sources {
+		if s.ID() == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
+	var j job
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	mt, err := m.Store.Match(ctx, j.UserID, j.MatchID)
+	if errors.Is(err, store.ErrNotFound) {
+		return jobs.Permanent(err)
+	}
+	if err != nil {
+		return err
+	}
+	if mt.Status != store.MatchPending {
+		return nil // dealt with meanwhile
+	}
+	if mt.EntryID == 0 {
+		return m.Store.FailMatch(ctx, j.UserID, mt.ID, "the entry is in the Trash")
+	}
+	sources := m.SourcesFor(mt.Type)
+	if len(sources) == 0 {
+		return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, nil, NoProvider)
+	}
+	subject := SubjectOf(mt)
+	queries := []string{mt.Title}
+	if len(mt.Hints.AltTitles) > 0 {
+		queries = append(queries, mt.Hints.AltTitles[0])
+	}
+	var cands []store.MatchCandidate
+	seen := map[string]bool{}
+	for _, src := range sources {
+		for i, q := range queries {
+			if i > 0 && Decisive(cands) {
+				break
+			}
+			found, err := src.Search(ctx, mt.Type, q)
+			if err != nil && !errors.Is(err, provider.ErrNotFound) {
+				return fmt.Errorf("%s search: %w", src.ID(), err)
+			}
+			for _, c := range found {
+				key := c.Source + ":" + c.ID
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				mc := candidate(c)
+				mc.Score = Score(subject, mc)
+				cands = append(cands, mc)
+			}
+			Rank(cands)
+		}
+		if !plan[mt.Type].all && Decisive(cands) {
+			break
+		}
+	}
+	if Decisive(cands) && !mt.Hints.Uncertain {
+		best := cands[0]
+		_, err := m.Accept(ctx, j.UserID, mt.ID, best.Source, best.ID, "auto", best.Score)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil // dealt with meanwhile
+		}
+		if !errors.Is(err, provider.ErrNotFound) {
+			return err
+		}
+		// The provider lost it between search and fetch: review.
+	}
+	if len(cands) > keepCandidates {
+		cands = cands[:keepCandidates]
+	}
+	return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, cands, "")
+}
+
+// Rank sorts candidates best first (ties keep the provider's order).
+func Rank(cands []store.MatchCandidate) {
+	slices.SortStableFunc(cands, func(a, b store.MatchCandidate) int { return cmp.Compare(b.Score, a.Score) })
+}
+
+// Decisive reports whether the best of ranked candidates can be accepted
+// without review: it scores at least AutoAccept, and no other candidate
+// from its provider is within Margin of it. (The same work found at two
+// providers isn't a rival.)
+func Decisive(ranked []store.MatchCandidate) bool {
+	if len(ranked) == 0 || ranked[0].Score < AutoAccept {
+		return false
+	}
+	for _, c := range ranked[1:] {
+		if c.Source == ranked[0].Source {
+			return ranked[0].Score-c.Score >= Margin-1e-9
+		}
+	}
+	return true
+}
+
+func candidate(c provider.Candidate) store.MatchCandidate {
+	overview := c.Overview
+	if r := []rune(overview); len(r) > 280 {
+		overview = string(r[:279]) + "…"
+	}
+	return store.MatchCandidate{
+		Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle, ReleaseDate: c.ReleaseDate,
+		Hint: c.Hint, Overview: overview, CoverURL: c.CoverURL,
+	}
+}
+
+// Accept fetches the picked work from its source and makes the match's
+// custom work that work (store.AcceptMatch), then queues its cover. by
+// is "auto" or "user".
+func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, id, by string, score float64) (store.AcceptResult, error) {
+	var res store.AcceptResult
+	mt, err := m.Store.Match(ctx, userID, matchID)
+	if err != nil {
+		return res, err
+	}
+	src := m.source(sourceID)
+	if src == nil || !slices.Contains(src.Types(), mt.Type) {
+		return res, fmt.Errorf("source %q can't provide a %s: %w", sourceID, mt.Type, store.ErrNotFound)
+	}
+	work, err := src.Fetch(ctx, mt.Type, id)
+	if err != nil {
+		return res, err
+	}
+	cw := store.CatalogWork{
+		Type: mt.Type, Title: work.Title, OriginalTitle: work.OriginalTitle, ReleaseDate: work.ReleaseDate,
+		Source: src.ID(), ExternalIDs: work.ExternalIDs, Metadata: work.Raw,
+	}
+	for _, se := range work.Seasons {
+		cw.Seasons = append(cw.Seasons, store.CatalogSeason{Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs})
+	}
+	res, err = m.Store.AcceptMatch(ctx, userID, matchID, cw, by, score)
+	if err != nil {
+		return res, err
+	}
+	if m.Log != nil {
+		m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
+	}
+	if res.NeedsCover && work.CoverURL != "" && m.Refresh != nil && m.Refresh.Covers != nil {
+		if err := m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID()); err != nil && m.Log != nil {
+			m.Log.Error("queueing cover", "work", res.WorkID, "err", err)
+		}
+	}
+	return res, nil
+}

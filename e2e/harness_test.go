@@ -7,8 +7,9 @@
 // getchrome.sh fills, then the usual names on PATH. Without one the tests
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
 // BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no real provider keys and
-// the tests never search; the Steam test points the app at a fake Steam
-// on this machine. Nothing leaves the machine.
+// the tests never search a real provider; the Steam and review tests
+// point the app at fake Steam and TMDB servers on this machine. Nothing
+// leaves the machine.
 package e2e
 
 import (
@@ -131,8 +132,9 @@ func findChrome() string {
 
 // startApp runs `butaca serve` on a fresh database with its clock in zone
 // tz, and returns the URL of a proxy in front of it that signs requests
-// in as login.
-func startApp(t *testing.T, tz string, env ...string) string {
+// in as login, and the app's environment (for running other butaca
+// commands on the same database).
+func startApp(t *testing.T, tz string, env ...string) (string, []string) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -202,7 +204,7 @@ func startApp(t *testing.T, tz string, env ...string) string {
 		r.Out.Header.Set("Accept-Language", "en")
 	}})
 	t.Cleanup(proxy.Close)
-	return proxy.URL
+	return proxy.URL, cmd.Env
 }
 
 type syncBuffer struct {
@@ -227,7 +229,8 @@ type session struct {
 	t    *testing.T
 	ctx  context.Context
 	base string
-	taps int // taps and clicks so far
+	env  []string // the app's environment
+	taps int      // taps and clicks so far
 
 	mu       sync.Mutex
 	problems []string // console errors, exceptions, CSP violations, error pages
@@ -270,11 +273,11 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base := startApp(t, c.serverTZ, c.env...)
+	base, env := startApp(t, c.serverTZ, c.env...)
 
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
-	s := &session{t: t, ctx: ctx, base: base}
+	s := &session{t: t, ctx: ctx, base: base, env: env}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: screenW, Height: screenH, DeviceScaleFactor: 2.625, Mobile: true,

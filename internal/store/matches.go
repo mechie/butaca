@@ -1,0 +1,343 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+// Matching attaches provider data to the custom works an import created
+// (internal/match searches and scores; this file keeps the queue). Each
+// work gets one row in matches: pending until its job runs, then
+// accepted (automatically), or in review until the user picks a
+// candidate, searches again, or keeps it custom.
+//
+// Accepting converts the custom work in place, or, when a live provider
+// work with the same ID already exists, merges the custom work into it
+// (merge.go). Either way the user's passes, notes, dates and people stay
+// as they were.
+
+// MatchTypes are the work types imports are matched for. Board games
+// (no BGG token yet), live events and other aren't.
+var MatchTypes = []string{"movie", "show", "book", "game", "comic", "podcast"}
+
+// Match statuses.
+const (
+	MatchPending    = "pending"
+	MatchReview     = "review"
+	MatchAccepted   = "accepted"
+	MatchKeptCustom = "kept_custom"
+	MatchFailed     = "failed"
+)
+
+// MatchStatuses in the order the review page counts them.
+var MatchStatuses = []string{MatchPending, MatchReview, MatchAccepted, MatchKeptCustom, MatchFailed}
+
+// KeepHints is what a Keep line said that helps matching (the import's
+// works.metadata.keep).
+type KeepHints struct {
+	Key         string   `json:"key,omitempty"`
+	AltTitles   []string `json:"alt_titles,omitempty"`
+	Year        int      `json:"year,omitempty"`
+	Creator     string   `json:"creator,omitempty"`
+	Series      string   `json:"series,omitempty"`
+	SeriesIndex float64  `json:"series_index,omitempty"`
+	Links       []string `json:"links,omitempty"`
+	Uncertain   bool     `json:"uncertain,omitempty"`
+	Doubts      []string `json:"doubts,omitempty"`
+}
+
+// MatchCandidate is a provider search hit kept for review, with its score.
+type MatchCandidate struct {
+	Source        string     `json:"source"`
+	ID            string     `json:"id"`
+	Title         string     `json:"title"`
+	OriginalTitle string     `json:"original_title,omitempty"`
+	ReleaseDate   fuzzy.Date `json:"release_date,omitempty"`
+	Hint          string     `json:"hint,omitempty"`
+	Overview      string     `json:"overview,omitempty"`
+	CoverURL      string     `json:"cover_url,omitempty"`
+	Score         float64    `json:"score"`
+}
+
+// Match is one imported work's matching state.
+type Match struct {
+	ID         int64
+	WorkID     int64
+	EntryID    int64 // the user's entry for the work (0 once merged away)
+	Type       string
+	Title      string // the work's title now
+	Release    fuzzy.Date
+	Status     string
+	Hints      KeepHints
+	Candidates []MatchCandidate
+	Score      float64
+	Source     string
+	SourceID   string
+	DecidedBy  string
+	IntoWorkID int64
+	Error      string
+	// FirstSeen is the earliest year the user consumed the work (passes
+	// and activity); 0 if never. A work can't be released much later.
+	FirstSeen int
+}
+
+const matchSelect = `SELECT m.id, m.work_id, coalesce((SELECT e.id FROM library_entries e
+		WHERE e.user_id = m.user_id AND e.work_id = coalesce(m.into_work_id, m.work_id) AND e.deleted_at IS NULL), 0),
+	w.type, w.title, coalesce(w.release_date, ''), m.status, m.hints, m.candidates, coalesce(m.score, 0),
+	coalesce(m.source, ''), coalesce(m.source_id, ''), coalesce(m.decided_by, ''), coalesce(m.into_work_id, 0),
+	coalesce(m.error, ''),
+	coalesce((SELECT min(y) FROM (
+		SELECT p.started_year AS y FROM passes p JOIN library_entries e ON e.id = p.entry_id
+			WHERE e.user_id = m.user_id AND e.work_id = m.work_id AND p.deleted_at IS NULL
+		UNION ALL SELECT p.finished_year FROM passes p JOIN library_entries e ON e.id = p.entry_id
+			WHERE e.user_id = m.user_id AND e.work_id = m.work_id AND p.deleted_at IS NULL
+		UNION ALL SELECT CAST(substr(a.date, 1, 4) AS INTEGER) FROM activity a JOIN library_entries e ON e.id = a.entry_id
+			WHERE e.user_id = m.user_id AND e.work_id = m.work_id AND a.deleted_at IS NULL)), 0)
+	FROM matches m JOIN works w ON w.id = m.work_id`
+
+func scanMatch(r scanner) (Match, error) {
+	var m Match
+	var hints, cands string
+	err := r.Scan(&m.ID, &m.WorkID, &m.EntryID, &m.Type, &m.Title, &m.Release, &m.Status, &hints, &cands, &m.Score,
+		&m.Source, &m.SourceID, &m.DecidedBy, &m.IntoWorkID, &m.Error, &m.FirstSeen)
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal([]byte(hints), &m.Hints); err != nil {
+		return m, fmt.Errorf("match %d hints: %w", m.ID, err)
+	}
+	if err := json.Unmarshal([]byte(cands), &m.Candidates); err != nil {
+		return m, fmt.Errorf("match %d candidates: %w", m.ID, err)
+	}
+	return m, nil
+}
+
+// QueueKeepMatches gives every live custom work the user's Keep import
+// created (of a type with a provider) a match row, sends failed ones
+// back to pending, and returns the IDs of all pending rows, for their
+// jobs to be queued.
+func (s *Store) QueueKeepMatches(ctx context.Context, userID int64) ([]int64, error) {
+	types, _ := json.Marshal(MatchTypes)
+	var ids []int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
+			SELECT e.user_id, w.id, w.metadata -> '$.keep' FROM library_entries e JOIN works w ON w.id = e.work_id
+			WHERE e.user_id = ? AND e.deleted_at IS NULL AND e.source_ref LIKE 'keep:work:%'
+				AND w.deleted_at IS NULL AND w.is_custom = 1 AND w.parent_id IS NULL
+				AND w.type IN (SELECT value FROM json_each(?)) AND json_type(w.metadata, '$.keep') = 'object'
+			ORDER BY e.id
+			ON CONFLICT (user_id, work_id) DO NOTHING`, userID, string(types)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'pending', error = NULL, updated_at = `+nowSQL+`
+			WHERE user_id = ? AND status = 'failed'`, userID); err != nil {
+			return err
+		}
+		var err error
+		ids, err = queryList(ctx, tx, func(r scanner) (int64, error) {
+			var id int64
+			return id, r.Scan(&id)
+		}, `SELECT id FROM matches WHERE user_id = ? AND status = 'pending' ORDER BY id`, userID)
+		return err
+	})
+	return ids, err
+}
+
+// Match returns one of the user's match rows.
+func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error) {
+	m, err := scanMatch(s.DB.QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, ErrNotFound
+	}
+	return m, err
+}
+
+// Matches returns the user's match rows with this status, oldest first.
+func (s *Store) Matches(ctx context.Context, userID int64, status string, limit int) ([]Match, error) {
+	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id LIMIT ?`,
+		userID, status, limit)
+}
+
+// MatchCounts counts the user's match rows by status.
+func (s *Store) MatchCounts(ctx context.Context, userID int64) (map[string]int, error) {
+	out := map[string]int{}
+	type count struct {
+		status string
+		n      int
+	}
+	rows, err := queryList(ctx, s.DB, func(r scanner) (count, error) {
+		var c count
+		return c, r.Scan(&c.status, &c.n)
+	}, `SELECT status, count(*) FROM matches WHERE user_id = ? GROUP BY status`, userID)
+	for _, c := range rows {
+		out[c.status] = c.n
+	}
+	return out, err
+}
+
+// SetMatchReview puts a pending match in the review queue with its
+// candidates (best first) and an optional note. A match the user has
+// dealt with meanwhile is left alone.
+func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands []MatchCandidate, note string) error {
+	if cands == nil {
+		cands = []MatchCandidate{}
+	}
+	b, err := json.Marshal(cands)
+	if err != nil {
+		return err
+	}
+	var best any
+	if len(cands) > 0 {
+		best = cands[0].Score
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, nullString(note), userID, matchID)
+	return err
+}
+
+// FailMatch marks a pending match as failed (its work went away, say).
+// Queueing matches again retries it.
+func (s *Store) FailMatch(ctx context.Context, userID, matchID int64, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE matches SET status = 'failed', error = ?, updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status = 'pending'`, nullString(reason), userID, matchID)
+	return err
+}
+
+// KeepCustom stops a work being matched: it stays a custom work.
+func (s *Store) KeepCustom(ctx context.Context, userID, matchID int64) error {
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, userID, matchID))
+}
+
+// AcceptResult says what AcceptMatch did.
+type AcceptResult struct {
+	WorkID     int64 // the provider work the custom work is now
+	EntryID    int64 // the user's entry for it
+	Merged     bool  // the custom work was merged into an existing one
+	NeedsCover bool  // the work has no cover yet
+}
+
+// AcceptMatch makes the match's custom work the provider work w: it is
+// converted in place, or merged into the live provider work with the same
+// ID if there is one. by is "auto" (the matching job: only a pending
+// match) or "user" (from the review queue).
+func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w CatalogWork, by string, score float64) (AcceptResult, error) {
+	var res AcceptResult
+	if w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
+		return res, fmt.Errorf("catalog work incomplete: %+v", w)
+	}
+	open := []string{MatchPending}
+	switch by {
+	case "auto":
+	case "user":
+		open = append(open, MatchReview, MatchFailed)
+	default:
+		return res, fmt.Errorf("accepted by %q", by)
+	}
+	ids, err := json.Marshal(w.ExternalIDs)
+	if err != nil {
+		return res, err
+	}
+	openJSON, _ := json.Marshal(open)
+	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		var workID, entryID int64
+		var typ string
+		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id FROM matches m
+			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND w.is_custom = 1
+			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
+			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
+			userID, matchID, string(openJSON)).Scan(&workID, &typ, &entryID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if w.Type != "" && w.Type != typ {
+			return fmt.Errorf("match %d: a %s can't become a %s", matchID, typ, w.Type)
+		}
+		var target int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM works
+			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
+			ORDER BY id LIMIT 1`, typ, "$."+w.Source, srcID).Scan(&target)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			target = workID
+			if err := convertCustom(ctx, tx, workID, w, string(ids)); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			res.Merged = true
+			for _, se := range w.Seasons {
+				if _, err := ensureSeason(ctx, tx, target, se); err != nil {
+					return err
+				}
+			}
+			if err := mergeSeasonsByNumber(ctx, tx, target, workID); err != nil {
+				return err
+			}
+			if err := mergeWorks(ctx, tx, target, workID); err != nil {
+				return err
+			}
+		}
+		res.WorkID = target
+		var cover string
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), (SELECT id FROM library_entries
+			WHERE user_id = ? AND work_id = works.id AND deleted_at IS NULL) FROM works WHERE id = ?`,
+			userID, target).Scan(&cover, &res.EntryID); err != nil {
+			return err
+		}
+		res.NeedsCover = cover == ""
+		return mustAffect(tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = ?, source_id = ?, score = ?,
+			decided_by = ?, into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE id = ?`,
+			w.Source, srcID, score, by, target, matchID))
+	})
+	return res, err
+}
+
+// convertCustom turns a custom work into the provider work w: titles,
+// date, IDs and the snapshot. Its seasons take the provider's by number;
+// provider seasons it lacks are added, and its own seasons with no
+// provider counterpart stay as they are (passes may point at them).
+func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork, ids string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, original_title = ?, release_date = ?,
+		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END,
+		updated_at = `+nowSQL+` WHERE id = ?`,
+		w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), ids, nullJSON(w.Metadata), nullJSON(w.Metadata), workID); err != nil {
+		return err
+	}
+	for _, se := range w.Seasons {
+		seIDs := []byte("{}")
+		if se.ExternalIDs != nil {
+			var err error
+			if seIDs, err = json.Marshal(se.ExternalIDs); err != nil {
+				return err
+			}
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, release_date = ?,
+			external_ids = json_patch(external_ids, ?), updated_at = `+nowSQL+`
+			WHERE id = (SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL ORDER BY id LIMIT 1)`,
+			se.Title, se.ReleaseDate.Null(), string(seIDs), workID, se.Number)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := ensureSeason(ctx, tx, workID, se); err != nil {
+			return err
+		}
+	}
+	return nil
+}

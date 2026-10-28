@@ -78,6 +78,12 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /trash", s.trash)
 	mux.HandleFunc("POST /trash/restore", s.restore)
 
+	mux.HandleFunc("GET /review", s.review)
+	mux.HandleFunc("POST /review/match", s.reviewMatch)
+	mux.HandleFunc("GET /review/{id}", s.reviewItem)
+	mux.HandleFunc("POST /review/{id}/pick", s.reviewPick)
+	mux.HandleFunc("POST /review/{id}/keep", s.reviewKeep)
+
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.settingsSave)
 	mux.HandleFunc("POST /settings/steam", s.steamIDSave)

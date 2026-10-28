@@ -44,6 +44,7 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `change_log` | change | See above. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). |
+| `matches` | user × imported custom work | Matching it to a provider work (`internal/match`). `status`: `pending` (its job hasn't run), `review` (waiting for the user, with up to 5 `candidates`, JSON, best first, each with its `score`), `accepted` (`source`/`source_id`, `score`, `decided_by` `auto` or `user`; `into_work_id` is the work it became: itself, or the provider work it merged into), `kept_custom`, `failed` (`error`; queueing again retries it). `hints` keeps what the Keep line said (`works.metadata.keep`), which an accepted work's provider snapshot replaces. Not audited, never deleted. |
 | `steam_games` | user × owned Steam app | Rewritten by each Steam sync: `name`, `minutes` (lifetime playtime), `last_played` (UTC), `synced_at`. `igdb_id` is IGDB's game for the app (NULL: none, or not asked yet: `matched_at` NULL). `ignored_at`: hidden from the Steam inbox. Not audited, never deleted: a game missing from the latest sync keeps its older `synced_at`. A game is tracked when the user has a live game entry whose work's `external_ids` has its `steam` app or its `igdb` game; see question 13. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
@@ -237,6 +238,15 @@ WHERE g.user_id = 1 AND g.minutes > 0 AND g.ignored_at IS NULL
 ORDER BY g.last_played DESC
 ```
 
+### 14. Imported works waiting for review, with the best candidate
+
+```sql
+SELECT w.title, m.candidates -> '$[0].title' AS best, m.score
+FROM matches m JOIN works w ON w.id = m.work_id
+WHERE m.user_id = 1 AND m.status = 'review'
+ORDER BY m.score DESC NULLS LAST, w.title
+```
+
 ## Export
 
 `butaca export -login L [-format json|csv] [-o FILE]`, or the links in
@@ -250,7 +260,8 @@ the complete export). Built in `internal/export`.
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
   `provider_state` and `schema_migrations`; generated columns
-  (`*_year`); `works.metadata_at`; and `works.metadata` except the Keep
+  (`*_year`); `works.metadata_at`; `matches.candidates` (provider search
+  results); and `works.metadata` except the Keep
   import's hints (`{"keep": {...}}`): provider snapshots can be fetched
   again from the external IDs, and TMDB's terms limit how long they may
   be kept. Covers aren't included.
@@ -261,8 +272,8 @@ the complete export). Built in `internal/export`.
   "schema_version": N, "exported_at": "...Z", "user_id": N, "tables":
   {"users": [{...}], "works": [...], ...}}`. Every exported table is
   present, in an order where each row's references come first. NULL is
-  `null`; JSON columns (`external_ids`, `details`, `metadata`) are
-  embedded as JSON; booleans stay `0`/`1`.
+  `null`; JSON columns (`external_ids`, `details`, `metadata`,
+  `hints`) are embedded as JSON; booleans stay `0`/`1`.
 - **CSV**: a zip of `<table>.csv` files (a header row of column names,
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty

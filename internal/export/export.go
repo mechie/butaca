@@ -88,6 +88,11 @@ var tables = []table{
 	// The Steam mirror: re-fetchable, but which games were ignored is the
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},
+	// Matching imported works to providers: what the user decided (picked,
+	// kept custom) and the import's hints, which leave works.metadata when
+	// a work is matched. The candidates are provider search results: left
+	// out, like snapshots.
+	{"matches", "t.user_id = ?1"},
 }
 
 // internal tables are never exported. A test fails on a table in neither
@@ -112,7 +117,8 @@ var columnExprs = map[string]map[string]string{
 }
 
 var omitColumns = map[string]map[string]bool{
-	"works": {"metadata_at": true},
+	"works":   {"metadata_at": true},
+	"matches": {"candidates": true},
 }
 
 // jsonColumns hold JSON text; the JSON export embeds them as JSON.
@@ -120,6 +126,7 @@ var jsonColumns = map[string]bool{
 	"external_ids": true,
 	"details":      true,
 	"metadata":     true,
+	"hints":        true,
 }
 
 // Column describes one exported column.

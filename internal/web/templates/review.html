@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$d := .Data}}
+<p class="muted">{{t "review.intro"}}</p>
+<ul class="plain review-counts">
+  {{range .Data.Statuses}}<li>{{t (printf "review.count.%s" .)}}: <strong>{{index $d.Counts .}}</strong></li>{{end}}
+</ul>
+{{if .Data.CanMatch}}
+<form method="post" action="/review/match" class="stack">
+  <button>{{t "review.match_all"}}</button>
+  <p class="muted">{{t "review.match_all_hint"}}</p>
+</form>
+{{end}}
+
+<h2>{{t "review.to_review"}}</h2>
+<ul class="rows">
+  {{range .Data.Items}}
+  <li class="row">
+    <a class="title" href="/review/{{.ID}}">{{.Title}}</a>
+    <span class="meta">{{typ .Type}} · {{if .Candidates}}{{t "review.best" .Percent}}{{else}}{{t "review.no_candidates"}}{{end}}</span>
+  </li>
+  {{else}}
+  <li class="muted">{{t "review.empty"}}</li>
+  {{end}}
+</ul>
+{{if .Data.More}}<p class="muted">{{t "review.more"}}</p>{{end}}
+{{end}}
