@@ -256,8 +256,20 @@ func (s *server) year(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	ranks, err := s.store.YearRanks(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	groups := groupByType(rows)
+	sort := "score"
+	if r.URL.Query().Get("sort") == "rank" {
+		sort = "rank"
+		sortByRank(groups, ranks)
+	}
 	s.render(w, r, http.StatusOK, "year", "year", "", map[string]any{
-		"Year": year, "Groups": groupByType(rows), "Years": years, "Count": len(rows), "Plays": plays,
+		"Year": year, "Groups": groups, "Years": years, "Count": len(rows), "Plays": plays,
+		"Ranks": ranks, "Sort": sort,
 	})
 }
 

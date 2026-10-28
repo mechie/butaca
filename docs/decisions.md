@@ -3,6 +3,26 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Year rankings
+A ranking orders some of what a user consumed in a year, per work type
+(`year_ranks`, migration 0007): "Rank" on each type of the year page.
+- **It ranks entries, not passes** (the spec sketched `pass_id`): a
+  reread in the same year would otherwise be two items, and board games
+  have no passes. The type isn't stored; it's the entry's work's.
+- **Membership is `v_entry_years`'s.** A ranked row whose entry is
+  trashed or no longer in the year is hidden, not deleted, and comes
+  back in its place when that's undone.
+- **Fractional keys** (`internal/rank`), as for the backlog: a drag
+  rewrites one row, so the change log gets one change per move. Keys that
+  collide (hand-edited data) are renumbered on the next move.
+- **A link table**: removing an item deletes the row (logged), as for the
+  other link tables. Not part of an item's history or undo.
+- Drag reuses the backlog's code (each row carries its `data-move` URL);
+  top/up/down buttons without JavaScript. New items go to the bottom.
+- The year page shows each ranked item's place ("#1") and can sort by
+  the ranking (ranked first, then the rest by score); score stays the
+  default.
+
 ### 2026-10-28: Matching anime
 Shows and films whose Keep line the extraction marked `anime` are
 matched on AniList only (`internal/match/anime.go`).

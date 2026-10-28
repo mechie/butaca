@@ -217,8 +217,8 @@ func lastLogID(t *testing.T, db *sql.DB) int64 {
 
 func TestChangeLog(t *testing.T) {
 	db := seeded(t)
-	if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE op = 'insert' AND table_name = 'passes'`); n != 15 {
-		t.Errorf("seed logged %d pass inserts, want 15", n)
+	if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE op = 'insert' AND table_name = 'passes'`); n != 16 {
+		t.Errorf("seed logged %d pass inserts, want 16", n)
 	}
 
 	mark := lastLogID(t, db)
@@ -372,6 +372,7 @@ func TestSchemaDocExamples(t *testing.T) {
 		12: {"Deep Field", "Small Hours"},
 		13: {"Lantern Drift"},
 		14: {"Iron Garden", "A Quiet Engine"},
+		15: {"Salt and Static", "Lanterns at Sea"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
@@ -393,8 +394,8 @@ func TestSchemaDocExamples(t *testing.T) {
 			t.Errorf("question %d: got %q", n, got)
 		}
 	}
-	if found != 14 {
-		t.Errorf("found %d example queries, want 14", found)
+	if found != len(want)-1 {
+		t.Errorf("found %d example queries, want %d", found, len(want)-1)
 	}
 	// Spot checks beyond the first column.
 	if got := column(t, db, `SELECT win_pct FROM (`+exampleQuery(t, doc, 10)+`)`); !slices.Equal(got, []string{"67"}) {
@@ -433,7 +434,11 @@ func TestUnfinishedPlaysMigration(t *testing.T) {
 	if _, err := Migrate(t.Context(), db, before); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, seedSQL)
+	old, _, ok := strings.Cut(seedSQL, "\n-- Tables from migration 7 on.")
+	if !ok {
+		t.Fatal("seed.sql has no marker for the tables from migration 7 on")
+	}
+	mustExec(t, db, old)
 	counts := `SELECT (SELECT count(*) FROM plays) || '/' || (SELECT count(*) FROM play_players) || '/' ||
 		(SELECT count(*) FROM v_entry_years WHERE via = 'play') || '/' || (SELECT count(*) FROM change_log)`
 	want := scalar[string](t, db, counts)
