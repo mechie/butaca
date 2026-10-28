@@ -75,7 +75,23 @@ var en = map[string]string{
 	"month.11": "Nov",
 	"month.12": "Dec",
 
-	// %[1]s month name, %[2]d year, %[3]d day.
+	// The month after a day number, in date.format.day. Same as above in
+	// English; Catalan adds "de" or "d'".
+	"month.of.1":  "Jan",
+	"month.of.2":  "Feb",
+	"month.of.3":  "Mar",
+	"month.of.4":  "Apr",
+	"month.of.5":  "May",
+	"month.of.6":  "Jun",
+	"month.of.7":  "Jul",
+	"month.of.8":  "Aug",
+	"month.of.9":  "Sep",
+	"month.of.10": "Oct",
+	"month.of.11": "Nov",
+	"month.of.12": "Dec",
+
+	// %[1]s month name (month.N, or month.of.N for a day), %[2]d year,
+	// %[3]d day.
 	"date.format.month": "%[1]s %[2]d",
 	"date.format.day":   "%[3]d %[1]s %[2]d",
 	"date.year":         "Year",
