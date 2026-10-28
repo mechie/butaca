@@ -159,12 +159,12 @@ func TestSteamInbox(t *testing.T) {
 
 	// Matched: the IGDB game, on to the log sheet with Steam's hours.
 	to := c.post("/steam/10/track", form("then", "start", "show", "played"))
-	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/log?hours=12.6&status=in_progress") {
+	if !strings.HasPrefix(to, "/entries/") || !strings.HasSuffix(to, "/log?hours=12.6&platform=PC&status=in_progress") {
 		t.Fatalf("track went to %q", to)
 	}
 	sheet := c.get(to)
-	contains(t, "log sheet", sheet, `name="hours" value="12.6"`)
-	entry := strings.TrimSuffix(to, "/log?hours=12.6&status=in_progress")
+	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" list="platforms" value="PC"`)
+	entry := strings.TrimSuffix(to, "/log?hours=12.6&platform=PC&status=in_progress")
 	contains(t, "entry", c.get(entry), "Lantern Drift")
 	lacks(t, "inbox after tracking", c.get("/steam"), "Lantern Drift")
 	// Tracking again just goes to the entry's log sheet.
