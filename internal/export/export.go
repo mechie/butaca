@@ -247,6 +247,7 @@ func (r *reader) each(t table, cols []Column, fn func([]any) error) error {
 			exprs[i] = "t." + quoteIdent(c.Name)
 		}
 	}
+	// #nosec G202 -- table and column names come from the schema, quoted
 	q := scope + `SELECT ` + strings.Join(exprs, ", ") + ` FROM ` + quoteIdent(t.name) + ` t WHERE ` + t.where + ` ORDER BY t.rowid`
 	rows, err := r.tx.QueryContext(r.ctx, q, r.header.UserID)
 	if err != nil {

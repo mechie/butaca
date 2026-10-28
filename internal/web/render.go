@@ -261,10 +261,19 @@ func (s *server) formError(w http.ResponseWriter, r *http.Request, err error, na
 // the form, wins over def.
 func redirect(w http.ResponseWriter, r *http.Request, def string) {
 	to := def
-	if b := r.PostFormValue("back"); strings.HasPrefix(b, "/") && !strings.HasPrefix(b, "//") && !strings.HasPrefix(b, `/\`) {
+	if b := r.PostFormValue("back"); localPath(b) {
 		to = b
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// localPath says whether a redirect to p stays on this site. Browsers read
+// a backslash as a slash and drop tabs and newlines, so "/\evil.example"
+// and "/\t/evil.example" leave it like "//evil.example"; url.Parse refuses
+// control characters.
+func localPath(p string) bool {
+	_, err := url.Parse(p)
+	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
 }
 
 func pathID(r *http.Request, name string) (int64, bool) {

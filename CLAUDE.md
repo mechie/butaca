@@ -81,6 +81,8 @@ When in doubt, put it in `private/`.
   translation to `ca.go` (tests fail on unknown IDs, on an ID missing
   from either catalog, and on `[id]` or English text in pages rendered
   in Catalan).
+- **gosec runs in `make lint`.** Fix a finding, or mark a false positive with
+  `// #nosec G### -- why` on its line (the rule and reason are required).
 - **Every store method takes the user ID** and scopes its query by it,
   including lookups by ID from a URL.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by

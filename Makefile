@@ -5,6 +5,15 @@
 STATICCHECK = go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
 
+# Rules off: G101 takes "pass" (a viewing pass) for a password, G104 flags
+# deferred Closes and ResponseWriter writes, G304 any file opened by name
+# (here, the operator's flags; G703 still traces request paths), G710 every
+# redirect to an ID's page. Any other finding needs a "#nosec G### -- why"
+# on its line.
+GOSEC = go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet \
+	-exclude-dir=research -exclude=G101,G104,G304,G710 \
+	-nosec-require-rules -nosec-require-justification
+
 # The driver's SQLite is C translated to Go (go-sqlite3-wasm): -race would
 # instrument every memory access inside SQLite and make the tests ~7x
 # slower. Our code and the driver's Go wrapper stay instrumented.
@@ -20,6 +29,7 @@ lint:
 	go mod tidy -diff
 	go vet ./...
 	$(STATICCHECK) ./...
+	$(GOSEC) ./...
 
 test:
 	go test $(RACE) ./...
