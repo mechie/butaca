@@ -1,6 +1,9 @@
 package i18n
 
 import (
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,22 +37,36 @@ func TestPrinter(t *testing.T) {
 	}
 }
 
-func TestFallback(t *testing.T) {
-	saved := ca["number.decimal"]
-	ca["number.decimal"] = ","
-	defer func() {
-		if saved == "" {
-			delete(ca, "number.decimal")
-		} else {
-			ca["number.decimal"] = saved
-		}
-	}()
+func TestCatalan(t *testing.T) {
 	p := For("ca")
-	if got := p.Number(62.5); got != "62,5" {
-		t.Errorf("Catalan number %q", got)
+	for d, want := range map[fuzzy.Date]string{
+		"2019":       "2019",
+		"2019-03":    "març 2019",
+		"2026-10":    "oct. 2026",
+		"2019-03-04": "4 de març 2019",
+		"2026-10-12": "12 d'oct. 2026",
+		"2026-08-01": "1 d'ag. 2026",
+	} {
+		if got := p.Date(d); got != want {
+			t.Errorf("Date(%q) = %q, want %q", d, got, want)
+		}
 	}
-	// Anything not yet translated falls back to English.
-	if got := p.T("nav.home"); got == "" || strings.HasPrefix(got, "[") {
+	if got := p.Number(62.5); got != "62,5" {
+		t.Errorf("Number %q", got)
+	}
+	if got := p.N("library.count", 1); got != "1 element" {
+		t.Errorf("N one: %q", got)
+	}
+	if got := p.N("library.count", 3); got != "3 elements" {
+		t.Errorf("N other: %q", got)
+	}
+}
+
+func TestFallback(t *testing.T) {
+	saved := ca["nav.home"]
+	delete(ca, "nav.home")
+	defer func() { ca["nav.home"] = saved }()
+	if got := For("ca").T("nav.home"); got != en["nav.home"] {
 		t.Errorf("fallback %q", got)
 	}
 }
@@ -81,8 +98,9 @@ func TestMatch(t *testing.T) {
 	}
 }
 
-// Plurals come in pairs, and every format in a translation takes the
-// same arguments as the English one.
+// The CI check for translations: every catalog has exactly the English
+// IDs, plurals come in pairs, and every translation uses each of the
+// English message's arguments, with the same verb.
 func TestCatalogs(t *testing.T) {
 	for id := range en {
 		if base, ok := strings.CutSuffix(id, ".one"); ok {
@@ -91,16 +109,69 @@ func TestCatalogs(t *testing.T) {
 			}
 		}
 	}
+	for _, lang := range Locales() {
+		if !Supported(lang) {
+			t.Errorf("%s is listed but has no catalog", lang)
+		}
+	}
 	for lang, cat := range catalogs {
+		if lang == Default {
+			continue
+		}
+		for id := range en {
+			if _, ok := cat[id]; !ok {
+				t.Errorf("%s: %s is not translated (add it to %s.go)", lang, id, lang)
+			}
+		}
 		for id, msg := range cat {
 			ref, ok := en[id]
 			if !ok {
 				t.Errorf("%s: %s isn't in the English catalog", lang, id)
 				continue
 			}
-			if strings.Count(msg, "%") != strings.Count(ref, "%") {
-				t.Errorf("%s: %s has different arguments from English", lang, id)
+			args, wants := sampleArgs(ref)
+			if len(args) == 0 {
+				continue // printed as is, not as a format
+			}
+			got := fmt.Sprintf(msg, args...)
+			if strings.Contains(got, "%!") {
+				t.Errorf("%s: %s: bad format: %q", lang, id, got)
+			}
+			for _, w := range wants {
+				if !strings.Contains(got, w) {
+					t.Errorf("%s: %s doesn't use argument %s: %q", lang, id, w, got)
+				}
 			}
 		}
 	}
+}
+
+var verb = regexp.MustCompile(`%(?:\[(\d+)\])?([a-z%])`)
+
+// sampleArgs builds distinct arguments for the English format ref, and
+// the text each should produce.
+func sampleArgs(ref string) (args []any, wants []string) {
+	next := 0
+	for _, m := range verb.FindAllStringSubmatch(ref, -1) {
+		if m[2] == "%" {
+			continue
+		}
+		i := next
+		if m[1] != "" {
+			i, _ = strconv.Atoi(m[1])
+			i--
+		}
+		next = i + 1
+		for len(args) <= i {
+			args = append(args, nil)
+			wants = append(wants, "")
+		}
+		if m[2] == "d" {
+			args[i] = 9001 + i
+		} else {
+			args[i] = fmt.Sprintf("<arg%d>", i+1)
+		}
+		wants[i] = fmt.Sprint(args[i])
+	}
+	return args, wants
 }

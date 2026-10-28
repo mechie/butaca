@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,13 +45,19 @@ type result struct {
 // search runs the add page's provider search, if the form asks for one.
 // It returns the results, or a message ID explaining why there are none.
 func (s *server) search(r *http.Request, typ, query, srcID string) (src provider.Source, results []result, problem string) {
-	sources := s.sourcesFor(typ)
+	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcID)
+}
+
+// searchIn searches one of sources: srcID's, else the first.
+func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query, srcID string) (src provider.Source, results []result, problem string) {
 	if len(sources) == 0 || strings.TrimSpace(query) == "" {
 		return nil, nil, ""
 	}
 	src = sources[0]
-	if alt := s.source(srcID); alt != nil && inList(typ, alt.Types()) {
-		src = alt
+	for _, alt := range sources {
+		if alt.ID() == srcID {
+			src = alt
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
@@ -106,6 +113,33 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 			Data:  map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ)}})
 		return
 	}
+	added, err := s.addFetched(r, src, typ, work, then == afterBacklog)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	entry := entryURL(added.EntryID)
+	log := entry + "/log?status="
+	if added.Season != 0 {
+		// Picked by one of the show's seasons: log that one.
+		log = entry + "/log?season=" + strconv.FormatInt(added.Season, 10) + "&status="
+	}
+	switch {
+	case added.Existed:
+		http.Redirect(w, r, entry, http.StatusSeeOther)
+	case then == afterStart:
+		http.Redirect(w, r, log+"in_progress", http.StatusSeeOther)
+	case then == afterDone:
+		http.Redirect(w, r, log+"done", http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, entry, http.StatusSeeOther)
+	}
+}
+
+// addFetched adds a fetched provider work to the user's library, then
+// starts what a new work needs: its follow-up jobs (an anime show's
+// season walk) and its cover.
+func (s *server) addFetched(r *http.Request, src provider.Source, typ string, work *provider.Work, backlog bool) (store.Added, error) {
 	cw := store.CatalogWork{
 		Type: typ, Title: work.Title, OriginalTitle: work.OriginalTitle, ReleaseDate: work.ReleaseDate,
 		Source: src.ID(), ExternalIDs: work.ExternalIDs, Metadata: work.Raw,
@@ -115,25 +149,19 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 			Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs,
 		})
 	}
-	added, err := s.store.AddFromCatalog(r.Context(), userID(r), cw, then == afterBacklog)
+	added, err := s.store.AddFromCatalog(r.Context(), userID(r), cw, backlog)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return added, err
+	}
+	if added.Created && s.Refresh != nil {
+		if err := s.Refresh.AfterAdd(r.Context(), src.ID(), typ, added.WorkID); err != nil {
+			s.Log.Error("queueing work's follow-up", "work", added.WorkID, "err", err)
+		}
 	}
 	if !added.Existed {
 		s.fetchCovers(r.Context(), added, work)
 	}
-	entry := entryURL(added.EntryID)
-	switch {
-	case added.Existed:
-		http.Redirect(w, r, entry, http.StatusSeeOther)
-	case then == afterStart:
-		http.Redirect(w, r, entry+"/log?status=in_progress", http.StatusSeeOther)
-	case then == afterDone:
-		http.Redirect(w, r, entry+"/log?status=done", http.StatusSeeOther)
-	default:
-		http.Redirect(w, r, entry, http.StatusSeeOther)
-	}
+	return added, nil
 }
 
 // fetchCovers downloads the work's cover while the user waits a moment

@@ -1,0 +1,369 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// The review queue: imported works the matcher wasn't sure about, one at
+// a time. Pick a candidate, search again (the matcher's providers for the
+// type), or keep the work as entered.
+
+// reviewListSize caps the list on the review page.
+const reviewListSize = 100
+
+// reviewCandidate is a candidate as the review page shows it.
+type reviewCandidate struct {
+	store.MatchCandidate
+	Percent int   // the score, as a percentage (may pass 100 with a year or author match)
+	EntryID int64 // the user already has this work: picking merges
+}
+
+func percent(score float64) int { return int(math.Round(score * 100)) }
+
+func (s *server) review(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	counts, err := s.store.MatchCounts(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	items, err := s.store.Matches(ctx, u, store.MatchReview, reviewListSize)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	type item struct {
+		store.Match
+		Percent int
+	}
+	list := make([]item, len(items))
+	for i, m := range items {
+		list[i] = item{m, percent(m.Score)}
+	}
+	s.render(w, r, http.StatusOK, "review", "more", "review.title", map[string]any{
+		"Counts": counts, "Statuses": store.MatchStatuses, "Items": list, "More": counts[store.MatchReview] > len(items),
+		"CanMatch": s.Matcher != nil,
+	})
+}
+
+// reviewMatch queues the user's imported works for matching.
+func (s *server) reviewMatch(w http.ResponseWriter, r *http.Request) {
+	if s.Matcher == nil {
+		s.notFound(w, r)
+		return
+	}
+	if _, err := s.Matcher.QueueAll(r.Context(), userID(r)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/review", http.StatusSeeOther)
+}
+
+// reviewItem shows one match: the work, what the lists said, the
+// candidates, and a search (?q=, ?src=) to look again.
+func (s *server) reviewItem(w http.ResponseWriter, r *http.Request) {
+	s.renderReviewItem(w, r, http.StatusOK, "")
+}
+
+func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code int, problem string) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ctx, u := r.Context(), userID(r)
+	m, err := s.store.Match(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var sources []provider.Source
+	var anime *animeReview
+	if s.Matcher != nil {
+		sources = s.Matcher.ReviewSources(m)
+		if anime, err = s.animeReview(ctx, u, m); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	subject := match.SubjectOf(m)
+	cands := make([]reviewCandidate, len(m.Candidates))
+	for i, c := range m.Candidates {
+		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: s.libraryEntry(ctx, u, m.Type, c.Source, c.ID)}
+	}
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	data := map[string]any{
+		"Match": m, "Candidates": cands, "Sources": sources, "Open": m.Status == store.MatchReview || m.Status == store.MatchPending ||
+			m.Status == store.MatchFailed,
+		"Query": query, "Links": safeLinks(m.Hints.Links), "Problem": problem, "Anime": anime,
+		"Note": m.Error,
+	}
+	if anime != nil && anime.Error != "" {
+		data["Note"] = anime.Error
+	}
+	if data["Query"] == "" {
+		data["Query"] = m.Title
+	}
+	if query != "" && len(sources) > 0 {
+		src, results, searchProblem := s.searchIn(r, sources, m.Type, query, q.Get("src"))
+		found := make([]reviewCandidate, len(results))
+		for i, res := range results {
+			mc := store.MatchCandidate{Source: res.Source, ID: res.ID, Title: res.Title, OriginalTitle: res.OriginalTitle,
+				ReleaseDate: res.ReleaseDate, Hint: res.Hint, Overview: res.Overview}
+			mc.Score = match.Score(subject, mc)
+			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: res.EntryID}
+		}
+		data["Results"], data["Searched"] = found, true
+		if src != nil {
+			data["Source"] = src.ID()
+		}
+		if data["Problem"] == "" {
+			data["Problem"] = searchProblem
+		}
+	} else if len(sources) > 0 {
+		data["Source"] = sources[0].ID()
+	}
+	s.render(w, r, code, "review_item", "more", "review.title", data)
+}
+
+// libraryEntry is the user's entry for a provider work, or 0.
+func (s *server) libraryEntry(ctx context.Context, userID int64, typ, source, id string) int64 {
+	e, err := s.store.CatalogEntry(ctx, userID, typ, source, id)
+	if err != nil {
+		s.Log.Error("catalog lookup", "err", err)
+	}
+	return e
+}
+
+// safeLinks keeps the http(s) links of an import's hints, for showing as
+// links; anything else is shown as text.
+func safeLinks(links []string) []string {
+	var out []string
+	for _, l := range links {
+		if u, err := url.Parse(l); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// reviewPick accepts a candidate (from the list or a new search). An
+// AniList show is walked first: the page then shows its seasons.
+func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok || s.Matcher == nil {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	source, workID := f.Get("source"), f.Get("work")
+	if source == "" || workID == "" {
+		s.notFound(w, r)
+		return
+	}
+	score, _ := strconv.ParseFloat(f.Get("score"), 64)
+	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
+	defer cancel()
+	m, err := s.store.Match(ctx, userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if match.AnimeShow(m.Type, source) {
+		if err := s.Matcher.PickAnimeShow(ctx, userID(r), id, workID, score); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		http.Redirect(w, r, "/review/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
+	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
+	switch {
+	case err == nil:
+		s.nextReview(w, r)
+	case errors.Is(err, store.ErrNotFound):
+		s.notFound(w, r)
+	default:
+		s.Log.Warn("accepting a match failed", "match", id, "provider", source, "err", err)
+		s.renderReviewItem(w, r, http.StatusBadGateway, providerProblem(err))
+	}
+}
+
+// animeReview is an anime show's proposal as the review page shows it:
+// the imported show's seasons, each with a choice of the chain's.
+type animeReview struct {
+	Seed    int64
+	Walking bool   // the walk is still to run
+	Error   string // why there's no chain to map onto
+	Picked  string // the picked entry's title
+	Chain   []chainSeason
+	Seasons []seasonChoice
+}
+
+type chainSeason struct {
+	ID     int64
+	Number int
+	Title  string
+	Year   int
+}
+
+type seasonChoice struct {
+	WorkID   int64
+	Number   int    // as the lists numbered it
+	Title    string // its own name from the lists
+	Selected int64  // the chain season proposed; 0: none
+	Passes   []passLine
+}
+
+type passLine struct {
+	Status string
+	Years  string
+}
+
+// walkFailed is the note on a proposal whose walk gave up.
+const walkFailed = "walk_failed"
+
+func (s *server) animeReview(ctx context.Context, userID int64, m store.Match) (*animeReview, error) {
+	p := m.Proposal
+	if p == nil || m.Type != "show" {
+		return nil, nil
+	}
+	a := &animeReview{Seed: p.Seed, Error: p.Error}
+	if len(p.Chain) == 0 && p.Error == "" {
+		walking, err := s.Matcher.Walking(ctx, m.ID, p.Seed)
+		if err != nil {
+			return nil, err
+		}
+		a.Walking = walking
+		if !walking {
+			a.Error = walkFailed
+		}
+		return a, nil
+	}
+	if p.Error != "" {
+		return a, nil
+	}
+	var ch anilist.Chain
+	if err := json.Unmarshal(p.Chain, &ch); err != nil {
+		return nil, err
+	}
+	for i, e := range ch.Seasons {
+		a.Chain = append(a.Chain, chainSeason{ID: e.ID, Number: i + 1, Title: ch.SeasonTitle(i), Year: e.Start.Year()})
+	}
+	for _, l := range [][]anilist.Entry{ch.Seasons, ch.Films, ch.Pending, ch.Recuts} {
+		for _, e := range l {
+			if e.ID == p.Seed {
+				a.Picked, _ = e.Titles()
+			}
+		}
+	}
+	seasons, err := s.store.KeepSeasons(ctx, userID, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	proposed := map[int64]int64{}
+	for _, sm := range p.Seasons {
+		proposed[sm.WorkID] = sm.AniList
+	}
+	for _, k := range seasons {
+		c := seasonChoice{WorkID: k.WorkID, Number: k.Number, Title: k.Title, Selected: proposed[k.WorkID]}
+		for _, ps := range k.Passes {
+			c.Passes = append(c.Passes, passLine{ps.Status, years(ps.Started, ps.Finished)})
+		}
+		a.Seasons = append(a.Seasons, c)
+	}
+	return a, nil
+}
+
+// years shows a pass's years: "2020", "2020–2021", or "".
+func years(started, finished int) string {
+	switch {
+	case started == 0 && finished == 0:
+		return ""
+	case started == 0 || finished == 0 || started == finished:
+		return strconv.Itoa(max(started, finished))
+	}
+	return strconv.Itoa(started) + "–" + strconv.Itoa(finished)
+}
+
+// reviewSeasons accepts an anime show with the seasons the user chose
+// (season_<work ID> = a chain season's AniList ID, or 0 for none).
+func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok || s.Matcher == nil {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	seed, err := strconv.ParseInt(f.Get("seed"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	seasons := map[int64]int64{}
+	for k, v := range f {
+		rest, ok := strings.CutPrefix(k, "season_")
+		if !ok {
+			continue
+		}
+		work, err1 := strconv.ParseInt(rest, 10, 64)
+		to, err2 := strconv.ParseInt(v[0], 10, 64)
+		if err1 != nil || err2 != nil {
+			s.renderReviewItem(w, r, http.StatusBadRequest, "review.anime.stale")
+			return
+		}
+		seasons[work] = to
+	}
+	_, err = s.Matcher.AcceptAnimeSeasons(r.Context(), userID(r), id, seed, seasons)
+	switch {
+	case err == nil:
+		s.nextReview(w, r)
+	case errors.Is(err, store.ErrNotFound):
+		s.notFound(w, r)
+	case errors.Is(err, match.ErrStale):
+		s.renderReviewItem(w, r, http.StatusConflict, "review.anime.stale")
+	default:
+		s.fail(w, r, err)
+	}
+}
+
+// reviewKeep keeps the work custom: it won't be matched again.
+func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.KeepCustom(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.nextReview(w, r)
+}
+
+// nextReview goes on to the next work to review, or back to the queue.
+func (s *server) nextReview(w http.ResponseWriter, r *http.Request) {
+	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, 1)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(next) == 0 {
+		http.Redirect(w, r, "/review", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/review/"+strconv.FormatInt(next[0].ID, 10), http.StatusSeeOther)
+}

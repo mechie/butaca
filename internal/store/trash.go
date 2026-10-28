@@ -26,7 +26,7 @@ type TrashItem struct {
 var trashKinds = map[string]struct{ table, list string }{
 	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, w.title AS label, '' AS detail, e.id AS entry_id, e.deleted_at AS deleted_at
 		FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ?1 AND e.deleted_at IS NOT NULL`},
+		WHERE e.user_id = ?1 AND e.deleted_at IS NOT NULL AND e.merged_into IS NULL`},
 	"pass": {"passes", `SELECT 'pass' AS kind, p.id AS id, w.title AS label,
 		trim(coalesce(s.title, '') || ' ' || coalesce(p.started, '') || '–' || coalesce(p.finished, '')) AS detail,
 		e.id AS entry_id, p.deleted_at AS deleted_at

@@ -87,6 +87,7 @@
 {{if eq $e.Work.Type "show"}}
 <section>
   <h2>{{t "seasons.title"}}</h2>
+  {{if .Data.Walking}}<p class="meta">{{t "seasons.walking"}} <a href="{{$here}}">{{t "action.reload"}}</a></p>{{end}}
   <ul class="rows">
     {{range .Data.Seasons}}
     <li class="row">

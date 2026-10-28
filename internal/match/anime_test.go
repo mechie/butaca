@@ -1,0 +1,465 @@
+package match
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// An invented AniList: Star Garden (two seasons, a film, a third
+// season), Moon Tales (arcs), Long River (two seasons), and a film of
+// its own.
+func fakeAniList() *al.Fake {
+	return al.New(
+		al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01", al.Sequel(9102)),
+		al.Entry(9102, "TV", "Star Garden Season 2", "Hoshi no Niwa 2", "2020-10-01", al.Prequel(9101), al.Sequel(9103)),
+		al.Entry(9103, "MOVIE", "Star Garden: The Movie", "Hoshi no Niwa Movie", "2021-05-01", al.Prequel(9102), al.Sequel(9104)),
+		al.Entry(9104, "TV", "Star Garden Season 3", "Hoshi no Niwa 3", "2022-07-01", al.Prequel(9103)),
+
+		al.Entry(9201, "TV", "Moon Tales", "Tsuki Monogatari", "2015-01-01", al.Sequel(9202)),
+		al.Entry(9202, "TV", "", "Tsuki Monogatari: Second Arc", "2017-01-01", al.Prequel(9201), al.Sequel(9203)),
+		al.Entry(9203, "TV", "", "Tsuki Monogatari: Final Arc", "2019-01-01", al.Prequel(9202)),
+
+		al.Entry(9301, "TV", "Long River", "Nagai Kawa", "2010-04-01", al.Sequel(9302)),
+		al.Entry(9302, "TV", "Long River: Kaigan Arc", "Nagai Kawa: Kaigan-hen", "2012-04-01", al.Prequel(9301)),
+
+		al.Entry(9401, "MOVIE", "Paper Sky", "Kami no Sora", "2016-08-01"),
+	)
+}
+
+func pass(season int, status, year string) keep.PlanPass {
+	p := keep.PlanPass{Season: season, Status: status, Started: year, Seen: []keep.Sighting{}}
+	if status == "done" {
+		p.Finished = year
+	}
+	return p
+}
+
+func animeWork(typ, key, title string, titles map[int]string, passes ...keep.PlanPass) keep.PlanWork {
+	w := keep.PlanWork{Key: typ + ":" + key, Type: typ, Title: title, Anime: true, SeasonTitles: titles,
+		Refs: []string{"keep:watch:2020:" + key}}
+	for i, p := range passes {
+		w.Seasons = max(w.Seasons, p.Season)
+		p.Ref = "keep:watch:" + p.Started + ":" + key
+		p.Order = i
+		w.Passes = append(w.Passes, p)
+	}
+	return w
+}
+
+type animeSetup struct {
+	*setup
+	al    *al.Fake
+	robin int64
+}
+
+func newAnimeSetup(t *testing.T, works ...keep.PlanWork) *animeSetup {
+	t.Helper()
+	ctx := t.Context()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	alex, err := st.EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	robin, err := st.EnsureUser(ctx, "robin@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ImportKeep(ctx, alex.ID, keep.Plan{Works: works}, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	q := &jobs.Queue{DB: d}
+	s := &animeSetup{setup: &setup{store: st, queue: q, user: alex.ID}, al: fakeAniList(), robin: robin.ID}
+	s.tmdb = &fake{id: "tmdb", types: []string{"movie", "show"}}
+	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
+	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.al}, Refresh: r, Log: log}
+	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
+	return s
+}
+
+// seasonsOf returns a show's live seasons: AniList ID (0 if none) by
+// number, and the passes on each (by their status and start year).
+func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[int64][]string) {
+	t.Helper()
+	type row struct {
+		id, anilist int64
+		n           int
+	}
+	rows, err := s.store.DB.QueryContext(t.Context(), `SELECT id, coalesce(external_ids ->> '$.anilist', 0), sort_index FROM works
+		WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index`, showID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	byNumber := map[int]int64{}
+	passes := map[int64][]string{}
+	var all []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.anilist, &r.n); err != nil {
+			t.Fatal(err)
+		}
+		byNumber[r.n] = r.anilist
+		all = append(all, r)
+	}
+	for _, r := range all {
+		prs, err := s.store.DB.QueryContext(t.Context(), `SELECT p.status || ' ' || coalesce(p.started, '') FROM passes p
+			WHERE p.season_work_id = ? AND p.deleted_at IS NULL ORDER BY p.started, p.id`, r.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for prs.Next() {
+			var p string
+			prs.Scan(&p)
+			passes[r.anilist] = append(passes[r.anilist], p)
+		}
+		prs.Close()
+	}
+	return byNumber, passes
+}
+
+func TestAnimeBatches(t *testing.T) {
+	var works []keep.PlanWork
+	for i := range 12 {
+		works = append(works, animeWork("show", fmt.Sprintf("nothing-%d", i), fmt.Sprintf("Nothing %d", i), nil, pass(1, "done", "2020")))
+	}
+	works = append(works, animeWork("movie", "paper-sky", "Paper Sky", nil, pass(0, "done", "2021")))
+	s := newAnimeSetup(t, works...)
+	n, err := s.m.QueueAll(t.Context(), s.user)
+	if err != nil || n != 13 {
+		t.Fatalf("queued %d, %v", n, err)
+	}
+	s.runAll(t)
+	// 13 works: two jobs, one search request each (nothing had another
+	// title to try).
+	if len(s.al.Batches) != 2 || len(s.al.Batches[0]) != 10 || len(s.al.Batches[1]) != 3 {
+		t.Errorf("batches %v", s.al.Batches)
+	}
+	if len(s.tmdb.searches) != 0 {
+		t.Errorf("anime searched on TMDB: %v", s.tmdb.searches)
+	}
+	ms := s.byTitle(t)
+	if m := ms["movie:paper-sky"]; m.Status != store.MatchAccepted || m.Source != "anilist" || m.SourceID != "9401" {
+		t.Errorf("Paper Sky %+v", m)
+	}
+	if m := ms["show:nothing-3"]; m.Status != store.MatchReview || len(m.Candidates) != 0 {
+		t.Errorf("Nothing 3 %+v", m)
+	}
+}
+
+func TestAnimeShowAutoAccepted(t *testing.T) {
+	s := newAnimeSetup(t,
+		// Numbered as AniList numbers it: by number.
+		animeWork("show", "star-garden", "Star Garden", nil,
+			pass(1, "done", "2020"), pass(2, "done", "2021"), pass(3, "in_progress", "2023")),
+		// Arcs named: by title (the second and third have no English title).
+		animeWork("show", "moon-tales", "Moon Tales", map[int]string{2: "Second Arc", 3: "Final Arc"},
+			pass(1, "done", "2016"), pass(2, "done", "2018"), pass(3, "dropped", "2020")),
+	)
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	sg := ms["show:star-garden"]
+	if sg.Status != store.MatchAccepted || sg.DecidedBy != "auto" || sg.Source != "anilist" || sg.SourceID != "9101" || sg.IntoWorkID != sg.WorkID {
+		t.Fatalf("Star Garden %+v", sg)
+	}
+	if !slices.Equal(s.al.Walks, []int64{9101, 9201}) {
+		t.Errorf("walks %v", s.al.Walks)
+	}
+	seasons, passes := s.seasonsOf(t, sg.WorkID)
+	if seasons[1] != 9101 || seasons[2] != 9102 || seasons[3] != 9104 || len(seasons) != 3 {
+		t.Errorf("Star Garden seasons %v", seasons)
+	}
+	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"done 2021"}) ||
+		!slices.Equal(passes[9104], []string{"in_progress 2023"}) {
+		t.Errorf("Star Garden passes %v", passes)
+	}
+	e, err := s.store.Entry(ctx, s.user, sg.EntryID)
+	if err != nil || e.Work.IsCustom || e.Work.Title != "Star Garden" || e.Work.ExternalIDs["anilist"] != 9101.0 {
+		t.Errorf("Star Garden entry %+v, %v", e.Work, err)
+	}
+	// The film between the seasons is a movie work now, in the show's
+	// collection, and its cover and the show's are queued.
+	var film int64
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT id FROM works WHERE type = 'movie' AND external_ids ->> '$.anilist' = 9103`).Scan(&film); err != nil {
+		t.Errorf("no film: %v", err)
+	}
+	for _, w := range []int64{sg.WorkID, film} {
+		if pending, _ := s.queue.Pending(ctx, refresh.KindCover, "work:"+itoa(w)); !pending {
+			t.Errorf("no cover queued for work %d", w)
+		}
+	}
+
+	mt := ms["show:moon-tales"]
+	if mt.Status != store.MatchAccepted || mt.Proposal == nil || !mt.Proposal.Sure {
+		t.Fatalf("Moon Tales %+v", mt)
+	}
+	if hows := []string{mt.Proposal.Seasons[0].How, mt.Proposal.Seasons[1].How, mt.Proposal.Seasons[2].How}; !slices.Equal(hows, []string{"number", "title", "title"}) {
+		t.Errorf("Moon Tales mapped by %v", hows)
+	}
+	seasons, passes = s.seasonsOf(t, mt.WorkID)
+	if seasons[1] != 9201 || seasons[2] != 9202 || seasons[3] != 9203 || !slices.Equal(passes[9203], []string{"dropped 2020"}) {
+		t.Errorf("Moon Tales seasons %v, passes %v", seasons, passes)
+	}
+}
+
+func TestAnimeShowToReview(t *testing.T) {
+	s := newAnimeSetup(t,
+		// Season 3 has a title nothing in the chain is like, and AniList
+		// has two seasons: review, with a proposal.
+		animeWork("show", "long-river", "Long River", map[int]string{2: "Kaigan Arc", 3: "Epilogue"},
+			pass(1, "done", "2011"), pass(2, "done", "2013"), pass(3, "done", "2014")),
+		// The list wasn't sure: review, unwalked.
+		func() keep.PlanWork {
+			w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
+			w.Uncertain = true
+			return w
+		}(),
+	)
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	if sg := ms["show:star-garden"]; sg.Status != store.MatchReview || sg.Proposal != nil {
+		t.Errorf("unsure Star Garden %+v", sg)
+	}
+	lr := ms["show:long-river"]
+	if lr.Status != store.MatchReview || lr.Proposal == nil || lr.Proposal.Sure || lr.Proposal.Seed != 9301 || len(lr.Candidates) == 0 {
+		t.Fatalf("Long River %+v", lr)
+	}
+	p := lr.Proposal.Seasons
+	if len(p) != 3 || p[0].AniList != 9301 || p[0].How != "number" || p[1].AniList != 9302 || p[1].How != "title" || !p[1].Sure || p[2].Sure {
+		t.Errorf("Long River proposal %+v", p)
+	}
+
+	// Robin can't accept or pick alex's.
+	seasons := map[int64]int64{p[2].WorkID: 9302}
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.robin, lr.ID, 9301, seasons); err == nil {
+		t.Error("robin accepted alex's seasons")
+	}
+	if err := s.m.PickAnimeShow(ctx, s.robin, lr.ID, "9301", 1); err == nil {
+		t.Error("robin picked for alex")
+	}
+	// A stale proposal or a season the chain doesn't have is refused.
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, lr.ID, 9201, seasons); err != ErrStale {
+		t.Errorf("stale seed: %v", err)
+	}
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, lr.ID, 9301, map[int64]int64{p[2].WorkID: 9201}); err != ErrStale {
+		t.Errorf("a season of another chain: %v", err)
+	}
+	// The user maps the epilogue to the Kaigan Arc too: the two seasons
+	// become one, with both passes.
+	res, err := s.m.AcceptAnimeSeasons(ctx, s.user, lr.ID, 9301, seasons)
+	if err != nil || res.Merged {
+		t.Fatalf("accept: %+v, %v", res, err)
+	}
+	got, passes := s.seasonsOf(t, lr.WorkID)
+	if len(got) != 2 || got[1] != 9301 || got[2] != 9302 {
+		t.Errorf("Long River seasons %v", got)
+	}
+	if !slices.Equal(passes[9302], []string{"done 2013", "done 2014"}) || !slices.Equal(passes[9301], []string{"done 2011"}) {
+		t.Errorf("Long River passes %v", passes)
+	}
+	if m, _ := s.store.Match(ctx, s.user, lr.ID); m.Status != store.MatchAccepted || m.DecidedBy != "user" {
+		t.Errorf("after accepting %+v", m)
+	}
+}
+
+func TestAnimePickInReview(t *testing.T) {
+	s := newAnimeSetup(t, func() keep.PlanWork {
+		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
+		w.Uncertain = true
+		return w
+	}())
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	sg := s.byTitle(t)["show:star-garden"]
+	if sg.Status != store.MatchReview {
+		t.Fatalf("Star Garden %+v", sg)
+	}
+	// An AniList show can't be accepted like a TMDB one.
+	if _, err := s.m.Accept(ctx, s.user, sg.ID, "anilist", "9102", "user", 1); err == nil {
+		t.Error("accepted an AniList show without its seasons")
+	}
+	// The user picks season 2's entry: its walk is queued, and finds the
+	// chain from the first season.
+	if err := s.m.PickAnimeShow(ctx, s.user, sg.ID, "9102", 0.8); err != nil {
+		t.Fatal(err)
+	}
+	if walking, _ := s.m.Walking(ctx, sg.ID, 9102); !walking {
+		t.Error("no walk queued")
+	}
+	s.runAll(t)
+	if walking, _ := s.m.Walking(ctx, sg.ID, 9102); walking {
+		t.Error("still walking")
+	}
+	m, _ := s.store.Match(ctx, s.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || len(m.Proposal.Chain) == 0 || m.Proposal.By != "user" ||
+		len(m.Proposal.Seasons) != 2 || m.Proposal.Seasons[1].AniList != 9102 {
+		t.Fatalf("after the walk %+v", m.Proposal)
+	}
+	// Accepted as proposed.
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, sg.ID, 9102, nil); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = s.store.Match(ctx, s.user, sg.ID)
+	if m.Status != store.MatchAccepted || m.SourceID != "9102" || m.Score != 0.8 {
+		t.Errorf("accepted %+v", m)
+	}
+	got, _ := s.seasonsOf(t, sg.WorkID)
+	if len(got) != 3 || got[1] != 9101 || got[2] != 9102 || got[3] != 9104 {
+		t.Errorf("seasons %v", got)
+	}
+
+	// A pick AniList no longer has: the proposal says so.
+	s2 := newAnimeSetup(t, animeWork("show", "x", "Nothing Here", nil, pass(1, "done", "2020")))
+	if _, err := s2.m.QueueAll(ctx, s2.user); err != nil {
+		t.Fatal(err)
+	}
+	s2.runAll(t)
+	x := s2.byTitle(t)["show:x"]
+	if err := s2.m.PickAnimeShow(ctx, s2.user, x.ID, "999", 0); err != nil {
+		t.Fatal(err)
+	}
+	s2.runAll(t)
+	if m, _ := s2.store.Match(ctx, s2.user, x.ID); m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.Error != NotFound {
+		t.Errorf("lost entry %+v", m.Proposal)
+	}
+}
+
+func TestAnimeMergesIntoCatalog(t *testing.T) {
+	s := newAnimeSetup(t,
+		animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "in_progress", "2021")),
+		animeWork("movie", "star-garden-movie", "Star Garden: The Movie", nil, pass(0, "done", "2021")),
+	)
+	ctx := t.Context()
+	// Robin added the show already, and its walk made the film.
+	a, err := s.store.AddFromCatalog(ctx, s.robin, store.CatalogWork{Type: "show", Title: "Star Garden", Source: "anilist",
+		ExternalIDs: map[string]any{"anilist": 9101}, Seasons: []store.CatalogSeason{{Number: 1, Title: "Star Garden",
+			ExternalIDs: map[string]any{"anilist": 9101}}}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := s.al.Walk(ctx, 9101)
+	s.al.Walks = nil
+	ac, err := refresh.StoreChain(ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := s.store.ApplyAnimeChain(ctx, a.WorkID, ac)
+	if err != nil || applied.ShowID != a.WorkID {
+		t.Fatalf("robin's walk: %+v, %v", applied, err)
+	}
+	robinSeasons, _ := s.seasonsOf(t, a.WorkID)
+
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	sg := ms["show:star-garden"]
+	if sg.Status != store.MatchAccepted || sg.IntoWorkID != a.WorkID {
+		t.Fatalf("Star Garden %+v (robin's show is %d)", sg, a.WorkID)
+	}
+	if sg.EntryID == 0 {
+		t.Fatal("alex's entry is gone")
+	}
+	e, err := s.store.Entry(ctx, s.user, sg.EntryID)
+	if err != nil || e.Work.ID != a.WorkID {
+		t.Fatalf("alex's entry %+v, %v", e.Work, err)
+	}
+	seasons, passes := s.seasonsOf(t, a.WorkID)
+	if len(seasons) != len(robinSeasons) || seasons[1] != 9101 || seasons[2] != 9102 {
+		t.Errorf("seasons %v, were %v", seasons, robinSeasons)
+	}
+	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"in_progress 2021"}) {
+		t.Errorf("passes %v", passes)
+	}
+	var mergedInto int64
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT coalesce(merged_into, 0) FROM works WHERE id = ?`, sg.WorkID).Scan(&mergedInto); err != nil || mergedInto != a.WorkID {
+		t.Errorf("alex's show merged into %d, %v", mergedInto, err)
+	}
+
+	// The film merged into the one robin's walk made.
+	fm := ms["movie:star-garden-movie"]
+	var film int64
+	s.store.DB.QueryRowContext(ctx, `SELECT id FROM works WHERE type = 'movie' AND deleted_at IS NULL AND external_ids ->> '$.anilist' = 9103`).Scan(&film)
+	if fm.Status != store.MatchAccepted || fm.IntoWorkID != film || fm.IntoWorkID == fm.WorkID {
+		t.Errorf("film %+v, walk's film %d", fm, film)
+	}
+}
+
+func TestMapSeasons(t *testing.T) {
+	ch := anilist.Build(fakeAniList().Entries, 9201, false)
+	keepSeason := func(id int64, n int, title string, passes int) store.KeepSeason {
+		k := store.KeepSeason{WorkID: id, Number: n, Title: title}
+		for range passes {
+			k.Passes = append(k.Passes, store.PassBrief{Status: "done"})
+		}
+		return k
+	}
+	cases := []struct {
+		name    string
+		seasons []store.KeepSeason
+		want    []int64
+		sure    bool
+	}{
+		{"by number", []store.KeepSeason{keepSeason(1, 1, "", 1), keepSeason(2, 2, "", 1)}, []int64{9201, 9202}, true},
+		{"by title, against the numbers", []store.KeepSeason{keepSeason(1, 1, "Final Arc", 1), keepSeason(2, 2, "Second Arc", 1)},
+			[]int64{9203, 9202}, true},
+		{"several to one", []store.KeepSeason{keepSeason(1, 1, "Second Arc", 1), keepSeason(2, 2, "Second Arc", 1)},
+			[]int64{9202, 9202}, true},
+		{"beyond the chain, with passes", []store.KeepSeason{keepSeason(1, 1, "", 1), keepSeason(4, 4, "", 1)}, []int64{9201, 0}, false},
+		{"beyond the chain, never watched", []store.KeepSeason{keepSeason(1, 1, "", 1), keepSeason(4, 4, "", 0)}, []int64{9201, 0}, true},
+		{"a title like nothing", []store.KeepSeason{keepSeason(2, 2, "Something Else Entirely", 1)}, []int64{9202}, false},
+		{"no seasons", nil, nil, true},
+	}
+	for _, c := range cases {
+		got, sure := MapSeasons("Moon Tales", c.seasons, ch)
+		var ids []int64
+		for _, sm := range got {
+			ids = append(ids, sm.AniList)
+		}
+		if !slices.Equal(ids, c.want) || sure != c.sure {
+			t.Errorf("%s: %v sure %v, want %v sure %v (%+v)", c.name, ids, sure, c.want, c.sure, got)
+		}
+	}
+	// Two chain seasons alike: not sure.
+	twin := anilist.Build(al.New(
+		al.Entry(1, "TV", "Twin Peaks Part 1", "", "2020-01-01", al.Sequel(2)),
+		al.Entry(2, "TV", "Twin Peaks Part 2", "", "2021-01-01", al.Prequel(1)),
+	).Entries, 1, false)
+	if got, sure := MapSeasons("Twin Peaks", []store.KeepSeason{keepSeason(1, 2, "Part", 1)}, twin); sure {
+		t.Errorf("ambiguous title sure: %+v", got)
+	}
+}

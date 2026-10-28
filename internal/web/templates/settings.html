@@ -11,11 +11,59 @@
     <button class="primary">{{t "action.save"}}</button>
   </form>
 </section>
+<section id="steam">
+  <h2>{{t "steam.settings"}}</h2>
+  {{with .Data.Steam}}
+  {{if .Enabled}}
+  <form method="post" action="/settings/steam" class="stack">
+    <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
+      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off"></label>
+    <p class="muted">{{t "steam.id_hint"}}</p>
+    <button>{{t "action.save"}}</button>
+  </form>
+  {{if .SteamID}}
+  <p>{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</p>
+  {{with .Status.Problem}}<p class="error">{{t .}}</p>{{end}}
+  <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
+  {{end}}
+  {{else}}
+  <p class="muted">{{t "steam.disabled"}}</p>
+  {{end}}
+  {{if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
+  <p><a href="/steam">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a></p>
+  {{end}}
+  {{end}}
+</section>
+{{with .Data.Remote}}
+<section id="connections">
+  <h2>{{t "oauth.settings"}}</h2>
+  {{if .Access}}
+  <p>{{t "oauth.settings_hint"}}</p>
+  <p><code>{{.URL}}</code></p>
+  {{else}}
+  <p class="muted">{{t "oauth.settings_off"}}</p>
+  {{end}}
+  <ul class="plain">
+    {{range .Grants}}
+    <li>{{.Client}} · {{t "oauth.grant" (date .Connected) (date .Until)}}
+      <form method="post" action="/settings/connections/{{.ID}}/revoke"><button class="small">{{t "oauth.revoke"}}</button></form></li>
+    {{else}}
+    <li class="muted">{{t "oauth.no_grants"}}</li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
 <section>
   <h2>{{t "settings.data"}}</h2>
   <ul class="plain">
     <li><a href="/people">{{t "people.title"}}</a></li>
     <li><a href="/trash">{{t "trash.title"}}</a></li>
+    <li><a href="/review">{{t "review.title"}}</a></li>
+  </ul>
+  <p>{{t "settings.export"}}</p>
+  <ul class="plain">
+    <li><a href="/export/json" download>{{t "settings.export_json"}}</a></li>
+    <li><a href="/export/csv" download>{{t "settings.export_csv"}}</a></li>
   </ul>
   <p class="muted">{{t "settings.sql_hint"}}</p>
 </section>

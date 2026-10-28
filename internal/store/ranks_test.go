@@ -1,0 +1,148 @@
+package store
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+func TestYearRanking(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	book := func(title string, finished fuzzy.Date, score int) int64 {
+		id := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title}))
+		must[int64](t)(s.AddPass(ctx, u, id, PassInput{Status: "done", Started: finished, Finished: finished, Score: score}))
+		return id
+	}
+	a, b, c := book("Amber Lines", "2024-02", 6), book("Brass Tide", "2024-05", 9), book("Cold Lantern", "2024-08", 7)
+	old := book("Dust Atlas", "2023", 10)
+	// A reread the same year is still one item.
+	must[int64](t)(s.AddPass(ctx, u, b, PassInput{Status: "done", Started: "2024-11", Finished: "2024-12", Score: 8}))
+	// A board game (no passes) counts through its plays.
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2024-03-01", Outcome: "competitive", Played: true}))
+
+	books := func() (ranked, others []string) {
+		t.Helper()
+		r, o, err := s.YearRanking(ctx, u, 2024, "book")
+		check(t, err)
+		return titles(r), titles(o)
+	}
+	want := func(what string, ranked, others []string) {
+		t.Helper()
+		r, o := books()
+		if !slices.Equal(r, ranked) || !slices.Equal(o, others) {
+			t.Errorf("%s: ranked %q, others %q; want %q, %q", what, r, o, ranked, others)
+		}
+	}
+	want("nothing ranked", nil, []string{"Brass Tide", "Cold Lantern", "Amber Lines"})
+
+	check(t, s.AddToRanking(ctx, u, 2024, "book", a))
+	check(t, s.AddToRanking(ctx, u, 2024, "book", c))
+	check(t, s.AddToRanking(ctx, u, 2024, "book", b))
+	check(t, s.AddToRanking(ctx, u, 2024, "book", a)) // already in: nothing changes
+	want("added", []string{"Amber Lines", "Cold Lantern", "Brass Tide"}, nil)
+
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", b, MoveTop))
+	want("top", []string{"Brass Tide", "Amber Lines", "Cold Lantern"}, nil)
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", a, MoveDown))
+	want("down", []string{"Brass Tide", "Cold Lantern", "Amber Lines"}, nil)
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", a, MoveUp))
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", b, MoveUp)) // first: no-op
+	want("up", []string{"Brass Tide", "Amber Lines", "Cold Lantern"}, nil)
+	if err := s.MoveInRanking(ctx, u, 2024, "book", a, "sideways"); !isInvalid(err, "move") {
+		t.Errorf("bad move: %v", err)
+	}
+
+	// Drag and drop: above another entry, or to the end.
+	check(t, s.PlaceInRanking(ctx, u, 2024, "book", c, b))
+	want("c above b", []string{"Cold Lantern", "Brass Tide", "Amber Lines"}, nil)
+	check(t, s.PlaceInRanking(ctx, u, 2024, "book", c, 0))
+	want("c to the end", []string{"Brass Tide", "Amber Lines", "Cold Lantern"}, nil)
+	check(t, s.PlaceInRanking(ctx, u, 2024, "book", c, c)) // onto itself: no-op
+	if err := s.PlaceInRanking(ctx, u, 2024, "book", c, 999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("above a missing entry: %v", err)
+	}
+
+	// Places per type, for the year page.
+	check(t, s.AddToRanking(ctx, u, 2024, "board_game", game))
+	ranks := must[map[int64]int](t)(s.YearRanks(ctx, u, 2024))
+	if wantRanks := map[int64]int{b: 1, a: 2, c: 3, game: 1}; !maps.Equal(ranks, wantRanks) {
+		t.Errorf("ranks %v, want %v", ranks, wantRanks)
+	}
+
+	// Only what was consumed that year, of that type, can be ranked.
+	for _, e := range []struct {
+		year  int
+		typ   string
+		entry int64
+	}{{2024, "book", old}, {2023, "book", a}, {2024, "movie", a}, {2024, "book", game}} {
+		if err := s.AddToRanking(ctx, u, e.year, e.typ, e.entry); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ranked %d in %d %s: %v", e.entry, e.year, e.typ, err)
+		}
+	}
+	if _, _, err := s.YearRanking(ctx, u, 2024, "novel"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown type: %v", err)
+	}
+
+	// A trashed entry drops out and comes back in its place.
+	check(t, s.TrashEntry(ctx, u, a))
+	want("a trashed", []string{"Brass Tide", "Cold Lantern"}, nil)
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", c, MoveTop))
+	check(t, s.Restore(ctx, u, "entry", a))
+	want("a restored", []string{"Cold Lantern", "Brass Tide", "Amber Lines"}, nil)
+
+	check(t, s.RemoveFromRanking(ctx, u, 2024, "book", b))
+	want("b removed", []string{"Cold Lantern", "Amber Lines"}, []string{"Brass Tide"})
+	if err := s.RemoveFromRanking(ctx, u, 2024, "book", b); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removed twice: %v", err)
+	}
+	if err := s.MoveInRanking(ctx, u, 2024, "book", b, MoveUp); !errors.Is(err, ErrNotFound) {
+		t.Errorf("moved an unranked entry: %v", err)
+	}
+	// Added again, it goes to the bottom.
+	check(t, s.AddToRanking(ctx, u, 2024, "book", b))
+	want("b again", []string{"Cold Lantern", "Amber Lines", "Brass Tide"}, nil)
+
+	// Colliding keys (a hand-edited database) are renumbered on a move.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE year_ranks SET rank = 'V' WHERE user_id = ? AND year = 2024`, u); err != nil {
+		t.Fatal(err)
+	}
+	// Ties sort by entry: Amber Lines, Brass Tide, Cold Lantern.
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", b, MoveUp))
+	want("a move among equal keys", []string{"Brass Tide", "Amber Lines", "Cold Lantern"}, nil)
+	check(t, s.MoveInRanking(ctx, u, 2024, "book", c, MoveUp))
+	want("then another", []string{"Brass Tide", "Cold Lantern", "Amber Lines"}, nil)
+
+	// Removing is logged, so the change log keeps the ranking.
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE table_name = 'year_ranks' AND op = 'delete' AND user_id = ?`, u).Scan(&n); err != nil || n != 1 {
+		t.Errorf("logged removals: %d, %v", n, err)
+	}
+
+	// Other users can't see or change it.
+	other := user(t, s, "robin@example.com")
+	if r, o, err := s.YearRanking(ctx, other, 2024, "book"); err != nil || len(r)+len(o) != 0 {
+		t.Errorf("other user's ranking: %v %v %v", r, o, err)
+	}
+	if got := must[map[int64]int](t)(s.YearRanks(ctx, other, 2024)); len(got) != 0 {
+		t.Errorf("other user's ranks %v", got)
+	}
+	for name, err := range map[string]error{
+		"add":    s.AddToRanking(ctx, other, 2024, "book", a),
+		"move":   s.MoveInRanking(ctx, other, 2024, "book", a, MoveTop),
+		"place":  s.PlaceInRanking(ctx, other, 2024, "book", a, b),
+		"remove": s.RemoveFromRanking(ctx, other, 2024, "book", a),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("other user's %s: %v", name, err)
+		}
+	}
+	if r, _ := books(); len(r) != 3 {
+		t.Errorf("the ranking changed: %q", r)
+	}
+}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,8 +73,48 @@ func (c *client) get(path string) string {
 	}
 	b := w.Body.String()
 	checkMessages(c.t, path, b)
+	if c.lang == "" {
+		c.checkCatalan(path)
+	}
 	return b
 }
+
+// checkCatalan fetches the page again in Catalan and checks it has no
+// missing messages and no English text from the catalog.
+func (c *client) checkCatalan(path string) {
+	c.t.Helper()
+	ca := *c
+	ca.lang = "ca"
+	w := ca.req(http.MethodGet, path, nil)
+	if w.Code != http.StatusOK {
+		c.t.Fatalf("GET %s in Catalan: %d", path, w.Code)
+	}
+	b := w.Body.String()
+	checkMessages(c.t, path+" (ca)", b)
+	if !strings.Contains(b, `lang="ca"`) {
+		return // not a page (JSON, JavaScript)
+	}
+	for _, m := range englishOnly() {
+		if strings.Contains(b, m) {
+			c.t.Errorf("%s (ca): English text %q", path, m)
+		}
+	}
+}
+
+// englishOnly is the English catalog text that can't be mistaken for
+// test data and that Catalan translates differently, HTML-escaped.
+var englishOnly = sync.OnceValue(func() []string {
+	en, ca := i18n.For("en"), i18n.For("ca")
+	var out []string
+	for _, id := range i18n.IDs() {
+		m := en.T(id)
+		if strings.Contains(m, "%") || len(m) < 12 || !strings.Contains(m, " ") || m == ca.T(id) {
+			continue
+		}
+		out = append(out, template.HTMLEscapeString(m))
+	}
+	return out
+})
 
 var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
 
@@ -300,9 +342,19 @@ func TestLocale(t *testing.T) {
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
-	contains(t, "Catalan home", page, `<html lang="ca"`)
+	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `href="/backlog">Pendents</a>`)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
+	c.post(e+"/log", form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "12", "hours", "12,5"))
+	contains(t, "Catalan item", c.get(e), "acabat: 12 d&#39;oct. 2026", "12,5 h", "Acabat")
+	settings := c.get("/settings")
+	contains(t, "Catalan settings", settings, `<option value="">El mateix que el navegador</option>`, `<option value="ca">Català</option>`)
+	lacks(t, "Catalan settings", settings, "selected")
 	c.post("/settings", form("locale", "en"))
 	contains(t, "after choosing English", c.get("/"), `<html lang="en"`)
+	contains(t, "English settings", c.get("/settings"), `<option value="en" selected>English</option>`)
+	c.post("/settings", form("locale", ""))
+	contains(t, "back to the browser's", c.get("/"), `<html lang="ca"`)
+	c.post("/settings", form("locale", "en"))
 	c.post("/settings", form("locale", "xx"))
 	contains(t, "unknown locale resets", c.get("/"), `<html lang="ca"`)
 }
