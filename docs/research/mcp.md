@@ -1,0 +1,170 @@
+# Remote MCP
+
+`butaca mcp` serves the library to an MCP client on the server, over
+stdio. The remote endpoint lets Claude on the phone (claude.ai and the
+Claude apps) ask the same questions. It is built and off by default
+(`BUTACA_MCP_ADDR`); how to turn it on is in the README ("Remote MCP").
+Code: `internal/remote` (the public listener), `internal/oauth` (the
+authorization server), `internal/mcp/http.go` (the transport), the
+consent page and Settings section in `internal/web/oauth.go`.
+
+## What Claude needs (checked 2026-10-28)
+
+From Anthropic's connector docs ("Authentication for connectors"):
+- **Custom connectors run in Anthropic's cloud.** One is added once (on
+  the web, Settings → Connectors, by URL) and then works in every Claude
+  app, but the MCP traffic goes from Anthropic's servers to the URL, from
+  `160.79.104.0/21`. So the endpoint must be public with a publicly
+  trusted certificate; a tailnet-only name can't work.
+- **Discovery**: a `401` with `WWW-Authenticate: Bearer
+  resource_metadata="…"` starts sign-in (a header on a `200` is
+  ignored). The protected resource metadata's `resource` must equal the
+  URL as the user typed it, path included; only the first
+  `authorization_servers` entry is used. A `scope` in the header is what
+  Claude asks for; `offline_access` is added only if the server's metadata
+  lists it (Butaca doesn't, and issues refresh tokens anyway).
+- **Registration**: Dynamic Client Registration, as a public client
+  (`none`), unless the server advertises Client ID Metadata Documents
+  (`client_id_metadata_document_supported` plus `none`). Butaca doesn't:
+  CIMD would have it fetch URLs a client names.
+- **Redirect**: `https://claude.ai/api/mcp/auth_callback` for the hosted
+  apps. Claude Code uses a loopback redirect on any port; Butaca doesn't
+  allow those (Claude Code on the server uses `butaca mcp`).
+- **PKCE S256** on every request; the token endpoint gets
+  `application/x-www-form-urlencoded`; refresh errors must be
+  `invalid_grant`; public clients' refresh tokens must rotate. Claude
+  waits 10 s for discovery, registration and token requests, 30 s for a
+  refresh.
+
+## How it's built
+
+**Exposure: a second Tailscale node with Funnel.** `butaca-mcp-ts`, its
+own sidecar container, tag (`tag:butaca-mcp`) and auth key, publishes
+`https://butaca-mcp.<tailnet>.ts.net` to the internet with Funnel,
+proxying to a second Unix socket (`/run/butaca-mcp/mcp.sock`) in a
+volume only it and Butaca mount. On that socket Butaca serves only
+`/mcp`, `/.well-known/oauth-protected-resource[/mcp]`,
+`/.well-known/oauth-authorization-server` and `/oauth/{register,token,revoke}`;
+anything else, `/healthz` included, is 404. The app's socket is never
+funneled, and the app's node never has the `funnel` attribute: the
+tailnet policy gives it to `tag:butaca-mcp` only.
+
+Why a node rather than Funnel on port 8443 of the app's node: with 8443,
+the app's node needs `funnel` and one `serve.json` mixes public and
+private, so one wrong key (`AllowFunnel` on `:443`) publishes the app;
+`:8443` would also share the app's host and so its cookies. A second node
+costs one small container and a key once, and the policy, not care with
+a config file, keeps the app off the internet. It also fails on its own.
+
+**Transport: Streamable HTTP, stateless.** Each `POST /mcp` carries one
+JSON-RPC message and gets `application/json` (or 202 for
+notifications). No `Mcp-Session-Id`, no SSE (`GET` is 405). An `Origin`
+other than the endpoint's own is refused; an unknown
+`MCP-Protocol-Version` is 400. The dispatcher is `internal/mcp`'s, shared
+with stdio.
+
+**Authorization: Butaca is its own OAuth 2.1 server, with consent on the
+tailnet.** Only the user's browser visits the authorization endpoint, so
+it lives on the app's tailnet origin (`/oauth/authorize`), behind the
+same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
+No password, no new identity. The phone must be on the tailnet to
+connect (fine: it always is). The consent page names the client, the
+user and the redirect host, and warns to allow only a connection the
+user just started. Its POST passes `CrossOriginProtection` like every
+form; its Content-Security-Policy adds the redirect origin to
+`form-action`, which browsers apply to the redirect that answers the form.
+
+- Authorization code with PKCE S256 only; exact redirect URI match,
+  against both what the client registered and the allow-list
+  (`BUTACA_MCP_REDIRECT_URIS`, Claude's callback by default).
+- DCR accepts only allowed redirect URIs, at most 100 clients at once;
+  clients that never got a grant are pruned after a day.
+- Tokens are opaque 256-bit strings, stored as SHA-256 hashes, looked up
+  on every request, so revocation is immediate. Each is bound to the
+  resource `https://butaca-mcp.<tailnet>.ts.net/mcp` (RFC 8707); a token
+  for anything else is refused.
+- The redirect carries `iss` (RFC 9207).
+
+| What | Value | Why |
+| --- | --- | --- |
+| Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
+| Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
+| Refresh token | rotated on every use; reuse of an old one revokes the whole grant | RFC 9700 §4.14 |
+| Idle limit | 30 days without a refresh ends the grant | a phone that stopped asking needs no access |
+| Absolute limit (re-consent) | 90 days from consent, however active | caps a stolen refresh chain; consent is one tap on the tailnet |
+| Revocation | per grant in Settings, `butaca mcp revoke`, and RFC 7009; immediate | tokens are looked up, not self-contained |
+
+A grant also ends when its login leaves either list (checked on every
+request and refresh; `revoked_by = 'access'`). Grants are never deleted;
+expired codes and tokens are pruned daily.
+
+**Several users.** Identity flows from consent: the grant stores the
+`user_id` of the Tailscale login that consented, and every request goes
+token → grant → user and builds the tools for that user. No tool takes a
+user ID. Users see and revoke only their own grants (Settings → Claude
+connections); the operator lists and revokes any from the CLI. There is
+no admin role in the web app. `BUTACA_ALLOWED_LOGINS` stays the list of
+who may use Butaca at all; `BUTACA_MCP_LOGINS`, empty by default, opts
+users in to remote access on top.
+
+**Tools: the task tools only** (`search_library`, `entry`,
+`year_summary`, `person`, `backlog`), each reading only the grant's user's
+entries. Works and shared collections are reached only through that
+user's entries, so another user's custom titles never show. No `query`
+(it reads the whole file) and no `schema` (it only serves `query`). If
+raw SQL is wanted later, run it on a per-user copy built from
+`internal/export`'s row selection.
+
+**Limits** (in memory; a restart resets them): 60 MCP requests a minute
+per grant, 120 per user, one at a time per user and two overall (a
+request waits up to 15 s for a slot), 10 s per tool call; 60 token or
+revocation requests a minute and 10 registrations an hour overall; after
+120 refused MCP requests a minute, further refusals are 429. Bodies: 256
+KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
+
+## Threat model
+
+Before, the defense was not being reachable. Now:
+- **Anyone on the internet can reach** the public socket: Go's HTTP
+  server, the OAuth routes and `/mcp`, with the limits above.
+  Registration is capped and limited to Claude's redirect URI.
+  `*.ts.net` certificates are in Certificate Transparency logs, so the
+  name will be found and scanned; Funnel adds no filtering of its own.
+- **A bearer token reads its user's whole library**: names of friends,
+  notes, history. Hence the short access tokens, rotation, the read-only
+  scope, revocation, and tokens never logged (requests log method, path
+  and status only).
+- **Identity headers mean nothing** on the public socket: it
+  authenticates by token only (tested).
+- **Consent phishing.** Anyone can register a client with Claude's
+  callback and get a user on the tailnet to open its consent link; if
+  they allow it, the attacker's Claude account gets the connection. The
+  consent page's warning is the defense, as with any OAuth provider.
+- **Prompt injection through data.** Titles and descriptions from
+  providers, and imported notes, reach the model; a conversation with
+  other connectors or web access could be steered to send library data
+  elsewhere. Read-only tools cap the harm. The owner accepted this.
+- **Anthropic's cloud sees the results**, as it does when Claude Code on
+  the server runs `butaca mcp`; the TMDB judgment in `decisions.md` is
+  unchanged.
+- **Denial of service**: the read-only connection can't corrupt
+  anything; the global concurrency limit keeps the app responsive. A
+  flood of token requests can delay refreshes (the limit is global, since
+  behind Funnel and a Unix socket there is no client address to key on).
+
+## Still open
+
+- Who besides the owner gets it is per deployment: every login in
+  `BUTACA_MCP_LOGINS` gets their own access (decided 2026-10-28).
+- **Not restricted to Anthropic's range** (`160.79.104.0/21`), decided
+  2026-10-28: users may connect other MCP clients, self-hosted ones
+  included. The OAuth flow, the tailnet-only consent and the rate limits
+  are the protection. Whether the limits can be keyed per client (Funnel's
+  `X-Forwarded-For`) is still to check on a real node; until then they're
+  global.
+- A grace period for a refresh token retried after a lost response:
+  today the retry counts as reuse and ends the grant (reconnecting takes
+  one tap on the tailnet). Add one only if it happens.
+- Revisit the official Go SDK if the transport grows (SSE, sessions); for
+  now it would add modules and still leave the authorization server to
+  write.

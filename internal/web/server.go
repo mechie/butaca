@@ -12,6 +12,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
@@ -36,6 +37,7 @@ type Config struct {
 	Refresh       *refresh.Refresher // nil: failed cover downloads aren't retried
 	Steam         *steamsync.Syncer  // nil: no STEAM_API_KEY, no Steam sync
 	Matcher       *match.Matcher     // matches imported works; nil: no review queue actions
+	OAuth         *oauth.Server      // remote MCP's consent page and Settings; nil: remote MCP off
 }
 
 // New returns the app's root handler.

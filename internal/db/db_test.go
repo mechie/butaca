@@ -206,6 +206,29 @@ func TestQuery(t *testing.T) {
 	if _, err := Query(t.Context(), ro, `VACUUM INTO '`+filepath.Join(t.TempDir(), "x.db")+`'`); err == nil {
 		t.Error("VACUUM INTO accepted")
 	}
+
+	for _, tc := range []struct {
+		limit, rows int
+		more        bool
+	}{{0, 3, false}, {2, 2, true}, {3, 3, false}, {4, 3, false}} {
+		res, err := QueryLimit(t.Context(), ro, `SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3`, tc.limit)
+		if err != nil || len(res.Rows) != tc.rows || res.More != tc.more {
+			t.Errorf("limit %d: %v %+v", tc.limit, err, res)
+		}
+	}
+}
+
+func TestCellText(t *testing.T) {
+	for v, want := range map[any]string{
+		nil: "NULL", int64(-3): "-3", 1.5: "1.5", "a\tb\nc\\": `a\tb\nc\\`, "x": "x",
+	} {
+		if got := CellText(v); got != want {
+			t.Errorf("CellText(%#v) = %q, want %q", v, got, want)
+		}
+	}
+	if got := CellText([]byte{0, 0xff}); got != "x'00ff'" {
+		t.Errorf("blob: %s", got)
+	}
 }
 
 func TestQueryWhileWriting(t *testing.T) {

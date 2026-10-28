@@ -28,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -53,6 +54,8 @@ commands:
   migrate      apply pending migrations
   snapshot     write a verified snapshot to the backup folder and prune old ones
   sql QUERY    run one read-only query and print the result
+  mcp          serve the library read-only to an MCP client over stdio
+  mcp grants   list remote MCP connections (OAuth grants); mcp revoke ID ends one
   restore FILE replace the database with a snapshot (app must be stopped)
   import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
   import antennapod -login L [-dry-run] BACKUP  import podcast history from an AntennaPod backup
@@ -66,6 +69,14 @@ environment:
   BUTACA_ADDR            listen address: host:port or unix:/path (default :8080)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
+  BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
+                         only /mcp and the OAuth routes, for a Funnel sidecar
+  BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net)
+  BUTACA_APP_URL         the app's tailnet origin (https://butaca.<tailnet>.ts.net), for consent
+  BUTACA_MCP_LOGINS      comma-separated logins (also in BUTACA_ALLOWED_LOGINS) that may
+                         connect remotely (default: none)
+  BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs clients may register
+                         (default https://claude.ai/api/mcp/auth_callback)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
   TZ                     time zone for snapshot names and schedule, and imported dates
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
@@ -115,6 +126,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = snapshot(ctx, cfg, stdout)
 	case "sql":
 		err = sqlCmd(ctx, cfg, rest, stdout, stderr)
+	case "mcp":
+		err = mcpCmd(ctx, cfg, log, rest, os.Stdin, stdout, stderr)
 	case "restore":
 		err = restore(ctx, cfg, rest, stdout, stderr)
 	case "import":
@@ -161,6 +174,10 @@ type config struct {
 	SteamBase          string
 	TMDBBase           string
 	AniListBase        string
+	MCPAddr            string // "": remote MCP off
+	MCPURL, AppURL     string
+	MCPLogins          []string
+	MCPRedirectURIs    []string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -189,17 +206,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
 		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
 		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
+		MCPAddr:            get("BUTACA_MCP_ADDR", ""),
+		MCPURL:             get("BUTACA_MCP_URL", ""),
+		AppURL:             get("BUTACA_APP_URL", ""),
+		MCPLogins:          list(getenv("BUTACA_MCP_LOGINS")),
+		MCPRedirectURIs:    list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
 		return c, fmt.Errorf("BUTACA_TMDB_MAX_AGE_DAYS: want a number of days, 0 for no limit")
 	}
 	c.TMDBMaxAge = time.Duration(days) * 24 * time.Hour
-	for l := range strings.SplitSeq(getenv("BUTACA_ALLOWED_LOGINS"), ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			c.AllowedLogins = append(c.AllowedLogins, l)
-		}
-	}
+	c.AllowedLogins = list(getenv("BUTACA_ALLOWED_LOGINS"))
 	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
 		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)
 	}
@@ -213,7 +231,29 @@ func loadConfig(getenv func(string) string) (config, error) {
 	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
 	}
+	if c.MCPAddr != "" {
+		// A socket only: the public listener is reached through its own
+		// sidecar, never through a port.
+		path, ok := strings.CutPrefix(c.MCPAddr, "unix:")
+		if !ok || !filepath.IsAbs(path) || c.MCPAddr == c.Addr {
+			return c, fmt.Errorf("BUTACA_MCP_ADDR: want unix:/absolute/path, not BUTACA_ADDR's")
+		}
+		if c.MCPURL == "" || c.AppURL == "" {
+			return c, fmt.Errorf("BUTACA_MCP_ADDR needs BUTACA_MCP_URL and BUTACA_APP_URL")
+		}
+	}
 	return c, nil
+}
+
+// list splits a comma-separated setting.
+func list(v string) []string {
+	var out []string
+	for l := range strings.SplitSeq(v, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func serve(ctx context.Context, cfg config, log *slog.Logger) error {
@@ -235,6 +275,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if len(cfg.AllowedLogins) == 0 {
 		log.Warn("BUTACA_ALLOWED_LOGINS is empty: every request will be refused; copy the login from a refused request's log line")
 	}
+	remoteMCP, err := remoteSetup(ctx, cfg, d, log)
+	if err != nil {
+		return err
+	}
+	if remoteMCP != nil {
+		defer remoteMCP.readOnly.Close()
+	}
 	log.Info("starting", "version", version, "addr", cfg.Addr, "allowed_logins", len(cfg.AllowedLogins))
 
 	nightly := &jobs.Nightly{
@@ -252,6 +299,15 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		stop()
 		background.Wait()
 		return err
+	}
+	var mcpLn net.Listener
+	if remoteMCP != nil {
+		if mcpLn, err = listen(cfg.MCPAddr); err != nil {
+			ln.Close()
+			stop()
+			background.Wait()
+			return err
+		}
 	}
 	sources := providers(cfg, d, log)
 	coverStore := covers.New(cfg.coversDir(), userAgent(), log)
@@ -282,7 +338,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
-			Matcher: matcher,
+			Matcher: matcher, OAuth: remoteMCP.authServer(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -290,21 +346,32 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
-
-	select {
-	case err := <-errc:
-		stop()
-		background.Wait()
-		return err
-	case <-ctx.Done():
+	var mcpSrv *http.Server
+	if remoteMCP != nil {
+		mcpSrv = remoteMCP.server(log)
+		go func() { errc <- mcpSrv.Serve(mcpLn) }()
+		log.Info("remote MCP listening", "addr", cfg.MCPAddr, "url", remoteMCP.auth.Resource())
 	}
-	log.Info("shutting down")
+
+	var serveErr error
+	select {
+	case serveErr = <-errc:
+		stop()
+	case <-ctx.Done():
+		log.Info("shutting down")
+	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutCtx)
+	if mcpSrv != nil {
+		err = errors.Join(err, mcpSrv.Shutdown(shutCtx))
+	}
 	background.Wait()
+	if serveErr != nil {
+		return serveErr
+	}
 	return err
 }
 
@@ -408,6 +475,9 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 		}
 		if err := r.Schedule(ctx); err != nil && ctx.Err() == nil {
 			log.Error("scheduling refreshes", "err", err)
+		}
+		if _, err := oauth.Prune(ctx, d, time.Now()); err != nil && ctx.Err() == nil {
+			log.Warn("pruning OAuth codes and tokens", "err", err)
 		}
 		if steamSync != nil {
 			if err := steamSync.Schedule(ctx); err != nil && ctx.Err() == nil {
