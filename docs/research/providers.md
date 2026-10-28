@@ -182,8 +182,9 @@ docs.hardcover.app itself blocks non-browser clients.
 - **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
   a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
   two levels of relations), at most 10 requests and 40 entries per walk.
-  Entries are cached one by one for 30 days; the weekly re-walk of shows
-  with something airing or announced skips that cache. Adding a show
+  Entries are cached one by one for 30 days; the sweep's re-walks (weekly
+  while something airs or is announced, monthly otherwise, at most one
+  every 20 minutes) skip that cache. Adding a show
   costs one fetch, then its walk (one to a few requests) as a job.
 
 ## ComicVine

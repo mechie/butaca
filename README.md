@@ -13,8 +13,9 @@ come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime shows and films
 come from AniList too: a show's seasons are the entries of its
-SEQUEL/PREQUEL chain, found in the background after it's added and kept
-up to date while anything in it airs. From M4: board game
+SEQUEL/PREQUEL chain, found in the background after it's added. A small,
+steady background sweep keeps anime and still-airing TMDB shows up to date
+with new seasons. From M4: board game
 plays with win rates, and venue/city/performers for live events.
 
 ## Commands

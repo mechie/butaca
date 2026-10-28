@@ -17,10 +17,6 @@ import (
 // KindWalk walks an anime show's AniList chain and stores its seasons.
 const KindWalk = "anilist_walk"
 
-// rewalkEvery is how often a show with something still airing, announced
-// or unknown is walked again.
-const rewalkEvery = 7 * 24 * time.Hour
-
 type walkJob struct {
 	WorkID int64 `json:"work_id"`
 	Fresh  bool  `json:"fresh,omitempty"` // skip the per-entry cache
@@ -38,30 +34,6 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 // Walking reports whether a work's season walk is still to run.
 func (r *Refresher) Walking(ctx context.Context, workID int64) (bool, error) {
 	return r.Queue.Pending(ctx, KindWalk, workKey(workID))
-}
-
-// scheduleWalks queues a fresh walk for each anime show whose last walk
-// left something open and is a week old, or that was never walked.
-func (r *Refresher) scheduleWalks(ctx context.Context) error {
-	if r.AniList == nil {
-		return nil
-	}
-	now := r.now()
-	shows, err := r.Store.AnimeShowsToWalk(ctx, now.Add(-rewalkEvery))
-	if err != nil {
-		return err
-	}
-	for i, w := range shows {
-		// A walk is a few requests; space them out.
-		at := now.Add(time.Duration(i) * time.Minute)
-		if err := r.Queue.Enqueue(ctx, KindWalk, workKey(w.ID), walkJob{WorkID: w.ID, Fresh: true}, at); err != nil {
-			return err
-		}
-	}
-	if len(shows) > 0 {
-		r.Log.Info("refresh: queued anime walks", "shows", len(shows))
-	}
-	return nil
 }
 
 func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {

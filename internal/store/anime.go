@@ -349,18 +349,21 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 	return nil
 }
 
-// AnimeShowsToWalk returns the AniList shows due a walk: never walked
-// (their first walk failed for good), or last walked before cutoff with
-// something still open (airing, announced, unknown). SourceID is the
-// AniList ID each is keyed by.
-func (s *Store) AnimeShowsToWalk(ctx context.Context, cutoff time.Time) ([]WorkRef, error) {
+// AnimeShowsToWalk returns the AniList shows due a walk, never walked
+// first (their first walk failed for good), then the stalest: walked
+// before openCutoff with something still open (airing, announced,
+// unknown), or before allCutoff at all. SourceID is the AniList ID each
+// is keyed by.
+func (s *Store) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
 		var w WorkRef
 		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
 	}, `SELECT id, type, CAST(external_ids ->> '$.anilist' AS TEXT), coalesce(cover_path, '') FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.anilist' IS NOT NULL
-		AND (metadata_at IS NULL OR metadata_at < ?)
-		AND (metadata ->> '$.open' = 1 OR metadata ->> '$.anilist_chain' IS NULL)
-		ORDER BY metadata_at, id`, cutoff.UTC().Format("2006-01-02T15:04:05Z"))
+		AND (metadata ->> '$.anilist_chain' IS NULL
+			OR (metadata ->> '$.open' = 1 AND metadata_at < ?1)
+			OR metadata_at < ?2)
+		ORDER BY metadata ->> '$.anilist_chain' IS NOT NULL, metadata_at, id`,
+		openCutoff.UTC().Format(tsLayout), allCutoff.UTC().Format(tsLayout))
 }

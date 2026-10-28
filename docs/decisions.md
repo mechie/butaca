@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: The refresh sweep
+Beyond the refreshes TMDB's age cap forces, a daily chore queues a small
+slice of each provider's budget to keep long-lived works current
+(`internal/refresh/sweep.go`):
+- **What**: anime shows are walked again (weekly while something in the
+  chain is open, monthly otherwise, so a sequel announced years later
+  turns up); TMDB shows still in production (`in_production`, or a status
+  like Returning Series) are re-fetched weekly for new seasons. Films,
+  books and games don't change enough to spend requests on; ended TMDB
+  shows only get the age-cap refresh.
+- **How much**: one job per interval per source, spread over the day
+  (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
+  most 288), stalest first, so background work never bursts and searches
+  made while the user waits stay quick. Each job goes through the
+  provider's client, which still paces, backs off and obeys AniList's
+  remaining-quota header. A source whose breaker is open gets no slice
+  that day.
+
 ### 2026-10-28: Anime shows from AniList season chains
 Built as specified (one season per AniList entry, found by walking
 SEQUEL/PREQUEL relations both ways; films in the chain become movie
@@ -27,11 +45,10 @@ works). Choices the spec left open:
 - **Films go into a shared collection** (kind series, keyed by the root's
   AniList ID): the show first, then the films by date, undated last. No
   collection when a chain has no films.
-- **The weekly walk** only runs for shows whose last walk found something
+- **Walks again**: weekly for shows whose last walk found something
   airing, on hiatus, announced, without a format, or cut off at the limit
-  (`metadata.open`), and for shows never walked (their first walk failed
-  for good). A finished show isn't walked again, so a sequel
-  announced years later isn't picked up (open question).
+  (`metadata.open`), monthly for the rest, and at once for shows never
+  walked (their first walk failed for good). See "The refresh sweep".
 
 ### 2026-10-27: Collections, by hand first
 - A user's collections are made from an item's page (typing a name finds
