@@ -47,6 +47,10 @@ var unaudited = map[string]bool{
 	"jobs":              true, // background work queue
 	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
 	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries
+	"oauth_clients":     true, // remote MCP credentials (internal/oauth): hashes and their bookkeeping
+	"oauth_grants":      true,
+	"oauth_codes":       true,
+	"oauth_tokens":      true,
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

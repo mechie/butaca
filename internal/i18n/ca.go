@@ -48,11 +48,11 @@ var ca = map[string]string{
 	"status.in_progress": "En curs",
 	"status.paused":      "En pausa",
 	"status.done":        "Acabat",
-	"status.dropped":     "Ho he deixat",
+	"status.dropped":     "Abandonat",
 
 	"completion.beaten":  "Superat",
 	"completion.100%":    "100%",
-	"completion.endless": "Sense final",
+	"completion.endless": "Interminable",
 
 	"badge.backlog":  "Pendent",
 	"badge.ongoing":  "En emissió",
@@ -370,6 +370,23 @@ var ca = map[string]string{
 	"history.table.entry_tags":      "etiqueta",
 	"history.table.pass_people":     "companyia",
 
+	"oauth.title":            "Connecta Claude",
+	"oauth.consent_intro":    "%s vol llegir la teva biblioteca de Butaca. Si ho permets, tornes a %s.",
+	"oauth.consent_user":     "Biblioteca: %s (%s)",
+	"oauth.consent_scope":    "Només lectura: el que has apuntat, cada vegada, puntuacions, notes, persones i pendents. No pot canviar res.",
+	"oauth.consent_lifetime": "La connexió dura com a màxim 90 dies, i s'acaba després de 30 dies sense ús. Pots revocar-la quan vulguis a Configuració.",
+	"oauth.consent_warning":  "Permet-ho només si has començat tu a connectar Butaca des de Claude, ara mateix. Si no, qui t'hagi fet obrir aquesta pàgina podria llegir la teva biblioteca.",
+	"oauth.allow":            "Permet",
+	"oauth.deny":             "Denega",
+	"oauth.bad_request":      "Aquesta sol·licitud de connexió no és vàlida: el client no està registrat aquí, o l'enllaç s'ha modificat. Torna a connectar des de Claude.",
+	"oauth.no_access":        "L'accés remot no està activat per al teu compte. Qui gestiona aquest Butaca el pot activar (BUTACA_MCP_LOGINS).",
+	"oauth.settings":         "Connexions de Claude",
+	"oauth.settings_hint":    "Per fer servir la teva biblioteca des de Claude, afegeix-hi un connector personalitzat amb aquesta URL i després permet-ho aquí:",
+	"oauth.settings_off":     "L'accés remot des de Claude no està activat per al teu compte.",
+	"oauth.no_grants":        "Cap connexió.",
+	"oauth.grant":            "connectat el %s, fins al %s com a molt tard",
+	"oauth.revoke":           "Revoca",
+
 	"settings.title":         "Configuració",
 	"settings.language":      "Idioma",
 	"settings.language_auto": "El mateix que el navegador",
@@ -404,7 +421,6 @@ var ca = map[string]string{
 	"error.plays_board_games":       "Només els jocs de taula tenen partides.",
 	"error.restore_duplicate":       "Ja n'hi ha una còpia activa; elimina-la primer.",
 
-	// From the anime, Steam, export, matching, ranking and share branches.
 	"action.reload":   "Torna a carregar",
 	"seasons.walking": "Cercant les altres temporades a AniList…",
 

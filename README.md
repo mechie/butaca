@@ -13,8 +13,9 @@ come from TMDB (with seasons), books from Hardcover or Open
 Library, games from IGDB, manga from AniList, Western comics from ComicVine,
 podcasts from Podcast Index, each with its cover. Anime shows and films
 come from AniList too: a show's seasons are the entries of its
-SEQUEL/PREQUEL chain, found in the background after it's added and kept
-up to date while anything in it airs. From M3: the Keep import (below)
+SEQUEL/PREQUEL chain, found in the background after it's added. A small,
+steady background sweep keeps anime and still-airing TMDB shows up to date
+with new seasons. From M3: the Keep import (below)
 and quick-rating mode, which steps through finished items one card at a
 time to backfill scores. From M4: board game plays with win rates,
 venue/city/performers for live events, and a Steam sync: owned games land
@@ -25,6 +26,9 @@ to Butaca and it lands in the backlog with a "Recommended by" prompt;
 and stats (More → Stats): items per year by type, companions (by type),
 recommenders, repeats, board game win rates, scoring coverage, backlog
 and stalled items, and a review page for each year.
+Also from M6: `butaca mcp`, a read-only MCP server so Claude Code on the
+server can answer questions about the library, and an opt-in remote MCP
+endpoint so Claude on the phone can too (OAuth, consent on the tailnet).
 From M5: the whole UI in Catalan as well as English; Settings → Language
 picks one, or follows the browser's language (the default).
 
@@ -35,6 +39,9 @@ butaca serve        run the app (applies pending migrations first)
 butaca migrate      apply pending migrations
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
+butaca mcp [-login L] [-db FILE]  serve L's library read-only to Claude (MCP over stdio)
+butaca mcp grants [-all]   list remote MCP connections (OAuth grants) of every user
+butaca mcp revoke ID       end one at once
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
 butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) against the export
@@ -42,6 +49,10 @@ butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would ma
 butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
 butaca import keep -rollback -login L          trash everything a Keep import created
 butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
+butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
+butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
+butaca import antennapod -rollback -login L    trash what AntennaPod imports added
+butaca import antennapod -match -login L       same as import keep -match (both imports' works)
 butaca export -login L [-format json|csv] [-o FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
@@ -57,6 +68,78 @@ reads, functions and read-only pragmas, and refuses any statement SQLite
 doesn't consider read-only (such as `VACUUM INTO`, which would write a new
 file). It runs one statement per call.
 
+### Asking Claude: `butaca mcp`
+
+`butaca mcp` is a read-only [Model Context Protocol](https://modelcontextprotocol.io)
+server on stdin/stdout, for an MCP client on the server itself (Claude
+Code, Claude Desktop). It opens the database exactly as `butaca sql`
+does, so it cannot write, attach other files or change settings, and it
+opens no port. Register it with Claude Code:
+
+```
+claude mcp add butaca -- docker exec -i butaca butaca mcp
+```
+
+or in a project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "butaca": {"command": "docker", "args": ["exec", "-i", "butaca", "butaca", "mcp"]}
+  }
+}
+```
+
+With several users, add `-login <login>`; against a snapshot, run
+`butaca mcp -db <snapshot>` instead. Its tools:
+
+| Tool | Answers |
+| --- | --- |
+| `search_library` | entries by title, type, status, year consumed, score, tag, backlog |
+| `entry` | one entry in full: passes, companions, notes, recommenders, collections |
+| `year_summary` | a year by type: counts, average scores, the year's ranking |
+| `person` | what someone recommended (with the average score) and what was shared with them |
+| `backlog` | the backlog in priority order |
+| `schema` | `docs/schema.md`, for writing SQL |
+| `query` | one read-only SQL statement (100 rows by default, at most 1000; 10 s) |
+
+The task tools only return the `-login` user's rows; `query` reads the
+whole file, as `butaca sql` does (anyone who can run it can run that).
+Output is tab-separated text, sorted deterministically. Logs go to stderr.
+
+### Claude on the phone: remote MCP
+
+Off unless `BUTACA_MCP_ADDR` is set. Then Butaca also listens on a second
+Unix socket that serves only the MCP endpoint (`/mcp`, Streamable HTTP,
+stateless) and the OAuth routes a client needs (metadata, registration,
+token, revocation); a second Tailscale sidecar publishes it to the
+internet with Funnel, because Claude's connectors call from Anthropic's
+cloud. The app itself is never public. Design and threat model:
+[`docs/research/mcp.md`](docs/research/mcp.md).
+
+- **Connecting**: in Claude (claude.ai → Settings → Connectors, once; it
+  then works in every Claude app), add a custom connector with the URL
+  shown in Butaca's Settings, `https://<mcp node>.<tailnet>.ts.net/mcp`.
+  Claude opens Butaca's consent page, on the tailnet: the phone must be on
+  it. Allow, and the connection appears in Settings → Claude connections,
+  where it can be revoked.
+- **Who**: logins in `BUTACA_MCP_LOGINS` that are also in
+  `BUTACA_ALLOWED_LOGINS`. Each connection reads only its own user's
+  library. Taking a login off either list ends its connections at their
+  next use.
+- **Tools**: `search_library`, `entry`, `year_summary`, `person` and
+  `backlog`, as above. No `query` and no `schema`: raw SQL reads the whole
+  file, every user's rows.
+- **Tokens**: access tokens last an hour; refresh tokens rotate on each
+  use, and a reused one revokes its connection. A connection ends after
+  30 days unused or 90 days after consent (then connect again). Tokens are
+  stored only as hashes.
+- **Limits**: 60 requests a minute per connection, 120 per user, one at a
+  time per user and two overall, 10 s per tool call; registrations (10 an
+  hour) and token requests (60 a minute) are capped overall.
+- **Operator**: `butaca mcp grants` lists every user's connections,
+  `butaca mcp revoke ID` ends one.
+
 ## Configuration
 
 Environment variables; secrets (provider keys) go in an env file outside
@@ -70,7 +153,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_ADDR` | `:8080` | `host:port`, or `unix:/path` for a Unix socket (the compose setup). |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
-| `TZ` | UTC | Time zone for snapshot names and the schedule. |
+| `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
 | `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; data that couldn't be refreshed in time is dropped (the snapshot and cover, never your entries). **TMDB's terms allow at most 6 months: anything above ~180, or `0` (no limit), breaks them.** |
@@ -82,6 +165,11 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
 | `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
+| `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
+| `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
+| `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
+| `BUTACA_MCP_LOGINS` | (none) | Comma-separated logins that may connect remotely; each must also be in `BUTACA_ALLOWED_LOGINS`. Empty: nobody. |
+| `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth redirect URIs clients may register: Claude's callback. |
 
 A type without a configured provider is added by hand.
 
@@ -105,6 +193,13 @@ A type without a configured provider is added by hand.
   Every response carries a strict same-origin Content-Security-Policy.
 - Logs carry the login, method, path and status; never other headers,
   query strings or environment values.
+- **Remote MCP** (when on) is the only public surface: a second socket,
+  published by a second sidecar node that alone has Funnel (enforced in
+  the tailnet policy). That socket answers `/mcp` and the OAuth routes and
+  404s everything else, `/healthz` included; identity headers mean
+  nothing there, only a bearer token for this endpoint does. Consent
+  happens on the tailnet, as the Tailscale login. See "Claude on the
+  phone" above.
 
 ## Deploying
 
@@ -130,6 +225,35 @@ URL from a tailnet device, and copy the login from the `refused login not
 in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
 
 To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.0.1 --build-arg VERSION=0.0.1 .`
+
+### Remote MCP (optional)
+
+1. Tailnet policy: add `tag:butaca-mcp` to `tagOwners`, and give that tag
+   alone the `funnel` node attribute; grant it no access to anything (it
+   only receives Funnel traffic):
+
+   ```json
+   "tagOwners": {"tag:butaca-mcp": ["autogroup:admin"]},
+   "nodeAttrs": [{"target": ["tag:butaca-mcp"], "attr": ["funnel"]}]
+   ```
+
+   If the policy still has the default allow-all rule (`src: ["*"]`),
+   the tag can reach every node: narrow that rule so `tag:butaca-mcp`
+   is in no rule's `src`.
+2. Create an auth key with `tag:butaca-mcp` and put `TS_AUTHKEY=<key>` in
+   `butaca/tailscale-mcp.env`; copy
+   [`deploy/tailscale/serve-mcp.json`](deploy/tailscale/serve-mcp.json)
+   into `butaca/serve-mcp/serve.json`.
+3. Add the `BUTACA_MCP_*` and `BUTACA_APP_URL` settings, the
+   `butaca-mcp-sock` mount and the `butaca-mcp-ts` service from
+   [`compose.example.yml`](compose.example.yml). Use an image built from
+   this version or later: it creates `/run/butaca-mcp` owned by Butaca's
+   user, which the new volume inherits.
+4. `docker compose up -d butaca butaca-mcp-ts`. Check from outside the
+   tailnet: `curl https://<mcp node>.<tailnet>.ts.net/.well-known/oauth-protected-resource`
+   answers JSON and `curl https://<mcp node>.<tailnet>.ts.net/` 404s. Then
+   revoke the key and blank the env file, as for the first sidecar.
+5. Connect from Claude (see "Claude on the phone").
 
 ## Backups
 
@@ -239,6 +363,13 @@ binary refuses to start on a database migrated by a newer version.
 
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
+
+The MCP server (`internal/mcp`) and remote MCP's OAuth server
+(`internal/oauth`) are written against the standard library: the stdio
+and stateless HTTP subset and the OAuth routes are a few hundred lines
+each, while the official Go SDK would bring ten more modules (JWT, JSON
+Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) and
+still leave the authorization server to write. See `docs/decisions.md`.
 
 Test only, in the `e2e/` module (never in the binary):
 `github.com/chromedp/chromedp` drives Chrome over the DevTools protocol

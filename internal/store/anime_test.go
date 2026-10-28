@@ -224,17 +224,29 @@ func TestAnimeShowsToWalk(t *testing.T) {
 	c.Open = true
 	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, open.WorkID, c))
 	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, closed.WorkID, chain([]int64{30})))
-	got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour)))
-	if len(got) != 2 || got[0].ID != fresh.WorkID || got[1].ID != open.WorkID || got[1].SourceID != "10" {
-		t.Errorf("%+v", got)
+	later, earlier := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	ids := func(ws []WorkRef) []int64 {
+		var out []int64
+		for _, w := range ws {
+			out = append(out, w.ID)
+		}
+		return out
+	}
+	// Open shows are due sooner than the rest; never walked comes first.
+	got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, later, earlier))
+	if !slices.Equal(ids(got), []int64{fresh.WorkID, open.WorkID}) || got[1].SourceID != "10" {
+		t.Errorf("open due: %+v", got)
+	}
+	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, later, later))); !slices.Equal(got, []int64{fresh.WorkID, open.WorkID, closed.WorkID}) {
+		t.Errorf("all due: %v", got)
 	}
 	// Walked just now: only the one never walked is due.
-	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(-time.Hour))); len(got) != 1 || got[0].ID != fresh.WorkID {
-		t.Errorf("%+v", got)
+	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
+		t.Errorf("none due: %v", got)
 	}
 	// A walk that changed nothing still counts as one.
 	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{}`), false))
-	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, time.Now().Add(time.Hour))); len(got) != 1 || got[0].ID != open.WorkID {
+	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
 		t.Errorf("after a snapshot: %+v", got)
 	}
 }

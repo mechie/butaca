@@ -37,8 +37,9 @@ const (
 // MatchStatuses in the order the review page counts them.
 var MatchStatuses = []string{MatchPending, MatchReview, MatchAccepted, MatchKeptCustom, MatchFailed}
 
-// KeepHints is what a Keep line said that helps matching (the import's
-// works.metadata.keep).
+// KeepHints is what an import knew that helps matching: what a Keep
+// line said (works.metadata.keep), or an AntennaPod feed
+// (works.metadata.antennapod).
 type KeepHints struct {
 	Key         string   `json:"key,omitempty"`
 	AltTitles   []string `json:"alt_titles,omitempty"`
@@ -52,6 +53,9 @@ type KeepHints struct {
 	Anime       bool     `json:"anime,omitempty"`
 	// SeasonTitles are seasons' own names (an arc), by Keep's number.
 	SeasonTitles map[int]string `json:"season_titles,omitempty"`
+	// FeedURL is a podcast's feed (AntennaPod), looked up on Podcast
+	// Index before any search.
+	FeedURL string `json:"feed_url,omitempty"`
 }
 
 // MatchCandidate is a provider search hit kept for review, with its score.
@@ -135,19 +139,21 @@ type QueuedMatch struct {
 	Anime bool // an anime show or film (the Keep hints say so)
 }
 
-// QueueKeepMatches gives every live custom work the user's Keep import
-// created (of a type with a provider) a match row, sends failed ones
-// back to pending, and returns all pending rows, for their jobs to be
-// queued.
-func (s *Store) QueueKeepMatches(ctx context.Context, userID int64) ([]QueuedMatch, error) {
+// QueueImportMatches gives every live custom work the user's Keep and
+// AntennaPod imports created (of a type with a provider) a match row,
+// sends failed ones back to pending, and returns all pending rows, for
+// their jobs to be queued.
+func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedMatch, error) {
 	types, _ := json.Marshal(MatchTypes)
 	var ids []QueuedMatch
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
-			SELECT e.user_id, w.id, w.metadata -> '$.keep' FROM library_entries e JOIN works w ON w.id = e.work_id
-			WHERE e.user_id = ? AND e.deleted_at IS NULL AND e.source_ref LIKE 'keep:work:%'
+			SELECT e.user_id, w.id, coalesce(w.metadata -> '$.keep', w.metadata -> '$.antennapod')
+			FROM library_entries e JOIN works w ON w.id = e.work_id
+			WHERE e.user_id = ? AND e.deleted_at IS NULL AND (e.source_ref LIKE 'keep:work:%' OR e.source_ref LIKE 'antennapod:%')
 				AND w.deleted_at IS NULL AND w.is_custom = 1 AND w.parent_id IS NULL
-				AND w.type IN (SELECT value FROM json_each(?)) AND json_type(w.metadata, '$.keep') = 'object'
+				AND w.type IN (SELECT value FROM json_each(?))
+				AND coalesce(json_type(w.metadata, '$.keep'), json_type(w.metadata, '$.antennapod')) = 'object'
 			ORDER BY e.id
 			ON CONFLICT (user_id, work_id) DO NOTHING`, userID, string(types)); err != nil {
 			return err

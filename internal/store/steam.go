@@ -44,8 +44,6 @@ const (
 	SteamIgnored  = "ignored"  // untracked and ignored
 )
 
-const tsLayout = "2006-01-02T15:04:05Z"
-
 func ts(t time.Time) any {
 	if t.IsZero() {
 		return nil

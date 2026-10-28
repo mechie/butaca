@@ -99,6 +99,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings", s.settingsSave)
 	mux.HandleFunc("POST /settings/steam", s.steamIDSave)
 	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
+	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
+
+	mux.HandleFunc("GET /oauth/authorize", s.authorize)
+	mux.HandleFunc("POST /oauth/authorize", s.authorize)
 
 	mux.HandleFunc("GET /steam", s.steamInbox)
 	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
