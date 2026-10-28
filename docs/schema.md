@@ -42,6 +42,7 @@ snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
 | `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared (e.g. an anime show with its films, keyed by `external_ids.anilist`). |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
+| `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). |
 | `matches` | user × imported custom work | Matching it to a provider work (`internal/match`). `status`: `pending` (its job hasn't run), `review` (waiting for the user, with up to 5 `candidates`, JSON, best first, each with its `score`), `accepted` (`source`/`source_id`, `score`, `decided_by` `auto` or `user`; `into_work_id` is the work it became: itself, or the provider work it merged into), `kept_custom`, `failed` (`error`; queueing again retries it). `hints` keeps what the Keep line said (`works.metadata.keep`), which an accepted work's provider snapshot replaces. `proposal` (JSON, anime shows): the picked AniList entry (`seed`), the walked `chain`, and `seasons`, which of the imported show's season works (`work_id`) is which chain season (`anilist`, 0 = none) and `how` (`title`, `number`, `user`); `sure` when it can be accepted unseen, `error` when the walk failed. Not audited, never deleted. |
@@ -74,7 +75,7 @@ and passes, `source_order` (position in the source list).
 
 ## Example queries
 
-The acceptance questions, answered in SQL. `internal/db/schema_test.go`
+The acceptance questions, and a few more, answered in SQL. `internal/db/schema_test.go`
 runs each of these against sample data, so they stay correct.
 
 ### 1. Top 10 books finished 2023–2026, by score
@@ -245,6 +246,20 @@ SELECT w.title, m.candidates -> '$[0].title' AS best, m.score
 FROM matches m JOIN works w ON w.id = m.work_id
 WHERE m.user_id = 1 AND m.status = 'review'
 ORDER BY m.score DESC NULLS LAST, w.title
+```
+
+### 15. My top 5 books of 2024, in my order
+
+The ranking's own order, not the scores. Ranked rows whose entry is no
+longer in that year are left out, as on the year page.
+
+```sql
+SELECT l.title, l.score
+FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
+WHERE r.user_id = 1 AND r.year = 2024 AND l.type = 'book'
+  AND r.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2024)
+ORDER BY r.rank, r.entry_id
+LIMIT 5
 ```
 
 ## Export

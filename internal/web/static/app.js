@@ -2,7 +2,8 @@
 // Butaca works without JavaScript. This script installs the service worker,
 // tells the server the device's time zone (in the "tz" cookie), so
 // "today" is the date where the user is, not where the server is, and lets
-// backlog rows be dragged (the buttons do the same without it).
+// the rows of a backlog or a year ranking be dragged (the buttons do the
+// same without it).
 (function () {
   var tz;
   try {
@@ -31,7 +32,7 @@
   }
 
   // Drag a row by its handle; on drop, tell the server which row it now
-  // sits above. Pointer events cover touch and mouse. The list captures
+  // sits above, at the row's data-move URL. Pointer events cover touch and mouse. The list captures
   // the pointer, not the handle: moving the row in the DOM would release
   // the handle's capture and lose the rest of the gesture.
   function reorder(list) {
@@ -73,13 +74,18 @@
         li.classList.remove("dragging");
         var next = li.nextElementSibling;
         if (next === from) return;
+        // A ranking's "#1", "#2"… follow the rows at once.
+        rows().forEach(function (r, i) {
+          var n = r.querySelector(".rank");
+          if (n) n.textContent = n.textContent.replace(/\d+/, String(i + 1));
+        });
         var body = new URLSearchParams({ js: "1" });
         if (next && next.dataset.id) {
           body.set("before", next.dataset.id);
         } else {
           body.set("move", "bottom");
         }
-        fetch("/entries/" + li.dataset.id + "/move", { method: "POST", body: body, credentials: "same-origin" })
+        fetch(li.dataset.move, { method: "POST", body: body, credentials: "same-origin" })
           .then(function (r) {
             if (!r.ok) throw new Error(r.status);
             rows().forEach(function (r, i) {

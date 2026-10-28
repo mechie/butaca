@@ -1,0 +1,126 @@
+package web
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strconv"
+
+	"github.com/mechie/butaca/internal/store"
+)
+
+// pathYear reads a year from the URL path.
+func pathYear(r *http.Request) (int, bool) {
+	y, err := strconv.Atoi(r.PathValue("year"))
+	return y, err == nil && y >= 1000 && y <= 2999
+}
+
+func rankingURL(year int, typ string) string {
+	return "/year/" + strconv.Itoa(year) + "/rank/" + typ
+}
+
+// sortByRank puts each group's ranked rows first, in rank order, and
+// keeps the rest in their order (by score).
+func sortByRank(groups []group, ranks map[int64]int) {
+	for _, g := range groups {
+		slices.SortStableFunc(g.Rows, func(a, b store.Row) int {
+			ra, rb := ranks[a.EntryID], ranks[b.EntryID]
+			switch {
+			case ra == 0 && rb == 0:
+				return 0
+			case ra == 0:
+				return 1
+			case rb == 0:
+				return -1
+			}
+			return cmp.Compare(ra, rb)
+		})
+	}
+}
+
+// ranking shows a year's ranking for one type: the ranked items in order,
+// then what else was consumed that year, to add.
+func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
+	year, ok := pathYear(r)
+	typ := r.PathValue("type")
+	if !ok || !inList(typ, store.WorkTypes) {
+		s.notFound(w, r)
+		return
+	}
+	ranked, others, err := s.store.YearRanking(r.Context(), userID(r), year, typ)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	type place struct {
+		store.Row
+		N int // 1 for the top
+	}
+	places := make([]place, len(ranked))
+	for i, row := range ranked {
+		places[i] = place{row, i + 1}
+	}
+	s.render(w, r, http.StatusOK, "ranking", "year", "", map[string]any{
+		"Year": year, "Type": typ, "Ranked": places, "Others": others, "URL": rankingURL(year, typ),
+	})
+}
+
+// rankingEntry reads the year, type and entry of a ranking action.
+func rankingEntry(r *http.Request) (year int, typ string, id int64, ok bool) {
+	year, ok = pathYear(r)
+	typ = r.PathValue("type")
+	id, idOK := pathID(r, "id")
+	return year, typ, id, ok && idOK && inList(typ, store.WorkTypes)
+}
+
+func (s *server) rankingAdd(w http.ResponseWriter, r *http.Request) {
+	year, typ, id, ok := rankingEntry(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.AddToRanking(r.Context(), userID(r), year, typ, id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, rankingURL(year, typ))
+}
+
+func (s *server) rankingRemove(w http.ResponseWriter, r *http.Request) {
+	year, typ, id, ok := rankingEntry(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.RemoveFromRanking(r.Context(), userID(r), year, typ, id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, rankingURL(year, typ))
+}
+
+// rankingMove moves a ranked item: top, up, down or bottom from the
+// buttons, or above another item (before=ID) from a drag in app.js, which
+// gets 204 and no page.
+func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
+	year, typ, id, ok := rankingEntry(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	var err error
+	if r.PostFormValue("before") != "" {
+		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, formID(r.PostForm, "before"))
+	} else {
+		err = s.store.MoveInRanking(r.Context(), userID(r), year, typ, id, r.PostFormValue("move"))
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if r.PostFormValue("js") == "1" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	redirect(w, r, rankingURL(year, typ))
+}

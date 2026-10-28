@@ -19,7 +19,8 @@ and quick-rating mode, which steps through finished items one card at a
 time to backfill scores. From M4: board game plays with win rates,
 venue/city/performers for live events, and a Steam sync: owned games land
 in a Steam inbox where you pick what to track, and tracked games' hours
-follow Steam.
+follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
+drag or buttons.
 
 ## Commands
 
@@ -209,7 +210,7 @@ hardening, migrations, change-log triggers, snapshots, restore),
 `internal/db/migrations` (numbered SQL files, embedded; what they define
 is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 (every read and write the app makes, scoped to the signed-in user),
-`internal/fuzzy` (partial dates), `internal/rank` (backlog sort keys),
+`internal/fuzzy` (partial dates), `internal/rank` (backlog and year-ranking sort keys),
 `internal/i18n` (message catalogs; every UI string goes through it),
 `internal/provider` (the shared client every provider call goes through:
 pacing, backoff, circuit breaker, response cache) with one package per
