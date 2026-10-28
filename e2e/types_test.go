@@ -1,0 +1,118 @@
+package e2e
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Flows particular to one type of work: shows' seasons, live events'
+// details, board game plays.
+
+func TestShowSeasons(t *testing.T) {
+	s := start(t)
+	s.addByHand("show", "Tidewater", "none", "")
+	id := s.entryID()
+	seasons := `section:has(form[action$="/seasons"]) li.row`
+	s.tapToLoad(`form[action="/entries/` + id + `/seasons"] button`)
+	s.tapToLoad(`form[action="/entries/` + id + `/seasons"] button`)
+	if n := s.count(seasons); n != 2 {
+		t.Fatalf("%d seasons, want 2", n)
+	}
+
+	// Log the first season as done; the second stays unstarted.
+	log := seasons + `:nth-child(1) a.button[href^="/entries/` + id + `/log?season="]`
+	season := strings.TrimPrefix(s.attr(log, "href"), "/entries/"+id+"/log?season=")
+	s.tapToLoad(log)
+	if got := s.value(`select[name=season]`); got != season {
+		t.Errorf("log sheet season = %q, want %q", got, season)
+	}
+	s.tap(`fieldset.chips label.chip:has(input[name=status][value=done]) span`)
+	s.tap(scoreChip(7))
+	s.tapToLoad(saveForm)
+
+	s.wantContains("header.item .meta", "1/2 seasons")
+	s.wantContains(seasons+`:nth-child(1) .meta`, "Done")
+	s.wantText(seasons+`:nth-child(1) .score`, "7")
+	s.wantText(seasons+`:nth-child(2) .meta`, "Not started")
+	if got := s.texts("article.pass p.meta strong"); len(got) != 1 {
+		t.Errorf("passes name seasons %q, want one", got)
+	}
+	s.open("/library")
+	s.wantContains(row(id)+" .meta", "1/2 seasons")
+}
+
+func TestLiveEventDetails(t *testing.T) {
+	s := start(t)
+	event := func(title, venue, city, performers string) string {
+		t.Helper()
+		s.addByHand("live_event", title, "done", "")
+		s.setDate("main", "finished", "2025", "4", "12")
+		s.typeIn(`input[name=venue]`, venue)
+		s.typeIn(`input[name=city]`, city)
+		s.typeIn(`input[name=performers]`, performers)
+		s.tapToLoad(saveForm)
+		return s.entryID()
+	}
+	first := event("Midnight Brass", "The Old Mill", "Riverton", "The Brass Owls")
+	if got, want := s.texts("article.pass p.details span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
+		t.Errorf("event details: %q, want %q", got, want)
+	}
+
+	// The next event's log sheet suggests cities already used.
+	s.addByHand("live_event", "Dawn Chorus", "done", "")
+	if s.count(`datalist#cities option[value="Riverton"]`) != 1 {
+		t.Error("the city field doesn't suggest Riverton")
+	}
+	s.typeIn(`input[name=city]`, "Lakeport")
+	s.tapToLoad(saveForm)
+	second := s.entryID()
+
+	// The library filters by city.
+	s.open("/library")
+	s.tap(`form.filters details summary`)
+	s.set(`form.filters select[name=city]`, "Riverton")
+	s.tapToLoad(`form.filters button.primary`)
+	if s.count(row(first)) != 1 || s.count(row(second)) != 0 {
+		t.Errorf("city filter on %s: Riverton %d, Lakeport %d rows", s.path(), s.count(row(first)), s.count(row(second)))
+	}
+}
+
+func TestYearView(t *testing.T) {
+	s := start(t)
+	finished := func(typ, title, y, m string) string {
+		t.Helper()
+		s.addByHand(typ, title, "done", "")
+		s.setDate("main", "finished", y, m, "")
+		s.tapToLoad(saveForm)
+		return s.entryID()
+	}
+	movie := finished("movie", "Amber Coast", "2023", "6")
+	book := finished("book", "The Hollow Bell", "2024", "2")
+	game := finished("game", "Starlit Forge", "2024", "11")
+
+	s.open("/year/2024")
+	s.wantText("main h1", "2024")
+	s.wantText(`nav.years a[aria-current="page"]`, "2024")
+	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Book (1)", "Game (1)"}) {
+		t.Errorf("2024's groups: %q", got)
+	}
+	for _, id := range []string{book, game} {
+		if s.count(row(id)) != 1 {
+			t.Errorf("entry %s missing from 2024", id)
+		}
+	}
+	if s.count(row(movie)) != 0 {
+		t.Error("the 2023 movie shows in 2024")
+	}
+
+	// The year links lead to the other years.
+	s.tapToLoad(`nav.years a[href="/year/2023"]`)
+	if p := s.path(); p != "/year/2023" {
+		t.Errorf("year link went to %s", p)
+	}
+	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Movie (1)"}) {
+		t.Errorf("2023's groups: %q", got)
+	}
+	s.wantText(row(movie)+" .years", "2023")
+}

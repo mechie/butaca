@@ -15,8 +15,10 @@ podcasts from Podcast Index, each with its cover. Anime shows and films
 come from AniList too: a show's seasons are the entries of its
 SEQUEL/PREQUEL chain, found in the background after it's added. A small,
 steady background sweep keeps anime and still-airing TMDB shows up to date
-with new seasons. From M4: board game
-plays with win rates, and venue/city/performers for live events.
+with new seasons. From M3: the Keep import (below) and quick-rating mode,
+which steps through finished items one card at a time to backfill scores.
+From M4: board game plays with win rates, and venue/city/performers for
+live events.
 
 ## Commands
 
