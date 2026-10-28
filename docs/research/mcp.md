@@ -154,10 +154,14 @@ Before, the defense was not being reachable. Now:
 
 ## Still open
 
-- Whether to enable it for anyone besides the owner (`BUTACA_MCP_LOGINS`).
-- Accepting `/mcp` and token requests only from Anthropic's range
-  (`160.79.104.0/21`): needs Funnel's `X-Forwarded-For` checked on a real
-  node first; until then the limits are global, not per client.
+- Who besides the owner gets it is per deployment: every login in
+  `BUTACA_MCP_LOGINS` gets their own access (decided 2026-10-28).
+- **Not restricted to Anthropic's range** (`160.79.104.0/21`), decided
+  2026-10-28: users may connect other MCP clients, self-hosted ones
+  included. The OAuth flow, the tailnet-only consent and the rate limits
+  are the protection. Whether the limits can be keyed per client (Funnel's
+  `X-Forwarded-For`) is still to check on a real node; until then they're
+  global.
 - A grace period for a refresh token retried after a lost response:
   today the retry counts as reuse and ends the grant (reconnecting takes
   one tap on the tailnet). Add one only if it happens.
