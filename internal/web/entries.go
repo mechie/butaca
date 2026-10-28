@@ -9,6 +9,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -61,6 +62,16 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	if src != nil {
 		data["Source"] = src.ID()
 	}
+	// Share mode (see share.go): keep the link and ask who recommended it.
+	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
+		form.Set("shared", shared)
+		names, err := s.store.PeopleNames(r.Context(), userID(r))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data["PeopleNames"] = names
+	}
 	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
 }
 
@@ -93,6 +104,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	n := store.NewEntry{
 		Type: f.Get("type"), Title: f.Get("title"), OriginalTitle: f.Get("original_title"),
 		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
+		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
 	// Warn once about a duplicate; the form then carries confirm=1.
 	if f.Get("confirm") == "" {
@@ -110,6 +122,10 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.AddEntry(ctx, u, n)
 	if err != nil {
 		s.formError(w, r, err, "add", p)
+		return
+	}
+	if err := s.addRecommender(r, id); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	entry := "/entries/" + strconv.FormatInt(id, 10)

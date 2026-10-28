@@ -3,6 +3,35 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Android share target
+The manifest's `share_target` sends what another app shares to
+`GET /share?title=…&text=…&url=…`.
+- **GET, not POST**: a plain navigation, so no cross-origin POST for
+  `CrossOriginProtection` to refuse, and reloading it is harmless.
+  `/share` never writes; saving is an ordinary same-origin `POST /share`.
+  The service worker passes navigations through untouched.
+- **The link is only parsed, never fetched** (no SSRF). It's the `url`
+  field, else the first link in `text`, where many apps put it.
+  `internal/sharelink` maps it to a provider reference: TMDB, AniList
+  manga, Open Library works, ComicVine volumes and Podcast Index carry
+  the provider's ID; IMDb (TMDB `/find`), Hardcover and IGDB slugs, and
+  Steam app IDs (IGDB `external_games`) take one lookup through that
+  provider's client (`provider.Resolver`).
+- **A known work** shows its details with "Recommended by" (the item
+  page's fields: names resolve through people and aliases) and "Add to
+  backlog", saved in one POST. Already in the library (checked by
+  provider ID first, without calling the provider): it says so and
+  offers the recommendation, and the backlog if it's not there.
+- **Anything else goes to the add page in share mode** (`shared=<link>`),
+  with the shared title (site names like " - YouTube" and a trailing
+  year dropped) and a type when the site makes it obvious (Letterboxd →
+  movie, Goodreads → book, BoardGameGeek → board game, AniList anime →
+  show). Its results lead back to `/share` for that work; adding by hand
+  takes the recommendation too. A BoardGameGeek ID is kept in the
+  custom work's `external_ids` (`bgg`) until BGG is a provider.
+- No cover before adding: the CSP allows only same-origin images, and
+  covers download when the work is added, as from the add page.
+
 ### 2026-10-28: Year rankings
 A ranking orders some of what a user consumed in a year, per work type
 (`year_ranks`, migration 0011): "Rank" on each type of the year page.

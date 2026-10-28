@@ -220,6 +220,14 @@ var en = map[string]string{
 	"rate.start":          "Rate them",
 	"rate.year_link":      "Rate this year",
 
+	"share.title":               "Shared link",
+	"share.in_library":          "Already in your library.",
+	"share.open":                "Open it",
+	"share.save_recommendation": "Save the recommendation",
+	"share.not_this":            "Not this one? Search instead",
+	"share.from":                "Shared:",
+	"share.pick":                "This one",
+
 	"recommendations.title":          "Recommended by",
 	"recommendations.add":            "Add a recommendation",
 	"recommendations.people":         "People",
