@@ -50,7 +50,7 @@ For a history of roughly 450 watch titles, 170 read titles, 100 games and
 
 | Provider | Calls (est.) | Time at Butaca budget |
 | --- | --- | --- |
-| TMDB (search + details + season fetches) | ~1,300 | ~6 min |
+| TMDB (searches, and details in English and in Catalan) | ~1,750 | ~8 min |
 | Hardcover (search + book fetch) | ~350 | ~6 min; 7% of the daily quota |
 | AniList (manga; anime searches and season walks, batched) | ~40 | ~2 min at 20/min |
 | IGDB (search + game + covers) | ~250 | ~2 min |
@@ -85,6 +85,14 @@ Beyond that:
   [developer.themoviedb.org/docs/rate-limiting](https://developer.themoviedb.org/docs/rate-limiting)
 - Auth: v4 read access token as `Authorization: Bearer <token>` works on all
   v3 endpoints (`TMDB_READ_ACCESS_TOKEN`).
+- Requests: a search is one; a fetch is two, the details in `en-US`
+  (`append_to_response=external_ids`) and again in `ca-ES` for the Catalan
+  title (`translations` would add 30–45 KB per work; this costs ~1.5 KB).
+  `language` also picks `poster_path`, so covers come from the `en-US`
+  fetch. The add page's search asks in the viewer's language. Background
+  refreshes: the age-cap ones, plus the daily sweep's at most 288 (shows
+  in production) and 200 (works added before Catalan titles were
+  fetched), each a fetch: ~1,000 requests a day at most, spread out.
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
   `/configuration`. Use `w500` for covers.
 - `/find/<imdb id>?external_source=imdb_id` maps an IMDb ID to a movie,

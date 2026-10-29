@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -41,6 +42,48 @@ type Work struct {
 	Seasons     []Season
 	// Raw is the provider's response, stored in works.metadata.
 	Raw json.RawMessage
+	// Titles are the work's titles in other languages, by locale ("ca"),
+	// each only if it differs from Title: works.titles. Empty means
+	// fetched, none different; nil means not fetched (the source has none,
+	// or that request failed), so stored titles are left as they are.
+	Titles map[string]string
+}
+
+// TitleIn is the work's title for a viewer in lang: Titles[lang], else
+// Title.
+func (w *Work) TitleIn(lang string) string {
+	if t := w.Titles[lang]; t != "" {
+		return t
+	}
+	return w.Title
+}
+
+// OtherTitlesIn are the titles shown under TitleIn, muted: Title, then
+// OriginalTitle, each only when it isn't already shown.
+func (w *Work) OtherTitlesIn(lang string) []string {
+	seen := []string{w.TitleIn(lang)}
+	for _, t := range []string{w.Title, w.OriginalTitle} {
+		if t != "" && !slices.Contains(seen, t) {
+			seen = append(seen, t)
+		}
+	}
+	return seen[1:]
+}
+
+type langKey struct{}
+
+// WithLang asks a source's searches for results in lang (a UI locale,
+// e.g. "ca"), where it has them. Only searches the viewer reads go
+// through it: the add page's. Fetches ignore it: a fetch is the
+// canonical record, with its other titles in Work.Titles.
+func WithLang(ctx context.Context, lang string) context.Context {
+	return context.WithValue(ctx, langKey{}, lang)
+}
+
+// LangFrom returns the language WithLang set, or "".
+func LangFrom(ctx context.Context) string {
+	lang, _ := ctx.Value(langKey{}).(string)
+	return lang
 }
 
 // Season is one season of a show.

@@ -295,14 +295,7 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	if err != nil {
 		return res, err
 	}
-	cw := store.CatalogWork{
-		Type: mt.Type, Title: work.Title, OriginalTitle: work.OriginalTitle, ReleaseDate: work.ReleaseDate,
-		Source: src.ID(), ExternalIDs: work.ExternalIDs, Metadata: work.Raw,
-	}
-	for _, se := range work.Seasons {
-		cw.Seasons = append(cw.Seasons, store.CatalogSeason{Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs})
-	}
-	res, err = m.Store.AcceptMatch(ctx, userID, matchID, cw, by, score)
+	res, err = m.Store.AcceptMatch(ctx, userID, matchID, store.CatalogFrom(mt.Type, src.ID(), work), by, score)
 	if err != nil {
 		return res, err
 	}

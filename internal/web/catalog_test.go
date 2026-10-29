@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +16,12 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 )
 
-// fakeSource is a provider with two shows and a movie.
+// fakeSource is a provider with two shows and a movie. Like TMDB, it
+// searches in the language provider.WithLang asks for, and a fetch
+// carries the work's Catalan title.
 type fakeSource struct {
-	err error
+	err   error
+	langs []string // each search's language
 }
 
 func (f *fakeSource) ID() string      { return "tmdb" }
@@ -31,19 +35,23 @@ var fakeWorks = map[string]provider.Work{
 			{Number: 1, Title: "Season 1", ReleaseDate: "2022-04-01", ExternalIDs: map[string]any{"tmdb": 3001}},
 			{Number: 2, Title: "Season 2", ReleaseDate: "2024-05-10", ExternalIDs: map[string]any{"tmdb": 3002}},
 		},
-		Raw: []byte(`{"id":201}`)},
+		Raw: []byte(`{"id":201}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
 	"101": {Candidate: provider.Candidate{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound", ReleaseDate: "2024-03-08"},
-		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`)},
+		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
 }
 
 func (f *fakeSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	lang := provider.LangFrom(ctx)
+	f.langs = append(f.langs, lang)
 	var out []provider.Candidate
 	for _, w := range fakeWorks {
-		if w.Type == typ && strings.Contains(strings.ToLower(w.Title), strings.ToLower(query)) {
-			out = append(out, w.Candidate)
+		c := w.Candidate
+		c.Title = w.TitleIn(lang)
+		if w.Type == typ && strings.Contains(strings.ToLower(c.Title), strings.ToLower(query)) {
+			out = append(out, c)
 		}
 	}
 	return out, nil
@@ -140,4 +148,50 @@ func TestSearchAndAdd(t *testing.T) {
 			t.Errorf("%v: %d", f, w.Code)
 		}
 	}
+}
+
+// TestCatalanTitles: a viewer whose UI is in Catalan searches in Catalan
+// on the add page and sees TMDB's Catalan title everywhere but in edit
+// forms; one in English sees the canonical title.
+func TestCatalanTitles(t *testing.T) {
+	src := &fakeSource{}
+	alexC, _, _ := newCatalogClient(t, src)
+	ca := *alexC
+	ca.lang = "ca"
+	en := *alexC
+	en.lang = "en"
+
+	contains(t, "Catalan search", ca.get("/add?type=movie&q=rumb"), "Rumb al Nord")
+	contains(t, "English search", en.get("/add?type=movie&q=north"), "Northbound")
+	if want := []string{"ca", "en"}; strings.Join(src.langs, ",") != strings.Join(want, ",") {
+		t.Errorf("searched in %v, want %v", src.langs, want)
+	}
+
+	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/log?status=in_progress")
+	item := ca.get(entry)
+	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="muted">Northbound</p>`)
+	contains(t, "English item", en.get(entry), "<h1>Northbound</h1>")
+	lacks(t, "English item", en.get(entry), "Rumb al Nord")
+	contains(t, "Catalan library", ca.get("/library"), "Rumb al Nord")
+	lib := en.get("/library?q=rumb") // found by its Catalan title too
+	contains(t, "English library", lib, "Northbound")
+	lacks(t, "English library", lib, "Rumb al Nord")
+	ca.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
+	contains(t, "Catalan home", ca.get("/"), "Rumb al Nord")
+	contains(t, "Catalan year", ca.get("/year/2024"), "Rumb al Nord")
+	// The edit form keeps the canonical title.
+	edit := ca.get(entry + "/edit")
+	contains(t, "Catalan edit", edit, `name="title" value="Northbound"`)
+	lacks(t, "Catalan edit", edit, "Rumb al Nord")
+}
+
+// TestReviewSearchStaysEnglish: the review page's searches are scored
+// against the import's titles, so they don't follow the UI's language.
+func TestReviewSearchStaysEnglish(t *testing.T) {
+	alexC, _, st, alexID := reviewSetup(t)
+	ca := *alexC
+	ca.lang = "ca"
+	ig := "/review/" + strconv.FormatInt(matchID(t, st, alexID, "show:iron-garden"), 10)
+	lacks(t, "Catalan review search", ca.get(ig+"?q=llunes"), `name="work" value="201"`)
+	contains(t, "English title found", ca.get(ig+"?q=paper"), `name="work" value="201"`)
 }

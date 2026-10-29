@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,12 +35,16 @@ type Source struct {
 	Client *provider.Client
 	Token  string // v4 read access token
 	Base   string // API root; tests point it at a fake server
-	Lang   string // e.g. en-US
+	Lang   string // the canonical language, e.g. en-US
+	// Locales maps a UI locale to the TMDB language a fetch also asks for
+	// titles in (one more request each) and a search may run in.
+	Locales map[string]string
 }
 
 // New returns a TMDB source using the given client and token.
 func New(c *provider.Client, token string) *Source {
-	return &Source{Client: c, Token: token, Base: "https://api.themoviedb.org/3", Lang: "en-US"}
+	return &Source{Client: c, Token: token, Base: "https://api.themoviedb.org/3", Lang: "en-US",
+		Locales: map[string]string{"ca": "ca-ES"}}
 }
 
 func (s *Source) ID() string { return "tmdb" }
@@ -48,7 +54,12 @@ func (s *Source) Status() provider.Status { return s.Client.Status() }
 func (s *Source) Types() []string         { return []string{"movie", "show"} }
 
 func (s *Source) get(ctx context.Context, path string, q url.Values, ttl time.Duration, v any) (json.RawMessage, error) {
-	q.Set("language", s.Lang)
+	return s.getIn(ctx, s.Lang, path, q, ttl, v)
+}
+
+// getIn is get in another language; the cache key includes it.
+func (s *Source) getIn(ctx context.Context, lang, path string, q url.Values, ttl time.Duration, v any) (json.RawMessage, error) {
+	q.Set("language", lang)
 	u := s.Base + path + "?" + q.Encode()
 	body, err := s.Client.Do(ctx, provider.Request{
 		URL:      u,
@@ -105,7 +116,9 @@ func endpoint(typ string) (string, error) {
 	return "", fmt.Errorf("tmdb: can't search %s", typ)
 }
 
-// Search finds movies or shows by title.
+// Search finds movies or shows by title, in the language
+// provider.WithLang asked for if it is one of s.Locales (titles and
+// posters then follow that language).
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	ep, err := endpoint(typ)
 	if err != nil {
@@ -115,7 +128,11 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 		Results []result `json:"results"`
 	}
 	q := url.Values{"query": {query}, "include_adult": {"false"}, "page": {"1"}}
-	if _, err := s.get(ctx, "/search/"+ep, q, searchTTL, &resp); err != nil {
+	lang := s.Lang
+	if l, ok := s.Locales[provider.LangFrom(ctx)]; ok {
+		lang = l
+	}
+	if _, err := s.getIn(ctx, lang, "/search/"+ep, q, searchTTL, &resp); err != nil {
 		return nil, err
 	}
 	out := make([]provider.Candidate, 0, len(resp.Results))
@@ -145,7 +162,9 @@ type details struct {
 	} `json:"seasons"`
 }
 
-// Fetch returns a movie or a show with its seasons (specials left out).
+// Fetch returns a movie or a show with its seasons (specials left out),
+// and its titles in s.Locales: one more request each, with no
+// append_to_response (appended translations are 30-45 KB, against ~1.5).
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	ep, err := endpoint(typ)
 	if err != nil {
@@ -186,5 +205,33 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		}
 		w.Seasons = append(w.Seasons, season)
 	}
+	w.Titles = s.titles(ctx, ep, id, typ, w.Candidate)
 	return w, nil
+}
+
+// titles fetches the work's title in each of s.Locales and keeps those
+// that differ from its title and original title. TMDB has an empty title
+// for "same as the original" and then fills the top-level one with the
+// default, so the comparison drops those. Season names aren't asked for:
+// in Catalan they are generated ("Temporada N"). A failed request gives
+// nil, so stored titles stay and a later refresh asks again; the fetch
+// itself still succeeds.
+func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Candidate) map[string]string {
+	if len(s.Locales) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, loc := range slices.Sorted(maps.Keys(s.Locales)) {
+		var r result
+		if _, err := s.getIn(ctx, s.Locales[loc], "/"+ep+"/"+id, url.Values{}, fetchTTL, &r); err != nil {
+			if s.Client.Log != nil {
+				s.Client.Log.Warn("tmdb: localized title fetch failed", "lang", s.Locales[loc], "err", err)
+			}
+			return nil
+		}
+		if t := r.candidate(typ).Title; t != "" && t != c.Title && t != c.OriginalTitle {
+			out[loc] = t
+		}
+	}
+	return out
 }

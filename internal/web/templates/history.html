@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}
-<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Title}}</a></p>
+<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a></p>
 <ol class="history">
   {{range .Data.Changes}}
   <li>

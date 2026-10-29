@@ -3,6 +3,43 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: Catalan titles from TMDB
+A viewer whose UI is in Catalan sees TMDB's Catalan title of movies and
+shows. Other providers have no Catalan data worth fetching (IGDB, AniList,
+ComicVine, Podcast Index none; Open Library and Hardcover next to none).
+- **Storage**: `works.titles`, JSON by locale (`{"ca": "..."}`), only
+  titles that differ from `works.title`; NULL = never fetched, `{}` =
+  nothing different. `title` stays the canonical (English) one.
+- **Fetching**: a TMDB fetch asks for the details again with
+  `language=ca-ES` (no `append_to_response`): one more request of ~1.5 KB,
+  where `translations` would add 30–45 KB. TMDB's empty Catalan title
+  means "same as the original" and the top-level title then falls back,
+  so a title equal to the English or original one is dropped. If that
+  request fails, the fetch still succeeds without titles and a refresh
+  asks again. Seasons get nothing: their Catalan names are generated
+  "Temporada N". Covers stay the `en-US` poster (`language` picks
+  `poster_path`).
+- **TMDB's 6 months**: the titles are TMDB data, so they are refreshed
+  with the snapshot, dropped with it at the age limit, left out of
+  `change_log` (kept forever) and of the export.
+- **Backfill**: works added before this have `titles` NULL; the daily
+  sweep queues ordinary refreshes for at most 200 a day, one every ~7
+  minutes, oldest first, until none are left.
+- **Where they show**: everywhere a work's title is listed or sorted
+  (library, home, year, backlog, rankings, people, collections, stats,
+  quick rating, Trash, the item page and the share page). The store picks
+  the title from the request's language (`i18n.LangFrom`), so a list in
+  Catalan also sorts by the Catalan title. The item page heads with it,
+  with the canonical and original titles muted under it when they
+  differ. Library search matches any of the titles, in either language.
+- **Canonical stays**: edit forms (a custom work's title is never
+  prefilled with a localized one), the import and review pages (they
+  compare against the import's titles), the MCP tools and `butaca sql`.
+- **Search language**: only the add page's provider search asks TMDB in
+  the viewer's language (`provider.WithLang`); the matcher and the review
+  page stay `en-US`, since match scores compare candidates with the
+  import's English titles. Fetches never follow it.
+
 ### 2026-10-28: The Keep reconciliation report
 `butaca import keep -reconcile` (fates in its help) checks the extraction
 against the library as it is now, by `source_ref`, so it can be run again
@@ -152,7 +189,8 @@ slice of each provider's budget to keep long-lived works current
   shows only get the age-cap refresh.
 - **How much**: one job per interval per source, spread over the day
   (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
-  most 288), stalest first, so background work never bursts and searches
+  most 288, plus at most 200 works still lacking Catalan titles),
+  stalest first, so background work never bursts and searches
   made while the user waits stay quick. Each job goes through the
   provider's client, which still paces, backs off and obeys AniList's
   remaining-quota header. A source whose breaker is open gets no slice
@@ -247,9 +285,9 @@ see the entry above.
   Cancel·la, Elimina). A pass is a "vegada"; the backlog is "Pendents";
   given up is "Abandonat". Status labels are masculine ("Acabat"),
   read as agreeing with "element".
-- **Not yet**: provider metadata in Catalan (localized titles and
-  descriptions). Only TMDB has any worth using (movies and shows, not
-  seasons): see `docs/research/providers.md`, "Catalan metadata".
+- **Provider metadata**: TMDB's Catalan titles (see "Catalan titles from
+  TMDB"). Not yet: Catalan descriptions (TMDB has overviews for most
+  films and shows).
 
 ### 2026-10-28: Android share target
 The manifest's `share_target` sends what another app shares to

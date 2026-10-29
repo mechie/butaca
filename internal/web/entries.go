@@ -307,7 +307,7 @@ func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_entry", e.Work.Title, entryURL(id))
+	s.confirm(w, r, "confirm.delete_entry", e.Work.Shown(), entryURL(id))
 }
 
 func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
@@ -657,7 +657,7 @@ func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_pass", e.Work.Title, entryURL(e.ID))
+	s.confirm(w, r, "confirm.delete_pass", e.Work.Shown(), entryURL(e.ID))
 }
 
 func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {

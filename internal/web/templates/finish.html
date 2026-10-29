@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$p := .Data.Pass}}
-<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Title}}</a>{{with $p.SeasonTitle}} · {{.}}{{end}}</p>
+<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a>{{with $p.SeasonTitle}} · {{.}}{{end}}</p>
 {{with .Data.Notes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
 <form method="post" action="/passes/{{$p.ID}}/finish">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}

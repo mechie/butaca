@@ -33,7 +33,7 @@ task-shaped tools to Claude (see the README).
 
 | Table | One row per | Notes |
 | --- | --- | --- |
-| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `is_custom`: entered by hand. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. |
 | `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
@@ -73,7 +73,8 @@ entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
   pass (by finish date, else start date, then creation).
 - `v_current_score(entry_id, score)`: the score shown for an entry. The
   board-game score, else the most recent scored pass's.
-- `v_library`: one row per live entry with `type`, `title`, `status` (the
+- `v_library`: one row per live entry with `type`, `title`,
+  `original_title`, `titles` (the work's other languages), `status` (the
   latest pass's; a show is `done` when every season has a done pass; NULL
   if no passes), `ongoing`, `score`, `pass_count`, `repeated` (consumed more
   than once: a repeat pass, or two passes of the same work or season),
@@ -290,6 +291,18 @@ GROUP BY pe.id
 ORDER BY times DESC, pe.name
 ```
 
+### 17. Movies and shows as a Catalan viewer sees them
+
+The app shows a work's title in the viewer's language when it has one;
+`title` stays the canonical one (the edit form's, MCP's).
+
+```sql
+SELECT coalesce(titles ->> '$.ca', title) AS shown, title
+FROM v_library
+WHERE user_id = 1 AND type IN ('movie', 'show')
+ORDER BY shown
+```
+
 ## Export
 
 `butaca export -login L [-format json|csv] [-o FILE]`, or the links in
@@ -303,7 +316,8 @@ the complete export). Built in `internal/export`.
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
   `provider_state`, `schema_migrations` and the `oauth_*` tables; generated columns
-  (`*_year`); `works.metadata_at`; `matches.candidates` and `matches.proposal` (provider search
+  (`*_year`); `works.metadata_at` and `works.titles` (provider titles in
+  other languages); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'
   hints (`{"keep": {...}}` or `{"antennapod": {...}}`): provider snapshots can be fetched
   again from the external IDs, and TMDB's terms limit how long they may

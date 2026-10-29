@@ -183,14 +183,10 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 				s.renderSteamInbox(w, r, http.StatusBadGateway, providerProblem(err))
 				return
 			}
-			ids := work.ExternalIDs
-			if ids["steam"] == nil {
-				ids["steam"] = strconv.FormatInt(g.AppID, 10)
+			if work.ExternalIDs["steam"] == nil {
+				work.ExternalIDs["steam"] = strconv.FormatInt(g.AppID, 10)
 			}
-			added, err := s.store.AddFromCatalog(ctx, u, store.CatalogWork{
-				Type: "game", Title: work.Title, OriginalTitle: work.OriginalTitle, ReleaseDate: work.ReleaseDate,
-				Source: src.ID(), ExternalIDs: ids, Metadata: work.Raw,
-			}, backlog)
+			added, err := s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), backlog)
 			if err != nil {
 				s.fail(w, r, err)
 				return

@@ -28,10 +28,10 @@ What it does:
 - **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
   server, and an opt-in remote MCP endpoint for Claude on the phone.
 - **Languages**: English and Catalan (Settings → Language, or the
-  browser's).
+  browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
 
-Not yet: BoardGameGeek (waiting on an API token), provider metadata in
-Catalan, a CSV import.
+Not yet: BoardGameGeek (waiting on an API token), Catalan descriptions,
+a CSV import.
 
 ## Commands
 

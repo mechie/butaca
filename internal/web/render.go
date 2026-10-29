@@ -357,6 +357,8 @@ func (s *server) withUser(next http.Handler) http.Handler {
 			lang = i18n.Match(r.Header.Get("Accept-Language"))
 		}
 		rc := &reqContext{identity: id, user: u, printer: i18n.For(lang)}
+		// The store shows titles in the printer's language.
+		ctx := i18n.WithLang(context.WithValue(r.Context(), reqKey{}, rc), rc.printer.Lang)
 		if r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			if err := r.ParseForm(); err != nil {
@@ -364,7 +366,7 @@ func (s *server) withUser(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), reqKey{}, rc)))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

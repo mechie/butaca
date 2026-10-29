@@ -37,7 +37,9 @@ Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
 (opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
 deployed yet; `docs/research/mcp.md`) are in, as are the first stats pages (`/stats`,
 `/stats/{year}`, `internal/store/stats.go`). M5: the UI is fully in Catalan
-(Settings → Language); provider metadata in Catalan is still to do.
+(Settings → Language), and so are TMDB's movie and show titles
+(`works.titles`, chosen per request in the store; decision "Catalan
+titles from TMDB"); Catalan descriptions are still to do.
 
 ## Read first
 
