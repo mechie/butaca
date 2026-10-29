@@ -41,13 +41,12 @@ func TestQueueImportMatches(t *testing.T) {
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
 	ms := importedMatches(t, s, alex)
-	// Board games aren't matched (no BGG yet).
 	var got []string
 	for title := range ms {
 		got = append(got, title)
 	}
 	slices.Sort(got)
-	if want := []string{"Iron Garden", "Northbound", "Paper Moons", "Salt and Static", "The Long Orbit"}; !slices.Equal(got, want) {
+	if want := []string{"Harbor Lights", "Iron Garden", "Northbound", "Paper Moons", "Salt and Static", "The Long Orbit"}; !slices.Equal(got, want) {
 		t.Errorf("queued %v", got)
 	}
 	pm := ms["Paper Moons"]
@@ -58,7 +57,7 @@ func TestQueueImportMatches(t *testing.T) {
 		t.Errorf("Northbound first seen %d", nb.FirstSeen)
 	}
 	// Queueing again adds nothing; another user sees none of it.
-	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)); len(ids) != 5 {
+	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)); len(ids) != 6 {
 		t.Errorf("queued again: %v", ids)
 	}
 	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, robin)); len(ids) != 0 {
@@ -87,11 +86,11 @@ func TestQueueImportMatches(t *testing.T) {
 	}
 	check(t, s.FailMatch(ctx, alex, ms["Northbound"].ID, "gone"))
 	counts := must[map[string]int](t)(s.MatchCounts(ctx, alex))
-	if counts[MatchPending] != 3 || counts[MatchKeptCustom] != 1 || counts[MatchFailed] != 1 {
+	if counts[MatchPending] != 4 || counts[MatchKeptCustom] != 1 || counts[MatchFailed] != 1 {
 		t.Errorf("counts %v", counts)
 	}
 	// Queueing again retries the failed one; the kept one stays.
-	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)); len(ids) != 4 || slices.Contains(ids, QueuedMatch{ID: pm.ID}) {
+	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)); len(ids) != 5 || slices.Contains(ids, QueuedMatch{ID: pm.ID}) {
 		t.Errorf("requeued %v", ids)
 	}
 }

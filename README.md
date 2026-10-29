@@ -13,7 +13,7 @@ What it does:
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
-  Podcast Index. A slow background sweep keeps anime and airing shows'
+  Podcast Index, BoardGameGeek (board games). A slow background sweep keeps anime and airing shows'
   seasons up to date.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
@@ -30,8 +30,7 @@ What it does:
 - **Languages**: English and Catalan (Settings → Language, or the
   browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
 
-Not yet: BoardGameGeek (waiting on an API token), Catalan descriptions,
-a CSV import.
+Not yet: Catalan descriptions, a CSV import.
 
 ## Commands
 
@@ -165,6 +164,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch app credentials; enable game search on IGDB. |
 | `COMICVINE_API_KEY` | (none) | Enables Western comics search on ComicVine. |
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |
+| `BGG_TOKEN` | (none) | BoardGameGeek application token (boardgamegeek.com/applications); enables board game search. |
 | `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
 | `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |

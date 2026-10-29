@@ -20,7 +20,8 @@ type providerInfo struct {
 // settings page shows it with TMDB's notice, so it has none here.
 // Podcast Index licenses its brand for showing that its API is used, so
 // its icon sits by its name. The others ask for at most a link: see
-// docs/research/providers.md.
+// docs/research/providers.md. (BoardGameGeek's logo rule is unread until
+// its applications page can be: name and link only.)
 var providers = map[string]providerInfo{
 	"tmdb":         {Home: "https://www.themoviedb.org/"},
 	"hardcover":    {Home: "https://hardcover.app/"},
@@ -29,6 +30,7 @@ var providers = map[string]providerInfo{
 	"anilist":      {Home: "https://anilist.co/"},
 	"comicvine":    {Home: "https://comicvine.gamespot.com/"},
 	"podcastindex": {Home: "https://podcastindex.org/", Logo: "brands/podcastindex.svg"},
+	"bgg":          {Home: "https://boardgamegeek.com/"},
 }
 
 // sourceLink is a work's page at the provider it came from: credit where
@@ -77,6 +79,9 @@ func sourceFor(w store.Work) (sourceLink, bool) {
 		return sourceLink{"comicvine", "https://comicvine.gamespot.com/volume/4050-" + id("comicvine") + "/"}, true
 	case id("podcastindex") != "":
 		return sourceLink{"podcastindex", "https://podcastindex.org/podcast/" + id("podcastindex")}, true
+	case id("bgg") != "":
+		// Expansions too: boardgamegeek.com/boardgame/<id> finds any thing.
+		return sourceLink{"bgg", "https://boardgamegeek.com/boardgame/" + id("bgg")}, true
 	}
 	return sourceLink{}, false
 }

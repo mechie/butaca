@@ -241,3 +241,56 @@ func TestShareUnrecognized(t *testing.T) {
 	contains(t, "plain add", c.get("/add?q=x&shared=javascript:alert(1)"), `name="title" value="x"`)
 	lacks(t, "plain add", c.get("/add?q=x&shared=javascript:alert(1)"), "javascript:", `name="people"`)
 }
+
+// bggSource is a fake BoardGameGeek with one game.
+type bggSource struct{ fetches int }
+
+func (b *bggSource) ID() string      { return "bgg" }
+func (b *bggSource) Types() []string { return []string{"board_game"} }
+
+var harborMasters = provider.Work{Candidate: provider.Candidate{Source: "bgg", ID: "12345", Type: "board_game",
+	Title: "Harbor Masters", ReleaseDate: "2019", Hint: "Mara Quill"},
+	ExternalIDs: map[string]any{"bgg": int64(12345)}, Raw: []byte(`{"id":12345}`)}
+
+func (b *bggSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	return []provider.Candidate{harborMasters.Candidate}, nil
+}
+
+func (b *bggSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	b.fetches++
+	if typ != "board_game" || id != "12345" {
+		return nil, provider.ErrNotFound
+	}
+	w := harborMasters
+	return &w, nil
+}
+
+// With BGG configured, a BoardGameGeek link is a known work. A custom
+// work that kept the same BGG ID (added by hand) stays its owner's.
+func TestShareBGG(t *testing.T) {
+	src := &bggSource{}
+	alexC, d := newShareClient(t, src)
+	robin := alexC.as("robin@example.com")
+	bgg := "https://boardgamegeek.com/boardgame/12345/harbor-masters"
+	robin.post("/add", form("type", "board_game", "title", "Harbour Masters (mine)", "shared", bgg, "then", "backlog"))
+
+	_, page := shareGet(alexC, url.Values{"title": {"Harbor Masters | Board Game | BoardGameGeek"}, "text": {bgg}})
+	contains(t, "share page", page, "Harbor Masters", `name="source" value="bgg"`, `name="id" value="12345"`, `name="type" value="board_game"`)
+	entry := alexC.post("/share", form("source", "bgg", "type", "board_game", "id", "12345", "then", "backlog", "people", "Sam"))
+	item := alexC.get(entry)
+	contains(t, "item", item, "Harbor Masters", `href="https://boardgamegeek.com/boardgame/12345"`, "BoardGameGeek")
+	lacks(t, "item", item, "(mine)")
+	if n := count(t, d, `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' = 12345 AND is_custom = 0`); n != 1 {
+		t.Errorf("%d provider works", n)
+	}
+	if n := count(t, d, `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' = 12345 AND is_custom = 1 AND title = 'Harbour Masters (mine)'`); n != 1 {
+		t.Errorf("robin's custom work changed: %d", n)
+	}
+	// robin's own copy counts as in the library: no fetch.
+	fetches := src.fetches
+	_, page = shareGet(robin, url.Values{"url": {bgg}})
+	contains(t, "robin's share", page, "Already in your library")
+	if src.fetches != fetches {
+		t.Error("fetched a work robin already has")
+	}
+}

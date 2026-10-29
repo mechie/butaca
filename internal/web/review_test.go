@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,11 +109,12 @@ func TestReviewQueue(t *testing.T) {
 	alexC, robin, st, alexID := reviewSetup(t)
 
 	// Northbound matched on its own and Paper Moons by a pick; Iron
-	// Garden found nothing; the books have no provider here.
-	contains(t, "home", alexC.get("/"), `href="/review"`, "3 imported items need a look.")
+	// Garden found nothing; the books and the board game have no provider
+	// here.
+	contains(t, "home", alexC.get("/"), `href="/review"`, "4 imported items need a look.")
 	lacks(t, "robin's home", robin.get("/"), "need a look")
 	list := alexC.get("/review")
-	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>3</strong>",
+	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>4</strong>",
 		"Iron Garden", "The Long Orbit", "No candidates found.", `action="/review/match"`)
 	lacks(t, "review list", list, ">Northbound<")
 	contains(t, "settings", alexC.get("/settings"), `href="/review"`)
@@ -147,24 +149,28 @@ func TestReviewQueue(t *testing.T) {
 	contains(t, "decided", alexC.get(igPath), "Matched.")
 	lacks(t, "decided", alexC.get(igPath), `/pick"`)
 
-	// Keep the books as entered.
-	books := []int64{matchID(t, st, alexID, "book:the-long-orbit"), matchID(t, st, alexID, "book:salt-and-static")}
-	book := "/review/" + strconv.FormatInt(books[0], 10)
-	contains(t, "book", alexC.get(book), "No provider for this type is set up")
-	if next := alexC.post(book+"/keep", form()); next != "/review/"+strconv.FormatInt(books[1], 10) {
-		t.Errorf("after keeping: %s", next)
+	// Keep the books and the board game as entered, oldest first.
+	left := []int64{matchID(t, st, alexID, "book:the-long-orbit"), matchID(t, st, alexID, "book:salt-and-static"),
+		matchID(t, st, alexID, "board_game:harbor-lights")}
+	slices.Sort(left)
+	contains(t, "no provider", alexC.get("/review/"+strconv.FormatInt(left[0], 10)), "No provider for this type is set up")
+	for i, id := range left {
+		want := "/review"
+		if i+1 < len(left) {
+			want += "/" + strconv.FormatInt(left[i+1], 10)
+		}
+		if next := alexC.post("/review/"+strconv.FormatInt(id, 10)+"/keep", form()); next != want {
+			t.Errorf("after keeping %d: %s, want %s", id, next, want)
+		}
 	}
-	if next := alexC.post("/review/"+strconv.FormatInt(books[1], 10)+"/keep", form()); next != "/review" {
-		t.Errorf("after the last one: %s", next)
-	}
-	contains(t, "done", alexC.get("/review"), "Nothing to review.", "Kept as entered: <strong>2</strong>")
+	contains(t, "done", alexC.get("/review"), "Nothing to review.", "Kept as entered: <strong>3</strong>")
 	lacks(t, "home", alexC.get("/"), "need a look")
 	// Matching again finds nothing new.
 	if loc := alexC.post("/review/match", form()); loc != "/review" {
 		t.Errorf("match all: %s", loc)
 	}
 	// A decided match takes no more picks.
-	if w := alexC.req(http.MethodPost, book+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
+	if w := alexC.req(http.MethodPost, "/review/"+strconv.FormatInt(left[0], 10)+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
 		t.Errorf("picked for a decided match: %d", w.Code)
 	}
 }

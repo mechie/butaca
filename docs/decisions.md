@@ -3,6 +3,28 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: BoardGameGeek, built before the token
+`internal/provider/bgg` follows the documented XML API2 (`/search`,
+`/thing`) with synthetic fixtures; BGG hasn't approved the app token
+yet, so nothing is verified against live responses. On when `BGG_TOKEN`
+is set.
+- **A search is two requests**: `/search` has no images or designers,
+  so the first 10 hits (exact names first, then names starting with the
+  query: BGG's order isn't by relevance) get one batched
+  `/thing?id=…&stats=0`. Both are cached 7 days; a fetch is one `/thing`,
+  30 days. At one request per 5 s, an add-page search takes ~5 s.
+- **The snapshot is JSON** (`works.metadata` must be): the parsed item,
+  names, links and player counts included.
+- **202 (queued) is retried** like 429/503, through a client option
+  (`RetryAccepted`). An `<error>` document sent with HTTP 200 is an
+  error and isn't cached (`Request.Check`).
+- **Custom works are never catalog works**: adding from a provider no
+  longer reuses a custom work that kept the same ID (BoardGameGeek links
+  added by hand before the token keep `bgg`).
+- To check when the token arrives: response shapes against the
+  fixtures, whether `/search?type=boardgame` returns expansions, cover
+  sizes (`<image>` is the original), and the logo rule.
+
 ### 2026-10-28: Catalan titles from TMDB
 A viewer whose UI is in Catalan sees TMDB's Catalan title of movies and
 shows. Other providers have no Catalan data worth fetching (IGDB, AniList,
@@ -306,10 +328,10 @@ The manifest's `share_target` sends what another app shares to
 - **The link is only parsed, never fetched** (no SSRF). It's the `url`
   field, else the first link in `text`, where many apps put it.
   `internal/sharelink` maps it to a provider reference: TMDB, AniList
-  manga, Open Library works, ComicVine volumes and Podcast Index carry
-  the provider's ID; IMDb (TMDB `/find`), Hardcover and IGDB slugs, and
-  Steam app IDs (IGDB `external_games`) take one lookup through that
-  provider's client (`provider.Resolver`).
+  manga, Open Library works, ComicVine volumes, Podcast Index and
+  BoardGameGeek carry the provider's ID; IMDb (TMDB `/find`), Hardcover
+  and IGDB slugs, and Steam app IDs (IGDB `external_games`) take one
+  lookup through that provider's client (`provider.Resolver`).
 - **A known work** shows its details with "Recommended by" (the item
   page's fields: names resolve through people and aliases) and "Add to
   backlog", saved in one POST. Already in the library (checked by
@@ -320,8 +342,9 @@ The manifest's `share_target` sends what another app shares to
   year dropped) and a type when the site makes it obvious (Letterboxd →
   movie, Goodreads → book, BoardGameGeek → board game, AniList anime →
   show). Its results lead back to `/share` for that work; adding by hand
-  takes the recommendation too. A BoardGameGeek ID is kept in the
-  custom work's `external_ids` (`bgg`) until BGG is a provider.
+  takes the recommendation too. Without `BGG_TOKEN`, a BoardGameGeek
+  link goes there too, and its ID is kept in the custom work's
+  `external_ids` (`bgg`).
 - No cover before adding: the CSP allows only same-origin images, and
   covers download when the work is added, as from the add page.
 
@@ -400,9 +423,9 @@ The Keep import's custom works are matched to providers afterwards
   candidates): it holds the user's picks and keep-custom choices.
 - **Sources per type**: TMDB for movies and shows; Hardcover, then Open
   Library only if Hardcover found nothing decisive; IGDB; AniList manga
-  and ComicVine both, compared; Podcast Index. A search per source with
-  the title, and with the first other title if that wasn't decisive.
-  Board games (no BGG yet), live events and other aren't matched.
+  and ComicVine both, compared; Podcast Index; BoardGameGeek. A search
+  per source with the title, and with the first other title if that
+  wasn't decisive. Live events and other aren't matched.
   Works the extraction marked as anime go to AniList instead ("Matching
   anime" below). Other shows get TMDB candidates and always go to review,
   in case the extraction missed an anime show.
@@ -414,8 +437,9 @@ The Keep import's custom works are matched to providers afterwards
   subtitle counts × 0.88. The best pair over the work's titles × the
   candidate's title and original title, then: same year +0.10, one year
   off +0.05, more than two off −0.15; released over a year after the
-  user first consumed it −0.30; for books, comics and podcasts, the
-  Keep creator's surname in the candidate's hint +0.10, else −0.10.
+  user first consumed it −0.30; for books, comics, podcasts and board
+  games, the Keep creator's surname in the candidate's hint (author,
+  host, designers) +0.10, else −0.10.
 - **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from
   the same provider (the same work at another provider isn't a rival).
   So an identical title with no evidence against it is accepted unless

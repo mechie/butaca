@@ -33,6 +33,7 @@ var Hosts = map[string]bool{
 	"s4.anilist.co":          true,
 	"assets.hardcover.app":   true,
 	"comicvine.gamespot.com": true,
+	"cf.geekdo-images.com":   true,
 }
 
 // redirectDomains may be redirected to from an allowed host: Open
