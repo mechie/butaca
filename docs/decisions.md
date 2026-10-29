@@ -248,8 +248,8 @@ see the entry above.
   given up is "Abandonat". Status labels are masculine ("Acabat"),
   read as agreeing with "element".
 - **Not yet**: provider metadata in Catalan (localized titles and
-  descriptions where TMDB and others offer them). It touches the
-  response cache and every provider, so it is its own change.
+  descriptions). Only TMDB has any worth using (movies and shows, not
+  seasons): see `docs/research/providers.md`, "Catalan metadata".
 
 ### 2026-10-28: Android share target
 The manifest's `share_target` sends what another app shares to
