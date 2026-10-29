@@ -3,6 +3,17 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-28: The Keep reconciliation report
+`butaca import keep -reconcile` (fates in its help) checks the extraction
+against the library as it is now, by `source_ref`, so it can be run again
+after matching or edits; every `-commit`, dry run too, ends with it.
+- **Text, not JSON**: `-plan` is the JSON. The parser's own skips (other
+  notes, empty lines) never reach extraction, so they are counted, not
+  listed.
+- **Re-imports follow merges**: an imported entry that a match merged into
+  another is found through `merged_into`, so running `-commit` again adds
+  to that entry instead of making the custom work anew.
+
 ### 2026-10-28: Stats pages
 `/stats` (overview, from the More menu) and `/stats/{year}` (year in
 review, linked from the year page): read-only queries in

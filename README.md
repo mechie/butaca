@@ -46,7 +46,8 @@ butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
 butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) against the export
 butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
-butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
+butaca import keep -commit -login L [-people F] [-dry-run] [-all] EXPORT EXTRACTED...  import into L's library
+butaca import keep -reconcile -login L [-all] EXPORT EXTRACTED...  what became of every line: imported, merged, skipped, failed
 butaca import keep -rollback -login L          trash everything a Keep import created
 butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
 butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
