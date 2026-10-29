@@ -80,6 +80,7 @@ type result struct {
 	ID            int64  `json:"id"`
 	Title         string `json:"title"`
 	OriginalTitle string `json:"original_title"`
+	OriginalLang  string `json:"original_language"`
 	ReleaseDate   string `json:"release_date"`
 	Name          string `json:"name"`
 	OriginalName  string `json:"original_name"`
@@ -205,18 +206,19 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		}
 		w.Seasons = append(w.Seasons, season)
 	}
-	w.Titles = s.titles(ctx, ep, id, typ, w.Candidate)
+	w.Titles = s.titles(ctx, ep, id, typ, w.Candidate, d.OriginalLang)
 	return w, nil
 }
 
 // titles fetches the work's title in each of s.Locales and keeps those
 // that differ from its title and original title. TMDB has an empty title
 // for "same as the original" and then fills the top-level one with the
-// default, so the comparison drops those. Season names aren't asked for:
+// default, so the comparison drops those; but a work made in that
+// language keeps its original title (a Catalan film in Catalan). Season names aren't asked for:
 // in Catalan they are generated ("Temporada N"). A failed request gives
 // nil, so stored titles stay and a later refresh asks again; the fetch
 // itself still succeeds.
-func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Candidate) map[string]string {
+func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Candidate, origLang string) map[string]string {
 	if len(s.Locales) == 0 {
 		return nil
 	}
@@ -229,7 +231,7 @@ func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Cand
 			}
 			return nil
 		}
-		if t := r.candidate(typ).Title; t != "" && t != c.Title && t != c.OriginalTitle {
+		if t := r.candidate(typ).Title; t != "" && t != c.Title && (t != c.OriginalTitle || origLang == loc) {
 			out[loc] = t
 		}
 	}

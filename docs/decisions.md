@@ -14,7 +14,8 @@ ComicVine, Podcast Index none; Open Library and Hardcover next to none).
   `language=ca-ES` (no `append_to_response`): one more request of ~1.5 KB,
   where `translations` would add 30–45 KB. TMDB's empty Catalan title
   means "same as the original" and the top-level title then falls back,
-  so a title equal to the English or original one is dropped. If that
+  so a title equal to the English or original one is dropped (unless the
+  work was made in Catalan: its original title is its Catalan one). If that
   request fails, the fetch still succeeds without titles and a refresh
   asks again. Seasons get nothing: their Catalan names are generated
   "Temporada N". Covers stay the `en-US` poster (`language` picks
