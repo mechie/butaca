@@ -1,15 +1,19 @@
 # Run `make check` before a PR, plus `make e2e` when it touches the UI.
 # CI runs these same targets (.github/workflows/ci.yml), so keep commands
-# and tool versions here rather than in the workflow.
+# here rather than in the workflow.
 
-STATICCHECK = go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
-GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
+# The tools' versions are in tools/go.mod (go get -tool there to bump one).
+# `go tool` builds them with that module's Go and keeps the binaries, and
+# CI's cache key includes tools/go.sum, so a bump is rebuilt once.
+TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
+STATICCHECK = $(TOOL) staticcheck
+GOVULNCHECK = $(TOOL) govulncheck
 
 # Rules off: G101 takes "pass" (a viewing pass) for a password, G104 flags
 # deferred Closes and ResponseWriter writes, G304 any file opened by name
 # (here, the operator's flags; G703 still traces request paths). Any other
 # finding needs a "#nosec G### -- why" on its line.
-GOSEC = go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet \
+GOSEC = $(TOOL) gosec -quiet \
 	-exclude-dir=research -exclude=G101,G104,G304 \
 	-nosec-require-rules -nosec-require-justification
 
@@ -26,6 +30,7 @@ check: lint test vuln
 lint:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
 	go mod tidy -diff
+	cd tools && go mod tidy -diff
 	go vet ./...
 	$(STATICCHECK) ./...
 	$(GOSEC) ./...

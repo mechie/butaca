@@ -19,6 +19,10 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          # tools/go.sum: a tool bump changes the key, so its build is saved.
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
       - run: make lint
       - run: make test
       - run: make vuln
@@ -34,6 +38,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             e2e/go.sum
+            tools/go.sum
       - run: make e2e-lint
       - run: make e2e-vuln
       - run: make chrome

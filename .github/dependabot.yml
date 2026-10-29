@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: ["/", "/e2e"]
+    directories: ["/", "/e2e", "/tools"]
     schedule:
       interval: daily
     groups:
