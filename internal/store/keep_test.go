@@ -119,3 +119,97 @@ func TestImportKeep(t *testing.T) {
 		t.Errorf("re-import %+v", rep)
 	}
 }
+
+func TestReconcileKeep(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	plan := examplePlan(t)
+	fates := func(rs []LineResult) map[string]int {
+		out := map[string]int{}
+		for _, r := range rs {
+			out[r.Fate]++
+		}
+		return out
+	}
+	byRef := func(rs []LineResult, ref string) LineResult {
+		for _, r := range rs {
+			if r.Ref == ref {
+				return r
+			}
+		}
+		t.Fatalf("no result for %s", ref)
+		return LineResult{}
+	}
+	const northbound = "keep:watch:2024:7294c22aa6b1:1"
+
+	// Before the import, every line that describes something fails.
+	before := must[[]LineResult](t)(s.ReconcileKeep(ctx, alex, plan))
+	if got := fates(before); got[LineFailed] != 8 || got[LineSkipped] != 2 || len(before) != 10 {
+		t.Errorf("before %v", got)
+	}
+	if r := byRef(before, northbound); len(r.Works) != 1 || !slices.Equal(r.Works[0].Missing, []string{"not in the library"}) {
+		t.Errorf("before %+v", r)
+	}
+
+	// A dry run reports what the import would do; the real one the same.
+	dry := must[KeepReport](t)(s.ImportKeep(ctx, alex, plan, nil, true))
+	if got := fates(dry.Reconciled); got[LineImported] != 8 || got[LineSkipped] != 2 {
+		t.Errorf("dry run %v", got)
+	}
+	rep := must[KeepReport](t)(s.ImportKeep(ctx, alex, plan, nil, false))
+	if got := fates(rep.Reconciled); got[LineImported] != 8 || got[LineSkipped] != 2 {
+		t.Errorf("import %v", got)
+	}
+	if r := byRef(rep.Reconciled, northbound); r.Works[0].Title != "Northbound" || !r.Works[0].Custom ||
+		r.Works[0].Passes != 1 || r.Works[0].Activity != 1 || len(r.Works[0].Missing) != 0 {
+		t.Errorf("northbound %+v", r)
+	}
+	if r := byRef(rep.Reconciled, "keep:watch:2024:7294c22aa6b1:2"); r.Fate != LineSkipped || r.Reason != "duplicate" {
+		t.Errorf("duplicate line %+v", r)
+	}
+
+	// A pass in the Trash fails its line.
+	_, err := s.DB.ExecContext(ctx, `UPDATE passes SET deleted_at = '2026-01-01T00:00:00Z' WHERE source_ref = ?`, northbound+"#0")
+	check(t, err)
+	if r := byRef(must[[]LineResult](t)(s.ReconcileKeep(ctx, alex, plan)), northbound); r.Fate != LineFailed ||
+		!slices.Equal(r.Works[0].Missing, []string{"pass in the Trash"}) {
+		t.Errorf("trashed pass %+v", r)
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE passes SET deleted_at = NULL WHERE source_ref = ?`, northbound+"#0")
+	check(t, err)
+
+	// Alex already had the provider work: accepting the match merges the
+	// imported entry into it, and its line is merged.
+	had := must[Added](t)(s.AddFromCatalog(ctx, alex, CatalogWork{Type: "movie", Title: "Northbound (2024)", Source: "tmdb",
+		ExternalIDs: map[string]any{"tmdb": 101}}, false))
+	var nb Match
+	for _, q := range must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)) {
+		if m := must[Match](t)(s.Match(ctx, alex, q.ID)); m.Title == "Northbound" {
+			nb = m
+		}
+	}
+	if res := must[AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, CatalogWork{Type: "movie", Title: "Northbound (2024)",
+		Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101}}, "user", 1)); !res.Merged || res.EntryID != had.EntryID {
+		t.Fatalf("accept %+v", res)
+	}
+	after := must[[]LineResult](t)(s.ReconcileKeep(ctx, alex, plan))
+	if r := byRef(after, northbound); r.Fate != LineMerged || r.Works[0].Title != "Northbound (2024)" || r.Works[0].Custom ||
+		!r.Works[0].Merged || r.Works[0].Passes != 1 {
+		t.Errorf("merged %+v", r)
+	}
+	// Importing again follows the merge instead of making the entry anew.
+	again := must[KeepReport](t)(s.ImportKeep(ctx, alex, plan, nil, false))
+	if again.NewWorks+again.NewPasses+again.NewActivity != 0 {
+		t.Errorf("re-import after a merge added %+v", again)
+	}
+	if got := fates(again.Reconciled); got[LineImported] != 7 || got[LineMerged] != 1 {
+		t.Errorf("after re-import %v", got)
+	}
+
+	// After a rollback, every line fails again.
+	must[int](t)(s.RollbackKeep(ctx, alex))
+	if got := fates(must[[]LineResult](t)(s.ReconcileKeep(ctx, alex, plan))); got[LineFailed] != 7 {
+		t.Errorf("after rollback %v", got)
+	}
+}

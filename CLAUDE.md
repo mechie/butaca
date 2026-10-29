@@ -18,7 +18,8 @@ are in, with the jobs table and the refresh that keeps TMDB data under
 its age limit.
 M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
-(`-plan`) and commits it as custom works (`-commit`, `-rollback`).
+(`-plan`), commits it as custom works (`-commit`, `-rollback`) and
+accounts for every line afterwards (`-reconcile`).
 Quick-rating mode (`/rate`) backfills scores for that history.
 Matching those works to providers is in (`-match`, `internal/match`, the
 `/review` queue; merges in `internal/store/merge.go`); anime works go to
