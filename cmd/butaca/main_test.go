@@ -350,3 +350,41 @@ func TestImportKeepCheck(t *testing.T) {
 		t.Errorf("plan: %d %q", code, errOut)
 	}
 }
+
+func TestImportKeepReconcile(t *testing.T) {
+	testEnv(t)
+	export := "../../internal/keep/testdata/export.json"
+	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
+	login := []string{"-login", "alex@example.com"}
+	for _, args := range [][]string{
+		{"-reconcile", export, extracted},            // no login
+		{"-plan", "-all", export, extracted},         // -all only with -commit and -reconcile
+		{"-reconcile", "-commit", export, extracted}, // two modes
+	} {
+		if code, _, _ := runCmd(t, append([]string{"import", "keep"}, args...)...); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
+		t.Fatal(errOut)
+	}
+	// Before the import, every line that describes something failed.
+	code, out, errOut := runCmd(t, append(append([]string{"import", "keep", "-reconcile"}, login...), export, extracted)...)
+	if code != 1 || !strings.Contains(out, "reconciliation: 10 lines: 2 skipped, 8 failed") ||
+		!strings.Contains(out, "movie:northbound: not in the library") || !strings.Contains(errOut, "8 lines failed") {
+		t.Errorf("before: %d\n%s\n%s", code, out, errOut)
+	}
+	// The import ends with the reconciliation.
+	code, out, errOut = runCmd(t, append(append([]string{"import", "keep", "-commit"}, login...), export, extracted)...)
+	if code != 0 || !strings.Contains(out, "reconciliation: 10 lines: 8 imported, 2 skipped") ||
+		!strings.Contains(out, "keep:watch:2024:7294c22aa6b1:2: duplicate") || strings.Contains(out, "imported (8)") {
+		t.Errorf("commit: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut = runCmd(t, append(append([]string{"import", "keep", "-reconcile", "-all"}, login...), export, extracted)...)
+	if code != 0 || !strings.Contains(out, "imported (8):") || !strings.Contains(out, "watch 2024, line 4: Northbound (w/ Sam)") ||
+		!strings.Contains(out, "movie:northbound → Northbound (custom): 1 pass, 1 activity row") ||
+		!strings.Contains(out, "show:paper-moons → Paper Moons (custom): listed only") ||
+		!strings.Contains(out, "not extracted: 2 notes") {
+		t.Errorf("after: %d\n%s\n%s", code, out, errOut)
+	}
+}
