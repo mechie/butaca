@@ -23,6 +23,8 @@ func fake(t *testing.T) *Source {
 		"/movie/101":          "movie_101.json",
 		"/movie/101?ca-ES":    "movie_101.ca-ES.json",
 		"/movie/102":          "movie_102.json",
+		"/movie/103":          "movie_103.json",
+		"/movie/103?ca-ES":    "movie_103.ca-ES.json",
 		"/tv/201":             "tv_201.json",
 		"/tv/201?ca-ES":       "tv_201.ca-ES.json",
 		"/find/tt0000101":     "find_tt0000101.json",
@@ -134,6 +136,11 @@ func TestFetch(t *testing.T) {
 	lantern, err := s.Fetch(t.Context(), "movie", "102")
 	if err != nil || lantern.Title != "Lantern Drift" || lantern.Titles != nil {
 		t.Errorf("fetch with a failed Catalan request: %+v %v", lantern, err)
+	}
+	// A Catalan film keeps its own title, though it is the original.
+	salt, err := s.Fetch(t.Context(), "movie", "103")
+	if err != nil || salt.Title != "Salt Road" || salt.Titles["ca"] != "El camí de la sal" {
+		t.Errorf("Catalan film %+v %v", salt, err)
 	}
 	if _, err := s.Fetch(t.Context(), "movie", "999"); err == nil {
 		t.Error("missing movie fetched")
