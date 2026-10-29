@@ -434,7 +434,14 @@ func (r reconciliation) print(w io.Writer, results []store.LineResult) int {
 				empty++
 			}
 		}
-		fmt.Fprintf(w, "  not extracted: %d notes that aren't yearly lists (or are trashed), %d empty lines\n", notes, empty)
+		var parts []string
+		if notes > 0 {
+			parts = append(parts, fmt.Sprintf("%d notes that aren't yearly lists (or are trashed)", notes))
+		}
+		if empty > 0 {
+			parts = append(parts, fmt.Sprintf("%d empty lines", empty))
+		}
+		fmt.Fprintf(w, "  not extracted: %s\n", strings.Join(parts, ", "))
 	}
 	for _, f := range fates {
 		if len(groups[f]) == 0 || f == store.LineImported && !r.all {
