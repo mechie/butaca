@@ -17,8 +17,9 @@ import (
 const exportUsage = `usage: butaca export -login LOGIN [-format json|csv] [-o FILE] [-db FILE]
 
 Writes everything LOGIN's library holds (entries, passes, activity,
-recommendations, people, tags, plays, collections, saved views, trashed
-rows too) and the catalog works they reference: one JSON document, or with
+recommendations, people, tags, plays, collections, saved views, year
+rankings, Steam games, import matches; trashed rows too) and the catalog
+works they reference: one JSON document, or with
 -format csv a zip of one CSV file per table. Reads through a read-only
 connection, so it is safe while the app runs. docs/schema.md describes the
 format. Without -o it writes to stdout.
