@@ -283,8 +283,10 @@ func TestBacklogPage(t *testing.T) {
 	}
 	contains(t, "home up next", c.get("/"), "Up next", "Hollow Lanterns")
 	// An off-site back is ignored.
-	if loc := c.post(a+"/move", form("move", "up", "back", "//evil.example")); loc != "/backlog" {
-		t.Errorf("redirected to %s", loc)
+	for _, back := range []string{"//evil.example", `/\evil.example`, "/\t/evil.example", "https://evil.example/"} {
+		if loc := c.post(a+"/move", form("move", "up", "back", back)); loc != "/backlog" {
+			t.Errorf("back %q: redirected to %q", back, loc)
+		}
 	}
 	// A drag and drop from app.js: above another row, no page back.
 	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/"), "js", "1"))

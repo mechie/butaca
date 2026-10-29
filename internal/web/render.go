@@ -261,10 +261,29 @@ func (s *server) formError(w http.ResponseWriter, r *http.Request, err error, na
 // the form, wins over def.
 func redirect(w http.ResponseWriter, r *http.Request, def string) {
 	to := def
-	if b := r.PostFormValue("back"); strings.HasPrefix(b, "/") && !strings.HasPrefix(b, "//") && !strings.HasPrefix(b, `/\`) {
+	if b := r.PostFormValue("back"); localPath(b) {
 		to = b
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	seeOther(w, r, to)
+}
+
+// seeOther redirects to a page on this site, or else to the home page.
+// Every redirect but OAuth's goes through here, so a target built from a
+// request can't leave the site; gosec's G710 flags any that doesn't.
+func seeOther(w http.ResponseWriter, r *http.Request, to string) {
+	if !localPath(to) {
+		to = "/"
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- localPath checked to
+}
+
+// localPath says whether a redirect to p stays on this site. Browsers read
+// a backslash as a slash and drop tabs and newlines, so "/\evil.example"
+// and "/\t/evil.example" leave it like "//evil.example"; url.Parse refuses
+// control characters.
+func localPath(p string) bool {
+	_, err := url.Parse(p)
+	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
 }
 
 func pathID(r *http.Request, name string) (int64, bool) {

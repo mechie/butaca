@@ -73,7 +73,7 @@ func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Redirect(w, r, "/settings#steam", http.StatusSeeOther)
+	seeOther(w, r, "/settings#steam")
 }
 
 // steamSyncNow queues a sync of the user's Steam library.
@@ -222,7 +222,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}
-		http.Redirect(w, r, entryURL(entryID)+"/log?"+q.Encode(), http.StatusSeeOther)
+		seeOther(w, r, entryURL(entryID)+"/log?"+q.Encode())
 	}
 }
 

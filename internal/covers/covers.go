@@ -223,5 +223,5 @@ func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "private, max-age=2592000")
-	http.ServeFile(w, r, filepath.Join(s.Dir, name))
+	http.ServeFile(w, r, filepath.Join(s.Dir, name)) // #nosec G703 -- name matched fileName
 }

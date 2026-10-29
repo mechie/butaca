@@ -68,7 +68,7 @@ func (s *server) reviewMatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/review", http.StatusSeeOther)
+	seeOther(w, r, "/review")
 }
 
 // reviewItem shows one match: the work, what the lists said, the
@@ -187,7 +187,7 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		http.Redirect(w, r, "/review/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		seeOther(w, r, "/review/"+strconv.FormatInt(id, 10))
 		return
 	}
 	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
@@ -362,8 +362,8 @@ func (s *server) nextReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(next) == 0 {
-		http.Redirect(w, r, "/review", http.StatusSeeOther)
+		seeOther(w, r, "/review")
 		return
 	}
-	http.Redirect(w, r, "/review/"+strconv.FormatInt(next[0].ID, 10), http.StatusSeeOther)
+	seeOther(w, r, "/review/"+strconv.FormatInt(next[0].ID, 10))
 }

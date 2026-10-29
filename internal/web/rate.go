@@ -115,5 +115,5 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, rateURL(f, k.String(), k.String()), http.StatusSeeOther)
+	seeOther(w, r, rateURL(f, k.String(), k.String()))
 }

@@ -126,13 +126,13 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case added.Existed:
-		http.Redirect(w, r, entry, http.StatusSeeOther)
+		seeOther(w, r, entry)
 	case then == afterStart:
-		http.Redirect(w, r, log+"in_progress", http.StatusSeeOther)
+		seeOther(w, r, log+"in_progress")
 	case then == afterDone:
-		http.Redirect(w, r, log+"done", http.StatusSeeOther)
+		seeOther(w, r, log+"done")
 	default:
-		http.Redirect(w, r, entry, http.StatusSeeOther)
+		seeOther(w, r, entry)
 	}
 }
 

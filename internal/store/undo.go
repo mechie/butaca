@@ -67,6 +67,8 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 		if err != nil {
 			return err
 		}
+		// The statements below build SQL from t and from cols: the table is one
+		// of undoTables (Undoable says so) and the fields are its columns.
 		t := quoteIdent(c.Table)
 		// matches checks that the row's columns still hold the values in
 		// the JSON object state (as the change left them).
@@ -109,7 +111,7 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 				args = append(args, before.String)
 			}
 			args = append(args, rowID)
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET `+strings.Join(sets, ", ")+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...)
+			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET `+strings.Join(sets, ", ")+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
 			return err
 		case soft && (c.Op == "insert" || c.Op == "restore"):
 			ok, err := matches(after.String, []string{"deleted_at"})
@@ -119,7 +121,7 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 			if !ok {
 				return changed
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID)
+			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
 			return err
 		case soft && c.Op == "delete":
 			ok, err := matches(after.String, []string{"deleted_at"})
@@ -129,12 +131,12 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 			if !ok {
 				return changed
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID)
+			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
 			return err
 		case c.Op == "insert":
 			// A link added: remove it, if it's still there.
 			keys := linkKeys(after.String, cols)
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE `+keys.where, keys.args...)
+			res, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE `+keys.where, keys.args...) // #nosec G202 -- see t
 			if err != nil {
 				return err
 			}
@@ -152,7 +154,7 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 			if n > 0 {
 				return changed
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO `+t+` (`+keys.cols+`) VALUES (`+keys.values+`)`, keys.args...)
+			_, err = tx.ExecContext(ctx, `INSERT INTO `+t+` (`+keys.cols+`) VALUES (`+keys.values+`)`, keys.args...) // #nosec G202 -- see t
 			return err
 		}
 		return ErrNotFound

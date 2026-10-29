@@ -146,14 +146,22 @@ func (im *keepImport) exists(table string, entryID int64, ref string) (bool, err
 
 // people resolves names and aliases, counting each person once.
 func (im *keepImport) people(names []string) ([]int64, error) {
-	before := 0
-	im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM people WHERE user_id = ?`, im.user).Scan(&before)
+	count := func() (n int, err error) {
+		err = im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM people WHERE user_id = ?`, im.user).Scan(&n)
+		return n, err
+	}
+	before, err := count()
+	if err != nil {
+		return nil, err
+	}
 	ids, err := resolvePeople(im.ctx, im.tx, im.user, names)
 	if err != nil {
 		return nil, err
 	}
-	after := 0
-	im.tx.QueryRowContext(im.ctx, `SELECT count(*) FROM people WHERE user_id = ?`, im.user).Scan(&after)
+	after, err := count()
+	if err != nil {
+		return nil, err
+	}
 	im.rep.NewPeople += after - before
 	if im.seen == nil {
 		im.seen = map[int64]bool{}

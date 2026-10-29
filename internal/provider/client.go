@@ -294,7 +294,7 @@ func backoff(attempt int) time.Duration {
 		d = maxBackoff
 	}
 	// Up to 25% jitter.
-	return d + time.Duration(rand.Int64N(int64(d/4)+1))
+	return d + time.Duration(rand.Int64N(int64(d/4)+1)) // #nosec G404 -- jitter needs no secrecy
 }
 
 // acquire waits for a free slot and the provider's next start time.
