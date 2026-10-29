@@ -473,12 +473,16 @@ works). Choices the spec left open:
   walked (their first walk failed for good). See "The refresh sweep".
 
 ### 2026-10-28: gosec in CI
-`make lint` (so CI) runs gosec after staticcheck, pinned like the other
-tools. Three rules are off (the reasons are next to the command in the
+`make lint` (so CI) runs gosec after staticcheck. Three rules are off (the reasons are next to the command in the
 `Makefile`); every other finding is fixed or marked `#nosec G### -- why`
-on its line, and a `#nosec` without a rule and a reason fails. gosec
-needs a Go 1.27 build to read the SQLite driver's generic methods;
-`go run` with Go 1.27 gets one.
+on its line, and a `#nosec` without a rule and a reason fails.
+- **The check tools live in `tools/go.mod`** and run with `go tool`,
+  not `go run tool@version`. `go run` built them with the local Go
+  (staticcheck and gosec then fail on the SQLite driver's generic
+  methods) and, since setup-go's cache key is `go.sum`, CI rebuilt any
+  tool missing from the cache on every run (about 90 s for gosec). Now
+  they build with that module's Go, `go tool` keeps the binaries, and
+  `tools/go.sum` is part of CI's cache key.
 - **Redirects go through `seeOther`** (or `redirect`, for a form's
   `back`), which sends any target that `localPath` refuses to the home
   page. G710's taint analysis flags every redirect whose target touches
