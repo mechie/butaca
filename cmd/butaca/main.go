@@ -57,8 +57,9 @@ commands:
   mcp          serve the library read-only to an MCP client over stdio
   mcp grants   list remote MCP connections (OAuth grants); mcp revoke ID ends one
   restore FILE replace the database with a snapshot (app must be stopped)
-  import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
-  import antennapod -login L [-dry-run] BACKUP  import podcast history from an AntennaPod backup
+  import keep ...        the Keep migration: -lines, -check, -plan, -commit, -reconcile,
+                         -rollback, -match (butaca import -h)
+  import antennapod ...  podcast history from an AntennaPod backup (butaca import antennapod -h)
   export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
   healthcheck  exit 0 if the running app reports healthy
   version      print the version

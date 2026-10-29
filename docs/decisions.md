@@ -200,8 +200,8 @@ see the entry above.
   methods) is a few hundred lines on `encoding/json`. The official Go
   SDK (v1.8) would add ten modules from several authors (JWT, JSON
   Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) for
-  transports and auth this doesn't use. Reconsider for the remote
-  endpoint, where its Streamable HTTP and OAuth code would earn its place.
+  transports and auth this doesn't use. The remote endpoint stayed
+  without it too (above).
 - **Protocol versions**: 2025-11-25 down to 2024-11-05, echoing the
   client's when spoken, else the latest. 2026-07-28 (stateless) clients
   try `server/discover` first; its method-not-found error sends them
@@ -546,8 +546,9 @@ buttons and a Skip link.
   gaps and ties (an import's series numbers) sort out on the first move;
   until then ties sort by release date, then title.
 - The Keep import turns an item's `series` into a collection.
-- Shared collections filled from providers (TMDB collections, Hardcover
-  series) come later; the page already shows them read-only.
+- Shared collections filled from providers: AniList anime chains fill
+  them; TMDB collections and Hardcover series come later. The page shows
+  them read-only.
 
 ### 2026-10-27: The Keep import commits first, matches later
 The spec's order was match, review, commit. Instead `import keep -commit`
@@ -580,7 +581,6 @@ can't alter a CHECK, so migration 0006 rebuilds `plays` and
 `plays` aren't rewritten to point at the renamed old table.
 
 ### 2026-10-27: Drag to reorder, saved views, undo
-The M1 leftovers, built.
 - **Drag to reorder needs no htmx.** About 60 lines in `app.js` (pointer
   events, so touch and mouse) post "place above entry X" to the same
   endpoint the buttons use, which answers 204 for it. htmx stays out
@@ -686,7 +686,7 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **Covers download when the work is added**, before redirecting (10 s
   cap; a failure just leaves no cover). Hosts are allow-listed in
   `internal/covers`, so provider data can't make the server fetch other
-  URLs. No jobs table yet: retries and refreshes arrive with it.
+  URLs. Failed downloads are retried in the background (`internal/refresh`).
 - **TMDB seasons skip season 0** ("Specials").
 - Static files are cache-busted by a hash of their contents, not the
   version, so a dev build ("dev") doesn't serve stale CSS.
@@ -697,9 +697,7 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   `ID.other`. English and Catalan both use "one" only for 1, so
   `golang.org/x/text` would add a dependency for nothing yet.
 - **No htmx yet.** Every page is a plain form that posts and redirects,
-  which already meets "done + score in three taps" (two). htmx gets
-  vendored when something needs partial updates (drag to reorder didn't;
-  see 2026-10-27).
+  which already meets "done + score in three taps" (two).
 - **"Today" is the phone's date** (revised 2026-10-27; first M1 draft used
   the server's clock). Travel across 6+ hours, around New Year especially,
   would put things in the wrong year. `app.js` writes the device's IANA
@@ -721,9 +719,6 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **A show's status** is its latest pass's, unless every season has a
   done pass (then done): "Done · 1/2 seasons" when the latest season
   watched was finished but an earlier one wasn't (confirmed 2026-10-27).
-- **Deferred** (2026-10-27) and built the same day: saved views, drag to
-  reorder, undo from the history (see "Drag to reorder, saved views,
-  undo").
 
 ### 2026-10-24: The change log is written by generated triggers
 Every audited table gets `AFTER INSERT/UPDATE/DELETE` triggers that write
@@ -805,8 +800,8 @@ into one season (e.g. 【OSHI NO KO】 seasons 1 and 2 are one 35-episode TMDB
 season; Frieren likewise), and franchises like Monogatari are numbered
 differently. AniList has one entry per season/cour, chained by
 SEQUEL/PREQUEL. Anime shows take their seasons from those entries;
-movies/OVAs in the chain become movie works in the show's collection; the
-TMDB ID is kept as a secondary link. Cost: AniList is at 30 req/min, so
+movies/OVAs in the chain become movie works in the show's collection (a
+TMDB ID as a secondary link isn't stored yet). Cost: AniList is at 30 req/min, so
 large anime imports are slow (~3 s per call).
 
 ### 2026-10-24: Keep-import rules
