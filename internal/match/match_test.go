@@ -83,6 +83,7 @@ type setup struct {
 	user   int64
 	tmdb   *fake
 	hc, ol *fake
+	bgg    *fake
 }
 
 func newSetup(t *testing.T) *setup {
@@ -121,9 +122,13 @@ func newSetup(t *testing.T) *setup {
 			work("openlibrary", "OL1W", "book", "The Long Orbit", "2019", "Ana Ruiz"),
 			work("openlibrary", "OL2W", "book", "Salt and Static", "2021", "Sam Park"),
 		}},
+		bgg: &fake{id: "bgg", types: []string{"board_game"}, works: []provider.Work{
+			work("bgg", "9001", "board_game", "Harbor Lights", "2019", "Mara Quill"),
+			work("bgg", "9002", "board_game", "Harbor Lights: Tidewater", "2021", "Mara Quill"),
+		}},
 	}
 	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
-	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol}, Refresh: r, Log: log}
+	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
 }
@@ -185,7 +190,7 @@ func TestMatchJobs(t *testing.T) {
 	s := newSetup(t)
 	ctx := t.Context()
 	n, err := s.m.QueueAll(ctx, s.user)
-	if err != nil || n != 5 {
+	if err != nil || n != 6 {
 		t.Fatalf("queued %d, %v", n, err)
 	}
 	s.runAll(t)
@@ -218,6 +223,12 @@ func TestMatchJobs(t *testing.T) {
 	}
 	if !slices.Equal(s.ol.searches, []string{"Salt and Static"}) {
 		t.Errorf("Open Library searched for %v", s.ol.searches)
+	}
+	// Board games: BoardGameGeek; the plays stay.
+	if hl := ms["board_game:harbor-lights"]; hl.Status != store.MatchAccepted || hl.Source != "bgg" || hl.SourceID != "9001" {
+		t.Errorf("Harbor Lights %+v", hl)
+	} else if plays, err := s.store.Plays(ctx, s.user, hl.EntryID); err != nil || len(plays) != 2 {
+		t.Errorf("Harbor Lights plays %d, %v", len(plays), err)
 	}
 
 	// The user picks the 2022 show from the review queue.

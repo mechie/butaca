@@ -136,6 +136,7 @@ var ca = map[string]string{
 	"provider.anilist":      "AniList",
 	"provider.comicvine":    "ComicVine",
 	"provider.podcastindex": "Podcast Index",
+	"provider.bgg":          "BoardGameGeek",
 	"provider.unavailable":  "El proveïdor no respon ara mateix, i Butaca el deixa descansar una estona. Afegeix-ho a mà o torna-ho a provar més tard.",
 	"provider.rate_limited": "El proveïdor ha demanat a Butaca que vagi més a poc a poc. Torna-ho a provar d'aquí a un minut o afegeix-ho a mà.",
 	"provider.not_found":    "El proveïdor ja no té aquest element.",

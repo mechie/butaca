@@ -200,6 +200,69 @@ func TestServerErrorsRetried(t *testing.T) {
 	}
 }
 
+// A 202 is a queued request (BGG) when the client says so: retried, and
+// the "come back later" body is never returned or cached.
+func TestAcceptedRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) < 2 {
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte("queued"))
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	cache := newCache(t)
+	c, clock := testClient(t, Limits{}, cache)
+	c.RetryAccepted = true
+	req := Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour}
+	if b, err := c.Do(t.Context(), req); err != nil || string(b) != "ok" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if len(clock.slept) != 1 || clock.slept[0] < firstBackoff {
+		t.Errorf("backoff %v", clock.slept)
+	}
+	// Without the option a 202 is a success, as before.
+	hits.Store(0)
+	plain, _ := testClient(t, Limits{}, nil)
+	if b, err := plain.Do(t.Context(), Request{URL: srv.URL}); err != nil || string(b) != "queued" {
+		t.Errorf("plain client: %q %v", b, err)
+	}
+}
+
+// A body Check refuses is an error and stays out of the cache.
+func TestCheckRefusesBody(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Write([]byte("error"))
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, newCache(t))
+	bad := errors.New("error document")
+	req := Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour, Check: func(b []byte) error {
+		if string(b) == "error" {
+			return bad
+		}
+		return nil
+	}}
+	if _, err := c.Do(t.Context(), req); !errors.Is(err, bad) {
+		t.Fatalf("got %v", err)
+	}
+	for range 2 {
+		if b, err := c.Do(t.Context(), req); err != nil || string(b) != "ok" {
+			t.Fatalf("%q %v", b, err)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Errorf("%d requests: the refused body was cached, or the good one wasn't", hits.Load())
+	}
+}
+
 func TestErrorsHideQuery(t *testing.T) {
 	c, _ := testClient(t, Limits{}, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)

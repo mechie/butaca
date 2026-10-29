@@ -31,6 +31,7 @@ import (
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/bgg"
 	"github.com/mechie/butaca/internal/provider/comicvine"
 	"github.com/mechie/butaca/internal/provider/hardcover"
 	"github.com/mechie/butaca/internal/provider/igdb"
@@ -89,6 +90,7 @@ environment:
   IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
   COMICVINE_API_KEY      enables Western comics search (ComicVine)
   PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
+  BGG_TOKEN              enables board game search (BoardGameGeek app token)
   STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
   BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
   BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
@@ -171,6 +173,7 @@ type config struct {
 	ComicVineKey       string
 	PodcastIndexKey    string
 	PodcastIndexSecret string
+	BGGToken           string
 	SteamKey           string
 	SteamBase          string
 	TMDBBase           string
@@ -203,6 +206,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		ComicVineKey:       get("COMICVINE_API_KEY", ""),
 		PodcastIndexKey:    get("PODCASTINDEX_API_KEY", ""),
 		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
+		BGGToken:           get("BGG_TOKEN", ""),
 		SteamKey:           get("STEAM_API_KEY", ""),
 		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
 		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
@@ -421,6 +425,9 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	}
 	if cfg.PodcastIndexKey != "" && cfg.PodcastIndexSecret != "" {
 		out = append(out, podcastindex.New(client("podcastindex", podcastindex.Limits), cfg.PodcastIndexKey, cfg.PodcastIndexSecret))
+	}
+	if cfg.BGGToken != "" {
+		out = append(out, bgg.New(client("bgg", bgg.Limits), cfg.BGGToken))
 	}
 	if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
 		// The token client has no cache: its URL carries the secret.

@@ -30,7 +30,8 @@ and from the Keep import; shared ones from AniList anime chains, TMDB and
 Hardcover ones later). The Steam
 import is in (daily sync, inbox, hours onto first playthroughs), and so is
 the full export (`butaca export`, Settings; its CSV import isn't built).
-Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
+BGG (`internal/provider/bgg`) is built from the documented API but
+unverified until its token arrives. Of M6, year rankings, the Android share target
 (`/share`, `internal/sharelink`), the AntennaPod import of podcast history
 (`butaca import antennapod`, `internal/antennapod`), and `butaca mcp`
 (`internal/mcp`), a local read-only MCP server over stdio, and remote MCP

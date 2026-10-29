@@ -17,7 +17,7 @@ about it is urgent.
 | AniList | 90/min nominal, **currently degraded to 30/min**; burst limiter; 429 + 1-minute timeout | 1 per 3 s (20/min), obey `X-RateLimit-Remaining` / `Retry-After` | 1 per 3 s | none for public data |
 | ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s per resource, 1 req/s global | 1 per 5 s | `api_key` query param; custom User-Agent |
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
-| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, batch up to 20 IDs per `thing` call | none (no token yet) | `Authorization: Bearer <app token>` (registration + approval) |
+| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | none (no token yet) | `Authorization: Bearer <app token>` (registration + approval) |
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | 1 call | `key` query param + SteamID64 |
 
 ## Rules every client follows
@@ -54,7 +54,7 @@ For a history of roughly 450 watch titles, 170 read titles, 100 games and
 | Hardcover (search + book fetch) | ~350 | ~6 min; 7% of the daily quota |
 | AniList (manga; anime searches and season walks, batched) | ~40 | ~2 min at 20/min |
 | IGDB (search + game + covers) | ~250 | ~2 min |
-| BGG (search + batched `thing`) | ~60 | ~5 min |
+| BGG (search + batched `thing`, then a fetch) | ~150 | ~13 min |
 
 Total wall time is well under an hour; matching runs as background jobs
 (`import keep -match`) at these budgets.
@@ -75,7 +75,7 @@ Beyond that:
 | IGDB | User-facing attribution only for commercial partners ([docs](https://api-docs.igdb.com/)); Twitch's brand rules otherwise | Name and link |
 | AniList | Naming guidelines only: an app with "AniList" in its name must say it's unofficial ([terms](https://docs.anilist.co/guide/terms-of-use)) | Name and link |
 | Hardcover | Nothing published | Name and link |
-| BoardGameGeek | Check its applications page for a "Powered by BGG" logo rule when the token arrives | — |
+| BoardGameGeek | Unknown until its applications page can be read (a "Powered by BGG" logo rule is likely) | Name and link only, and the link on each work's page; check the logo rule when the token arrives |
 
 ## TMDB
 
@@ -253,6 +253,15 @@ re-read that page in a browser when the token arrives.
 - `thing?id=1,2,3…` accepts many IDs per call; batch board game fetches.
 - Check the page for logo/attribution requirements ("Powered by BGG") when
   reading it.
+- **How Butaca uses it** (`internal/provider/bgg`, built from the docs,
+  unverified): `search?query=…&type=boardgame` (hits: `id`, `name`
+  primary or alternate, `yearpublished`; no images), then one
+  `thing?id=a,b,…&stats=0` for the first 10 hits; a fetch is
+  `thing?id=…&stats=0`. From a thing: the primary name, `yearpublished`
+  (0 means unknown), `image` (on `cf.geekdo-images.com`), designers
+  (`link type="boardgamedesigner"`, minus "(Uncredited)") and
+  `description`, which is HTML-escaped inside the XML. An unknown ID
+  comes back as an empty `<items>`; refusals as `<error><message>`.
 
 ## Steam Web API
 

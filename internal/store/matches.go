@@ -21,9 +21,9 @@ import (
 // (merge.go). Either way the user's passes, notes, dates and people stay
 // as they were.
 
-// MatchTypes are the work types imports are matched for. Board games
-// (no BGG token yet), live events and other aren't.
-var MatchTypes = []string{"movie", "show", "book", "game", "comic", "podcast"}
+// MatchTypes are the work types imports are matched for. Live events
+// and other aren't.
+var MatchTypes = []string{"movie", "show", "book", "game", "comic", "podcast", "board_game"}
 
 // Match statuses.
 const (
