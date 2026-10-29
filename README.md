@@ -4,33 +4,34 @@ A self-hosted tracker for everything you watch, read, play and listen to.
 One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
 
-Status: **M1** (core tracking). Add things by hand, log passes with fuzzy
-dates, scores, companions and recommenders, keep a ranked backlog (drag
-to reorder), filter the library and save views, browse by year, manage
-people and aliases, group works into collections, undo changes, restore from the Trash,
-and download all your data as JSON or CSV. Installable as a PWA. **M2** (metadata) is under way: movies and shows
-come from TMDB (with seasons), books from Hardcover or Open
-Library, games from IGDB, manga from AniList, Western comics from ComicVine,
-podcasts from Podcast Index, each with its cover. Anime shows and films
-come from AniList too: a show's seasons are the entries of its
-SEQUEL/PREQUEL chain, found in the background after it's added. A small,
-steady background sweep keeps anime and still-airing TMDB shows up to date
-with new seasons. From M3: the Keep import (below)
-and quick-rating mode, which steps through finished items one card at a
-time to backfill scores. From M4: board game plays with win rates,
-venue/city/performers for live events, and a Steam sync: owned games land
-in a Steam inbox where you pick what to track, and tracked games' hours
-follow Steam. From M6: year rankings ("my #1 book of 2024"), ordered by
-drag or buttons, and the Android share target: share a link from any app
-to Butaca and it lands in the backlog with a "Recommended by" prompt;
-and stats (More → Stats): items per year by type, companions (by type),
-recommenders, repeats, board game win rates, scoring coverage, backlog
-and stalled items, and a review page for each year.
-Also from M6: `butaca mcp`, a read-only MCP server so Claude Code on the
-server can answer questions about the library, and an opt-in remote MCP
-endpoint so Claude on the phone can too (OAuth, consent on the tailnet).
-From M5: the whole UI in Catalan as well as English; Settings → Language
-picks one, or follows the browser's language (the default).
+What it does:
+
+- **Tracking**: works entered by hand or found on a provider; passes with
+  fuzzy dates, scores, companions and recommenders; a ranked backlog
+  (drag to reorder); library filters and saved views; a year view; people
+  and aliases; collections; undo from an item's history; a Trash.
+- **Metadata and covers**: TMDB (movies and shows, with seasons),
+  Hardcover and Open Library (books), IGDB (games), AniList (manga, and
+  anime shows built from their sequel chains), ComicVine (Western comics),
+  Podcast Index. A slow background sweep keeps anime and airing shows'
+  seasons up to date.
+- **Other types**: board game plays with win rates; live events with
+  venue, city and performers.
+- **Imports**: the Google Keep history (below), matched to providers
+  afterwards through a review queue, then quick-rating mode to backfill
+  scores one card at a time; podcast history from AntennaPod; a Steam
+  sync, with an inbox for picking which owned games to track and hours
+  that follow Steam.
+- **Extras**: year rankings ("my #1 book of 2024"), stats and a page per
+  year, an Android share target (share a link into the backlog, with a
+  "Recommended by" prompt), a full export as JSON or CSV.
+- **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
+  server, and an opt-in remote MCP endpoint for Claude on the phone.
+- **Languages**: English and Catalan (Settings → Language, or the
+  browser's).
+
+Not yet: BoardGameGeek (waiting on an API token), provider metadata in
+Catalan, a CSV import.
 
 ## Commands
 
