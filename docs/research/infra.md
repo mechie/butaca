@@ -22,7 +22,7 @@ the client sent**. Not set for traffic from tagged devices or Funnel; set
 for users a device has been shared with. Non-ASCII values may be RFC 2047
 encoded (the app decodes them).
 
-- The app requires `Tailscale-User-Login` (later mapped to
+- The app requires `Tailscale-User-Login` (mapped to
   `users.auth_subject`); logins not in `BUTACA_ALLOWED_LOGINS` get 403.
 - `docker exec … butaca sql …` bypasses HTTP by design.
 
@@ -90,12 +90,7 @@ supports it ([MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_
 Use `method: GET` to a page with a pre-filled "add to backlog" form, so the
 share has no side effect and needs no CSRF exemption.
 
-## AntennaPod (stretch)
+## AntennaPod
 
-From `PodDBAdapter.java` on AntennaPod's `develop` branch: the exported
-database has `Feeds` (title, `download_url` = feed URL), `FeedItems`
-(`read` flag, `feed`), `FeedMedia` (`playback_completion_date`,
-`last_played_time`, `played_duration`). It keeps only the *last* play time
-per episode, not a history, so "which shows in which year" is reliable only
-going forward from regular exports. Feed URL → Podcast Index
-`/podcasts/byfeedurl`.
+See `docs/research/antennapod.md`.
+

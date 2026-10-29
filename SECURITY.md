@@ -8,7 +8,9 @@ fixes. Update to it before reporting.
 ## Reporting a vulnerability
 
 Please don't open a public issue. Use GitHub's private reporting: the
-repository's **Security** tab, then **Report a vulnerability**. Include
+repository's **Security** tab, then **Report a vulnerability** (it is
+turned on when the repository goes public; until then, contact the
+maintainer privately on GitHub). Include
 the version, what an attacker needs (a tailnet login, a login on the
 allow list, access to the host), the steps to reproduce, and what they
 gain.
@@ -23,7 +25,10 @@ trusts the `Tailscale-User-Login` header and must be reachable only
 through Tailscale Serve. Reports that need that setup broken on purpose
 (publishing the port, exposing the socket) are out of scope; anything
 that lets one login read or change another login's data, or lets a
-request without a valid login through, is in scope.
+request without a valid login through, is in scope. So is remote MCP,
+when turned on: its public endpoint (Funnel) and OAuth server, anything
+that gets a token without consent, keeps one working after revocation,
+or reads beyond the read-only tools.
 
 ## How dependencies are watched
 

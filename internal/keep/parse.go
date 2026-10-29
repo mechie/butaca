@@ -1,8 +1,10 @@
-// Package keep reads a Google Keep export (Takeout) of yearly lists: step
-// one of the Keep migration. It turns every list line into a Line with a
-// stable identity, for the offline extraction step and, later, the
-// import. It doesn't interpret the text: what a line means (titles,
-// companions, seasons) is decided by extraction.
+// Package keep holds the Keep migration's steps that need no database:
+// reading a Google Keep export (Takeout) of yearly lists into Lines with
+// a stable identity (this file), checking the offline extraction's
+// records against them (extract.go), and assembling those records into
+// a plan of works, passes and plays (plan.go). The parser doesn't
+// interpret the text: what a line means (titles, companions, seasons) is
+// decided by extraction.
 package keep
 
 import (
