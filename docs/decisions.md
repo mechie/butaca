@@ -4,21 +4,12 @@ Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
 ### 2026-10-28: The Keep reconciliation report
-`butaca import keep -reconcile -login L EXPORT EXTRACTED...` accounts for
-every extracted line against the library as it is now, so it can be run
-again after matching, merges or edits; every `-commit` (dry run too) ends
-with the same report. Rows are found by their `source_ref`:
-- **imported**: each work the line names has its entry, with every pass,
-  activity row and play the plan gives that line;
-- **merged**: the same, on an entry a match merged the imported one into
-  (`merged_into`);
-- **skipped**: the extraction's reason (template, summary, duplicate);
-- **failed**: an entry or one of those rows is missing or in the Trash.
-  `-reconcile` exits 1 when any line failed.
-Text, not JSON (`-plan` is the JSON): counts per list, then each failed,
-merged and skipped line with its text, ref and what became of it; `-all`
-adds the imported ones. The parser's own skips (other notes, empty lines)
-never reach extraction, so they are counted, not listed.
+`butaca import keep -reconcile` (fates in its help) checks the extraction
+against the library as it is now, by `source_ref`, so it can be run again
+after matching or edits; every `-commit`, dry run too, ends with it.
+- **Text, not JSON**: `-plan` is the JSON. The parser's own skips (other
+  notes, empty lines) never reach extraction, so they are counted, not
+  listed.
 - **Re-imports follow merges**: an imported entry that a match merged into
   another is found through `merged_into`, so running `-commit` again adds
   to that entry instead of making the custom work anew.
