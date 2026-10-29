@@ -23,7 +23,7 @@ about it is urgent.
 ## Rules every client follows
 
 - **One limiter per provider**, shared by request handlers and background jobs:
-  a token bucket for the rate plus a semaphore for requests in flight.
+  a minimum interval between requests plus a cap on requests in flight.
 - **Obey the server first.** On 429/503: wait `Retry-After` (or the reset
   header) if present, else exponential backoff with jitter starting at 2 s,
   capped at 5 min. Hardcover and AniList return remaining-quota headers; slow
@@ -56,8 +56,8 @@ For a history of roughly 450 watch titles, 170 read titles, 100 games and
 | IGDB (search + game + covers) | ~250 | ~2 min |
 | BGG (search + batched `thing`) | ~60 | ~5 min |
 
-Total wall time is well under an hour; run it as a background job with a
-progress page.
+Total wall time is well under an hour; matching runs as background jobs
+(`import keep -match`) at these budgets.
 
 ## Attribution and branding
 
@@ -212,8 +212,8 @@ docs.hardcover.app itself blocks non-browser clients.
   [API terms](https://comicvine.gamespot.com/api/)
 - Terms: strictly non-commercial; link back to ComicVine on any page using
   its data; don't redistribute the data in another form.
-- Known quirk to verify in exploration: requests with a generic or missing
-  User-Agent are refused.
+- Requests with a generic or missing User-Agent are refused; Butaca's own
+  works.
 
 ## Podcast Index
 

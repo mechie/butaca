@@ -14,11 +14,12 @@ import (
 	"github.com/mechie/butaca/internal/db"
 )
 
-const sqlUsage = `usage: butaca sql [-json] [-db FILE] QUERY
+const sqlUsage = `usage: butaca sql [-json] [-db FILE] [-timeout D] QUERY
 
 Runs one read-only statement against the live database (or FILE, e.g. a
 snapshot) and prints the rows as a table, or as a JSON array of objects.
 The connection cannot write, attach other files or change settings.
+-timeout (default 30s) gives up on a query that runs longer.
 `
 
 func sqlCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {

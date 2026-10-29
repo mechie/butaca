@@ -39,13 +39,13 @@ Catalan, a CSV import.
 butaca serve        run the app (applies pending migrations first)
 butaca migrate      apply pending migrations
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
-butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot
-butaca mcp [-login L] [-db FILE]  serve L's library read-only to Claude (MCP over stdio)
+butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot, -timeout D (30s)
+butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Claude (MCP over stdio)
 butaca mcp grants [-all]   list remote MCP connections (OAuth grants) of every user
 butaca mcp revoke ID       end one at once
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
-butaca import keep -check EXPORT EXTRACTED...  validate the extraction (step 2) against the export
+butaca import keep -check [-kind KIND] EXPORT EXTRACTED...  validate the extraction (step 2) against the export
 butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
 butaca import keep -commit -login L [-people F] [-dry-run] EXPORT EXTRACTED...  import into L's library
 butaca import keep -rollback -login L          trash everything a Keep import created
@@ -54,7 +54,7 @@ butaca import antennapod -plan BACKUP          what an AntennaPod backup says: p
 butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
 butaca import antennapod -rollback -login L    trash what AntennaPod imports added
 butaca import antennapod -match -login L       same as import keep -match (both imports' works)
-butaca export -login L [-format json|csv] [-o FILE]  L's data as JSON, or a zip of one CSV per table
+butaca export -login L [-format json|csv] [-o FILE] [-db FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
 ```
@@ -298,11 +298,9 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above.
-The snapshot also passed `integrity_check` under an unrelated SQLite build
-on the host, and `restore` refused to run while the app was up. The
-database held no user data yet, so repeat the drill once M1 has real
-entries.
+Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above;
+`restore` refused to run while the app was up. Repeat it after changes to
+the deployment or to snapshots.
 
 ## Development
 
@@ -349,7 +347,12 @@ provider, `internal/covers` (cover downloads from allow-listed hosts), `internal
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
 `internal/refresh` (background refreshes and cover retries),
 `internal/keep` (reads Google Keep exports for the migration),
-`internal/export` (one user's data as JSON or CSV).
+`internal/match` (matching imported works to providers),
+`internal/antennapod` (reads AntennaPod backups),
+`internal/steamsync` (the Steam sync), `internal/sharelink` (what a
+shared link points at), `internal/export` (one user's data as JSON or
+CSV), `internal/mcp` (the MCP server), `internal/oauth` and
+`internal/remote` (remote MCP's OAuth server and public listener).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A

@@ -25,7 +25,8 @@ Matching those works to providers is in (`-match`, `internal/match`, the
 AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Collections are in (by hand
-and from the Keep import; provider-filled ones later). The Steam
+and from the Keep import; shared ones from AniList anime chains, TMDB and
+Hardcover ones later). The Steam
 import is in (daily sync, inbox, hours onto first playthroughs), and so is
 the full export (`butaca export`, Settings; its CSV import isn't built).
 Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
@@ -35,8 +36,7 @@ Left in M4: BGG (token pending). Of M6, year rankings, the Android share target
 (opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
 deployed yet; `docs/research/mcp.md`) are in, as are the first stats pages (`/stats`,
 `/stats/{year}`, `internal/store/stats.go`). M5: the UI is fully in Catalan
-(Settings → Language); provider metadata in Catalan is still to do. Read
-`docs/research/providers.md` first.
+(Settings → Language); provider metadata in Catalan is still to do.
 
 ## Read first
 
