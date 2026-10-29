@@ -292,3 +292,66 @@ most of this data).
 | Podcast Index | 200, ~160 ms | HMAC-style auth works with key + secret. No rate-limit headers. Results include `itunesId` and feed `url`. |
 | Steam | 200, ~400 ms | Hundreds of owned games in one call. Playtime is in minutes and split by platform: `playtime_windows_forever`, `_linux_`, `_mac_`, **`playtime_deck_forever`**, plus `rtime_last_played`. Profile game details are visible to the key. The inbox design (don't auto-track every owned game) is essential. |
 | BGG | not called | No token yet. |
+
+## Catalan metadata (researched 2026-10-28)
+
+23 calls through the exploration script, on well-known titles: three films,
+two long-running shows and a season of each, one novel, one game.
+
+| Provider | Catalan data | How to get it |
+| --- | --- | --- |
+| TMDB | Good for films and shows, little for seasons and episodes | `language=ca-ES`, or `append_to_response=translations` |
+| IGDB | None | — |
+| Open Library | Poor | `search.json` with `lang=ca`; `language:cat` in `q` |
+| Hardcover | None seen | editions with `language_id = 27` ("Catalan; Valencian") |
+| AniList | None: `title` is `romaji`/`english`/`native` (+ `synonyms`), descriptions in English | — |
+| ComicVine | None: English names, free-text `aliases` | — |
+| Podcast Index | None: a feed's own `language` (from its RSS); titles as the feed publishes them | — |
+
+**TMDB.**
+
+- Every sample had a `translations` entry with `iso_639_1: "ca"`,
+  `iso_3166_1: "ES"`. Movie fields: `title`, `overview`, `tagline`,
+  `homepage`, `runtime` (0); show: `name`, `overview`, `tagline`,
+  `homepage`; season: `name`, `overview`.
+- An empty Catalan `title` means "same as the original", not missing:
+  empty for 2 of 3 films (`Dune`, `Toy Story`), filled for the others
+  (`El viatge de Chihiro`, `Amélie`). With `language=ca-ES` the top-level
+  `title`/`name` is then filled with the default title, so it is never
+  empty. Overviews were present for all films and shows; taglines for all
+  films, none for the shows.
+- Seasons: the Catalan entry exists but `name` and `overview` were empty for
+  both. With `language=ca-ES` season names come back as generated
+  `Temporada N`, and episode names as `Episodi N` placeholders where
+  nothing is translated (one show) or real Catalan names (the other);
+  episode overviews were empty for all 20 episodes.
+- Search: `/search/movie?language=ca-ES` returns Catalan titles in
+  `title`, and searching by the Catalan title (`El viatge de Chihiro`)
+  finds the work as its only hit.
+- **`language` changes `poster_path`.** With `ca-ES` it is a Catalan
+  poster when one exists (Dune: 1 of 214 posters is `ca`, and it was
+  picked), else the same as `en-US` (Toy Story has none). Covers keyed
+  only by `poster_path` would follow the fetch language.
+  `include_image_language` only filters `/images` (or appended `images`);
+  it does not change `poster_path`.
+- **Size.** A plain detail response is ~1.5 KB; `translations` adds
+  30–45 KB per film or show (41–73 languages) and 11–19 KB per season:
+  over 90% of the response. A second detail fetch with `language=ca-ES`
+  costs one request and ~1.5 KB instead.
+
+**IGDB.** `regions` has three rows in use (Japan `ja-JP`, Korea `ko-KR`,
+Europe `EU`); `game_localizations` carries names only for Japan and Korea.
+`alternative_names` are labelled by free text in `comment` ("Polish title",
+"Czech title"); no Catalan or Spanish one on the sample.
+
+**Open Library.** The sample novel's main work has 208 editions and no
+`cat` among its languages; `lang=ca` (ISO 639-1) then falls back to an
+English edition. The Catalan title finds a separate one-edition work with
+no author or language. If a Catalan edition is linked, one `search.json`
+call with `lang=ca` and `fields=editions,editions.title,editions.language`
+returns it as the work's edition (`language` values are MARC codes, `cat`).
+
+**Hardcover.** The book's `alternative_titles` (from search) had none in
+Catalan, and `editions(where: {language_id: {_eq: 27}})` returned none.
+A Catalan title search returned French records. One request per book
+would fetch Catalan editions if there were any.
