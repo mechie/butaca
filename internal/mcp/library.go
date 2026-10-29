@@ -15,6 +15,7 @@ import (
 
 	"github.com/mechie/butaca/docs"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/i18n"
 	"github.com/ncruces/go-sqlite3"
 )
 
@@ -30,27 +31,49 @@ type Library struct {
 type User struct {
 	ID          int64
 	DisplayName string
+	// Lang is the user's language setting (users.locale): titles show
+	// in it where a provider gave one. "" (follow the browser) means the
+	// default, as there is no browser here.
+	Lang string
 }
+
+// title is the SQL for the title v_library row l shows: its title in
+// the user's language if there is one, else the canonical one. The
+// language is i18n's own string, never the caller's, so it is safe in
+// SQL.
+func (l *Library) title() string {
+	lang := i18n.LangFrom(i18n.WithLang(context.Background(), l.User.Lang))
+	if lang == i18n.Default {
+		return "l.title"
+	}
+	return "coalesce(l.titles ->> '$." + lang + "', l.title)"
+}
+
+// titleLike matches part of any of row l's titles (canonical, original,
+// or another language's), in whatever language the user types.
+// It takes the pattern three times.
+const titleLike = `(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
+	OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`
 
 // FindUser returns the user with this login (users.auth_subject), or with
 // no login the only user, if there is exactly one.
 func FindUser(ctx context.Context, d *sql.DB, login string) (User, error) {
 	var u User
 	if login != "" {
-		err := d.QueryRowContext(ctx, `SELECT id, display_name FROM users WHERE auth_subject = ?`, login).Scan(&u.ID, &u.DisplayName)
+		err := d.QueryRowContext(ctx, `SELECT id, display_name, coalesce(locale, '') FROM users WHERE auth_subject = ?`, login).Scan(&u.ID, &u.DisplayName, &u.Lang)
 		if errors.Is(err, sql.ErrNoRows) {
 			return u, fmt.Errorf("no user with login %q", login)
 		}
 		return u, err
 	}
-	rows, err := d.QueryContext(ctx, `SELECT id, display_name FROM users ORDER BY id LIMIT 2`)
+	rows, err := d.QueryContext(ctx, `SELECT id, display_name, coalesce(locale, '') FROM users ORDER BY id LIMIT 2`)
 	if err != nil {
 		return u, err
 	}
 	defer rows.Close()
 	n := 0
 	for rows.Next() {
-		if err := rows.Scan(&u.ID, &u.DisplayName); err != nil {
+		if err := rows.Scan(&u.ID, &u.DisplayName, &u.Lang); err != nil {
 			return u, err
 		}
 		n++
@@ -134,7 +157,7 @@ func (l *Library) Tools() []Tool {
 				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, and whether it's in the backlog. " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
 			InputSchema: object(map[string]any{
-				"title":      map[string]any{"type": "string", "description": "Part of the title or original title, case-insensitive."},
+				"title":      map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
 				"type":       typeProp,
 				"status":     map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
 				"year":       map[string]any{"type": "integer", "description": "Consumed in this year."},
@@ -371,7 +394,7 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	}
 	if t := strings.TrimSpace(a.Title); t != "" {
 		p := likePattern(t)
-		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')`, p, p)
+		add(titleLike, p, p, p)
 	}
 	if a.Type != "" {
 		add("l.type = ?", a.Type)
@@ -396,17 +419,17 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	if a.InBacklog != nil {
 		add("l.in_backlog = ?", *a.InBacklog)
 	}
-	order := "l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id"
+	order := "l.score DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	switch a.Sort {
 	case "title":
-		order = "l.title COLLATE NOCASE, l.entry_id"
+		order = l.title() + " COLLATE NOCASE, l.entry_id"
 	case "recent":
-		order = "l.last_year DESC NULLS LAST, l.last_finished DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id"
+		order = "l.last_year DESC NULLS LAST, l.last_finished DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	case "added":
 		order = "l.added_at DESC, l.entry_id DESC"
 	}
 	rows, err := l.rows(ctx, `
-		SELECT l.entry_id, l.title, l.type, l.release_year, l.status, l.ongoing, l.score,
+		SELECT l.entry_id, `+l.title()+`, l.type, l.release_year, l.status, l.ongoing, l.score,
 		       l.first_year, l.last_year, l.in_backlog, count(*) OVER ()
 		FROM v_library l
 		WHERE `+strings.Join(where, " AND ")+`
@@ -449,20 +472,21 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
 	}
-	const cols = `l.entry_id, l.title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
-		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id, substr(l.added_at, 1, 10)`
+	cols := `l.entry_id, ` + l.title() + `, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
+		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id, substr(l.added_at, 1, 10), l.title`
 	var rows [][]string
 	var err error
 	switch t := strings.TrimSpace(a.Title); {
 	case a.ID != 0:
 		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, a.ID)
 	case t != "":
-		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.title = ? COLLATE NOCASE
-			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t)
+		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
+			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t)
 		if err == nil && len(rows) == 0 {
 			rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-				AND (l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')
-				ORDER BY l.title COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t))
+				AND `+titleLike+`
+				ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t), likePattern(t))
 		}
 	default:
 		return "", errors.New("give id or title")
@@ -498,6 +522,9 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		if v != "" {
 			fmt.Fprintf(&b, "%s: %s\n", k, db.CellText(v))
 		}
+	}
+	if e[16] != e[1] {
+		line("title in English", e[16]) // the canonical one, when another is shown
 	}
 	line("original title", e[4])
 	line("status", status(e[5], e[6]))
@@ -649,12 +676,12 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
 		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
 		  WHERE r.user_id = ?2 AND r.year = ?1 AND r.entry_id IN (SELECT entry_id FROM y))
-		SELECT l.type, rk.pos, l.entry_id, l.title, l.status, l.ongoing, l.score,
+		SELECT l.type, rk.pos, l.entry_id, `+l.title()+`, l.status, l.ongoing, l.score,
 		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1),
 		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1)
 		FROM v_library l LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
 		WHERE l.user_id = ?2 AND l.entry_id IN (SELECT entry_id FROM y) AND (?3 = '' OR l.type = ?3)
-		ORDER BY l.type, rk.pos NULLS LAST, l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`,
+		ORDER BY l.type, rk.pos NULLS LAST, l.score DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`,
 		a.Year, l.User.ID, a.Type)
 	if err != nil {
 		return "", err
@@ -785,11 +812,11 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 	}
 
 	recs, err := l.rows(ctx, `
-		SELECT l.entry_id, l.title, l.type, l.status, l.ongoing, l.score
+		SELECT l.entry_id, `+l.title()+`, l.type, l.status, l.ongoing, l.score
 		FROM v_library l
 		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2) AND l.entry_id IN (
 		  SELECT r.entry_id FROM recommendations r WHERE r.person_id = ?3 AND r.deleted_at IS NULL)
-		ORDER BY l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id)
+		ORDER BY l.score DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id)
 	if err != nil {
 		return err
 	}
@@ -820,14 +847,14 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 		        JOIN pass_people pp ON pp.pass_id = y.pass_id
 		        WHERE pp.person_id = ?3 ORDER BY y.entry_id, y.year) y
 		  GROUP BY y.entry_id)
-		SELECT l.entry_id, l.title, l.type, l.score, yrs.years
+		SELECT l.entry_id, `+l.title()+`, l.type, l.score, yrs.years
 		FROM v_library l LEFT JOIN yrs ON yrs.entry_id = l.entry_id
 		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2)
 		  AND EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id
 		              WHERE p.entry_id = l.entry_id AND pp.person_id = ?3)
 		  AND (?4 = 0 OR EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
 		              WHERE y.entry_id = l.entry_id AND pp.person_id = ?3 AND y.year = ?4))
-		ORDER BY yrs.last DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id, year)
+		ORDER BY yrs.last DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id, year)
 	if err != nil {
 		return err
 	}
@@ -870,7 +897,7 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 		return "", err
 	}
 	rows, err := l.rows(ctx, `
-		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id), l.entry_id, l.title, l.type, l.release_year,
+		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id), l.entry_id, `+l.title()+`, l.type, l.release_year,
 		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10), count(*) OVER ()
 		FROM v_library l
 		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2)

@@ -80,6 +80,12 @@ func WithLang(ctx context.Context, lang string) context.Context {
 	return context.WithValue(ctx, langKey{}, lang)
 }
 
+// A Localizer is a Source whose Search can answer in other languages
+// (with WithLang), not only in the one its catalog is kept in.
+type Localizer interface {
+	SearchesIn(lang string) bool
+}
+
 // LangFrom returns the language WithLang set, or "".
 func LangFrom(ctx context.Context) string {
 	lang, _ := ctx.Value(langKey{}).(string)

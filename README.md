@@ -105,7 +105,9 @@ With several users, add `-login <login>`; against a snapshot, run
 | `schema` | `docs/schema.md`, for writing SQL |
 | `query` | one read-only SQL statement (100 rows by default, at most 1000; 10 s) |
 
-The task tools only return the `-login` user's rows; `query` reads the
+Titles are in the user's language setting (Settings → Language) where
+TMDB has one, and a title in any language finds an entry. The task tools
+only return the `-login` user's rows; `query` reads the
 whole file, as `butaca sql` does (anyone who can run it can run that).
 Output is tab-separated text, sorted deterministically. Logs go to stderr.
 

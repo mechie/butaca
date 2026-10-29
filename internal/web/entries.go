@@ -247,7 +247,12 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := url.Values{}
+	// A provider work's title is read-only (saving ignores it), so it
+	// shows in the viewer's language; a custom work has only its own.
 	f.Set("title", e.Work.Title)
+	if !e.Work.IsCustom {
+		f.Set("title", e.Work.Shown())
+	}
 	f.Set("original_title", e.Work.OriginalTitle)
 	f.Set("notes", e.Notes)
 	if e.Score != 0 {

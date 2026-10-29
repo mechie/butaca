@@ -27,6 +27,8 @@ type fakeSource struct {
 func (f *fakeSource) ID() string      { return "tmdb" }
 func (f *fakeSource) Types() []string { return []string{"movie", "show"} }
 
+func (f *fakeSource) SearchesIn(lang string) bool { return lang == "ca" }
+
 var fakeWorks = map[string]provider.Work{
 	"201": {Candidate: provider.Candidate{Source: "tmdb", ID: "201", Type: "show", Title: "Paper Moons",
 		OriginalTitle: "Lunas de Papel", ReleaseDate: "2022-04-01", Overview: "Two sisters run a lighthouse."},
@@ -179,19 +181,27 @@ func TestCatalanTitles(t *testing.T) {
 	ca.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
 	contains(t, "Catalan home", ca.get("/"), "Rumb al Nord")
 	contains(t, "Catalan year", ca.get("/year/2024"), "Rumb al Nord")
-	// The edit form keeps the canonical title.
-	edit := ca.get(entry + "/edit")
-	contains(t, "Catalan edit", edit, `name="title" value="Northbound"`)
-	lacks(t, "Catalan edit", edit, "Rumb al Nord")
+	// A provider work's title is read-only in the edit form, so it is in
+	// the viewer's language too; saving leaves the canonical one alone.
+	contains(t, "Catalan edit", ca.get(entry+"/edit"), `name="title" value="Rumb al Nord"`)
+	contains(t, "English edit", en.get(entry+"/edit"), `name="title" value="Northbound"`)
+	ca.post(entry+"/edit", form("title", "Rumb al Nord", "notes", "seen twice"))
+	contains(t, "after a Catalan save", en.get(entry), "<h1>Northbound</h1>", "seen twice")
 }
 
-// TestReviewSearchStaysEnglish: the review page's searches are scored
-// against the import's titles, so they don't follow the UI's language.
-func TestReviewSearchStaysEnglish(t *testing.T) {
+// TestReviewSearchInCatalan: the review page searches in English, since
+// its scores compare against the import's titles, then shows the results
+// with their Catalan titles to a viewer in Catalan.
+func TestReviewSearchInCatalan(t *testing.T) {
 	alexC, _, st, alexID := reviewSetup(t)
-	ca := *alexC
-	ca.lang = "ca"
+	ca, en := *alexC, *alexC
+	ca.lang, en.lang = "ca", "en"
 	ig := "/review/" + strconv.FormatInt(matchID(t, st, alexID, "show:iron-garden"), 10)
-	lacks(t, "Catalan review search", ca.get(ig+"?q=llunes"), `name="work" value="201"`)
-	contains(t, "English title found", ca.get(ig+"?q=paper"), `name="work" value="201"`)
+	lacks(t, "searched by its Catalan title", ca.get(ig+"?q=llunes"), `name="work" value="201"`)
+	page := ca.get(ig + "?q=paper")
+	contains(t, "Catalan review search", page, `name="work" value="201"`, `<span class="title">Llunes de Paper`,
+		`<span class="meta">Paper Moons · Lunas de Papel`)
+	page = en.get(ig + "?q=paper")
+	contains(t, "English review search", page, `<span class="title">Paper Moons`)
+	lacks(t, "English review search", page, "Llunes")
 }
