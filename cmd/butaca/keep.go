@@ -23,7 +23,8 @@ import (
 const importUsage = `usage: butaca import keep -lines EXPORT
        butaca import keep -check [-kind KIND] EXPORT EXTRACTED...
        butaca import keep -plan EXPORT EXTRACTED...
-       butaca import keep -commit [-dry-run] -login LOGIN [-people FILE] EXPORT EXTRACTED...
+       butaca import keep -commit [-dry-run] [-all] -login LOGIN [-people FILE] EXPORT EXTRACTED...
+       butaca import keep -reconcile [-all] -login LOGIN EXPORT EXTRACTED...
        butaca import keep -rollback -login LOGIN
        butaca import keep -match -login LOGIN
 
@@ -53,7 +54,17 @@ new), in one transaction, after a snapshot. Every work is added as a
 custom work; matching to providers comes later. -people seeds people and
 aliases first: one per line, "alias<TAB>name; name" (an alias may name a
 group). Rows carry where they came from, so running it again only adds
-what's new. -dry-run reports without writing.
+what's new. -dry-run reports without writing. Ends with the
+reconciliation, as -reconcile prints it.
+
+-reconcile: accounts for every line of the extraction against LOGIN's
+library as it is now: imported (what the line describes is there),
+merged (there, on an entry a match merged the imported one into),
+skipped (the extraction says the line describes nothing, and why) or
+failed (something it describes is missing or in the Trash). Prints
+counts per list, then each failed, merged and skipped line with what
+became of it; -all lists the imported lines too. Exits non-zero if any
+line failed. Writes nothing.
 
 -rollback: moves every entry a Keep import created to the Trash, after a
 snapshot.
@@ -62,8 +73,8 @@ snapshot.
 AntennaPod imports created that isn't matched yet (movies, shows, books, games, comics,
 podcasts; failed ones are retried). The running app works through them
 in the background, each provider at its own pace: a confident match is
-accepted, anything else waits in the review queue (/review). Shows are
-matched on TMDB only (not anime seasons on AniList yet).
+accepted, anything else waits in the review queue (/review). Works the
+extraction marked as anime are matched on AniList, the rest on TMDB.
 
 butaca import antennapod imports podcast history from an AntennaPod
 backup: see butaca import antennapod -h.
@@ -78,10 +89,12 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 	plan := fs.Bool("plan", false, "print what the import would create")
 	kind := fs.String("kind", "", "with -check: expect only this list kind's lines")
 	commit := fs.Bool("commit", false, "write the plan into the database")
+	reconcile := fs.Bool("reconcile", false, "account for every line against the library")
+	all := fs.Bool("all", false, "with -commit and -reconcile: list imported lines too")
 	rollback := fs.Bool("rollback", false, "trash everything a Keep import created")
 	matchFlag := fs.Bool("match", false, "queue imported works for matching to providers")
 	dry := fs.Bool("dry-run", false, "with -commit: report without writing")
-	login := fs.String("login", "", "with -commit and -rollback: whose library")
+	login := fs.String("login", "", "with -commit, -reconcile, -rollback and -match: whose library")
 	peopleFile := fs.String("people", "", "with -commit: people and aliases to seed")
 	if len(args) > 0 && args[0] == "antennapod" {
 		return antennapodCmd(ctx, cfg, args[1:], stdout, stderr)
@@ -94,13 +107,13 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 		return err
 	}
 	modes := 0
-	for _, m := range []bool{*lines, *check, *plan, *commit, *rollback, *matchFlag} {
+	for _, m := range []bool{*lines, *check, *plan, *commit, *reconcile, *rollback, *matchFlag} {
 		if m {
 			modes++
 		}
 	}
-	needLogin := *commit || *rollback || *matchFlag
-	if modes != 1 || needLogin != (*login != "") || (*dry && !*commit) {
+	needLogin := *commit || *reconcile || *rollback || *matchFlag
+	if modes != 1 || needLogin != (*login != "") || (*dry && !*commit) || (*all && !*commit && !*reconcile) {
 		fs.Usage()
 		return flag.ErrHelp
 	}
@@ -145,18 +158,22 @@ func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io
 			return err
 		}
 		out := stdout
-		if *plan {
-			out = stderr
-		}
-		if *commit {
+		if !*check {
 			out = stderr
 		}
 		if err := checkExtracted(expected, recs, out); err != nil || *check {
 			return err
 		}
 		p := keep.Assemble(expected, recs)
-		if *commit {
-			return keepCommit(ctx, cfg, p, *login, *peopleFile, *dry, stdout)
+		r := reconciliation{lines: expected, skipped: res.Skipped, all: *all}
+		if *kind != "" {
+			r.skipped = nil // the parser's skips aren't by kind
+		}
+		switch {
+		case *commit:
+			return keepCommit(ctx, cfg, p, *login, *peopleFile, *dry, r, stdout)
+		case *reconcile:
+			return keepReconcile(ctx, cfg, p, *login, r, stdout)
 		}
 		return printPlan(p, stdout, stderr)
 	}
@@ -298,7 +315,7 @@ func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) 
 	return d, nil
 }
 
-func keepCommit(ctx context.Context, cfg config, p keep.Plan, login, peopleFile string, dry bool, stdout io.Writer) error {
+func keepCommit(ctx context.Context, cfg config, p keep.Plan, login, peopleFile string, dry bool, r reconciliation, stdout io.Writer) error {
 	aliases := map[string][]string{}
 	if peopleFile != "" {
 		var err error
@@ -338,7 +355,140 @@ func keepCommit(ctx context.Context, cfg config, p keep.Plan, login, peopleFile 
 	if len(rep.Gone) > 0 {
 		fmt.Fprintf(stdout, "imported before, not in this extraction (left alone): %s\n", strings.Join(rep.Gone, ", "))
 	}
+	fmt.Fprintln(stdout)
+	r.print(stdout, rep.Reconciled)
 	return nil
+}
+
+func keepReconcile(ctx context.Context, cfg config, p keep.Plan, login string, r reconciliation, stdout io.Writer) error {
+	d, err := openForImport(ctx, cfg, true, stdout)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, login, "")
+	if err != nil {
+		return err
+	}
+	results, err := st.ReconcileKeep(ctx, u.ID, p)
+	if err != nil {
+		return err
+	}
+	if failed := r.print(stdout, results); failed > 0 {
+		return fmt.Errorf("%d lines failed", failed)
+	}
+	return nil
+}
+
+// reconciliation prints what became of every line, readably.
+type reconciliation struct {
+	lines   []keep.Line
+	skipped []keep.Skipped // what the parser left out: other notes, empty lines
+	all     bool
+}
+
+// print writes the report and returns how many lines failed.
+func (r reconciliation) print(w io.Writer, results []store.LineResult) int {
+	byRef := make(map[string]keep.Line, len(r.lines))
+	for _, l := range r.lines {
+		byRef[l.Ref] = l
+	}
+	fates := []string{store.LineFailed, store.LineMerged, store.LineSkipped, store.LineImported}
+	counts := func(c map[string]int) string {
+		var parts []string
+		for _, f := range []string{store.LineImported, store.LineMerged, store.LineSkipped, store.LineFailed} {
+			if c[f] > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", c[f], f))
+			}
+		}
+		return strings.Join(parts, ", ")
+	}
+	var lists []string
+	perList := map[string]map[string]int{}
+	total := map[string]int{}
+	groups := map[string][]store.LineResult{}
+	for _, res := range results {
+		l := byRef[res.Ref]
+		name := fmt.Sprintf("%s %d", l.Kind, l.Year)
+		if perList[name] == nil {
+			perList[name] = map[string]int{}
+			lists = append(lists, name)
+		}
+		perList[name][res.Fate]++
+		perList[name][""]++
+		total[res.Fate]++
+		groups[res.Fate] = append(groups[res.Fate], res)
+	}
+	sort.Strings(lists)
+	fmt.Fprintf(w, "reconciliation: %d lines: %s\n", len(results), counts(total))
+	for _, name := range lists {
+		fmt.Fprintf(w, "  %-15s %4d lines: %s\n", name, perList[name][""], counts(perList[name]))
+	}
+	if len(r.skipped) > 0 {
+		notes, empty := 0, 0
+		for _, s := range r.skipped {
+			if s.Index < 0 {
+				notes++
+			} else {
+				empty++
+			}
+		}
+		fmt.Fprintf(w, "  not extracted: %d notes that aren't yearly lists (or are trashed), %d empty lines\n", notes, empty)
+	}
+	for _, f := range fates {
+		if len(groups[f]) == 0 || f == store.LineImported && !r.all {
+			continue
+		}
+		fmt.Fprintf(w, "\n%s (%d):\n", f, len(groups[f]))
+		for _, res := range groups[f] {
+			l := byRef[res.Ref]
+			fmt.Fprintf(w, "  %s %d, line %d: %s\n    %s", l.Kind, l.Year, l.Index+1, l.Text, res.Ref)
+			if res.Reason != "" {
+				fmt.Fprintf(w, ": %s", res.Reason)
+			}
+			fmt.Fprintln(w)
+			for _, lw := range res.Works {
+				fmt.Fprintf(w, "    %s%s\n", lw.Key, describeWork(lw))
+			}
+		}
+	}
+	return total[store.LineFailed]
+}
+
+// describeWork says where a line's work is now and which of the line's
+// rows are there.
+func describeWork(lw store.LineWork) string {
+	var b strings.Builder
+	switch {
+	case lw.Title == "":
+	case lw.Merged:
+		b.WriteString(" → merged into " + lw.Title)
+	case lw.Custom:
+		b.WriteString(" → " + lw.Title + " (custom)")
+	default:
+		b.WriteString(" → " + lw.Title + " (matched)")
+	}
+	var rows []string
+	for _, c := range []struct {
+		n          int
+		one, other string
+	}{{lw.Passes, "pass", "passes"}, {lw.Activity, "activity row", "activity rows"}, {lw.Plays, "play", "plays"}} {
+		switch {
+		case c.n == 1:
+			rows = append(rows, "1 "+c.one)
+		case c.n > 1:
+			rows = append(rows, fmt.Sprintf("%d %s", c.n, c.other))
+		}
+	}
+	switch {
+	case len(lw.Missing) > 0:
+		rows = append(rows, lw.Missing...)
+	case len(rows) == 0:
+		rows = append(rows, "listed only") // its work's backlog place or notes
+	}
+	b.WriteString(": " + strings.Join(rows, ", "))
+	return b.String()
 }
 
 func keepRollback(ctx context.Context, cfg config, login string, stdout io.Writer) error {

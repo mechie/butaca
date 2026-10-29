@@ -40,7 +40,8 @@ type KeepReport struct {
 	People, NewPeople        int // people named by aliases and lines; of them, created
 	Backlog                  int // new entries put on the backlog
 	Lines, SkippedLines      int
-	Gone                     []string // keys imported before that this plan no longer has
+	Gone                     []string     // keys imported before that this plan no longer has
+	Reconciled               []LineResult // every line's fate, after the import
 }
 
 // errDryRun rolls a dry run's transaction back.
@@ -90,6 +91,9 @@ func (s *Store) ImportKeep(ctx context.Context, userID int64, plan keep.Plan, al
 			if k := strings.TrimPrefix(ref, "keep:work:"); !keys[k] {
 				rep.Gone = append(rep.Gone, k)
 			}
+		}
+		if rep.Reconciled, err = reconcileKeep(ctx, tx, userID, plan); err != nil {
+			return err
 		}
 		if dry {
 			return errDryRun
@@ -198,8 +202,14 @@ func (im *keepImport) seedPeople(aliases map[string][]string) error {
 func (im *keepImport) work(w keep.PlanWork) (isNew bool, err error) {
 	im.rep.Works++
 	ref := "keep:work:" + w.Key
+	// The entry imported before, or the one a match merged it into.
 	var entryID, workID int64
-	err = im.tx.QueryRowContext(im.ctx, `SELECT id, work_id FROM library_entries WHERE user_id = ? AND source_ref = ? AND deleted_at IS NULL`,
+	err = im.tx.QueryRowContext(im.ctx, `WITH RECURSIVE chain(id, depth) AS (
+			SELECT id, 0 FROM library_entries WHERE user_id = ?1 AND source_ref = ?2 AND (deleted_at IS NULL OR merged_into IS NOT NULL)
+			UNION SELECT e.merged_into, depth + 1 FROM chain JOIN library_entries e ON e.id = chain.id
+			WHERE e.merged_into IS NOT NULL AND depth < 100)
+		SELECT e.id, e.work_id FROM chain JOIN library_entries e ON e.id = chain.id
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL ORDER BY depth LIMIT 1`,
 		im.user, ref).Scan(&entryID, &workID)
 	if errors.Is(err, sql.ErrNoRows) {
 		isNew = true
@@ -268,10 +278,7 @@ func (im *keepImport) create(w keep.PlanWork, ref string) (entryID, workID int64
 
 func (im *keepImport) pass(entryID, workID int64, p keep.PlanPass) error {
 	im.rep.Passes++
-	suffix := "#" + strconv.Itoa(p.Season)
-	if p.Thread != "" {
-		suffix += "/" + p.Thread
-	}
+	suffix := passSuffix(p)
 	ref := p.Ref + suffix
 	var passID int64
 	err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM passes WHERE entry_id = ? AND source_ref = ? AND deleted_at IS NULL`,
@@ -421,4 +428,196 @@ func (im *keepImport) backlog(ws []keep.PlanWork) error {
 		im.rep.Backlog++
 	}
 	return nil
+}
+
+// Line fates in a reconciliation, which accounts for every line of an
+// extraction against what the library holds now.
+const (
+	LineImported = "imported" // everything it describes is in the library
+	LineMerged   = "merged"   // the same, on an entry a match merged its own into
+	LineSkipped  = "skipped"  // it describes nothing (the extraction says why)
+	LineFailed   = "failed"   // something it describes is missing or in the Trash
+)
+
+// LineResult is what became of one line of the plan.
+type LineResult struct {
+	Ref    string
+	Fate   string
+	Reason string // skipped: the extraction's reason
+	Works  []LineWork
+}
+
+// LineWork is one work a line describes, as the library has it now.
+type LineWork struct {
+	Key      string
+	Title    string // the entry's work now (a match may have retitled it); "" if there is none
+	Custom   bool
+	Merged   bool // the import's entry was merged into this one
+	Passes   int  // the line's own rows, in the library
+	Activity int
+	Plays    int
+	Missing  []string // what isn't there: "not in the library", "in the Trash", "pass missing", "play in the Trash", ...
+}
+
+// passSuffix tells apart the passes (and activity rows) of the works and
+// seasons one line describes.
+func passSuffix(p keep.PlanPass) string {
+	s := "#" + strconv.Itoa(p.Season)
+	if p.Thread != "" {
+		s += "/" + p.Thread
+	}
+	return s
+}
+
+// ReconcileKeep accounts for every line of plan against the user's
+// library: each is imported, merged, skipped or failed.
+func (s *Store) ReconcileKeep(ctx context.Context, userID int64, plan keep.Plan) ([]LineResult, error) {
+	return reconcileKeep(ctx, s.DB, userID, plan)
+}
+
+func reconcileKeep(ctx context.Context, q querier, userID int64, plan keep.Plan) ([]LineResult, error) {
+	type entry struct {
+		id, mergedInto int64
+		ref, title     string
+		trashed        bool
+		custom         bool
+	}
+	entries, err := queryList(ctx, q, func(r scanner) (entry, error) {
+		var e entry
+		var ref sql.NullString
+		var into sql.NullInt64
+		err := r.Scan(&e.id, &ref, &into, &e.trashed, &e.title, &e.custom)
+		e.ref, e.mergedInto = ref.String, into.Int64
+		return e, err
+	}, `SELECT e.id, e.source_ref, e.merged_into, e.deleted_at IS NOT NULL, w.title, w.is_custom
+		FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ? ORDER BY e.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	// An entry by its ref: a live one, else one merged into another, else
+	// one in the Trash.
+	rank := func(e entry) int {
+		switch {
+		case !e.trashed:
+			return 2
+		case e.mergedInto != 0:
+			return 1
+		}
+		return 0
+	}
+	byID := map[int64]entry{}
+	byRef := map[string]entry{}
+	for _, e := range entries {
+		byID[e.id] = e
+		if old, ok := byRef[e.ref]; e.ref != "" && (!ok || rank(e) >= rank(old)) {
+			byRef[e.ref] = e
+		}
+	}
+	// rows[entry][source_ref] says whether the row is live.
+	rows := map[string]map[int64]map[string]bool{}
+	for _, table := range []string{"passes", "activity", "plays"} {
+		type row struct {
+			entry int64
+			ref   string
+			live  bool
+		}
+		rs, err := queryList(ctx, q, func(r scanner) (row, error) {
+			var x row
+			return x, r.Scan(&x.entry, &x.ref, &x.live)
+		}, `SELECT t.entry_id, t.source_ref, t.deleted_at IS NULL FROM `+table+` t
+			JOIN library_entries e ON e.id = t.entry_id WHERE e.user_id = ? AND t.source_ref LIKE 'keep:%'`, userID)
+		if err != nil {
+			return nil, err
+		}
+		m := map[int64]map[string]bool{}
+		for _, x := range rs {
+			if m[x.entry] == nil {
+				m[x.entry] = map[string]bool{}
+			}
+			m[x.entry][x.ref] = m[x.entry][x.ref] || x.live
+		}
+		rows[table] = m
+	}
+
+	// What each line should have made, per work.
+	type want struct{ passes, activity, plays []string }
+	wants := map[string]map[string]*want{} // line → key → rows
+	need := func(line, key string) *want {
+		if wants[line] == nil {
+			wants[line] = map[string]*want{}
+		}
+		if wants[line][key] == nil {
+			wants[line][key] = &want{}
+		}
+		return wants[line][key]
+	}
+	for _, w := range plan.Works {
+		for _, p := range w.Passes {
+			suffix := passSuffix(p)
+			need(p.Ref, w.Key).passes = append(need(p.Ref, w.Key).passes, p.Ref+suffix)
+			for _, s := range p.Seen {
+				need(s.Ref, w.Key).activity = append(need(s.Ref, w.Key).activity, s.Ref+suffix)
+			}
+		}
+		for i, p := range w.Plays {
+			need(p.Ref, w.Key).plays = append(need(p.Ref, w.Key).plays, fmt.Sprintf("%s#%d", p.Ref, i+1))
+		}
+	}
+
+	out := make([]LineResult, 0, len(plan.Lines))
+	for _, l := range plan.Lines {
+		res := LineResult{Ref: l.Ref, Fate: LineImported, Reason: l.Skip}
+		if l.Skip != "" {
+			res.Fate = LineSkipped
+		}
+		for _, key := range l.Keys {
+			lw := LineWork{Key: key}
+			e, ok := byRef["keep:work:"+key]
+			// Follow merges to the entry that holds the rows now.
+			for hops := 0; ok && e.mergedInto != 0 && hops < 100; hops++ {
+				e, ok = byID[e.mergedInto]
+				lw.Merged = true
+			}
+			if !ok {
+				lw.Missing = append(lw.Missing, "not in the library")
+				res.Works = append(res.Works, lw)
+				res.Fate = LineFailed
+				continue
+			}
+			lw.Title, lw.Custom = e.title, e.custom
+			if e.trashed {
+				lw.Missing = append(lw.Missing, "in the Trash")
+			}
+			wt := need(l.Ref, key)
+			for _, c := range []struct {
+				table, name string
+				refs        []string
+				n           *int
+			}{
+				{"passes", "pass", wt.passes, &lw.Passes},
+				{"activity", "activity row", wt.activity, &lw.Activity},
+				{"plays", "play", wt.plays, &lw.Plays},
+			} {
+				for _, ref := range c.refs {
+					live, ok := rows[c.table][e.id][ref]
+					switch {
+					case !ok:
+						lw.Missing = append(lw.Missing, c.name+" missing")
+					case !live:
+						lw.Missing = append(lw.Missing, c.name+" in the Trash")
+					case !e.trashed:
+						*c.n++
+					}
+				}
+			}
+			if len(lw.Missing) > 0 {
+				res.Fate = LineFailed
+			} else if lw.Merged && res.Fate == LineImported {
+				res.Fate = LineMerged
+			}
+			res.Works = append(res.Works, lw)
+		}
+		out = append(out, res)
+	}
+	return out, nil
 }
