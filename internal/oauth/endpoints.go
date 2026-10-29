@@ -500,6 +500,7 @@ type Grant struct {
 	UserID   int64
 	Login    string
 	UserName string
+	Locale   string // the user's language setting; "" = the browser's
 	ClientID string
 }
 
@@ -523,10 +524,10 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 	var expires, grantExpiry, scope, resource string
 	var revoked sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT t.expires_at, g.id, g.user_id, g.client_id, g.scope, g.resource,
-			g.expires_at, g.revoked_at, u.auth_subject, u.display_name
+			g.expires_at, g.revoked_at, u.auth_subject, u.display_name, coalesce(u.locale, '')
 		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
 		WHERE t.hash = ? AND t.kind = 'access'`, hashSecret(strings.TrimSpace(token))).
-		Scan(&expires, &g.ID, &g.UserID, &g.ClientID, &scope, &resource, &grantExpiry, &revoked, &g.Login, &g.UserName)
+		Scan(&expires, &g.ID, &g.UserID, &g.ClientID, &scope, &resource, &grantExpiry, &revoked, &g.Login, &g.UserName, &g.Locale)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrInvalidToken
 	}

@@ -49,6 +49,9 @@ func New(c *provider.Client, token string) *Source {
 
 func (s *Source) ID() string { return "tmdb" }
 
+// SearchesIn says whether Search asks TMDB in lang (provider.Localizer).
+func (s *Source) SearchesIn(lang string) bool { _, ok := s.Locales[lang]; return ok }
+
 // Status reports whether the client's breaker is open.
 func (s *Source) Status() provider.Status { return s.Client.Status() }
 func (s *Source) Types() []string         { return []string{"movie", "show"} }

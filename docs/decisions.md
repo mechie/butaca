@@ -33,13 +33,19 @@ ComicVine, Podcast Index none; Open Library and Hardcover next to none).
   Catalan also sorts by the Catalan title. The item page heads with it,
   with the canonical and original titles muted under it when they
   differ. Library search matches any of the titles, in either language.
-- **Canonical stays**: edit forms (a custom work's title is never
-  prefilled with a localized one), the import and review pages (they
-  compare against the import's titles), the MCP tools and `butaca sql`.
-- **Search language**: only the add page's provider search asks TMDB in
-  the viewer's language (`provider.WithLang`); the matcher and the review
-  page stay `en-US`, since match scores compare candidates with the
-  import's English titles. Fetches never follow it.
+- **Elsewhere**: a provider work's title in the edit form is read-only,
+  so it shows the Catalan title too (saving never writes it; a custom work
+  has only its own). The MCP tools use the user's language setting
+  (`users.locale`; there's no browser to follow, so unset means English)
+  and find an entry by any of its titles. Only `butaca sql` has no
+  language: the titles are data there (`v_library.titles`).
+- **Search language**: the add page's provider search asks TMDB in the
+  viewer's language (`provider.WithLang`). The matcher and the review
+  page search in English, since match scores compare candidates with the
+  import's titles; the review page then asks the same search in the
+  viewer's language for display only (one more request, on a search the
+  user typed; `provider.Localizer`). Candidates the matcher stored stay
+  English. Fetches never follow the viewer's language.
 
 ### 2026-10-28: The Keep reconciliation report
 `butaca import keep -reconcile` (fates in its help) checks the extraction
