@@ -88,7 +88,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 // shareFallback sends a link no provider can look up to the add page,
 // with the type the link's site makes obvious and the shared title.
 func (s *server) shareFallback(w http.ResponseWriter, r *http.Request, l sharelink.Link, title string) {
-	http.Redirect(w, r, shareSearchURL(l.Type, title, l.URL), http.StatusSeeOther)
+	seeOther(w, r, shareSearchURL(l.Type, title, l.URL))
 }
 
 // shareSearchURL is the add page in share mode.
@@ -127,7 +127,7 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, entryURL(added.EntryID), http.StatusSeeOther)
+	seeOther(w, r, entryURL(added.EntryID))
 }
 
 // addRecommender records the share form's "Recommended by", if filled.

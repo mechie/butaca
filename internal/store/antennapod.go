@@ -90,6 +90,7 @@ func (s *Store) ImportAntennaPod(ctx context.Context, userID int64, plan antenna
 func (s *Store) RollbackAntennaPod(ctx context.Context, userID int64) (entries, rows int, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		for _, table := range []string{"passes", "activity"} {
+			// #nosec G202 -- table is one of the two above
 			res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 				WHERE deleted_at IS NULL AND source_ref LIKE 'antennapod:%' AND entry_id IN (
 					SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL

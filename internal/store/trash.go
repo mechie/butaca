@@ -83,7 +83,7 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		if n == 0 {
 			return ErrNotFound
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE `+k.table+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE id = ?`, id)
+		_, err := tx.ExecContext(ctx, `UPDATE `+k.table+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE id = ?`, id) // #nosec G202 -- k is from trashKinds
 		if err != nil && kind == "entry" && strings.Contains(err.Error(), "UNIQUE") {
 			return invalid("restore", "error.restore_duplicate")
 		}

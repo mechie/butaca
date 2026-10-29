@@ -6,7 +6,7 @@
 package keep
 
 import (
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- an identity hash, not a security one
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -192,6 +192,6 @@ func Normalize(s string) string {
 }
 
 func hash(s string) string {
-	sum := sha1.Sum([]byte(s))
+	sum := sha1.Sum([]byte(s)) // #nosec G401 -- see the import
 	return hex.EncodeToString(sum[:])[:12]
 }

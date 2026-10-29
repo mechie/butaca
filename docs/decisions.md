@@ -472,6 +472,28 @@ works). Choices the spec left open:
   (`metadata.open`), monthly for the rest, and at once for shows never
   walked (their first walk failed for good). See "The refresh sweep".
 
+### 2026-10-28: gosec in CI
+`make lint` (so CI) runs gosec after staticcheck. Three rules are off (the reasons are next to the command in the
+`Makefile`); every other finding is fixed or marked `#nosec G### -- why`
+on its line, and a `#nosec` without a rule and a reason fails.
+- **The check tools live in `tools/go.mod`** and run with `go tool`,
+  not `go run tool@version`. `go run` built them with the local Go
+  (staticcheck and gosec then fail on the SQLite driver's generic
+  methods) and, since setup-go's cache key is `go.sum`, CI rebuilt any
+  tool missing from the cache on every run (about 90 s for gosec). Now
+  they build with that module's Go, `go tool` keeps the binaries, and
+  `tools/go.sum` is part of CI's cache key.
+- **Redirects go through `seeOther`** (or `redirect`, for a form's
+  `back`), which sends any target that `localPath` refuses to the home
+  page. G710's taint analysis flags every redirect whose target touches
+  the request, numeric IDs and checked values alike, so it can't tell a
+  bug from a safe page; the helper makes every target safe at run time,
+  and G710 stays on to catch a direct `http.Redirect` that skips it. Only
+  OAuth's two redirects leave the site, to a redirect URI that is both
+  registered and on the server's allow list.
+- **`localPath`'s tests cover the bypasses**: a backslash or a tab after
+  the slash (browsers read the first as a slash and drop the second).
+
 ### 2026-10-28: Dependency and vulnerability watch
 
 The repo is private on a free plan, so CodeQL, secret scanning, the

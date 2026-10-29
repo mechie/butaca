@@ -308,13 +308,13 @@ entries.
 Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 
 ```
-make check   # gofmt, go mod tidy, vet, staticcheck, tests with -race, govulncheck
+make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 ```
 
 Run `make check` before a PR, and `make e2e` too when it touches the UI.
-CI runs the same targets; the `Makefile` has the commands and tool
-versions. Plain `go test ./...` is fine while working; `make test` adds
+CI runs the same targets; the `Makefile` has the commands and
+`tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
 the race detector with the flags that keep it fast. govulncheck also runs
 daily on its own (`.github/workflows/security.yml`), and Dependabot
 watches Go modules, Actions and images; see `SECURITY.md`. Tests never
@@ -369,6 +369,11 @@ and stateless HTTP subset and the OAuth routes are a few hundred lines
 each, while the official Go SDK would bring ten more modules (JWT, JSON
 Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) and
 still leave the authorization server to write. See `docs/decisions.md`.
+
+Checks only, in the `tools/` module (never in the binary): staticcheck,
+gosec and govulncheck, which `make` runs with `go tool`. gosec brings a
+large tree (AI SDKs for its autofix, gRPC, cloud clients); its own module
+keeps that out of the app's `go.mod`.
 
 Test only, in the `e2e/` module (never in the binary):
 `github.com/chromedp/chromedp` drives Chrome over the DevTools protocol

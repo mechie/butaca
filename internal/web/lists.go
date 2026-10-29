@@ -168,7 +168,7 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"Message": v.Msg, "Back": "/library?" + query})
 		return
 	}
-	http.Redirect(w, r, "/library?"+query, http.StatusSeeOther)
+	seeOther(w, r, "/library?"+query)
 }
 
 func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +199,7 @@ func (s *server) viewDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/library?"+v.Query, http.StatusSeeOther)
+	seeOther(w, r, "/library?"+v.Query)
 }
 
 func hoursMin(s string) float64 {
@@ -317,7 +317,7 @@ func (s *server) personAdd(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "people", &page{Nav: "more", Title: "people.title", Data: map[string]any{"People": people}})
 		return
 	}
-	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+	seeOther(w, r, personURL(id))
 }
 
 func personURL(id int64) string { return "/people/" + strconv.FormatInt(id, 10) }
@@ -391,7 +391,7 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
-	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+	seeOther(w, r, personURL(id))
 }
 
 // splitList splits a comma-separated field.
@@ -422,7 +422,7 @@ func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
-	http.Redirect(w, r, personURL(id), http.StatusSeeOther)
+	seeOther(w, r, personURL(id))
 }
 
 func (s *server) personDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -449,7 +449,7 @@ func (s *server) personDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/people", http.StatusSeeOther)
+	seeOther(w, r, "/people")
 }
 
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
@@ -472,7 +472,7 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: map[string]any{"Items": items}})
 		return
 	}
-	http.Redirect(w, r, "/trash", http.StatusSeeOther)
+	seeOther(w, r, "/trash")
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
@@ -523,5 +523,5 @@ func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	seeOther(w, r, "/settings")
 }

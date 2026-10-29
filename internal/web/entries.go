@@ -131,11 +131,11 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	entry := "/entries/" + strconv.FormatInt(id, 10)
 	switch then {
 	case afterStart:
-		http.Redirect(w, r, entry+"/log?status=in_progress", http.StatusSeeOther)
+		seeOther(w, r, entry+"/log?status=in_progress")
 	case afterDone:
-		http.Redirect(w, r, entry+"/log?status=done", http.StatusSeeOther)
+		seeOther(w, r, entry+"/log?status=done")
 	default:
-		http.Redirect(w, r, entry, http.StatusSeeOther)
+		seeOther(w, r, entry)
 	}
 }
 
@@ -284,7 +284,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "entry_edit", p)
 		return
 	}
-	http.Redirect(w, r, entryURL(id), http.StatusSeeOther)
+	seeOther(w, r, entryURL(id))
 }
 
 func entryURL(id int64) string { return "/entries/" + strconv.FormatInt(id, 10) }
@@ -320,7 +320,7 @@ func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/library", http.StatusSeeOther)
+	seeOther(w, r, "/library")
 }
 
 func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
@@ -549,7 +549,7 @@ func (s *server) log(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
-	http.Redirect(w, r, entryURL(id), http.StatusSeeOther)
+	seeOther(w, r, entryURL(id))
 }
 
 func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
@@ -638,7 +638,7 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
-	http.Redirect(w, r, entryURL(ps.EntryID), http.StatusSeeOther)
+	seeOther(w, r, entryURL(ps.EntryID))
 }
 
 func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -676,7 +676,7 @@ func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, entryURL(ps.EntryID), http.StatusSeeOther)
+	seeOther(w, r, entryURL(ps.EntryID))
 }
 
 // finishForm is the home screen's "done" action: pick a score (or none).
@@ -884,7 +884,7 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Changes": changes}})
 		return
 	}
-	http.Redirect(w, r, entryURL(id)+"/history", http.StatusSeeOther)
+	seeOther(w, r, entryURL(id)+"/history")
 }
 
 func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {

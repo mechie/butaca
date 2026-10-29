@@ -93,6 +93,7 @@ func Read(ctx context.Context, path string) ([]Feed, error) {
 		}
 		return fallback
 	}
+	// #nosec G202 -- only fixed SQL fragments are joined
 	q := `SELECT f.id, coalesce(` + opt("Feeds", "custom_title", "nullif(trim(f.custom_title), ''), ", "") + `f.title, ''),
 			coalesce(f.download_url, ''), ` + opt("Feeds", "author", "coalesce(f.author, '')", "''") + `,
 			` + opt("Feeds", "link", "coalesce(f.link, '')", "''") + `, ` + opt("Feeds", "state", "coalesce(f.state, 0)", "0") + `,
