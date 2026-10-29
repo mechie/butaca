@@ -3,11 +3,10 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
-### 2026-10-28: BoardGameGeek, built before the token
-`internal/provider/bgg` follows the documented XML API2 (`/search`,
-`/thing`) with synthetic fixtures; BGG hasn't approved the app token
-yet, so nothing is verified against live responses. On when `BGG_TOKEN`
-is set.
+### 2026-10-29: BoardGameGeek
+`internal/provider/bgg` uses the XML API2 (`/search`, `/thing`); on when
+`BGG_TOKEN` is set. Built from the docs before the token came, then
+checked against live responses (docs/research/providers.md).
 - **A search is two requests**: `/search` has no images or designers,
   so the first 10 hits (exact names first, then names starting with the
   query: BGG's order isn't by relevance) get one batched
@@ -21,9 +20,9 @@ is set.
 - **Custom works are never catalog works**: adding from a provider no
   longer reuses a custom work that kept the same ID (BoardGameGeek links
   added by hand before the token keep `bgg`).
-- To check when the token arrives: response shapes against the
-  fixtures, whether `/search?type=boardgame` returns expansions, cover
-  sizes (`<image>` is the original), and the logo rule.
+- **Text credit, no logo**: BGG's terms ask for the "Powered by BGG"
+  logo only in public-facing uses; Butaca is tailnet-only. Data is shown
+  as BGG sends it (its terms forbid modifying it).
 
 ### 2026-10-28: Catalan titles from TMDB
 A viewer whose UI is in Catalan sees TMDB's Catalan title of movies and

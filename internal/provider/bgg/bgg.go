@@ -1,7 +1,6 @@
 // Package bgg searches BoardGameGeek's XML API2 for board games.
 //
-// Built from the documented API before the app token was approved, so
-// unverified against live responses (docs/research/providers.md).
+// Response shapes and terms: docs/research/providers.md.
 //
 // Limits: no published number; Butaca makes one request every 5 s, one
 // in flight. A search is two requests: /search (names, years, no images)

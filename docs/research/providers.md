@@ -17,7 +17,7 @@ about it is urgent.
 | AniList | 90/min nominal, **currently degraded to 30/min**; burst limiter; 429 + 1-minute timeout | 1 per 3 s (20/min), obey `X-RateLimit-Remaining` / `Retry-After` | 1 per 3 s | none for public data |
 | ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s per resource, 1 req/s global | 1 per 5 s | `api_key` query param; custom User-Agent |
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
-| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | none (no token yet) | `Authorization: Bearer <app token>` (registration + approval) |
+| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | none | `Authorization: Bearer <app token>` (registration + approval) |
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | 1 call | `key` query param + SteamID64 |
 
 ## Rules every client follows
@@ -75,7 +75,7 @@ Beyond that:
 | IGDB | User-facing attribution only for commercial partners ([docs](https://api-docs.igdb.com/)); Twitch's brand rules otherwise | Name and link |
 | AniList | Naming guidelines only: an app with "AniList" in its name must say it's unofficial ([terms](https://docs.anilist.co/guide/terms-of-use)) | Name and link |
 | Hardcover | Nothing published | Name and link |
-| BoardGameGeek | Unknown until its applications page can be read (a "Powered by BGG" logo rule is likely) | Name and link only, and the link on each work's page; check the logo rule when the token arrives |
+| BoardGameGeek | Credit by name; the "Powered by BGG" logo only for public-facing apps | Name and link, and the link on each work's page (Butaca isn't public-facing) |
 
 ## TMDB
 
@@ -238,23 +238,30 @@ docs.hardcover.app itself blocks non-browser clients.
 
 ## BoardGameGeek
 
-Not testable yet: the application is waiting on BGG's manual approval.
-boardgamegeek.com blocks non-browser fetches, so this section relies on
-search summaries of [Using the XML API](https://boardgamegeek.com/using_the_xml_api);
-re-read that page in a browser when the token arrives.
+Checked 2026-10-29 in a browser ([Using the XML API](https://boardgamegeek.com/using_the_xml_api),
+version 2025-07-02; [terms](https://boardgamegeek.com/xmlapi/termsofuse));
+boardgamegeek.com blocks non-browser fetches of its pages, not of the API.
 
-- Since 2025 every XML API2 request needs `Authorization: Bearer <token>`
-  from a registered, approved application (boardgamegeek.com/applications).
-  Non-commercial registration is free; approval is manual.
-- No fixed public rate number. Usage per application is visible on the
-  applications page; limits may depend on the license. Community guidance:
-  at most one request every 2–5 s, back off on 429/503, retry 202 (queued)
-  responses for collection requests.
-- `thing?id=1,2,3…` accepts many IDs per call; batch board game fetches.
-- Check the page for logo/attribution requirements ("Powered by BGG") when
-  reading it.
-- **How Butaca uses it** (`internal/provider/bgg`, built from the docs,
-  unverified): `search?query=…&type=boardgame` (hits: `id`, `name`
+- Every XML API2 request needs `Authorization: Bearer <token>` from a
+  registered, approved application (boardgamegeek.com/applications);
+  non-commercial licenses are free, approval is manual (took days).
+- No published limits ("still determining"): make requests server-side,
+  cache the results, keep requests to a minimum; usage per application is
+  on the applications page. Community guidance: one request every 5 s.
+  At most 20 IDs per `thing`.
+- Terms: strictly non-commercial; credit BoardGameGeek by name; don't
+  modify the data; the "Powered by BGG" logo (linked to BGG) only in
+  public-facing uses; no training AI or LLM systems on the data.
+- Measured: answers in 100–350 ms, `text/xml`, `Cache-Control: max-age=3600`,
+  no rate headers. Search hits are in alphabetical order (138 for
+  "Catan", the game itself fifth) with only the name that matched, which
+  may be `alternate`. `type=boardgame` already includes official
+  expansions (typed `boardgameexpansion` in `thing`); fan expansions are
+  `boardgame`. A `thing` for 4 popular games is ~120 KB with `stats=0`
+  (alternate names in dozens of languages, ~100 links each). `<image>` is
+  the original (220–380 KB sampled); `/boardgame/<id>` pages also open
+  expansions.
+- **How Butaca uses it** (`internal/provider/bgg`): `search?query=…&type=boardgame` (hits: `id`, `name`
   primary or alternate, `yearpublished`; no images), then one
   `thing?id=a,b,…&stats=0` for the first 10 hits; a fetch is
   `thing?id=…&stats=0`. From a thing: the primary name, `yearpublished`
@@ -308,7 +315,7 @@ most of this data).
 | ComicVine | 200, ~1.9 s | Worked with the Butaca User-Agent. `publisher` and `count_of_issues` came back empty in `search` with a `field_list`; fetch the volume resource for details. |
 | Podcast Index | 200, ~160 ms | HMAC-style auth works with key + secret. No rate-limit headers. Results include `itunesId` and feed `url`. |
 | Steam | 200, ~400 ms | Hundreds of owned games in one call. Playtime is in minutes and split by platform: `playtime_windows_forever`, `_linux_`, `_mac_`, **`playtime_deck_forever`**, plus `rtime_last_played`. Profile game details are visible to the key. The inbox design (don't auto-track every owned game) is essential. |
-| BGG | not called | No token yet. |
+| BGG | 200, 100–350 ms | Bearer token works; see "BoardGameGeek" above. |
 
 ## Catalan metadata (researched 2026-10-28)
 
