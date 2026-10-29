@@ -26,6 +26,29 @@ type Work struct {
 	IsCustom      bool
 	CoverPath     string         // file name in the covers folder
 	ExternalIDs   map[string]any // provider IDs, e.g. {"tmdb": 438631}
+	// LocalTitle is the title in the viewer's language (works.titles), ""
+	// when there is none. Title stays the canonical one: edit forms show it.
+	LocalTitle string
+}
+
+// Shown is the title the viewer sees: LocalTitle, else Title.
+func (w Work) Shown() string {
+	if w.LocalTitle != "" {
+		return w.LocalTitle
+	}
+	return w.Title
+}
+
+// OtherTitles are the titles shown under Shown, muted: the canonical
+// title, then the original one, each only when it isn't already there.
+func (w Work) OtherTitles() []string {
+	seen := []string{w.Shown()}
+	for _, t := range []string{w.Title, w.OriginalTitle} {
+		if t != "" && !slices.Contains(seen, t) {
+			seen = append(seen, t)
+		}
+	}
+	return seen[1:]
 }
 
 // Entry is a user's library entry for a work.
@@ -129,22 +152,24 @@ func insertSeason(ctx context.Context, tx *sql.Tx, showID int64, n int, showTitl
 // Duplicates returns the user's live entries whose work has this type and
 // title (ignoring case), to warn before adding the same thing twice.
 func (s *Store) Duplicates(ctx context.Context, userID int64, typ, title string) ([]Entry, error) {
-	return queryList(ctx, s.DB, scanEntry, entrySelect+`
+	return queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = ? AND lower(w.title) = lower(?)`,
 		userID, typ, strings.TrimSpace(title))
 }
 
-const entrySelect = `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0),
+func entrySelect(ctx context.Context) string {
+	return `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0),
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),
-	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(w.release_date, ''),
+	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(` + localTitle(ctx, "w") + `, ''), coalesce(w.release_date, ''),
 	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, ''), w.external_ids
 	FROM library_entries e JOIN works w ON w.id = e.work_id`
+}
 
 func scanEntry(r scanner) (Entry, error) {
 	var e Entry
 	var date, ids string
 	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.Notes, &e.AddedAt, &e.DeletedAt,
-		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &date,
+		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &e.Work.LocalTitle, &date,
 		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids)
 	e.Work.ReleaseDate = fuzzy.Date(date)
 	if err == nil {
@@ -156,7 +181,8 @@ func scanEntry(r scanner) (Entry, error) {
 // Entry returns one of the user's live entries, with its seasons.
 func (s *Store) Entry(ctx context.Context, userID, id int64) (Entry, error) {
 	e, err := scanEntry(s.DB.QueryRowContext(ctx,
-		entrySelect+` WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID))
+		entrySelect(ctx)+` WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID))
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}

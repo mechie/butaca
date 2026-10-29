@@ -11,27 +11,45 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 )
 
-// fake serves the synthetic responses in testdata, like TMDB would.
+// fake serves the synthetic responses in testdata, like TMDB would. A
+// request in Catalan (language=ca-ES) gets the route's ".ca-ES" file.
+// Movie 102 has no Catalan answer: TMDB refuses it.
 func fake(t *testing.T) *Source {
 	t.Helper()
 	routes := map[string]string{
-		"/search/movie":   "search_movie.json",
-		"/search/tv":      "search_tv.json",
-		"/movie/101":      "movie_101.json",
-		"/tv/201":         "tv_201.json",
-		"/find/tt0000101": "find_tt0000101.json",
-		"/find/tt0000301": "find_tt0000301.json",
-		"/find/tt0000999": "find_tt0000999.json",
+		"/search/movie":       "search_movie.json",
+		"/search/movie?ca-ES": "search_movie.ca-ES.json",
+		"/search/tv":          "search_tv.json",
+		"/movie/101":          "movie_101.json",
+		"/movie/101?ca-ES":    "movie_101.ca-ES.json",
+		"/movie/102":          "movie_102.json",
+		"/tv/201":             "tv_201.json",
+		"/tv/201?ca-ES":       "tv_201.ca-ES.json",
+		"/find/tt0000101":     "find_tt0000101.json",
+		"/find/tt0000301":     "find_tt0000301.json",
+		"/find/tt0000999":     "find_tt0000999.json",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.URL.Query().Get("language") != "en-US" {
-			t.Errorf("%s: language %q", r.URL.Path, r.URL.Query().Get("language"))
+		key := r.URL.Path
+		switch lang := r.URL.Query().Get("language"); lang {
+		case "en-US":
+		case "ca-ES":
+			if r.URL.Query().Has("append_to_response") {
+				t.Errorf("%s: appended %q in Catalan", r.URL.Path, r.URL.Query().Get("append_to_response"))
+			}
+			if r.URL.Path == "/movie/102" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			key += "?" + lang
+		default:
+			t.Errorf("%s: language %q", r.URL.Path, lang)
 		}
-		f, ok := routes[r.URL.Path]
+		f, ok := routes[key]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -66,6 +84,15 @@ func TestSearch(t *testing.T) {
 	if m := movies[1]; m.OriginalTitle != "Cap al Nord" || m.ReleaseDate != "" || m.CoverURL != "" {
 		t.Errorf("second result %+v", m)
 	}
+	// Asked in Catalan, the titles are Catalan.
+	ca, err := s.Search(provider.WithLang(t.Context(), "ca"), "movie", "rumb al nord")
+	if err != nil || len(ca) != 1 || ca[0].Title != "Rumb al Nord" || ca[0].OriginalTitle != "Northbound" {
+		t.Errorf("Catalan search %+v %v", ca, err)
+	}
+	// A language TMDB isn't asked in: the default.
+	if en, err := s.Search(provider.WithLang(t.Context(), "xx"), "movie", "northbound"); err != nil || len(en) != 2 {
+		t.Errorf("search in an unknown language %+v %v", en, err)
+	}
 	shows, err := s.Search(t.Context(), "show", "paper moons")
 	if err != nil || len(shows) != 1 || shows[0].Title != "Paper Moons" || shows[0].OriginalTitle != "Lunas de Papel" || shows[0].ReleaseDate != "2022-04-01" {
 		t.Errorf("shows %+v %v", shows, err)
@@ -84,6 +111,10 @@ func TestFetch(t *testing.T) {
 	if m.ExternalIDs["tmdb"] != int64(101) || m.ExternalIDs["imdb"] != "tt0000101" || m.ExternalIDs["tmdb_collection"] != int64(901) || len(m.Raw) == 0 {
 		t.Errorf("movie %+v", m.ExternalIDs)
 	}
+	// The canonical record stays English; the Catalan title rides along.
+	if m.Title != "Northbound" || m.CoverURL != "https://image.tmdb.org/t/p/w500/north.jpg" || len(m.Titles) != 1 || m.Titles["ca"] != "Rumb al Nord" {
+		t.Errorf("movie %q %q, titles %v", m.Title, m.CoverURL, m.Titles)
+	}
 	tv, err := s.Fetch(t.Context(), "show", "201")
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +124,16 @@ func TestFetch(t *testing.T) {
 	}
 	if tv.Seasons[1].ExternalIDs["tmdb"] != int64(3002) || tv.ExternalIDs["tvdb"] != int64(40201) {
 		t.Errorf("ids %+v / %+v", tv.ExternalIDs, tv.Seasons[1].ExternalIDs)
+	}
+	// The same title in Catalan: fetched, nothing kept. Seasons keep
+	// TMDB's English names.
+	if tv.Titles == nil || len(tv.Titles) != 0 || tv.Seasons[0].Title != "Season 1" {
+		t.Errorf("show titles %v, season %q", tv.Titles, tv.Seasons[0].Title)
+	}
+	// The Catalan request failed: the fetch still works, with no titles.
+	lantern, err := s.Fetch(t.Context(), "movie", "102")
+	if err != nil || lantern.Title != "Lantern Drift" || lantern.Titles != nil {
+		t.Errorf("fetch with a failed Catalan request: %+v %v", lantern, err)
 	}
 	if _, err := s.Fetch(t.Context(), "movie", "999"); err == nil {
 		t.Error("missing movie fetched")

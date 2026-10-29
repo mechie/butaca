@@ -269,6 +269,10 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	if err != nil {
 		return res, err
 	}
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return res, err
+	}
 	openJSON, _ := json.Marshal(open)
 	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
 	err = s.tx(ctx, func(tx *sql.Tx) error {
@@ -302,6 +306,11 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			return err
 		default:
 			res.Merged = true
+			if titles != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, target); err != nil {
+					return err
+				}
+			}
 			for _, se := range w.Seasons {
 				if _, err := ensureSeason(ctx, tx, target, se); err != nil {
 					return err
@@ -334,10 +343,14 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 // provider seasons it lacks are added, and its own seasons with no
 // provider counterpart stay as they are (passes may point at them).
 func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork, ids string) error {
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, original_title = ?, release_date = ?,
 		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END,
-		updated_at = `+nowSQL+` WHERE id = ?`,
-		w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), ids, nullJSON(w.Metadata), nullJSON(w.Metadata), workID); err != nil {
+		titles = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+		w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), ids, nullJSON(w.Metadata), nullJSON(w.Metadata), titles, workID); err != nil {
 		return err
 	}
 	for _, se := range w.Seasons {

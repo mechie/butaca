@@ -78,12 +78,12 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		it.EntryID, it.Type, it.Title = entryID.Int64, typ.String, title.String
 		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, int(score.Int64)
 		return it, err
-	}, `SELECT w.id, coalesce(cw.position, 0), l.entry_id, w.type, w.title, w.release_year,
+	}, `SELECT w.id, coalesce(cw.position, 0), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
 			l.status, l.ongoing, l.score
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?
 		WHERE cw.collection_id = ?
-		ORDER BY cw.position IS NULL, cw.position, w.release_date, w.title`, userID, id)
+		ORDER BY `+collectionOrder(ctx), userID, id)
 	return c, items, err
 }
 
@@ -192,6 +192,12 @@ func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64
 	return err
 }
 
+// collectionOrder orders a collection's works (cw, w) as its page shows
+// them, so a move swaps the neighbours the viewer sees.
+func collectionOrder(ctx context.Context) string {
+	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w")
+}
+
 // RemoveFromCollection takes a work out of one of the user's collections.
 func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
@@ -212,7 +218,7 @@ func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, work
 			return err
 		}
 		ids, err := queryList(ctx, tx, scanID, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
-			WHERE cw.collection_id = ? ORDER BY cw.position IS NULL, cw.position, w.release_date, w.title`, collectionID)
+			WHERE cw.collection_id = ? ORDER BY `+collectionOrder(ctx), collectionID)
 		if err != nil {
 			return err
 		}

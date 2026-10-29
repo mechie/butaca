@@ -2,8 +2,8 @@
 {{with .Data.Entry}}
 <header class="item">
   {{with .Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
-  <h1>{{.Work.Title}}</h1>
-  {{with .Work.OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <h1>{{.Work.Shown}}</h1>
+  {{with .Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}{{if .InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}</p>
 </header>
 <p role="status">{{t "share.in_library"}} <a href="/entries/{{.ID}}">{{t "share.open"}}</a></p>
@@ -21,8 +21,8 @@
 
 {{with .Data.Work}}
 <header class="item">
-  <h1>{{.Title}}</h1>
-  {{with .OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <h1>{{.TitleIn $.Lang}}</h1>
+  {{with (.OtherTitlesIn $.Lang)}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{t (printf "provider.%s" .Source)}}</p>
   {{with .Overview}}<p class="notes">{{.}}</p>{{end}}
 </header>

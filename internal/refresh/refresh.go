@@ -177,14 +177,7 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
-	cw := store.CatalogWork{
-		Type: w.Type, Title: fetched.Title, OriginalTitle: fetched.OriginalTitle, ReleaseDate: fetched.ReleaseDate,
-		Source: j.Source, ExternalIDs: fetched.ExternalIDs, Metadata: fetched.Raw,
-	}
-	for _, se := range fetched.Seasons {
-		cw.Seasons = append(cw.Seasons, store.CatalogSeason{Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs})
-	}
-	if err := r.Store.RefreshWork(ctx, w.ID, cw); err != nil {
+	if err := r.Store.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
 		return err
 	}
 	// A cover dropped at the cap (or never fetched) comes back.

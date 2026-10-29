@@ -374,6 +374,7 @@ func TestSchemaDocExamples(t *testing.T) {
 		14: {"Iron Garden", "A Quiet Engine"},
 		15: {"Salt and Static", "Lanterns at Sea"},
 		16: {"Sam", "Jordan"},
+		17: {"Paper Moons", "Rumb al Nord"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
