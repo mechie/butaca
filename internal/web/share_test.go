@@ -120,6 +120,11 @@ func TestShareRecognized(t *testing.T) {
 	if writes() != before || src.fetches != 1 {
 		t.Errorf("GET /share wrote %d changes, fetched %d times", writes()-before, src.fetches)
 	}
+	// In Catalan, the work's Catalan title, the canonical one under it.
+	ca := *alexC
+	ca.lang = "ca"
+	_, page = shareGet(&ca, url.Values{"url": {"https://www.themoviedb.org/movie/101-northbound"}})
+	contains(t, "Catalan share page", page, "<h1>Rumb al Nord</h1>", `<p class="muted">Northbound</p>`)
 
 	// Saving adds it to the backlog with the recommendation, in one step.
 	entry := alexC.post("/share", form("source", "tmdb", "type", "movie", "id", "101", "then", "backlog",

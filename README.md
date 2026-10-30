@@ -28,10 +28,10 @@ What it does:
 - **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
   server, and an opt-in remote MCP endpoint for Claude on the phone.
 - **Languages**: English and Catalan (Settings → Language, or the
-  browser's).
+  browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
 
-Not yet: BoardGameGeek (waiting on an API token), provider metadata in
-Catalan, a CSV import.
+Not yet: BoardGameGeek (waiting on an API token), Catalan descriptions,
+a CSV import.
 
 ## Commands
 
@@ -105,7 +105,9 @@ With several users, add `-login <login>`; against a snapshot, run
 | `schema` | `docs/schema.md`, for writing SQL |
 | `query` | one read-only SQL statement (100 rows by default, at most 1000; 10 s) |
 
-The task tools only return the `-login` user's rows; `query` reads the
+Titles are in the user's language setting (Settings → Language) where
+TMDB has one, and a title in any language finds an entry. The task tools
+only return the `-login` user's rows; `query` reads the
 whole file, as `butaca sql` does (anyone who can run it can run that).
 Output is tab-separated text, sorted deterministically. Logs go to stderr.
 

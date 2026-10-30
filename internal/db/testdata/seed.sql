@@ -85,3 +85,6 @@ INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1);
 INSERT INTO year_ranks (user_id, year, entry_id, rank) VALUES
   (1, 2024, 2, 'V'), (1, 2024, 19, 'k'), (1, 2024, 1, 'a'),
   (2, 2024, 18, 'V');
+
+-- The movie has a Catalan title (from TMDB, in a real library).
+UPDATE works SET titles = '{"ca": "Rumb al Nord"}' WHERE id = 9;

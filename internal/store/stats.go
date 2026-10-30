@@ -361,7 +361,7 @@ func (s *Store) MostRepeated(ctx context.Context, userID int64, year, limit int)
 		var x Repeated
 		return x, r.Scan(&x.EntryID, &x.Type, &x.Title, &x.Season, &x.Times)
 	}, `WITH `+repeatPasses+`
-	SELECT rp.entry_id, w.type, w.title, coalesce(s.title, ''),
+	SELECT rp.entry_id, w.type, `+shownTitle(ctx, "w")+`, coalesce(s.title, ''),
 		count(*) + sum(rp.is_repeat) AS times
 	FROM rp
 	JOIN library_entries e ON e.id = rp.entry_id
@@ -369,7 +369,7 @@ func (s *Store) MostRepeated(ctx context.Context, userID int64, year, limit int)
 	LEFT JOIN works s ON s.id = rp.season_work_id
 	GROUP BY rp.entry_id, rp.season_work_id
 	HAVING times >= 2`+having+`
-	ORDER BY times DESC, w.title COLLATE NOCASE, s.sort_index
+	ORDER BY times DESC, `+byTitle(ctx, "w")+`, s.sort_index
 	LIMIT ?`, args...)
 }
 
@@ -414,7 +414,7 @@ func (s *Store) BoardGames(ctx context.Context, userID int64, year int) (BoardGa
 		outcome string
 		won     bool
 	}
-	q := `SELECT pl.entry_id, w.title, coalesce(pl.year, 0), coalesce(pl.outcome, 'competitive'),
+	q := `SELECT pl.entry_id, ` + shownTitle(ctx, "w") + `, coalesce(pl.year, 0), coalesce(pl.outcome, 'competitive'),
 		coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0)
 		FROM plays pl
 		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
@@ -596,7 +596,7 @@ func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]Stal
 		var x StalledPass
 		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear)
 	}, `SELECT * FROM (
-		SELECT p.id, p.entry_id, w.type, w.title, coalesce(s.title, '') AS season, p.status,
+		SELECT p.id, p.entry_id, w.type, `+shownTitle(ctx, "w")+` AS title, coalesce(s.title, '') AS season, p.status,
 			max(coalesce(p.started_year, 0), coalesce((SELECT max(a.year) FROM activity a
 				WHERE a.entry_id = p.entry_id AND a.deleted_at IS NULL AND (a.pass_id IS NULL OR a.pass_id = p.id)), 0)) AS last
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id

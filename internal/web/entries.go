@@ -247,7 +247,12 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := url.Values{}
+	// A provider work's title is read-only (saving ignores it), so it
+	// shows in the viewer's language; a custom work has only its own.
 	f.Set("title", e.Work.Title)
+	if !e.Work.IsCustom {
+		f.Set("title", e.Work.Shown())
+	}
 	f.Set("original_title", e.Work.OriginalTitle)
 	f.Set("notes", e.Notes)
 	if e.Score != 0 {
@@ -307,7 +312,7 @@ func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_entry", e.Work.Title, entryURL(id))
+	s.confirm(w, r, "confirm.delete_entry", e.Work.Shown(), entryURL(id))
 }
 
 func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
@@ -657,7 +662,7 @@ func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_pass", e.Work.Title, entryURL(e.ID))
+	s.confirm(w, r, "confirm.delete_pass", e.Work.Shown(), entryURL(e.ID))
 }
 
 func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {

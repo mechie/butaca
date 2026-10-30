@@ -2,6 +2,7 @@ package refresh
 
 import (
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -56,6 +57,70 @@ func TestSweepAiringShows(t *testing.T) {
 		if got[k] != at {
 			t.Errorf("%s at %q, want %q", k, got[k], at)
 		}
+	}
+}
+
+func TestSweepBackfillsTitles(t *testing.T) {
+	src := &fakeTMDB{}
+	r, st, d, now := setup(t, src)
+	ctx := t.Context()
+	var untitled []int64
+	for i := range 3 {
+		a := addShow(t, st, d, 301+i, 10)
+		untitled = append(untitled, a.WorkID)
+	}
+	titled := addShow(t, st, d, 310, 10)
+	noSnapshot := addShow(t, st, d, 311, 10)
+	custom := addShow(t, st, d, 312, 10)
+	trashed := addShow(t, st, d, 313, 10)
+	for _, q := range []string{
+		`UPDATE works SET titles = NULL WHERE parent_id IS NULL AND id <> ` + strconv.FormatInt(titled.WorkID, 10),
+		`UPDATE works SET metadata = NULL WHERE id = ` + strconv.FormatInt(noSnapshot.WorkID, 10),
+		`UPDATE works SET is_custom = 1 WHERE id = ` + strconv.FormatInt(custom.WorkID, 10),
+		`UPDATE works SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ` + strconv.FormatInt(trashed.WorkID, 10),
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.UntitledTMDBWorks(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ID != untitled[0] || got[2].ID != untitled[2] {
+		t.Fatalf("untitled works %+v, want %v", got, untitled)
+	}
+	// A slice of two a day, twelve hours apart, oldest first.
+	defer func(e time.Duration) { sweepEvery[titlesBackfill] = e }(sweepEvery[titlesBackfill])
+	sweepEvery[titlesBackfill] = 12 * time.Hour
+	if err := r.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := queryJobs(d, KindRefresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		workKey(untitled[0]): now.UTC().Format("2006-01-02T15:04:05Z"),
+		workKey(untitled[1]): now.Add(12 * time.Hour).UTC().Format("2006-01-02T15:04:05Z"),
+	}
+	if len(jobs) != len(want) {
+		t.Fatalf("queued %v, want %v", jobs, want)
+	}
+	for k, at := range want {
+		if jobs[k] != at {
+			t.Errorf("%s at %q, want %q", k, jobs[k], at)
+		}
+	}
+	*now = now.Add(13 * time.Hour)
+	runJobs(t, r)
+	var titles string
+	d.QueryRow(`SELECT titles FROM works WHERE id = ?`, untitled[0]).Scan(&titles)
+	if titles != `{"ca":"Llunes de Paper"}` {
+		t.Errorf("titles after the backfill: %q", titles)
+	}
+	if got, _ := st.UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
+		t.Errorf("still untitled: %+v", got)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
@@ -28,9 +29,46 @@ type reviewCandidate struct {
 	store.MatchCandidate
 	Percent int   // the score, as a percentage (may pass 100 with a year or author match)
 	EntryID int64 // the user already has this work: picking merges
+	// LocalTitle and LocalOverview are in the viewer's language, when it
+	// isn't the catalog's and the source has them; shown, never scored.
+	LocalTitle, LocalOverview string
 }
 
 func percent(score float64) int { return int(math.Round(score * 100)) }
+
+// localizeCandidates gives search results their titles and overviews in
+// the viewer's language, from the same search asked in it, if the source
+// can. Scores stay on the catalog's language: they compare against the
+// import's titles. One more request; a failure just leaves them as they
+// are.
+func (s *server) localizeCandidates(ctx context.Context, src provider.Source, typ, query string, found []reviewCandidate) {
+	lang := i18n.LangFrom(ctx)
+	l, ok := src.(provider.Localizer)
+	if lang == i18n.Default || !ok || !l.SearchesIn(lang) || len(found) == 0 {
+		return
+	}
+	local, err := src.Search(provider.WithLang(ctx, lang), typ, query)
+	if err != nil {
+		s.Log.Warn("review: localized search failed", "source", src.ID(), "lang", lang, "err", err)
+		return
+	}
+	byID := map[string]provider.Candidate{}
+	for _, c := range local {
+		byID[c.ID] = c
+	}
+	for i, f := range found {
+		c, ok := byID[f.ID]
+		if !ok {
+			continue
+		}
+		if c.Title != f.Title {
+			found[i].LocalTitle = c.Title
+		}
+		if c.Overview != f.Overview {
+			found[i].LocalOverview = c.Overview
+		}
+	}
+}
 
 func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
@@ -125,6 +163,9 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 				ReleaseDate: res.ReleaseDate, Hint: res.Hint, Overview: res.Overview}
 			mc.Score = match.Score(subject, mc)
 			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: res.EntryID}
+		}
+		if src != nil {
+			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
 		data["Results"], data["Searched"] = found, true
 		if src != nil {

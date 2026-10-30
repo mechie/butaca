@@ -55,7 +55,7 @@
     {{with .Data.Duplicates}}
     <div class="warning" role="alert">
       <p>{{t "add.duplicate"}}</p>
-      <ul>{{range .}}<li><a href="/entries/{{.ID}}">{{.Work.Title}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
+      <ul>{{range .}}<li><a href="/entries/{{.ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
       <p>{{t "add.duplicate_anyway"}}</p>
       <input type="hidden" name="confirm" value="1">
     </div>

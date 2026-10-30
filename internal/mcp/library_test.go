@@ -399,3 +399,31 @@ func TestLibraryServer(t *testing.T) {
 		t.Errorf("schema resource: %.200s", r.Result)
 	}
 }
+
+// TestTitlesInUserLanguage: titles follow the user's language setting,
+// and a title in any language finds the entry.
+func TestTitlesInUserLanguage(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+	if l.User.Lang != "" {
+		t.Fatalf("lang %q", l.User.Lang)
+	}
+	// In English, the canonical title; the Catalan one still finds it.
+	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t", "1 entries.")
+	got := call(t, l, "entry", `{"title":"Rumb al Nord"}`, false)
+	if !strings.HasPrefix(got, "Northbound (movie, 2024), entry 9\n") || strings.Contains(got, "title in English") {
+		t.Errorf("English entry:\n%s", got)
+	}
+
+	l.User.Lang = "ca"
+	wantLines(t, call(t, l, "search_library", `{"title":"north"}`, false), "9\tRumb al Nord\tmovie\t2024\tdone\t6\t2024\t")
+	got = call(t, l, "entry", `{"id":9}`, false)
+	if !strings.HasPrefix(got, "Rumb al Nord (movie, 2024), entry 9\n") {
+		t.Errorf("Catalan entry:\n%s", got)
+	}
+	wantLines(t, got, "title in English: Northbound")
+	wantLines(t, call(t, l, "year_summary", `{"year":2024,"type":"movie"}`, false), "\t9\tRumb al Nord\tdone\t6\t2024-06-14")
+	// A language Butaca doesn't have: the canonical title.
+	l.User.Lang = "xx"
+	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t")
+}
