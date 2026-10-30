@@ -13,8 +13,8 @@ What it does:
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
-  Podcast Index, BoardGameGeek (board games). A slow background sweep keeps anime and airing shows'
-  seasons up to date.
+  Podcast Index, BoardGameGeek (board games). A slow background sweep
+  keeps anime and airing shows' seasons up to date.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers
