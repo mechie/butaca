@@ -30,7 +30,7 @@ func TestParse(t *testing.T) {
 		{"https://comicvine.gamespot.com/glass-harbor/4050-4001/", Link{Site: "comicvine", Source: "comicvine", Kind: KindID, Ref: "4001", Type: "comic", Query: "glass harbor"}},
 		{"https://comicvine.gamespot.com/glass-harbor-1/4000-5555/", Link{Site: "comicvine", Type: "comic", Query: "glass harbor 1"}},
 		{"https://podcastindex.org/podcast/5001", Link{Site: "podcastindex", Source: "podcastindex", Kind: KindID, Ref: "5001", Type: "podcast"}},
-		{"https://boardgamegeek.com/boardgame/12345/harbor-masters", Link{Site: "bgg", Ref: "12345", Type: "board_game", Query: "harbor masters"}},
+		{"https://boardgamegeek.com/boardgame/12345/harbor-masters", Link{Site: "bgg", Source: "bgg", Kind: KindID, Ref: "12345", Type: "board_game", Query: "harbor masters"}},
 		{"https://letterboxd.com/film/northbound-2024/", Link{Site: "letterboxd", Type: "movie", Query: "northbound"}},
 		{"https://letterboxd.com/alex/film/northbound/", Link{Site: "letterboxd", Type: "movie", Query: "northbound"}},
 		{"https://boxd.it/abc1", Link{Site: "letterboxd", Type: "movie"}},
@@ -57,7 +57,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("Parse(%q) = %+v", bad, got)
 		}
 	}
-	if !Parse("https://www.themoviedb.org/movie/101").Recognized() || Parse("https://boardgamegeek.com/boardgame/12345").Recognized() {
+	if !Parse("https://www.themoviedb.org/movie/101").Recognized() || Parse("https://letterboxd.com/film/northbound/").Recognized() {
 		t.Error("Recognized")
 	}
 	if Parse("https://boardgamegeek.com/boardgame/12345").BGGID() != "12345" || Parse("https://www.themoviedb.org/movie/101").BGGID() != "" {

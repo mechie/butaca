@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<items total="5" termsofuse="https://boardgamegeek.com/xmlapi/termsofuse">
+	<item type="boardgameexpansion" id="9002">
+		<name type="primary" value="Harbor Lights: Tidewater"/>
+		<yearpublished value="2021" />
+	</item>
+	<item type="boardgame" id="9003">
+		<name type="alternate" value="Harbor Lights"/>
+		<yearpublished value="0" />
+	</item>
+	<item type="boardgame" id="9001">
+		<name type="primary" value="Harbor Lights"/>
+		<yearpublished value="2019" />
+	</item>
+	<item type="rpgitem" id="9004">
+		<name type="primary" value="Harbor Lights Gazetteer"/>
+	</item>
+	<item type="boardgame" id="9001">
+		<name type="alternate" value="Harbor Lights (Second Edition)"/>
+		<yearpublished value="2019" />
+	</item>
+</items>

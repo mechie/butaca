@@ -29,6 +29,7 @@ func TestSourceFor(t *testing.T) {
 		{work("comic", `{"comicvine": 4001, "comicvine_url": "https://comicvine.gamespot.com/x/4050-4001/"}`), "https://comicvine.gamespot.com/x/4050-4001/"},
 		{work("comic", `{"comicvine": 4001, "comicvine_url": "javascript:alert(1)"}`), "https://comicvine.gamespot.com/volume/4050-4001/"},
 		{work("podcast", `{"podcastindex": 5001}`), "https://podcastindex.org/podcast/5001"},
+		{work("board_game", `{"bgg": 9001}`), "https://boardgamegeek.com/boardgame/9001"},
 		{work("book", `{"hardcover_slug": "a/b?c"}`), "https://hardcover.app/books/a%2Fb%3Fc"},
 		{work("game", `{"igdb": 113112, "steam": "1145360"}`), ""},
 		{work("other", `{}`), ""},

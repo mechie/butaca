@@ -43,12 +43,13 @@ var plan = map[string]struct {
 	sources []string
 	all     bool
 }{
-	"movie":   {sources: []string{"tmdb"}},
-	"show":    {sources: []string{"tmdb"}},
-	"book":    {sources: []string{"hardcover", "openlibrary"}},
-	"game":    {sources: []string{"igdb"}},
-	"comic":   {sources: []string{"anilist", "comicvine"}, all: true},
-	"podcast": {sources: []string{"podcastindex"}},
+	"movie":      {sources: []string{"tmdb"}},
+	"show":       {sources: []string{"tmdb"}},
+	"book":       {sources: []string{"hardcover", "openlibrary"}},
+	"game":       {sources: []string{"igdb"}},
+	"comic":      {sources: []string{"anilist", "comicvine"}, all: true},
+	"podcast":    {sources: []string{"podcastindex"}},
+	"board_game": {sources: []string{"bgg"}},
 }
 
 // Matcher runs match jobs.

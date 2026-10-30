@@ -70,6 +70,9 @@ type Client struct {
 	// OnResponse, if set, sees every response's headers, for providers
 	// that announce their remaining quota (Hardcover, AniList).
 	OnResponse func(status int, h http.Header)
+	// RetryAccepted makes a 202 a "queued, ask again later" (BGG): it is
+	// retried with backoff like a 503, never returned or cached.
+	RetryAccepted bool
 
 	// Now and Sleep are the clock; tests replace them.
 	Now   func() time.Time
@@ -134,6 +137,10 @@ type Request struct {
 	Body     []byte
 	CacheKey string
 	TTL      time.Duration
+	// Check, if set, vets a fresh response before it's cached: a body it
+	// refuses (an error document sent with HTTP 200) is returned as that
+	// error and not cached.
+	Check func(body []byte) error
 }
 
 type freshKey struct{}
@@ -160,6 +167,11 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 	body, err := c.fetch(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if req.Check != nil {
+		if err := req.Check(body); err != nil {
+			return nil, err
+		}
 	}
 	if req.CacheKey != "" && c.Cache != nil && req.TTL > 0 {
 		if err := c.Cache.Put(ctx, c.Name, req.CacheKey, body, c.Now(), req.TTL); err != nil {
@@ -239,6 +251,8 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
 	}
 	switch {
+	case resp.StatusCode == http.StatusAccepted && c.RetryAccepted:
+		return nil, 0, &StatusError{c.Name, resp.StatusCode}
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		return data, 0, nil
 	case resp.StatusCode == http.StatusNotFound:
