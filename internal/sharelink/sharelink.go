@@ -156,8 +156,8 @@ func Parse(raw string) Link {
 		}
 	case host == "boardgamegeek.com":
 		if (at(0) == "boardgame" || at(0) == "boardgameexpansion") && digits.MatchString(at(1)) {
-			// No BGG source yet: added by hand, with the ID kept.
-			set("bgg", "", "", at(1), "board_game", at(2))
+			// Without a BGG token it's added by hand, with the ID kept.
+			set("bgg", "bgg", KindID, at(1), "board_game", at(2))
 		}
 	case host == "letterboxd.com":
 		if at(0) == "film" || (at(1) == "film" && at(2) != "") {

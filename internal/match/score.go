@@ -89,8 +89,9 @@ func Score(s Subject, c store.MatchCandidate) float64 {
 }
 
 // creatorTyped are the types whose candidate hints name the creator
-// (author, podcast host); a game's hint is its platforms.
-var creatorTyped = map[string]bool{"book": true, "comic": true, "podcast": true}
+// (author, podcast host, board game designer); a game's hint is its
+// platforms.
+var creatorTyped = map[string]bool{"book": true, "comic": true, "podcast": true, "board_game": true}
 
 // creatorMatches reports whether a surname of the creator (as the Keep
 // line gave it, maybe several joined by "and" or commas) is in the hint.

@@ -94,13 +94,15 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 	}
 	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		// Custom works stay per add, even with a provider ID kept (a
+		// BoardGameGeek link added by hand).
 		err := tx.QueryRowContext(ctx, `SELECT id FROM works
-			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND CAST(external_ids ->> ? AS TEXT) = ?
+			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
 			ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
 		if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
 			// Maybe a later season of a show already here.
 			err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
-				WHERE p.type = ? AND p.deleted_at IS NULL AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
+				WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
 				ORDER BY p.id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
 		}
 		switch {

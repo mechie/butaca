@@ -140,7 +140,8 @@ func (s *server) addRecommender(r *http.Request, entryID int64) error {
 }
 
 // sharedExternalIDs is what a custom work added from a shared link keeps
-// of it: the BoardGameGeek ID, until BGG is a provider.
+// of it: the BoardGameGeek ID (BGG links land here when BGG isn't
+// configured).
 func sharedExternalIDs(link string) map[string]any {
 	if id, err := strconv.ParseInt(sharelink.Parse(link).BGGID(), 10, 64); err == nil {
 		return map[string]any{"bgg": id}
