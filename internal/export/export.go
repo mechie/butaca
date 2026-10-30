@@ -6,7 +6,7 @@
 // Only the user's own rows go out, plus the shared catalog rows they
 // reference. Trashed rows are included with their deleted_at. Internal
 // tables (change log, jobs, provider cache and state) and raw provider
-// snapshots (works.metadata) are left out.
+// snapshots and titles (works.metadata, works.titles) are left out.
 package export
 
 import (
@@ -128,7 +128,9 @@ var columnExprs = map[string]map[string]string{
 }
 
 var omitColumns = map[string]map[string]bool{
-	"works":   {"metadata_at": true},
+	// titles: provider titles in other languages, re-fetchable like the
+	// snapshot.
+	"works":   {"metadata_at": true, "titles": true},
 	"matches": {"candidates": true, "proposal": true},
 }
 

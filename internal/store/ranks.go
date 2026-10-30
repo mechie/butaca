@@ -65,9 +65,9 @@ func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ str
 	if !oneOf(typ, WorkTypes) {
 		return nil, nil, ErrNotFound
 	}
-	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.type = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.score DESC NULLS LAST, l.title COLLATE NOCASE, l.entry_id`, userID, typ, year)
+		ORDER BY l.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, userID, typ, year)
 	if err != nil {
 		return nil, nil, err
 	}

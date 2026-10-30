@@ -42,7 +42,8 @@ func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, e
 		Seasons: []provider.Season{
 			{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}, {Number: 3, Title: "Season 3"},
 		},
-		Raw: []byte(`{"id":201,"v":2}`),
+		Raw:    []byte(`{"id":201,"v":2}`),
+		Titles: map[string]string{"ca": "Llunes de Paper"},
 	}, nil
 }
 
@@ -78,8 +79,8 @@ func addShow(t *testing.T, st *store.Store, d *sql.DB, tmdbID, ageDays int) stor
 	}
 	a, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{
 		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": tmdbID},
-		Metadata: []byte(`{"id":201}`),
-		Seasons:  []store.CatalogSeason{{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}},
+		Metadata: []byte(`{"id":201}`), Titles: map[string]string{},
+		Seasons: []store.CatalogSeason{{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}},
 	}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -124,12 +125,13 @@ func TestRefreshBeforeTheCap(t *testing.T) {
 	if !src.fresh {
 		t.Error("refresh didn't skip the response cache")
 	}
-	var title, ids, meta string
+	var title, ids, meta, titles string
 	var seasons int
-	d.QueryRow(`SELECT title, external_ids, metadata, (SELECT count(*) FROM works s WHERE s.parent_id = w.id) FROM works w WHERE id = ?`,
-		old.WorkID).Scan(&title, &ids, &meta, &seasons)
-	if title != "Paper Moons (renamed)" || seasons != 3 || meta != `{"id":201,"v":2}` || ids != `{"tmdb":201,"imdb":"tt0000201"}` {
-		t.Errorf("after refresh: %q %s %s, %d seasons", title, ids, meta, seasons)
+	d.QueryRow(`SELECT title, external_ids, metadata, titles, (SELECT count(*) FROM works s WHERE s.parent_id = w.id) FROM works w WHERE id = ?`,
+		old.WorkID).Scan(&title, &ids, &meta, &titles, &seasons)
+	if title != "Paper Moons (renamed)" || seasons != 3 || meta != `{"id":201,"v":2}` || ids != `{"tmdb":201,"imdb":"tt0000201"}` ||
+		titles != `{"ca":"Llunes de Paper"}` {
+		t.Errorf("after refresh: %q %s %s %s, %d seasons", title, ids, meta, titles, seasons)
 	}
 	// Refreshing again right away queues nothing.
 	if err := r.Schedule(t.Context()); err != nil {
@@ -146,14 +148,17 @@ func TestDropPastTheCap(t *testing.T) {
 	a := addShow(t, st, d, 201, 200)
 	cover := filepath.Join(r.Covers.Dir, strconv.FormatInt(a.WorkID, 10)+".jpg")
 	os.WriteFile(cover, []byte("jpg"), 0o600)
+	if _, err := d.Exec(`UPDATE works SET titles = '{"ca":"Llunes de Paper"}' WHERE id = ?`, a.WorkID); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Schedule(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	var meta, path sql.NullString
+	var meta, path, titles sql.NullString
 	var title string
-	d.QueryRow(`SELECT metadata, cover_path, title FROM works WHERE id = ?`, a.WorkID).Scan(&meta, &path, &title)
-	if meta.Valid || path.Valid || title != "Paper Moons" {
-		t.Errorf("after the cap: metadata %v cover %v title %q", meta, path, title)
+	d.QueryRow(`SELECT metadata, cover_path, title, titles FROM works WHERE id = ?`, a.WorkID).Scan(&meta, &path, &title, &titles)
+	if meta.Valid || path.Valid || titles.Valid || title != "Paper Moons" {
+		t.Errorf("after the cap: metadata %v cover %v titles %v title %q", meta, path, titles, title)
 	}
 	if _, err := os.Stat(cover); !os.IsNotExist(err) {
 		t.Error("cover file kept")

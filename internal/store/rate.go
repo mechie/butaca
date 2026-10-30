@@ -93,7 +93,7 @@ type RateQueue struct {
 
 // rateCards is a CTE named cards: the user's cards matching f, cursor
 // aside. Its columns match scanRateCard, with d, kind and id first.
-func rateCards(userID int64, f RateFilter) (string, []any) {
+func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) {
 	var passWhere, gameWhere []string
 	var passArgs, gameArgs []any
 	if f.Type != "" {
@@ -120,7 +120,7 @@ func rateCards(userID int64, f RateFilter) (string, []any) {
 	}
 	q := `WITH cards AS (
 		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
-			p.entry_id, w.type, w.title, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
+			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
 			coalesce(s.title, ''), p.status, p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
 			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
 			coalesce(p.format, ''), coalesce(p.platform, ''), 0
@@ -132,7 +132,7 @@ func rateCards(userID int64, f RateFilter) (string, []any) {
 			AND p.status IN ('done', 'dropped') AND w.type <> 'board_game'` + and(passWhere) + `
 		UNION ALL
 		SELECT coalesce(max(pl.date), ''), 'e', e.id,
-			e.id, w.type, w.title, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
+			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
 			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', count(*)
 		FROM library_entries e
 		JOIN works w ON w.id = e.work_id
@@ -158,7 +158,7 @@ func scanRateCard(r scanner) (RateCard, error) {
 // with counts.
 func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (RateQueue, error) {
 	var out RateQueue
-	cte, args := rateCards(userID, f)
+	cte, args := rateCards(ctx, userID, f)
 	after, afterArgs := "1", []any(nil)
 	if f.After.ID != 0 {
 		after = "(d, kind, id) < (?, ?, ?)"
@@ -184,7 +184,7 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 // RateCard returns one of the user's cards by kind and ID, whatever its
 // score or the filter (to confirm what was just scored).
 func (s *Store) RateCard(ctx context.Context, userID int64, kind string, id int64) (RateCard, error) {
-	cte, args := rateCards(userID, RateFilter{})
+	cte, args := rateCards(ctx, userID, RateFilter{})
 	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
 		append(args, kind, id)...))
 	if errors.Is(err, sql.ErrNoRows) {

@@ -13,7 +13,9 @@ import (
 // airs or is announced, monthly otherwise, so a sequel announced years
 // later turns up), and TMDB shows still in production are re-fetched
 // weekly for new seasons. Films, books and games don't change enough to
-// spend requests on.
+// spend requests on. TMDB works added before titles in other languages
+// were fetched get an ordinary refresh too, a bounded number a day,
+// until none are left (titlesBackfill).
 //
 // Each source gets a small, steady slice of its budget: at most one job
 // per its interval, spread over the day, so background work never comes
@@ -30,7 +32,12 @@ const (
 var sweepEvery = map[string]time.Duration{
 	"anilist": 20 * time.Minute, // ≤ 72 walks a day
 	"tmdb":    5 * time.Minute,  // ≤ 288 refreshes a day
+	// TMDB works with no titles in other languages yet: 2 requests each.
+	titlesBackfill: 24 * time.Hour / 200, // ≤ 200 refreshes a day
 }
+
+// titlesBackfill names the backfill's slice of the TMDB budget.
+const titlesBackfill = "tmdb-titles"
 
 // sweep queues today's slice for each source.
 func (r *Refresher) sweep(ctx context.Context) error {
@@ -53,6 +60,16 @@ func (r *Refresher) sweep(ctx context.Context) error {
 			return err
 		}
 		err = r.spread(ctx, "tmdb", shows, func(w store.WorkRef) (string, any) {
+			return KindRefresh, refreshJob{w.ID, "tmdb"}
+		})
+		if err != nil {
+			return err
+		}
+		untitled, err := r.Store.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
+		if err != nil {
+			return err
+		}
+		err = r.spread(ctx, titlesBackfill, untitled, func(w store.WorkRef) (string, any) {
 			return KindRefresh, refreshJob{w.ID, "tmdb"}
 		})
 		if err != nil {

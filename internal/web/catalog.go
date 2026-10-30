@@ -44,7 +44,11 @@ type result struct {
 
 // search runs the add page's provider search, if the form asks for one.
 // It returns the results, or a message ID explaining why there are none.
+// It asks in the viewer's language: the results are only read. (The
+// review page's searches stay in English: the matcher scores them
+// against the import's titles.)
 func (s *server) search(r *http.Request, typ, query, srcID string) (src provider.Source, results []result, problem string) {
+	r = r.WithContext(provider.WithLang(r.Context(), reqCtx(r.Context()).printer.Lang))
 	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcID)
 }
 
@@ -140,16 +144,8 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 // starts what a new work needs: its follow-up jobs (an anime show's
 // season walk) and its cover.
 func (s *server) addFetched(r *http.Request, src provider.Source, typ string, work *provider.Work, backlog bool) (store.Added, error) {
-	cw := store.CatalogWork{
-		Type: typ, Title: work.Title, OriginalTitle: work.OriginalTitle, ReleaseDate: work.ReleaseDate,
-		Source: src.ID(), ExternalIDs: work.ExternalIDs, Metadata: work.Raw,
-	}
-	for _, se := range work.Seasons {
-		cw.Seasons = append(cw.Seasons, store.CatalogSeason{
-			Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs,
-		})
-	}
-	added, err := s.store.AddFromCatalog(r.Context(), userID(r), cw, backlog)
+	added, err := s.store.AddFromCatalog(r.Context(), userID(r), store.CatalogFrom(typ, src.ID(), work), backlog)
+
 	if err != nil {
 		return added, err
 	}

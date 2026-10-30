@@ -54,13 +54,15 @@ var unaudited = map[string]bool{
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats
-// change_log.at, and works.metadata (with its fetch time) is a provider
-// snapshot that can be fetched again. An update that changes only these
-// isn't logged.
+// change_log.at, and works.metadata (with its fetch time) and
+// works.titles are provider data that can be fetched again (change_log
+// rows are kept forever; TMDB's terms allow 6 months). An update that
+// changes only these isn't logged.
 var auditSkipColumns = map[string]bool{
 	"updated_at":  true,
 	"metadata":    true,
 	"metadata_at": true,
+	"titles":      true,
 }
 
 // jsonColumns hold JSON and are logged as JSON rather than as strings.

@@ -3,8 +3,8 @@
 {{$here := printf "/entries/%d" $e.ID}}
 <header class="item">
   {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
-  <h1>{{$e.Work.Title}}</h1>
-  {{with $e.Work.OriginalTitle}}<p class="muted">{{.}}</p>{{end}}
+  <h1>{{$e.Work.Shown}}</h1>
+  {{with $e.Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">
     {{typ $e.Work.Type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
     {{with $row.Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}

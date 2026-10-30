@@ -22,26 +22,27 @@ type TrashItem struct {
 
 // trashKinds maps a kind to its table and the query listing its deleted
 // rows. Rows whose parent is itself in the Trash are left out: restoring
-// the parent brings them back.
+// the parent brings them back. {title} stands for the work's shown title
+// (trashList).
 var trashKinds = map[string]struct{ table, list string }{
-	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, w.title AS label, '' AS detail, e.id AS entry_id, e.deleted_at AS deleted_at
+	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, {title} AS label, '' AS detail, e.id AS entry_id, e.deleted_at AS deleted_at
 		FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND e.deleted_at IS NOT NULL AND e.merged_into IS NULL`},
-	"pass": {"passes", `SELECT 'pass' AS kind, p.id AS id, w.title AS label,
+	"pass": {"passes", `SELECT 'pass' AS kind, p.id AS id, {title} AS label,
 		trim(coalesce(s.title, '') || ' ' || coalesce(p.started, '') || '–' || coalesce(p.finished, '')) AS detail,
 		e.id AS entry_id, p.deleted_at AS deleted_at
 		FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE e.user_id = ?1 AND p.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, w.title AS label, a.date AS detail, e.id AS entry_id, a.deleted_at AS deleted_at
+	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, {title} AS label, a.date AS detail, e.id AS entry_id, a.deleted_at AS deleted_at
 		FROM activity a JOIN library_entries e ON e.id = a.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND a.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"recommendation": {"recommendations", `SELECT 'recommendation' AS kind, r.id AS id, w.title AS label, coalesce(pe.name, r.free_text, '') AS detail,
+	"recommendation": {"recommendations", `SELECT 'recommendation' AS kind, r.id AS id, {title} AS label, coalesce(pe.name, r.free_text, '') AS detail,
 		e.id AS entry_id, r.deleted_at AS deleted_at
 		FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id
 		LEFT JOIN people pe ON pe.id = r.person_id
 		WHERE e.user_id = ?1 AND r.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"play": {"plays", `SELECT 'play' AS kind, pl.id AS id, w.title AS label, coalesce(pl.date, '') AS detail,
+	"play": {"plays", `SELECT 'play' AS kind, pl.id AS id, {title} AS label, coalesce(pl.date, '') AS detail,
 		e.id AS entry_id, pl.deleted_at AS deleted_at
 		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND pl.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
@@ -59,12 +60,17 @@ var trashKinds = map[string]struct{ table, list string }{
 func (s *Store) Trash(ctx context.Context, userID int64) ([]TrashItem, error) {
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(trashKinds)) {
-		parts = append(parts, trashKinds[k].list)
+		parts = append(parts, trashList(ctx, k))
 	}
 	return queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
 		var t TrashItem
 		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.EntryID, &t.DeletedAt)
 	}, `SELECT * FROM (`+strings.Join(parts, "\nUNION ALL\n")+`) ORDER BY deleted_at DESC, id DESC`, userID)
+}
+
+// trashList is the listing query of a kind of trashed row.
+func trashList(ctx context.Context, kind string) string {
+	return strings.ReplaceAll(trashKinds[kind].list, "{title}", shownTitle(ctx, "w"))
 }
 
 // Restore takes a row out of the Trash.
@@ -77,7 +83,7 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		// Reuse the listing query to check the row is the user's and in
 		// the Trash.
 		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (`+k.list+`) WHERE id = ?2`, userID, id).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (`+trashList(ctx, kind)+`) WHERE id = ?2`, userID, id).Scan(&n); err != nil {
 			return err
 		}
 		if n == 0 {

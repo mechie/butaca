@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}
-<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Title}}</a></p>
+<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a></p>
 <form method="post" action="{{with .Data.Pass}}/passes/{{.ID}}/edit{{else}}/entries/{{$e.ID}}/log{{end}}" class="stack">
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}

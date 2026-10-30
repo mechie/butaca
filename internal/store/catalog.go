@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
 )
 
 // CatalogWork is a work from a metadata provider, ready to store.
@@ -21,6 +22,40 @@ type CatalogWork struct {
 	ExternalIDs   map[string]any // must include ExternalIDs[Source]
 	Metadata      json.RawMessage
 	Seasons       []CatalogSeason
+	// Titles in other languages, by locale (works.titles); nil leaves the
+	// stored ones as they are.
+	Titles map[string]string
+}
+
+// CatalogFrom is the work a source fetched, ready to store as typ.
+func CatalogFrom(typ, source string, w *provider.Work) CatalogWork {
+	cw := CatalogWork{
+		Type: typ, Title: w.Title, OriginalTitle: w.OriginalTitle, ReleaseDate: w.ReleaseDate,
+		Source: source, ExternalIDs: w.ExternalIDs, Metadata: w.Raw, Titles: w.Titles,
+	}
+	for _, se := range w.Seasons {
+		cw.Seasons = append(cw.Seasons, CatalogSeason{
+			Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs,
+		})
+	}
+	return cw
+}
+
+// titlesJSON is w.Titles for works.titles: nil (leave as is) when there
+// are none to store, else a JSON object of those that differ from the
+// title.
+func (w CatalogWork) titlesJSON() (any, error) {
+	if w.Titles == nil {
+		return nil, nil
+	}
+	keep := map[string]string{}
+	for loc, t := range w.Titles {
+		if t != "" && t != w.Title {
+			keep[loc] = t
+		}
+	}
+	b, err := json.Marshal(keep)
+	return string(b), err
 }
 
 // CatalogSeason is one season of a provider show.
@@ -53,6 +88,10 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 	if err != nil {
 		return a, err
 	}
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return a, err
+	}
 	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT id FROM works
@@ -67,9 +106,9 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			a.Created = true
-			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, is_custom)
-				VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, 0)`,
-				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata))
+			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, titles, is_custom)
+				VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, ?, 0)`,
+				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata), titles)
 			if err != nil {
 				return err
 			}
@@ -78,6 +117,11 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 			}
 		case err != nil:
 			return err
+		case titles != nil:
+			// Already in the catalog: fill titles it never had.
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, a.WorkID); err != nil {
+				return err
+			}
 		}
 		for _, se := range w.Seasons {
 			id, err := ensureSeason(ctx, tx, a.WorkID, se)
@@ -217,9 +261,10 @@ func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, err
 	return w, err
 }
 
-// RefreshWork stores newly fetched provider data for a work: titles,
-// release date, IDs (merged), the snapshot, and any new seasons. Seasons
-// that went away are kept: passes may point at them.
+// RefreshWork stores newly fetched provider data for a work: titles
+// (other languages' too, when w has them), release date, IDs (merged),
+// the snapshot, and any new seasons. Seasons that went away are kept:
+// passes may point at them.
 func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
 		return fmt.Errorf("refresh of work %d: no title", workID)
@@ -228,11 +273,16 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 	if err != nil {
 		return err
 	}
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
-			external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+			external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`,
+			titles = coalesce(?, titles), updated_at = `+nowSQL+`
 			WHERE id = ? AND is_custom = 0`,
-			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), workID)); err != nil {
+			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), titles, workID)); err != nil {
 			return err
 		}
 		for _, se := range w.Seasons {
@@ -244,10 +294,25 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 	})
 }
 
-// DropProviderData forgets a work's provider snapshot and cover (when it
-// can't be refreshed in time, under TMDB's terms). Titles, IDs and every
-// bit of user data stay.
+// DropProviderData forgets a work's provider snapshot, cover and titles
+// in other languages (when it can't be refreshed in time, under TMDB's
+// terms). Its title, IDs and every bit of user data stay.
 func (s *Store) DropProviderData(ctx context.Context, workID int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
-		updated_at = `+nowSQL+` WHERE id = ?`, workID))
+		titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID))
+}
+
+// UntitledTMDBWorks returns live, top-level TMDB works with a snapshot
+// but no titles in other languages yet (added before they were fetched),
+// oldest first, at most limit: for the refresh's backfill. It doesn't
+// select by age, unlike ProviderWorks, whose works past the age limit
+// are dropped.
+func (s *Store) UntitledTMDBWorks(ctx context.Context, limit int) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
+		var w WorkRef
+		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
+		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL AND titles IS NULL
+		ORDER BY id LIMIT ?`, limit)
 }

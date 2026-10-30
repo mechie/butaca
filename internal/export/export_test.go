@@ -33,6 +33,7 @@ INSERT INTO works (id, type, title, external_ids, metadata, metadata_at, is_cust
   (17, 'movie', 'Trashed Movie', '{}', NULL, NULL, 1);
 UPDATE works SET parent_id = 10, sort_index = 1 WHERE id = 11;
 UPDATE works SET parent_id = 10, sort_index = 2 WHERE id = 12;
+UPDATE works SET titles = '{"ca": "Llums del Port"}' WHERE id = 10;
 
 INSERT INTO people (id, user_id, name) VALUES (20, 1, 'Sam'), (21, 2, 'Robin Friend');
 INSERT INTO people (id, user_id, name, merged_into, deleted_at) VALUES (22, 1, 'Sammy', 20, '2026-10-02T00:00:00Z');
@@ -178,6 +179,9 @@ func TestJSON(t *testing.T) {
 	}
 	if _, ok := show["metadata_at"]; ok {
 		t.Error("metadata_at exported")
+	}
+	if _, ok := show["titles"]; ok {
+		t.Error("provider titles exported")
 	}
 	if _, ok := show["release_year"]; ok {
 		t.Error("generated column exported")

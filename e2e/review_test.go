@@ -29,6 +29,9 @@ func fakeTMDB(t *testing.T) *httptest.Server {
 		"/tv/201": `{"id":201,"name":"Paper Moons","first_air_date":"2022-04-01","seasons":[
 			{"id":3001,"season_number":1,"name":"Season 1","air_date":"2022-04-01"},
 			{"id":3002,"season_number":2,"name":"Season 2","air_date":"2024-05-10"}]}`,
+		// A fetch also asks for the Catalan title. The show's is the same.
+		"/movie/101 ca-ES": `{"id":101,"title":"Rumb al Nord","release_date":"2024-03-08"}`,
+		"/tv/201 ca-ES":    `{"id":201,"name":"Paper Moons","first_air_date":"2022-04-01"}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer e2e-tmdb-token" {
@@ -38,6 +41,8 @@ func fakeTMDB(t *testing.T) *httptest.Server {
 		key := r.URL.Path
 		if strings.HasPrefix(key, "/search/") {
 			key += "?" + r.URL.Query().Get("query")
+		} else if lang := r.URL.Query().Get("language"); lang != "en-US" {
+			key += " " + lang
 		}
 		body, ok := responses[key]
 		if !ok {
@@ -155,4 +160,15 @@ func TestReviewQueue(t *testing.T) {
 	}
 	s.wantContains("main", "Season 2")
 	s.wantContains("main", "Gave up")
+
+	// With the UI in Catalan, Northbound shows TMDB's Catalan title, the
+	// canonical one under it, and the library finds it by either.
+	s.open("/settings")
+	s.set(`form[action="/settings"] select[name=locale]`, "ca")
+	s.tapToLoad(`form[action="/settings"] button`)
+	s.open("/library?q=northbound")
+	s.wantContains(`main a.title[href^="/entries/"]`, "Rumb al Nord")
+	s.tapToLoad(`main a.title[href^="/entries/"]`)
+	s.wantText("header.item h1", "Rumb al Nord")
+	s.wantText("header.item p.muted", "Northbound")
 }

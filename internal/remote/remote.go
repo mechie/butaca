@@ -155,7 +155,7 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	lib := &mcp.Library{DB: h.DB, User: mcp.User{ID: g.UserID, DisplayName: g.UserName}}
+	lib := &mcp.Library{DB: h.DB, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
 	srv := lib.NewRemoteServer(h.Version)
 	srv.Timeout = h.Timeout
 	srv.Log = h.Log.With("user_id", g.UserID, "grant_id", g.ID)

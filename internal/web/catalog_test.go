@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,13 +16,18 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 )
 
-// fakeSource is a provider with two shows and a movie.
+// fakeSource is a provider with two shows and a movie. Like TMDB, it
+// searches in the language provider.WithLang asks for, and a fetch
+// carries the work's Catalan title.
 type fakeSource struct {
-	err error
+	err   error
+	langs []string // each search's language
 }
 
 func (f *fakeSource) ID() string      { return "tmdb" }
 func (f *fakeSource) Types() []string { return []string{"movie", "show"} }
+
+func (f *fakeSource) SearchesIn(lang string) bool { return lang == "ca" }
 
 var fakeWorks = map[string]provider.Work{
 	"201": {Candidate: provider.Candidate{Source: "tmdb", ID: "201", Type: "show", Title: "Paper Moons",
@@ -31,19 +37,23 @@ var fakeWorks = map[string]provider.Work{
 			{Number: 1, Title: "Season 1", ReleaseDate: "2022-04-01", ExternalIDs: map[string]any{"tmdb": 3001}},
 			{Number: 2, Title: "Season 2", ReleaseDate: "2024-05-10", ExternalIDs: map[string]any{"tmdb": 3002}},
 		},
-		Raw: []byte(`{"id":201}`)},
+		Raw: []byte(`{"id":201}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
 	"101": {Candidate: provider.Candidate{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound", ReleaseDate: "2024-03-08"},
-		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`)},
+		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
 }
 
 func (f *fakeSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	lang := provider.LangFrom(ctx)
+	f.langs = append(f.langs, lang)
 	var out []provider.Candidate
 	for _, w := range fakeWorks {
-		if w.Type == typ && strings.Contains(strings.ToLower(w.Title), strings.ToLower(query)) {
-			out = append(out, w.Candidate)
+		c := w.Candidate
+		c.Title = w.TitleIn(lang)
+		if w.Type == typ && strings.Contains(strings.ToLower(c.Title), strings.ToLower(query)) {
+			out = append(out, c)
 		}
 	}
 	return out, nil
@@ -140,4 +150,58 @@ func TestSearchAndAdd(t *testing.T) {
 			t.Errorf("%v: %d", f, w.Code)
 		}
 	}
+}
+
+// TestCatalanTitles: a viewer whose UI is in Catalan searches in Catalan
+// on the add page and sees TMDB's Catalan title everywhere but in edit
+// forms; one in English sees the canonical title.
+func TestCatalanTitles(t *testing.T) {
+	src := &fakeSource{}
+	alexC, _, _ := newCatalogClient(t, src)
+	ca := *alexC
+	ca.lang = "ca"
+	en := *alexC
+	en.lang = "en"
+
+	contains(t, "Catalan search", ca.get("/add?type=movie&q=rumb"), "Rumb al Nord")
+	contains(t, "English search", en.get("/add?type=movie&q=north"), "Northbound")
+	if want := []string{"ca", "en"}; strings.Join(src.langs, ",") != strings.Join(want, ",") {
+		t.Errorf("searched in %v, want %v", src.langs, want)
+	}
+
+	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/log?status=in_progress")
+	item := ca.get(entry)
+	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="muted">Northbound</p>`)
+	contains(t, "English item", en.get(entry), "<h1>Northbound</h1>")
+	lacks(t, "English item", en.get(entry), "Rumb al Nord")
+	contains(t, "Catalan library", ca.get("/library"), "Rumb al Nord")
+	lib := en.get("/library?q=rumb") // found by its Catalan title too
+	contains(t, "English library", lib, "Northbound")
+	lacks(t, "English library", lib, "Rumb al Nord")
+	ca.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
+	contains(t, "Catalan home", ca.get("/"), "Rumb al Nord")
+	contains(t, "Catalan year", ca.get("/year/2024"), "Rumb al Nord")
+	// A provider work's title is read-only in the edit form, so it is in
+	// the viewer's language too; saving leaves the canonical one alone.
+	contains(t, "Catalan edit", ca.get(entry+"/edit"), `name="title" value="Rumb al Nord"`)
+	contains(t, "English edit", en.get(entry+"/edit"), `name="title" value="Northbound"`)
+	ca.post(entry+"/edit", form("title", "Rumb al Nord", "notes", "seen twice"))
+	contains(t, "after a Catalan save", en.get(entry), "<h1>Northbound</h1>", "seen twice")
+}
+
+// TestReviewSearchInCatalan: the review page searches in English, since
+// its scores compare against the import's titles, then shows the results
+// with their Catalan titles to a viewer in Catalan.
+func TestReviewSearchInCatalan(t *testing.T) {
+	alexC, _, st, alexID := reviewSetup(t)
+	ca, en := *alexC, *alexC
+	ca.lang, en.lang = "ca", "en"
+	ig := "/review/" + strconv.FormatInt(matchID(t, st, alexID, "show:iron-garden"), 10)
+	lacks(t, "searched by its Catalan title", ca.get(ig+"?q=llunes"), `name="work" value="201"`)
+	page := ca.get(ig + "?q=paper")
+	contains(t, "Catalan review search", page, `name="work" value="201"`, `<span class="title">Llunes de Paper`,
+		`<span class="meta">Paper Moons · Lunas de Papel`)
+	page = en.get(ig + "?q=paper")
+	contains(t, "English review search", page, `<span class="title">Paper Moons`)
+	lacks(t, "English review search", page, "Llunes")
 }

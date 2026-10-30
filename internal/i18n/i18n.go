@@ -8,6 +8,7 @@
 package i18n
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -30,6 +31,27 @@ func Locales() []string { return []string{"en", "ca"} }
 
 // Supported reports whether lang has a catalog.
 func Supported(lang string) bool { _, ok := catalogs[lang]; return ok }
+
+type langKey struct{}
+
+// WithLang returns ctx carrying the viewer's language, for code below the
+// web layer (the store picks localized titles by it).
+func WithLang(ctx context.Context, lang string) context.Context {
+	return context.WithValue(ctx, langKey{}, lang)
+}
+
+// LangFrom returns the language WithLang put in ctx, or Default. The
+// result is always one of Locales() (the list's own string, never the
+// caller's), so it is safe to build into SQL.
+func LangFrom(ctx context.Context) string {
+	lang, _ := ctx.Value(langKey{}).(string)
+	for _, l := range Locales() {
+		if l == lang {
+			return l
+		}
+	}
+	return Default
+}
 
 // A Printer renders messages, dates and numbers for one locale.
 type Printer struct {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
 )
 
 // Row is one entry in a list, from v_library.
@@ -35,12 +36,40 @@ type Row struct {
 	CoverPath string
 }
 
-const rowColumns = `l.entry_id, l.type, l.title, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
+// localTitle is the SQL for the work's title (alias: works or v_library)
+// in the viewer's language (i18n.LangFrom), or NULL when it has none
+// there. Building it by concatenation is safe: alias is a constant from
+// the caller, and the language is always one of i18n.Locales().
+func localTitle(ctx context.Context, alias string) string {
+	lang := i18n.LangFrom(ctx)
+	if lang == i18n.Default {
+		return "NULL"
+	}
+	return alias + ".titles ->> '$." + lang + "'"
+}
+
+// shownTitle is the SQL for the title the viewer sees: localTitle, else
+// the canonical one. Lists show and sort by it.
+func shownTitle(ctx context.Context, alias string) string {
+	if i18n.LangFrom(ctx) == i18n.Default {
+		return alias + ".title"
+	}
+	return "coalesce(" + localTitle(ctx, alias) + ", " + alias + ".title)"
+}
+
+// byTitle orders by the shown title, ignoring case.
+func byTitle(ctx context.Context, alias string) string {
+	return shownTitle(ctx, alias) + " COLLATE NOCASE"
+}
+
+func rowColumns(ctx context.Context) string {
+	return `l.entry_id, l.type, ` + shownTitle(ctx, "l") + `, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
 	coalesce(l.score, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
 	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), '')`
+}
 
 func scanRow(r scanner) (Row, error) {
 	var x Row
@@ -168,7 +197,9 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
-		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\')`, like, like)
+		// Any of the work's titles, whatever the viewer's language.
+		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
+			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
 	}
 
 	dir, nulls := "DESC", "NULLS LAST"
@@ -178,7 +209,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	var order string
 	switch f.Sort {
 	case "title":
-		order = "l.title COLLATE NOCASE " + dir
+		order = byTitle(ctx, "l") + " " + dir
 	case "finished":
 		order = "l.last_finished " + dir + " " + nulls
 	case "year":
@@ -188,8 +219,8 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	default:
 		order = "l.score " + dir + " " + nulls
 	}
-	q := `SELECT ` + rowColumns + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ` + order + `, l.title COLLATE NOCASE, l.entry_id`
+	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id`
 	return queryList(ctx, s.DB, scanRow, q, args...)
 }
 
@@ -202,7 +233,7 @@ func yearOr(y, def int) int {
 
 // Row returns the library row of one of the user's entries.
 func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
-	row, err := scanRow(s.DB.QueryRowContext(ctx, `SELECT `+rowColumns+` FROM v_library l WHERE l.entry_id = ? AND l.user_id = ?`,
+	row, err := scanRow(s.DB.QueryRowContext(ctx, `SELECT `+rowColumns(ctx)+` FROM v_library l WHERE l.entry_id = ? AND l.user_id = ?`,
 		entryID, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, ErrNotFound
@@ -213,15 +244,15 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 // InProgress returns what the user is in the middle of: entries whose
 // latest pass is in progress, ongoing ones last.
 func (s *Store) InProgress(ctx context.Context, userID int64) ([]Row, error) {
-	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.status = 'in_progress'
-		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, l.title COLLATE NOCASE`, userID)
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l"), userID)
 }
 
 // Backlog returns the backlog in priority order, optionally of one type,
 // at most limit rows (0 = all).
 func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int) ([]Row, error) {
-	q := `SELECT ` + rowColumns + ` FROM v_library l WHERE l.user_id = ? AND l.in_backlog = 1`
+	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE l.user_id = ? AND l.in_backlog = 1`
 	args := []any{userID}
 	if typ != "" {
 		q += ` AND l.type = ?`
@@ -237,9 +268,9 @@ func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int
 
 // Year returns everything consumed in year, by type, best scored first.
 func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error) {
-	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.type, l.score DESC NULLS LAST, l.title COLLATE NOCASE`, userID, year)
+		ORDER BY l.type, l.score DESC NULLS LAST, `+byTitle(ctx, "l"), userID, year)
 }
 
 // Years returns the years that have anything in them, newest first.
@@ -267,7 +298,7 @@ func (s *Store) Recent(ctx context.Context, userID int64, limit int) ([]RecentPa
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), w.title, w.type
+		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ? AND p.status IN ('done', 'dropped')`+passOrder+` LIMIT ?`, userID, limit)
 }
@@ -275,15 +306,15 @@ func (s *Store) Recent(ctx context.Context, userID int64, limit int) ([]RecentPa
 // PersonEntries returns what a person recommended and what the user
 // consumed with them.
 func (s *Store) PersonEntries(ctx context.Context, userID, personID int64) (recommended, together []Row, err error) {
-	recommended, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+	recommended, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM recommendations WHERE person_id = ? AND deleted_at IS NULL)
-		ORDER BY l.score DESC NULLS LAST, l.title COLLATE NOCASE`, userID, personID)
+		ORDER BY l.score DESC NULLS LAST, `+byTitle(ctx, "l"), userID, personID)
 	if err != nil {
 		return nil, nil, err
 	}
-	together, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns+` FROM v_library l
+	together, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT p.entry_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE pp.person_id = ?)
-		ORDER BY l.last_year DESC NULLS LAST, l.title COLLATE NOCASE`, userID, personID)
+		ORDER BY l.last_year DESC NULLS LAST, `+byTitle(ctx, "l"), userID, personID)
 	return recommended, together, err
 }
 
