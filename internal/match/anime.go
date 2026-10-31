@@ -103,7 +103,7 @@ func (m *Matcher) aniList() AniList {
 // ReviewSources returns the sources the review page searches for a
 // match, the matcher's first: for shows and films, AniList as well as
 // TMDB, whichever the lists said, since they may have missed marking
-// something as anime.
+// something as anime. A TMDB anime being moved gets AniList only.
 func (m *Matcher) ReviewSources(mt store.Match) []provider.Source {
 	out := m.SourcesFor(mt.Type)
 	if mt.Type != "show" && mt.Type != "movie" {
@@ -112,6 +112,9 @@ func (m *Matcher) ReviewSources(mt store.Match) []provider.Source {
 	a := m.aniList()
 	if a == nil {
 		return out
+	}
+	if mt.Hints.FromTMDB {
+		return []provider.Source{a} // keeping it on TMDB is the other choice
 	}
 	if IsAnime(mt) {
 		return append([]provider.Source{a}, out...)
@@ -332,6 +335,9 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	p.Seasons, p.Sure = MapSeasons(mt.Title, seasons, ch)
+	if mt.Hints.FromTMDB && !oneToOne(p.Seasons, len(ch.Seasons)) {
+		p.Sure = false // TMDB split it differently: have it looked at
+	}
 	return m.proposed(ctx, j.UserID, mt, *p)
 }
 
@@ -425,6 +431,22 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 		}
 	}
 	return res, nil
+}
+
+// oneToOne reports whether a TMDB show's seasons map onto a chain of n
+// seasons one to one: as many, each to a different entry.
+func oneToOne(seasons []store.SeasonMapping, n int) bool {
+	if len(seasons) != n {
+		return false
+	}
+	seen := map[int64]bool{}
+	for _, sm := range seasons {
+		if sm.AniList == 0 || seen[sm.AniList] {
+			return false
+		}
+		seen[sm.AniList] = true
+	}
+	return true
 }
 
 // MapSeasons maps an imported show's seasons onto a walked chain's: by

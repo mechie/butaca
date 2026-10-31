@@ -19,7 +19,8 @@
   {{end}}
   {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
   {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
-  {{if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
+  {{if $m.Hints.FromTMDB}}<p class="muted">{{t "review.move.about"}}</p>
+  {{else if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
 </section>
 
 {{with .Data.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
@@ -81,10 +82,12 @@
 {{end}}
 
 <section>
-  <h2>{{t "review.keep_custom"}}</h2>
+  {{$keep := "review.keep_custom"}}{{$hint := "review.keep_custom_hint"}}
+  {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{$hint = "review.keep_tmdb_hint"}}{{end}}
+  <h2>{{t $keep}}</h2>
   <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack">
-    <p class="muted">{{t "review.keep_custom_hint"}}</p>
-    <button name="keep" value="1">{{t "review.keep_custom"}}</button>
+    <p class="muted">{{t $hint}}</p>
+    <button name="keep" value="1">{{t $keep}}</button>
   </form>
 </section>
 {{end}}

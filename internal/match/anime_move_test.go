@@ -1,0 +1,171 @@
+package match
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/wikidata"
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// animeSnapshot and drama are TMDB snapshots: Japanese animation, and
+// not.
+var (
+	animeSnapshot = json.RawMessage(`{"genres": [{"id": 16, "name": "Animation"}], "original_language": "ja", "origin_country": ["JP"]}`)
+	drama         = json.RawMessage(`{"genres": [{"id": 18, "name": "Drama"}], "original_language": "en", "origin_country": ["US"]}`)
+)
+
+// tmdbShow is a TMDB show with seasons named as TMDB names them.
+func tmdbShow(id int, title string, snapshot json.RawMessage, seasons ...string) store.CatalogWork {
+	w := store.CatalogWork{Type: "show", Title: title, Source: "tmdb", ExternalIDs: map[string]any{"tmdb": id, "imdb": "tt0000001"},
+		Metadata: snapshot}
+	for i, name := range seasons {
+		w.Seasons = append(w.Seasons, store.CatalogSeason{Number: i + 1, Title: name, ExternalIDs: map[string]any{"tmdb": id*10 + i + 1}})
+	}
+	return w
+}
+
+// wikidataKnows answers a show lookup for TMDB 5001 with AniList 9101.
+func wikidataKnows(t *testing.T) *wikidata.Linker {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rows string
+		if strings.Contains(r.FormValue("query"), `"5001"`) {
+			rows = `{"al": {"type": "literal", "value": "9101"}, "date": {"type": "literal", "value": "2019-04-01T00:00:00Z"}}`
+		}
+		w.Write([]byte(`{"results": {"bindings": [` + rows + `]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	l := wikidata.New(provider.NewClient("wikidata", "test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
+	l.Endpoint = srv.URL
+	return l
+}
+
+func TestAnimeMovedOffTMDB(t *testing.T) {
+	s := newAnimeSetup(t)
+	s.m.Wikidata = wikidataKnows(t)
+	ctx := t.Context()
+	add := func(user int64, w store.CatalogWork) store.Added {
+		t.Helper()
+		a, err := s.store.AddFromCatalog(ctx, user, w, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// Star Garden: Wikidata knows it, and TMDB's three seasons are the
+	// chain's three. Alex watched the first two.
+	garden := add(s.user, tmdbShow(5001, "Star Garden", animeSnapshot, "Season 1", "Season 2", "Season 3"))
+	for i, year := range []string{"2020", "2021"} {
+		d, _ := fuzzy.Parse(year)
+		if _, err := s.store.AddPass(ctx, s.user, garden.EntryID, store.PassInput{SeasonID: garden.Seasons[i], Status: "done",
+			Started: d, Finished: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Long River: Wikidata doesn't know it; TMDB names its first season
+	// after the arc AniList has as its second entry.
+	river := add(s.user, tmdbShow(5002, "Long River", animeSnapshot, "Kaigan Arc", "Season 2"))
+	// Paper Sky: a film both have, found by its title.
+	sky := store.CatalogWork{Type: "movie", Title: "Paper Sky", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7001},
+		Metadata: animeSnapshot}
+	skyAlex := add(s.user, sky)
+	skyRobin := add(s.robin, sky)
+	// Not anime.
+	drama := add(s.user, tmdbShow(5003, "Paper Moons", drama, "Season 1"))
+
+	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+
+	// Star Garden moved on its own, its seasons and passes kept.
+	var ids, links string
+	var meta, cover *string
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT external_ids, coalesce(links, ''), metadata ->> '$.tmdb', cover_path FROM works WHERE id = ?`,
+		garden.WorkID).Scan(&ids, &links, &meta, &cover); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ids, `"anilist":9101`) || strings.Contains(ids, `"tmdb"`) || links != `{"tmdb":[5001]}` || meta != nil {
+		t.Errorf("Star Garden: ids %s, links %s", ids, links)
+	}
+	seasons, passes := s.seasonsOf(t, garden.WorkID)
+	if seasons[1] != 9101 || seasons[2] != 9102 || seasons[3] != 9104 || len(seasons) != 3 {
+		t.Errorf("Star Garden seasons %v", seasons)
+	}
+	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"done 2021"}) {
+		t.Errorf("Star Garden passes %v", passes)
+	}
+	if w, err := s.store.Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
+		t.Errorf("Star Garden still refreshes from TMDB: %+v, %v", w, err)
+	}
+
+	// Long River's arc maps by its name, but TMDB split it differently:
+	// review, with the proposal.
+	byWork := map[int64]store.Match{}
+	for _, st := range store.MatchStatuses {
+		for _, u := range []int64{s.user, s.robin} {
+			ms, err := s.store.Matches(ctx, u, st, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range ms {
+				if m.WorkID != skyRobin.WorkID || u == s.robin {
+					byWork[m.WorkID] = m
+				}
+			}
+		}
+	}
+	rm := byWork[river.WorkID]
+	if rm.Status != store.MatchReview || rm.Proposal == nil || rm.Proposal.Seed != 9301 || rm.Proposal.Sure {
+		t.Fatalf("Long River %+v %+v", rm, rm.Proposal)
+	}
+	if len(rm.Proposal.Seasons) != 2 || rm.Proposal.Seasons[0].AniList != 9302 || rm.Proposal.Seasons[0].How != "title" {
+		t.Errorf("Long River mapping %+v", rm.Proposal.Seasons)
+	}
+	// Accepted with TMDB's season 2 mapped to none: with no passes, it
+	// goes.
+	res, err := s.m.AcceptAnimeSeasons(ctx, s.user, rm.ID, 9301, map[int64]int64{river.Seasons[1]: 0})
+	if err != nil || res.WorkID != river.WorkID {
+		t.Fatalf("accept Long River: %+v, %v", res, err)
+	}
+	if seasons, _ := s.seasonsOf(t, river.WorkID); len(seasons) != 2 || seasons[1] != 9301 || seasons[2] != 9302 {
+		t.Errorf("Long River seasons %v", seasons)
+	}
+
+	// Paper Sky moved for both users; robin's row closed with alex's.
+	if skyAlex.WorkID != skyRobin.WorkID {
+		t.Fatal("the film isn't shared")
+	}
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT external_ids FROM works WHERE id = ?`, skyAlex.WorkID).Scan(&ids); err != nil ||
+		ids != `{"anilist":9401}` {
+		t.Errorf("Paper Sky ids %s, %v", ids, err)
+	}
+	if m := byWork[skyAlex.WorkID]; m.Status != store.MatchAccepted || m.Source != "anilist" {
+		t.Errorf("Paper Sky (robin's row) %+v", m)
+	}
+
+	// Paper Moons stays TMDB's, with no match row.
+	if _, ok := byWork[drama.WorkID]; ok {
+		t.Error("a drama was matched")
+	}
+
+	// Nothing is proposed twice.
+	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	moves, err := s.store.QueueAnimeMoves(ctx, 10)
+	if err != nil || len(moves) != 0 {
+		t.Errorf("moves again: %+v, %v", moves, err)
+	}
+}
