@@ -28,7 +28,7 @@ GOSEC = $(TOOL) gosec -quiet \
 # slower. Our code and the driver's Go wrapper stay instrumented.
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
 
-.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome
+.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -66,3 +66,26 @@ e2e-test: chrome
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:
 	sh e2e/getchrome.sh
+
+# Visual review: the e2e tour (e2e/tour_test.go) on the demo library,
+# saving screenshots of every page in each setup, and report.txt (small
+# tap targets and the rest), to QA_SHOTS, even when the tour fails.
+QA_SHOTS ?= $(CURDIR)/qa-shots
+qa: chrome
+	rm -rf $(QA_SHOTS)
+	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour$$' ./...
+
+# Try the app on the demo library (internal/demo) in a scratch folder, at
+# http://127.0.0.1:8080. A clean environment: no provider keys, and the
+# keyless providers point at a closed port. Ctrl-C stops it and deletes
+# the folder.
+demo:
+	@dir=$$(mktemp -d) && mkdir $$dir/data $$dir/backups && \
+	go build -o $$dir/butaca ./cmd/butaca && go build -o $$dir/butaca-demo ./cmd/butaca-demo && \
+	$$dir/butaca-demo -db $$dir/data/butaca.db && \
+	{ env -i PATH="$$PATH" HOME="$$HOME" BUTACA_ADDR=127.0.0.1:8081 BUTACA_DATA_DIR=$$dir/data \
+		BUTACA_BACKUP_DIR=$$dir/backups BUTACA_ALLOWED_LOGINS=demo@example.com \
+		BUTACA_OPENLIBRARY_API_BASE=http://127.0.0.1:9 BUTACA_ANILIST_API_BASE=http://127.0.0.1:9 \
+		$$dir/butaca serve & } && app=$$! && \
+	trap "kill $$app 2>/dev/null; rm -rf $$dir" EXIT INT TERM && \
+	sleep 1 && $$dir/butaca-demo -proxy 127.0.0.1:8080 -to 127.0.0.1:8081
