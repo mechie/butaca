@@ -69,11 +69,11 @@ func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runne
 		runner = &jobs.Runner{Queue: q, Handlers: syncer.Handlers(), Log: log}
 	}
 	h := New(Config{
-		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
+		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
 		Sources: []provider.Source{fakeGames{}}, Steam: syncer,
 	})
-	a := &client{t: t, h: h, login: alex}
+	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	return a, a.as("robin@example.com"), runner, owned
 }
 

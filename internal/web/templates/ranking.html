@@ -4,16 +4,16 @@
 <h1>{{t "rank.title" (typ .Data.Type) $y}}</h1>
 <ol class="rows ranking" data-reorder>
   {{range $i, $r := .Data.Ranked}}
-  <li class="row" data-id="{{$r.EntryID}}" data-move="{{$url}}/{{$r.EntryID}}/move">
+  <li class="row" data-id="{{pid $r.EntryID}}" data-move="{{$url}}/{{pid $r.EntryID}}/move">
     <span class="rank">{{t "rank.number" $r.N}}</span>
     {{template "row_head" $r.Row}}
     <div class="actions">
-      <form method="post" action="{{$url}}/{{$r.EntryID}}/move">
+      <form method="post" action="{{$url}}/{{pid $r.EntryID}}/move">
         <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if eq $i 0}} disabled{{end}}>⤒</button>
         <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
         <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
       </form>
-      <form method="post" action="{{$url}}/{{$r.EntryID}}/remove">
+      <form method="post" action="{{$url}}/{{pid $r.EntryID}}/remove">
         <button class="small secondary">{{t "rank.remove"}}</button>
       </form>
     </div>
@@ -29,7 +29,7 @@
   <li class="row">
     {{template "row_head" .}}
     <div class="actions">
-      <form method="post" action="{{$url}}/{{.EntryID}}/add">
+      <form method="post" action="{{$url}}/{{pid .EntryID}}/add">
         <button class="small">{{t "rank.add"}}</button>
       </form>
     </div>

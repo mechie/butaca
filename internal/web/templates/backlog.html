@@ -7,12 +7,12 @@
 {{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
 <ol class="rows backlog"{{if $type}} data-reorder{{end}}>
   {{range $i, $r := .Data.Rows}}
-  <li class="row" data-id="{{$r.EntryID}}" data-move="/entries/{{$r.EntryID}}/move">
+  <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
     {{template "row_head" $r}}
     <div class="actions">
-      <a class="button small primary" href="/entries/{{$r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+      <a class="button small primary" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
       {{if $type}}
-      <form method="post" action="/entries/{{$r.EntryID}}/move">
+      <form method="post" action="/entries/{{pid $r.EntryID}}/move">
         <input type="hidden" name="back" value="{{$back}}">
         <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if eq $i 0}} disabled{{end}}>⤒</button>
         <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>

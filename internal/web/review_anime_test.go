@@ -82,22 +82,22 @@ func TestReviewAnimeShow(t *testing.T) {
 	}
 	runAll()
 	h := New(Config{
-		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
+		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
 		Sources: sources, Matcher: m,
 	})
-	alexC := &client{t: t, h: h, login: alex}
+	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	robin := alexC.as("robin@example.com")
 
 	// Long River: the proposed seasons, as a form.
 	lr := matchID(t, st, u.ID, "show:long-river")
-	lrPath := "/review/" + strconv.FormatInt(lr, 10)
+	lrPath := "/review/" + alexC.id(lr)
 	mt, err := st.Match(ctx, u.ID, lr)
 	if err != nil || mt.Proposal == nil || len(mt.Proposal.Seasons) != 3 {
 		t.Fatalf("Long River %+v, %v", mt, err)
 	}
 	ws := mt.Proposal.Seasons
-	season := func(i int) string { return "season_" + strconv.FormatInt(ws[i].WorkID, 10) }
+	season := func(i int) string { return "season_" + alexC.id(ws[i].WorkID) }
 	page := alexC.get(lrPath)
 	contains(t, "Long River", page, "marked this as anime", "Picked: Long River.", `action="`+lrPath+`/seasons"`,
 		`name="seed" value="9301"`, `name="`+season(0)+`"`, `name="`+season(2)+`"`, `<option value="9302" selected>2. Long River: Kaigan Arc (2012)</option>`,
@@ -120,7 +120,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	// Star Garden: no proposal; the user picks season 2's entry, and the
 	// page waits for the walk.
 	sg := matchID(t, st, u.ID, "show:star-garden")
-	sgPath := "/review/" + strconv.FormatInt(sg, 10)
+	sgPath := "/review/" + alexC.id(sg)
 	page = alexC.get(sgPath)
 	lacks(t, "Star Garden", page, "/seasons\"")
 	contains(t, "Star Garden", page, `name="work" value="9101"`)

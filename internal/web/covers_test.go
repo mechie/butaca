@@ -24,7 +24,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	}
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	h := New(Config{DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Log: slog.New(slog.DiscardHandler),
-		Version: "test", Covers: cs})
+		Version: "test", Covers: cs, IDs: testIDs(t, d)})
 
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
@@ -45,7 +45,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := &client{t: t, h: h, login: alex}
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	w := c.req(http.MethodGet, "/covers/"+name, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("alex's cover: %d", w.Code)

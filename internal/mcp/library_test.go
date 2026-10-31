@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/pid"
 )
 
 // seeded returns the path of a database holding the sample data in
@@ -426,4 +427,28 @@ func TestTitlesInUserLanguage(t *testing.T) {
 	// A language Butaca doesn't have: the canonical title.
 	l.User.Lang = "xx"
 	wantLines(t, call(t, l, "search_library", `{"title":"rumb"}`, false), "9\tNorthbound\tmovie\t2024\tdone\t6\t2024\t")
+}
+
+// TestOpaqueIDs: with a codec (remote MCP), the tools show and take
+// opaque IDs, and a plain row ID is refused.
+func TestOpaqueIDs(t *testing.T) {
+	_, d := seeded(t)
+	l := library(t, d, "alex@example.com")
+	ids, err := pid.Load(t.Context(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.IDs = ids
+	opera := ids.Encode(12)
+
+	wantLines(t, call(t, l, "search_library", `{"title":"glass opera"}`, false), opera+"\tThe Glass Opera\tlive_event\t\tdone\t9\t2025\t")
+	got := call(t, l, "entry", `{"id":"`+opera+`"}`, false)
+	if want := "The Glass Opera (live_event), entry " + opera + "\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)
+	}
+	wantLines(t, got, ids.Encode(11)+"\t\tdone\t2025-05-03\t2025-05-03\t9\t\tcity=Lisbon; venue=Teatro Azul\t")
+	call(t, l, "entry", `{"id":12}`, true)
+	call(t, l, "entry", `{"id":"12"}`, true)
+	// Robin's entry, by its opaque id: still not Alex's.
+	call(t, l, "entry", `{"id":"`+ids.Encode(18)+`"}`, true)
 }

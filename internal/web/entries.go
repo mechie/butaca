@@ -150,7 +150,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entry := "/entries/" + strconv.FormatInt(id, 10)
+	entry := s.entryURL(id)
 	switch then {
 	case afterStart:
 		seeOther(w, r, entry+"/log?status=in_progress")
@@ -163,7 +163,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -275,7 +275,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -303,7 +303,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -328,10 +328,10 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "entry_edit", p)
 		return
 	}
-	seeOther(w, r, entryURL(id))
+	seeOther(w, r, s.entryURL(id))
 }
 
-func entryURL(id int64) string { return "/entries/" + strconv.FormatInt(id, 10) }
+func (s *server) entryURL(id int64) string { return "/entries/" + s.IDs.Encode(id) }
 
 // confirm renders a confirmation page whose button posts to the same URL.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
@@ -341,7 +341,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, bac
 }
 
 func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -351,11 +351,11 @@ func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_entry", e.Work.Shown(), entryURL(id))
+	s.confirm(w, r, "confirm.delete_entry", e.Work.Shown(), s.entryURL(id))
 }
 
 func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -368,7 +368,7 @@ func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -377,11 +377,11 @@ func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -389,7 +389,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if r.PostFormValue("before") != "" {
 		// A drag and drop (app.js): above that entry.
-		err = s.store.PlaceBacklog(r.Context(), userID(r), id, formID(r.PostForm, "before"))
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, s.formID(r.PostForm, "before"))
 	} else {
 		err = s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move"))
 	}
@@ -406,7 +406,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -415,11 +415,11 @@ func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -428,7 +428,7 @@ func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 // passPage is the data the log sheet needs.
@@ -479,7 +479,7 @@ func suggestions(defaults, used []string) []string {
 }
 
 func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -530,13 +530,13 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 				seen = seen || p.SeasonID == sw.ID
 			}
 			if !seen {
-				f.Set("season", strconv.FormatInt(sw.ID, 10))
+				f.Set("season", s.IDs.Encode(sw.ID))
 				break
 			}
 		}
 	}
 	p.Form = f
-	if err := s.previousPass(r, p, id, formID(f, "season"), 0, ""); err != nil {
+	if err := s.previousPass(r, p, id, s.formID(f, "season"), 0, ""); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -555,7 +555,7 @@ func (s *server) previousPass(r *http.Request, p *page, entryID, seasonID, passI
 }
 
 // passInput reads the log sheet.
-func passInput(f url.Values) (store.PassInput, error) {
+func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	started, err := formDate(f, "started")
 	if err != nil {
 		return store.PassInput{}, err
@@ -571,7 +571,7 @@ func passInput(f url.Values) (store.PassInput, error) {
 		}
 	}
 	return store.PassInput{
-		SeasonID: formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
+		SeasonID: s.formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
 		Started: started, Finished: finished, Score: formInt(f, "score"), Notes: f.Get("notes"),
 		Format: f.Get("format"), Platform: f.Get("platform"), Completion: f.Get("completion"),
 		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
@@ -582,7 +582,7 @@ func passInput(f url.Values) (store.PassInput, error) {
 
 func (s *server) log(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -597,7 +597,7 @@ func (s *server) log(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	in, err := passInput(r.PostForm)
+	in, err := s.passInput(r.PostForm)
 	if err == nil {
 		_, err = s.store.AddPass(ctx, u, id, in)
 	}
@@ -612,12 +612,12 @@ func (s *server) log(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
-	seeOther(w, r, entryURL(id))
+	seeOther(w, r, s.entryURL(id))
 }
 
 func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -646,7 +646,7 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("is_repeat", "1")
 	}
 	if ps.SeasonID != 0 {
-		f.Set("season", strconv.FormatInt(ps.SeasonID, 10))
+		f.Set("season", s.IDs.Encode(ps.SeasonID))
 	}
 	dateForm(f, "started", ps.Started)
 	dateForm(f, "finished", ps.Finished)
@@ -677,7 +677,7 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -698,7 +698,7 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Data["Pass"] = ps
-	in, err := passInput(r.PostForm)
+	in, err := s.passInput(r.PostForm)
 	if err == nil {
 		err = s.store.UpdatePass(ctx, u, id, in)
 	}
@@ -710,11 +710,11 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
-	seeOther(w, r, entryURL(ps.EntryID))
+	seeOther(w, r, s.entryURL(ps.EntryID))
 }
 
 func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -729,12 +729,12 @@ func (s *server) passDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_pass", e.Work.Shown(), entryURL(e.ID))
+	s.confirm(w, r, "confirm.delete_pass", e.Work.Shown(), s.entryURL(e.ID))
 }
 
 func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -748,13 +748,13 @@ func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, entryURL(ps.EntryID))
+	seeOther(w, r, s.entryURL(ps.EntryID))
 }
 
 // finishForm is the home screen's "done" action: pick a score (or none).
 func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -780,7 +780,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -794,7 +794,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) passStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -808,7 +808,7 @@ func (s *server) passStatus(w http.ResponseWriter, r *http.Request) {
 
 // entryStill records "still on it this year" as an activity row.
 func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -822,7 +822,7 @@ func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -835,7 +835,7 @@ func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
 		s.entryFormError(w, r, id, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 // entryFormError reports a validation error from one of the item page's
@@ -846,12 +846,12 @@ func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64
 		return
 	}
 	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
-		"Message": err.(*store.ValidationError).Msg, "Back": entryURL(id),
+		"Message": err.(*store.ValidationError).Msg, "Back": s.entryURL(id),
 	})
 }
 
 func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -865,11 +865,11 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 		s.entryFormError(w, r, id, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -878,12 +878,12 @@ func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
 		s.entryFormError(w, r, id, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	tag, ok2 := pathID(r, "tag")
+	id, ok := s.pathID(r, "id")
+	tag, ok2 := s.pathID(r, "tag")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
@@ -892,11 +892,11 @@ func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, entryURL(id)+"?edit=1")
+	redirect(w, r, s.entryURL(id)+"?edit=1")
 }
 
 func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -915,8 +915,8 @@ func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	change, ok2 := pathID(r, "change")
+	id, ok := s.pathID(r, "id")
+	change, ok2 := s.pathID(r, "change")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
@@ -934,14 +934,14 @@ func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
 	c, pr := changes[i], reqCtx(r.Context()).printer
 	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
 		"Message": "confirm.undo", "Label": pr.T("history.op."+c.Op) + " · " + pr.T("history.table."+c.Table),
-		"Action": r.URL.Path, "Back": entryURL(id) + "/history",
+		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
 		"Button": "history.undo", "Note": "confirm.undo_note",
 	})
 }
 
 func (s *server) undo(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	change, ok2 := pathID(r, "change")
+	id, ok := s.pathID(r, "id")
+	change, ok2 := s.pathID(r, "change")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
@@ -956,7 +956,7 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Changes": changes}})
 		return
 	}
-	seeOther(w, r, entryURL(id)+"/history")
+	seeOther(w, r, s.entryURL(id)+"/history")
 }
 
 func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -964,7 +964,7 @@ func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -981,7 +981,7 @@ func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -994,7 +994,7 @@ func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -1012,7 +1012,7 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		s.entryFormError(w, r, id, err)
 		return
 	}
-	redirect(w, r, entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) playDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -1020,7 +1020,7 @@ func (s *server) playDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) playDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -1030,5 +1030,5 @@ func (s *server) playDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, entryURL(entryID))
+	redirect(w, r, s.entryURL(entryID))
 }

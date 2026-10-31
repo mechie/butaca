@@ -104,6 +104,7 @@ var internal = map[string]bool{
 	"jobs":              true,
 	"provider_cache":    true,
 	"provider_state":    true, // may hold secrets
+	"app_secrets":       true,
 	// Remote MCP credentials: token hashes and the grants they hang off,
 	// not anything the user recorded.
 	"oauth_clients": true,

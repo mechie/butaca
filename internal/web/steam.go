@@ -159,7 +159,7 @@ func (s *server) renderSteamInbox(w http.ResponseWriter, r *http.Request, status
 // finishing it goes on to the log sheet with the hours filled in; the
 // backlog keeps the user in the inbox.
 func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathID(r, "app")
+	app, ok := pathInt(r, "app")
 	then := r.PostForm.Get("then")
 	if !ok || !inList(then, []string{afterStart, afterDone, afterBacklog}) {
 		s.notFound(w, r)
@@ -218,13 +218,13 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}
-		seeOther(w, r, entryURL(entryID)+"/log?"+q.Encode())
+		seeOther(w, r, s.entryURL(entryID)+"/log?"+q.Encode())
 	}
 }
 
 // steamIgnore hides a game from the inbox for good, or brings it back.
 func (s *server) steamIgnore(w http.ResponseWriter, r *http.Request) {
-	app, ok := pathID(r, "app")
+	app, ok := pathInt(r, "app")
 	if !ok {
 		s.notFound(w, r)
 		return

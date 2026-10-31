@@ -112,7 +112,7 @@ func earliest(a, b time.Time) time.Time {
 
 // grantRevoke ends one of the user's connections.
 func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if s.OAuth == nil || !ok {
 		s.notFound(w, r)
 		return

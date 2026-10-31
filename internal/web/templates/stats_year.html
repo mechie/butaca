@@ -43,7 +43,7 @@
 <section id="new-people">
   <h2>{{t "stats.new_people"}}</h2>
   {{with $d.NewPeople}}
-  <p class="tags">{{range .}}<a class="tag" href="/people/{{.ID}}">{{.Name}}</a>{{end}}</p>
+  <p class="tags">{{range .}}<a class="tag" href="/people/{{pid .ID}}">{{.Name}}</a>{{end}}</p>
   {{else}}<p class="muted">{{t "stats.new_people_empty"}}</p>{{end}}
 </section>
 
