@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ import (
 // the user who owns a row; X stands for OLD or NEW.
 var auditOwners = map[string]string{
 	"users":            "X.id",
-	"works":            "NULL",
+	"works":            "X.created_by", // NULL for provider works: shared catalog data
 	"people":           "X.user_id",
 	"person_aliases":   "X.user_id",
 	"library_entries":  "X.user_id",
@@ -44,6 +45,7 @@ var unaudited = map[string]bool{
 	"change_log":        true,
 	"provider_cache":    true, // provider responses, re-fetchable
 	"provider_state":    true, // provider tokens; may hold secrets
+	"app_secrets":       true, // keys the app made for itself
 	"jobs":              true, // background work queue
 	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
 	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries
@@ -60,6 +62,7 @@ var unaudited = map[string]bool{
 // changes only these isn't logged.
 var auditSkipColumns = map[string]bool{
 	"updated_at":  true,
+	"created_by":  true, // works: the row's owner, already change_log.user_id
 	"metadata":    true,
 	"metadata_at": true,
 	"titles":      true,
@@ -102,6 +105,11 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 		cols, err := queryStrings(ctx, tx, `SELECT name FROM pragma_table_info(?) ORDER BY cid`, t)
 		if err != nil {
 			return err
+		}
+		// A schema from before the owner column was added (a migration
+		// test stopping early) has no owner yet.
+		if c, ok := strings.CutPrefix(owner, "X."); ok && !slices.Contains(cols, c) {
+			owner = "NULL"
 		}
 		for _, stmt := range auditTriggers(t, owner, cols) {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,12 +80,12 @@ func newCatalogClient(t *testing.T, src *fakeSource) (*client, *client, *sql.DB)
 	}
 	var logs bytes.Buffer
 	h := New(Config{
-		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
+		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
 		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
 		Sources: []provider.Source{src},
 	})
-	a := &client{t: t, h: h, login: alex}
+	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	return a, a.as("robin@example.com"), d
 }
 
@@ -196,7 +195,7 @@ func TestReviewSearchInCatalan(t *testing.T) {
 	alexC, _, st, alexID := reviewSetup(t)
 	ca, en := *alexC, *alexC
 	ca.lang, en.lang = "ca", "en"
-	ig := "/review/" + strconv.FormatInt(matchID(t, st, alexID, "show:iron-garden"), 10)
+	ig := "/review/" + alexC.id(matchID(t, st, alexID, "show:iron-garden"))
 	lacks(t, "searched by its Catalan title", ca.get(ig+"?q=llunes"), `name="work" value="201"`)
 	page := ca.get(ig + "?q=paper")
 	contains(t, "Catalan review search", page, `name="work" value="201"`, `<span class="title">Llunes de Paper`,

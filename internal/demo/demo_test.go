@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -132,7 +133,7 @@ func TestSeedCovers(t *testing.T) {
 			t.Errorf("podcast %s has a stand-in", title)
 		}
 		covered++
-		if !strings.HasSuffix(file, "."+shape.format) {
+		if !covers.FileName.MatchString(file) || !strings.HasSuffix(file, "."+shape.format) {
 			t.Errorf("%s: cover %q, want a .%s", title, file, shape.format)
 			continue
 		}

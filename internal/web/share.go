@@ -127,7 +127,7 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, entryURL(added.EntryID))
+	seeOther(w, r, s.entryURL(added.EntryID))
 }
 
 // addRecommender records the share form's "Recommended by", if filled.

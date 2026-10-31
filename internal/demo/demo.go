@@ -38,11 +38,12 @@ func (sd *seeder) covers(dir string) {
 			if err != nil {
 				return err
 			}
-			name, err := writeCover(dir, e.Work.ID, title, shape)
+			name, err := writeCover(dir, title, shape)
 			if err != nil {
 				return err
 			}
-			return sd.s.SetCover(sd.ctx, e.Work.ID, name)
+			_, err = sd.s.SetCover(sd.ctx, e.Work.ID, name)
+			return err
 		})
 	}
 }

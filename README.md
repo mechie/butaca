@@ -201,7 +201,20 @@ A type without a configured provider is added by hand.
   Logs are rotated (Docker keeps them forever by default, and anyone can
   make the public MCP endpoint log).
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
-  Every response carries a strict same-origin Content-Security-Policy.
+  Every response carries a strict same-origin Content-Security-Policy, and
+  `Cross-Origin-Resource-Policy: same-origin`, so other sites can't load
+  even an image from it.
+- **Between users**, every query is scoped to the login, and what hangs
+  off the shared catalog is too: a work's history shows only your own
+  edits and provider changes since you added it, and covers and shared
+  collections only reach users who have the work. IDs in URLs, forms and
+  remote MCP are opaque (`internal/pid`), so they don't count what others
+  add. Two things are left, by design: provider responses are cached for
+  everyone (searches for 7 days), so a search that answers instantly was
+  made recently by someone; and deleting an entry removes it from your
+  library, not from the catalog (nothing is hard-deleted), though no one
+  without that work can see it. `butaca sql` and local `butaca mcp` read
+  the whole file: they are for whoever runs the server.
 - Logs carry the login, method, path and status; never other headers,
   query strings or environment values.
 - **Remote MCP** (when on) is the only public surface: a second socket,
@@ -406,7 +419,8 @@ templates, static files), `internal/jobs` (nightly snapshot; the job queue and i
 `internal/steamsync` (the Steam sync), `internal/sharelink` (what a
 shared link points at), `internal/export` (one user's data as JSON or
 CSV), `internal/mcp` (the MCP server), `internal/oauth` and
-`internal/remote` (remote MCP's OAuth server and public listener).
+`internal/remote` (remote MCP's OAuth server and public listener),
+`internal/pid` (the opaque row IDs in URLs).
 
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A

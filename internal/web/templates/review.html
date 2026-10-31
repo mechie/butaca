@@ -15,7 +15,7 @@
 <ul class="rows">
   {{range .Data.Items}}
   <li class="row">
-    <a class="title" href="/review/{{.ID}}">{{.Title}}</a>
+    <a class="title" href="/review/{{pid .ID}}">{{.Title}}</a>
     <span class="meta">{{typ .Type}} · {{if .Candidates}}{{t "review.best" .Percent}}{{else}}{{t "review.no_candidates"}}{{end}}</span>
   </li>
   {{else}}

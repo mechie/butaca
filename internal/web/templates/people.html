@@ -2,7 +2,7 @@
 <ul class="rows">
   {{range .Data.People}}
   <li class="row">
-    <a class="title" href="/people/{{.ID}}">{{.Name}}</a>
+    <a class="title" href="/people/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">
       {{with .Aliases}}{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}
       {{tn "people.recommended" .Recommended}} · {{tn "people.together" .Together}}

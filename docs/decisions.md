@@ -3,6 +3,44 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: What other users can see of shared data
+Works are shared across users, so whatever hangs off a work can show one
+user's data to another. Each place is closed separately:
+- **A work's history is split by owner.** Custom works record who
+  entered them (`works.created_by`), kept once a match brings the work
+  into the catalog, and their `change_log` rows are that user's: they
+  hold what the user typed (a renamed title, a season's name). Provider
+  changes (owner NULL) show in an entry's history only from when the
+  entry got the work, so they don't date someone else's add. The cost:
+  a later user doesn't see provider refreshes of a work that started as
+  someone's import.
+- **Covers are served only to users with an entry on their work** (or
+  its show): every page with a cover shows one of the viewer's entries.
+  Files get random names (`crypto/rand.Text`, a hard link so a taken
+  name is drawn again, and a unique index on `works.cover_path`), so the
+  URL says nothing about the work or how many came before; a replaced
+  cover's file is deleted. No `Last-Modified` (it dated the first add),
+  and `Cross-Origin-Resource-Policy: same-origin` on every response, so
+  another site can't probe the catalog with `<img>` tags from a visitor
+  on the tailnet (`ts.net` names are in public certificate logs).
+- **A shared collection is visible only to users with one of its works**,
+  the rule the export already used: it exists because someone added one
+  of them, and its page lists titles.
+- **IDs leave the app opaque**: a keyed permutation of the 64-bit row ID
+  (`internal/pid`: a four-round Feistel network, SHA-256 rounds), as 13
+  base32 characters, in every URL, form value and remote MCP tool.
+  Sequential IDs counted every user's rows: adding two things an hour
+  apart showed how many others had added in between, and the history's
+  change IDs sat next to timestamps. Rows keep their integer keys; only
+  the edge translates (`pathID`, `formID`, the URL helpers, the `pid`
+  template function). Chosen over a random `public_id` column per table,
+  which every query feeding a page would have had to select and every
+  handler look up. The key is in the database (`app_secrets`, made by its
+  migration), so snapshots carry it and there is no secret to manage.
+  Fixed width means a raw integer that slips into a page 404s instead of
+  naming another row. Local MCP keeps plain IDs, matching what its
+  `query` tool returns.
+
 ### 2026-10-31: No listening port unless asked, and a locked-down container
 The app trusts `Tailscale-User-Login`, so a reachable port is a login
 for anyone (Tailscale's Serve docs say as much). A `docker run -p 8080:8080`

@@ -33,7 +33,7 @@
     {{if $shared}}
     <div class="actions"><a class="button small{{if not .EntryID}} primary{{end}}" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{if .EntryID}}{{t "add.in_library"}}{{else}}{{t "share.pick"}}{{end}}</a></div>
     {{else if .EntryID}}
-    <div class="actions"><a class="button small" href="/entries/{{.EntryID}}">{{t "add.in_library"}}</a></div>
+    <div class="actions"><a class="button small" href="/entries/{{pid .EntryID}}">{{t "add.in_library"}}</a></div>
     {{else}}
     <form method="post" action="/add/catalog" class="actions">
       <input type="hidden" name="source" value="{{.Source}}">
@@ -59,7 +59,7 @@
     {{with .Data.Duplicates}}
     <div class="warning" role="alert">
       <p>{{t "add.duplicate"}}</p>
-      <ul>{{range .}}<li><a href="/entries/{{.ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
+      <ul>{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
       <p>{{t "add.duplicate_anyway"}}</p>
       <input type="hidden" name="confirm" value="1">
     </div>

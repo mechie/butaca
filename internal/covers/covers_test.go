@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -58,9 +59,12 @@ func TestDownload(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
-	name, err := s.Download(ctx, 42, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb")
-	if err != nil || name != "42.png" {
+	name, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb")
+	if err != nil || !FileName.MatchString(name) || !strings.HasSuffix(name, ".png") {
 		t.Fatalf("%q %v", name, err)
+	}
+	if again, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb"); err != nil || again == name {
+		t.Errorf("second download %q %v, first %q", again, err, name)
 	}
 	if b, _ := os.ReadFile(filepath.Join(s.Dir, name)); len(b) != len(png) {
 		t.Error("file not written")
@@ -71,42 +75,67 @@ func TestDownload(t *testing.T) {
 		"https://image.tmdb.org.evil.example/ok.png",
 		"file:///etc/passwd",
 	} {
-		if _, err := s.Download(ctx, 1, bad, "tmdb"); !errors.Is(err, ErrHost) {
+		if _, err := s.Download(ctx, bad, "tmdb"); !errors.Is(err, ErrHost) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
-	if name, err := s.Download(ctx, 43, "https://covers.openlibrary.org/b/id/1-L.jpg", "openlibrary"); err != nil || name != "43.png" {
+	if name, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/1-L.jpg", "openlibrary"); err != nil || !FileName.MatchString(name) {
 		t.Errorf("redirect to archive.org: %q %v", name, err)
 	}
-	if _, err := s.Download(ctx, 44, "https://covers.openlibrary.org/b/id/2-L.jpg", "openlibrary"); !errors.Is(err, ErrHost) {
+	if _, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/2-L.jpg", "openlibrary"); !errors.Is(err, ErrHost) {
 		t.Errorf("redirect elsewhere: %v", err)
 	}
-	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/html.png", "tmdb"); err == nil {
+	if _, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/html.png", "tmdb"); err == nil {
 		t.Error("saved HTML as a cover")
 	}
-	if _, err := s.Download(ctx, 1, "https://image.tmdb.org/t/p/w500/missing.png", "tmdb"); !errors.Is(err, provider.ErrNotFound) {
+	if _, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/missing.png", "tmdb"); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("missing: %v", err)
 	}
 }
 
+const coverName = "abcdefghijklmnopqrstuvwxyz.png"
+
 func TestServe(t *testing.T) {
 	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
+	os.WriteFile(filepath.Join(s.Dir, coverName), png, 0o600)
 	os.WriteFile(filepath.Join(s.Dir, "7.png"), png, 0o600)
 	os.WriteFile(filepath.Join(filepath.Dir(s.Dir), "secret.png"), png, 0o600)
 	mux := http.NewServeMux()
 	mux.Handle("GET /covers/{name}", s)
 	for path, want := range map[string]int{
-		"/covers/7.png":           200,
-		"/covers/8.png":           404,
-		"/covers/..%2Fsecret.png": 404,
-		"/covers/7.png.bak":       404,
-		"/covers/butaca.db":       404,
+		"/covers/" + coverName:                   200,
+		"/covers/bbcdefghijklmnopqrstuvwxyz.png": 404,
+		"/covers/7.png":                          404, // the old naming
+		"/covers/..%2Fsecret.png":                404,
+		"/covers/" + coverName + ".bak":          404,
+		"/covers/butaca.db":                      404,
 	} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != want {
 			t.Errorf("%s: %d, want %d", path, w.Code, want)
 		}
+		if w.Code == 200 && w.Header().Get("Last-Modified") != "" {
+			t.Errorf("%s: Last-Modified %q", path, w.Header().Get("Last-Modified"))
+		}
+	}
+}
+
+func TestRemove(t *testing.T) {
+	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
+	file := filepath.Join(s.Dir, coverName)
+	os.WriteFile(file, png, 0o600)
+	if err := s.Remove(coverName); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Error("file kept")
+	}
+	if err := s.Remove(coverName); err != nil {
+		t.Errorf("removing it again: %v", err)
+	}
+	if err := s.Remove("../butaca.db"); err == nil {
+		t.Error("removed a file that isn't a cover")
 	}
 }
 
@@ -137,11 +166,11 @@ func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(png) }))
 	defer srv.Close()
 	s := New(t.TempDir(), "Butaca/test", slog.New(slog.DiscardHandler))
-	_, err := s.Download(t.Context(), 1, srv.URL+"/art.png", "podcastindex")
+	_, err := s.Download(t.Context(), srv.URL+"/art.png", "podcastindex")
 	if !errors.Is(err, ErrHost) {
 		t.Errorf("loopback artwork: %v", err)
 	}
-	if _, err := s.Download(t.Context(), 1, "http://example.com/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
+	if _, err := s.Download(t.Context(), "http://example.com/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
 		t.Errorf("plain http: %v", err)
 	}
 }

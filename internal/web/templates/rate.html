@@ -18,14 +18,14 @@
 
 {{with $d.Saved}}
 <p class="saved" role="status">{{t "rate.saved" .Title .Score}}
-  <a href="{{if .Key.IsPass}}/passes/{{.Key.ID}}/edit{{else}}/entries/{{.EntryID}}{{end}}">{{t "rate.change"}}</a></p>
+  <a href="{{if .Key.IsPass}}/passes/{{pid .Key.ID}}/edit{{else}}/entries/{{pid .EntryID}}{{end}}">{{t "rate.change"}}</a></p>
 {{end}}
 
 {{with $q.Card}}{{$asks := .Asks}}
 <p class="muted">{{tn "rate.left" $q.Left}}</p>
 <article class="card rate-card">
   {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}" alt="">{{end}}
-  <h2><a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a></h2>
+  <h2><a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
   {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
   <p class="meta">
     {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
