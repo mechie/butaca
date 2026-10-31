@@ -29,7 +29,8 @@ const (
 	searchTTL   = 7 * 24 * time.Hour
 	fetchTTL    = 30 * 24 * time.Hour
 	renewBefore = 7 * 24 * time.Hour
-	imageBase   = "https://images.igdb.com/igdb/image/upload/t_cover_big/"
+	// 528×704; covers are shown up to 400 px wide
+	imageBase   = "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/"
 	steamSource = 1 // external_game_source for Steam
 )
 

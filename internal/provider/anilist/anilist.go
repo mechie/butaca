@@ -60,7 +60,7 @@ const mediaFields = `id idMal type format status
   title { romaji english native }
   startDate { year month day }
   chapters volumes description(asHtml: false)
-  coverImage { large }
+  coverImage { extraLarge }
   staff(perPage: 3, sort: [RELEVANCE]) { edges { role node { name { full } } } }`
 
 type media struct {
@@ -82,7 +82,9 @@ type media struct {
 	Volumes     *int   `json:"volumes"`
 	Description string `json:"description"`
 	CoverImage  struct {
-		Large string `json:"large"`
+		// extraLarge: about 460 px wide where AniList has it, else the
+		// same file as large (~230 px). docs/research/covers.md
+		ExtraLarge string `json:"extraLarge"`
 	} `json:"coverImage"`
 	Staff struct {
 		Edges []struct {
@@ -99,10 +101,10 @@ type media struct {
 // cover is the cover URL, or "" for AniList's placeholder: media without
 // art get .../cover/medium/default.jpg instead of null.
 func (m media) cover() string {
-	if strings.HasSuffix(m.CoverImage.Large, "/default.jpg") {
+	if strings.HasSuffix(m.CoverImage.ExtraLarge, "/default.jpg") {
 		return ""
 	}
-	return m.CoverImage.Large
+	return m.CoverImage.ExtraLarge
 }
 
 // date builds a fuzzy date from AniList's partial one.

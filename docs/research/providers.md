@@ -136,7 +136,7 @@ Beyond that:
   several apps may map to one IGDB game.
 - `games` can be filtered by `slug` (`where slug = "…"`), the last part of
   an igdb.com/games/ URL (the share target uses it).
-- Images: `https://images.igdb.com/igdb/image/upload/t_cover_big/<image_id>.jpg`.
+- Images: `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/<image_id>.jpg` (528×704; `t_cover_big` is half that).
 - Terms: free for non-commercial use under the Twitch Developer Service
   Agreement. Local caching is explicitly welcome ("we prefer if you store and
   serve the data"). Attribution only required for commercial partners; credit

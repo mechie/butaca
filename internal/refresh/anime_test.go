@@ -26,7 +26,7 @@ func fakeAniList(t *testing.T) (*anilist.Source, *int) {
 		return `{"id":` + itoa(id) + `,"idMal":null,"type":"ANIME","format":"` + format + `","status":"` + status + `","episodes":null,
 			"title":{"romaji":"Hoshi ` + itoa(id) + `","english":null,"native":null},
 			"startDate":{"year":` + y + `,"month":` + strings.TrimLeft(m, "0") + `,"day":` + strings.TrimLeft(d, "0") + `},
-			"coverImage":{"large":"https://s4.anilist.co/file/` + itoa(id) + `.png"}` + rels + `}`
+			"coverImage":{"extraLarge":"https://s4.anilist.co/file/` + itoa(id) + `.png"}` + rels + `}`
 	}
 	short := func(id int, rel string) string {
 		return `{"relationType":"` + rel + `","node":{"id":` + itoa(id) + `,"type":"ANIME","format":"TV"}}`
