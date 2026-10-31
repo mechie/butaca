@@ -96,6 +96,15 @@ type media struct {
 	} `json:"staff"`
 }
 
+// cover is the cover URL, or "" for AniList's placeholder: media without
+// art get .../cover/medium/default.jpg instead of null.
+func (m media) cover() string {
+	if strings.HasSuffix(m.CoverImage.Large, "/default.jpg") {
+		return ""
+	}
+	return m.CoverImage.Large
+}
+
 // date builds a fuzzy date from AniList's partial one.
 func (m media) date() fuzzy.Date {
 	d := m.StartDate
@@ -140,7 +149,7 @@ func (m media) candidate() provider.Candidate {
 	return provider.Candidate{
 		Source: "anilist", ID: strconv.FormatInt(m.ID, 10), Type: "comic",
 		Title: title, OriginalTitle: original, ReleaseDate: m.date(),
-		CoverURL: m.CoverImage.Large, Overview: stripTags(m.Description), Hint: hint,
+		CoverURL: m.cover(), Overview: stripTags(m.Description), Hint: hint,
 	}
 }
 

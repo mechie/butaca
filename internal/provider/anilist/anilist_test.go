@@ -69,7 +69,7 @@ func TestSearch(t *testing.T) {
 		m.Overview != "A gardener tends metal plants.\nOngoing." || !strings.HasPrefix(m.CoverURL, "https://s4.anilist.co/") {
 		t.Errorf("first %+v", m)
 	}
-	if m := got[1]; m.Title != "Tetsu no Hana" || m.OriginalTitle != "鉄の花" || m.ReleaseDate != "" || m.Hint != "1 vol." {
+	if m := got[1]; m.Title != "Tetsu no Hana" || m.OriginalTitle != "鉄の花" || m.ReleaseDate != "" || m.Hint != "1 vol." || m.CoverURL != "" {
 		t.Errorf("second %+v", m)
 	}
 	if _, err := s.Search(t.Context(), "game", "x"); err == nil {
@@ -117,7 +117,7 @@ func TestSearchAnime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(films) != 2 || films[0].ID != "7002" || films[1].ID != "7004" || films[1].Hint != "MOVIE" {
+	if len(films) != 2 || films[0].ID != "7002" || films[1].ID != "7004" || films[1].Hint != "MOVIE" || films[0].CoverURL != "" {
 		t.Errorf("films %+v", films)
 	}
 }
