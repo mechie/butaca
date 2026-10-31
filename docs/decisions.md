@@ -9,8 +9,8 @@ for anyone (Tailscale's Serve docs say as much). A `docker run -p 8080:8080`
 of the image used to be exactly that: `:8080` on every interface.
 - **The image listens on the Serve socket** (`ENV BUTACA_ADDR=unix:…`,
   no `EXPOSE`); outside it, the default is `127.0.0.1:8080`. A TCP address
-  beyond loopback still works, with a warning at startup: refusing it
-  would be stricter, but no documented setup needs either.
+  beyond loopback is refused unless `BUTACA_INSECURE_TCP=1`, which still
+  warns at startup: no documented setup needs one.
 - **Compose**: read-only root filesystem (`/tmp` a tmpfs), no
   capabilities, `no-new-privileges`; each container on its own network,
   since they talk only through socket volumes, so the internet-facing MCP

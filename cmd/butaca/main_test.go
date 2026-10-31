@@ -198,7 +198,7 @@ func TestHealthcheck(t *testing.T) {
 
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	testEnv(t)
-	t.Setenv("BUTACA_ADDR", ":"+port)
+	t.Setenv("BUTACA_ADDR", "127.0.0.1:"+port)
 	if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
 		t.Errorf("healthy: %d %s", code, errOut)
 	}
@@ -209,6 +209,28 @@ func TestHealthcheck(t *testing.T) {
 	srv.Close()
 	if code, _, _ := runCmd(t, "healthcheck"); code != 1 {
 		t.Errorf("down: %d", code)
+	}
+}
+
+// A port other machines can reach is a login for anyone: refused unless
+// asked for.
+func TestLoadConfigExposedAddr(t *testing.T) {
+	env := map[string]string{"BUTACA_ADDR": ":8080"}
+	getenv := func(k string) string { return env[k] }
+	if _, err := loadConfig(getenv); err == nil || !strings.Contains(err.Error(), "BUTACA_INSECURE_TCP") {
+		t.Errorf(":8080 without BUTACA_INSECURE_TCP: %v", err)
+	}
+	env["BUTACA_INSECURE_TCP"] = "1"
+	if c, err := loadConfig(getenv); err != nil || c.Addr != ":8080" {
+		t.Errorf("with BUTACA_INSECURE_TCP=1: %v", err)
+	}
+	env["BUTACA_INSECURE_TCP"] = "maybe"
+	if _, err := loadConfig(getenv); err == nil {
+		t.Error("BUTACA_INSECURE_TCP=maybe accepted")
+	}
+	env["BUTACA_ADDR"] = "127.0.0.1:8080"
+	if _, err := loadConfig(getenv); err == nil {
+		t.Error("an invalid BUTACA_INSECURE_TCP is an error whatever the address")
 	}
 }
 
