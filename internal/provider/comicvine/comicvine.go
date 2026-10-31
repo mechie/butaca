@@ -169,7 +169,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 
 // Describe returns the deck (ComicVine's one-line summary) in a stored
 // Fetch.
-func (s *Source) Describe(raw json.RawMessage) string {
+func Describe(raw json.RawMessage) string {
 	var d struct {
 		Results struct {
 			Deck string `json:"deck"`

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -57,15 +56,6 @@ func (f *fakeSource) Search(ctx context.Context, typ, query string) ([]provider.
 		}
 	}
 	return out, nil
-}
-
-// Describe reads the overview TMDB's snapshot has.
-func (f *fakeSource) Describe(raw json.RawMessage) string {
-	var d struct {
-		Overview string `json:"overview"`
-	}
-	json.Unmarshal(raw, &d)
-	return d.Overview
 }
 
 func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {

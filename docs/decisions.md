@@ -3,6 +3,29 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: A demo library that shows every feature
+The demo seed (`internal/demo`) is the data UI and design work use, so it
+must show every feature, not only every page:
+- **Provider works are built, not fetched**: each provider's builder
+  makes the `provider.Work` its Fetch would return (the same external
+  IDs, seasons, titles) with a snapshot in the provider's response
+  shape, and adds it through `AddFromCatalog`, as picking a search result
+  does. Faking HTTP under the real clients was the alternative: more
+  machinery for the same hand-written responses. Drift in a response
+  shape shows up in the demo's test, which reads every snapshot with its
+  provider's `Describe`.
+- **Imports, matching and Steam go through the store calls the commands
+  use** (`ImportKeep`, `ImportAntennaPod`, `QueueImportMatches`,
+  `AcceptMatch`, `SaveSteamGames`…), so their rows look as real ones do.
+- **IDs are invented**; links built from them go to whatever the site
+  has under that number. Never real titles or descriptions.
+- **Descriptions don't need their provider configured**: they are read
+  from the stored snapshot by each provider package's `Describe`, a
+  plain function, for every provider, so a page shows the same with or
+  without keys (the demo and e2e run with none).
+- **Kept up to date like e2e**: `features` in `demo_test.go` lists what
+  the data must show, one SQL count each.
+
 ### 2026-10-31: Moving anime off TMDB
 Anime come from AniList, but one can still become a TMDB work: picked
 from TMDB in search or review, or a film the lists didn't mark as anime,
@@ -40,7 +63,7 @@ A round of UI feedback, and what it settled:
   a day. One image request per result shown, so results come five to a
   page; another page re-reads the cached search, no request.
 - **Descriptions are read from the stored snapshot**
-  (`provider.Describer`), not stored apart: every provider work already
+  (each provider's `Describe`), not stored apart: every provider work already
   keeps its Fetch in `works.metadata`, so no column, backfill or export
   change, and a description goes when TMDB data must. Walked anime shows
   (whose snapshot is the chain) and Open Library have none.
