@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"io/fs"
 	"strings"
 	"testing"
 
@@ -47,11 +46,6 @@ func TestSourceFor(t *testing.T) {
 	for id, p := range providers {
 		if p.Home == "" {
 			t.Errorf("%s has no home page", id)
-		}
-		if p.Logo != "" {
-			if _, err := fs.Stat(staticFS, "static/"+p.Logo); err != nil {
-				t.Errorf("%s logo: %v", id, err)
-			}
 		}
 	}
 }

@@ -329,8 +329,6 @@ details.description[open] .more, details.description:not([open]) .less { display
    requires, and are shown unmodified. */
 .brand-logo { height: 0.8rem; width: auto; vertical-align: middle; margin-right: 0.4rem; }
 .tmdb-credit { font-size: 0.85rem; color: var(--muted); }
-.brand-mono { display: inline-flex; align-items: center; justify-content: center; width: 0.8rem; height: 0.8rem;
-  border-radius: 2px; background: var(--muted); color: var(--card); font-size: 0.55rem; font-weight: 700; line-height: 1; }
 
 /* Quick-rating mode: filters on one line, one card, and the score
    buttons kept in thumb reach above the tab bar however long the notes. */

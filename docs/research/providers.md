@@ -65,7 +65,7 @@ Total wall time is well under an hour; matching runs as background jobs
 ## Attribution and branding
 
 Checked 2026-10-27. Butaca credits every provider by name with a link in
-Settings → About (A–Z; a plain initial tile where no logo is shown), and each provider work's page links to it at its
+Settings → About (A–Z, names only), and each provider work's page links to it at its
 source ("View on …"; not IGDB, whose pages use slugs Butaca doesn't keep).
 Under that, "Also on" links its pages at other sites Butaca has IDs for
 (IMDb, MyAnimeList, Steam, Apple Podcasts, and TMDB for anime): plain
@@ -76,7 +76,7 @@ links, no API use. Beyond that:
 | TMDB | An approved logo, unmodified, less prominent than the app's own mark, plus the notice "This product uses the TMDB API but is not endorsed or certified by TMDB." in an About/Credits section ([FAQ](https://developer.themoviedb.org/docs/faq), [logos](https://www.themoviedb.org/about/logos-attribution)) | The "alt short" logo (`static/brands/tmdb.svg`, as downloaded) at text height next to the notice |
 | ComicVine | "On any page you use our data, please link back to us"; don't use the ComicVine name to promote your work ([API page](https://comicvine.gamespot.com/api/)) | The link on every ComicVine work's page; no logo |
 | Open Library | A courtesy link back "is appreciated" ([covers API](https://openlibrary.org/dev/docs/api/covers)) | The link on each work's page |
-| Podcast Index | Show the attributions its API docs ask for (none found); a license to show its brand features to promote that you use the API; no implied endorsement ([terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md), §7) | Its logo next to its name in the credits |
+| Podcast Index | Show the attributions its API docs ask for (none found); a license to show its brand features to promote that you use the API; no implied endorsement ([terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md), §7) | Name and link (its logo is allowed, not asked for: a lone icon misaligned the list) |
 | IGDB | User-facing attribution only for commercial partners ([docs](https://api-docs.igdb.com/)); Twitch's brand rules otherwise | Name and link |
 | AniList | Naming guidelines only: an app with "AniList" in its name must say it's unofficial ([terms](https://docs.anilist.co/guide/terms-of-use)) | Name and link |
 | Hardcover | Nothing published | Name and link |

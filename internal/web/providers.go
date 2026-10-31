@@ -13,22 +13,16 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// providerInfo is how a metadata provider is credited: its home page, and
-// the logo it asks for (in static/brands/), if any.
+// providerInfo is how a metadata provider is credited: its home page.
 type providerInfo struct {
 	Home string
-	Logo string
 }
 
-// providers credits every metadata provider Butaca knows. Only TMDB
-// requires a logo (unmodified, less prominent than Butaca's own mark): the
-// settings page shows it with TMDB's notice, so it has none here.
-// Podcast Index licenses its brand for showing that its API is used, so
-// its icon sits by its name. The others ask for at most a link, and
-// grant no use of their marks: see docs/research/providers.md. In the
-// list they get a plain tile with their initial instead (initial), so
-// the names still line up. (BoardGameGeek's logo rule is unread until
-// its applications page can be: name and link only.)
+// providers credits every metadata provider Butaca knows, by name and
+// link. Only TMDB requires a logo (unmodified, less prominent than
+// Butaca's own mark): the settings page shows it with TMDB's notice. No
+// other logos: the rest ask for at most a link, and a lone icon would
+// leave the list misaligned (docs/research/providers.md).
 var providers = map[string]providerInfo{
 	"tmdb":         {Home: "https://www.themoviedb.org/"},
 	"hardcover":    {Home: "https://hardcover.app/"},
@@ -36,7 +30,7 @@ var providers = map[string]providerInfo{
 	"igdb":         {Home: "https://www.igdb.com/"},
 	"anilist":      {Home: "https://anilist.co/"},
 	"comicvine":    {Home: "https://comicvine.gamespot.com/"},
-	"podcastindex": {Home: "https://podcastindex.org/", Logo: "brands/podcastindex.svg"},
+	"podcastindex": {Home: "https://podcastindex.org/"},
 	"bgg":          {Home: "https://boardgamegeek.com/"},
 	"wikidata":     {Home: "https://www.wikidata.org/"}, // links anime to TMDB; CC0
 }
@@ -182,15 +176,6 @@ func tmdbURL(typ, id string) string {
 		kind = "tv"
 	}
 	return fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id)
-}
-
-// initial is a name's first letter, upper case: a provider's tile.
-func initial(name string) string {
-	r, _ := utf8.DecodeRuneInString(name)
-	if r == utf8.RuneError {
-		return ""
-	}
-	return strings.ToUpper(string(r))
 }
 
 // describe returns the description of an entry's work from its stored

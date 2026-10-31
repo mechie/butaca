@@ -67,7 +67,8 @@ func TestSettingsPage(t *testing.T) {
 		Sources: []provider.Source{&fakeSource{}, manySource{}}})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	page := c.get("/settings")
-	contains(t, "settings", page, "data-autosave", "data-save", `<span class="brand-logo brand-mono" aria-hidden="true">I</span>`)
+	contains(t, "settings", page, "data-autosave", "data-save")
+	lacks(t, "settings", page, "brand-mono", "podcastindex.svg")
 	if i, j := strings.Index(page, ">IGDB<"), strings.Index(page, ">TMDB<"); i < 0 || j < 0 || i > j {
 		t.Errorf("providers not A–Z: IGDB at %d, TMDB at %d", i, j)
 	}

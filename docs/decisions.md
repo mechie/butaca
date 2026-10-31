@@ -26,8 +26,9 @@ A round of UI feedback, and what it settled:
 - **Quick rating is unscored-only**: going over scored cards again is a
   link where the unscored run out, not a checkbox on every visit.
 - **Home and the year page filter by type** with the backlog's strip.
-- **Provider credits** are A–Z; providers whose marks Butaca may not
-  use get a plain initial tile, not their logo.
+- **Provider credits** are A–Z, names only: TMDB's required logo stays
+  in its notice, and no other (Podcast Index's is allowed, not asked
+  for; the others grant no use of their marks).
 ### 2026-10-31: Wikidata links anime to TMDB
 Seven second sources were researched (rules first, paced probes, covers,
 Catalan, spot-checks against the primaries). Only Wikidata is used, and

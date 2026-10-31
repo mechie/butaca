@@ -59,7 +59,6 @@ var funcStubs = template.FuncMap{
 	"dict":      dict,
 	"inList":    inList,
 	"forTypes":  forTypes,
-	"initial":   initial,
 	"fits":      filterFits,
 	"pct":       pct,
 	"scale":     scale,
