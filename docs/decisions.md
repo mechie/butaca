@@ -572,6 +572,11 @@ on its line, and a `#nosec` without a rule and a reason fails.
   registered and on the server's allow list.
 - **`localPath`'s tests cover the bypasses**: a backslash or a tab after
   the slash (browsers read the first as a slash and drop the second).
+- **gosec skips dot folders** (added 2026-10-31). It walks the tree
+  itself instead of following Go's `./...`, so it read git worktrees
+  kept under `.claude/` and failed on their stale copies. Skipping every
+  dot folder, as Go does, rather than only `.claude/` covers any tool's
+  hidden folder. It still scans `e2e/`, which `e2e-lint` doesn't run it on.
 
 ### 2026-10-28: Dependency and vulnerability watch
 
