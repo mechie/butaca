@@ -125,7 +125,7 @@ func TestRateQueue(t *testing.T) {
 	}
 
 	// Scoring takes a card out of the unscored queue, and is logged.
-	check(t, s.SetPassScore(ctx, u, movieP, 8))
+	check(t, s.RatePass(ctx, u, movieP, 8, "", ""))
 	check(t, s.SetEntryScore(ctx, u, game, 6))
 	keys, _ = walk(RateFilter{Unscored: true})
 	if want := []int64{quit, s1}; !slices.Equal(ids(keys), want) {
@@ -142,13 +142,13 @@ func TestRateQueue(t *testing.T) {
 	}
 
 	// Another user's pass, a trashed one and bad scores are refused.
-	if err := s.SetPassScore(ctx, other, movieP, 3); !errors.Is(err, ErrNotFound) {
+	if err := s.RatePass(ctx, other, movieP, 3, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user's pass: %v", err)
 	}
-	if err := s.SetPassScore(ctx, u, trashed, 3); !errors.Is(err, ErrNotFound) {
+	if err := s.RatePass(ctx, u, trashed, 3, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("trashed pass: %v", err)
 	}
-	if err := s.SetPassScore(ctx, u, movieP, 11); !isInvalid(err, "score") {
+	if err := s.RatePass(ctx, u, movieP, 11, "", ""); !isInvalid(err, "score") {
 		t.Errorf("score 11: %v", err)
 	}
 	if _, err := s.RateCard(ctx, other, "p", movieP); !errors.Is(err, ErrNotFound) {
@@ -156,5 +156,62 @@ func TestRateQueue(t *testing.T) {
 	}
 	if q := must[RateQueue](t)(s.RateQueue(ctx, other, RateFilter{Unscored: true})); q.Total != 1 || q.Card.Title != "Someone Else's" {
 		t.Errorf("other user's queue %+v", q)
+	}
+}
+
+// A game's card asks for its completion and a book's for its format; one
+// save is one change, and a skip (score 0) keeps the score.
+func TestRatePassAsks(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	pass := func(typ, title string, in PassInput) int64 {
+		e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: typ, Title: title}))
+		return must[int64](t)(s.AddPass(ctx, u, e, in))
+	}
+	game := pass("game", "Lantern Keep", PassInput{Status: "done", Finished: "2024", Platform: "PC"})
+	book := pass("book", "The Long Orbit", PassInput{Status: "done", Finished: "2023", Score: 6})
+	movie := pass("movie", "Northbound", PassInput{Status: "done", Finished: "2022"})
+	board := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Tidebreaker"}))
+	must[int64](t)(s.AddPlay(ctx, u, board, PlayInput{Date: "2024-01-05", Outcome: "coop_win", Played: true}))
+
+	card := func(kind string, id int64) RateCard { return must[RateCard](t)(s.RateCard(ctx, u, kind, id)) }
+	for _, c := range []struct {
+		kind string
+		id   int64
+		want string
+	}{{"p", game, "completion"}, {"p", book, "format"}, {"p", movie, ""}, {"e", board, ""}} {
+		if got := card(c.kind, c.id).Asks(); got != c.want {
+			t.Errorf("card %s%d asks %q, want %q", c.kind, c.id, got, c.want)
+		}
+	}
+	logged := func(id int64) (n int) {
+		check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE table_name = 'passes' AND row_id = ? AND op = 'update'`, id).Scan(&n))
+		return n
+	}
+
+	check(t, s.RatePass(ctx, u, game, 9, "100%", ""))
+	if c := card("p", game); c.Score != 9 || c.Completion != "100%" || c.Platform != "PC" {
+		t.Errorf("scored game %+v", c)
+	}
+	if n := logged(game); n != 1 {
+		t.Errorf("score and completion logged as %d changes", n)
+	}
+	// Skipped: the format is saved, the score stays.
+	check(t, s.RatePass(ctx, u, book, 0, "", " audio "))
+	if c := card("p", book); c.Score != 6 || c.Format != "audio" {
+		t.Errorf("skipped book %+v", c)
+	}
+	// Nothing new: nothing changes, nothing is logged.
+	check(t, s.RatePass(ctx, u, game, 0, "", ""))
+	check(t, s.RatePass(ctx, u, game, 9, "100%", ""))
+	if c, n := card("p", game), logged(game); c.Score != 9 || c.Completion != "100%" || n != 1 {
+		t.Errorf("after saving nothing new: %+v, %d changes", c, n)
+	}
+	if err := s.RatePass(ctx, u, game, 8, "most of it", ""); !isInvalid(err, "completion") {
+		t.Errorf("bad completion: %v", err)
+	}
+	if c := card("p", game); c.Score != 9 {
+		t.Errorf("a refused save changed the score: %+v", c)
 	}
 }

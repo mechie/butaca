@@ -604,6 +604,14 @@ buttons and a Skip link.
   what was just scored with a link to change it, for mis-taps.
 - Reached from the More menu, home ("N finished items have no score") and
   the year page (that year's cards).
+- **A game's card also asks for its completion, a book's for its format**
+  (chips: print, ebook, audio, plus a format typed before), added
+  2026-10-31: imported lines rarely said either, only memory can fill
+  them in, and asking while scoring keeps the backfill to one pass.
+  Optional, prefilled; nothing ticked leaves the pass as it is. They're
+  saved with the score, as one change (`RatePass`), or by Skip, which is
+  a button in the same form for that reason. Other cards ask nothing
+  more, and the handler ignores those fields for them.
 
 ### 2026-10-27: Collections, by hand first
 - A user's collections are made from an item's page (typing a name finds

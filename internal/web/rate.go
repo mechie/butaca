@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -75,11 +76,16 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]any{
-		"Queue": queue, "Filter": f, "Types": store.WorkTypes, "Years": years,
+		"Queue": queue, "Filter": f, "Types": store.WorkTypes, "Years": years, "Completions": store.Completions,
 		"Fields": rateQuery(f), "Again": rateURL(f, "", ""),
 	}
-	if c := queue.Card; c != nil {
-		data["Skip"] = rateURL(f, c.Key.String(), "")
+	// A book's format chips: the usual ones, and whatever was typed.
+	if c := queue.Card; c != nil && c.Asks() == "format" {
+		var typed []string
+		if c.Format != "" {
+			typed = []string{c.Format}
+		}
+		data["Formats"] = suggestions(defaultFormats[c.Type], typed)
 	}
 	// The card just scored, so a mis-tap can be put right.
 	if k, ok := store.ParseRateKey(q.Get("saved")); ok {
@@ -90,7 +96,9 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "rate", "more", "rate.title", data)
 }
 
-// rateSave scores a card and moves on to the next one.
+// rateSave saves a card and moves on to the next one: its score, or
+// none when skipped, and what else the card asks (RateCard.Asks) either
+// way, so a skipped game still keeps its completion.
 func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	f := rateFilter(r.PostForm)
@@ -99,21 +107,47 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	score := formInt(r.PostForm, "score")
-	if score < 1 || score > 10 {
-		s.render(w, r, http.StatusUnprocessableEntity, "message", "more", "rate.title",
-			map[string]any{"Message": "error.score", "Back": rateURL(f, "", "")})
+	c, err := s.store.RateCard(ctx, u, k.Kind, k.ID)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
-	var err error
-	if k.IsPass() {
-		err = s.store.SetPassScore(ctx, u, k.ID, score)
-	} else {
+	invalid := func(msg string) {
+		s.render(w, r, http.StatusUnprocessableEntity, "message", "more", "rate.title",
+			map[string]any{"Message": msg, "Back": rateURL(f, "", "")})
+	}
+	skip := r.PostFormValue("skip") != ""
+	score := 0
+	if !skip {
+		if score = formInt(r.PostForm, "score"); score < 1 || score > 10 {
+			invalid("error.score")
+			return
+		}
+	}
+	var completion, format string
+	switch c.Asks() {
+	case "completion":
+		completion = r.PostFormValue("completion")
+	case "format":
+		format = r.PostFormValue("format")
+	}
+	switch {
+	case k.IsPass():
+		err = s.store.RatePass(ctx, u, k.ID, score, completion, format)
+	case score > 0:
 		err = s.store.SetEntryScore(ctx, u, k.ID, score)
+	}
+	if v := (*store.ValidationError)(nil); errors.As(err, &v) {
+		invalid(v.Msg)
+		return
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, rateURL(f, k.String(), k.String()))
+	saved := k.String()
+	if skip {
+		saved = ""
+	}
+	seeOther(w, r, rateURL(f, k.String(), saved))
 }
