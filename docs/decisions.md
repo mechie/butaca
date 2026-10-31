@@ -39,6 +39,11 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
 - **A download that isn't a usable image** (too big, not an image, too
   many pixels) fails for good rather than being retried. The byte cap is
   the provider client's 8 MB read limit, not a cover rule.
+- **Pages give a cover's width and height** on its `<img>` (with
+  `height: auto` in CSS), so text doesn't jump when it loads. They're
+  read from the file's header and kept in memory per name, which never
+  changes content: no column to keep in step. Thumbnails have a fixed
+  box already.
 - **Not done**: asking hosts for WebP (only TMDB serves it, and the
   file is re-encoded anyway).
 

@@ -1,7 +1,7 @@
 {{define "content"}}
 {{with .Data.Entry}}
 <header class="item">
-  {{with .Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
+  {{with .Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
   <h1>{{.Work.Shown}}</h1>
   {{with .Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}{{if .InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}</p>
