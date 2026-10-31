@@ -1,0 +1,186 @@
+package e2e
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+)
+
+// passes counts the history entries on an item page.
+const passes = `article.pass`
+
+// wantRejected takes the problems a rejected form leaves: its 422, as
+// the network and the console report it.
+func (s *session) wantRejected() {
+	s.t.Helper()
+	for _, p := range s.takeProblems() {
+		if !strings.Contains(p, "HTTP 422") && !strings.Contains(p, "status of 422") {
+			s.t.Errorf("besides the 422: %s", p)
+		}
+	}
+}
+
+// history goes back or forward and waits to be on path (query aside).
+func (s *session) history(dir, path string) {
+	s.t.Helper()
+	step(s, dir, chromedp.Evaluate[any]("history."+dir+"()"))
+	s.eventually(dir+" to "+path, func(ctx context.Context) bool {
+		loc, err := chromedp.Run(ctx, chromedp.Location())
+		u, perr := url.Parse(loc)
+		return err == nil && perr == nil && u.Path == path
+	})
+}
+
+// A rewatch shows up in the stats: two logged times make ×2, and a first
+// time marked as seen before (not logged) adds one more. The second log
+// names the first instead of asking.
+func TestRewatchCountedOnStats(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Velvet Tide", "done", "2015")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	revisited := `#repeats li.row:has(a.title[href="/entries/` + id + `"]) .times`
+
+	s.tapToLoad(logDone)
+	if s.count(previous) != 1 || s.count(repeatBox) != 0 {
+		t.Errorf("second log: previous %d, repeat box %d; want 1, 0", s.count(previous), s.count(repeatBox))
+	}
+	s.setDate("main", "finished", "2026", "1", "")
+	s.tapToLoad(saveForm)
+	s.open("/stats")
+	s.wantText(revisited, "×2")
+
+	// Mark the first time as seen before: three times, at least.
+	// History lists the newest first; editing shows each pass's Edit.
+	s.open("/entries/" + id + "?edit=1")
+	s.open(s.attr(`article.pass:last-of-type a[href^="/passes/"][href$="/edit"]`, "href"))
+	if s.count(repeatBox) != 1 {
+		t.Fatal("the first pass offers no repeat box")
+	}
+	s.tap(`label.check:has(` + repeatBox + `)`)
+	s.tapToLoad(saveForm)
+	s.open("/stats")
+	s.wantText(revisited, "×3")
+}
+
+// What's typed in Catalan is read as Catalan: hours with a decimal comma,
+// and the pages answer in Catalan, errors included.
+func TestCatalanInput(t *testing.T) {
+	s := start(t)
+	s.open("/settings")
+	s.set(`form[action="/settings"] select[name=locale]`, "ca")
+	s.tapToLoad(`form[action="/settings"] button.primary`)
+
+	s.addByHand("game", "Tidebound", "done", "2024")
+	s.typeIn(`input[name=hours]`, "12,5")
+	s.setDate("main", "started", "2025", "3", "")
+	s.setDate("main", "finished", "2025", "2", "")
+	s.tapToLoad(saveForm)
+	// Finished before it started: the error is in Catalan, the hours kept.
+	s.wantRejected()
+	s.wantContains("main", "No es pot acabar abans de començar.")
+	if v := s.value(`input[name=hours]`); v != "12,5" {
+		t.Errorf("hours after the error: %q, want 12,5", v)
+	}
+	s.setDate("main", "finished", "2025", "4", "")
+	s.tapToLoad(saveForm)
+	s.wantContains(passes+" .details", "12,5 h")
+	s.wantContains("header.item .meta .status", "Acabat")
+}
+
+// The core flows, with JavaScript off: from the backlog through pausing,
+// resuming and finishing on the item page, a tag, and quick rating.
+func TestCoreFlowsWithoutJavaScript(t *testing.T) {
+	s := start(t, withoutJS)
+	s.addByHand("book", "Ninety Lanterns", "backlog", "")
+	id := s.entryID()
+	here := "/entries/" + id
+
+	s.open("/backlog")
+	s.tapToLoad(row(id) + ` a[href$="/log?status=in_progress"]`)
+	s.tapToLoad(saveForm)
+	s.wantText("header.item .meta .status", "In progress")
+
+	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=paused]) button`)
+	if p := s.path(); p != here {
+		t.Errorf("after pausing: %s, want %s", p, here)
+	}
+	s.wantText("header.item .meta .status", "Paused")
+	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=in_progress]) button`)
+	s.wantText("header.item .meta .status", "In progress")
+	s.tapToLoad(topDone)
+	s.tapToLoad(`button[name=score][value="0"]`)
+	s.wantText("header.item .meta .status", "Done")
+
+	s.typeIn(`form[action="`+here+`/tags"] input[name=tag]`, "cosy")
+	s.tapToLoad(`form[action="` + here + `/tags"] button`)
+	s.wantContains(".tags", "cosy")
+
+	// It finished without a score, so quick rating asks for one.
+	s.open("/rate")
+	s.tapToLoad(`button[name=score][value="7"]`)
+	s.open(here)
+	s.wantText(passes+" .score", "7")
+}
+
+// A rejected form comes back as typed, with what the sheet showed: the
+// score, the companions, the notes, and the previous time.
+func TestLogSheetErrorKeepsInput(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Paper Moons", "done", "")
+	s.tapToLoad(saveForm)
+
+	s.tapToLoad(logDone)
+	s.setDate("main", "started", "2025", "5", "")
+	s.setDate("main", "finished", "2025", "4", "")
+	s.tap(scoreChip(8))
+	s.typeIn(`input[name=companions]`, "Alex")
+	s.typeIn(`textarea[name=notes]`, "Better the second time.")
+	s.tapToLoad(saveForm)
+
+	s.wantRejected()
+	s.wantContains("main", "It can't finish before it started.")
+	if s.count(`fieldset.date.invalid`) != 1 {
+		t.Error("the date isn't marked invalid")
+	}
+	if s.count(`fieldset.scores input[value="8"]:checked`) != 1 {
+		t.Error("the score was lost")
+	}
+	if v := s.value(`input[name=companions]`); v != "Alex" {
+		t.Errorf("companions %q", v)
+	}
+	if v := s.value(`textarea[name=notes]`); v != "Better the second time." {
+		t.Errorf("notes %q", v)
+	}
+	if s.count(previous) != 1 || s.count(repeatBox) != 0 {
+		t.Errorf("after the error: previous %d, repeat box %d; want 1, 0", s.count(previous), s.count(repeatBox))
+	}
+}
+
+// Saving redirects, so going back and forward, or reloading, never sends
+// the form again.
+func TestBackAfterSavingDoesNotResubmit(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Midnight Tram", "done", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	if n := s.count(passes); n != 1 {
+		t.Fatalf("%d passes after saving, want 1", n)
+	}
+	// history.back(), not NavigateBack: a page restored from the
+	// back/forward cache fires no load event to wait for.
+	s.history("back", "/entries/"+id+"/log")
+	s.history("forward", "/entries/"+id)
+	step(s, "reload", chromedp.Reload())
+	if n := s.count(passes); n != 1 {
+		t.Errorf("%d passes after back, forward and reload, want 1", n)
+	}
+	s.open("/entries/" + id)
+	if n := s.count(passes); n != 1 {
+		t.Errorf("%d passes on a fresh load, want 1", n)
+	}
+}
