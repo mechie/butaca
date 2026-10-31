@@ -103,6 +103,9 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := r.QueueAnimeMoves(ctx, 0); err != nil {
+		return err
+	}
 	now := r.now()
 	for src, maxAge := range r.MaxAge {
 		if maxAge <= 0 {

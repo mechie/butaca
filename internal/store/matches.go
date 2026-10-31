@@ -56,6 +56,9 @@ type KeepHints struct {
 	// FeedURL is a podcast's feed (AntennaPod), looked up on Podcast
 	// Index before any search.
 	FeedURL string `json:"feed_url,omitempty"`
+	// FromTMDB: the work isn't custom but a TMDB work that is anime,
+	// being moved to AniList (anime_move.go).
+	FromTMDB bool `json:"from_tmdb,omitempty"`
 }
 
 // MatchCandidate is a provider search hit kept for review, with its score.
@@ -250,7 +253,8 @@ type AcceptResult struct {
 
 // AcceptMatch makes the match's custom work the provider work w: it is
 // converted in place, or merged into the live provider work with the same
-// ID if there is one. by is "auto" (the matching job: only a pending
+// ID if there is one. A TMDB anime being moved (anime_move.go) is
+// converted or merged the same way, once it has shed TMDB. by is "auto" (the matching job: only a pending
 // match) or "user" (from the review queue).
 func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w CatalogWork, by string, score float64) (AcceptResult, error) {
 	var res AcceptResult
@@ -278,11 +282,12 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var workID, entryID int64
 		var typ string
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id FROM matches m
-			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND w.is_custom = 1
+		var moving bool
+		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+` FROM matches m
+			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, string(openJSON)).Scan(&workID, &typ, &entryID)
+			userID, matchID, string(openJSON)).Scan(&workID, &typ, &entryID, &moving)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -291,6 +296,14 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 		}
 		if w.Type != "" && w.Type != typ {
 			return fmt.Errorf("match %d: a %s can't become a %s", matchID, typ, w.Type)
+		}
+		if moving {
+			if w.Source != "anilist" {
+				return fmt.Errorf("match %d: an anime on TMDB moves to AniList, not %s: %w", matchID, w.Source, ErrNotFound)
+			}
+			if err := offTMDB(ctx, tx, workID); err != nil {
+				return err
+			}
 		}
 		var target int64
 		err = tx.QueryRowContext(ctx, `SELECT id FROM works
@@ -331,6 +344,11 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			return err
 		}
 		res.NeedsCover = cover == ""
+		if moving {
+			if err := closeMoves(ctx, tx, workID, matchID, w.Source, srcID, by, target); err != nil {
+				return err
+			}
+		}
 		return mustAffect(tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = ?, source_id = ?, score = ?,
 			decided_by = ?, into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE id = ?`,
 			w.Source, srcID, score, by, target, matchID))

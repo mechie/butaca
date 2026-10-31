@@ -19,6 +19,7 @@ import (
 
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -58,7 +59,10 @@ type Matcher struct {
 	Queue   *jobs.Queue
 	Sources []provider.Source
 	Refresh *refresh.Refresher // queues cover downloads; nil: none
-	Log     *slog.Logger
+	// Wikidata names a TMDB anime's AniList entry (anime_move.go); nil:
+	// searched by title.
+	Wikidata *wikidata.Linker
+	Log      *slog.Logger
 }
 
 type job struct {
@@ -68,7 +72,8 @@ type job struct {
 
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (m *Matcher) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{Kind: m.run, KindAnime: m.runAnime, KindAnimeWalk: m.runWalk}
+	return map[string]jobs.Handler{Kind: m.run, KindAnime: m.runAnime, KindAnimeWalk: m.runWalk,
+		refresh.KindAnimeMoves: m.runMoves}
 }
 
 // QueueAll queues a match job for each of the user's imported custom
@@ -302,6 +307,12 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	}
 	if m.Log != nil {
 		m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
+	}
+	if src.ID() == "tmdb" && m.Refresh != nil {
+		// It may be anime the lists didn't mark.
+		if err := m.Refresh.QueueAnimeMoves(ctx, time.Minute); err != nil && m.Log != nil {
+			m.Log.Error("queueing the anime check", "work", res.WorkID, "err", err)
+		}
 	}
 	if res.NeedsCover && work.CoverURL != "" && m.Refresh != nil && m.Refresh.Covers != nil {
 		if err := m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID()); err != nil && m.Log != nil {

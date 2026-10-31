@@ -362,7 +362,8 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
-	matcher := &match.Matcher{Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Refresh: refresher, Log: log}
+	matcher := &match.Matcher{Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Refresh: refresher,
+		Wikidata: refresher.Wikidata, Log: log}
 	maps.Copy(handlers, matcher.Handlers())
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })

@@ -28,7 +28,9 @@ AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, 
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Wikidata links AniList anime to TMDB and IMDb (`works.links`,
 `internal/provider/wikidata`; decision "Wikidata links anime to TMDB",
-which also records the other second sources researched and rejected).
+which also records the other second sources researched and rejected),
+and anime that end up TMDB works are moved to AniList
+(`internal/match/anime_move.go`).
 Collections are in (by hand
 and from the Keep import; shared ones from AniList anime chains, TMDB and
 Hardcover ones later). The Steam

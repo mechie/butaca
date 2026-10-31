@@ -3,6 +3,33 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Moving anime off TMDB
+Anime come from AniList, but one can still become a TMDB work: picked
+from TMDB in search or review, or a film the lists didn't mark as anime,
+accepted automatically. Such works are moved to AniList, not kept twice.
+- **Which**: live TMDB shows and films someone has whose snapshot says
+  Japanese animation (genre 16, and language `ja` or country `JP`; the
+  same test as shared links). The `anime_off_tmdb` job looks daily, a
+  minute after a TMDB show or film is added or matched, 20 works a run.
+- **As a match**: each user with an entry gets a `matches` row with
+  `hints.from_tmdb` (an import's accepted row is reopened, keeping what
+  the lists said), matched like imported anime: Wikidata names the
+  AniList entry when it can (a film is accepted, a show's chain walked),
+  else its titles are searched on AniList. TMDB's season names, unless
+  they only say the number, map seasons by title, else by number.
+- **Auto-accept** needs what an import's show needs, and a one-to-one
+  mapping: as many TMDB seasons as chain seasons, each to a different
+  one. TMDB often groups cours into one season or splits differently,
+  and a wrong number mapping would move passes to the wrong season.
+  Otherwise review, which offers AniList only, or "Keep it on TMDB"
+  (`kept_custom`; never proposed again).
+- **Moving** is catalog-wide, for everyone who has the work: the TMDB
+  ID becomes a link (`works.links`), TMDB's snapshot, titles and covers
+  go (TMDB data, so its Catalan titles too; the AniList cover is
+  fetched), and the work converts or merges into the AniList one like a
+  matched import. Its TMDB seasons that map to nothing and have no
+  passes are deleted. Other users' open rows for it are closed.
+
 ### 2026-10-31: Pages trimmed to what's used
 A round of UI feedback, and what it settled:
 - **Search pictures come through Butaca** (`/add/thumb`): the browser
@@ -29,6 +56,7 @@ A round of UI feedback, and what it settled:
 - **Provider credits** are A–Z, names only: TMDB's required logo stays
   in its notice, and no other (Podcast Index's is allowed, not asked
   for; the others grant no use of their marks).
+
 ### 2026-10-31: Wikidata links anime to TMDB
 Seven second sources were researched (rules first, paced probes, covers,
 Catalan, spot-checks against the primaries). Only Wikidata is used, and
@@ -52,8 +80,8 @@ only as a linker:
   TMDB link to Japanese animation (genre, language or country) not in
   the library asks Wikidata which AniList entry it is (the earliest
   season by date) and offers that instead: anime are AniList's. Other
-  TMDB links never ask. A TMDB show and the AniList show it links to
-  aren't merged: matching TMDB-matched anime to AniList is still to do.
+  TMDB links never ask. Anime that are TMDB works anyway are moved: see
+  "Moving anime off TMDB".
 - **SPARQL, not the Action API**: one query answers a whole batch
   (a season's IDs on the series item one hop up included) and the
   reverse lookup. Data is CC0, so links have no age limit; each work is
