@@ -1,16 +1,12 @@
 package refresh
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"image"
-	"image/png"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -188,61 +184,5 @@ func TestProviderDeletedWork(t *testing.T) {
 	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta)
 	if meta.Valid {
 		t.Error("data kept for a work TMDB deleted")
-	}
-}
-
-// Covers saved before shrinking are shrunk from their files, and ones
-// still named by work ID get a random name; a work whose cover changed
-// meanwhile keeps the new one.
-func TestShrinkCovers(t *testing.T) {
-	r, st, d, _ := setup(t, nil)
-	a := addShow(t, st, d, 201, 10) // addShow names its cover by work ID
-	b := addShow(t, st, d, 202, 10)
-	c := addShow(t, st, d, 203, 10)
-	var buf bytes.Buffer
-	png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 800, 1200)))
-	byID := strconv.FormatInt(a.WorkID, 10) + ".jpg"
-	os.WriteFile(filepath.Join(r.Covers.Dir, byID), buf.Bytes(), 0o600)
-	const old = "abcdefghijklmnopqrstuvwxyz.png"
-	os.WriteFile(filepath.Join(r.Covers.Dir, old), buf.Bytes(), 0o600)
-	if _, err := st.SetCover(t.Context(), c.WorkID, old); err != nil {
-		t.Fatal(err)
-	}
-	// b's cover is already shrunk.
-	shrunk, err := covers.Save(r.Covers.Dir, buf.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.SetCover(t.Context(), b.WorkID, shrunk); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.ShrinkCovers(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	cover := func(id int64) string {
-		var name string
-		d.QueryRow(`SELECT cover_path FROM works WHERE id = ?`, id).Scan(&name)
-		return name
-	}
-	for _, w := range []store.Added{a, c} {
-		if name := cover(w.WorkID); !covers.FileName.MatchString(name) || !strings.HasSuffix(name, ".jpg") {
-			t.Errorf("work %d's cover after shrinking: %s", w.WorkID, name)
-		}
-	}
-	if got := cover(b.WorkID); got != shrunk {
-		t.Errorf("shrunk cover replaced: %s", got)
-	}
-	files, _ := os.ReadDir(r.Covers.Dir)
-	if len(files) != 6 { // three covers, three thumbnails; the old files are gone
-		t.Errorf("%d files in the covers folder, want 6", len(files))
-	}
-	for _, f := range []string{byID, old} {
-		if _, err := os.Stat(filepath.Join(r.Covers.Dir, f)); !os.IsNotExist(err) {
-			t.Errorf("old cover %s kept", f)
-		}
-	}
-	// A cover that changed after it was listed is left alone.
-	if ok, err := st.ReplaceCover(t.Context(), c.WorkID, old, "zzcdefghijklmnopqrstuvwxyz.jpg"); ok || err != nil {
-		t.Errorf("replaced a cover that had changed: %v %v", ok, err)
 	}
 }

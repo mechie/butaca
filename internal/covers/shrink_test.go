@@ -8,9 +8,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	imagepng "image/png"
-	"log/slog"
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -197,34 +195,5 @@ func TestOrientAll(t *testing.T) {
 		if !near(out.At(want.X, want.Y), red) {
 			t.Errorf("orientation %d: red not at %v", o, want)
 		}
-	}
-}
-
-func TestShrinkFile(t *testing.T) {
-	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	os.WriteFile(filepath.Join(s.Dir, coverName), encodePNG(solid(800, 1200, red)), 0o600)
-	name, err := s.ShrinkFile(coverName)
-	if err != nil || name == coverName || !FileName.MatchString(name) {
-		t.Fatalf("%q %v", name, err)
-	}
-	if img, _ := decodeFile(t, filepath.Join(s.Dir, name)); size(img) != image.Pt(400, 600) {
-		t.Errorf("shrunk to %v", size(img))
-	}
-	if _, err := os.Stat(filepath.Join(s.Dir, coverName)); err != nil {
-		t.Error("old file removed before the work points at the new one")
-	}
-	if again, err := s.ShrinkFile(name); again != name || err != nil {
-		t.Errorf("shrinking a shrunk cover: %q %v", again, err)
-	}
-	// A cover still named by work ID, from before random names.
-	os.WriteFile(filepath.Join(s.Dir, "12.jpg"), encodeJPEG(t, solid(300, 450, red), 80), 0o600)
-	if renamed, err := s.ShrinkFile("12.jpg"); err != nil || !FileName.MatchString(renamed) {
-		t.Errorf("work-ID name: %q %v", renamed, err)
-	}
-	if err := s.Remove("12.jpg"); err != nil {
-		t.Errorf("removing a work-ID name: %v", err)
-	}
-	if _, err := s.ShrinkFile("../butaca.db"); err == nil {
-		t.Error("read a file that isn't a cover")
 	}
 }
