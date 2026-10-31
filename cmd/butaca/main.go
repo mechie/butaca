@@ -95,6 +95,7 @@ environment:
   BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
   BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
   BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
+  BUTACA_OPENLIBRARY_API_BASE  Open Library base URL (default https://openlibrary.org; for tests)
 `
 
 func main() {
@@ -178,6 +179,7 @@ type config struct {
 	SteamBase          string
 	TMDBBase           string
 	AniListBase        string
+	OpenLibraryBase    string
 	MCPAddr            string // "": remote MCP off
 	MCPURL, AppURL     string
 	MCPLogins          []string
@@ -211,6 +213,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
 		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
 		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
+		OpenLibraryBase:    get("BUTACA_OPENLIBRARY_API_BASE", ""),
 		MCPAddr:            get("BUTACA_MCP_ADDR", ""),
 		MCPURL:             get("BUTACA_MCP_URL", ""),
 		AppURL:             get("BUTACA_APP_URL", ""),
@@ -410,7 +413,11 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	if cfg.HardcoverToken != "" {
 		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
 	}
-	out = append(out, openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != ""))))
+	ol := openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != "")))
+	if cfg.OpenLibraryBase != "" {
+		ol.Base = strings.TrimSuffix(cfg.OpenLibraryBase, "/")
+	}
+	out = append(out, ol)
 	a := anilist.New(client("anilist", anilist.Limits))
 	if cfg.AniListBase != "" {
 		a.Endpoint = cfg.AniListBase
