@@ -3,6 +3,25 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: No listening port unless asked, and a locked-down container
+The app trusts `Tailscale-User-Login`, so a reachable port is a login
+for anyone (Tailscale's Serve docs say as much). A `docker run -p 8080:8080`
+of the image used to be exactly that: `:8080` on every interface.
+- **The image listens on the Serve socket** (`ENV BUTACA_ADDR=unix:…`,
+  no `EXPOSE`); outside it, the default is `127.0.0.1:8080`. A TCP address
+  beyond loopback is refused unless `BUTACA_INSECURE_TCP=1`, which still
+  warns at startup: no documented setup needs one.
+- **Compose**: read-only root filesystem (`/tmp` a tmpfs), no
+  capabilities, `no-new-privileges`, rotated logs (the public endpoint
+  logs every request, and Docker's default keeps them all); each
+  container on its own network, since they talk only through socket
+  volumes, so the internet-facing MCP sidecar can reach neither the app
+  nor the app's sidecar.
+- **Snapshots are 0600**: the backup folder is a host folder, where
+  SQLite's 0644 let any account read every user's library.
+- **Others get a shared node**, not tailnet membership (README, "Letting
+  other people in").
+
 ### 2026-10-29: BoardGameGeek
 `internal/provider/bgg` uses the XML API2 (`/search`, `/thing`); on when
 `BGG_TOKEN` is set. Built from the docs before the token came, then

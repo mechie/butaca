@@ -44,7 +44,7 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DataDir != "/data" || c.BackupDir != "/backups" || c.Addr != ":8080" {
+	if c.DataDir != "/data" || c.BackupDir != "/backups" || c.Addr != "127.0.0.1:8080" {
 		t.Errorf("defaults: %+v", c)
 	}
 	if len(c.AllowedLogins) != 2 || c.AllowedLogins[1] != "sam@github" {
@@ -198,7 +198,7 @@ func TestHealthcheck(t *testing.T) {
 
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	testEnv(t)
-	t.Setenv("BUTACA_ADDR", ":"+port)
+	t.Setenv("BUTACA_ADDR", "127.0.0.1:"+port)
 	if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
 		t.Errorf("healthy: %d %s", code, errOut)
 	}
@@ -209,6 +209,28 @@ func TestHealthcheck(t *testing.T) {
 	srv.Close()
 	if code, _, _ := runCmd(t, "healthcheck"); code != 1 {
 		t.Errorf("down: %d", code)
+	}
+}
+
+// A port other machines can reach is a login for anyone: refused unless
+// asked for.
+func TestLoadConfigExposedAddr(t *testing.T) {
+	env := map[string]string{"BUTACA_ADDR": ":8080"}
+	getenv := func(k string) string { return env[k] }
+	if _, err := loadConfig(getenv); err == nil || !strings.Contains(err.Error(), "BUTACA_INSECURE_TCP") {
+		t.Errorf(":8080 without BUTACA_INSECURE_TCP: %v", err)
+	}
+	env["BUTACA_INSECURE_TCP"] = "1"
+	if c, err := loadConfig(getenv); err != nil || c.Addr != ":8080" {
+		t.Errorf("with BUTACA_INSECURE_TCP=1: %v", err)
+	}
+	env["BUTACA_INSECURE_TCP"] = "maybe"
+	if _, err := loadConfig(getenv); err == nil {
+		t.Error("BUTACA_INSECURE_TCP=maybe accepted")
+	}
+	env["BUTACA_ADDR"] = "127.0.0.1:8080"
+	if _, err := loadConfig(getenv); err == nil {
+		t.Error("an invalid BUTACA_INSECURE_TCP is an error whatever the address")
 	}
 }
 
@@ -226,6 +248,24 @@ func TestLoadConfigUnixAddr(t *testing.T) {
 		})
 		if (err == nil) != ok {
 			t.Errorf("%s: err %v", addr, err)
+		}
+	}
+}
+
+func TestExposedTCP(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"unix:/run/butaca/butaca.sock": false,
+		"127.0.0.1:8080":               false,
+		"[::1]:8080":                   false,
+		"localhost:8080":               false,
+		":8080":                        true,
+		"0.0.0.0:8080":                 true,
+		"[::]:8080":                    true,
+		"192.0.2.10:8080":              true,
+		"butaca.example:8080":          true,
+	} {
+		if got := exposedTCP(addr); got != want {
+			t.Errorf("exposedTCP(%q) = %v", addr, got)
 		}
 	}
 }
