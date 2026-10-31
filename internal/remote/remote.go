@@ -18,6 +18,7 @@ import (
 
 	"github.com/mechie/butaca/internal/mcp"
 	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/pid"
 )
 
 // Limits bound what clients can ask of the server.
@@ -41,7 +42,8 @@ var DefaultLimits = Limits{
 // Config is what the public handler needs.
 type Config struct {
 	OAuth   *oauth.Server
-	DB      *sql.DB // read-only (db.OpenReadOnly), for the tools
+	DB      *sql.DB    // read-only (db.OpenReadOnly), for the tools
+	IDs     *pid.Codec // the tools' opaque IDs
 	Version string
 	Log     *slog.Logger
 	Timeout time.Duration // per tool call; 0: 10 seconds
@@ -155,7 +157,7 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	lib := &mcp.Library{DB: h.DB, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
+	lib := &mcp.Library{DB: h.DB, IDs: h.IDs, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
 	srv := lib.NewRemoteServer(h.Version)
 	srv.Timeout = h.Timeout
 	srv.Log = h.Log.With("user_id", g.UserID, "grant_id", g.ID)

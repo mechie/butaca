@@ -116,7 +116,7 @@ func (s *server) reviewItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code int, problem string) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -204,7 +204,7 @@ func safeLinks(links []string) []string {
 // reviewPick accepts a candidate (from the list or a new search). An
 // AniList show is walked first: the page then shows its seasons.
 func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok || s.Matcher == nil {
 		s.notFound(w, r)
 		return
@@ -228,7 +228,7 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		seeOther(w, r, "/review/"+strconv.FormatInt(id, 10))
+		seeOther(w, r, "/review/"+s.IDs.Encode(id))
 		return
 	}
 	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
@@ -343,7 +343,7 @@ func years(started, finished int) string {
 // reviewSeasons accepts an anime show with the seasons the user chose
 // (season_<work ID> = a chain season's AniList ID, or 0 for none).
 func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok || s.Matcher == nil {
 		s.notFound(w, r)
 		return
@@ -360,9 +360,9 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		work, err1 := strconv.ParseInt(rest, 10, 64)
-		to, err2 := strconv.ParseInt(v[0], 10, 64)
-		if err1 != nil || err2 != nil {
+		work, ok := s.IDs.Decode(rest)
+		to, err := strconv.ParseInt(v[0], 10, 64) // an AniList ID
+		if !ok || err != nil {
 			s.renderReviewItem(w, r, http.StatusBadRequest, "review.anime.stale")
 			return
 		}
@@ -383,7 +383,7 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 
 // reviewKeep keeps the work custom: it won't be matched again.
 func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -406,5 +406,5 @@ func (s *server) nextReview(w http.ResponseWriter, r *http.Request) {
 		seeOther(w, r, "/review")
 		return
 	}
-	seeOther(w, r, "/review/"+strconv.FormatInt(next[0].ID, 10))
+	seeOther(w, r, "/review/"+s.IDs.Encode(next[0].ID))
 }

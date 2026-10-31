@@ -13,7 +13,7 @@ import (
 )
 
 // libraryFilter reads the library's filters from the query string.
-func libraryFilter(q url.Values) store.Filter {
+func (s *server) libraryFilter(q url.Values) store.Filter {
 	sort := q.Get("sort")
 	if !inList(sort, store.Sorts) {
 		sort = "score"
@@ -40,9 +40,9 @@ func libraryFilter(q url.Values) store.Filter {
 		City:         strings.TrimSpace(q.Get("city")),
 		HoursMin:     hoursMin(q.Get("hours_min")),
 		Completion:   q.Get("completion"),
-		TagID:        formID(q, "tag"),
-		Recommender:  formID(q, "recommender"),
-		Companion:    formID(q, "companion"),
+		TagID:        s.formID(q, "tag"),
+		Recommender:  s.formID(q, "recommender"),
+		Companion:    s.formID(q, "companion"),
 		HasNotes:     q.Get("notes") == "1",
 		Repeated:     q.Get("repeated") == "1",
 		OpenSeasons:  q.Get("open_seasons") == "1",
@@ -60,8 +60,8 @@ var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finish
 // viewQuery is the canonical form of a library query: known parameters
 // with a value, the default sort and order left out, keys sorted. Two
 // queries showing the same view give the same string.
-func viewQuery(q url.Values) string {
-	f := libraryFilter(q)
+func (s *server) viewQuery(q url.Values) string {
+	f := s.libraryFilter(q)
 	out := url.Values{}
 	for _, k := range viewParams {
 		for _, v := range q[k] {
@@ -91,7 +91,7 @@ type savedView struct {
 func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
-	f := libraryFilter(q)
+	f := s.libraryFilter(q)
 	rows, err := s.store.Library(ctx, u, f)
 	if err != nil {
 		s.fail(w, r, err)
@@ -102,7 +102,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	query := viewQuery(q)
+	query := s.viewQuery(q)
 	var views []savedView
 	var current *savedView
 	for _, v := range saved {
@@ -157,7 +157,7 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, &store.ValidationError{Field: "query", Msg: "error.required"})
 		return
 	}
-	query := viewQuery(q)
+	query := s.viewQuery(q)
 	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
 		var v *store.ValidationError
 		if !errors.As(err, &v) {
@@ -172,7 +172,7 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -186,7 +186,7 @@ func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) viewDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -317,10 +317,10 @@ func (s *server) personAdd(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "people", &page{Nav: "more", Title: "people.title", Data: map[string]any{"People": people}})
 		return
 	}
-	seeOther(w, r, personURL(id))
+	seeOther(w, r, s.personURL(id))
 }
 
-func personURL(id int64) string { return "/people/" + strconv.FormatInt(id, 10) }
+func (s *server) personURL(id int64) string { return "/people/" + s.IDs.Encode(id) }
 
 func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 	ctx, u := r.Context(), userID(r)
@@ -359,7 +359,7 @@ func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 }
 
 func (s *server) person(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -373,7 +373,7 @@ func (s *server) person(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -391,7 +391,7 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
-	seeOther(w, r, personURL(id))
+	seeOther(w, r, s.personURL(id))
 }
 
 // splitList splits a comma-separated field.
@@ -406,13 +406,13 @@ func splitList(s string) []string {
 }
 
 func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
 	// Merge the chosen duplicate into this person.
-	from := formID(r.PostForm, "from")
+	from := s.formID(r.PostForm, "from")
 	if err := s.store.MergePeople(r.Context(), userID(r), id, from); err != nil {
 		p, perr := s.personPage(r, id)
 		if perr != nil {
@@ -422,11 +422,11 @@ func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
-	seeOther(w, r, personURL(id))
+	seeOther(w, r, s.personURL(id))
 }
 
 func (s *server) personDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -436,11 +436,11 @@ func (s *server) personDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_person", p.Name, personURL(id))
+	s.confirm(w, r, "confirm.delete_person", p.Name, s.personURL(id))
 }
 
 func (s *server) personDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -463,7 +463,7 @@ func (s *server) trash(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
-	if err := s.store.Restore(r.Context(), userID(r), f.Get("kind"), formID(f, "id")); err != nil {
+	if err := s.store.Restore(r.Context(), userID(r), f.Get("kind"), s.formID(f, "id")); err != nil {
 		items, terr := s.store.Trash(r.Context(), userID(r))
 		if terr != nil {
 			s.fail(w, r, terr)

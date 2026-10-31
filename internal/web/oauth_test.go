@@ -35,7 +35,8 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	c := &client{t: t, login: alex, h: New(Config{DB: d, AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now, OAuth: auth})}
+	ids := testIDs(t, d)
+	c := &client{t: t, login: alex, ids: ids, h: New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now, OAuth: auth})}
 
 	contains(t, "settings", c.get("/settings"), "Claude connections", "https://butaca-mcp.example.ts.net/mcp", "No connections.")
 
@@ -61,17 +62,17 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		FROM users WHERE auth_subject = ?`, alex); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/5/revoke"`, "until 23 Nov 2026")
-	if loc := c.post("/settings/connections/5/revoke", url.Values{}); loc != "/settings#connections" {
+	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/`+c.id(5)+`/revoke"`, "until 23 Nov 2026")
+	if loc := c.post("/settings/connections/"+c.id(5)+"/revoke", url.Values{}); loc != "/settings#connections" {
 		t.Errorf("after revoking: %s", loc)
 	}
-	lacks(t, "settings after revoking", c.get("/settings"), "/settings/connections/5/revoke")
-	if w := c.req(http.MethodPost, "/settings/connections/5/revoke", url.Values{}); w.Code != http.StatusNotFound {
+	lacks(t, "settings after revoking", c.get("/settings"), "/settings/connections/"+c.id(5)+"/revoke")
+	if w := c.req(http.MethodPost, "/settings/connections/"+c.id(5)+"/revoke", url.Values{}); w.Code != http.StatusNotFound {
 		t.Errorf("revoking twice: %d", w.Code)
 	}
 
 	// Without remote MCP configured, there is no consent page and no section.
-	off := &client{t: t, login: alex, h: New(Config{DB: d, AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now})}
+	off := &client{t: t, login: alex, h: New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now})}
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 		t.Errorf("consent page with remote MCP off: %d", w.Code)
 	}

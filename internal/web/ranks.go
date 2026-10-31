@@ -66,15 +66,15 @@ func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
 }
 
 // rankingEntry reads the year, type and entry of a ranking action.
-func rankingEntry(r *http.Request) (year int, typ string, id int64, ok bool) {
+func (s *server) rankingEntry(r *http.Request) (year int, typ string, id int64, ok bool) {
 	year, ok = pathYear(r)
 	typ = r.PathValue("type")
-	id, idOK := pathID(r, "id")
+	id, idOK := s.pathID(r, "id")
 	return year, typ, id, ok && idOK && inList(typ, store.WorkTypes)
 }
 
 func (s *server) rankingAdd(w http.ResponseWriter, r *http.Request) {
-	year, typ, id, ok := rankingEntry(r)
+	year, typ, id, ok := s.rankingEntry(r)
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -87,7 +87,7 @@ func (s *server) rankingAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) rankingRemove(w http.ResponseWriter, r *http.Request) {
-	year, typ, id, ok := rankingEntry(r)
+	year, typ, id, ok := s.rankingEntry(r)
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -103,14 +103,14 @@ func (s *server) rankingRemove(w http.ResponseWriter, r *http.Request) {
 // buttons, or above another item (before=ID) from a drag in app.js, which
 // gets 204 and no page.
 func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
-	year, typ, id, ok := rankingEntry(r)
+	year, typ, id, ok := s.rankingEntry(r)
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
 	var err error
 	if r.PostFormValue("before") != "" {
-		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, formID(r.PostForm, "before"))
+		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, s.formID(r.PostForm, "before"))
 	} else {
 		err = s.store.MoveInRanking(r.Context(), userID(r), year, typ, id, r.PostFormValue("move"))
 	}

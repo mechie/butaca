@@ -16,6 +16,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -25,13 +26,20 @@ type client struct {
 	h     http.Handler
 	login string
 	lang  string
-	tz    string // the tz cookie app.js would set
+	tz    string     // the tz cookie app.js would set
+	ids   *pid.Codec // the app's, for IDs a test knows by number
 }
 
 func newClient(t *testing.T) *client {
-	h, _ := newTest(t, alex, "robin@example.com")
-	return &client{t: t, h: h, login: alex}
+	h, _, ids := newTestIDs(t, alex, "robin@example.com")
+	return &client{t: t, h: h, login: alex, ids: ids}
 }
+
+// idRE matches one of the app's opaque IDs in a page.
+const idRE = `[a-z2-7]{13}`
+
+// id is row n's ID as pages show it.
+func (c *client) id(n int64) string { return c.ids.Encode(n) }
 
 func (c *client) as(login string) *client {
 	cp := *c
@@ -181,7 +189,7 @@ func TestCoreLoop(t *testing.T) {
 	contains(t, "home", home, "The Long Orbit", "In progress", "/finish")
 
 	// Done + score from home: two taps.
-	passURL := regexp.MustCompile(`/passes/(\d+)/finish`).FindString(home)
+	passURL := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(home)
 	finish := c.get(passURL)
 	contains(t, "finish page", finish, "How was it?", `name="score" value="9"`)
 	if loc := c.post(passURL, form("score", "9")); loc != "/" {
@@ -210,7 +218,7 @@ func TestCoreLoop(t *testing.T) {
 	contains(t, "year", c.get("/year/2026"), "The Long Orbit", "Book")
 	people := c.get("/people")
 	contains(t, "people", people, "Sam", "Jordan", "Riley")
-	samURL := regexp.MustCompile(`/people/\d+`).FindAllString(people, -1)
+	samURL := regexp.MustCompile(`/people/`+idRE).FindAllString(people, -1)
 	if len(samURL) != 3 {
 		t.Fatalf("people links %v", samURL)
 	}
@@ -224,20 +232,20 @@ func TestEditAndTrash(t *testing.T) {
 
 	// Editing needs the explicit Edit step: no edit links on the plain page.
 	item := c.get(entry)
-	lacks(t, "item page", item, "/passes/1/edit", entry+"/delete")
+	lacks(t, "item page", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
 	item = c.get(entry + "?edit=1")
-	contains(t, "item page in edit mode", item, "/passes/1/edit", entry+"/delete")
+	contains(t, "item page in edit mode", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
 
 	// Edit the pass; a finish before the start is refused with a message.
-	w := c.req(http.MethodPost, "/passes/1/edit", form("status", "done", "started_y", "2025", "finished_y", "2024"))
+	w := c.req(http.MethodPost, "/passes/"+c.id(1)+"/edit", form("status", "done", "started_y", "2025", "finished_y", "2024"))
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "finish before it started") {
 		t.Errorf("bad dates: %d", w.Code)
 	}
-	w = c.req(http.MethodPost, "/passes/1/edit", form("status", "done", "finished_y", "2024", "finished_m", "2", "finished_d", "30"))
+	w = c.req(http.MethodPost, "/passes/"+c.id(1)+"/edit", form("status", "done", "finished_y", "2024", "finished_m", "2", "finished_d", "30"))
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "doesn&#39;t exist") {
 		t.Errorf("bad date: %d", w.Code)
 	}
-	c.post("/passes/1/edit", form("status", "done", "finished_y", "2024", "finished_m", "6", "score", "7"))
+	c.post("/passes/"+c.id(1)+"/edit", form("status", "done", "finished_y", "2024", "finished_m", "6", "score", "7"))
 	contains(t, "after edit", c.get(entry), ">7<", "Jun 2024")
 
 	// Deleting asks first, then goes to the Trash.
@@ -307,7 +315,7 @@ func TestShowSeasons(t *testing.T) {
 	contains(t, "show", item, "Paper Moons S1", "Paper Moons S2", "Not started")
 	sheet := c.get(entry + "/log?status=done")
 	contains(t, "season picker", sheet, "Paper Moons S1</option>")
-	s1 := regexp.MustCompile(`<option value="(\d+)" selected>Paper Moons S1`).FindStringSubmatch(sheet)
+	s1 := regexp.MustCompile(`<option value="(` + idRE + `)" selected>Paper Moons S1`).FindStringSubmatch(sheet)
 	if s1 == nil {
 		t.Fatal("first unwatched season not preselected")
 	}
@@ -326,7 +334,7 @@ func TestPeoplePages(t *testing.T) {
 	p := c.post("/people", form("name", "Samm"))
 	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew"))
 	people := c.get("/people")
-	samLink := regexp.MustCompile(`/people/(\d+)">Sam<`).FindStringSubmatch(people)
+	samLink := regexp.MustCompile(`/people/(` + idRE + `)">Sam<`).FindStringSubmatch(people)
 	if samLink == nil {
 		t.Fatal("no Sam")
 	}
@@ -363,7 +371,7 @@ func TestLocale(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	c := newClient(t)
-	for _, p := range []string{"/nope", "/entries/999", "/entries/abc", "/passes/1/edit", "/people/5", "/year/12"} {
+	for _, p := range []string{"/nope", "/entries/" + c.id(999), "/entries/abc", "/passes/" + c.id(1) + "/edit", "/people/" + c.id(5), "/year/12"} {
 		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
 		}
@@ -447,9 +455,9 @@ func TestTimeZone(t *testing.T) {
 	}
 	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",
 		Now: func() time.Time { return now }})
-	c := &client{t: t, h: h, login: alex}
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 
 	entry := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
 	server := c.get(entry + "/log?status=in_progress")
@@ -459,7 +467,7 @@ func TestTimeZone(t *testing.T) {
 	phone := c.get(entry + "/log?status=in_progress")
 	contains(t, "phone zone", phone, `name="started_y" value="2027"`, `<option value="1" selected>`, `data-tz="Pacific/Kiritimati"`)
 	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "12"))
-	pass := regexp.MustCompile(`/passes/\d+/finish`).FindString(c.get("/"))
+	pass := regexp.MustCompile(`/passes/` + idRE + `/finish`).FindString(c.get("/"))
 	c.post(pass, form("score", "8"))
 	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
 	if loc := c.req(http.MethodGet, "/year", nil); !strings.Contains(loc.Body.String(), "<h1>2027</h1>") {
@@ -504,7 +512,7 @@ func TestBoardGamePlays(t *testing.T) {
 		t.Errorf("play of a movie: %d", w.Code)
 	}
 	// Deleting a play asks first and goes to the Trash.
-	del := regexp.MustCompile(`/plays/\d+/delete`).FindString(c.get(e + "?edit=1"))
+	del := regexp.MustCompile(`/plays/` + idRE + `/delete`).FindString(c.get(e + "?edit=1"))
 	contains(t, "confirm", c.get(del), "Delete this play?")
 	c.post(del, form("back", e))
 	contains(t, "trash", c.get("/trash"), "Harbor Lights", "Play")
@@ -543,7 +551,7 @@ func TestSavedViews(t *testing.T) {
 	c.post("/views", form("name", "game backlog", "query", "type=book&sort=title&dir=asc"))
 	contains(t, "replaced", c.get("/library"), `href="/library?sort=title&amp;type=book">Game backlog</a>`)
 	page = c.get("/library?type=book&sort=title")
-	m := regexp.MustCompile(`href="(/views/\d+/delete)"`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`href="(/views/` + idRE + `/delete)"`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatalf("no delete link in %s", page)
 	}
@@ -562,8 +570,8 @@ func TestUndo(t *testing.T) {
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
-	c.post("/passes/1/edit", form("status", "done", "finished_y", "2024", "score", "8"))
-	links := regexp.MustCompile(`href="(`+entry+`/history/\d+/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
+	c.post("/passes/"+c.id(1)+"/edit", form("status", "done", "finished_y", "2024", "score", "8"))
+	links := regexp.MustCompile(`href="(`+entry+`/history/`+idRE+`/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
 	if len(links) < 2 {
 		t.Fatalf("undo links %v", links)
 	}
@@ -583,7 +591,7 @@ func TestUndo(t *testing.T) {
 	if w := robin.req(http.MethodPost, edit, form()); w.Code != http.StatusNotFound {
 		t.Errorf("other user: %d", w.Code)
 	}
-	if w := c.req(http.MethodGet, entry+"/history/99999/undo", nil); w.Code != http.StatusNotFound {
+	if w := c.req(http.MethodGet, entry+"/history/"+c.id(99999)+"/undo", nil); w.Code != http.StatusNotFound {
 		t.Errorf("unknown change: %d", w.Code)
 	}
 }
@@ -601,12 +609,12 @@ func TestCollectionsPages(t *testing.T) {
 	contains(t, "item page", c.get(two), "Collections", "Orbit books", "1 of 2 done")
 	list := c.get("/collections")
 	contains(t, "list", list, "Orbit books", "Series · 1 of 2 done")
-	coll := regexp.MustCompile(`href="(/collections/\d+)"`).FindStringSubmatch(list)[1]
+	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(list)[1]
 	page := c.get(coll)
 	contains(t, "page", page, "<h1>Orbit books</h1>", "The Long Orbit", "Orbit&#39;s End")
 	lacks(t, "plain page", page, "/move")
 	edit := c.get(coll + "?edit=1")
-	m := regexp.MustCompile(`action="(`+coll+`/works/\d+)/move"`).FindAllStringSubmatch(edit, -1)
+	m := regexp.MustCompile(`action="(`+coll+`/works/`+idRE+`)/move"`).FindAllStringSubmatch(edit, -1)
 	if len(m) != 2 {
 		t.Fatalf("move forms %v", m)
 	}

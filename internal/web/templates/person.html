@@ -1,5 +1,5 @@
 {{define "content"}}
-{{$p := .Data.Person}}{{$here := printf "/people/%d" $p.ID}}
+{{$p := .Data.Person}}{{$here := printf "/people/%s" (pid $p.ID)}}
 <header class="item">
   <h1>{{$p.Name}}</h1>
   {{with $p.Aliases}}<p class="muted">{{t "people.aliases"}}: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
@@ -28,7 +28,7 @@
     <label>{{t "people.merge_hint" $p.Name}}
       <select name="from" required>
         <option value="">—</option>
-        {{range .Data.People}}{{if ne .ID $p.ID}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+        {{range .Data.People}}{{if ne .ID $p.ID}}<option value="{{pid .ID}}">{{.Name}}</option>{{end}}{{end}}
       </select></label>
     <button>{{t "people.merge_button"}}</button>
   </form>

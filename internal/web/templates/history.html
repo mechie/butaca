@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}
-<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a></p>
+<p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 <ol class="history">
   {{range .Data.Changes}}
   <li>
@@ -10,7 +10,7 @@
       {{range .}}<dt>{{.Field}}</dt><dd>{{with .Before}}<del>{{.}}</del> {{end}}{{with .After}}<ins>{{.}}</ins>{{end}}</dd>{{end}}
     </dl>
     {{end}}
-    {{if .Undoable}}<a class="button small" href="/entries/{{$e.ID}}/history/{{.ID}}/undo">{{t "history.undo"}}</a>{{end}}
+    {{if .Undoable}}<a class="button small" href="/entries/{{pid $e.ID}}/history/{{pid .ID}}/undo">{{t "history.undo"}}</a>{{end}}
   </li>
   {{end}}
 </ol>

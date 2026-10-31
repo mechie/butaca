@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,11 +79,11 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 		t.Fatal(err)
 	}
 	h := New(Config{
-		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
+		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
 		Sources: []provider.Source{&fakeSource{}}, Matcher: m,
 	})
-	a := &client{t: t, h: h, login: alex}
+	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	return a, a.as("robin@example.com"), st, u.ID
 }
 
@@ -120,7 +119,7 @@ func TestReviewQueue(t *testing.T) {
 	contains(t, "settings", alexC.get("/settings"), `href="/review"`)
 
 	ig := matchID(t, st, alexID, "show:iron-garden")
-	igPath := "/review/" + strconv.FormatInt(ig, 10)
+	igPath := "/review/" + alexC.id(ig)
 	item := alexC.get(igPath)
 	contains(t, "item", item, "Iron Garden", "First on your lists in 2024.", "If this one is anime", `name="q" value="Iron Garden"`,
 		`action="`+igPath+`/keep"`)
@@ -153,13 +152,13 @@ func TestReviewQueue(t *testing.T) {
 	left := []int64{matchID(t, st, alexID, "book:the-long-orbit"), matchID(t, st, alexID, "book:salt-and-static"),
 		matchID(t, st, alexID, "board_game:harbor-lights")}
 	slices.Sort(left)
-	contains(t, "no provider", alexC.get("/review/"+strconv.FormatInt(left[0], 10)), "No provider for this type is set up")
+	contains(t, "no provider", alexC.get("/review/"+alexC.id(left[0])), "No provider for this type is set up")
 	for i, id := range left {
 		want := "/review"
 		if i+1 < len(left) {
-			want += "/" + strconv.FormatInt(left[i+1], 10)
+			want += "/" + alexC.id(left[i+1])
 		}
-		if next := alexC.post("/review/"+strconv.FormatInt(id, 10)+"/keep", form()); next != want {
+		if next := alexC.post("/review/"+alexC.id(id)+"/keep", form()); next != want {
 			t.Errorf("after keeping %d: %s, want %s", id, next, want)
 		}
 	}
@@ -170,7 +169,7 @@ func TestReviewQueue(t *testing.T) {
 		t.Errorf("match all: %s", loc)
 	}
 	// A decided match takes no more picks.
-	if w := alexC.req(http.MethodPost, "/review/"+strconv.FormatInt(left[0], 10)+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
+	if w := alexC.req(http.MethodPost, "/review/"+alexC.id(left[0])+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
 		t.Errorf("picked for a decided match: %d", w.Code)
 	}
 }

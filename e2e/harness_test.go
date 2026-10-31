@@ -583,7 +583,7 @@ func (s *session) path() string {
 	return u.Path
 }
 
-var entryPath = regexp.MustCompile(`^/entries/(\d+)`)
+var entryPath = regexp.MustCompile(`^/entries/([a-z2-7]{13})`) // an opaque ID (internal/pid)
 
 // entryID returns the ID in the current /entries/{id} URL.
 func (s *session) entryID() string {

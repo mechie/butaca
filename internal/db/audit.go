@@ -45,6 +45,7 @@ var unaudited = map[string]bool{
 	"change_log":        true,
 	"provider_cache":    true, // provider responses, re-fetchable
 	"provider_state":    true, // provider tokens; may hold secrets
+	"app_secrets":       true, // keys the app made for itself
 	"jobs":              true, // background work queue
 	"steam_games":       true, // mirror of a Steam library, rewritten by each sync
 	"matches":           true, // import matching queue: provider candidates; accepting logs on works and entries

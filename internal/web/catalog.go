@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -122,11 +121,11 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entry := entryURL(added.EntryID)
+	entry := s.entryURL(added.EntryID)
 	log := entry + "/log?status="
 	if added.Season != 0 {
 		// Picked by one of the show's seasons: log that one.
-		log = entry + "/log?season=" + strconv.FormatInt(added.Season, 10) + "&status="
+		log = entry + "/log?season=" + s.IDs.Encode(added.Season) + "&status="
 	}
 	switch {
 	case added.Existed:

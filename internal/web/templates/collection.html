@@ -1,5 +1,5 @@
 {{define "content"}}
-{{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%d" $c.ID}}
+{{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
 <h1>{{$c.Name}}</h1>
 <p class="meta">{{t (printf "collection.kind.%s" $c.Kind)}} · {{t "collections.progress" $c.Done $c.Total}}</p>
 {{with $c.Notes}}<p>{{.}}</p>{{end}}
@@ -9,11 +9,11 @@
     {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}<span class="title">{{$it.Title}}</span><span class="meta">{{typ $it.Type}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span>{{end}}
     {{if and $editing (not $c.Shared)}}
     <div class="actions">
-      <form method="post" action="{{$here}}/works/{{$it.WorkID}}/move">
+      <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/move">
         <button class="small" name="dir" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
         <button class="small" name="dir" value="down" aria-label="{{t "backlog.down"}}">↓</button>
       </form>
-      <form method="post" action="{{$here}}/works/{{$it.WorkID}}/remove"><button class="small">{{t "collections.remove"}}</button></form>
+      <form method="post" action="{{$here}}/works/{{pid $it.WorkID}}/remove"><button class="small">{{t "collections.remove"}}</button></form>
     </div>
     {{end}}
   </li>

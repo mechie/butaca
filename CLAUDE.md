@@ -90,6 +90,10 @@ When in doubt, put it in `private/`.
   Redirect with `seeOther` (or `redirect`), never `http.Redirect`.
 - **Every store method takes the user ID** and scopes its query by it,
   including lookups by ID from a URL.
+- **Row IDs never leave as integers.** Templates write `{{pid .ID}}`;
+  handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
+  friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs
+  (TMDB, AniList, Steam) stay as they are.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
   triggers generated in `internal/db/audit.go`; a new table must be listed
   there as audited or not (a test checks).

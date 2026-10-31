@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,9 +13,17 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/pid"
 )
 
 func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
+	t.Helper()
+	h, logs, _ := newTestIDs(t, allowed...)
+	return h, logs
+}
+
+// newTestIDs is newTest, with the codec of the app's opaque IDs.
+func newTestIDs(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer, *pid.Codec) {
 	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
@@ -27,7 +36,17 @@ func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	now := func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
-	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test", Now: now}), &logs
+	ids := testIDs(t, d)
+	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test", Now: now, IDs: ids}), &logs, ids
+}
+
+func testIDs(t *testing.T, d *sql.DB) *pid.Codec {
+	t.Helper()
+	ids, err := pid.Load(t.Context(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids
 }
 
 type req struct {
@@ -128,7 +147,7 @@ func TestHealthzDatabaseDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Close()
-	h := New(Config{DB: d, Log: slog.New(slog.DiscardHandler)})
+	h := New(Config{DB: d, Log: slog.New(slog.DiscardHandler)}) // healthz needs no IDs
 	if got := do(h, req{path: "/healthz"}).Code; got != http.StatusServiceUnavailable {
 		t.Errorf("got %d", got)
 	}

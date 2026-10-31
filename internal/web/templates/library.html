@@ -47,20 +47,20 @@
         <select name="recommender">
           <option value="">{{t "library.anyone"}}</option>
           {{$rec := $f.Get "recommender"}}
-          {{range .Data.People}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $rec}} selected{{end}}>{{.Name}}</option>{{end}}
+          {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $rec}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       <label>{{t "library.with"}}
         <select name="companion">
           <option value="">{{t "library.anyone"}}</option>
           {{$comp := $f.Get "companion"}}
-          {{range .Data.People}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
+          {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       {{with .Data.Tags}}
       <label>{{t "tags.title"}}
         <select name="tag">
           <option value="">{{t "library.any"}}</option>
           {{$tag := $f.Get "tag"}}
-          {{range .}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $tag}} selected{{end}}>{{.Name}}</option>{{end}}
+          {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $tag}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
       {{end}}
       {{with .Data.Formats}}
@@ -120,7 +120,7 @@
   <input type="hidden" name="query" value="{{.Data.Query}}">
   <input name="name" value="{{with .Data.Current}}{{.Name}}{{end}}" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required autocomplete="off">
   <button class="small">{{t "views.save"}}</button>
-  {{with .Data.Current}}<a class="button small" href="/views/{{.ID}}/delete">{{t "action.delete"}}</a>{{end}}
+  {{with .Data.Current}}<a class="button small" href="/views/{{pid .ID}}/delete">{{t "action.delete"}}</a>{{end}}
 </form>
 {{end}}
 <p class="muted">{{tn "library.count" (len .Data.Rows)}}</p>

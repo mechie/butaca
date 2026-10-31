@@ -52,12 +52,12 @@ func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB)
 	}
 	var logs bytes.Buffer
 	h := New(Config{
-		DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
+		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
 		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
 		Sources: sources,
 	})
-	return &client{t: t, h: h, login: alex}, d
+	return &client{t: t, h: h, login: alex, ids: testIDs(t, d)}, d
 }
 
 func count(t *testing.T, d *sql.DB, query string, args ...any) int {

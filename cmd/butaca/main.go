@@ -29,6 +29,7 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/bgg"
@@ -298,6 +299,10 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if len(cfg.AllowedLogins) == 0 {
 		log.Warn("BUTACA_ALLOWED_LOGINS is empty: every request will be refused; copy the login from a refused request's log line")
 	}
+	ids, err := pid.Load(ctx, d)
+	if err != nil {
+		return err
+	}
 	remoteMCP, err := remoteSetup(ctx, cfg, d, log)
 	if err != nil {
 		return err
@@ -361,7 +366,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
-			Matcher: matcher, OAuth: remoteMCP.authServer(),
+			Matcher: matcher, OAuth: remoteMCP.authServer(), IDs: ids,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -373,7 +378,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	go func() { errc <- srv.Serve(ln) }()
 	var mcpSrv *http.Server
 	if remoteMCP != nil {
-		mcpSrv = remoteMCP.server(log)
+		mcpSrv = remoteMCP.server(log, ids)
 		go func() { errc <- mcpSrv.Serve(mcpLn) }()
 		log.Info("remote MCP listening", "addr", cfg.MCPAddr, "url", remoteMCP.auth.Resource())
 	}

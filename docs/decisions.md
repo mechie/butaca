@@ -26,6 +26,20 @@ user's data to another. Each place is closed separately:
 - **A shared collection is visible only to users with one of its works**,
   the rule the export already used: it exists because someone added one
   of them, and its page lists titles.
+- **IDs leave the app opaque**: a keyed permutation of the 64-bit row ID
+  (`internal/pid`: a four-round Feistel network, SHA-256 rounds), as 13
+  base32 characters, in every URL, form value and remote MCP tool.
+  Sequential IDs counted every user's rows: adding two things an hour
+  apart showed how many others had added in between, and the history's
+  change IDs sat next to timestamps. Rows keep their integer keys; only
+  the edge translates (`pathID`, `formID`, the URL helpers, the `pid`
+  template function). Chosen over a random `public_id` column per table,
+  which every query feeding a page would have had to select and every
+  handler look up. The key is in the database (`app_secrets`, made by its
+  migration), so snapshots carry it and there is no secret to manage.
+  Fixed width means a raw integer that slips into a page 404s instead of
+  naming another row. Local MCP keeps plain IDs, matching what its
+  `query` tool returns.
 
 ### 2026-10-31: No listening port unless asked, and a locked-down container
 The app trusts `Tailscale-User-Login`, so a reachable port is a login
