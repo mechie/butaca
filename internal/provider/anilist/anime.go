@@ -219,7 +219,7 @@ func (s *Source) fetchAnime(ctx context.Context, typ string, id int64) (*provide
 	if typ == "show" {
 		w.Seasons = []provider.Season{{
 			Number: 1, Title: seasonTitle(1, m.Title.English, m.Title.Romaji), ReleaseDate: m.date(),
-			CoverURL: m.CoverImage.Large, ExternalIDs: map[string]any{"anilist": m.ID},
+			CoverURL: m.cover(), ExternalIDs: map[string]any{"anilist": m.ID},
 		}}
 	}
 	return w, nil
