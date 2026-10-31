@@ -1,6 +1,6 @@
 module github.com/mechie/butaca
 
-go 1.27
+go 1.27.3
 
 require (
 	github.com/ncruces/go-sqlite3 v0.35.6

@@ -1,6 +1,6 @@
 module github.com/mechie/butaca/e2e
 
-go 1.27
+go 1.27.3
 
 require (
 	github.com/chromedp/cdproto v0.158.5
