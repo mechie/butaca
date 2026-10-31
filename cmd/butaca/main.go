@@ -70,6 +70,8 @@ environment:
   BUTACA_BACKUP_DIR      snapshot folder (default /backups)
   BUTACA_ADDR            listen address: unix:/path or host:port (default 127.0.0.1:8080;
                          the image's is unix:/run/butaca/butaca.sock)
+  BUTACA_INSECURE_TCP    1 to allow a BUTACA_ADDR beyond loopback, which lets anyone who
+                         can connect sign in as any login (default: refused)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
@@ -237,6 +239,14 @@ func loadConfig(getenv func(string) string) (config, error) {
 	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
 	}
+	insecure, err := strconv.ParseBool(get("BUTACA_INSECURE_TCP", "false"))
+	if err != nil {
+		return c, fmt.Errorf("BUTACA_INSECURE_TCP: want 1 or 0")
+	}
+	if exposedTCP(c.Addr) && !insecure {
+		return c, fmt.Errorf("BUTACA_ADDR %s: other machines or containers could connect and sign in as any login; "+
+			"use unix:/path (the socket Serve proxies to) or a loopback address, or set BUTACA_INSECURE_TCP=1", c.Addr)
+	}
 	if c.MCPAddr != "" {
 		// A socket only: the public listener is reached through its own
 		// sidecar, never through a port.
@@ -279,7 +289,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 
 	if exposedTCP(cfg.Addr) {
-		log.Warn("BUTACA_ADDR is a TCP port beyond loopback: anyone who can connect to it can sign in as any login by sending Tailscale-User-Login; listen on the Unix socket Serve proxies to (README, Security model)",
+		log.Warn("BUTACA_INSECURE_TCP is set: anyone who can connect to BUTACA_ADDR can sign in as any login by sending Tailscale-User-Login",
 			"addr", cfg.Addr)
 	}
 	if len(cfg.AllowedLogins) == 0 {

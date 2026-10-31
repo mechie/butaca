@@ -153,7 +153,8 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_ALLOWED_LOGINS` | (none) | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
 | `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
-| `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (the compose setup), or `host:port`. Anything that can connect can claim any login, so a TCP port beyond loopback logs a warning at startup. |
+| `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (the compose setup), or `host:port`. Anything that can connect can claim any login, so a TCP port beyond loopback is refused. |
+| `BUTACA_INSECURE_TCP` | (off) | `1` lets `BUTACA_ADDR` be a TCP port beyond loopback anyway, with a warning at startup. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
