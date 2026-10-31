@@ -1,0 +1,98 @@
+package demo
+
+import (
+	"bytes"
+	"fmt"
+	"hash/fnv"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strconv"
+)
+
+// coverShape is a stand-in cover: the size and format a provider sends
+// for that kind of work (from a survey of real responses, 2026-10), so
+// pages lay out as they would with real covers. The picture is a
+// generated block of colour; no real art is stored or fetched.
+type coverShape struct {
+	w, h   int
+	format string // jpg, png or gif
+}
+
+var (
+	tmdbPoster  = coverShape{500, 750, "jpg"}   // TMDB w500
+	tmdbShort   = coverShape{500, 732, "jpg"}   // TMDB, a slightly short poster
+	anilist     = coverShape{230, 328, "png"}   // AniList coverImage.large, a PNG one
+	igdb        = coverShape{264, 352, "jpg"}   // IGDB t_cover_big, always this size
+	openLibrary = coverShape{313, 500, "jpg"}   // Open Library -L
+	hardcover   = coverShape{1695, 2560, "jpg"} // Hardcover serves originals
+	squarish    = coverShape{485, 500, "jpg"}   // an odd edition's scan
+	comicVine   = coverShape{400, 618, "jpg"}   // ComicVine medium_url
+	comicGIF    = coverShape{467, 720, "gif"}   // ComicVine, a GIF one
+	bggWide     = coverShape{3500, 2500, "jpg"} // BoardGameGeek original, a wide box
+	bggSquare   = coverShape{1000, 1002, "png"} // BoardGameGeek, a square PNG
+)
+
+// demoCovers gives some of the library's works a stand-in cover, by
+// title. Podcasts (their art isn't downloaded), live events, "other" and
+// a few custom works stay without one, as they would for real.
+var demoCovers = map[string]coverShape{
+	"The Lighthouse Keeper": tmdbPoster, "Paper Moons": tmdbPoster, "Salt and Static": anilist,
+	"A Quiet Orbit": tmdbPoster, "The Glass Orchard": tmdbPoster, "Midnight Tram": tmdbPoster,
+	"Atlas of Rain": tmdbPoster, "The Last Projectionist": tmdbPoster, "Velvet Tide": tmdbPoster,
+	"Small Hours": tmdbShort, "The Unfinished Map": tmdbPoster,
+	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort,
+	"Kites over Lisbon":    tmdbPoster,
+	"A Field Guide to Fog": hardcover, "The Cartographer's Daughter": openLibrary, "Ninety Lanterns": openLibrary,
+	"Under the Copper Sky": squarish, "How to Build a Boat": openLibrary, "Orchards of the North": openLibrary,
+	"Starfall Saga, Vol. 1": comicGIF, "Starfall Saga, Vol. 2": comicVine,
+	"Orbit Gardener": igdb, "Tidebound": igdb, "Lantern Market": igdb, "Clockwork Lighthouse": igdb,
+	"Harbour Masters": bggWide, "Lighthouse Rescue": bggSquare,
+}
+
+// coverImage draws a stand-in: a colour from the title, a darker band
+// low down and a pale block where a title would be.
+func coverImage(title string, w, h int) *image.RGBA {
+	f := fnv.New32a()
+	f.Write([]byte(title))
+	n := f.Sum32()
+	base := color.RGBA{uint8(60 + n%150), uint8(60 + (n>>8)%150), uint8(60 + (n>>16)%150), 255}
+	dark := color.RGBA{base.R / 2, base.G / 2, base.B / 2, 255}
+	pale := color.RGBA{240, 236, 228, 255}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), &image.Uniform{base}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(0, h*68/100, w, h*84/100), &image.Uniform{dark}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(w/10, h/10, w*9/10, h/10+h/9), &image.Uniform{pale}, image.Point{}, draw.Src)
+	return img
+}
+
+// writeCover saves a stand-in for workID in dir as the cover store
+// would name it (<work id>.<ext>) and returns the file name.
+func writeCover(dir string, workID int64, title string, c coverShape) (string, error) {
+	img := coverImage(title, c.w, c.h)
+	var buf bytes.Buffer
+	var err error
+	switch c.format {
+	case "jpg":
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
+	case "png":
+		err = png.Encode(&buf, img)
+	case "gif":
+		err = gif.Encode(&buf, img, nil)
+	default:
+		err = fmt.Errorf("unknown cover format %q", c.format)
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	name := strconv.FormatInt(workID, 10) + "." + c.format
+	return name, os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600)
+}
