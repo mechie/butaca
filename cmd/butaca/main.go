@@ -40,6 +40,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/podcastindex"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
+	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
@@ -100,6 +101,7 @@ environment:
   BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
   BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
   BUTACA_OPENLIBRARY_API_BASE  Open Library base URL (default https://openlibrary.org; for tests)
+  BUTACA_WIKIDATA_API_BASE  Wikidata SPARQL endpoint (default https://query.wikidata.org/sparql; for tests)
 `
 
 func main() {
@@ -184,6 +186,7 @@ type config struct {
 	TMDBBase           string
 	AniListBase        string
 	OpenLibraryBase    string
+	WikidataBase       string
 	MCPAddr            string // "": remote MCP off
 	MCPURL, AppURL     string
 	MCPLogins          []string
@@ -218,6 +221,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
 		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
 		OpenLibraryBase:    get("BUTACA_OPENLIBRARY_API_BASE", ""),
+		WikidataBase:       get("BUTACA_WIKIDATA_API_BASE", ""),
 		MCPAddr:            get("BUTACA_MCP_ADDR", ""),
 		MCPURL:             get("BUTACA_MCP_URL", ""),
 		AppURL:             get("BUTACA_APP_URL", ""),
@@ -349,6 +353,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 			refresher.AniList = a
 		}
 	}
+	refresher.Wikidata = linker(cfg, d, log)
 	if cfg.TMDBMaxAge > 180*24*time.Hour || cfg.TMDBMaxAge == 0 {
 		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
 	}
@@ -365,7 +370,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	srv := &http.Server{
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-			Sources: sources, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+			Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
 			Matcher: matcher, OAuth: remoteMCP.authServer(), IDs: ids,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -467,6 +472,16 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	}
 	log.Info("metadata providers", "enabled", names)
 	return out
+}
+
+// linker returns the Wikidata client, which links anime to TMDB and IMDb.
+// Keyless, so always on.
+func linker(cfg config, d *sql.DB, log *slog.Logger) *wikidata.Linker {
+	l := wikidata.New(provider.NewClient("wikidata", userAgentWith(cfg.Contact), wikidata.Limits, &provider.Cache{DB: d}, log))
+	if cfg.WikidataBase != "" {
+		l.Endpoint = cfg.WikidataBase
+	}
+	return l
 }
 
 // steamSyncer returns the Steam sync, or nil without STEAM_API_KEY. It

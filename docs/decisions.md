@@ -3,6 +3,44 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Wikidata links anime to TMDB
+Seven second sources were researched (rules first, paced probes, covers,
+Catalan, spot-checks against the primaries). Only Wikidata is used, and
+only as a linker:
+- **Rejected**: Google Books (its terms forbid permanent copies, and
+  covers may be kept a day), Jikan (the public API shut down in October
+  2026; it scrapes MyAnimeList, whose terms forbid that), Inventaire
+  (weaker than Hardcover, slow search), TVmaze (no better than TMDB for
+  shows; per-season data maybe later), MangaDex (finds nothing AniList
+  lacks; bans an IP quickly), iTunes Search (good podcast lookup, but its
+  artwork licence is for promoting Apple's store only). A MyAnimeList ID
+  needs no source of its own: AniList's `idMal` already fills
+  `external_ids.mal`.
+- **`works.links` is its own column**, not more keys in `external_ids`:
+  refreshes, adds and "View on …" pick a work's source by the keys in
+  `external_ids`, so an AniList show with a `tmdb` key there would be
+  refreshed from TMDB. Values are lists (a show can match two TMDB
+  shows); a show's are TMDB TV IDs, a film's TMDB movie IDs.
+- **What uses them**: `CatalogEntry`, so a TMDB search hit or a shared
+  TMDB/IMDb link for an anime already in the library says so. Sharing a
+  TMDB link to Japanese animation (genre, language or country) not in
+  the library asks Wikidata which AniList entry it is (the earliest
+  season by date) and offers that instead: anime are AniList's. Other
+  TMDB links never ask. A TMDB show and the AniList show it links to
+  aren't merged: matching TMDB-matched anime to AniList is still to do.
+- **SPARQL, not the Action API**: one query answers a whole batch
+  (a season's IDs on the series item one hop up included) and the
+  reverse lookup. Data is CC0, so links have no age limit; each work is
+  asked again every 90 days, as Wikidata gains IDs.
+- **"Also on" links** under an item's "View on …": its pages at other
+  sites, from IDs already kept (TMDB's IMDb ID, AniList's MyAnimeList ID,
+  IGDB's Steam app, Podcast Index's Apple Podcasts ID, the other book
+  provider) and from `works.links`. A fixed list of sites people read,
+  at most four, never the source again; not Wikidata's own page.
+- **Not for Catalan or covers yet**: Catalan Wikipedia has an article for
+  only 3–9% of non-film works and its text is CC BY-SA (a credit line
+  under it, and in the export); posters are on ~2% of films.
+
 ### 2026-10-31: Strips for views, a grid for types, chips for choices
 Pills that wrapped did three jobs (switch a view, pick a form value, jump
 in the page) and took three or four rows on a phone. Now, by job:
@@ -1001,8 +1039,8 @@ into one season (e.g. 【OSHI NO KO】 seasons 1 and 2 are one 35-episode TMDB
 season; Frieren likewise), and franchises like Monogatari are numbered
 differently. AniList has one entry per season/cour, chained by
 SEQUEL/PREQUEL. Anime shows take their seasons from those entries;
-movies/OVAs in the chain become movie works in the show's collection (a
-TMDB ID as a secondary link isn't stored yet). Cost: AniList is at 30 req/min, so
+movies/OVAs in the chain become movie works in the show's collection
+(their TMDB IDs come from Wikidata: "Wikidata links anime to TMDB"). Cost: AniList is at 30 req/min, so
 large anime imports are slow (~3 s per call).
 
 ### 2026-10-24: Keep-import rules

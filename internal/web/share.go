@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -59,6 +61,29 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var work *provider.Work
+	if entryID == 0 {
+		if work, err = src.Fetch(ctx, typ, id); err != nil {
+			s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
+			s.shareFallback(w, r, l, title)
+			return
+		}
+		// An anime shared from TMDB (or IMDb) is AniList's, as if added
+		// from there.
+		if alt, altID := s.animeFor(ctx, src.ID(), typ, id, work); alt != nil {
+			if entryID, err = s.store.CatalogEntry(r.Context(), userID(r), typ, alt.ID(), altID); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if entryID == 0 {
+				if aw, err := alt.Fetch(ctx, typ, altID); err == nil {
+					work = aw
+				} else {
+					s.Log.Warn("share: provider fetch failed", "provider", alt.ID(), "err", err)
+				}
+			}
+		}
+	}
 	data := map[string]any{"Link": l.URL, "Search": shareSearchURL(typ, title, l.URL)}
 	if entryID != 0 {
 		e, err := s.store.Entry(r.Context(), userID(r), entryID)
@@ -68,12 +93,6 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Entry"] = e
 	} else {
-		work, err := src.Fetch(ctx, typ, id)
-		if err != nil {
-			s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
-			s.shareFallback(w, r, l, title)
-			return
-		}
 		data["Work"] = work
 	}
 	names, err := s.store.PeopleNames(r.Context(), userID(r))
@@ -83,6 +102,46 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 	}
 	data["PeopleNames"] = names
 	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
+}
+
+// animeFor returns AniList and its entry for a TMDB show or film that is
+// anime, when Wikidata links the two; nil otherwise. Only Japanese
+// animation (by TMDB's genres, language and country) asks Wikidata.
+func (s *server) animeFor(ctx context.Context, source, typ, id string, w *provider.Work) (provider.Source, string) {
+	al := s.source("anilist")
+	if source != "tmdb" || s.Wikidata == nil || al == nil || !inList(typ, al.Types()) || !tmdbAnime(w.Raw) {
+		return nil, ""
+	}
+	alID, err := s.Wikidata.AniListFor(ctx, typ, id)
+	if err != nil {
+		s.Log.Warn("share: wikidata lookup failed", "err", err)
+		return nil, ""
+	}
+	if alID == "" {
+		return nil, ""
+	}
+	return al, alID
+}
+
+// tmdbAnime reports whether a TMDB snapshot is Japanese animation.
+func tmdbAnime(raw json.RawMessage) bool {
+	var d struct {
+		Genres []struct {
+			ID int `json:"id"`
+		} `json:"genres"`
+		Language  string   `json:"original_language"`
+		Countries []string `json:"origin_country"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return false
+	}
+	japanese := d.Language == "ja" || slices.Contains(d.Countries, "JP")
+	for _, g := range d.Genres {
+		if g.ID == 16 { // Animation
+			return japanese
+		}
+	}
+	return false
 }
 
 // shareFallback sends a link no provider can look up to the add page,

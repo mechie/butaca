@@ -18,6 +18,7 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -35,7 +36,9 @@ type Refresher struct {
 	Covers  *covers.Store // nil: no covers
 	// AniList walks anime shows' season chains; nil: no walks.
 	AniList *anilist.Source
-	Log     *slog.Logger
+	// Wikidata links anime works to TMDB and IMDb; nil: no links.
+	Wikidata *wikidata.Linker
+	Log      *slog.Logger
 	// MaxAge caps how old a source's data may get, by source ID; 0 or
 	// missing means no cap. Works are refreshed Lead before the cap.
 	MaxAge map[string]time.Duration
@@ -65,6 +68,7 @@ func (r *Refresher) Handlers() map[string]jobs.Handler {
 		KindRefresh: r.refresh,
 		KindCover:   r.cover,
 		KindWalk:    r.walk,
+		KindLinks:   r.links,
 	}
 }
 
@@ -88,11 +92,16 @@ func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source st
 }
 
 // Schedule queues refreshes for works nearing their source's cap, drops
-// the data of works past it, and queues the day's sweep (sweep.go). Run
-// it daily.
+// the data of works past it, and queues the day's sweep (sweep.go) and
+// linking run (links.go). Run it daily.
 func (r *Refresher) Schedule(ctx context.Context) error {
 	if err := r.sweep(ctx); err != nil {
 		return err
+	}
+	if r.Wikidata != nil && r.available(r.Wikidata) {
+		if err := r.queueLinks(ctx, 0); err != nil {
+			return err
+		}
 	}
 	now := r.now()
 	for src, maxAge := range r.MaxAge {

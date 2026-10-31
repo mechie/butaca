@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/wikidata"
 )
 
 // shareSource is the fake TMDB that also finds works by IMDb ID, and
@@ -42,6 +44,11 @@ func (s *shareSource) Resolve(ctx context.Context, kind, ref string) (string, st
 
 func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB) {
 	t.Helper()
+	return newShareClientWith(t, nil, sources...)
+}
+
+func newShareClientWith(t *testing.T, linker *wikidata.Linker, sources ...provider.Source) (*client, *sql.DB) {
+	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +62,7 @@ func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB)
 		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
 		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
 		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources,
+		Sources: sources, Wikidata: linker,
 	})
 	return &client{t: t, h: h, login: alex, ids: testIDs(t, d)}, d
 }
@@ -292,5 +299,95 @@ func TestShareBGG(t *testing.T) {
 	contains(t, "robin's share", page, "Already in your library")
 	if src.fetches != fetches {
 		t.Error("fetched a work robin already has")
+	}
+}
+
+// animeTMDB is a fake TMDB with one anime show (301) and one that isn't
+// (201, from fakeWorks).
+type animeTMDB struct{ fakeSource }
+
+var tmdbAnimeShow = provider.Work{Candidate: provider.Candidate{Source: "tmdb", ID: "301", Type: "show", Title: "Lantern Keepers"},
+	ExternalIDs: map[string]any{"tmdb": 301},
+	Raw:         []byte(`{"id":301,"genres":[{"id":16,"name":"Animation"}],"original_language":"ja","origin_country":["JP"]}`)}
+
+func (a *animeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	if typ == "show" && id == "301" {
+		w := tmdbAnimeShow
+		return &w, nil
+	}
+	return a.fakeSource.Fetch(ctx, typ, id)
+}
+
+// aniListShows is a fake AniList with one anime show's first season.
+type aniListShows struct{ fetches int }
+
+func (a *aniListShows) ID() string      { return "anilist" }
+func (a *aniListShows) Types() []string { return []string{"comic", "show", "movie"} }
+func (a *aniListShows) Search(context.Context, string, string) ([]provider.Candidate, error) {
+	return nil, nil
+}
+
+func (a *aniListShows) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
+	a.fetches++
+	if typ != "show" || id != "9011" {
+		return nil, provider.ErrNotFound
+	}
+	return &provider.Work{Candidate: provider.Candidate{Source: "anilist", ID: "9011", Type: "show", Title: "Lantern Keepers"},
+		ExternalIDs: map[string]any{"anilist": 9011},
+		Seasons:     []provider.Season{{Number: 1, Title: "Lantern Keepers", ExternalIDs: map[string]any{"anilist": 9011}}},
+		Raw:         []byte(`{"id":9011}`)}, nil
+}
+
+// fakeWikidata links TMDB show 301 to AniList 9011, and counts queries.
+func fakeWikidata(t *testing.T) (*wikidata.Linker, *int) {
+	t.Helper()
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		rows := `[]`
+		if strings.Contains(r.FormValue("query"), `wdt:P4983 "301"`) {
+			rows = `[{"al": {"type": "literal", "value": "9011"}, "date": {"type": "literal", "value": "2023-09-29T00:00:00Z"}}]`
+		}
+		w.Write([]byte(`{"head": {"vars": ["al", "date"]}, "results": {"bindings": ` + rows + `}}`))
+	}))
+	t.Cleanup(srv.Close)
+	l := wikidata.New(provider.NewClient("wikidata", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
+	l.Endpoint = srv.URL
+	return l, &n
+}
+
+// An anime shared as a TMDB link is offered as AniList's show, through
+// Wikidata; other TMDB links don't ask Wikidata.
+func TestShareAnimeFromTMDB(t *testing.T) {
+	linker, queries := fakeWikidata(t)
+	al := &aniListShows{}
+	c, d := newShareClientWith(t, linker, &animeTMDB{}, al)
+
+	_, page := shareGet(c, url.Values{"url": {"https://www.themoviedb.org/tv/301-lantern-keepers"}})
+	contains(t, "anime share", page, "Lantern Keepers", `name="source" value="anilist"`, `name="id" value="9011"`, `name="type" value="show"`)
+	if *queries != 1 || al.fetches != 1 {
+		t.Errorf("%d Wikidata queries, %d AniList fetches", *queries, al.fetches)
+	}
+
+	_, page = shareGet(c, url.Values{"url": {"https://www.themoviedb.org/tv/201"}})
+	contains(t, "other share", page, `name="source" value="tmdb"`, `name="id" value="201"`)
+	if *queries != 1 {
+		t.Errorf("a show that isn't anime asked Wikidata")
+	}
+
+	// Saved from AniList, the next TMDB share finds it in the library.
+	entry := c.post("/share", form("source", "anilist", "type", "show", "id", "9011", "then", "backlog"))
+	_, page = shareGet(c, url.Values{"url": {"https://www.themoviedb.org/tv/301"}})
+	contains(t, "anime again", page, "Already in your library", `href="`+entry+`"`)
+
+	// Once linked (works.links), no need to ask Wikidata at all.
+	if _, err := d.Exec(`UPDATE works SET links = '{"tmdb": [301]}' WHERE external_ids ->> '$.anilist' = 9011 AND parent_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	before := *queries
+	_, page = shareGet(c, url.Values{"url": {"https://www.themoviedb.org/tv/301"}})
+	contains(t, "linked", page, "Already in your library", `href="`+entry+`"`)
+	if *queries != before {
+		t.Errorf("a linked anime asked Wikidata")
 	}
 }
