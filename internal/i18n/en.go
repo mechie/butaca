@@ -174,6 +174,8 @@ var en = map[string]string{
 	"entry.notes":       "Notes",
 	"entry.on_source":   "View on %s",
 	"entry.also_on":     "Also on:",
+	"entry.more":        "More",
+	"entry.less":        "Less",
 	"entry.shared_work": "This item's details come from a provider and are shared; only your notes can be edited here.",
 
 	"seasons.title":       "Seasons",

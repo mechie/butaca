@@ -39,7 +39,7 @@ var fakeWorks = map[string]provider.Work{
 		},
 		Raw: []byte(`{"id":201,"overview":"Two sisters run a lighthouse."}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
 	"101": {Candidate: provider.Candidate{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound", ReleaseDate: "2024-03-08"},
-		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
+		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101,"overview":"A ferry crew heads north.\n\nOn the way they meet a stowaway, a storm and an old rival.\n\nhttps://example.com/a-very-long-link-with-no-breaks-at-all-from-start-to-finish"}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
 }
 
 func (f *fakeSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
@@ -115,7 +115,7 @@ func TestSearchAndAdd(t *testing.T) {
 	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
 	item := alexC.get(entry)
 	contains(t, "item", item, "Paper Moons", "Lunas de Papel", "Season 1", "Season 2", "1 Apr 2022",
-		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB", `<details class="description"><summary>Two sisters run a lighthouse.</summary>`)
+		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB", `<p class="description">Two sisters run a lighthouse.</p>`)
 	settings := alexC.get("/settings")
 	contains(t, "credits", settings, `src="/static/brands/tmdb.svg"`, `href="https://www.themoviedb.org/"`,
 		"This product uses the TMDB API but is not endorsed or certified by TMDB.")

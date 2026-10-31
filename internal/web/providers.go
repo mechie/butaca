@@ -213,3 +213,9 @@ func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
 	}
 	return "", nil
 }
+
+// longText reports whether a description may run past the three lines a
+// phone shows before More: over 160 characters, or more than two lines.
+func longText(s string) bool {
+	return utf8.RuneCountInString(s) > 160 || strings.Count(s, "\n") > 1
+}
