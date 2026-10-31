@@ -51,6 +51,7 @@ const (
 
 var (
 	appBinary  string          // the butaca binary built for this run
+	demoBinary string          // butaca-demo, which seeds the sample library
 	browserCtx context.Context // the shared browser; each test gets its own browser context
 	skipReason string          // why tests skip, when no Chrome was found
 )
@@ -77,11 +78,14 @@ func run(m *testing.M) int {
 	}
 	defer os.RemoveAll(tmp)
 	appBinary = filepath.Join(tmp, "butaca")
-	build := exec.Command("go", "build", "-o", appBinary, "./cmd/butaca")
-	build.Dir = ".." // the repo root
-	if out, err := build.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "e2e: building the app: %v\n%s", err, out)
-		return 1
+	demoBinary = filepath.Join(tmp, "butaca-demo")
+	for _, b := range [][2]string{{appBinary, "./cmd/butaca"}, {demoBinary, "./cmd/butaca-demo"}} {
+		build := exec.Command("go", "build", "-o", b[0], b[1])
+		build.Dir = ".." // the repo root
+		if out, err := build.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "e2e: building %s: %v\n%s", b[1], err, out)
+			return 1
+		}
 	}
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
@@ -134,7 +138,7 @@ func findChrome() string {
 // tz, and returns the URL of a proxy in front of it that signs requests
 // in as login, and the app's environment (for running other butaca
 // commands on the same database).
-func startApp(t *testing.T, tz string, env ...string) (string, []string) {
+func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []string) {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -142,17 +146,28 @@ func startApp(t *testing.T, tz string, env ...string) (string, []string) {
 			t.Fatal(err)
 		}
 	}
+	if seed {
+		out, err := exec.Command(demoBinary, "-db", filepath.Join(dir, "data", "butaca.db"), "-login", login).CombinedOutput()
+		if err != nil {
+			t.Fatalf("seeding: %v\n%s", err, out)
+		}
+	}
 	// A socket in the test's folder, not a port, so parallel tests can't
 	// pick the same address.
 	sock := filepath.Join(dir, "app.sock")
 	var logs syncBuffer
 	cmd := exec.Command(appBinary, "serve")
-	// A clean environment: no provider keys, whatever the shell has.
+	// A clean environment: no provider keys, whatever the shell has. The
+	// providers that need no key point at a closed port, so nothing
+	// leaves the machine; a test's env can point them at a fake server
+	// (a later KEY=value wins).
 	cmd.Env = []string{
 		"BUTACA_ADDR=unix:" + sock,
 		"BUTACA_DATA_DIR=" + filepath.Join(dir, "data"),
 		"BUTACA_BACKUP_DIR=" + filepath.Join(dir, "backups"),
 		"BUTACA_ALLOWED_LOGINS=" + login,
+		"BUTACA_OPENLIBRARY_API_BASE=" + closedURL,
+		"BUTACA_ANILIST_API_BASE=" + closedURL,
 		"TZ=" + tz,
 	}
 	cmd.Env = append(cmd.Env, env...)
@@ -239,9 +254,17 @@ type session struct {
 type config struct {
 	serverTZ, browserTZ string
 	noJS                bool
+	seed                bool     // start with the demo library (internal/demo)
 	env                 []string // extra app environment, KEY=value
 	width, height       int64    // the screen, in CSS pixels; 0: the default phone
 }
+
+// closedURL is where the keyless providers point: port 9 (discard) on
+// this machine, which nothing listens on, so a request fails at once.
+const closedURL = "http://127.0.0.1:9"
+
+// seeded starts the app with the demo library in the login's account.
+func seeded(c *config) { c.seed = true }
 
 type option func(*config)
 
@@ -279,7 +302,7 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base, env := startApp(t, c.serverTZ, c.env...)
+	base, env := startApp(t, c.serverTZ, c.seed, c.env...)
 
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
