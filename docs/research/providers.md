@@ -19,6 +19,7 @@ about it is urgent.
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | none | `Authorization: Bearer <app token>` (registration + approval) |
 | Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | 1 call | `key` query param + SteamID64 |
+| Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | 1 per 10 s | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
 
@@ -66,7 +67,9 @@ Total wall time is well under an hour; matching runs as background jobs
 Checked 2026-10-27. Butaca credits every provider by name with a link in
 Settings → About, and each provider work's page links to it at its
 source ("View on …"; not IGDB, whose pages use slugs Butaca doesn't keep).
-Beyond that:
+Under that, "Also on" links its pages at other sites Butaca has IDs for
+(IMDb, MyAnimeList, Steam, Apple Podcasts, and TMDB for anime): plain
+links, no API use. Beyond that:
 
 | Provider | Requirement | What Butaca shows |
 | --- | --- | --- |
@@ -78,6 +81,7 @@ Beyond that:
 | AniList | Naming guidelines only: an app with "AniList" in its name must say it's unofficial ([terms](https://docs.anilist.co/guide/terms-of-use)) | Name and link |
 | Hardcover | Nothing published | Name and link |
 | BoardGameGeek | Credit by name; the "Powered by BGG" logo only for public-facing apps | Name and link, and the link on each work's page (Butaca isn't public-facing) |
+| Wikidata | None: statements, labels and descriptions are CC0 ([licensing](https://www.wikidata.org/wiki/Wikidata:Licensing)). Wikipedia text (CC BY-SA) and Commons files (per-file licences) aren't | Name and link |
 
 ## TMDB
 
@@ -299,6 +303,51 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
   their own Steam ID); data for the user's personal use; say which Steam
   data is stored; don't imply any relationship with Valve.
 
+## Wikidata
+
+Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy),
+[API rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits),
+[robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy),
+[WDQS user manual](https://www.mediawiki.org/wiki/Wikidata_Query_Service/User_Manual).
+
+- **User-Agent**: must name the client and a contact (URL or email);
+  missing or generic ones get 403. Butaca's names its repository, plus
+  `BUTACA_CONTACT` when set.
+- **Query service** (`https://query.wikidata.org/sparql`): 60 s timeout;
+  60 s of query time per 60 s per User-Agent and IP; 5 parallel queries;
+  30 failing queries a minute; over that 429 with `Retry-After`, and
+  ignoring 429s gets a temporary ban. No rate-limit headers on success.
+  Since the 2025 graph split this endpoint serves the main graph
+  (scholarly articles moved elsewhere). Send long `VALUES` lists as a
+  form POST: a ~10 KB GET got a 503.
+- **Action API** (`wbgetentities`, `haswbstatement` search; not used yet):
+  identified bots 200 req/min; robot policy: 1 request in flight,
+  < 5 req/s. Leave out `maxlag`: on Wikidata it counts the query
+  service's lag and refuses plain reads when that lags.
+- **Properties Butaca reads**: AniList anime P8729, TMDB movie P4947,
+  TMDB TV series P4983, IMDb P345, part of the series P179 / part of
+  P361, publication date P577 / start time P580. Others exist for
+  MyAnimeList (P4086/P4087), AniList manga (P8731), TVmaze (P8600),
+  IGDB (P5794, slugs), Steam (P1733; one app can sit on two items), Open
+  Library (P648; works, editions and authors share it), ComicVine
+  (P5905), BoardGameGeek (P2339), Apple Podcasts (P5842), Podcast Index
+  (P11740). None for Hardcover or MangaDex.
+- **Grain**: AniList's IDs often sit on per-season items while TMDB's
+  and IMDb's sit on the series item, so a season's TMDB ID can be one
+  hop up (P179/P361). Some series items carry the first season's AniList
+  ID themselves.
+- **How Butaca uses it** (`internal/provider/wikidata`): links AniList
+  anime to TMDB and IMDb (`works.links`). A daily run (and one a few
+  minutes after an anime is added) sends one query per batch of up to
+  200 AniList IDs (a show's and its seasons'), each work asked again
+  every 90 days; a library of a few hundred anime is two or three
+  queries. Sharing a TMDB link to Japanese animation asks which AniList
+  entry it is: one query, cached 30 days. Measured: 100–800 IDs in
+  1.4–2.8 s.
+- Not for covers: a film poster (P3383) is on ~2% of films, almost all
+  before 1970, and on no anime, manga, game, book or board game sampled;
+  "image" (P18) is a cast photo, location or logo, not a cover.
+
 ## What the exploratory calls showed (2026-10-23)
 
 32 calls in total through a paced, caching exploration script (kept out of
@@ -333,6 +382,7 @@ two long-running shows and a season of each, one novel, one game.
 | AniList | None: `title` is `romaji`/`english`/`native` (+ `synonyms`), descriptions in English | — |
 | ComicVine | None: English names, free-text `aliases` | — |
 | Podcast Index | None: a feed's own `language` (from its RSS); titles as the feed publishes them | — |
+| Wikidata / Viquipèdia (2026-10-31) | Labels and generated one-line descriptions; a Catalan Wikipedia article (CC BY-SA) for ~29% of films, 6% of shows, 9% of anime, 5% of manga and board games, 3% of games and books | `rdfs:label`/`schema:description` with `lang ca` in SPARQL; ca.wikipedia `prop=extracts&exintro&explaintext` (20 pages a request) |
 
 **TMDB.**
 

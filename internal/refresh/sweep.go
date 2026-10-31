@@ -99,7 +99,7 @@ func (r *Refresher) spread(ctx context.Context, source string, works []store.Wor
 
 // available reports whether a source's breaker is closed. Sources that
 // can't tell are assumed fine.
-func (r *Refresher) available(src provider.Source) bool {
+func (r *Refresher) available(src any) bool {
 	s, ok := src.(interface{ Status() provider.Status })
 	return !ok || s.Status().BrokenUntil.IsZero()
 }

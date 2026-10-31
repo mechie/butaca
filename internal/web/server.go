@@ -15,6 +15,7 @@ import (
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
@@ -34,6 +35,7 @@ type Config struct {
 	Version       string
 	Now           func() time.Time   // nil: time.Now
 	Sources       []provider.Source  // configured metadata providers
+	Wikidata      *wikidata.Linker   // links anime to TMDB; nil: no links
 	Covers        *covers.Store      // nil: no cover downloads
 	Refresh       *refresh.Refresher // nil: failed cover downloads aren't retried
 	Steam         *steamsync.Syncer  // nil: no STEAM_API_KEY, no Steam sync

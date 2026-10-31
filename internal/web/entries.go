@@ -270,7 +270,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
-		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,
+		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
 }

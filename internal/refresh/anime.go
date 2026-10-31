@@ -23,9 +23,15 @@ type walkJob struct {
 }
 
 // AfterAdd queues what a newly added provider work needs next: an anime
-// show's other seasons.
+// show's other seasons, and an anime's links to TMDB and IMDb.
 func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int64) error {
-	if source != "anilist" || typ != "show" || r.AniList == nil {
+	if source != "anilist" || (typ != "show" && typ != "movie") {
+		return nil
+	}
+	if err := r.queueLinks(ctx, linksAfterAdd); err != nil {
+		return err
+	}
+	if typ != "show" || r.AniList == nil {
 		return nil
 	}
 	return r.Queue.Enqueue(ctx, KindWalk, workKey(workID), walkJob{WorkID: workID}, time.Time{})
