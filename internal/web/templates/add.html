@@ -3,10 +3,7 @@
 {{with $shared}}<p class="muted shared-link">{{t "share.from"}} <a href="{{.}}" rel="noreferrer">{{.}}</a></p>{{end}}
 <form method="get" action="/add" class="stack">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
-  <fieldset class="chips">
-    <legend>{{t "add.type"}}</legend>
-    {{range .Data.Types}}<label class="chip"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
-  </fieldset>
+  {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true}}
   {{$cur := .Data.Source}}
   {{with .Data.Sources}}{{if gt (len .) 1}}
   <fieldset class="chips">
@@ -66,10 +63,7 @@
     {{end}}
     {{/* The type picked above carries over, folded away; it can still be changed. */}}
     {{if and $type (ne .Field "type")}}<details class="type-pick"><summary>{{t "add.type"}}: <strong>{{typ $type}}</strong> · {{t "action.change"}}</summary>{{end}}
-    <fieldset class="chips{{if eq .Field "type"}} invalid{{end}}">
-      <legend>{{t "add.type"}}</legend>
-      {{range .Data.Types}}<label class="chip"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
-    </fieldset>
+    {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
     {{if and $type (ne .Field "type")}}</details>{{end}}
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
       <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"></label>

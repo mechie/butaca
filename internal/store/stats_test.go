@@ -87,8 +87,9 @@ func TestCompanions(t *testing.T) {
 	if got := names(c.People); !slices.Equal(got, []string{"Sam 6", "Jordan 2", "Riley 2"}) {
 		t.Errorf("all: %q", got)
 	}
-	if !slices.Equal(c.Types, []string{"movie", "show", "board_game"}) {
-		t.Errorf("types %q", c.Types)
+	// Per type, people: the strip's counts.
+	if want := []TypeCount{{Type: "movie", Count: 2}, {Type: "show", Count: 1}, {Type: "board_game", Count: 3}}; !slices.Equal(c.Types, want) || c.All != 3 {
+		t.Errorf("types %v, all %d", c.Types, c.All)
 	}
 	if got := names(must[Companions](t)(s.Companions(ctx, 1, "board_game", 0, 10)).People); !slices.Equal(got, []string{"Riley 2", "Sam 2", "Jordan 1"}) {
 		t.Errorf("board games: %q", got)

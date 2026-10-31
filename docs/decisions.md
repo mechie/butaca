@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Strips for views, a grid for types, chips for choices
+Pills that wrapped did three jobs (switch a view, pick a form value, jump
+in the page) and took three or four rows on a phone. Now, by job:
+- **Switching between views of one list** (backlog and companion types,
+  saved views, years, the year page's sort, Steam's filter): `nav.strip`
+  via the `tab` partial. One row of underlined tabs that never wraps; it
+  scrolls sideways, fading at the edge it can scroll to, and app.js
+  centres the current tab. Type strips list only types with something in
+  them, with counts (the backlog keeps the type being shown even when
+  empty). Multi-row tabs break spatial memory, and ten fixed tabs don't
+  fit 320px (about five do).
+- **Picking a type in a form** (add, the library's filter): the
+  `type_choice` partial, a fixed 3×3 grid with each type's chart colour,
+  always all nine, in the same places in every language.
+- **Jumping within a page** (stats' sections): a closed `<details>` list,
+  so it looks like neither tabs nor filters.
+- **Other choices in forms** (status, outcome, completion) stay chips.
+
 ### 2026-10-31: Larger covers from IGDB and AniList
 Their URLs were narrower than covers are shown (264 and ~230 px against
 400): IGDB now gives `t_cover_big_2x` (528×704), AniList

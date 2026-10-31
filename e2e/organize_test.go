@@ -56,7 +56,7 @@ func TestSavedViews(t *testing.T) {
 	if p := s.path(); p != view {
 		t.Errorf("after saving: %s, want %s", p, view)
 	}
-	chip := `nav.chips a.chip[href="` + view + `"]`
+	chip := `nav.strip a[href="` + view + `"]`
 	s.wantText(chip, "Films")
 	if got := s.attr(chip, "aria-current"); got != "page" {
 		t.Errorf("the saved view's chip isn't current: aria-current = %q", got)

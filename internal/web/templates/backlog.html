@@ -1,8 +1,8 @@
 {{define "content"}}
 {{$type := .Data.Type}}
-<nav class="chips" aria-label="{{t "add.type"}}">
-  <a class="chip"{{if eq $type ""}} aria-current="page"{{end}} href="/backlog">{{t "library.all"}}</a>
-  {{range .Data.Types}}<a class="chip"{{if eq . $type}} aria-current="page"{{end}} href="/backlog?type={{.}}">{{typ .}}</a>{{end}}
+<nav class="strip" aria-label="{{t "add.type"}}">
+  {{template "tab" dict "URL" "/backlog" "Label" (t "library.all") "Current" (eq $type "") "N" .Data.Total "Counted" true}}
+  {{range .Data.Counts}}{{template "tab" dict "URL" (printf "/backlog?type=%s" .Type) "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
 </nav>
 {{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
 <ol class="rows backlog"{{if $type}} data-reorder{{end}}>
