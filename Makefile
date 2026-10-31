@@ -13,8 +13,14 @@ GOVULNCHECK = $(TOOL) govulncheck
 # deferred Closes and ResponseWriter writes, G304 any file opened by name
 # (here, the operator's flags; G703 still traces request paths). Any other
 # finding needs a "#nosec G### -- why" on its line.
+# gosec walks every folder itself rather than following Go's ./..., so it
+# skips dot folders as Go does (git worktrees under .claude/, say) and
+# research/ (the driver spike, its own module). It does scan e2e/, also
+# its own module, which e2e-lint leaves to it. -exclude-dir is a regexp
+# matched anywhere in a folder's path, hence the anchors.
 GOSEC = $(TOOL) gosec -quiet \
-	-exclude-dir=research -exclude=G101,G104,G304 \
+	-exclude-dir='(^|/)\.[^./]' -exclude-dir='^research(/|$$)' \
+	-exclude=G101,G104,G304 \
 	-nosec-require-rules -nosec-require-justification
 
 # The driver's SQLite is C translated to Go (go-sqlite3-wasm): -race would
