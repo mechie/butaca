@@ -2,10 +2,14 @@ package web
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -20,8 +24,10 @@ type providerInfo struct {
 // requires a logo (unmodified, less prominent than Butaca's own mark): the
 // settings page shows it with TMDB's notice, so it has none here.
 // Podcast Index licenses its brand for showing that its API is used, so
-// its icon sits by its name. The others ask for at most a link: see
-// docs/research/providers.md. (BoardGameGeek's logo rule is unread until
+// its icon sits by its name. The others ask for at most a link, and
+// grant no use of their marks: see docs/research/providers.md. In the
+// list they get a plain tile with their initial instead (initial), so
+// the names still line up. (BoardGameGeek's logo rule is unread until
 // its applications page can be: name and link only.)
 var providers = map[string]providerInfo{
 	"tmdb":         {Home: "https://www.themoviedb.org/"},
@@ -176,4 +182,34 @@ func tmdbURL(typ, id string) string {
 		kind = "tv"
 	}
 	return fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id)
+}
+
+// initial is a name's first letter, upper case: a provider's tile.
+func initial(name string) string {
+	r, _ := utf8.DecodeRuneInString(name)
+	if r == utf8.RuneError {
+		return ""
+	}
+	return strings.ToUpper(string(r))
+}
+
+// describe returns the description of an entry's work from its stored
+// snapshot (provider.Describer), no request made: asked of each source
+// with an ID for the work, as a work can carry several (an anime's TMDB
+// link) while its snapshot is one source's. "" when none has one.
+func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
+	raw, err := s.store.EntryMetadata(r.Context(), userID(r), e.ID)
+	if err != nil || raw == nil {
+		return "", err
+	}
+	for _, src := range s.Sources {
+		d, ok := src.(provider.Describer)
+		if !ok || e.Work.ExternalIDs[src.ID()] == nil {
+			continue
+		}
+		if text := d.Describe(raw); text != "" {
+			return text, nil
+		}
+	}
+	return "", nil
 }

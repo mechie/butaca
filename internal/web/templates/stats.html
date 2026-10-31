@@ -26,7 +26,6 @@
 
 <section id="years">
   <h2>{{t "stats.volume"}}</h2>
-  <p class="muted">{{t "stats.volume_hint"}}</p>
   {{with $d.YearBars}}
   <ul class="legend">
     {{range $d.VolumeTypes}}<li><svg class="swatch" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><rect class="t-{{.}}" width="10" height="10"/></svg>{{t (printf "stats.type.%s" .)}}</li>{{end}}
@@ -41,21 +40,6 @@
     </li>
     {{end}}
   </ul>
-  <details>
-    <summary>{{t "stats.numbers"}}</summary>
-    <div class="scroll">
-    <table class="numbers">
-      <thead><tr><th scope="col">{{t "stats.year"}}</th>{{range $d.VolumeTypes}}<th scope="col">{{t (printf "stats.type.%s" .)}}</th>{{end}}<th scope="col">{{t "stats.total"}}</th></tr></thead>
-      <tbody>
-      {{range .}}{{$yv := .}}
-      <tr><th scope="row"><a href="/stats/{{.Year}}">{{.Year}}</a></th>
-        {{range $d.VolumeTypes}}{{$n := $yv.Count .}}<td>{{if $n}}<a href="/library?type={{.}}&year_from={{$yv.Year}}&year_to={{$yv.Year}}">{{$n}}</a>{{else}}<span class="muted">0</span>{{end}}</td>{{end}}
-        <td>{{.Total}}</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-    </div>
-  </details>
   <h3>{{t "stats.lifetime"}}</h3>
   <ul class="bars">
     {{range $d.Volume.Lifetime}}
@@ -72,7 +56,6 @@
 
 <section id="recommenders">
   <h2>{{t "stats.recommenders"}}</h2>
-  <p class="muted">{{t "stats.recommenders_hint"}}</p>
   {{with $d.Recommenders}}
   <ul class="bars">
     {{range .}}
@@ -92,7 +75,6 @@
 
 <section id="repeats">
   <h2>{{t "stats.repeats"}}</h2>
-  <p class="muted">{{t "stats.repeats_hint"}}</p>
   {{if $d.RepeatAll.Passes}}
   <ul class="tiles">
     <li><strong>{{t "stats.pct" (pct $d.RepeatAll.Repeats $d.RepeatAll.Passes)}}</strong><span>{{t "stats.repeat_share" $d.RepeatAll.Repeats $d.RepeatAll.Passes}}</span></li>
@@ -129,7 +111,6 @@
 
 <section id="scores">
   <h2>{{t "stats.scores"}}</h2>
-  <p class="muted">{{t "stats.coverage_hint"}}</p>
   {{with $d.Coverage}}
   <ul class="bars">
     {{range .}}
@@ -161,7 +142,6 @@
 
 <section id="backlog">
   <h2>{{t "backlog.title"}}</h2>
-  <p class="muted">{{t "stats.backlog_hint"}}</p>
   {{with $d.Backlog}}
   <ul class="bars">
     {{range .}}

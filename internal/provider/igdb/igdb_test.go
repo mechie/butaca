@@ -125,6 +125,9 @@ func TestFetch(t *testing.T) {
 	if w.ExternalIDs["steam"] != "999001" || w.ExternalIDs["igdb"] != int64(7001) || w.ExternalIDs["igdb_collection"] != int64(300) {
 		t.Errorf("ids %v", w.ExternalIDs)
 	}
+	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+		t.Errorf("Describe: %q, want %q", got, w.Overview)
+	}
 	if _, err := s.Fetch(t.Context(), "game", "1"); err != provider.ErrNotFound {
 		t.Errorf("missing: %v", err)
 	}

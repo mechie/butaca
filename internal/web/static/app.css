@@ -70,6 +70,7 @@ h1 { font-size: 1.5rem; margin: 0.5rem 0 0.75rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
 .muted { color: var(--muted); }
 .lead { font-size: 1.1rem; }
+[hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Header and the bottom tab bar. */
@@ -123,8 +124,8 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
 main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a,
-.brand, .bar-head a, table.numbers a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .brand::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
+.brand, .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
+main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .brand::after, .bar-head a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -257,7 +258,7 @@ nav.strip {
 }
 nav.strip::-webkit-scrollbar { display: none; }
 nav.strip a {
-  flex: none; display: flex; align-items: center; gap: 0.35rem; min-height: var(--tap); padding: 0 0.75rem;
+  flex: none; display: flex; align-items: center; gap: 0.35rem; min-height: var(--tap); min-width: var(--tap); padding: 0 0.75rem;
   margin-bottom: -1px; border-bottom: 2px solid transparent;
   color: var(--muted); text-decoration: none; white-space: nowrap;
 }
@@ -309,11 +310,23 @@ ins { color: var(--done); text-decoration: none; }
 .results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .results .actions { order: 5; flex-basis: 100%; }
+/* An item's description: three lines, all of it on a tap. */
+details.description summary { list-style: none; cursor: pointer; color: var(--muted); font-size: 0.92rem; white-space: pre-line; }
+details.description summary::-webkit-details-marker { display: none; }
+details.description:not([open]) summary {
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* A result's picture (or an empty frame) in a column of its own. */
+.results .pictured { padding-left: 3.75rem; min-height: 5.8rem; }
+.results .thumb { position: absolute; left: 0; top: 0.65rem; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; background: var(--line); }
+.pager { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0.5rem 0 1rem; }
+.pager [rel="next"] { margin-left: auto; }
 
 /* Provider credits. Logos stay smaller than Butaca's own name, as TMDB
    requires, and are shown unmodified. */
 .brand-logo { height: 0.8rem; width: auto; vertical-align: middle; margin-right: 0.4rem; }
 .tmdb-credit { font-size: 0.85rem; color: var(--muted); }
+.brand-mono { display: inline-flex; align-items: center; justify-content: center; width: 0.8rem; height: 0.8rem;
+  border-radius: 2px; background: var(--muted); color: var(--card); font-size: 0.55rem; font-weight: 700; line-height: 1; }
 
 /* Quick-rating mode: filters on one line, one card, and the score
    buttons kept in thumb reach above the tab bar however long the notes. */
@@ -366,11 +379,6 @@ svg.bar a:focus-visible rect { stroke: var(--fg); }
 .legend { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.3rem; }
 svg.swatch { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
-.scroll { overflow-x: auto; }
-table.numbers { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-table.numbers th, table.numbers td { padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--line); text-align: right; }
-table.numbers thead th { font-weight: 500; color: var(--muted); vertical-align: bottom; }
-table.numbers th[scope="row"] { text-align: left; }
 figure.chart { margin: 0.5rem 0; }
 svg.columns { display: block; width: 100%; max-width: 30rem; height: auto; }
 svg.columns text { font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -208,3 +208,23 @@ func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
 		t.Errorf("plain http: %v", err)
 	}
 }
+
+func TestPreview(t *testing.T) {
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/t/p/w500/ok.png" {
+			w.Write(png)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	img, err := s.Preview(t.Context(), "https://image.tmdb.org/t/p/w500/ok.png", "tmdb")
+	if err != nil || len(img) < 3 || string(img[:3]) != "\xff\xd8\xff" {
+		t.Fatalf("preview: %d bytes, %v", len(img), err)
+	}
+	if entries, _ := os.ReadDir(s.Dir); len(entries) != 0 {
+		t.Errorf("preview saved %d files", len(entries))
+	}
+	if _, err := s.Preview(t.Context(), "https://evil.example/ok.png", "tmdb"); !errors.Is(err, ErrHost) {
+		t.Errorf("other host: %v", err)
+	}
+}

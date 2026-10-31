@@ -3,6 +3,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"embed"
 	"io/fs"
@@ -50,7 +51,8 @@ type Config struct {
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}}
+	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, thumbKey: make([]byte, 32)}
+	rand.Read(s.thumbKey)
 
 	app := http.NewServeMux()
 	s.routes(app)
@@ -69,6 +71,9 @@ func New(cfg Config) http.Handler {
 type server struct {
 	Config
 	store *store.Store
+	// thumbKey signs search results' picture URLs (thumbs.go); a new one
+	// each start.
+	thumbKey []byte
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {

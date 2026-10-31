@@ -13,6 +13,7 @@
     {{if $row.SeasonsTotal}} · {{t "seasons.progress" $row.SeasonsDone $row.SeasonsTotal}}{{end}}
     {{with $row.Score}} <span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
   </p>
+  {{with .Data.Description}}<details class="description"><summary>{{.}}</summary></details>{{end}}
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
   {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
   {{with .Data.AlsoOn}}<p class="muted also-on">{{t "entry.also_on"}} {{range $i, $l := .}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="noreferrer">{{t (printf "provider.%s" $l.Provider)}}</a>{{end}}</p>{{end}}

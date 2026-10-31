@@ -11,6 +11,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /add", s.addForm)
 	mux.HandleFunc("POST /add", s.add)
 	mux.HandleFunc("POST /add/catalog", s.addCatalog)
+	mux.HandleFunc("GET /add/thumb", s.thumb)
 	mux.HandleFunc("GET /covers/{name}", s.cover)
 	mux.HandleFunc("GET /share", s.share)
 	mux.HandleFunc("POST /share", s.shareSave)

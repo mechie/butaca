@@ -116,3 +116,41 @@ func TestYearView(t *testing.T) {
 	}
 	s.wantText(row(movie)+" .years", "2023")
 }
+
+// Fields that don't fit the types picked step aside: the library's
+// type-only filters, and Add's seasons, which only shows have. The
+// library's "Unscored only" turns its score range off.
+func TestFieldsFitTypes(t *testing.T) {
+	s := start(t)
+	s.open("/library")
+	s.tap(`form.filters summary`)
+	visible := func(sel string) int { return s.count(sel + `:not([hidden])`) }
+	hours := `form.filters label:has(input[name=hours_min])`
+	if visible(hours) != 1 {
+		t.Fatal("hours filter hidden with no type picked")
+	}
+	s.tap(`form.filters label.chip:has(input[name=type][value=book]) span`)
+	if visible(hours) != 0 || s.count(`input[name=hours_min]:disabled`) != 1 {
+		t.Error("games' hours filter still there with books picked")
+	}
+	s.tap(`form.filters label.chip:has(input[name=type][value=game]) span`)
+	if visible(hours) != 1 || s.count(`input[name=hours_min]:disabled`) != 0 {
+		t.Error("hours filter gone with games picked")
+	}
+	s.tap(`form.filters label.check:has(input[name=unscored])`)
+	if n := s.count(`input[name=score_min]:disabled, input[name=score_max]:disabled`); n != 2 {
+		t.Errorf("%d score boxes off with unscored ticked, want 2", n)
+	}
+
+	s.open("/add")
+	seasons := `label:has(input[name=seasons])`
+	s.tap(`main > details summary`)
+	s.tap(`main > details form label.chip:has(input[name=type][value=movie]) span`)
+	if visible(seasons) != 0 {
+		t.Error("seasons asked of a movie")
+	}
+	s.tap(`main > details form label.chip:has(input[name=type][value=show]) span`)
+	if visible(seasons) != 1 {
+		t.Error("seasons not asked of a show")
+	}
+}

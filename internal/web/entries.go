@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,17 +17,33 @@ import (
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	inProgress, err := s.store.InProgress(ctx, u)
+	typ := r.URL.Query().Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	types, err := s.store.HomeTypes(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	upNext, err := s.store.Backlog(ctx, u, "", 5)
+	// As on the backlog, the type shown keeps its tab even once empty.
+	if typ != "" && !inList(typ, types) {
+		types = append(types, typ)
+		slices.SortFunc(types, func(a, b string) int {
+			return cmp.Compare(slices.Index(store.WorkTypes, a), slices.Index(store.WorkTypes, b))
+		})
+	}
+	inProgress, err := s.store.InProgress(ctx, u, typ)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.store.Recent(ctx, u, 8)
+	upNext, err := s.store.Backlog(ctx, u, typ, 5)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	recent, err := s.store.Recent(ctx, u, typ, 8)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -36,14 +53,16 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	unscored, err := s.store.RateQueue(ctx, u, store.RateFilter{Unscored: true})
+	rateFilter := store.RateFilter{Type: typ, Unscored: true}
+	unscored, err := s.store.RateQueue(ctx, u, rateFilter)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
+		"Type": typ, "Types": types,
 		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
-		"Unscored": unscored.Total,
+		"Unscored": unscored.Total, "RateURL": rateURL(rateFilter, "", ""),
 	})
 }
 
@@ -58,6 +77,9 @@ var mainSource = map[string]string{
 	"podcast": "podcastindex", "board_game": "bgg",
 }
 
+// resultsPerPage is how many search results the add page shows at once.
+const resultsPerPage = 5
+
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -67,9 +89,33 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(q.Get("q"))
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
 	src, results, problem := s.search(r, typ, query, q.Get("src"))
-	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Results": results, "Problem": problem}
+	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Problem": problem, "Pictures": s.Covers != nil}
 	if src != nil {
 		data["Source"] = src.ID()
+	}
+	// A phone screen's worth of results at a time. Searches are cached,
+	// so another page costs no request.
+	pageNo := max(formInt(q, "page"), 1)
+	from := min((pageNo-1)*resultsPerPage, len(results))
+	data["Results"] = results[from:min(from+resultsPerPage, len(results))]
+	pageURL := func(n int) string {
+		v := url.Values{"type": {typ}, "q": {query}}
+		if src != nil {
+			v.Set("src", src.ID())
+		}
+		if sh := sharelink.Find(q.Get("shared"), ""); sh != "" {
+			v.Set("shared", sh)
+		}
+		if n > 1 {
+			v.Set("page", strconv.Itoa(n))
+		}
+		return "/add?" + v.Encode()
+	}
+	if from > 0 {
+		data["Previous"] = pageURL(pageNo - 1)
+	}
+	if from+resultsPerPage < len(results) {
+		data["Next"] = pageURL(pageNo + 1)
 	}
 	if main := mainSource[typ]; main != "" && s.source(main) == nil {
 		data["Missing"] = main
@@ -249,6 +295,11 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
+	description, err := s.describe(r, e)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -270,7 +321,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
-		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work), "Description": description,
 		"Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
 }

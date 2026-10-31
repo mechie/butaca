@@ -31,7 +31,7 @@ const minTarget = 44
 // which needs a registered client.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
-	"/review/{id}", "/oauth/authorize",
+	"/review/{id}", "/oauth/authorize", "/add/thumb",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.
@@ -82,8 +82,7 @@ func TestTour(t *testing.T) {
 			s.emulate(setup)
 			if setup.locale != "en" {
 				s.open("/settings")
-				s.set("select[name=locale]", setup.locale)
-				s.tapToLoad(`form[action="/settings"] button.primary`)
+				s.setToLoad("select[name=locale]", setup.locale)
 			}
 			pages := s.crawl(routes)
 			for _, p := range pages {
