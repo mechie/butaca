@@ -13,8 +13,8 @@ through the paced exploration script (see `providers.md`), with images at
 | Provider (URL) | Content-Type seen | Width × height | Bytes | Sample |
 | --- | --- | --- | --- | --- |
 | TMDB (`w500` poster) | jpeg | 500 × 732–750 | 34–138 KB | 11 movies and shows, 1922–2023 |
-| IGDB (`t_cover_big`) | jpeg | always 264 × 352, whatever the source (600×800 to 2600×3467) | 3–23 KB | 11 games, Pong to indie |
-| AniList (`coverImage.large`) | jpeg, sometimes png | ~230 × 313–359 | 22–140 KB (the png is the big one) | 5 anime, 5 manga |
+| IGDB (`t_cover_big_2x`) | jpeg | always 528 × 704, whatever the source (600×800 to 2600×3467); `t_cover_big` is 264 × 352 | 7–79 KB | 11 games, Pong to indie |
+| AniList (`coverImage.extraLarge`) | jpeg, sometimes png | ~460 × 636–717; old entries only have the ~230 px file, which `large` always is | 22–490 KB (the png is the big one) | 5 anime, 5 manga |
 | Open Library (`/b/id/<cover_i>-L.jpg`) | jpeg | ~285–338 × 475–500 | 20–67 KB | 11 books, 1478 to 2021 |
 | Hardcover (`image.url`) | jpeg | 327×500 to 1695×2560; full-size upload | 32–457 KB | 10 books |
 | ComicVine (`image.medium_url`) | jpeg (one labelled gif) | 204×300 to 720×960 | 14–302 KB | 10 volumes, 1938–2021 |
@@ -23,7 +23,11 @@ through the paced exploration script (see `providers.md`), with images at
 - **Content-Type can lie.** ComicVine served a JPEG as `image/gif` (Bone).
   `covers.Shrink` goes by the bytes (`image.DecodeConfig`), never the
   header; keep it that way.
-- **AniList's `large` is the `/cover/medium/` file.** That's expected.
+- **AniList's `large` is the `/cover/medium/` file, `extraLarge` the
+  `/cover/large/` one.** Entries without a large file (2 of 10, both
+  old, file names without the `bx` prefix) give the medium URL for
+  `extraLarge` too; their `/cover/large/` URL is a 404. The placeholder
+  is `/cover/medium/default.jpg` in both fields.
 - **Hardcover's `image.width`/`height`** matched the served file every time,
   so they can be trusted before downloading.
 - **BoardGameGeek has no size choice.** The `<image>` URL is a signed
