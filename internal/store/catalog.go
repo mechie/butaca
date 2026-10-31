@@ -217,6 +217,26 @@ func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string
 	return old, err
 }
 
+// Covers returns every work that has a cover file (ID and Cover only),
+// deleted ones too: their files are kept.
+func (s *Store) Covers(ctx context.Context) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
+		var w WorkRef
+		return w, r.Scan(&w.ID, &w.Cover)
+	}, `SELECT id, cover_path FROM works WHERE cover_path IS NOT NULL ORDER BY id`)
+}
+
+// ReplaceCover sets a work's cover file to file if it is still old,
+// reporting whether it was.
+func (s *Store) ReplaceCover(ctx context.Context, workID int64, old, file string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ? AND cover_path = ?`, file, workID, old)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // CoverVisible says whether the user may see a cover: it belongs to the
 // work (or a season of the work) of one of their live entries. Every page
 // that shows a cover shows one of those.

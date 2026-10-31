@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/sharelink"
@@ -93,7 +94,7 @@ func (s *server) cover(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ok, err := s.store.CoverVisible(r.Context(), userID(r), r.PathValue("name"))
+	ok, err := s.store.CoverVisible(r.Context(), userID(r), covers.CoverOf(r.PathValue("name")))
 	if err != nil {
 		s.serverError(w, r, err)
 		return

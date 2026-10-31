@@ -70,8 +70,8 @@ func coverImage(title string, w, h int) *image.RGBA {
 	return img
 }
 
-// writeCover saves a stand-in for workID in dir as the cover store
-// would name it (<work id>.<ext>) and returns the file name.
+// writeCover saves a stand-in in dir as the cover store saves a
+// download (shrunk, under a new name) and returns the file name.
 func writeCover(dir, title string, c coverShape) (string, error) {
 	img := coverImage(title, c.w, c.h)
 	var buf bytes.Buffer
@@ -89,5 +89,5 @@ func writeCover(dir, title string, c coverShape) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return covers.Write(dir, buf.Bytes(), "."+c.format)
+	return covers.Save(dir, buf.Bytes())
 }

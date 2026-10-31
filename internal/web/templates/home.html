@@ -6,7 +6,7 @@
   {{$year := .Year}}
   {{range .Data.InProgress}}
   <article class="card">
-    {{with .CoverPath}}<img class="thumb" src="/covers/{{.}}" alt="" loading="lazy">{{end}}
+    {{with .CoverPath}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy">{{end}}
     {{template "row_head" .}}
     {{if .PassID}}
     <div class="actions">

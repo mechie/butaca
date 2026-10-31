@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
@@ -62,6 +63,7 @@ var funcStubs = template.FuncMap{
 	"fixed":  fixed,
 	"avg":    avg,
 	"pid":    func(int64) string { return "" },
+	"thumb":  covers.Thumb,
 }
 
 func mustPages() map[string]*template.Template {
