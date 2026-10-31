@@ -3,6 +3,38 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Covers are shrunk to the sizes pages show
+Providers send anything from 264 px to 6,500 px wide (survey in
+`docs/research/covers.md`), and pages showed the same file in a 112 px
+cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
+- **Sizes**: the cover fits 400×800, the thumbnail fills 160×240
+  (cropped to the 2:3 the card shows). The largest cover on a page is
+  7rem (112 CSS px); 3× phones need 336 px, and rem grows with the
+  phone's text size, so 400 leaves room. Nothing is enlarged.
+- **Only the small files are kept**, not the original: backups stay
+  small, and a provider URL can be fetched again if pages ever want
+  more. A JPEG that already fits keeps its own bytes if they're smaller.
+- **Pure Go**: the standard library's decoders and JPEG encoder, plus
+  `golang.org/x/image` (WebP decoding, Catmull-Rom scaling). Go's
+  decoders are memory-safe, so a crafted image can't do what one can to
+  a C library; what's left is resource use, so `image.DecodeConfig`
+  refuses anything over 40 megapixels before decoding, and one image is
+  decoded at a time.
+- **What that costs**: JPEG only (no WebP or AVIF encoder exists in the
+  standard library or `golang.org/x`; the C libraries in a Wasm sandbox
+  aren't worth ~30% of a 30 KB file), the standard library's encoder is
+  plain (no progressive or trellis tricks), colour profiles are dropped,
+  and transparency is flattened onto white. EXIF orientation is read
+  (a few lines, JPEG only) and applied.
+- **No upgrade path**: covers saved before this (any format, named by
+  work ID or not) aren't converted or served. Existing deployments start
+  over from an empty data folder.
+- **A download that isn't a usable image** (too big, not an image, too
+  many pixels) fails for good rather than being retried. The byte cap is
+  the provider client's 8 MB read limit, not a cover rule.
+- **Not done**: asking hosts for WebP (only TMDB serves it, and the
+  file is re-encoded anyway).
+
 ### 2026-10-31: What other users can see of shared data
 Works are shared across users, so whatever hangs off a work can show one
 user's data to another. Each place is closed separately:

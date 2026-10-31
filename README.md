@@ -146,7 +146,8 @@ cloud. The app itself is never public. Design and threat model:
 ## Configuration
 
 Environment variables; secrets (provider keys) go in an env file outside
-the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
+the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`,
+shrunk to a 400 px wide JPEG and a 160×240 thumbnail.
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -410,7 +411,7 @@ is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 formats; every UI string goes through it),
 `internal/provider` (the shared client every provider call goes through:
 pacing, backoff, circuit breaker, response cache) with one package per
-provider, `internal/covers` (cover downloads from allow-listed hosts), `internal/web` (handlers, middleware,
+provider, `internal/covers` (cover downloads from allow-listed hosts, shrunk), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
 `internal/refresh` (background refreshes and cover retries),
 `internal/keep` (reads Google Keep exports for the migration),
@@ -431,6 +432,7 @@ binary refuses to start on a database migrated by a newer version.
 | Module | Why |
 | --- | --- |
 | `github.com/ncruces/go-sqlite3` | SQLite without CGO (Wasm build of SQLite translated to Go), so the binary is static and the image distroless. Chosen over `modernc.org/sqlite` for its smaller dependency tree and per-connection init hook; see `docs/research/infra.md`. |
+| `golang.org/x/image` | Shrinking covers (`internal/covers`): WebP decoding and Catmull-Rom scaling, which the standard library lacks. Pure Go, so decoding a provider's image can't corrupt memory the way a C image library can. |
 
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
