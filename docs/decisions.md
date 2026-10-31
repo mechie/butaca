@@ -14,11 +14,9 @@ of the image used to be exactly that: `:8080` on every interface.
 - **Compose**: read-only root filesystem (`/tmp` a tmpfs), no
   capabilities, `no-new-privileges`, rotated logs (the public endpoint
   logs every request, and Docker's default keeps them all); each
-  container on its own network,
-  since they talk only through socket volumes, so the internet-facing MCP
-  sidecar can reach neither the app nor the app's sidecar. The app's
-  flows, the CLI and a restore were tested that way; the sidecars'
-  `no-new-privileges` wasn't yet.
+  container on its own network, since they talk only through socket
+  volumes, so the internet-facing MCP sidecar can reach neither the app
+  nor the app's sidecar.
 - **Snapshots are 0600**: the backup folder is a host folder, where
   SQLite's 0644 let any account read every user's library.
 - **Others get a shared node**, not tailnet membership (README, "Letting
