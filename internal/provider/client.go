@@ -92,9 +92,12 @@ const (
 	maxBackoff     = 5 * time.Minute
 	breakAfter     = 5
 	breakFor       = 15 * time.Minute
-	maxBodyBytes   = 8 << 20
 	defaultTimeout = 20 * time.Second
 )
+
+// MaxBodyBytes is the most of a response Do reads; anything longer is
+// cut off there.
+const MaxBodyBytes = 8 << 20
 
 // NewClient returns a Client for one provider.
 func NewClient(name, userAgent string, lim Limits, cache *Cache, log *slog.Logger) *Client {
@@ -258,7 +261,7 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	if c.OnResponse != nil {
 		c.OnResponse(resp.StatusCode, resp.Header)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes))
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
 	}

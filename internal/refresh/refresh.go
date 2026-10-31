@@ -192,7 +192,7 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 		return nil
 	}
 	name, err := r.Covers.Download(ctx, j.URL, j.Source)
-	if errors.Is(err, covers.ErrHost) || errors.Is(err, provider.ErrNotFound) {
+	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
 		return jobs.Permanent(err)
 	}
 	if err != nil {

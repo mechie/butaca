@@ -21,15 +21,16 @@ through the paced exploration script (see `providers.md`), with images at
 | BoardGameGeek (`<image>`) | jpeg, ~1 in 6 png | 115×144 to 6478×4673; full-size upload, often landscape or square | 9.6 KB – 3.2 MB | 11 popular games + 36 by ID |
 
 - **Content-Type can lie.** ComicVine served a JPEG as `image/gif` (Bone).
-  `covers.Download` sniffs the bytes (`http.DetectContentType`), so it saves
-  `.jpg`; keep it sniffing.
+  `covers.Shrink` goes by the bytes (`image.DecodeConfig`), never the
+  header; keep it that way.
 - **AniList's `large` is the `/cover/medium/` file.** That's expected.
 - **Hardcover's `image.width`/`height`** matched the served file every time,
   so they can be trusted before downloading.
 - **BoardGameGeek has no size choice.** The `<image>` URL is a signed
   `__original` URL, and `<thumbnail>` is `fit-in/200x150`, too small for a
-  cover. Four of 47 images were over 1 MB and none reached the 5 MB cap
-  (`maxCoverBytes`). A bigger upload is possible: Chess was 3.2 MB.
+  cover. Four of 47 images were over 1 MB; the largest, Chess, was 3.2 MB
+  and 30 megapixels, under the caps (`provider.MaxBodyBytes`, 8 MB, and
+  40 megapixels in `covers.Shrink`).
 
 ## When there is no cover
 
@@ -60,5 +61,5 @@ client only builds URLs from `cover_i`.
 
 - Open Library's redirect is why `redirectDomains` allows `.archive.org`.
 - One Open Library fetch returned a transient **502 `text/html`**; the retry
-  worked. The provider client treats 5xx as retryable, and the sniffing
-  above keeps an HTML error page out of the cover store.
+  worked. The provider client treats 5xx as retryable, and decoding
+  keeps an HTML error page out of the cover store.
