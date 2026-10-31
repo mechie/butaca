@@ -153,7 +153,8 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_ALLOWED_LOGINS` | (none) | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
 | `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
-| `BUTACA_ADDR` | `:8080` | `host:port`, or `unix:/path` for a Unix socket (the compose setup). |
+| `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (the compose setup), or `host:port`. Anything that can connect can claim any login, so a TCP port beyond loopback is refused. |
+| `BUTACA_INSECURE_TCP` | (off) | `1` lets `BUTACA_ADDR` be a TCP port beyond loopback anyway, with a warning at startup. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
@@ -193,6 +194,11 @@ A type without a configured provider is added by hand.
 - `/healthz` needs no identity (the container's healthcheck calls it) and
   reveals nothing but whether the database answers. It is reachable from
   the tailnet.
+- The container runs as a non-root user with a read-only root
+  filesystem, no capabilities, and a network of its own: the sidecars
+  share only their socket's volume with it (`compose.example.yml`).
+  Logs are rotated (Docker keeps them forever by default, and anyone can
+  make the public MCP endpoint log).
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
   Every response carries a strict same-origin Content-Security-Policy.
 - Logs carry the login, method, path and status; never other headers,
@@ -229,6 +235,29 @@ URL from a tailnet device, and copy the login from the `refused login not
 in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
 
 To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.0.1 --build-arg VERSION=0.0.1 .`
+
+### Letting other people in
+
+Share the app's node with them instead of inviting them into the
+tailnet: admin console → Machines → `butaca` → Share, with a single-use
+invite. Whoever accepts reaches that machine and nothing else of yours,
+and it can't connect to their devices. Serve sends their login like
+anyone's, so add it to `BUTACA_ALLOWED_LOGINS` from the refused-login log
+line, as on first login (it is the account they accepted with, which may
+not be the address you invited).
+
+A tailnet *member*, by contrast, reaches whatever the policy lets `*`
+reach: with the default allow-all rule, every machine on the tailnet,
+the host's other services included. If you keep that rule, narrow it to
+your own devices (`"src": ["autogroup:member"]`, since `*` includes shared
+users too) and allow shared users only the app's port:
+
+```json
+"grants": [
+  {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
+  {"src": ["autogroup:shared"], "dst": ["*"], "ip": ["443"]}
+]
+```
 
 ### Remote MCP (optional)
 
@@ -272,6 +301,9 @@ backup tool covers:
   rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
   always a complete, verified snapshot, in rollback-journal mode, so a
   stock `sqlite3` opens it with no `-wal`/`-shm` files.
+- Snapshots can be read only by their owner, the image's user (uid
+  65532): on a Linux host, give it the folder
+  (`chown 65532:65532 <backups dir>`) and run the backup tool as root.
 - Covers are mirrored into `covers/` in the backup folder after each
   snapshot (a cover deleted from the app is deleted there too).
 - Kept: the newest snapshot of each of the last 14 days that have one, and

@@ -24,7 +24,10 @@ COPY --from=build --chown=nonroot:nonroot /out/data /data
 COPY --from=build --chown=nonroot:nonroot /out/backups /backups
 COPY --from=build --chown=nonroot:nonroot /out/run /run
 USER nonroot:nonroot
-EXPOSE 8080
+# The app trusts Tailscale-User-Login, so it listens only on the socket
+# Serve proxies to, never on a port (no EXPOSE): a container started
+# without BUTACA_ADDR still has nothing to publish.
+ENV BUTACA_ADDR=unix:/run/butaca/butaca.sock
 HEALTHCHECK --interval=60s --timeout=5s CMD ["butaca", "healthcheck"]
 ENTRYPOINT ["butaca"]
 CMD ["serve"]

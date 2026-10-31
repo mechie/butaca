@@ -27,6 +27,10 @@ func TestSnapshot(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("backup dir has %d files, want only the snapshot", len(entries))
 	}
+	// Only the owner reads it, whatever the umask: it is every user's data.
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("snapshot mode %v, err %v", fi.Mode(), err)
+	}
 
 	s, err := Open(t.Context(), path)
 	if err != nil {

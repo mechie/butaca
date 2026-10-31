@@ -6,8 +6,10 @@
 # tailnet as its own node (https://<hostname>.<tailnet>.ts.net) and proxies
 # to Butaca over a Unix socket in a volume only these two containers mount.
 # Butaca listens on no TCP port and publishes none, so neither the host nor
-# any other container can connect to it and forge the header. The two
-# containers share nothing else, so either can restart on its own.
+# any other container can connect to it and forge the header. The
+# containers share nothing else, not even a network (each has its own, for
+# outbound traffic only), so each can restart on its own and no sidecar
+# can reach the others.
 #
 # Optional, remote MCP (Claude on the phone; docs/research/mcp.md): a
 # second sidecar, butaca-mcp-ts, is its own node with Tailscale Funnel on,
@@ -32,11 +34,25 @@ services:
       - BUTACA_MCP_LOGINS=<tailnet login> # who may connect from Claude; a subset of the above
     volumes:
       - butaca-data:/data # live DB and covers: named volume, not a host folder
-      - <backups dir>:/backups # snapshots; covered by the host's backup tool
+      - <backups dir>:/backups # snapshots, readable by uid 65532 only; covered by the host's backup tool
       - butaca-sock:/run/butaca # the socket Serve connects to
       - butaca-mcp-sock:/run/butaca-mcp # remote MCP's socket, for the Funnel sidecar
     networks:
       - butaca # outbound only: metadata providers and their image hosts
+    # It writes only to the volumes above; nothing else in the container
+    # can change, and it runs with no capabilities.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "butaca", "healthcheck"]
@@ -64,7 +80,14 @@ services:
       - ./butaca/serve:/config:ro # a folder holding serve.json (from deploy/tailscale/)
       - butaca-sock:/run/butaca
     networks:
-      - butaca
+      - butaca-ts
+    security_opt:
+      - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
@@ -93,7 +116,14 @@ services:
       - ./butaca/serve-mcp:/config:ro # a folder holding serve.json (a copy of deploy/tailscale/serve-mcp.json)
       - butaca-mcp-sock:/run/butaca-mcp # only the MCP socket: never butaca-sock
     networks:
-      - butaca
+      - butaca-mcp-ts # its own: it takes traffic from the internet
+    security_opt:
+      - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
@@ -110,3 +140,5 @@ volumes:
 
 networks:
   butaca:
+  butaca-ts:
+  butaca-mcp-ts:
