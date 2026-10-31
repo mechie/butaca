@@ -14,7 +14,9 @@ What it does:
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
   Podcast Index, BoardGameGeek (board games). A slow background sweep
-  keeps anime and airing shows' seasons up to date.
+  keeps anime and airing shows' seasons up to date. Wikidata links anime
+  to TMDB, so a TMDB link or search hit for an anime finds the AniList
+  show.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers
@@ -172,6 +174,7 @@ shrunk to a 400 px wide JPEG and a 160×240 thumbnail.
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
 | `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
 | `BUTACA_OPENLIBRARY_API_BASE` | `https://openlibrary.org` | Where Open Library is; only the browser tests change it, to a closed local address. |
+| `BUTACA_WIKIDATA_API_BASE` | `https://query.wikidata.org/sparql` | Where Wikidata's query service is (it links anime to TMDB; no key, always on); only the browser tests change it, to a closed local address. |
 | `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
 | `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |

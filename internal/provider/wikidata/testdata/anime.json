@@ -1,0 +1,13 @@
+{"head": {"vars": ["al", "item", "tv", "movie", "imdb", "uptv", "upimdb"]},
+ "results": {"bindings": [
+  {"al": {"type": "literal", "value": "9001"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q101"},
+   "uptv": {"type": "literal", "value": "5001"}, "upimdb": {"type": "literal", "value": "tt0000501"}},
+  {"al": {"type": "literal", "value": "9002"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q102"},
+   "tv": {"type": "literal", "value": "5002"}, "imdb": {"type": "literal", "value": "tt0000502"},
+   "uptv": {"type": "literal", "value": "5999"}},
+  {"al": {"type": "literal", "value": "9002"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q102"},
+   "tv": {"type": "literal", "value": "5002"}, "imdb": {"type": "literal", "value": "tt0000502"},
+   "uptv": {"type": "literal", "value": "5998"}},
+  {"al": {"type": "literal", "value": "9003"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q103"},
+   "movie": {"type": "literal", "value": "7003"}, "imdb": {"type": "literal", "value": "not-an-id"}}
+ ]}}

@@ -230,13 +230,17 @@ func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bo
 
 // CatalogEntry returns the user's live entry for a provider work, if any:
 // to mark search results already in the library. For a season-keyed
-// source, a show holding the ID as a season counts.
+// source, a show holding the ID as a season counts, and so does a work
+// linked to the ID (works.links: an AniList anime show for its TMDB ID).
+// The work's own ID wins over a link.
 func (s *Store) CatalogEntry(ctx context.Context, userID int64, typ, source, id string) (int64, error) {
 	var entryID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = ?2 AND w.parent_id IS NULL
 		AND (CAST(w.external_ids ->> ?3 AS TEXT) = ?4 OR (?5 AND w.id IN (SELECT parent_id FROM works
-			WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND CAST(external_ids ->> ?3 AS TEXT) = ?4)))
+			WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND CAST(external_ids ->> ?3 AS TEXT) = ?4))
+			OR EXISTS (SELECT 1 FROM json_each(w.links, ?3) WHERE CAST(value AS TEXT) = ?4))
+		ORDER BY EXISTS (SELECT 1 FROM json_each(w.links, ?3) WHERE CAST(value AS TEXT) = ?4), e.id
 		LIMIT 1`, userID, typ, "$."+source, id, seasonKeyed[source]).Scan(&entryID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil

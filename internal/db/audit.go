@@ -66,6 +66,8 @@ var auditSkipColumns = map[string]bool{
 	"metadata":    true,
 	"metadata_at": true,
 	"titles":      true,
+	"links":       true, // IDs at other sites, from Wikidata (CC0)
+	"links_at":    true,
 }
 
 // jsonColumns hold JSON and are logged as JSON rather than as strings.

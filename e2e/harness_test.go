@@ -168,6 +168,7 @@ func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []stri
 		"BUTACA_ALLOWED_LOGINS=" + login,
 		"BUTACA_OPENLIBRARY_API_BASE=" + closedURL,
 		"BUTACA_ANILIST_API_BASE=" + closedURL,
+		"BUTACA_WIKIDATA_API_BASE=" + closedURL,
 		"TZ=" + tz,
 	}
 	cmd.Env = append(cmd.Env, env...)
