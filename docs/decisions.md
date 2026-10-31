@@ -26,10 +26,9 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
   plain (no progressive or trellis tricks), colour profiles are dropped,
   and transparency is flattened onto white. EXIF orientation is read
   (a few lines, JPEG only) and applied.
-- **Covers already on disk** are shrunk once at startup, from the file,
-  with no requests; the work gets the new name only if its cover hasn't
-  changed meanwhile. Covers still named by work ID (from before random
-  names), which weren't served any more, get a random name the same way.
+- **No upgrade path**: covers saved before this (any format, named by
+  work ID or not) aren't converted or served. Existing deployments start
+  over from an empty data folder.
 - **A download that isn't a usable image** (too big, not an image, too
   many pixels) fails for good rather than being retried. The byte cap is
   the provider client's 8 MB read limit, not a cover rule.

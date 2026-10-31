@@ -96,33 +96,25 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-const coverName = "abcdefghijklmnopqrstuvwxyz.png"
-
 func TestServe(t *testing.T) {
 	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	os.WriteFile(filepath.Join(s.Dir, coverName), png, 0o600)
-	os.WriteFile(filepath.Join(s.Dir, "7.png"), png, 0o600)
-	os.WriteFile(filepath.Join(filepath.Dir(s.Dir), "secret.png"), png, 0o600)
-	// A shrunk cover with its thumbnail, and an old JPEG cover without.
-	shrunk, err := Save(s.Dir, png)
+	os.WriteFile(filepath.Join(filepath.Dir(s.Dir), "secret.jpg"), png, 0o600)
+	name, err := Save(s.Dir, png)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const old = "cbcdefghijklmnopqrstuvwxyz.jpg"
-	os.WriteFile(filepath.Join(s.Dir, old), []byte("old cover"), 0o600)
-	thumb, _ := os.ReadFile(filepath.Join(s.Dir, Thumb(shrunk)))
+	cover, _ := os.ReadFile(filepath.Join(s.Dir, name))
+	thumb, _ := os.ReadFile(filepath.Join(s.Dir, Thumb(name)))
 	mux := http.NewServeMux()
 	mux.Handle("GET /covers/{name}", s)
 	for path, want := range map[string]string{
-		"/covers/" + coverName:                     string(png),
-		"/covers/" + Thumb(shrunk):                 string(thumb),
-		"/covers/" + Thumb(old):                    "old cover", // no thumbnail yet: the cover
-		"/covers/bbcdefghijklmnopqrstuvwxyz.png":   "",
+		"/covers/" + name:                          string(cover),
+		"/covers/" + Thumb(name):                   string(thumb),
+		"/covers/bbcdefghijklmnopqrstuvwxyz.jpg":   "",
 		"/covers/bbcdefghijklmnopqrstuvwxyz-t.jpg": "",
-		"/covers/abcdefghijklmnopqrstuvwxyz-t.png": "",
-		"/covers/7.png":                            "", // the old naming
-		"/covers/..%2Fsecret.png":                  "",
-		"/covers/" + coverName + ".bak":            "",
+		"/covers/7.jpg":                            "", // named by work ID, as before random names
+		"/covers/..%2Fsecret.jpg":                  "",
+		"/covers/" + name + ".bak":                 "",
 		"/covers/butaca.db":                        "",
 	} {
 		w := httptest.NewRecorder()
@@ -147,13 +139,10 @@ func TestThumbAndCoverOf(t *testing.T) {
 	if got := Thumb(jpg); got != "abcdefghijklmnopqrstuvwxyz-t.jpg" {
 		t.Errorf("Thumb(%s) = %s", jpg, got)
 	}
-	if got := Thumb(coverName); got != coverName {
-		t.Errorf("an old PNG cover is its own thumbnail, got %s", got)
-	}
 	for name, want := range map[string]string{
-		jpg:                                "abcdefghijklmnopqrstuvwxyz.jpg",
-		coverName:                          coverName,
+		jpg:                                jpg,
 		"abcdefghijklmnopqrstuvwxyz-t.jpg": jpg,
+		"abcdefghijklmnopqrstuvwxyz.png":   "",
 		"abcdefghijklmnopqrstuvwxyz-t.png": "",
 		"abcdefghijklmnopqrstuvwxy-t.jpg":  "",
 		"../x.jpg":                         "",
@@ -166,26 +155,18 @@ func TestThumbAndCoverOf(t *testing.T) {
 
 func TestRemove(t *testing.T) {
 	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	file := filepath.Join(s.Dir, coverName)
-	os.WriteFile(file, png, 0o600)
-	if err := s.Remove(coverName); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Error("file kept")
-	}
-	if err := s.Remove(coverName); err != nil {
-		t.Errorf("removing it again: %v", err)
-	}
-	shrunk, err := Save(s.Dir, png)
+	name, err := Save(s.Dir, png)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Remove(shrunk); err != nil {
+	if err := s.Remove(name); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := os.ReadDir(s.Dir); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+	if err := s.Remove(name); err != nil {
+		t.Errorf("removing it again: %v", err)
 	}
 	if err := s.Remove("../butaca.db"); err == nil {
 		t.Error("removed a file that isn't a cover")
