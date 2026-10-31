@@ -129,8 +129,9 @@ var columnExprs = map[string]map[string]string{
 
 var omitColumns = map[string]map[string]bool{
 	// titles: provider titles in other languages, re-fetchable like the
-	// snapshot.
-	"works":   {"metadata_at": true, "titles": true},
+	// snapshot. created_by can name another user (who entered a work
+	// before it joined the catalog).
+	"works":   {"metadata_at": true, "titles": true, "created_by": true},
 	"matches": {"candidates": true, "proposal": true},
 }
 

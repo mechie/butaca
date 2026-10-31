@@ -108,8 +108,8 @@ func (s *Store) AddEntry(ctx context.Context, userID int64, n NewEntry) (int64, 
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom) VALUES (?, ?, ?, ?, ?, 1)`,
-			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null(), string(ids))
+			`INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom, created_by) VALUES (?, ?, ?, ?, ?, 1, ?)`,
+			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null(), string(ids), userID)
 		if err != nil {
 			return err
 		}
@@ -144,7 +144,8 @@ func (s *Store) AddEntry(ctx context.Context, userID int64, n NewEntry) (int64, 
 
 func insertSeason(ctx context.Context, tx *sql.Tx, showID int64, n int, showTitle string) error {
 	_, err := tx.ExecContext(ctx,
-		`INSERT INTO works (type, title, parent_id, sort_index, is_custom) VALUES ('show', ?, ?, ?, 1)`,
+		`INSERT INTO works (type, title, parent_id, sort_index, is_custom, created_by)
+			VALUES ('show', ?1, ?2, ?3, 1, (SELECT created_by FROM works WHERE id = ?2))`,
 		showTitle+" S"+strconv.Itoa(n), showID, n)
 	return err
 }

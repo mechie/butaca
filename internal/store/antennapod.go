@@ -239,8 +239,8 @@ func (im *apImport) podcast(p antennapod.Podcast, rep *AntennaPodReport) (Antenn
 				h.FeedURL = p.URL
 			}
 			hints, _ := json.Marshal(map[string]any{"antennapod": h})
-			if workID, err = im.exec(`INSERT INTO works (type, title, is_custom, metadata) VALUES ('podcast', ?, 1, ?)`,
-				p.Title, string(hints)); err != nil {
+			if workID, err = im.exec(`INSERT INTO works (type, title, is_custom, metadata, created_by) VALUES ('podcast', ?, 1, ?, ?)`,
+				p.Title, string(hints), im.user); err != nil {
 				return row, err
 			}
 		}

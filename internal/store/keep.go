@@ -261,8 +261,8 @@ func (im *keepImport) create(w keep.PlanWork, ref string) (entryID, workID int64
 	if w.Year > 0 {
 		release = strconv.Itoa(w.Year)
 	}
-	workID, err = im.exec(`INSERT INTO works (type, title, release_date, is_custom, metadata) VALUES (?, ?, ?, 1, ?)`,
-		w.Type, w.Title, release, string(hints))
+	workID, err = im.exec(`INSERT INTO works (type, title, release_date, is_custom, metadata, created_by) VALUES (?, ?, ?, 1, ?, ?)`,
+		w.Type, w.Title, release, string(hints), im.user)
 	if err != nil {
 		return 0, 0, err
 	}
