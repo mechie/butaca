@@ -37,6 +37,17 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (strin
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
+	// The backup folder is a host folder, where SQLite's default 0644
+	// would let any account on the host read every user's library. VACUUM
+	// INTO accepts an empty file and keeps its mode.
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
 	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
 		os.Remove(tmp)
 		return "", fmt.Errorf("vacuum into %s: %w", tmp, err)
