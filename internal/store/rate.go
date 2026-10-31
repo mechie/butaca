@@ -80,8 +80,24 @@ type RateCard struct {
 	EntryNotes  string
 	Format      string
 	Platform    string
+	Completion  string
 	Companions  []Person
 	Plays       int // board games
+}
+
+// Asks is what the card asks for besides a score: "completion" for a
+// game's pass, "format" for a book's, else "". Keep never said either
+// for most of them, and only memory can fill them in.
+func (c RateCard) Asks() string {
+	switch {
+	case !c.Key.IsPass():
+		return ""
+	case c.Type == "game":
+		return "completion"
+	case c.Type == "book":
+		return "format"
+	}
+	return ""
 }
 
 // RateQueue is the card to show and how many there are.
@@ -123,7 +139,7 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
 			coalesce(s.title, ''), p.status, p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
 			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
-			coalesce(p.format, ''), coalesce(p.platform, ''), 0
+			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0
 		FROM passes p
 		JOIN library_entries e ON e.id = p.entry_id
 		JOIN works w ON w.id = e.work_id
@@ -133,7 +149,7 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		UNION ALL
 		SELECT coalesce(max(pl.date), ''), 'e', e.id,
 			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
-			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', count(*)
+			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', '', count(*)
 		FROM library_entries e
 		JOIN works w ON w.id = e.work_id
 		JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
@@ -149,7 +165,7 @@ func scanRateCard(r scanner) (RateCard, error) {
 	var d, started, finished string
 	err := r.Scan(&d, &c.Key.Kind, &c.Key.ID, &c.EntryID, &c.Type, &c.Title, &c.ReleaseYear, &c.CoverPath,
 		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.PassNotes, &c.EntryNotes,
-		&c.Format, &c.Platform, &c.Plays)
+		&c.Format, &c.Platform, &c.Completion, &c.Plays)
 	c.Key.Date, c.Started, c.Finished = fuzzy.Date(d), fuzzy.Date(started), fuzzy.Date(finished)
 	return c, err
 }
@@ -208,12 +224,19 @@ func (s *Store) loadCardCompanions(ctx context.Context, c *RateCard) error {
 	return nil
 }
 
-// SetPassScore scores one of the user's live passes (0 clears it).
-func (s *Store) SetPassScore(ctx context.Context, userID, id int64, score int) error {
+// RatePass saves a quick-rating card for one of the user's live passes,
+// as one change: the score (0 leaves it as it is), and the completion and
+// format the card asks for ("" leaves them).
+func (s *Store) RatePass(ctx context.Context, userID, id int64, score int, completion, format string) error {
 	if score < 0 || score > 10 {
 		return invalid("score", "error.score")
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE passes SET score = ?, updated_at = `+nowSQL+`
+	if completion != "" && !oneOf(completion, Completions) {
+		return invalid("completion", "error.completion")
+	}
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE passes SET score = coalesce(?, score),
+		completion = coalesce(?, completion), format = coalesce(?, format), updated_at = `+nowSQL+`
 		WHERE id = ? AND deleted_at IS NULL
-		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`, nullInt(score), id, userID))
+		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`,
+		nullInt(score), nullString(completion), nullString(format), id, userID))
 }

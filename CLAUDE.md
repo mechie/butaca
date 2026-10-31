@@ -20,7 +20,8 @@ M3: `butaca import keep` reads the export (`-lines`), checks the offline
 extraction (`-check`, format in `internal/keep/extract.go`), plans
 (`-plan`), commits it as custom works (`-commit`, `-rollback`) and
 accounts for every line afterwards (`-reconcile`).
-Quick-rating mode (`/rate`) backfills scores for that history.
+Quick-rating mode (`/rate`) backfills scores for that history (and games'
+completion, books' format).
 Matching those works to providers is in (`-match`, `internal/match`, the
 `/review` queue; merges in `internal/store/merge.go`); anime works go to
 AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
