@@ -373,8 +373,9 @@ CI uploads them. No test reaches a real provider: the keyless ones (Open
 Library, AniList) point at a closed local port unless a test starts a fake.
 
 `internal/demo` seeds an invented library (every type, two years of
-history, a backlog, plays, people) with dates relative to today, so pages
-can be looked at with realistic data and no personal data;
+history, a backlog, plays, people, and generated stand-in covers at the
+sizes and formats each provider sends) with dates relative to today, so
+pages can be looked at with realistic data and no personal data;
 `cmd/butaca-demo` runs it, and runs the header-adding proxy `make demo`
 uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts on
 that library, follows links until it has reached every GET route in
