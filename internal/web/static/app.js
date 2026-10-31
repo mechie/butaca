@@ -2,7 +2,8 @@
 // Butaca works without JavaScript. This script installs the service worker,
 // tells the server the device's time zone (in the "tz" cookie), so
 // "today" is the date where the user is, not where the server is, brings
-// a strip's current tab into view, and lets the rows of a backlog or a
+// a strip's current tab into view, fits forms' fields to the types picked,
+// saves settings as they change, and lets the rows of a backlog or a
 // year ranking be dragged (the buttons do the same without it).
 (function () {
   var tz;
@@ -27,6 +28,56 @@
   Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {
     var nav = a.parentNode, r = a.getBoundingClientRect(), n = nav.getBoundingClientRect();
     nav.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
+  });
+  // Fields that only fit some types (data-types) hide, and stop being
+  // sent, while the form's picked types don't include any of them; the
+  // library's "Unscored only" turns its score range off.
+  Array.prototype.forEach.call(document.querySelectorAll("form"), function (form) {
+    var typed = form.querySelectorAll("[data-types]");
+    var unscored = form.querySelector("input[name=unscored][type=checkbox]");
+    if (!typed.length && !unscored) return;
+    var sync = function () {
+      var picked = Array.prototype.filter.call(form.querySelectorAll("input[name=type]"), function (i) {
+        return i.checked;
+      }).map(function (i) {
+        return i.value;
+      });
+      Array.prototype.forEach.call(typed, function (el) {
+        var fits = !picked.length || el.dataset.types.split(" ").some(function (t) {
+          return picked.indexOf(t) >= 0;
+        });
+        el.hidden = !fits;
+        Array.prototype.forEach.call(el.querySelectorAll("input, select"), function (i) {
+          i.disabled = !fits;
+        });
+      });
+      if (unscored) {
+        Array.prototype.forEach.call(form.querySelectorAll("input[name=score_min], input[name=score_max]"), function (i) {
+          i.disabled = unscored.checked;
+        });
+      }
+    };
+    form.addEventListener("change", sync);
+    sync();
+  });
+  // Settings save as they change; their Save buttons are for pages
+  // without JavaScript. A field that doesn't pass its own check (a
+  // SteamID's pattern) says so instead of being sent.
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-autosave]"), function (form) {
+    Array.prototype.forEach.call(form.querySelectorAll("[data-save]"), function (b) {
+      b.hidden = true;
+    });
+    // Enter in a field submits the form too, right after its change
+    // event: send once.
+    var sent = false;
+    form.addEventListener("submit", function () {
+      sent = true;
+    });
+    form.addEventListener("change", function () {
+      setTimeout(function () {
+        if (!sent && form.reportValidity()) form.requestSubmit();
+      }, 0);
+    });
   });
   var list = document.querySelector("ol[data-reorder]");
   if (list && window.fetch) {

@@ -501,22 +501,35 @@ func (s *session) typeIn(sel, text string) {
 	step(s, "type in "+sel, chromedp.SendKeys(chromedp.CSS(sel), text, chromedp.NodeVisible))
 }
 
+// setJS sets a field's value as typing would, firing input and change.
+const setJS = `(([sel, v]) => {
+	const e = document.querySelector(sel);
+	e.value = v;
+	e.dispatchEvent(new Event("input", {bubbles: true}));
+	e.dispatchEvent(new Event("change", {bubbles: true}));
+	return e.value;
+})`
+
 // set replaces a field's value (for selects and prefilled fields).
 // chromedp.SetValue can't set "", so this sets the property itself.
 func (s *session) set(sel, value string) {
 	s.t.Helper()
 	step(s, "wait for "+sel, chromedp.WaitReady(chromedp.CSS(sel)))
 	args, _ := json.Marshal([]string{sel, value})
-	got := step(s, "set "+sel, chromedp.Evaluate[string](`(([sel, v]) => {
-		const e = document.querySelector(sel);
-		e.value = v;
-		e.dispatchEvent(new Event("input", {bubbles: true}));
-		e.dispatchEvent(new Event("change", {bubbles: true}));
-		return e.value;
-	})(`+string(args)+`)`))
+	got := step(s, "set "+sel, chromedp.Evaluate[string](setJS+`(`+string(args)+`)`))
 	if got != value {
 		s.t.Fatalf("set %s to %q: it holds %q", sel, value, got)
 	}
+}
+
+// setToLoad sets a field of a form that saves as it changes (Settings)
+// and waits for the page that comes back.
+func (s *session) setToLoad(sel, value string) {
+	s.t.Helper()
+	step(s, "wait for "+sel, chromedp.WaitReady(chromedp.CSS(sel)))
+	args, _ := json.Marshal([]string{sel, value})
+	step(s, "set "+sel+" and wait", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Evaluate[string](setJS+`(`+string(args)+`)`)))
+	s.checkPage()
 }
 
 // setDate fills the fuzzy date input name inside the element scope;

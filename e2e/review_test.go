@@ -164,8 +164,7 @@ func TestReviewQueue(t *testing.T) {
 	// With the UI in Catalan, Northbound shows TMDB's Catalan title, the
 	// canonical one under it, and the library finds it by either.
 	s.open("/settings")
-	s.set(`form[action="/settings"] select[name=locale]`, "ca")
-	s.tapToLoad(`form[action="/settings"] button`)
+	s.setToLoad(`form[action="/settings"] select[name=locale]`, "ca")
 	s.open("/library?q=northbound")
 	s.wantContains(`main a.title[href^="/entries/"]`, "Rumb al Nord")
 	s.tapToLoad(`main a.title[href^="/entries/"]`)

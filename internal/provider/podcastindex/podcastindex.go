@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -154,4 +155,17 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		ids["feed_url"] = f.URL
 	}
 	return &provider.Work{Candidate: f.candidate(), ExternalIDs: ids, Raw: raw}, nil
+}
+
+// Describe returns the feed's description in a stored Fetch.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Feed struct {
+			Description string `json:"description"`
+		} `json:"feed"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return ""
+	}
+	return strings.TrimSpace(d.Feed.Description)
 }

@@ -1,25 +1,26 @@
 {{define "content"}}
 <section>
   <h2>{{t "settings.language"}}</h2>
-  <form method="post" action="/settings" class="stack">
+  <form method="post" action="/settings" class="stack" data-autosave>
     <label>{{t "settings.language"}}
       <select name="locale">
         <option value="">{{t "settings.language_auto"}}</option>
         {{$cur := .User.Locale}}
         {{range .Data.Locales}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{t (printf "locale.%s" .)}}</option>{{end}}
       </select></label>
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-save>{{t "action.save"}}</button>
   </form>
 </section>
 <section id="steam">
   <h2>{{t "steam.settings"}}</h2>
   {{with .Data.Steam}}
   {{if .Enabled}}
-  <form method="post" action="/settings/steam" class="stack">
+  <form method="post" action="/settings/steam" class="stack" data-autosave>
     <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
-      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off"></label>
+      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off"
+        pattern="\s*(7656[0-9]{13}|(https?://)?(www\.)?steamcommunity\.com/profiles/[0-9]{17}/?)\s*" title="{{t "steam.invalid_id"}}"></label>
     <p class="muted">{{t "steam.id_hint"}}</p>
-    <button>{{t "action.save"}}</button>
+    <button data-save>{{t "action.save"}}</button>
   </form>
   {{if .SteamID}}
   <p>{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</p>
@@ -72,12 +73,11 @@
   <p>{{t "about.data_sources"}}</p>
   <ul class="plain">
     {{range .Data.Providers}}
-    <li>{{with .Logo}}<img class="brand-logo" src="/static/{{.}}" alt="">{{end}}<a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    <li><a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
     {{else}}
     <li class="muted">{{t "about.no_providers"}}</li>
     {{end}}
   </ul>
   <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
-  <p class="muted">Butaca {{.Data.Version}}</p>
 </section>
 {{end}}

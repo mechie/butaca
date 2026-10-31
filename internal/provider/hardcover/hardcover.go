@@ -8,6 +8,7 @@ package hardcover
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -254,4 +255,17 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		w.CoverURL = b.Image.URL
 	}
 	return w, nil
+}
+
+// Describe returns the description in a stored Fetch.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Books []struct {
+			Description string `json:"description"`
+		} `json:"books"`
+	}
+	if json.Unmarshal(raw, &d) != nil || len(d.Books) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(d.Books[0].Description)
 }

@@ -273,3 +273,15 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	}
 	return &provider.Work{Candidate: it.candidate(), ExternalIDs: map[string]any{"bgg": it.ID}, Raw: raw}, nil
 }
+
+// Describe returns the description in a stored Fetch (the item, as
+// JSON), unescaped as a search's is.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return ""
+	}
+	return strings.TrimSpace(html.UnescapeString(d.Description))
+}

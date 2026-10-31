@@ -2,27 +2,27 @@ package web
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
-// providerInfo is how a metadata provider is credited: its home page, and
-// the logo it asks for (in static/brands/), if any.
+// providerInfo is how a metadata provider is credited: its home page.
 type providerInfo struct {
 	Home string
-	Logo string
 }
 
-// providers credits every metadata provider Butaca knows. Only TMDB
-// requires a logo (unmodified, less prominent than Butaca's own mark): the
-// settings page shows it with TMDB's notice, so it has none here.
-// Podcast Index licenses its brand for showing that its API is used, so
-// its icon sits by its name. The others ask for at most a link: see
-// docs/research/providers.md. (BoardGameGeek's logo rule is unread until
-// its applications page can be: name and link only.)
+// providers credits every metadata provider Butaca knows, by name and
+// link. Only TMDB requires a logo (unmodified, less prominent than
+// Butaca's own mark): the settings page shows it with TMDB's notice. No
+// other logos: the rest ask for at most a link, and a lone icon would
+// leave the list misaligned (docs/research/providers.md).
 var providers = map[string]providerInfo{
 	"tmdb":         {Home: "https://www.themoviedb.org/"},
 	"hardcover":    {Home: "https://hardcover.app/"},
@@ -30,7 +30,7 @@ var providers = map[string]providerInfo{
 	"igdb":         {Home: "https://www.igdb.com/"},
 	"anilist":      {Home: "https://anilist.co/"},
 	"comicvine":    {Home: "https://comicvine.gamespot.com/"},
-	"podcastindex": {Home: "https://podcastindex.org/", Logo: "brands/podcastindex.svg"},
+	"podcastindex": {Home: "https://podcastindex.org/"},
 	"bgg":          {Home: "https://boardgamegeek.com/"},
 	"wikidata":     {Home: "https://www.wikidata.org/"}, // links anime to TMDB; CC0
 }
@@ -176,4 +176,31 @@ func tmdbURL(typ, id string) string {
 		kind = "tv"
 	}
 	return fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id)
+}
+
+// describe returns the description of an entry's work from its stored
+// snapshot (provider.Describer), no request made: asked of each source
+// with an ID for the work, as a work can carry several (an anime's TMDB
+// link) while its snapshot is one source's. "" when none has one.
+func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
+	raw, err := s.store.EntryMetadata(r.Context(), userID(r), e.ID)
+	if err != nil || raw == nil {
+		return "", err
+	}
+	for _, src := range s.Sources {
+		d, ok := src.(provider.Describer)
+		if !ok || e.Work.ExternalIDs[src.ID()] == nil {
+			continue
+		}
+		if text := d.Describe(raw); text != "" {
+			return text, nil
+		}
+	}
+	return "", nil
+}
+
+// longText reports whether a description may run past the three lines a
+// phone shows before More: over 160 characters, or more than two lines.
+func longText(s string) bool {
+	return utf8.RuneCountInString(s) > 160 || strings.Count(s, "\n") > 1
 }

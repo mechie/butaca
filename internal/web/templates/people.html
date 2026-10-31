@@ -1,4 +1,8 @@
 {{define "content"}}
+<form method="post" action="/people" class="inline-form">
+  <input name="name" required autocomplete="off" placeholder="{{t "people.name"}}" aria-label="{{t "people.name"}}">
+  <button>{{t "people.add"}}</button>
+</form>
 <ul class="rows">
   {{range .Data.People}}
   <li class="row">
@@ -12,8 +16,4 @@
   <li class="muted">{{t "people.empty"}}</li>
   {{end}}
 </ul>
-<form method="post" action="/people" class="inline-form">
-  <input name="name" required autocomplete="off" placeholder="{{t "people.name"}}" aria-label="{{t "people.name"}}">
-  <button>{{t "people.add"}}</button>
-</form>
 {{end}}

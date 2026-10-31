@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -239,4 +240,15 @@ func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Cand
 		}
 	}
 	return out
+}
+
+// Describe returns the overview in a stored Fetch.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Overview string `json:"overview"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return ""
+	}
+	return strings.TrimSpace(d.Overview)
 }

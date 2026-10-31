@@ -69,12 +69,13 @@ func TestQuickRating(t *testing.T) {
 	}
 	contains(t, "filtered, done", c.get(loc), "Everything here has a score.")
 
-	// "Unscored only" off shows scored cards with their score picked.
-	page = c.get("/rate?type=book&unscored=0&unscored=0")
-	contains(t, "all books", page, "The Long Orbit", `value="6" aria-pressed="true"`, `name="unscored" value="0"`)
-	lacks(t, "unticked box", page, `value="1" checked`)
-	page = c.get("/rate?type=book&unscored=0&unscored=1")
-	contains(t, "ticked box", page, `name="unscored" value="1" checked`, "Everything here has a score.")
+	// Where the unscored ones run out, a link goes over the scored ones
+	// too, with their score picked; the filter form keeps that, and a
+	// link goes back.
+	contains(t, "rescore link", c.get("/rate?type=book"), "Everything here has a score.", `href="/rate?type=book&amp;unscored=0"`)
+	page = c.get("/rate?type=book&unscored=0")
+	contains(t, "all books", page, "The Long Orbit", `value="6" aria-pressed="true"`, `name="unscored" value="0"`, `href="/rate?type=book"`)
+	lacks(t, "no checkbox", page, `type="checkbox"`)
 
 	// Board games are scored on the entry.
 	game := c.post("/add", form("type", "board_game", "title", "Tidebreaker", "then", "none"))

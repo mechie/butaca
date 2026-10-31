@@ -117,6 +117,9 @@ func TestFetch(t *testing.T) {
 	if m.Title != "Northbound" || m.CoverURL != "https://image.tmdb.org/t/p/w500/north.jpg" || len(m.Titles) != 1 || m.Titles["ca"] != "Rumb al Nord" {
 		t.Errorf("movie %q %q, titles %v", m.Title, m.CoverURL, m.Titles)
 	}
+	if got := s.Describe(m.Raw); got == "" || got != m.Overview {
+		t.Errorf("Describe: %q, want %q", got, m.Overview)
+	}
 	tv, err := s.Fetch(t.Context(), "show", "201")
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +134,9 @@ func TestFetch(t *testing.T) {
 	// TMDB's English names.
 	if tv.Titles == nil || len(tv.Titles) != 0 || tv.Seasons[0].Title != "Season 1" {
 		t.Errorf("show titles %v, season %q", tv.Titles, tv.Seasons[0].Title)
+	}
+	if got := s.Describe(tv.Raw); got == "" || got != tv.Overview {
+		t.Errorf("Describe: %q, want %q", got, tv.Overview)
 	}
 	// The Catalan request failed: the fetch still works, with no titles.
 	lantern, err := s.Fetch(t.Context(), "movie", "102")

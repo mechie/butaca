@@ -13,6 +13,12 @@
     {{if $row.SeasonsTotal}} · {{t "seasons.progress" $row.SeasonsDone $row.SeasonsTotal}}{{end}}
     {{with $row.Score}} <span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
   </p>
+  {{/* A long description starts as three lines, opened and closed by its
+     More and Less; a short one is just shown. */}}
+  {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description"><summary><span class="text">{{.}}</span>
+    {{- /* no space: it would be a line under pre-line */ -}}
+    <span class="toggle more">{{t "entry.more"}}</span><span class="toggle less">{{t "entry.less"}}</span></summary></details>
+  {{else}}<p class="description">{{.}}</p>{{end}}{{end}}
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
   {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
   {{with .Data.AlsoOn}}<p class="muted also-on">{{t "entry.also_on"}} {{range $i, $l := .}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="noreferrer">{{t (printf "provider.%s" $l.Provider)}}</a>{{end}}</p>{{end}}
