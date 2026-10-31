@@ -24,7 +24,7 @@
 {{with $q.Card}}{{$asks := .Asks}}
 <p class="muted">{{tn "rate.left" $q.Left}}</p>
 <article class="card rate-card">
-  {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}" alt="">{{end}}
+  {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
   <h2><a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
   {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
   <p class="meta">
