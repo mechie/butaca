@@ -103,8 +103,9 @@ func TestSeed(t *testing.T) {
 	}
 }
 
-// The stand-in covers are files the app can serve, of each shape's size
-// and format, recorded on their works; podcasts get none.
+// The stand-in covers are files the app can serve, shrunk from each
+// shape's size as a download would be, recorded on their works; podcasts
+// get none.
 func TestSeedCovers(t *testing.T) {
 	s, u := newStore(t)
 	dir := filepath.Join(t.TempDir(), "covers")
@@ -133,9 +134,12 @@ func TestSeedCovers(t *testing.T) {
 			t.Errorf("podcast %s has a stand-in", title)
 		}
 		covered++
-		if !covers.FileName.MatchString(file) || !strings.HasSuffix(file, "."+shape.format) {
-			t.Errorf("%s: cover %q, want a .%s", title, file, shape.format)
+		if !covers.FileName.MatchString(file) || !strings.HasSuffix(file, ".jpg") {
+			t.Errorf("%s: cover %q, want a .jpg", title, file)
 			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, covers.Thumb(file))); err != nil {
+			t.Errorf("%s: no thumbnail: %v", title, err)
 		}
 		f, err := os.Open(filepath.Join(dir, file))
 		if err != nil {
@@ -146,8 +150,9 @@ func TestSeedCovers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", title, err)
 		}
-		if cfg.Width != shape.w || cfg.Height != shape.h || "."+format != filepath.Ext(file) && !(format == "jpeg" && shape.format == "jpg") {
-			t.Errorf("%s: %dx%d %s, want %dx%d %s", title, cfg.Width, cfg.Height, format, shape.w, shape.h, shape.format)
+		w := min(shape.w, 400)
+		if cfg.Width != w || cfg.Height != shape.h*w/shape.w || format != "jpeg" {
+			t.Errorf("%s: %dx%d %s, want %dx%d jpeg", title, cfg.Width, cfg.Height, format, w, shape.h*w/shape.w)
 		}
 	}
 	if err := rows.Err(); err != nil {

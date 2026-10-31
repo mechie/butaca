@@ -94,11 +94,11 @@ func publicOnly(network, address string, _ syscall.RawConn) error {
 // hostLimits: 2 requests/s per image host (docs/research/providers.md).
 var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 2}
 
-const maxCoverBytes = 5 << 20
-
-// Store keeps covers in Dir under random names (<26 base32 characters>.<ext>),
+// Store keeps covers in Dir under random names (<26 base32 characters>.jpg),
 // so a cover's URL says nothing about which work it is or how many came
-// before it.
+// before it. Each cover has a thumbnail next to it (see Thumb). Covers
+// from before covers were shrunk may be .png, .webp or .gif, with no
+// thumbnail, until ShrinkFile replaces them.
 type Store struct {
 	Dir       string
 	UserAgent string
@@ -178,82 +178,148 @@ func (s *Store) Download(ctx context.Context, rawURL, source string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if len(body) >= maxCoverBytes {
-		return "", errors.New("cover too large")
+	if len(body) >= provider.MaxBodyBytes {
+		return "", fmt.Errorf("%w: over %d bytes", ErrImage, provider.MaxBodyBytes)
 	}
-	var ext string
-	switch http.DetectContentType(body) {
-	case "image/jpeg":
-		ext = ".jpg"
-	case "image/png":
-		ext = ".png"
-	case "image/webp":
-		ext = ".webp"
-	case "image/gif":
-		ext = ".gif"
-	default:
-		return "", errors.New("cover is not an image")
-	}
-	return Write(s.Dir, body, ext)
+	return Save(s.Dir, body)
 }
 
-// Write saves an image (ext: ".jpg", ".png", ".webp" or ".gif") in dir
-// under a new cover name, which it returns.
-func Write(dir string, body []byte, ext string) (string, error) {
-	if !FileName.MatchString(strings.Repeat("a", 26) + ext) {
-		return "", fmt.Errorf("not a cover extension: %q", ext)
+// Save shrinks an image (see Shrink) and saves the cover and its
+// thumbnail in dir under a new name, which it returns.
+func Save(dir string, body []byte) (string, error) {
+	cover, thumb, err := Shrink(body)
+	if err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	// The thumbnail goes first: a cover without one is taken for an old,
+	// unshrunk one.
+	tmpThumb, err := writeTemp(dir, thumb)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmpThumb)
+	tmpCover, err := writeTemp(dir, cover)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmpCover)
+	// A hard link never replaces an existing file, so a name that is
+	// somehow taken is drawn again rather than overwritten.
+	for {
+		base := strings.ToLower(rand.Text())
+		err := os.Link(tmpThumb, filepath.Join(dir, base+thumbSuffix))
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		name := base + ".jpg"
+		if err := os.Link(tmpCover, filepath.Join(dir, name)); err != nil {
+			return "", errors.Join(err, os.Remove(filepath.Join(dir, base+thumbSuffix)))
+		}
+		return name, nil
+	}
+}
+
+func writeTemp(dir string, body []byte) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".cover-*")
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(body); err != nil {
 		tmp.Close()
+		os.Remove(tmp.Name())
 		return "", err
 	}
 	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
 		return "", err
 	}
-	// A hard link never replaces an existing file, so a name that is
-	// somehow taken is drawn again rather than overwritten.
-	for {
-		name := strings.ToLower(rand.Text()) + ext
-		err := os.Link(tmp.Name(), filepath.Join(dir, name))
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		return name, err
-	}
+	return tmp.Name(), nil
 }
 
-// Remove deletes a cover file; one already gone is fine.
+// ShrinkFile saves a shrunk copy of an existing cover, with its
+// thumbnail, under a new name; the old file stays until Remove. A cover
+// that is already shrunk (it has a thumbnail) is left alone and its own
+// name returned.
+func (s *Store) ShrinkFile(name string) (string, error) {
+	if !FileName.MatchString(name) {
+		return "", fmt.Errorf("not a cover name: %q", name)
+	}
+	if t := Thumb(name); t != name {
+		if _, err := os.Stat(filepath.Join(s.Dir, t)); err == nil { // #nosec G703 -- built from a name that matched FileName
+			return name, nil
+		}
+	}
+	body, err := os.ReadFile(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName
+	if err != nil {
+		return "", err
+	}
+	return Save(s.Dir, body)
+}
+
+// Remove deletes a cover file and its thumbnail; ones already gone are
+// fine.
 func (s *Store) Remove(name string) error {
 	if !FileName.MatchString(name) {
 		return fmt.Errorf("not a cover name: %q", name)
 	}
-	if err := os.Remove(filepath.Join(s.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- name matched FileName
-		return err
+	for _, f := range []string{name, Thumb(name)} {
+		if err := os.Remove(filepath.Join(s.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- built from a name that matched FileName
+			return err
+		}
 	}
 	return nil
 }
 
-// FileName matches the names Download gives covers.
+// FileName matches the names Download gives covers (and older ones).
 var FileName = regexp.MustCompile(`^[a-z2-7]{26}\.(jpg|png|webp|gif)$`)
 
-// ServeHTTP serves /covers/{name}. The caller checks the viewer may see
-// it. A name never changes content, so it can be cached for good; no
+// thumbName matches a thumbnail's name: its cover's, ending -t.jpg.
+var thumbName = regexp.MustCompile(`^([a-z2-7]{26})-t\.jpg$`)
+
+const thumbSuffix = "-t.jpg"
+
+// Thumb names a cover's thumbnail. Old covers that aren't JPEG have
+// none, so for them it is the cover itself.
+func Thumb(name string) string {
+	if base, ok := strings.CutSuffix(name, ".jpg"); ok && FileName.MatchString(name) {
+		return base + thumbSuffix
+	}
+	return name
+}
+
+// CoverOf names the cover a /covers/ name shows: the cover itself or a
+// thumbnail's cover. It is "" for anything else.
+func CoverOf(name string) string {
+	if FileName.MatchString(name) {
+		return name
+	}
+	if m := thumbName.FindStringSubmatch(name); m != nil {
+		return m[1] + ".jpg"
+	}
+	return ""
+}
+
+// ServeHTTP serves /covers/{name}, a cover or a thumbnail. The caller
+// checks the viewer may see its cover (CoverOf). A name never changes content, so it can be cached for good; no
 // Last-Modified, which would say when the work was first added.
 func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !FileName.MatchString(name) {
+	cover := CoverOf(name)
+	if cover == "" {
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.Open(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName
+	f, err := os.Open(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName or thumbName
+	if err != nil && name != cover {
+		// A JPEG cover from before thumbnails; ShrinkFile replaces it.
+		f, err = os.Open(filepath.Join(s.Dir, cover)) // #nosec G703 -- built from a name that matched thumbName
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return

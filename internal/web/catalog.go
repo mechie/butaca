@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -160,7 +161,8 @@ func (s *server) addFetched(r *http.Request, src provider.Source, typ string, wo
 }
 
 // fetchCovers downloads the work's cover while the user waits a moment
-// longer; a failure queues a retry in the background.
+// longer; a failure queues a retry in the background, unless the file
+// isn't a usable image.
 func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provider.Work) {
 	if s.Covers == nil || work.CoverURL == "" {
 		return
@@ -170,7 +172,7 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 	name, err := s.Covers.Download(ctx, work.CoverURL, work.Source)
 	if err != nil {
 		s.Log.Warn("cover download failed", "work", added.WorkID, "err", err)
-		if s.Refresh != nil {
+		if s.Refresh != nil && !errors.Is(err, covers.ErrImage) {
 			// Retry in the background; ctx may be past its deadline.
 			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL, work.Source); err != nil {
 				s.Log.Error("queueing cover retry", "work", added.WorkID, "err", err)

@@ -37,8 +37,12 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "abcdefghijklmnopqrstuvwxyz.png"
-	if err := os.WriteFile(filepath.Join(cs.Dir, name), []byte("\x89PNG\r\n\x1a\n"), 0o600); err != nil {
+	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
+	if err := os.WriteFile(filepath.Join(cs.Dir, name), []byte("\xff\xd8\xff"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	thumb := covers.Thumb(name)
+	if err := os.WriteFile(filepath.Join(cs.Dir, thumb), []byte("\xff\xd8\xff"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
@@ -53,14 +57,21 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	if got := w.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
 		t.Errorf("CORP %q", got)
 	}
-	if got := c.as("robin@example.com").req(http.MethodGet, "/covers/"+name, nil).Code; got != http.StatusNotFound {
-		t.Errorf("robin, without the work: %d", got)
+	if got := c.req(http.MethodGet, "/covers/"+thumb, nil).Code; got != http.StatusOK {
+		t.Errorf("alex's thumbnail: %d", got)
+	}
+	for _, f := range []string{name, thumb} {
+		if got := c.as("robin@example.com").req(http.MethodGet, "/covers/"+f, nil).Code; got != http.StatusNotFound {
+			t.Errorf("robin, without the work: %s %d", f, got)
+		}
 	}
 	// Trashed, the entry no longer shows its cover.
 	if err := st.TrashEntry(ctx, u.ID, added.EntryID); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.req(http.MethodGet, "/covers/"+name, nil).Code; got != http.StatusNotFound {
-		t.Errorf("alex, entry trashed: %d", got)
+	for _, f := range []string{name, thumb} {
+		if got := c.req(http.MethodGet, "/covers/"+f, nil).Code; got != http.StatusNotFound {
+			t.Errorf("alex, entry trashed: %s %d", f, got)
+		}
 	}
 }

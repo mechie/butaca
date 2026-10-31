@@ -1,12 +1,16 @@
 package refresh
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"image"
+	"image/png"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,5 +188,48 @@ func TestProviderDeletedWork(t *testing.T) {
 	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta)
 	if meta.Valid {
 		t.Error("data kept for a work TMDB deleted")
+	}
+}
+
+// Covers saved before shrinking are shrunk from their files; a work whose
+// cover changed meanwhile keeps the new one.
+func TestShrinkCovers(t *testing.T) {
+	r, st, d, _ := setup(t, nil)
+	a := addShow(t, st, d, 201, 10)
+	b := addShow(t, st, d, 202, 10)
+	var buf bytes.Buffer
+	png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 800, 1200)))
+	const old = "abcdefghijklmnopqrstuvwxyz.png"
+	os.WriteFile(filepath.Join(r.Covers.Dir, old), buf.Bytes(), 0o600)
+	if _, err := st.SetCover(t.Context(), a.WorkID, old); err != nil {
+		t.Fatal(err)
+	}
+	// b's cover is already shrunk.
+	shrunk, err := covers.Save(r.Covers.Dir, buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetCover(t.Context(), b.WorkID, shrunk); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ShrinkCovers(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var aCover, bCover string
+	d.QueryRow(`SELECT cover_path FROM works WHERE id = ?`, a.WorkID).Scan(&aCover)
+	d.QueryRow(`SELECT cover_path FROM works WHERE id = ?`, b.WorkID).Scan(&bCover)
+	if aCover == old || !strings.HasSuffix(aCover, ".jpg") || bCover != shrunk {
+		t.Errorf("covers after shrinking: %s, %s", aCover, bCover)
+	}
+	files, _ := os.ReadDir(r.Covers.Dir)
+	if len(files) != 4 { // two covers, two thumbnails; the old PNG is gone
+		t.Errorf("%d files in the covers folder, want 4", len(files))
+	}
+	if _, err := os.Stat(filepath.Join(r.Covers.Dir, old)); !os.IsNotExist(err) {
+		t.Error("old cover kept")
+	}
+	// A cover that changed after it was listed is left alone.
+	if ok, err := st.ReplaceCover(t.Context(), a.WorkID, old, "zzcdefghijklmnopqrstuvwxyz.jpg"); ok || err != nil {
+		t.Errorf("replaced a cover that had changed: %v %v", ok, err)
 	}
 }

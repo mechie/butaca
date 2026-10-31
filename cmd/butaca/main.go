@@ -497,6 +497,9 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 // queued for a sync.
 func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, steamSync *steamsync.Syncer, log *slog.Logger) {
 	cache := &provider.Cache{DB: d}
+	if err := r.ShrinkCovers(ctx); err != nil && ctx.Err() == nil {
+		log.Error("shrinking covers", "err", err)
+	}
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	for {
