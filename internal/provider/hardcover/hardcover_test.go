@@ -87,6 +87,9 @@ func TestFetch(t *testing.T) {
 	if w.Hint != "Ada Quill · Orbit Cycle" || w.ExternalIDs["hardcover"] != 501 || w.ExternalIDs["hardcover_series"] != 77 || len(w.Raw) == 0 {
 		t.Errorf("%+v %v", w.Candidate, w.ExternalIDs)
 	}
+	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+		t.Errorf("Describe: %q, want %q", got, w.Overview)
+	}
 	if _, err := s.Fetch(t.Context(), "book", "9"); err != provider.ErrNotFound {
 		t.Errorf("missing: %v", err)
 	}

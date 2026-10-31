@@ -1,6 +1,13 @@
 {{define "content"}}
 <h1 class="visually-hidden">{{t "nav.home"}}</h1>
 {{with .Data.ToReview}}<p class="notice"><a href="/review">{{tn "review.notice" .}}</a></p>{{end}}
+{{$type := .Data.Type}}
+{{if gt (len .Data.Types) 1}}
+<nav class="strip" aria-label="{{t "add.type"}}">
+  {{template "tab" dict "URL" "/" "Label" (t "library.all") "Current" (eq $type "")}}
+  {{range .Data.Types}}{{template "tab" dict "URL" (printf "/?type=%s" .) "Label" (or (and (eq . "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .))) "Current" (eq . $type)}}{{end}}
+</nav>
+{{end}}
 <section>
   <h2>{{t "home.in_progress"}}</h2>
   {{$year := .Year}}
@@ -34,7 +41,6 @@
     </li>
     {{end}}
   </ul>
-  <p><a href="/backlog">{{t "home.whole_backlog"}}</a></p>
   {{else}}
   <p class="muted">{{t "home.backlog_empty"}}</p>
   {{end}}
@@ -43,7 +49,7 @@
 {{with .Data.Recent}}
 <section>
   <h2>{{t "home.recent"}}</h2>
-  {{with $.Data.Unscored}}<p class="muted">{{tn "rate.unscored" .}} <a href="/rate">{{t "rate.start"}}</a></p>{{end}}
+  {{with $.Data.Unscored}}<p class="muted">{{tn "rate.unscored" .}} <a href="{{$.Data.RateURL}}">{{t "rate.start"}}</a></p>{{end}}
   <ul class="rows">
     {{range .}}
     <li class="row">

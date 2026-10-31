@@ -36,10 +36,12 @@ func (s *server) source(id string) provider.Source {
 	return nil
 }
 
-// result is a search hit with whether the user already has it.
+// result is a search hit with whether the user already has it, and its
+// picture's link (thumbs.go).
 type result struct {
 	provider.Candidate
 	EntryID int64
+	Thumb   string
 }
 
 // search runs the add page's provider search, if the form asks for one.
@@ -75,7 +77,7 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 		if err != nil {
 			s.Log.Error("catalog lookup", "err", err)
 		}
-		results = append(results, result{Candidate: c, EntryID: id})
+		results = append(results, result{Candidate: c, EntryID: id, Thumb: s.thumbURL(c.Source, c.CoverURL)})
 	}
 	if len(results) == 0 {
 		return src, nil, "add.no_results"

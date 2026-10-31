@@ -70,7 +70,7 @@ func TestImportKeep(t *testing.T) {
 		[]string{"Iron Garden", "Northbound", "Paper Moons"}) {
 		t.Errorf("2024 %v", got)
 	}
-	inProgress := must[[]Row](t)(s.InProgress(ctx, u))
+	inProgress := must[[]Row](t)(s.InProgress(ctx, u, ""))
 	if len(inProgress) != 2 || !slices.ContainsFunc(inProgress, func(r Row) bool { return r.Title == "Iron Garden" && r.Ongoing }) {
 		t.Errorf("in progress %+v", inProgress)
 	}

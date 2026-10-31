@@ -166,3 +166,17 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	}
 	return &provider.Work{Candidate: v.candidate(), ExternalIDs: ids, Raw: raw}, nil
 }
+
+// Describe returns the deck (ComicVine's one-line summary) in a stored
+// Fetch.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Results struct {
+			Deck string `json:"deck"`
+		} `json:"results"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return ""
+	}
+	return strings.TrimSpace(d.Results.Deck)
+}

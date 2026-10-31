@@ -3,6 +3,32 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Pages trimmed to what's used
+A round of UI feedback, and what it settled:
+- **Search pictures come through Butaca** (`/add/thumb`): the browser
+  never talks to an image host, so the CSP stays `'self'` and the phone
+  only reaches Butaca. The link is HMAC-signed with a key made at each
+  start, so the endpoint fetches only what a search returned (through
+  `internal/covers`' host rules); nothing is saved, the browser keeps it
+  a day. One image request per result shown, so results come five to a
+  page; another page re-reads the cached search, no request.
+- **Descriptions are read from the stored snapshot**
+  (`provider.Describer`), not stored apart: every provider work already
+  keeps its Fetch in `works.metadata`, so no column, backfill or export
+  change, and a description goes when TMDB data must. Walked anime shows
+  (whose snapshot is the chain) and Open Library have none.
+- **Settings save as they change** (`data-autosave` in app.js); the
+  Save buttons stay for pages without JavaScript. A SteamID that fails
+  its pattern isn't sent.
+- **Filters and fields fit the types picked** (`data-types`): the
+  library hides type-only filters and the server ignores them; Add asks
+  for seasons only for shows. "Unscored only" overrides the score range.
+- **Quick rating is unscored-only**: going over scored cards again is a
+  link where the unscored run out, not a checkbox on every visit.
+- **Home and the year page filter by type** with the backlog's strip.
+- **Provider credits** are A–Z, names only: TMDB's required logo stays
+  in its notice, and no other (Podcast Index's is allowed, not asked
+  for; the others grant no use of their marks).
 ### 2026-10-31: Wikidata links anime to TMDB
 Seven second sources were researched (rules first, paced probes, covers,
 Catalan, spot-checks against the primaries). Only Wikidata is used, and
@@ -44,8 +70,9 @@ only as a linker:
 ### 2026-10-31: Strips for views, a grid for types, chips for choices
 Pills that wrapped did three jobs (switch a view, pick a form value, jump
 in the page) and took three or four rows on a phone. Now, by job:
-- **Switching between views of one list** (backlog and companion types,
-  saved views, years, the year page's sort, Steam's filter): `nav.strip`
+- **Switching between views of one list** (home's, the backlog's, the
+  year page's and companions' types, saved views, years, the year page's
+  sort, Steam's filter): `nav.strip`
   via the `tab` partial. One row of underlined tabs that never wraps; it
   scrolls sideways, fading at the edge it can scroll to, and app.js
   centres the current tab. Type strips list only types with something in
@@ -279,8 +306,8 @@ review, linked from the year page): read-only queries in
   aren't inline styles, so `style-src 'self'` allows them), one
   categorical color per type from a palette checked for colour-blind
   contrast between neighbours, with light and dark steps. Every chart
-  has its numbers in text (counts beside bars, a table under the
-  per-year chart, `<title>` tooltips, `aria-label`s), and every bar
+  has its numbers in text (counts beside bars, `<title>` tooltips,
+  `aria-label`s), and every bar
   links into the library, backlog or `/rate`. Options weighed:
   - *SVG (chosen)*: no JavaScript, works without it, no new policy; the
     cost is laying out in Go (offsets, scales) and only simple shapes.
@@ -758,10 +785,10 @@ buttons and a Skip link.
   (date, kind, ID), and the page carries the last card's key as `after=`:
   scoring and skipping both move past it, so a skipped card doesn't come
   back until "Start over".
-- **Filters**: work type, a year (by pass, through `v_entry_years`, so a
-  pass counts in the same years as on the year page) and "unscored only",
-  on by default. The form sends a hidden `unscored=0` before the checkbox
-  so an unticked box is told apart from the default.
+- **Filters**: work type and a year (by pass, through `v_entry_years`, so
+  a pass counts in the same years as on the year page); unscored only,
+  unless `unscored=0` (the "go through the scored ones too" link, kept by
+  the filter form).
 - A score is written with `SetPassScore` (or `SetEntryScore`), so the
   change log, history and undo see it like any edit. The next page names
   what was just scored with a link to change it, for mis-taps.

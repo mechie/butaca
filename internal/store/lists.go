@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -242,11 +244,27 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 }
 
 // InProgress returns what the user is in the middle of: entries whose
-// latest pass is in progress, ongoing ones last.
-func (s *Store) InProgress(ctx context.Context, userID int64) ([]Row, error) {
+// latest pass is in progress, ongoing ones last; of type typ, unless "".
+func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row, error) {
 	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
-		WHERE l.user_id = ? AND l.status = 'in_progress'
-		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l"), userID)
+		WHERE l.user_id = ?1 AND l.status = 'in_progress' AND (?2 = '' OR l.type = ?2)
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l"), userID, typ)
+}
+
+// HomeTypes returns the types the home screen has anything to show for
+// (in progress, in the backlog, or finished or given up), in WorkTypes
+// order.
+func (s *Store) HomeTypes(ctx context.Context, userID int64) ([]string, error) {
+	types, err := queryList(ctx, s.DB, func(r scanner) (string, error) {
+		var t string
+		return t, r.Scan(&t)
+	}, `SELECT DISTINCT w.type FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND (e.in_backlog = 1
+			OR EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = e.id AND p.status IN ('in_progress', 'done', 'dropped')))`, userID)
+	slices.SortFunc(types, func(a, b string) int {
+		return cmp.Compare(slices.Index(WorkTypes, a), slices.Index(WorkTypes, b))
+	})
+	return types, err
 }
 
 // Backlog returns the backlog in priority order, optionally of one type,
@@ -289,8 +307,9 @@ type RecentPass struct {
 	Type  string
 }
 
-// Recent returns the user's most recently dated passes.
-func (s *Store) Recent(ctx context.Context, userID int64, limit int) ([]RecentPass, error) {
+// Recent returns the user's most recently dated passes, of type typ
+// unless "".
+func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int) ([]RecentPass, error) {
 	return queryList(ctx, s.DB, func(r scanner) (RecentPass, error) {
 		var rp RecentPass
 		var started, finished string
@@ -300,7 +319,7 @@ func (s *Store) Recent(ctx context.Context, userID int64, limit int) ([]RecentPa
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
 		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
-		WHERE p.user_id = ? AND p.status IN ('done', 'dropped')`+passOrder+` LIMIT ?`, userID, limit)
+		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }
 
 // PersonEntries returns what a person recommended and what the user

@@ -169,19 +169,38 @@ func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 // Download fetches rawURL and saves it under a new name, which it returns.
 // source is the provider the URL came from (see OpenSources).
 func (s *Store) Download(ctx context.Context, rawURL, source string) (string, error) {
-	u, err := url.Parse(rawURL)
-	open := OpenSources[source]
-	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
-		return "", fmt.Errorf("%w: %q", ErrHost, rawURL)
-	}
-	body, err := s.client(u.Hostname(), open).Do(ctx, provider.Request{URL: u.String()})
+	body, err := s.fetch(ctx, rawURL, source)
 	if err != nil {
 		return "", err
 	}
-	if len(body) >= provider.MaxBodyBytes {
-		return "", fmt.Errorf("%w: over %d bytes", ErrImage, provider.MaxBodyBytes)
-	}
 	return Save(s.Dir, body)
+}
+
+// Preview fetches rawURL as Download does and returns its thumbnail,
+// saving nothing: the picture by a search result.
+func (s *Store) Preview(ctx context.Context, rawURL, source string) ([]byte, error) {
+	body, err := s.fetch(ctx, rawURL, source)
+	if err != nil {
+		return nil, err
+	}
+	_, thumb, err := Shrink(body)
+	return thumb, err
+}
+
+func (s *Store) fetch(ctx context.Context, rawURL, source string) ([]byte, error) {
+	u, err := url.Parse(rawURL)
+	open := OpenSources[source]
+	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
+		return nil, fmt.Errorf("%w: %q", ErrHost, rawURL)
+	}
+	body, err := s.client(u.Hostname(), open).Do(ctx, provider.Request{URL: u.String()})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) >= provider.MaxBodyBytes {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrImage, provider.MaxBodyBytes)
+	}
+	return body, nil
 }
 
 // Save shrinks an image (see Shrink) and saves the cover and its

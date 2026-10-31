@@ -81,7 +81,6 @@ part. dict: N, Max, Track (optional), Class (optional, default fill) */}}
 {{define "stat_companions"}}
 <section id="companions">
   <h2>{{t "stats.companions"}}</h2>
-  <p class="muted">{{t "stats.companions_hint"}}</p>
   {{if .C.Types}}
   <nav class="strip" aria-label="{{t "stats.companions_filter"}}">
     {{template "tab" dict "URL" (printf "%s#companions" .Base) "Label" (t "stats.any_type") "Current" (not .With) "N" .C.All "Counted" true}}
@@ -109,7 +108,6 @@ most played games. dict: G (store.BoardGames), Top (its first games) */}}
   {{with .G.Competitive}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_competitive" .Wins .Decided}}</span></li>{{end}}{{end}}
   {{with .G.Coop}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_coop" .Wins .Decided}}</span></li>{{end}}{{end}}
 </ul>
-{{with .G.Unfinished}}<p class="muted">{{tn "stats.unfinished" .}}</p>{{end}}
 {{with .Top}}{{$max := (index . 0).Plays}}
 <h3>{{t "stats.most_played"}}</h3>
 <ul class="bars">

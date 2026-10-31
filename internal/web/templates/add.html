@@ -23,7 +23,8 @@
 {{with .Data.Results}}
 <ul class="rows results">
   {{range .}}
-  <li class="row">
+  <li class="row{{if $.Data.Pictures}} pictured{{end}}">
+    {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else if $.Data.Pictures}}<span class="thumb"></span>{{end}}
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{t (printf "provider.%s" .Source)}}</span>
     {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
@@ -46,11 +47,17 @@
   {{end}}
 </ul>
 {{end}}
+{{if or .Data.Previous .Data.Next}}
+<nav class="pager" aria-label="{{t "add.results_pages"}}">
+  {{with .Data.Previous}}<a class="button small" href="{{.}}" rel="prev">{{t "add.previous"}}</a>{{end}}
+  {{with .Data.Next}}<a class="button small" href="{{.}}" rel="next">{{t "add.next"}}</a>{{end}}
+</nav>
+{{end}}
 
-{{/* Open when it's the way forward: after a failed save or search, or for
-   a type no provider covers. With no type picked yet, the search's
-   chips come first, so this waits. */}}
-<details{{if or .Data.Manual .Data.Problem (and $type (not .Data.Sources))}} open{{end}}>
+{{/* Folded away unless it's the only way forward: after a failed save
+   (its message is inside), while the provider fails, or for a type no
+   provider covers. No results leaves it folded: the query may be off. */}}
+<details{{if or .Data.Manual (and .Data.Problem (ne .Data.Problem "add.no_results")) (and $type (not .Data.Sources))}} open{{end}}>
   <summary>{{if .Data.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
   <form method="post" action="/add" class="stack">
     {{with .Data.Duplicates}}
@@ -71,8 +78,8 @@
       <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>
     {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
     {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
-    <label{{if eq .Field "seasons"}} class="invalid"{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "add.seasons_hint"}}</span></span>
-      <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric"></label>
+    <label{{if eq .Field "seasons"}} class="invalid"{{end}} data-types="show"{{if and $type (ne $type "show")}} hidden{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "add.seasons_hint"}}</span></span>
+      <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric" placeholder="{{t "add.seasons_placeholder"}}"></label>
     {{if $shared}}{{template "recommender_fields" dict "Form" .Form}}{{end}}
     <div class="actions">
       {{if $shared}}<button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}

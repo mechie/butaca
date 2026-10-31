@@ -12,7 +12,6 @@
     <li><strong>{{$d.Total}}</strong><span>{{t "stats.tile.items"}}</span></li>
     {{if $d.TotalBefore}}<li><strong>{{template "delta" $d.TotalDelta}}</strong><span>{{t "stats.vs_year" $d.PrevYear}}</span></li>{{end}}
   </ul>
-  <p class="muted">{{t "stats.volume_hint"}}</p>
   <ul class="bars">
     {{range $d.Changes}}
     <li>
