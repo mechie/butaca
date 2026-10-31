@@ -37,15 +37,14 @@ through the paced exploration script (see `providers.md`), with images at
 | --- | --- | --- |
 | TMDB | `poster_path: null` (2 of 20 results searching "Untitled") | — |
 | IGDB | `cover` left out of the game; about 14% of main games (`game_type = 0`) have none | — |
-| AniList | A real URL, `…/cover/medium/default.jpg`; 1 of the 25 newest anime had it | 200, a 220×330 placeholder JPEG (22 KB) |
+| AniList | A real URL, `…/cover/medium/default.jpg`; 1 of the 25 newest anime had it (the client drops it) | 200, a 220×330 placeholder JPEG (22 KB) |
 | Open Library | `cover_i` left out of the search hit (the web serial *Pact*) | An unknown cover ID returns **200 with a 1×1 GIF** (43 bytes); with `?default=false` it returns 404 |
 | Hardcover | `image: null`, even on books with 1,000+ readers | — |
 | ComicVine | A real URL ending `-blank.png` (the client already drops it) | 200, a 960×960 placeholder PNG (129 KB) |
 | BoardGameGeek | `<image>` left out (4 of 40 IDs) | — |
 
-AniList's `default.jpg` isn't filtered yet, so a work without art gets
-AniList's placeholder as its cover. Open Library's 1×1 GIF only matters for a
-cover ID that doesn't exist; the client only builds URLs from `cover_i`.
+Open Library's 1×1 GIF only matters for a cover ID that doesn't exist; the
+client only builds URLs from `cover_i`.
 
 ## Host behaviour
 
