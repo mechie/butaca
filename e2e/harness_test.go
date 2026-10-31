@@ -240,6 +240,7 @@ type config struct {
 	serverTZ, browserTZ string
 	noJS                bool
 	env                 []string // extra app environment, KEY=value
+	width, height       int64    // the screen, in CSS pixels; 0: the default phone
 }
 
 type option func(*config)
@@ -247,6 +248,11 @@ type option func(*config)
 // zones runs the server's clock in one zone and the browser in another.
 func zones(server, browser string) option {
 	return func(c *config) { c.serverTZ, c.browserTZ = server, browser }
+}
+
+// withViewport sets the screen size in CSS pixels (still a phone).
+func withViewport(w, h int64) option {
+	return func(c *config) { c.width, c.height = w, h }
 }
 
 // withoutJS turns off JavaScript in the tab.
@@ -269,7 +275,7 @@ func start(t *testing.T, opts ...option) *session {
 	t.Parallel()
 	// By default both clocks are in UTC, so app.js finds the zone the
 	// page was drawn in and never reloads it.
-	c := config{serverTZ: "UTC", browserTZ: "UTC"}
+	c := config{serverTZ: "UTC", browserTZ: "UTC", width: screenW, height: screenH}
 	for _, o := range opts {
 		o(&c)
 	}
@@ -280,7 +286,7 @@ func start(t *testing.T, opts ...option) *session {
 	s := &session{t: t, ctx: ctx, base: base, env: env}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
-			Width: screenW, Height: screenH, DeviceScaleFactor: 2.625, Mobile: true,
+			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
 			ScreenOrientation: &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypePortraitPrimary},
 		}); err != nil {
 			return err
@@ -531,6 +537,12 @@ func (s *session) texts(sel string) []string {
 }
 
 // count returns how many elements match, without waiting for any.
+// numbers evaluates a script returning an array of numbers.
+func (s *session) numbers(js string) []float64 {
+	s.t.Helper()
+	return step(s, "evaluate "+js, chromedp.Evaluate[[]float64](js))
+}
+
 func (s *session) count(sel string) int {
 	s.t.Helper()
 	return len(step(s, "find "+sel, chromedp.Nodes(chromedp.CSSAll(sel), chromedp.AtLeast(0))))
