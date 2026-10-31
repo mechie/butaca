@@ -73,7 +73,7 @@
   <p>{{t "about.data_sources"}}</p>
   <ul class="plain">
     {{range .Data.Providers}}
-    <li>{{with .Logo}}<img class="brand-logo" src="/static/{{.}}" alt="">{{else}}<span class="brand-logo brand-mono" aria-hidden="true">{{initial (t (printf "provider.%s" .Name))}}</span>{{end}}<a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    <li><a href="{{.Home}}" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
     {{else}}
     <li class="muted">{{t "about.no_providers"}}</li>
     {{end}}
