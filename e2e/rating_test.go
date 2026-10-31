@@ -6,17 +6,18 @@ import (
 )
 
 // Quick-rating mode: from home, score one finished item, skip the next,
-// and find the score in the library.
+// and find the score in the library; a game's card also takes its
+// completion.
 func TestQuickRating(t *testing.T) {
 	s := start(t)
-	logDone := func(title, year string) string {
-		s.addByHand("movie", title, "done", "")
+	logDone := func(typ, title, year string) string {
+		s.addByHand(typ, title, "done", "")
 		s.setDate("main", "finished", year, "", "")
 		s.tapToLoad(saveForm)
 		return s.entryID()
 	}
-	older := logDone("Glass Harbor", "2023")
-	newer := logDone("Paper Moons", "2024")
+	older := logDone("movie", "Glass Harbor", "2023")
+	newer := logDone("movie", "Paper Moons", "2024")
 	card := func(id string) string { return `article.rate-card a.title[href="/entries/` + id + `"]` }
 
 	s.open("/")
@@ -32,7 +33,7 @@ func TestQuickRating(t *testing.T) {
 	}
 	s.wantContains(".saved", "Paper Moons: 8")
 
-	s.tapToLoad(`.rate-pick a.skip`)
+	s.tapToLoad(`.rate-pick button[name=skip]`)
 	if n := s.count("article.rate-card"); n != 0 {
 		t.Errorf("%d cards after skipping the last one", n)
 	}
@@ -54,4 +55,16 @@ func TestQuickRating(t *testing.T) {
 	if n := s.count("article.rate-card"); n != 0 {
 		t.Errorf("%d cards for books", n)
 	}
+
+	// A game's card asks for its completion, saved with the score.
+	game := logDone("game", "Lantern Keep", "2025")
+	s.open("/rate?type=game")
+	if s.count(card(game)) != 1 {
+		t.Fatalf("no card for the game (%s)", s.path())
+	}
+	s.tap(`article.rate-card label.chip:has(input[name=completion][value=beaten]) span`)
+	s.tapToLoad(`button[name=score][value="9"]`)
+	s.wantContains(".saved", "Lantern Keep: 9")
+	s.open("/entries/" + game)
+	s.wantContains("main", "Beaten")
 }

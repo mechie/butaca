@@ -1,7 +1,6 @@
 package web
 
 import (
-	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -9,10 +8,7 @@ import (
 	"testing"
 )
 
-var (
-	rateCardField = regexp.MustCompile(`name="card" value="([^"]+)"`)
-	rateSkip      = regexp.MustCompile(`class="button skip" href="([^"]+)"`)
-)
+var rateCardField = regexp.MustCompile(`name="card" value="([^"]+)"`)
 
 // cardKey returns the key of the card on a quick-rating page.
 func cardKey(t *testing.T, page string) string {
@@ -55,12 +51,11 @@ func TestQuickRating(t *testing.T) {
 		"the score was great", "With", "Sam", "finished 2024", `/passes/3/edit`)
 	contains(t, "item page", c.get("/entries/3"), ">6<")
 
-	// Skip moves on without saving; the end offers another round.
-	skip := html.UnescapeString(rateSkip.FindStringSubmatch(page)[1])
-	page = c.get(skip)
+	// Skip moves on without a score; the end offers another round.
+	page = skip(t, c, page)
 	contains(t, "after skipping", page, "Saltwater Static", "1 to go")
 	lacks(t, "after skipping", page, "Scored")
-	page = c.get(html.UnescapeString(rateSkip.FindStringSubmatch(page)[1]))
+	page = skip(t, c, page)
 	contains(t, "the end", page, "That&#39;s the end of the list.", "You skipped 2.", `href="/rate"`)
 	contains(t, "start over", c.get("/rate"), "Northbound", "2 to go")
 
@@ -103,4 +98,64 @@ func TestQuickRating(t *testing.T) {
 	}
 	lacks(t, "other user's queue", robin.get("/rate"), "Northbound")
 	contains(t, "unchanged", c.get(scored), ">7<")
+	if w := robin.req(http.MethodPost, "/rate", form("card", key, "skip", "1")); w.Code != http.StatusNotFound {
+		t.Errorf("skipping another user's card: %d", w.Code)
+	}
+}
+
+// A game's card asks for its completion and a book's for its format,
+// saved with the score or with Skip; other cards ask nothing more.
+func TestQuickRatingAsks(t *testing.T) {
+	c := newClient(t)
+	log := func(typ, title string, f url.Values) string {
+		e := c.post("/add", form("type", typ, "title", title, "then", "none"))
+		c.post(e+"/log", f)
+		return e
+	}
+	game := log("game", "Lantern Keep", form("status", "done", "finished_y", "2025", "platform", "PC"))
+	book := log("book", "The Long Orbit", form("status", "done", "finished_y", "2024", "format", "kindle"))
+	movie := log("movie", "Northbound", form("status", "done", "finished_y", "2023"))
+
+	page := c.get("/rate")
+	contains(t, "game card", page, "Lantern Keep", `form="rate-form" name="completion" value="beaten"`,
+		`name="completion" value="100%"`, `name="completion" value="endless"`, ">Endless<", `id="rate-form"`)
+	lacks(t, "game card", page, `name="format"`, "checked><span>")
+	c.post("/rate", form("card", cardKey(t, page), "score", "9", "completion", "100%"))
+	contains(t, "game", c.get(game), ">9<", "100%")
+
+	// The usual formats, the one typed, picked; Skip saves a new pick.
+	page = c.get("/rate")
+	contains(t, "book card", page, "The Long Orbit", `name="format" value="print"`, ">Print<",
+		`name="format" value="ebook"`, `name="format" value="audio"`, `name="format" value="kindle" checked`)
+	lacks(t, "book card", page, `name="completion"`, `class="details"`)
+	page = skip(t, c, page, "format", "audio")
+	contains(t, "after skipping the book", page, "Northbound")
+	lacks(t, "after skipping the book", page, "Scored")
+	contains(t, "book", c.get(book), "audio")
+	lacks(t, "book", c.get(book), "kindle")
+
+	// A movie asks nothing more, and takes nothing more.
+	lacks(t, "movie card", page, `name="format"`, `name="completion"`)
+	c.post("/rate", form("card", cardKey(t, page), "score", "7", "format", "audio", "completion", "beaten"))
+	contains(t, "movie", c.get(movie), ">7<")
+	lacks(t, "movie", c.get(movie), "audio", "Beaten")
+
+	// A completion that isn't one is refused, and nothing is saved.
+	page = c.get("/rate?unscored=0&type=game")
+	if w := c.req(http.MethodPost, "/rate", form("card", cardKey(t, page), "score", "3", "completion", "most")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("bad completion: %d", w.Code)
+	}
+	contains(t, "game unchanged", c.get(game), ">9<", "100%")
+
+	// In Catalan.
+	ca := *c
+	ca.lang = "ca"
+	contains(t, "book card in Catalan", ca.get("/rate?unscored=0&type=book"), ">Paper<", ">Digital<", ">Àudio<")
+}
+
+// skip skips the card on page, posting more form fields with it, and
+// returns the next page.
+func skip(t *testing.T, c *client, page string, more ...string) string {
+	t.Helper()
+	return c.get(c.post("/rate", form(append([]string{"card", cardKey(t, page), "skip", "1"}, more...)...)))
 }

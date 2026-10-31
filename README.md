@@ -19,9 +19,9 @@ What it does:
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers
   afterwards through a review queue, then quick-rating mode to backfill
-  scores one card at a time; podcast history from AntennaPod; a Steam
-  sync, with an inbox for picking which owned games to track and hours
-  that follow Steam.
+  scores one card at a time (with games' completion and books' format);
+  podcast history from AntennaPod; a Steam sync, with an inbox for
+  picking which owned games to track and hours that follow Steam.
 - **Extras**: year rankings ("my #1 book of 2024"), stats and a page per
   year, an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
