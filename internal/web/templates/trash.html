@@ -3,11 +3,11 @@
 <ul class="rows">
   {{range .Data.Items}}
   <li class="row">
-    <span class="title">{{if .EntryID}}{{if eq .Kind "entry"}}{{.Label}}{{else}}<a href="/entries/{{.EntryID}}">{{.Label}}</a>{{end}}{{else}}{{.Label}}{{end}}</span>
+    <span class="title">{{if .EntryID}}{{if eq .Kind "entry"}}{{.Label}}{{else}}<a href="/entries/{{pid .EntryID}}">{{.Label}}</a>{{end}}{{else}}{{.Label}}{{end}}</span>
     <span class="meta">{{t (printf "trash.kind.%s" .Kind)}}{{with .Detail}} · {{.}}{{end}}</span>
     <form method="post" action="/trash/restore">
       <input type="hidden" name="kind" value="{{.Kind}}">
-      <input type="hidden" name="id" value="{{.ID}}">
+      <input type="hidden" name="id" value="{{pid .ID}}">
       <button class="small">{{t "action.restore"}}</button>
     </form>
   </li>

@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$row := .Data.Row}}{{$editing := .Data.Editing}}
-{{$here := printf "/entries/%d" $e.ID}}
+{{$here := printf "/entries/%s" (pid $e.ID)}}
 <header class="item">
   {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
   <h1>{{$e.Work.Shown}}</h1>
@@ -25,8 +25,8 @@
 <div class="actions">
   {{if ne $e.Work.Type "board_game"}}
   {{if $active}}{{with $active}}
-  <a class="button primary" href="/passes/{{.ID}}/finish?back={{$here}}">{{t "action.done"}}</a>
-  <form method="post" action="/passes/{{.ID}}/status">
+  <a class="button primary" href="/passes/{{pid .ID}}/finish?back={{$here}}">{{t "action.done"}}</a>
+  <form method="post" action="/passes/{{pid .ID}}/status">
     <input type="hidden" name="back" value="{{$here}}">
     {{if eq .Status "paused"}}<input type="hidden" name="status" value="in_progress"><button>{{t "action.resume"}}</button>
     {{else}}<input type="hidden" name="status" value="paused"><button>{{t "action.pause"}}</button>{{end}}
@@ -73,9 +73,9 @@
       {{with .Date}}{{date .}} · {{end}}{{t (printf "outcome.%s" .Outcome)}}
       {{if .Won}}<span class="badge">{{t "plays.won"}}</span>{{end}}
     </p>
-    {{with .Players}}<p class="people">{{range $i, $p := .}}{{if $i}}, {{end}}{{if $p.Self}}{{t "plays.me"}}{{else}}<a href="/people/{{$p.PersonID}}">{{$p.Name}}</a>{{end}}{{if $p.Winner}} 🏆{{end}}{{with $p.Score}} ({{.}}){{end}}{{end}}</p>{{end}}
+    {{with .Players}}<p class="people">{{range $i, $p := .}}{{if $i}}, {{end}}{{if $p.Self}}{{t "plays.me"}}{{else}}<a href="/people/{{pid $p.PersonID}}">{{$p.Name}}</a>{{end}}{{if $p.Winner}} 🏆{{end}}{{with $p.Score}} ({{.}}){{end}}{{end}}</p>{{end}}
     {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
-    {{if $editing}}<p class="actions"><a class="button small danger" href="/plays/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a></p>{{end}}
+    {{if $editing}}<p class="actions"><a class="button small danger" href="/plays/{{pid .ID}}/delete?back={{$here}}">{{t "action.delete"}}</a></p>{{end}}
   </article>
   {{else}}
   <p class="muted">{{t "plays.none"}}</p>
@@ -113,7 +113,7 @@
       <span class="title">{{.Title}}</span>
       <span class="meta">{{with .Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}</span>
       {{with .Pass}}{{with .Score}}<span class="score">{{.}}</span>{{end}}{{end}}
-      <a class="button small" href="{{$here}}/log?season={{.ID}}">{{t "action.log"}}</a>
+      <a class="button small" href="{{$here}}/log?season={{pid .ID}}">{{t "action.log"}}</a>
     </li>
     {{end}}
   </ul>
@@ -150,16 +150,16 @@
     {{if or .Venue .City .Performers}}
     <p class="details">{{with .Venue}}<span>{{.}}</span>{{end}}{{with .City}}<span>{{.}}</span>{{end}}{{with .Performers}}<span>{{.}}</span>{{end}}</p>
     {{end}}
-    {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}<a href="/people/{{$c.ID}}">{{$c.Name}}</a>{{end}}</p>{{end}}
+    {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}<a href="/people/{{pid $c.ID}}">{{$c.Name}}</a>{{end}}</p>{{end}}
     {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
     {{if $editing}}
     <p class="actions">
-      <a class="button small" href="/passes/{{.ID}}/edit">{{t "action.edit"}}</a>
-      <a class="button small danger" href="/passes/{{.ID}}/delete">{{t "action.delete"}}</a>
+      <a class="button small" href="/passes/{{pid .ID}}/edit">{{t "action.edit"}}</a>
+      <a class="button small danger" href="/passes/{{pid .ID}}/delete">{{t "action.delete"}}</a>
     </p>
     {{else if and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused"))}}
     {{/* With one current pass the top Done is this; with several, each gets its own. */}}
-    <p class="actions"><a class="button small" href="/passes/{{.ID}}/finish?back={{$here}}">{{t "action.done"}}</a></p>
+    <p class="actions"><a class="button small" href="/passes/{{pid .ID}}/finish?back={{$here}}">{{t "action.done"}}</a></p>
     {{end}}
   </article>
   {{else}}
@@ -174,10 +174,10 @@
   <ul class="plain">
     {{range .}}
     <li>
-      {{if .PersonID}}<a href="/people/{{.PersonID}}">{{.PersonName}}</a>{{else}}{{.FreeText}}{{end}}
+      {{if .PersonID}}<a href="/people/{{pid .PersonID}}">{{.PersonName}}</a>{{else}}{{.FreeText}}{{end}}
       {{with .Date}}<span class="muted">· {{date .}}</span>{{end}}
       {{with .Note}}<span class="muted">· {{.}}</span>{{end}}
-      {{if $editing}}<a class="button small danger" href="/recommendations/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}
+      {{if $editing}}<a class="button small danger" href="/recommendations/{{pid .ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}
     </li>
     {{end}}
   </ul>
@@ -199,7 +199,7 @@
   <h2>{{t "collections.title"}}</h2>
   {{with .Data.Collections}}
   <ul class="rows">
-    {{range .}}<li class="row"><a class="title" href="/collections/{{.ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></li>{{end}}
+    {{range .}}<li class="row"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></li>{{end}}
   </ul>
   {{end}}
   <form method="post" action="{{$here}}/collections" class="inline-form">
@@ -214,8 +214,8 @@
   {{with .Data.Tags}}
   <p class="tags">
     {{range .}}
-    <span class="tag"><a href="/library?tag={{.ID}}">{{.Name}}</a>{{if $editing}}
-      <form method="post" action="{{$here}}/tags/{{.ID}}/remove" class="inline"><button class="small" aria-label="{{t "tags.remove"}}">×</button></form>{{end}}</span>
+    <span class="tag"><a href="/library?tag={{pid .ID}}">{{.Name}}</a>{{if $editing}}
+      <form method="post" action="{{$here}}/tags/{{pid .ID}}/remove" class="inline"><button class="small" aria-label="{{t "tags.remove"}}">×</button></form>{{end}}</span>
     {{end}}
   </p>
   {{end}}
@@ -232,7 +232,7 @@
   <ul class="plain">
     {{range .}}
     <li>{{date .Date}}{{with .Note}} <span class="muted">· {{.}}</span>{{end}}
-      {{if $editing}}<a class="button small danger" href="/activity/{{.ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}</li>
+      {{if $editing}}<a class="button small danger" href="/activity/{{pid .ID}}/delete?back={{$here}}">{{t "action.delete"}}</a>{{end}}</li>
     {{end}}
   </ul>
   {{end}}

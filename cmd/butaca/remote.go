@@ -9,6 +9,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/remote"
 )
 
@@ -50,9 +51,9 @@ func (r *remoteMCP) authServer() *oauth.Server {
 
 // server is the public listener's HTTP server: tight timeouts and small
 // headers, since anyone on the internet can reach it.
-func (r *remoteMCP) server(log *slog.Logger) *http.Server {
+func (r *remoteMCP) server(log *slog.Logger, ids *pid.Codec) *http.Server {
 	return &http.Server{
-		Handler:           remote.Handler(remote.Config{OAuth: r.auth, DB: r.readOnly, Version: version, Log: log}),
+		Handler:           remote.Handler(remote.Config{OAuth: r.auth, DB: r.readOnly, IDs: ids, Version: version, Log: log}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      40 * time.Second, // a call may wait 15 s for a slot, then run 10 s

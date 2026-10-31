@@ -5,6 +5,7 @@ package covers
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -96,7 +96,9 @@ var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 
 
 const maxCoverBytes = 5 << 20
 
-// Store keeps covers in Dir as <work id>.<ext>.
+// Store keeps covers in Dir under random names (<26 base32 characters>.<ext>),
+// so a cover's URL says nothing about which work it is or how many came
+// before it.
 type Store struct {
 	Dir       string
 	UserAgent string
@@ -164,9 +166,9 @@ func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// Download fetches rawURL and saves it as workID's cover, returning the
-// file name. source is the provider the URL came from (see OpenSources).
-func (s *Store) Download(ctx context.Context, workID int64, rawURL, source string) (string, error) {
+// Download fetches rawURL and saves it under a new name, which it returns.
+// source is the provider the URL came from (see OpenSources).
+func (s *Store) Download(ctx context.Context, rawURL, source string) (string, error) {
 	u, err := url.Parse(rawURL)
 	open := OpenSources[source]
 	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
@@ -192,11 +194,19 @@ func (s *Store) Download(ctx context.Context, workID int64, rawURL, source strin
 	default:
 		return "", errors.New("cover is not an image")
 	}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+	return Write(s.Dir, body, ext)
+}
+
+// Write saves an image (ext: ".jpg", ".png", ".webp" or ".gif") in dir
+// under a new cover name, which it returns.
+func Write(dir string, body []byte, ext string) (string, error) {
+	if !FileName.MatchString(strings.Repeat("a", 26) + ext) {
+		return "", fmt.Errorf("not a cover extension: %q", ext)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	name := strconv.FormatInt(workID, 10) + ext
-	tmp, err := os.CreateTemp(s.Dir, ".cover-*")
+	tmp, err := os.CreateTemp(dir, ".cover-*")
 	if err != nil {
 		return "", err
 	}
@@ -208,21 +218,47 @@ func (s *Store) Download(ctx context.Context, workID int64, rawURL, source strin
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(s.Dir, name)); err != nil {
-		return "", err
+	// A hard link never replaces an existing file, so a name that is
+	// somehow taken is drawn again rather than overwritten.
+	for {
+		name := strings.ToLower(rand.Text()) + ext
+		err := os.Link(tmp.Name(), filepath.Join(dir, name))
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		return name, err
 	}
-	return name, nil
 }
 
-var fileName = regexp.MustCompile(`^[0-9]+\.(jpg|png|webp|gif)$`)
+// Remove deletes a cover file; one already gone is fine.
+func (s *Store) Remove(name string) error {
+	if !FileName.MatchString(name) {
+		return fmt.Errorf("not a cover name: %q", name)
+	}
+	if err := os.Remove(filepath.Join(s.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- name matched FileName
+		return err
+	}
+	return nil
+}
 
-// ServeHTTP serves /covers/{name}.
+// FileName matches the names Download gives covers.
+var FileName = regexp.MustCompile(`^[a-z2-7]{26}\.(jpg|png|webp|gif)$`)
+
+// ServeHTTP serves /covers/{name}. The caller checks the viewer may see
+// it. A name never changes content, so it can be cached for good; no
+// Last-Modified, which would say when the work was first added.
 func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !fileName.MatchString(name) {
+	if !FileName.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=2592000")
-	http.ServeFile(w, r, filepath.Join(s.Dir, name)) // #nosec G703 -- name matched fileName
+	f, err := os.Open(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, name, time.Time{}, f)
 }

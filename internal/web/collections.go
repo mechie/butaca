@@ -2,12 +2,11 @@ package web
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/mechie/butaca/internal/store"
 )
 
-func collectionURL(id int64) string { return "/collections/" + strconv.FormatInt(id, 10) }
+func (s *server) collectionURL(id int64) string { return "/collections/" + s.IDs.Encode(id) }
 
 func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 	cs, err := s.store.Collections(r.Context(), userID(r))
@@ -32,11 +31,11 @@ func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
 			Data: map[string]any{"Collections": cs, "Kinds": store.CollectionKinds}})
 		return
 	}
-	seeOther(w, r, collectionURL(id))
+	seeOther(w, r, s.collectionURL(id))
 }
 
 func (s *server) collection(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -52,7 +51,7 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -69,11 +68,11 @@ func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
 		}})
 		return
 	}
-	seeOther(w, r, collectionURL(id))
+	seeOther(w, r, s.collectionURL(id))
 }
 
 func (s *server) collectionDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -83,11 +82,11 @@ func (s *server) collectionDeleteConfirm(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
-	s.confirm(w, r, "confirm.delete_collection", c.Name, collectionURL(id))
+	s.confirm(w, r, "confirm.delete_collection", c.Name, s.collectionURL(id))
 }
 
 func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -100,8 +99,8 @@ func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	work, ok2 := pathID(r, "work")
+	id, ok := s.pathID(r, "id")
+	work, ok2 := s.pathID(r, "work")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
@@ -110,12 +109,12 @@ func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, collectionURL(id)+"?edit=1")
+	seeOther(w, r, s.collectionURL(id)+"?edit=1")
 }
 
 func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	work, ok2 := pathID(r, "work")
+	id, ok := s.pathID(r, "id")
+	work, ok2 := s.pathID(r, "work")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
@@ -124,13 +123,13 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, collectionURL(id)+"?edit=1")
+	seeOther(w, r, s.collectionURL(id)+"?edit=1")
 }
 
 // entryCollect adds an entry's work to a collection named on the item
 // page, creating the collection (as a series) if it's new.
 func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
+	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -144,5 +143,5 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, entryURL(id))
+	seeOther(w, r, s.entryURL(id))
 }

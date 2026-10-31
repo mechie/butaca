@@ -3,7 +3,7 @@
 <p><a href="/review">{{t "review.back"}}</a></p>
 <section class="review-work">
   <h2>{{$m.Title}} <span class="muted">({{typ $m.Type}})</span></h2>
-  {{if $m.EntryID}}<p><a href="/entries/{{$m.EntryID}}">{{t "review.open_entry"}}</a></p>{{end}}
+  {{if $m.EntryID}}<p><a href="/entries/{{pid $m.EntryID}}">{{t "review.open_entry"}}</a></p>{{end}}
   {{if ne $m.Status "review"}}<p class="muted" role="status">{{t (printf "review.status.%s" $m.Status)}}</p>{{end}}
   {{with $m.Hints}}
   <h3>{{t "review.hints"}}</h3>
@@ -29,18 +29,18 @@
 <section class="anime-seasons">
   <h2>{{t "review.anime.seasons"}}</h2>
   {{if .Walking}}
-  <p class="meta" role="status">{{t "review.anime.walking"}} <a href="/review/{{$m.ID}}">{{t "action.reload"}}</a></p>
+  <p class="meta" role="status">{{t "review.anime.walking"}} <a href="/review/{{pid $m.ID}}">{{t "action.reload"}}</a></p>
   {{else if .Error}}
   <p class="error">{{t (printf "review.anime.error.%s" .Error)}}</p>
   {{else}}
   {{with .Picked}}<p>{{t "review.anime.picked" .}}</p>{{end}}
   <p class="muted">{{t "review.anime.hint"}}</p>
-  <form method="post" action="/review/{{$m.ID}}/seasons" class="stack">
+  <form method="post" action="/review/{{pid $m.ID}}/seasons" class="stack">
     <input type="hidden" name="seed" value="{{.Seed}}">
     {{range .Seasons}}{{$sel := .Selected}}
     <label><span>{{t "review.anime.list_season" .Number}}{{with .Title}}: {{.}}{{end}}
       <span class="muted">{{range $i, $p := .Passes}}{{if $i}}; {{end}}{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
-      <select name="season_{{.WorkID}}">
+      <select name="season_{{pid .WorkID}}">
         <option value="0"{{if not $sel}} selected{{end}}>{{t "review.anime.none"}}</option>
         {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Number}}. {{.Title}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
       </select></label>
@@ -61,7 +61,7 @@
 {{if .Data.Sources}}
 <section>
   <h2>{{t "review.search_again"}}</h2>
-  <form method="get" action="/review/{{$m.ID}}" class="stack">
+  <form method="get" action="/review/{{pid $m.ID}}" class="stack">
     {{if gt (len .Data.Sources) 1}}
     <fieldset class="chips">
       <legend>{{t "add.source"}}</legend>
@@ -82,7 +82,7 @@
 
 <section>
   <h2>{{t "review.keep_custom"}}</h2>
-  <form method="post" action="/review/{{$m.ID}}/keep" class="stack">
+  <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack">
     <p class="muted">{{t "review.keep_custom_hint"}}</p>
     <button name="keep" value="1">{{t "review.keep_custom"}}</button>
   </form>
@@ -99,7 +99,7 @@
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{t (printf "provider.%s" .Source)}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
     {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
-    <form method="post" action="/review/{{$m.ID}}/pick" class="actions">
+    <form method="post" action="/review/{{pid $m.ID}}/pick" class="actions">
       <input type="hidden" name="source" value="{{.Source}}">
       <input type="hidden" name="work" value="{{.ID}}">
       <input type="hidden" name="score" value="{{.Score}}">

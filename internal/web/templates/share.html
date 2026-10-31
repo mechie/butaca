@@ -6,14 +6,14 @@
   {{with .Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}{{if .InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}</p>
 </header>
-<p role="status">{{t "share.in_library"}} <a href="/entries/{{.ID}}">{{t "share.open"}}</a></p>
+<p role="status">{{t "share.in_library"}} <a href="/entries/{{pid .ID}}">{{t "share.open"}}</a></p>
 {{if not .InBacklog}}
-<form method="post" action="/entries/{{.ID}}/backlog" class="actions">
+<form method="post" action="/entries/{{pid .ID}}/backlog" class="actions">
   <input type="hidden" name="on" value="1">
   <button>{{t "action.backlog_add"}}</button>
 </form>
 {{end}}
-<form method="post" action="/entries/{{.ID}}/recommendations" class="stack">
+<form method="post" action="/entries/{{pid .ID}}/recommendations" class="stack">
   {{template "recommender_fields" dict "Form" $.Form}}
   <button class="primary">{{t "share.save_recommendation"}}</button>
 </form>

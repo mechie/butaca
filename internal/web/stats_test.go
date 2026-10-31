@@ -84,7 +84,7 @@ func TestStats(t *testing.T) {
 	robin := c.as("robin@example.com").get("/stats")
 	lacks(t, "other user's stats", robin, "Sam", "Northbound", "Harbor Lights", "Ember Road", "Riley")
 	contains(t, "other user's stats", robin, "Nothing logged yet.")
-	if n := len(regexp.MustCompile(`/people/\d+`).FindAllString(c.as("robin@example.com").get("/stats/2025"), -1)); n != 0 {
+	if n := len(regexp.MustCompile(`/people/`+idRE).FindAllString(c.as("robin@example.com").get("/stats/2025"), -1)); n != 0 {
 		t.Errorf("other user's review links %d people", n)
 	}
 }

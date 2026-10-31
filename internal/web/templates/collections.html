@@ -2,7 +2,7 @@
 <ul class="rows">
   {{range .Data.Collections}}
   <li class="row">
-    <a class="title" href="/collections/{{.ID}}">{{.Name}}</a>
+    <a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span>
   </li>
   {{else}}

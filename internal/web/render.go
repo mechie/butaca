@@ -19,6 +19,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -60,6 +61,7 @@ var funcStubs = template.FuncMap{
 	"scale":  scale,
 	"fixed":  fixed,
 	"avg":    avg,
+	"pid":    func(int64) string { return "" },
 }
 
 func mustPages() map[string]*template.Template {
@@ -79,8 +81,9 @@ func mustPages() map[string]*template.Template {
 	return out
 }
 
-func funcsFor(p *i18n.Printer) template.FuncMap {
+func funcsFor(p *i18n.Printer, ids *pid.Codec) template.FuncMap {
 	return template.FuncMap{
+		"pid":    ids.Encode,
 		"t":      p.T,
 		"tn":     p.N,
 		"date":   p.Date,
@@ -218,7 +221,7 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	var buf bytes.Buffer
-	if err := t.Funcs(funcsFor(rc.printer)).ExecuteTemplate(&buf, "layout", p); err != nil {
+	if err := t.Funcs(funcsFor(rc.printer, s.IDs)).ExecuteTemplate(&buf, "layout", p); err != nil {
 		s.serverError(w, r, fmt.Errorf("render %s: %w", name, err))
 		return
 	}
@@ -286,9 +289,16 @@ func localPath(p string) bool {
 	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
 }
 
-func pathID(r *http.Request, name string) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
-	return id, err == nil && id > 0
+// pathID decodes a row's opaque ID (internal/pid) from the path.
+func (s *server) pathID(r *http.Request, name string) (int64, bool) {
+	return s.IDs.Decode(r.PathValue(name))
+}
+
+// pathInt reads a positive integer from the path that isn't one of our
+// IDs (a Steam app).
+func pathInt(r *http.Request, name string) (int64, bool) {
+	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	return n, err == nil && n > 0
 }
 
 // formInt reads an integer field; empty or invalid is 0.
@@ -297,9 +307,11 @@ func formInt(v url.Values, name string) int {
 	return n
 }
 
-func formID(v url.Values, name string) int64 {
-	n, _ := strconv.ParseInt(strings.TrimSpace(v.Get(name)), 10, 64)
-	return n
+// formID decodes a row's opaque ID from a form or query field; missing or
+// invalid is 0.
+func (s *server) formID(v url.Values, name string) int64 {
+	id, _ := s.IDs.Decode(strings.TrimSpace(v.Get(name)))
+	return id
 }
 
 // formDate reads a fuzzy date from the fields name_y, name_m and name_d.

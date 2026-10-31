@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/web"
 )
 
@@ -62,6 +62,7 @@ type env struct {
 	app      http.Handler
 	logs     *bytes.Buffer
 	clientID string
+	ids      *pid.Codec
 }
 
 func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
@@ -96,8 +97,11 @@ func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.public = Handler(Config{OAuth: e.auth, DB: ro, Version: "test", Log: log, Limits: limits, Now: e.clock.Now})
-	e.app = web.New(web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth})
+	if e.ids, err = pid.Load(t.Context(), rw); err != nil {
+		t.Fatal(err)
+	}
+	e.public = Handler(Config{OAuth: e.auth, DB: ro, IDs: e.ids, Version: "test", Log: log, Limits: limits, Now: e.clock.Now})
+	e.app = web.New(web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth, IDs: e.ids})
 	return e
 }
 
@@ -433,7 +437,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 		t.Fatalf("Robin's grants: %v %v", grants, err)
 	}
 	settings := e.appReq(robin, http.MethodGet, "/settings", nil, "same-origin")
-	revokePath := "/settings/connections/" + itoa(grants[0].ID) + "/revoke"
+	revokePath := "/settings/connections/" + e.ids.Encode(grants[0].ID) + "/revoke"
 	if !strings.Contains(settings.Body.String(), `action="`+revokePath+`"`) || !strings.Contains(settings.Body.String(), resource) {
 		t.Errorf("Robin's settings lack the connection:\n%s", settings.Body)
 	}
@@ -472,8 +476,6 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 		t.Error("a token is stored as is")
 	}
 }
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestExpiry(t *testing.T) {
 	e := newEnv(t, []string{alex}, Limits{})
@@ -585,7 +587,7 @@ func TestAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(Config{OAuth: off, DB: e.ro, Version: "test", Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
+	h := Handler(Config{OAuth: off, DB: e.ro, IDs: e.ids, Version: "test", Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
 	r := httptest.NewRequest(http.MethodPost, mcpURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+tk.access)

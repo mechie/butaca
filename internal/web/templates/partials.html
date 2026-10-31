@@ -1,7 +1,7 @@
 {{/* A library row's title line: links to the item, with its type, year,
 status and score. */}}
 {{define "row_head"}}
-<a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a>
+<a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
   {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
@@ -92,7 +92,7 @@ part. dict: N, Max, Track (optional), Class (optional, default fill) */}}
   <ul class="bars companions">
     {{range .}}
     <li>
-      <div class="bar-head"><a href="/people/{{.PersonID}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
+      <div class="bar-head"><a href="/people/{{pid .PersonID}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
       {{template "bar" (dict "N" .Times "Max" $max)}}
     </li>
     {{end}}
@@ -115,7 +115,7 @@ most played games. dict: G (store.BoardGames), Top (its first games) */}}
 <ul class="bars">
   {{range .}}
   <li>
-    <div class="bar-head"><a href="/entries/{{.EntryID}}">{{.Title}}</a><span class="n">{{tn "year.plays" .Plays}}{{if .Decided}} · {{t "year.win_rate" (pct .Wins .Decided)}}{{end}}</span></div>
+    <div class="bar-head"><a href="/entries/{{pid .EntryID}}">{{.Title}}</a><span class="n">{{tn "year.plays" .Plays}}{{if .Decided}} · {{t "year.win_rate" (pct .Wins .Decided)}}{{end}}</span></div>
     {{template "bar" (dict "N" .Plays "Max" $max)}}
   </li>
   {{end}}
@@ -128,7 +128,7 @@ most played games. dict: G (store.BoardGames), Top (its first games) */}}
 <ul class="rows">
   {{range .}}
   <li class="row">
-    <a class="title" href="/entries/{{.EntryID}}">{{.Title}}</a>
+    <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
     <span class="times">{{t "stats.times_x" .Times}}</span>
     <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
   </li>

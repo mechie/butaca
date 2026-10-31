@@ -16,6 +16,7 @@ import (
 	"github.com/mechie/butaca/docs"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/ncruces/go-sqlite3"
 )
 
@@ -25,6 +26,36 @@ import (
 type Library struct {
 	DB   *sql.DB
 	User User
+	// IDs, when set, turns the IDs the tools show and take into opaque
+	// ones (internal/pid), as remote MCP does: sequential ones would say
+	// how much other users add. nil: plain row IDs, matching what query
+	// returns (local MCP).
+	IDs *pid.Codec
+}
+
+// shown is how the tools write row ID id (as text, from rows).
+func (l *Library) shown(id string) string {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if l.IDs == nil || err != nil {
+		return id
+	}
+	return l.IDs.Encode(n)
+}
+
+// idArg reads an ID the caller got from a tool: a number or a string.
+func (l *Library) idArg(raw json.RawMessage) (int64, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		s = string(raw)
+	}
+	if l.IDs != nil {
+		if id, ok := l.IDs.Decode(s); ok {
+			return id, nil
+		}
+	} else if id, err := strconv.ParseInt(s, 10, 64); err == nil && id > 0 {
+		return id, nil
+	}
+	return 0, errors.New("no such entry id; use one from another tool")
 }
 
 // User is the person whose library the tools read.
@@ -176,7 +207,7 @@ func (l *Library) Tools() []Tool {
 				"and each pass (each time it was consumed: dates, score, companions, format, platform, hours, venue, notes). " +
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: object(map[string]any{
-				"id":    map[string]any{"type": "integer", "description": "Entry id."},
+				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
 				"title": map[string]any{"type": "string", "description": "Exact title, or part of it."},
 			}),
 			Call: l.entry,
@@ -447,7 +478,7 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		if r[9] == "1" {
 			backlog = "yes"
 		}
-		out[i] = []string{r[0], r[1], r[2], r[3], status(r[4], r[5]), r[6], span(r[7], r[8]), backlog}
+		out[i] = []string{l.shown(r[0]), r[1], r[2], r[3], status(r[4], r[5]), r[6], span(r[7], r[8]), backlog}
 	}
 	var b strings.Builder
 	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog"}, out)
@@ -466,19 +497,26 @@ func footer(b *strings.Builder, shown int, total, noun string) {
 
 func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
-		ID    int64  `json:"id"`
-		Title string `json:"title"`
+		ID    json.RawMessage `json:"id"`
+		Title string          `json:"title"`
 	}
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
+	}
+	var entryID int64
+	if len(a.ID) > 0 && string(a.ID) != "null" {
+		var err error
+		if entryID, err = l.idArg(a.ID); err != nil {
+			return "", err
+		}
 	}
 	cols := `l.entry_id, ` + l.title() + `, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
 		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id, substr(l.added_at, 1, 10), l.title`
 	var rows [][]string
 	var err error
 	switch t := strings.TrimSpace(a.Title); {
-	case a.ID != 0:
-		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, a.ID)
+	case entryID != 0:
+		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
 	case t != "":
 		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
 			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
@@ -502,7 +540,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		b.WriteString("Several entries match; call entry again with an id.\n")
 		out := make([][]string, 0, len(rows))
 		for _, r := range rows[:min(len(rows), 20)] {
-			out = append(out, []string{r[0], r[1], r[2], r[3]})
+			out = append(out, []string{l.shown(r[0]), r[1], r[2], r[3]})
 		}
 		table(&b, []string{"entry", "title", "type", "released"}, out)
 		if len(rows) > 20 {
@@ -517,7 +555,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if e[3] != "" {
 		fmt.Fprintf(&b, ", %s", e[3])
 	}
-	fmt.Fprintf(&b, "), entry %s\n", id)
+	fmt.Fprintf(&b, "), entry %s\n", l.shown(id))
 	line := func(k, v string) {
 		if v != "" {
 			fmt.Fprintf(&b, "%s: %s\n", k, db.CellText(v))
@@ -612,7 +650,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 				}
 			}
 			det = append(det, detailsText(p[14])...)
-			out[i] = []string{p[0], p[1], st, p[5], p[6], p[7], p[8], strings.Join(det, "; "), cut(p[15], maxNotes)}
+			out[i] = []string{l.shown(p[0]), p[1], st, p[5], p[6], p[7], p[8], strings.Join(det, "; "), cut(p[15], maxNotes)}
 		}
 		b.WriteString("passes:\n")
 		table(&b, []string{"pass", "season", "status", "started", "finished", "score", "with", "details", "notes"}, out)
@@ -710,7 +748,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		if r[8] != "0" {
 			when = r[8] + " plays"
 		}
-		g.rows = append(g.rows, []string{r[1], r[2], r[3], status(r[4], r[5]), r[6], when})
+		g.rows = append(g.rows, []string{r[1], l.shown(r[2]), r[3], status(r[4], r[5]), r[6], when})
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
@@ -803,7 +841,7 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(b, "%s (person %s)\n", db.CellText(p[1]), id)
+	fmt.Fprintf(b, "%s (person %s)\n", db.CellText(p[1]), l.shown(id))
 	if len(aliases) > 0 {
 		fmt.Fprintf(b, "aliases: %s\n", db.CellText(joinFirst(aliases)))
 	}
@@ -827,7 +865,7 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 			sum += s
 			n++
 		}
-		out[i] = []string{r[0], r[1], r[2], status(r[3], r[4]), r[5]}
+		out[i] = []string{l.shown(r[0]), r[1], r[2], status(r[3], r[4]), r[5]}
 	}
 	fmt.Fprintf(b, "recommended: %d", len(recs))
 	if n > 0 {
@@ -864,6 +902,9 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 		fmt.Fprintf(b, "with them: %d\n", len(shared))
 	}
 	if len(shared) > 0 {
+		for _, r := range shared {
+			r[0] = l.shown(r[0])
+		}
 		table(b, []string{"entry", "title", "type", "score", "years"}, shared)
 	}
 
@@ -915,7 +956,7 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 		if r[5] != "" {
 			st = status(r[5], r[6])
 		}
-		out[i] = []string{r[0], r[1], r[2], r[3], r[4], st, r[7], r[8]}
+		out[i] = []string{r[0], l.shown(r[1]), r[2], r[3], r[4], st, r[7], r[8]}
 	}
 	var b strings.Builder
 	table(&b, []string{"#", "entry", "title", "type", "released", "status", "recommended by", "added"}, out)

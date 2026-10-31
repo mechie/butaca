@@ -1,14 +1,14 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}
-<p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a></p>
+<p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
-<form method="post" action="{{with .Data.Pass}}/passes/{{.ID}}/edit{{else}}/entries/{{$e.ID}}/log{{end}}" class="stack">
+<form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/log{{end}}" class="stack">
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
       <option value="">{{t "pass.whole_show"}}</option>
       {{$s := $f.Get "season"}}
-      {{range .}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $s}} selected{{end}}>{{.Title}}</option>{{end}}
+      {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{.Title}}</option>{{end}}
     </select></label>
   {{end}}
 
@@ -71,7 +71,7 @@
 
   <div class="actions">
     <button class="primary">{{t "action.save"}}</button>
-    <a class="button" href="/entries/{{$e.ID}}">{{t "action.cancel"}}</a>
+    <a class="button" href="/entries/{{pid $e.ID}}">{{t "action.cancel"}}</a>
   </div>
 </form>
 {{template "people_list" .Data.PeopleNames}}

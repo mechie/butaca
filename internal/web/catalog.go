@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -122,11 +121,11 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entry := entryURL(added.EntryID)
+	entry := s.entryURL(added.EntryID)
 	log := entry + "/log?status="
 	if added.Season != 0 {
 		// Picked by one of the show's seasons: log that one.
-		log = entry + "/log?season=" + strconv.FormatInt(added.Season, 10) + "&status="
+		log = entry + "/log?season=" + s.IDs.Encode(added.Season) + "&status="
 	}
 	switch {
 	case added.Existed:
@@ -168,7 +167,7 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	name, err := s.Covers.Download(ctx, added.WorkID, work.CoverURL, work.Source)
+	name, err := s.Covers.Download(ctx, work.CoverURL, work.Source)
 	if err != nil {
 		s.Log.Warn("cover download failed", "work", added.WorkID, "err", err)
 		if s.Refresh != nil {
@@ -179,7 +178,14 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 		}
 		return
 	}
-	if err := s.store.SetCover(ctx, added.WorkID, name); err != nil {
+	old, err := s.store.SetCover(ctx, added.WorkID, name)
+	if err != nil {
 		s.Log.Error("saving cover", "work", added.WorkID, "err", err)
+		old = name // nothing points at the new file
+	}
+	if old != "" {
+		if err := s.Covers.Remove(old); err != nil {
+			s.Log.Error("removing cover", "work", added.WorkID, "err", err)
+		}
 	}
 }
