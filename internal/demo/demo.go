@@ -14,12 +14,37 @@ import (
 
 // Seed adds the sample library to userID's. Dates are relative to now, so
 // the data looks recent whenever it runs: the same now gives the same
-// library. It expects an empty library; run twice, it adds everything
-// twice.
-func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time) error {
-	sd := &seeder{ctx: ctx, s: s, u: userID, now: now}
+// library. With coversDir (the app's covers folder) it also writes
+// stand-in covers there for some works (covers.go); "" skips them. It
+// expects an empty library; run twice, it adds everything twice.
+func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time, coversDir string) error {
+	sd := &seeder{ctx: ctx, s: s, u: userID, now: now, entries: map[string]int64{}}
 	sd.run()
+	if coversDir != "" {
+		sd.covers(coversDir)
+	}
 	return sd.err
+}
+
+// covers gives the works in demoCovers their stand-ins.
+func (sd *seeder) covers(dir string) {
+	for title, shape := range demoCovers {
+		id, ok := sd.entries[title]
+		if !ok {
+			sd.err = fmt.Errorf("a stand-in cover for %q, which isn't in the library", title)
+		}
+		sd.do("cover for "+title, func() error {
+			e, err := sd.s.Entry(sd.ctx, sd.u, id)
+			if err != nil {
+				return err
+			}
+			name, err := writeCover(dir, e.Work.ID, title, shape)
+			if err != nil {
+				return err
+			}
+			return sd.s.SetCover(sd.ctx, e.Work.ID, name)
+		})
+	}
 }
 
 // seeder keeps the first error and skips every call after it, so run
@@ -30,6 +55,8 @@ type seeder struct {
 	u   int64
 	now time.Time
 	err error
+	// entries maps each title added to its entry, for the covers.
+	entries map[string]int64
 }
 
 // day is the date n days before now; month and year are the month or year
@@ -54,6 +81,7 @@ func (sd *seeder) add(typ, title string, rel fuzzy.Date, seasons int, backlog bo
 	if sd.err != nil {
 		sd.err = fmt.Errorf("adding %q: %w", title, sd.err)
 	}
+	sd.entries[title] = id
 	return id
 }
 

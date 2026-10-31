@@ -2,7 +2,8 @@
 // (internal/demo) and, for trying it in a browser, runs a proxy that adds
 // the identity header Tailscale Serve adds in production.
 //
-//	butaca-demo -db FILE [-login L]          add the sample library to L's
+//	butaca-demo -db FILE [-login L]          add the sample library to L's,
+//	                                         with stand-in covers in covers/ beside FILE
 //	butaca-demo -proxy ADDR -to ADDR [-login L]  serve ADDR, forwarding to the app as L
 //
 // It is for local use only: the proxy lets anyone who reaches ADDR in as L.
@@ -18,6 +19,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -68,7 +70,8 @@ func seed(ctx context.Context, path, login string) error {
 	if n > 0 {
 		return errors.New(login + " already has a library here; seed an empty database")
 	}
-	if err := demo.Seed(ctx, s, u.ID, time.Now()); err != nil {
+	// The app keeps covers in covers/ inside its data folder, beside the database.
+	if err := demo.Seed(ctx, s, u.ID, time.Now(), filepath.Join(filepath.Dir(path), "covers")); err != nil {
 		return err
 	}
 	fmt.Println("seeded", path, "for", login)
