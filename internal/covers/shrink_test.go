@@ -216,6 +216,14 @@ func TestShrinkFile(t *testing.T) {
 	if again, err := s.ShrinkFile(name); again != name || err != nil {
 		t.Errorf("shrinking a shrunk cover: %q %v", again, err)
 	}
+	// A cover still named by work ID, from before random names.
+	os.WriteFile(filepath.Join(s.Dir, "12.jpg"), encodeJPEG(t, solid(300, 450, red), 80), 0o600)
+	if renamed, err := s.ShrinkFile("12.jpg"); err != nil || !FileName.MatchString(renamed) {
+		t.Errorf("work-ID name: %q %v", renamed, err)
+	}
+	if err := s.Remove("12.jpg"); err != nil {
+		t.Errorf("removing a work-ID name: %v", err)
+	}
 	if _, err := s.ShrinkFile("../butaca.db"); err == nil {
 		t.Error("read a file that isn't a cover")
 	}
