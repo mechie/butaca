@@ -16,6 +16,7 @@
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}
   {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description"><summary><span class="text">{{.}}</span>
+    {{- /* no space: it would be a line under pre-line */ -}}
     <span class="toggle more">{{t "entry.more"}}</span><span class="toggle less">{{t "entry.less"}}</span></summary></details>
   {{else}}<p class="description">{{.}}</p>{{end}}{{end}}
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}

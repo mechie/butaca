@@ -120,7 +120,7 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 .row > a.title::after, .card > a.title::after { content: ""; position: absolute; inset: 0; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
 .card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
-/* Links alone in a paragraph or list item ("Back", "Whole backlog",
+/* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
 main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a,
@@ -312,12 +312,12 @@ ins { color: var(--done); text-decoration: none; }
 .results .actions { order: 5; flex-basis: 100%; }
 /* An item's description: three lines, all of it on a tap. */
 .description { color: var(--muted); font-size: 0.92rem; white-space: pre-line; overflow-wrap: anywhere; }
-details.description summary { list-style: none; cursor: pointer; }
+details.description summary { list-style: none; cursor: pointer; color: inherit; font-weight: inherit; margin: 0; padding: 0; min-height: 0; }
 details.description summary::-webkit-details-marker { display: none; }
 details.description .text { display: block; }
 details.description:not([open]) .text {
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-details.description .toggle { display: inline-block; min-height: var(--tap); padding-top: 0.6rem; color: var(--accent); font-weight: 500; }
+details.description .toggle { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--accent); font-weight: 500; }
 details.description[open] .more, details.description:not([open]) .less { display: none; }
 /* A result's picture (or an empty frame) in a column of its own. */
 .results .pictured { padding-left: 3.75rem; min-height: 5.8rem; }
