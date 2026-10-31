@@ -122,6 +122,12 @@ type FieldChange struct {
 // History returns the change log of an entry: the entry itself, its work
 // and seasons, and every pass, activity row, recommendation, tag and
 // companion hanging off it. Newest first.
+//
+// Works are shared, so not every change to one is the user's to see: a
+// custom work's changes belong to whoever entered it (they hold what that
+// user typed, and stay theirs after a match brings the work into the
+// catalog), and provider changes show from when the entry got this work,
+// so they don't say when someone else added it.
 func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
 	var workID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
@@ -154,7 +160,11 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 					AND coalesce(c.after ->> 'entry_id', c.before ->> 'entry_id') = ?2)
 				OR (c.table_name = 'pass_people'
 					AND coalesce(c.after ->> 'pass_id', c.before ->> 'pass_id') IN (SELECT id FROM my_passes))))
-			OR (c.table_name = 'works' AND (c.row_id = ?3 OR c.row_id IN (SELECT id FROM works WHERE parent_id = ?3)))
+			OR (c.table_name = 'works' AND (c.row_id = ?3 OR c.row_id IN (SELECT id FROM works WHERE parent_id = ?3))
+				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
+					SELECT coalesce(max(e.id), 0) FROM change_log e
+					WHERE e.table_name = 'library_entries' AND e.row_id = ?2
+						AND (e.op = 'insert' OR e.before ->> 'work_id' IS NOT e.after ->> 'work_id')))))
 		ORDER BY c.id DESC`, userID, entryID, workID)
 	return rows, err
 }

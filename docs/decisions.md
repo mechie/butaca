@@ -3,6 +3,18 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: What other users can see of shared data
+Works are shared across users, so whatever hangs off a work can show one
+user's data to another. Each place is closed separately:
+- **A work's history is split by owner.** Custom works record who
+  entered them (`works.created_by`), kept once a match brings the work
+  into the catalog, and their `change_log` rows are that user's: they
+  hold what the user typed (a renamed title, a season's name). Provider
+  changes (owner NULL) show in an entry's history only from when the
+  entry got the work, so they don't date someone else's add. The cost:
+  a later user doesn't see provider refreshes of a work that started as
+  someone's import.
+
 ### 2026-10-31: No listening port unless asked, and a locked-down container
 The app trusts `Tailscale-User-Login`, so a reachable port is a login
 for anyone (Tailscale's Serve docs say as much). A `docker run -p 8080:8080`
