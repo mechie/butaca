@@ -46,9 +46,9 @@ dict: Name, Label, Form, Page */}}
 {{define "score_input"}}
 <fieldset class="scores">
   <legend>{{t "score.label"}}</legend>
-  <label class="chip"><input type="radio" name="{{.Name}}" value=""{{if eq .Value ""}} checked{{end}}><span>{{t "score.none"}}</span></label>
   {{$v := .Value}}{{$n := .Name}}
   {{range seq 1 10}}<label class="chip"><input type="radio" name="{{$n}}" value="{{.}}"{{if eq (printf "%d" .) $v}} checked{{end}}><span>{{.}}</span></label>{{end}}
+  <label class="chip none"><input type="radio" name="{{.Name}}" value=""{{if eq .Value ""}} checked{{end}}><span>{{t "score.none"}}</span></label>
 </fieldset>
 {{end}}
 

@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}
 <p class="lead"><a href="/entries/{{$e.ID}}">{{$e.Work.Shown}}</a></p>
+{{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{.ID}}/edit{{else}}/entries/{{$e.ID}}/log{{end}}" class="stack">
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
@@ -62,7 +63,9 @@
     <input name="progress" value="{{$f.Get "progress"}}" autocomplete="off"></label>
   {{end}}
 
+  {{if not .Data.Previous}}
   <label class="check"><input type="checkbox" name="is_repeat" value="1"{{if eq ($f.Get "is_repeat") "1"}} checked{{end}}> {{t "pass.is_repeat"}}</label>
+  {{end}}
   <label>{{t "pass.notes"}}
     <textarea name="notes" rows="4">{{$f.Get "notes"}}</textarea></label>
 

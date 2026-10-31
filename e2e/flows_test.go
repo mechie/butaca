@@ -30,6 +30,8 @@ func row(id string) string { return fmt.Sprintf(`li.row:has(a.title[href="/entri
 func (s *session) addByHand(typ, title, then, release string) {
 	s.t.Helper()
 	s.open("/add")
+	// With no type picked yet, the by-hand form waits behind its summary.
+	s.tap(`details:has(> ` + addForm + `) > summary`)
 	s.tap(addForm + ` label.chip:has(input[value=` + typ + `]) span`)
 	s.typeIn(addForm+` input[name=title]`, title)
 	if release != "" {
@@ -174,7 +176,14 @@ func TestPauseThenFinish(t *testing.T) {
 	// The item page finishes it and comes back.
 	s.open(here)
 	s.wantText("header.item .meta .status", "Paused")
-	s.tapToLoad(`article.pass a.button[href^="/passes/"][href*="/finish?back="]`)
+	// The top actions act on the current pass: resume it, or finish it.
+	if s.count(`form[action$="/status"]:has(input[name=status][value=in_progress]) button`) != 1 {
+		t.Error("a paused item offers no resume")
+	}
+	if n := s.count(`a[href$="/log?status=in_progress"]`); n != 0 {
+		t.Errorf("a paused item offers starting another pass (%d)", n)
+	}
+	s.tapToLoad(`a.button.primary[href^="/passes/"][href*="/finish?back="]`)
 	s.tapToLoad(`button[name=score][value="6"]`)
 	if p := s.path(); p != here {
 		t.Errorf("after finishing: %s, want %s", p, here)
