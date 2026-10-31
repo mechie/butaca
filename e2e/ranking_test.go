@@ -108,7 +108,7 @@ func TestYearRanking(t *testing.T) {
 	if s.count(row(a)+` .rank`) != 0 {
 		t.Error("an unranked item shows a place")
 	}
-	s.tapToLoad(`nav.chips a.chip:not([href*="sort"])`)
+	s.tapToLoad(`nav.strip:has(a[href$="?sort=rank"]) a:not([href*="sort"])`)
 	if got, want := s.texts(`main section li.row a.title`), titlesOf(b, c, a); !slices.Equal(got, want) {
 		t.Errorf("year page by score: %q, want %q", got, want)
 	}

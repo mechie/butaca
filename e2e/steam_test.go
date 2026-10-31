@@ -77,7 +77,7 @@ func TestSteamInbox(t *testing.T) {
 	if s.count(`form[action="/steam/102/track"]`) != 0 {
 		t.Error("an ignored game is still in the inbox")
 	}
-	s.tapToLoad(`a.chip[href="/steam?show=ignored"]`)
+	s.tapToLoad(`nav.strip a[href="/steam?show=ignored"]`)
 	s.tapToLoad(`form[action="/steam/102/ignore"] button[name=ignore][value="0"]`)
 	if p := s.path(); p != "/steam?show=ignored" {
 		t.Errorf("after bringing back: %s", p)
