@@ -1,6 +1,11 @@
 package demo
 
 import (
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,11 +63,11 @@ func dump(t *testing.T, s *store.Store) string {
 func TestSeed(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	a, ua := newStore(t)
-	if err := Seed(t.Context(), a, ua, now); err != nil {
+	if err := Seed(t.Context(), a, ua, now, ""); err != nil {
 		t.Fatal(err)
 	}
 	b, ub := newStore(t)
-	if err := Seed(t.Context(), b, ub, now); err != nil {
+	if err := Seed(t.Context(), b, ub, now, ""); err != nil {
 		t.Fatal(err)
 	}
 	if da, db := dump(t, a), dump(t, b); da != db {
@@ -94,5 +99,60 @@ func TestSeed(t *testing.T) {
 	}
 	if late != 0 {
 		t.Errorf("%d passes are dated after now", late)
+	}
+}
+
+// The stand-in covers are files the app can serve, of each shape's size
+// and format, recorded on their works; podcasts get none.
+func TestSeedCovers(t *testing.T) {
+	s, u := newStore(t)
+	dir := filepath.Join(t.TempDir(), "covers")
+	if err := Seed(t.Context(), s, u, time.Now(), dir); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.DB.QueryContext(t.Context(), `SELECT title, type, coalesce(cover_path, '') FROM works WHERE parent_id IS NULL`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	covered := 0
+	for rows.Next() {
+		var title, typ, file string
+		if err := rows.Scan(&title, &typ, &file); err != nil {
+			t.Fatal(err)
+		}
+		shape, want := demoCovers[title]
+		if !want {
+			if file != "" {
+				t.Errorf("%s has a cover, %s", title, file)
+			}
+			continue
+		}
+		if typ == "podcast" {
+			t.Errorf("podcast %s has a stand-in", title)
+		}
+		covered++
+		if !strings.HasSuffix(file, "."+shape.format) {
+			t.Errorf("%s: cover %q, want a .%s", title, file, shape.format)
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, format, err := image.DecodeConfig(f)
+		f.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", title, err)
+		}
+		if cfg.Width != shape.w || cfg.Height != shape.h || "."+format != filepath.Ext(file) && !(format == "jpeg" && shape.format == "jpg") {
+			t.Errorf("%s: %dx%d %s, want %dx%d %s", title, cfg.Width, cfg.Height, format, shape.w, shape.h, shape.format)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if covered != len(demoCovers) {
+		t.Errorf("%d works have stand-ins, want %d", covered, len(demoCovers))
 	}
 }
