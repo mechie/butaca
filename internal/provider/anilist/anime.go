@@ -23,7 +23,7 @@ const animeFields = `id idMal type format status episodes
   title { romaji english native }
   startDate { year month day }
   description(asHtml: false)
-  coverImage { large }
+  coverImage { extraLarge }
   studios(isMain: true) { nodes { name } }`
 
 type anime struct {

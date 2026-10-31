@@ -26,8 +26,8 @@ type coverShape struct {
 var (
 	tmdbPoster  = coverShape{500, 750, "jpg"}   // TMDB w500
 	tmdbShort   = coverShape{500, 732, "jpg"}   // TMDB, a slightly short poster
-	anilist     = coverShape{230, 328, "png"}   // AniList coverImage.large, a PNG one
-	igdb        = coverShape{264, 352, "jpg"}   // IGDB t_cover_big, always this size
+	anilist     = coverShape{460, 640, "png"}   // AniList coverImage.extraLarge, a PNG one
+	igdb        = coverShape{528, 704, "jpg"}   // IGDB t_cover_big_2x, always this size
 	openLibrary = coverShape{313, 500, "jpg"}   // Open Library -L
 	hardcover   = coverShape{1695, 2560, "jpg"} // Hardcover serves originals
 	squarish    = coverShape{485, 500, "jpg"}   // an odd edition's scan

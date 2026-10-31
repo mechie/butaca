@@ -3,6 +3,13 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-10-31: Larger covers from IGDB and AniList
+Their URLs were narrower than covers are shown (264 and ~230 px against
+400): IGDB now gives `t_cover_big_2x` (528×704), AniList
+`coverImage.extraLarge` (~460 px where it has one). Covers already
+downloaded aren't fetched again: deployments start from an empty data
+folder (see "Covers are shrunk to the sizes pages show").
+
 ### 2026-10-31: Covers are shrunk to the sizes pages show
 Providers send anything from 264 px to 6,500 px wide (survey in
 `docs/research/covers.md`), and pages showed the same file in a 112 px
