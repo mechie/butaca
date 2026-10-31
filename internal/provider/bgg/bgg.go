@@ -276,7 +276,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 
 // Describe returns the description in a stored Fetch (the item, as
 // JSON), unescaped as a search's is.
-func (s *Source) Describe(raw json.RawMessage) string {
+func Describe(raw json.RawMessage) string {
 	var d struct {
 		Description string `json:"description"`
 	}

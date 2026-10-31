@@ -1,0 +1,489 @@
+package demo
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Provider works, as each provider's Fetch would return them: the same
+// external IDs, seasons and other-language titles, and a snapshot (Raw,
+// kept in works.metadata) in the provider's response shape, with the
+// fields Butaca reads (descriptions above all) and a few around them.
+// Titles, people and IDs are invented; links built from the IDs lead to
+// whatever the real site has under that number. demo_test.go checks that
+// each provider's Describe finds the description in its snapshot, so a
+// change to a response shape shows up there.
+
+// catalogWork is a provider work ready to add.
+type catalogWork struct {
+	store.CatalogWork
+	description string // what the snapshot should describe it as ("" for none)
+}
+
+func catalog(typ, source string, w provider.Work, raw any, description string) catalogWork {
+	b, err := json.Marshal(raw)
+	if err != nil {
+		panic(err) // only maps and slices of plain values
+	}
+	w.Raw = b
+	return catalogWork{store.CatalogFrom(typ, source, &w), description}
+}
+
+// date is a provider's full date: yearsAgo years and days days before now.
+func (sd *seeder) date(yearsAgo, days int) string {
+	return sd.now.AddDate(-yearsAgo, 0, -days).Format(time.DateOnly)
+}
+
+// tmdbWork is a TMDB movie or show: /movie/{id} or /tv/{id} with
+// append_to_response=external_ids.
+type tmdbWork struct {
+	ID       int64
+	Title    string
+	Original string // original_title / original_name, when it differs
+	Lang     string // original_language
+	Released string // YYYY-MM-DD
+	Overview string
+	IMDb     string
+	Catalan  string // TMDB's Catalan title, when it differs (works.titles)
+	// Anime: Japanese animation (genre 16), which the anime_off_tmdb job
+	// offers to move to AniList.
+	Anime bool
+	// Movies: the TMDB collection it belongs to.
+	Collection   int64
+	CollectionOf string
+	// Shows.
+	TVDB    int64
+	Status  string // "Returning Series", "Ended", "Canceled"
+	Seasons []tmdbSeason
+}
+
+type tmdbSeason struct {
+	ID       int64
+	Name     string
+	AirDate  string
+	Episodes int
+}
+
+func (t tmdbWork) movie() catalogWork { return t.work("movie") }
+func (t tmdbWork) show() catalogWork  { return t.work("show") }
+
+func (t tmdbWork) work(typ string) catalogWork {
+	lang := t.Lang
+	if lang == "" {
+		lang = "en"
+	}
+	original := t.Original
+	if original == "" {
+		original = t.Title
+	}
+	poster := fmt.Sprintf("/demo%d.jpg", t.ID)
+	genres := []any{map[string]any{"id": 18, "name": "Drama"}}
+	country := "US"
+	if t.Anime {
+		genres = []any{map[string]any{"id": 16, "name": "Animation"}, map[string]any{"id": 14, "name": "Fantasy"}}
+		country = "JP"
+	}
+	raw := map[string]any{
+		"id": t.ID, "overview": t.Overview, "original_language": lang, "poster_path": poster, "genres": genres,
+		"origin_country": []string{country},
+		"external_ids":   map[string]any{"imdb_id": nullIfEmpty(t.IMDb), "tvdb_id": nullIfZero(t.TVDB)},
+	}
+	w := provider.Work{
+		Candidate: provider.Candidate{
+			Source: "tmdb", ID: strconv.FormatInt(t.ID, 10), Type: typ, Title: t.Title, OriginalTitle: t.Original,
+			ReleaseDate: provider.Date(t.Released), Overview: t.Overview, CoverURL: "https://image.tmdb.org/t/p/w500" + poster,
+		},
+		ExternalIDs: map[string]any{"tmdb": t.ID},
+		// A fetch asks for the Catalan title too: empty when it's the same.
+		Titles: map[string]string{},
+	}
+	if t.Catalan != "" {
+		w.Titles["ca"] = t.Catalan
+	}
+	if t.IMDb != "" {
+		w.ExternalIDs["imdb"] = t.IMDb
+	}
+	if typ == "movie" {
+		raw["title"], raw["original_title"], raw["release_date"], raw["imdb_id"] = t.Title, original, t.Released, t.IMDb
+		raw["runtime"], raw["status"] = 104, "Released"
+		if t.Collection != 0 {
+			raw["belongs_to_collection"] = map[string]any{"id": t.Collection, "name": t.CollectionOf}
+			w.ExternalIDs["tmdb_collection"] = t.Collection
+		}
+		return catalog(typ, "tmdb", w, raw, t.Overview)
+	}
+	raw["name"], raw["original_name"], raw["first_air_date"], raw["status"] = t.Title, original, t.Released, t.Status
+	raw["in_production"] = t.Status == "Returning Series"
+	if t.TVDB != 0 {
+		w.ExternalIDs["tvdb"] = t.TVDB
+	}
+	// Season 0 (specials) is in the response, and left out of the show.
+	seasons := []map[string]any{{"id": t.ID * 100, "season_number": 0, "name": "Specials", "air_date": t.Released, "episode_count": 2}}
+	for i, se := range t.Seasons {
+		seasons = append(seasons, map[string]any{"id": se.ID, "season_number": i + 1, "name": se.Name, "air_date": se.AirDate,
+			"episode_count": se.Episodes, "poster_path": fmt.Sprintf("/demo%d.jpg", se.ID)})
+		w.Seasons = append(w.Seasons, provider.Season{Number: i + 1, Title: se.Name, ReleaseDate: provider.Date(se.AirDate),
+			ExternalIDs: map[string]any{"tmdb": se.ID}})
+	}
+	raw["seasons"] = seasons
+	raw["number_of_seasons"] = len(t.Seasons)
+	return catalog(typ, "tmdb", w, raw, t.Overview)
+}
+
+// hardcoverBook is a Hardcover book, from its books(where: {id}) query.
+type hardcoverBook struct {
+	ID          int
+	Title       string
+	Slug        string
+	Released    string // YYYY-MM-DD
+	Description string
+	Authors     []string
+	Translator  string // a contribution that isn't the author's
+	Series      string
+	SeriesID    int
+	Position    float64
+}
+
+func (b hardcoverBook) work() catalogWork {
+	var contribs []map[string]any
+	for _, a := range b.Authors {
+		contribs = append(contribs, map[string]any{"author": map[string]any{"name": a}, "contribution": nil})
+	}
+	if b.Translator != "" {
+		contribs = append(contribs, map[string]any{"author": map[string]any{"name": b.Translator}, "contribution": "Translator"})
+	}
+	book := map[string]any{
+		"id": b.ID, "title": b.Title, "subtitle": nil, "release_date": b.Released,
+		"description": b.Description, "slug": b.Slug, "contributions": contribs,
+		"image": map[string]any{"url": fmt.Sprintf("https://assets.hardcover.app/edition/%d/demo.jpg", b.ID)},
+	}
+	ids := map[string]any{"hardcover": b.ID, "hardcover_slug": b.Slug}
+	var series []map[string]any
+	if b.Series != "" {
+		series = append(series, map[string]any{"position": b.Position, "series": map[string]any{"id": b.SeriesID, "name": b.Series}})
+		ids["hardcover_series"] = b.SeriesID
+	}
+	book["book_series"] = series
+	book["release_year"], _ = strconv.Atoi(b.Released[:4])
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "hardcover", ID: strconv.Itoa(b.ID), Type: "book", Title: b.Title,
+			ReleaseDate: provider.Date(b.Released), Overview: b.Description},
+		ExternalIDs: ids,
+	}
+	return catalog("book", "hardcover", w, map[string]any{"books": []any{book}}, b.Description)
+}
+
+// openLibraryBook is an Open Library work, from a search for its key.
+// Its snapshot has no description: Open Library's search doesn't carry
+// one.
+type openLibraryBook struct {
+	Key    string // OL…W
+	Title  string
+	Author string
+	Year   int
+	Cover  int64
+}
+
+func (b openLibraryBook) work() catalogWork {
+	doc := map[string]any{"key": "/works/" + b.Key, "title": b.Title, "author_name": []string{b.Author},
+		"first_publish_year": b.Year, "cover_i": b.Cover, "edition_count": 3}
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "openlibrary", ID: b.Key, Type: "book", Title: b.Title,
+			ReleaseDate: fuzzy.Date(strconv.Itoa(b.Year)), Hint: b.Author},
+		ExternalIDs: map[string]any{"openlibrary": b.Key},
+	}
+	return catalog("book", "openlibrary", w, map[string]any{"numFound": 1, "start": 0, "docs": []any{doc}}, "")
+}
+
+// aniListMedia is an AniList entry: a manga (fetched as a comic) or an
+// anime entry (a film, or a show's first season).
+type aniListMedia struct {
+	ID          int64
+	Mal         int64
+	Format      string // MANGA, TV, MOVIE…
+	Status      string // FINISHED, RELEASING
+	English     string
+	Romaji      string
+	Native      string
+	Start       [3]int // year, month, day
+	Description string // with AniList's HTML: <br>, <i>
+	Plain       string // the description as shown, tags stripped
+	Episodes    int
+	Chapters    int
+	Volumes     int
+	Staff       string // manga: the story's author
+	Studio      string // anime
+}
+
+func (m aniListMedia) title() (string, string) {
+	if m.English != "" {
+		return m.English, m.Romaji
+	}
+	return m.Romaji, m.Native
+}
+
+func (m aniListMedia) date() string {
+	return fmt.Sprintf("%04d-%02d-%02d", m.Start[0], m.Start[1], m.Start[2])
+}
+
+func (m aniListMedia) raw(kind string) map[string]any {
+	media := map[string]any{
+		"id": m.ID, "idMal": nullIfZero(m.Mal), "type": kind, "format": m.Format, "status": m.Status,
+		"title":       map[string]any{"romaji": m.Romaji, "english": nullIfEmpty(m.English), "native": m.Native},
+		"startDate":   map[string]any{"year": m.Start[0], "month": m.Start[1], "day": m.Start[2]},
+		"description": m.Description,
+		"coverImage":  map[string]any{"extraLarge": fmt.Sprintf("https://s4.anilist.co/file/anilistcdn/media/%s/cover/large/bx%d-demo.png", map[string]string{"MANGA": "manga", "ANIME": "anime"}[kind], m.ID)},
+	}
+	if kind == "MANGA" {
+		media["chapters"], media["volumes"] = nullIfZero(int64(m.Chapters)), nullIfZero(int64(m.Volumes))
+		media["staff"] = map[string]any{"edges": []any{map[string]any{"role": "Story & Art", "node": map[string]any{"name": map[string]any{"full": m.Staff}}}}}
+	} else {
+		media["episodes"] = nullIfZero(int64(m.Episodes))
+		media["studios"] = map[string]any{"nodes": []any{map[string]any{"name": m.Studio}}}
+	}
+	return map[string]any{"Media": media}
+}
+
+func (m aniListMedia) ids() map[string]any {
+	ids := map[string]any{"anilist": m.ID}
+	if m.Mal != 0 {
+		ids["mal"] = m.Mal
+	}
+	return ids
+}
+
+// manga is the entry fetched as a comic.
+func (m aniListMedia) manga() catalogWork {
+	title, original := m.title()
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "anilist", ID: strconv.FormatInt(m.ID, 10), Type: "comic", Title: title,
+			OriginalTitle: original, ReleaseDate: provider.Date(m.date()), Overview: m.Plain, Hint: m.Staff},
+		ExternalIDs: m.ids(),
+	}
+	return catalog("comic", "anilist", w, m.raw("MANGA"), m.Plain)
+}
+
+// anime is the entry fetched as a show, with itself as its only season:
+// what adding one does before its chain is walked.
+func (m aniListMedia) anime() catalogWork {
+	title, original := m.title()
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "anilist", ID: strconv.FormatInt(m.ID, 10), Type: "show", Title: title,
+			OriginalTitle: original, ReleaseDate: provider.Date(m.date()), Overview: m.Plain},
+		ExternalIDs: m.ids(),
+		Seasons: []provider.Season{{Number: 1, Title: title, ReleaseDate: provider.Date(m.date()),
+			ExternalIDs: map[string]any{"anilist": m.ID}}},
+	}
+	return catalog("show", "anilist", w, m.raw("ANIME"), m.Plain)
+}
+
+// film is the entry fetched as a movie.
+func (m aniListMedia) film() catalogWork {
+	title, original := m.title()
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "anilist", ID: strconv.FormatInt(m.ID, 10), Type: "movie", Title: title,
+			OriginalTitle: original, ReleaseDate: provider.Date(m.date()), Overview: m.Plain},
+		ExternalIDs: m.ids(),
+	}
+	return catalog("movie", "anilist", w, m.raw("ANIME"), m.Plain)
+}
+
+// entry is the media as a walk sees it, with its chain relations.
+func (m aniListMedia) entry(edges ...anilist.Edge) anilist.Entry {
+	e := anilist.Entry{ID: m.ID, MalID: m.Mal, Format: m.Format, Status: m.Status, English: m.English, Romaji: m.Romaji,
+		Native: m.Native, Start: provider.Date(m.date()), Edges: edges}
+	if m.Episodes > 0 {
+		n := m.Episodes
+		e.Episodes = &n
+	}
+	return e
+}
+
+// chain is a walked chain of these entries, in order: TV ones are its
+// seasons, the rest its films.
+func chain(media []aniListMedia) *anilist.Chain {
+	ch := &anilist.Chain{Seed: media[0].ID}
+	var prev int64
+	for i, m := range media {
+		var edges []anilist.Edge
+		if prev != 0 {
+			edges = append(edges, anilist.Edge{Rel: "PREQUEL", ID: prev})
+		}
+		if next := media[i+1:]; len(next) > 0 {
+			edges = append(edges, anilist.Edge{Rel: "SEQUEL", ID: next[0].ID})
+		}
+		prev = m.ID
+		e := m.entry(edges...)
+		if m.Format == "TV" {
+			ch.Seasons = append(ch.Seasons, e)
+		} else {
+			ch.Films = append(ch.Films, e)
+		}
+		if m.Status != "FINISHED" {
+			ch.Open = true
+		}
+	}
+	return ch
+}
+
+// igdbGame is an IGDB game, from a games query for its id.
+type igdbGame struct {
+	ID         int64
+	Name       string
+	Released   string // YYYY-MM-DD
+	Summary    string
+	Platforms  [][2]string // name, abbreviation
+	Steam      int64       // its Steam app, if IGDB knows one
+	Collection int64
+	SeriesName string
+}
+
+func (g igdbGame) work() catalogWork {
+	t, _ := time.Parse(time.DateOnly, g.Released)
+	var plats []map[string]any
+	var hint string
+	for i, p := range g.Platforms {
+		plats = append(plats, map[string]any{"name": p[0], "abbreviation": p[1]})
+		if i > 0 {
+			hint += ", "
+		}
+		hint += p[1]
+	}
+	game := map[string]any{
+		"id": g.ID, "name": g.Name, "first_release_date": t.Unix(), "summary": g.Summary,
+		"cover": map[string]any{"image_id": fmt.Sprintf("co%x", g.ID)}, "platforms": plats,
+	}
+	ids := map[string]any{"igdb": g.ID}
+	if g.Steam != 0 {
+		// IGDB's uid is text; Fetch keeps it as it comes.
+		game["external_games"] = []any{
+			map[string]any{"uid": strconv.FormatInt(g.Steam, 10), "external_game_source": 1},
+			map[string]any{"uid": fmt.Sprintf("demo-%d", g.ID), "external_game_source": 5},
+		}
+		ids["steam"] = strconv.FormatInt(g.Steam, 10)
+	}
+	if g.Collection != 0 {
+		game["collections"] = []any{map[string]any{"id": g.Collection, "name": g.SeriesName}}
+		ids["igdb_collection"] = g.Collection
+	}
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "igdb", ID: strconv.FormatInt(g.ID, 10), Type: "game", Title: g.Name,
+			ReleaseDate: provider.Date(g.Released), Overview: g.Summary, Hint: hint},
+		ExternalIDs: ids,
+	}
+	return catalog("game", "igdb", w, []any{game}, g.Summary)
+}
+
+// bggGame is a BoardGameGeek thing, kept as the item's JSON. Its
+// description is escaped as the XML API sends it (&#10; for line breaks).
+type bggGame struct {
+	ID          int64
+	Name        string
+	Year        int
+	Description string // as shown
+	Escaped     string // as sent
+	Players     [2]int
+	Minutes     int
+	Designer    string
+	Expansion   bool
+}
+
+func (g bggGame) work() catalogWork {
+	typ := "boardgame"
+	if g.Expansion {
+		typ = "boardgameexpansion"
+	}
+	item := map[string]any{
+		"type": typ, "id": g.ID, "names": []any{map[string]any{"type": "primary", "value": g.Name}},
+		"yearpublished": strconv.Itoa(g.Year), "description": g.Escaped,
+		"image":      fmt.Sprintf("https://cf.geekdo-images.com/demo%d/pic.jpg", g.ID),
+		"thumbnail":  fmt.Sprintf("https://cf.geekdo-images.com/demo%d/thumb.jpg", g.ID),
+		"minplayers": strconv.Itoa(g.Players[0]), "maxplayers": strconv.Itoa(g.Players[1]),
+		"playingtime": strconv.Itoa(g.Minutes), "minage": "10",
+		"links": []any{map[string]any{"type": "boardgamedesigner", "id": g.ID + 1000, "value": g.Designer}},
+	}
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "bgg", ID: strconv.FormatInt(g.ID, 10), Type: "board_game", Title: g.Name,
+			ReleaseDate: fuzzy.Date(strconv.Itoa(g.Year)), Overview: g.Description, Hint: g.Designer},
+		ExternalIDs: map[string]any{"bgg": g.ID},
+	}
+	return catalog("board_game", "bgg", w, item, g.Description)
+}
+
+// comicVineVolume is a ComicVine volume (a series of issues), from
+// /volume/4050-{id}/.
+type comicVineVolume struct {
+	ID        int64
+	Name      string
+	StartYear int
+	Issues    int
+	Deck      string
+	Publisher string
+	Slug      string
+}
+
+func (v comicVineVolume) work() catalogWork {
+	site := fmt.Sprintf("https://comicvine.gamespot.com/%s/4050-%d/", v.Slug, v.ID)
+	vol := map[string]any{
+		"id": v.ID, "name": v.Name, "start_year": strconv.Itoa(v.StartYear), "count_of_issues": v.Issues, "deck": v.Deck,
+		"site_detail_url": site, "publisher": map[string]any{"name": v.Publisher},
+		"image": map[string]any{"medium_url": fmt.Sprintf("https://comicvine.gamespot.com/a/uploads/scale_medium/demo/%d.jpg", v.ID)},
+	}
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "comicvine", ID: strconv.FormatInt(v.ID, 10), Type: "comic", Title: v.Name,
+			ReleaseDate: fuzzy.Date(strconv.Itoa(v.StartYear)), Overview: v.Deck, Hint: fmt.Sprintf("%s · %d #", v.Publisher, v.Issues)},
+		ExternalIDs: map[string]any{"comicvine": v.ID, "comicvine_url": site},
+	}
+	raw := map[string]any{"error": "OK", "status_code": 1, "number_of_total_results": 1, "results": vol}
+	return catalog("comic", "comicvine", w, raw, v.Deck)
+}
+
+// podcastFeed is a Podcast Index feed, from /podcasts/byfeedid.
+type podcastFeed struct {
+	ID          int64
+	Title       string
+	Author      string
+	URL         string // the feed
+	Description string
+	ITunes      int64
+}
+
+func (f podcastFeed) work() catalogWork {
+	feed := map[string]any{
+		"id": f.ID, "title": f.Title, "author": f.Author, "url": f.URL, "description": f.Description,
+		"image": "https://podcasts.example.com/art/" + strconv.FormatInt(f.ID, 10) + ".jpg", "artwork": "",
+		"itunesId": nullIfZero(f.ITunes), "language": "en", "dead": 0,
+	}
+	ids := map[string]any{"podcastindex": f.ID, "feed_url": f.URL}
+	if f.ITunes != 0 {
+		ids["itunes"] = f.ITunes
+	}
+	w := provider.Work{
+		Candidate: provider.Candidate{Source: "podcastindex", ID: strconv.FormatInt(f.ID, 10), Type: "podcast", Title: f.Title,
+			Overview: f.Description, Hint: f.Author},
+		ExternalIDs: ids,
+	}
+	raw := map[string]any{"status": "true", "feed": feed, "description": "Found matching feed"}
+	return catalog("podcast", "podcastindex", w, raw, f.Description)
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullIfZero(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}

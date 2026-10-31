@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"encoding/json"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -14,6 +15,13 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/bgg"
+	"github.com/mechie/butaca/internal/provider/comicvine"
+	"github.com/mechie/butaca/internal/provider/hardcover"
+	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -95,11 +103,180 @@ func TestSeed(t *testing.T) {
 
 	// Nothing is dated after now.
 	var late int
-	if err := a.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM passes WHERE coalesce(finished, started) > '2026-10-31'`).Scan(&late); err != nil {
+	if err := a.DB.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM passes WHERE coalesce(finished, started) > '2026-10-31')
+		+ (SELECT count(*) FROM plays WHERE date > '2026-10-31') + (SELECT count(*) FROM activity WHERE date > '2026-10-31')`).Scan(&late); err != nil {
 		t.Fatal(err)
 	}
 	if late != 0 {
-		t.Errorf("%d passes are dated after now", late)
+		t.Errorf("%d passes, plays or activity rows are dated after now", late)
+	}
+}
+
+// features are what the demo library must hold so every page and state
+// can be seen: each query counts rows of user 1's (the only user) that
+// show one feature. A new feature adds its data to the seed and a line
+// here; a seed change that drops one fails.
+var features = []struct{ name, query string }{
+	// Where works come from.
+	{"a TMDB movie", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.type = 'movie' AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a TMDB show with seasons", `SELECT count(*) FROM works w WHERE w.parent_id IS NOT NULL AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a Hardcover book", `SELECT count(*) FROM works WHERE external_ids ->> '$.hardcover_slug' IS NOT NULL AND deleted_at IS NULL`},
+	{"an Open Library book", `SELECT count(*) FROM works WHERE external_ids ->> '$.openlibrary' IS NOT NULL AND deleted_at IS NULL`},
+	{"an AniList manga", `SELECT count(*) FROM works WHERE type = 'comic' AND external_ids ->> '$.anilist' IS NOT NULL`},
+	{"a ComicVine volume", `SELECT count(*) FROM works WHERE external_ids ->> '$.comicvine_url' IS NOT NULL`},
+	{"an IGDB game", `SELECT count(*) FROM works WHERE external_ids ->> '$.igdb' IS NOT NULL`},
+	{"a Podcast Index podcast", `SELECT count(*) FROM works WHERE external_ids ->> '$.podcastindex' IS NOT NULL`},
+	{"a BoardGameGeek game", `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' IS NOT NULL AND metadata ->> '$.type' = 'boardgame'`},
+	{"a BoardGameGeek expansion", `SELECT count(*) FROM works WHERE metadata ->> '$.type' = 'boardgameexpansion'`},
+	{"a custom work", `SELECT count(*) FROM works WHERE is_custom AND parent_id IS NULL AND deleted_at IS NULL`},
+	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
+	// What provider works carry.
+	{"a Catalan title", `SELECT count(*) FROM works WHERE titles ->> '$.ca' IS NOT NULL`},
+	{"an original title", `SELECT count(*) FROM works WHERE original_title IS NOT NULL AND parent_id IS NULL`},
+	{"a long description (folded behind More)", `SELECT count(*) FROM works WHERE length(metadata ->> '$.overview') > 160`},
+	{"a description with a bare link", `SELECT count(*) FROM works WHERE metadata ->> '$.overview' LIKE '%https://%'`},
+	{"a provider work with no description", `SELECT count(*) FROM works WHERE external_ids ->> '$.tmdb' IS NOT NULL AND metadata ->> '$.overview' = ''`},
+	{"an IMDb link", `SELECT count(*) FROM works WHERE external_ids ->> '$.imdb' IS NOT NULL`},
+	{"a MyAnimeList link", `SELECT count(*) FROM works WHERE external_ids ->> '$.mal' IS NOT NULL`},
+	{"a Steam store link", `SELECT count(*) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL`},
+	{"an Apple Podcasts link", `SELECT count(*) FROM works WHERE external_ids ->> '$.itunes' IS NOT NULL`},
+	{"links found through Wikidata", `SELECT count(*) FROM works WHERE links ->> '$.imdb' IS NOT NULL AND links_at IS NOT NULL`},
+	{"an anime show walked into its chain", `SELECT count(*) FROM works WHERE metadata ->> '$.anilist_chain' IS NOT NULL`},
+	{"a shared collection (anime show and film)", `SELECT count(*) FROM collections WHERE user_id IS NULL`},
+	// Passes.
+	{"a pass in progress", `SELECT count(*) FROM v_passes WHERE status = 'in_progress' AND NOT ongoing`},
+	{"an ongoing pass", `SELECT count(*) FROM v_passes WHERE ongoing`},
+	{"a paused pass", `SELECT count(*) FROM v_passes WHERE status = 'paused'`},
+	{"a pass given up", `SELECT count(*) FROM v_passes WHERE status = 'dropped'`},
+	{"an unscored finished pass (for /rate)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND score IS NULL`},
+	{"a flagged rewatch", `SELECT count(*) FROM v_passes WHERE is_repeat`},
+	{"a recorded rewatch", `SELECT count(*) FROM v_library WHERE repeated AND pass_count > 1`},
+	{"pass notes", `SELECT count(*) FROM v_passes WHERE notes IS NOT NULL`},
+	{"progress", `SELECT count(*) FROM v_passes WHERE progress IS NOT NULL`},
+	{"a book format", `SELECT count(*) FROM v_passes WHERE format = 'audio'`},
+	{"a film format", `SELECT count(*) FROM v_passes WHERE format = 'cinema'`},
+	{"a game beaten", `SELECT count(*) FROM v_passes WHERE completion = 'beaten'`},
+	{"a game 100%'d", `SELECT count(*) FROM v_passes WHERE completion = '100%'`},
+	{"an endless game", `SELECT count(*) FROM v_passes WHERE completion = 'endless'`},
+	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
+	{"companions", `SELECT count(*) FROM pass_people`},
+	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
+	{"activity with a note", `SELECT count(*) FROM activity WHERE note IS NOT NULL AND deleted_at IS NULL`},
+	{"a season of a show finished and one not", `SELECT count(*) FROM v_library WHERE seasons_done > 0 AND seasons_done < seasons_total`},
+	// Board games.
+	{"a competitive play won", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE pp.is_self AND pp.is_winner`},
+	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},
+	{"a co-op win", `SELECT count(*) FROM plays WHERE outcome = 'coop_win' AND deleted_at IS NULL`},
+	{"a co-op loss", `SELECT count(*) FROM plays WHERE outcome = 'coop_loss'`},
+	{"an unfinished play", `SELECT count(*) FROM plays WHERE outcome = 'unfinished'`},
+	{"a board game score", `SELECT count(*) FROM library_entries WHERE score IS NOT NULL`},
+	// Around the entries.
+	{"a backlog of several types", `SELECT count(DISTINCT type) - 3 FROM v_library WHERE in_backlog`},
+	{"tags", `SELECT count(*) FROM entry_tags`},
+	{"a recommendation by a person", `SELECT count(*) FROM recommendations WHERE person_id IS NOT NULL`},
+	{"a recommendation by something else", `SELECT count(*) FROM recommendations WHERE free_text IS NOT NULL`},
+	{"a series", `SELECT count(*) FROM collections WHERE kind = 'series' AND user_id IS NOT NULL`},
+	{"a franchise", `SELECT count(*) FROM collections WHERE kind = 'franchise'`},
+	{"a creator", `SELECT count(*) FROM collections WHERE kind = 'creator'`},
+	{"a custom collection with notes", `SELECT count(*) FROM collections WHERE kind = 'custom' AND notes IS NOT NULL`},
+	{"a person with notes", `SELECT count(*) FROM people WHERE notes IS NOT NULL AND deleted_at IS NULL`},
+	{"an alias", `SELECT count(*) FROM person_aliases`},
+	{"an alias for a group", `SELECT count(*) FROM (SELECT alias FROM person_aliases GROUP BY alias HAVING count(*) > 1)`},
+	{"a merged person", `SELECT count(*) FROM people WHERE merged_into IS NOT NULL`},
+	{"this year's ranking", `SELECT count(*) FROM year_ranks WHERE year = 2026`},
+	{"saved views", `SELECT count(*) - 1 FROM saved_views`},
+	{"an edit to undo", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update' AND json_extract(after, '$.notes') IS NOT NULL`},
+	{"an entry in the Trash", `SELECT count(*) FROM library_entries WHERE deleted_at IS NOT NULL AND merged_into IS NULL`},
+	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
+	{"a play in the Trash", `SELECT count(*) FROM plays WHERE deleted_at IS NOT NULL`},
+	// Imports, matching, Steam.
+	{"a Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
+	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},
+	{"a match pending", `SELECT count(*) FROM matches WHERE status = 'pending'`},
+	{"matches in review", `SELECT count(*) - 1 FROM matches WHERE status = 'review'`},
+	{"a match accepted by the job", `SELECT count(*) FROM matches WHERE status = 'accepted' AND decided_by = 'auto'`},
+	{"a match accepted by the user", `SELECT count(*) FROM matches WHERE status = 'accepted' AND decided_by = 'user'`},
+	{"a match kept custom", `SELECT count(*) FROM matches WHERE status = 'kept_custom'`},
+	{"a match failed", `SELECT count(*) FROM matches WHERE status = 'failed' AND error IS NOT NULL`},
+	{"a match with a note", `SELECT count(*) FROM matches WHERE status = 'review' AND error IS NOT NULL`},
+	{"an anime match with its seasons proposed", `SELECT count(*) FROM matches WHERE proposal ->> '$.chain' IS NOT NULL`},
+	{"an anime TMDB work to move to AniList", `SELECT count(*) FROM matches WHERE status = 'review' AND hints ->> '$.from_tmdb' = 1`},
+	{"an entry merged into another", `SELECT count(*) FROM library_entries WHERE merged_into IS NOT NULL`},
+	{"a Steam ID", `SELECT count(*) FROM users WHERE steam_id IS NOT NULL`},
+	{"a Steam game tracked", `SELECT count(*) FROM steam_games g WHERE EXISTS (SELECT 1 FROM works w WHERE CAST(w.external_ids ->> '$.steam' AS TEXT) = CAST(g.app_id AS TEXT))`},
+	{"a Steam game in the inbox", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010`},
+	{"a Steam game never played", `SELECT count(*) FROM steam_games WHERE minutes = 0 AND igdb_id IS NOT NULL AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
+	{"a Steam game ignored", `SELECT count(*) FROM steam_games WHERE ignored_at IS NOT NULL`},
+	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
+	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
+}
+
+func TestSeedFeatures(t *testing.T) {
+	s, u := newStore(t)
+	if err := Seed(t.Context(), s, u, time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range features {
+		var n int
+		if err := s.DB.QueryRowContext(t.Context(), f.query).Scan(&n); err != nil {
+			t.Errorf("%s: %v", f.name, err)
+			continue
+		}
+		if n <= 0 {
+			t.Errorf("the demo has no %s", f.name)
+		}
+	}
+}
+
+// Each provider's snapshots are in the shape its Describe reads, so the
+// entry pages show the descriptions the seed wrote. All of them, but
+// those that have none (Open Library's, a walked anime show's, and the
+// TMDB film left without one).
+func TestSeedDescriptions(t *testing.T) {
+	s, u := newStore(t)
+	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
+		t.Fatal(err)
+	}
+	describe := map[string]func(json.RawMessage) string{
+		"tmdb": tmdb.Describe, "hardcover": hardcover.Describe, "anilist": anilist.Describe, "comicvine": comicvine.Describe,
+		"podcastindex": podcastindex.Describe, "bgg": bgg.Describe, "igdb": igdb.Describe,
+	}
+	rows, err := s.DB.QueryContext(t.Context(), `SELECT w.title, w.external_ids, coalesce(w.metadata, '')
+		FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.deleted_at IS NULL AND NOT w.is_custom AND w.external_ids ->> '$.openlibrary' IS NULL
+			AND w.metadata ->> '$.anilist_chain' IS NULL AND w.title <> 'Second Breakfast Club'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]int{}
+	for rows.Next() {
+		var title, ids, meta string
+		if err := rows.Scan(&title, &ids, &meta); err != nil {
+			t.Fatal(err)
+		}
+		var ext map[string]any
+		if err := json.Unmarshal([]byte(ids), &ext); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for src, d := range describe {
+			if ext[src] != nil && d(json.RawMessage(meta)) != "" {
+				found = true
+				seen[src]++
+			}
+		}
+		if !found {
+			t.Errorf("%s: no description in its snapshot", title)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for src := range describe {
+		if seen[src] == 0 {
+			t.Errorf("no %s work with a description", src)
+		}
 	}
 }
 
@@ -112,7 +289,7 @@ func TestSeedCovers(t *testing.T) {
 	if err := Seed(t.Context(), s, u, time.Now(), dir); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.DB.QueryContext(t.Context(), `SELECT title, type, coalesce(cover_path, '') FROM works WHERE parent_id IS NULL`)
+	rows, err := s.DB.QueryContext(t.Context(), `SELECT title, type, coalesce(cover_path, '') FROM works WHERE parent_id IS NULL AND deleted_at IS NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}

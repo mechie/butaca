@@ -390,18 +390,28 @@ saves a screenshot and the page's HTML under
 CI uploads them. No test reaches a real provider: the keyless ones (Open
 Library, AniList) point at a closed local port unless a test starts a fake.
 
-`internal/demo` seeds an invented library (every type, two years of
-history, a backlog, plays, people, and generated stand-in covers at the
-sizes and formats each provider sends) with dates relative to today, so
-pages can be looked at with realistic data and no personal data;
-`cmd/butaca-demo` runs it, and runs the header-adding proxy `make demo`
-uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts on
+`internal/demo` seeds an invented library meant to exercise every
+feature, so pages can be looked at, tested and designed with realistic
+data and no personal data: works shaped as each provider's fetch stores
+them (descriptions, links elsewhere, Catalan and original titles, TMDB
+seasons, an AniList chain linked through Wikidata) beside custom ones,
+two years of history in every state, a backlog, plays, people and
+aliases, collections, rankings, a Keep and an AntennaPod import with the
+review queue in every state, a Steam library, the Trash, and generated
+stand-in covers at the sizes and formats each provider sends. Dates are
+relative to today. Its test lists the features the data must show
+(`features` in `demo_test.go`); a change that adds a feature or state
+adds its data there, as it adds an e2e test. `cmd/butaca-demo` runs it,
+and runs the header-adding proxy `make demo` uses in place of Tailscale
+Serve. The tour (`e2e/tour_test.go`) starts on
 that library, follows links until it has reached every GET route in
 `internal/web/routes.go`, and fails on errors, sideways scrolling,
 unlabelled fields, images without alt text, pages without an `h1`, and
 tap targets under 44px (counting the invisible hit areas in `app.css`,
 "Tap targets"; links in running text and chart bars are exempt); a new
-route needs a link the tour can follow, or a place in `tourSkip`. With
+route needs a link the tour can follow, or a place in `tourSkip`;
+`tourEntries` and `tourEvery` pick the entry and review pages that are
+each a different case. With
 `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also saves a viewport and
 a full-page screenshot of each page per setup, and `report.txt`.
 

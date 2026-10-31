@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,7 +10,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/bgg"
+	"github.com/mechie/butaca/internal/provider/comicvine"
+	"github.com/mechie/butaca/internal/provider/hardcover"
+	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -178,21 +185,35 @@ func tmdbURL(typ, id string) string {
 	return fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id)
 }
 
+// describers read a work's description from the snapshot a provider's
+// Fetch returned (works.metadata), no request made. Each package's
+// Describe returns "" for a snapshot it doesn't recognise, such as another
+// provider's. They don't depend on the provider being configured: the
+// snapshot is stored either way, and goes when its data must.
+var describers = []struct {
+	source   string
+	describe func(json.RawMessage) string
+}{
+	{"tmdb", tmdb.Describe}, {"hardcover", hardcover.Describe}, {"anilist", anilist.Describe},
+	{"comicvine", comicvine.Describe}, {"podcastindex", podcastindex.Describe}, {"bgg", bgg.Describe},
+	{"igdb", igdb.Describe},
+}
+
 // describe returns the description of an entry's work from its stored
-// snapshot (provider.Describer), no request made: asked of each source
-// with an ID for the work, as a work can carry several (an anime's TMDB
-// link) while its snapshot is one source's. "" when none has one.
+// snapshot: asked of each provider with an ID for the work, as a work can
+// carry several (an anime's TMDB link) while its snapshot is one
+// source's. "" when none has one (Open Library's snapshots, and walked
+// anime shows', never do).
 func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
 	raw, err := s.store.EntryMetadata(r.Context(), userID(r), e.ID)
 	if err != nil || raw == nil {
 		return "", err
 	}
-	for _, src := range s.Sources {
-		d, ok := src.(provider.Describer)
-		if !ok || e.Work.ExternalIDs[src.ID()] == nil {
+	for _, d := range describers {
+		if e.Work.ExternalIDs[d.source] == nil {
 			continue
 		}
-		if text := d.Describe(raw); text != "" {
+		if text := d.describe(raw); text != "" {
 			return text, nil
 		}
 	}

@@ -86,7 +86,7 @@ func TestFetch(t *testing.T) {
 	if w.ReleaseDate != "2021-04-12" || w.Hint != "Rin Sato, Kai Mori · 7 vol." || w.ExternalIDs["anilist"] != int64(9001) || w.ExternalIDs["mal"] != int64(19001) {
 		t.Errorf("%+v %v", w.Candidate, w.ExternalIDs)
 	}
-	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+	if got := Describe(w.Raw); got == "" || got != w.Overview {
 		t.Errorf("Describe: %q, want %q", got, w.Overview)
 	}
 	if _, err := s.Fetch(t.Context(), "comic", "1"); err == nil {
@@ -137,7 +137,7 @@ func TestFetchAnimeShow(t *testing.T) {
 	if se := w.Seasons[0]; se.Number != 1 || se.Title != "The Wind Library" || se.ExternalIDs["anilist"] != int64(7001) || se.ReleaseDate != "2022-10-07" {
 		t.Errorf("season %+v", se)
 	}
-	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+	if got := Describe(w.Raw); got == "" || got != w.Overview {
 		t.Errorf("Describe: %q, want %q", got, w.Overview)
 	}
 	if _, err := s.Fetch(t.Context(), "show", "1"); err == nil {

@@ -158,7 +158,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 }
 
 // Describe returns the feed's description in a stored Fetch.
-func (s *Source) Describe(raw json.RawMessage) string {
+func Describe(raw json.RawMessage) string {
 	var d struct {
 		Feed struct {
 			Description string `json:"description"`
