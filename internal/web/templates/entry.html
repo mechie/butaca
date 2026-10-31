@@ -15,6 +15,7 @@
   </p>
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
   {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
+  {{with .Data.AlsoOn}}<p class="muted also-on">{{t "entry.also_on"}} {{range $i, $l := .}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="noreferrer">{{t (printf "provider.%s" $l.Provider)}}</a>{{end}}</p>{{end}}
 </header>
 
 {{/* What the top buttons offer depends on where the item stands: while a

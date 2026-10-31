@@ -86,6 +86,7 @@ demo:
 	{ env -i PATH="$$PATH" HOME="$$HOME" BUTACA_ADDR=127.0.0.1:8081 BUTACA_DATA_DIR=$$dir/data \
 		BUTACA_BACKUP_DIR=$$dir/backups BUTACA_ALLOWED_LOGINS=demo@example.com \
 		BUTACA_OPENLIBRARY_API_BASE=http://127.0.0.1:9 BUTACA_ANILIST_API_BASE=http://127.0.0.1:9 \
+		BUTACA_WIKIDATA_API_BASE=http://127.0.0.1:9 \
 		$$dir/butaca serve & } && app=$$! && \
 	trap "kill $$app 2>/dev/null; rm -rf $$dir" EXIT INT TERM && \
 	sleep 1 && $$dir/butaca-demo -proxy 127.0.0.1:8080 -to 127.0.0.1:8081

@@ -26,7 +26,10 @@ Matching those works to providers is in (`-match`, `internal/match`, the
 `/review` queue; merges in `internal/store/merge.go`); anime works go to
 AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
-twelve acceptance questions have a UI path. Collections are in (by hand
+twelve acceptance questions have a UI path. Wikidata links AniList anime to TMDB and IMDb (`works.links`,
+`internal/provider/wikidata`; decision "Wikidata links anime to TMDB",
+which also records the other second sources researched and rejected).
+Collections are in (by hand
 and from the Keep import; shared ones from AniList anime chains, TMDB and
 Hardcover ones later). The Steam
 import is in (daily sync, inbox, hours onto first playthroughs), and so is

@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 
 	"github.com/mechie/butaca/internal/store"
@@ -31,20 +32,61 @@ var providers = map[string]providerInfo{
 	"comicvine":    {Home: "https://comicvine.gamespot.com/"},
 	"podcastindex": {Home: "https://podcastindex.org/", Logo: "brands/podcastindex.svg"},
 	"bgg":          {Home: "https://boardgamegeek.com/"},
+	"wikidata":     {Home: "https://www.wikidata.org/"}, // links anime to TMDB; CC0
 }
 
-// sourceLink is a work's page at the provider it came from: credit where
-// a provider asks for it (ComicVine requires it, Open Library appreciates
-// it), and handy everywhere else.
+// sourceLink is a work's page at another site.
 type sourceLink struct {
 	Provider string
 	URL      string
 }
 
-// sourceFor builds the link from a work's external IDs; ok is false for
-// custom works and providers without stable public pages for an ID
-// (IGDB's pages use slugs Butaca doesn't keep).
+// sourceFor is the work's page at the provider it came from: credit where
+// a provider asks for it (ComicVine requires it, Open Library appreciates
+// it), and handy everywhere else. ok is false for custom works and
+// providers without stable public pages for an ID (IGDB's pages use slugs
+// Butaca doesn't keep).
 func sourceFor(w store.Work) (sourceLink, bool) {
+	for _, l := range pagesFor(w) {
+		if l.source {
+			return l.sourceLink, true
+		}
+	}
+	return sourceLink{}, false
+}
+
+// maxAlsoOn caps the "Also on" links: a short line, not a directory.
+const maxAlsoOn = 4
+
+// alsoOn are the work's pages at sites other than its source, in a fixed
+// order: IDs the source reported (an IMDb ID from TMDB, a MyAnimeList ID
+// from AniList, a Steam app from IGDB) or Wikidata found (works.links).
+// Only sites with public pages a person would read; never Wikidata's own.
+func alsoOn(w store.Work) []sourceLink {
+	src, _ := sourceFor(w)
+	var out []sourceLink
+	for _, l := range pagesFor(w) {
+		if l.Provider == src.Provider || len(out) == maxAlsoOn {
+			continue
+		}
+		out = append(out, l.sourceLink)
+	}
+	return out
+}
+
+type sitePage struct {
+	sourceLink
+	source bool // a provider Butaca fetches from: can be the work's source
+}
+
+var (
+	imdbTitle = regexp.MustCompile(`^tt[0-9]{1,10}$`)
+	numeric   = regexp.MustCompile(`^[0-9]{1,12}$`)
+)
+
+// pagesFor lists the work's pages it has IDs for: the providers Butaca
+// fetches from first (the first is its source), then other sites.
+func pagesFor(w store.Work) []sitePage {
 	ids := w.ExternalIDs
 	id := func(k string) string {
 		switch v := ids[k].(type) {
@@ -55,33 +97,83 @@ func sourceFor(w store.Work) (sourceLink, bool) {
 		}
 		return ""
 	}
-	switch {
-	case id("tmdb") != "":
-		kind := "movie"
-		if w.Type == "show" {
-			kind = "tv"
+	// linked is an ID from external_ids, else Wikidata's first.
+	linked := func(k string) string {
+		if v := id(k); v != "" {
+			return v
 		}
-		return sourceLink{"tmdb", fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id("tmdb"))}, true
-	case id("hardcover_slug") != "":
-		return sourceLink{"hardcover", "https://hardcover.app/books/" + id("hardcover_slug")}, true
-	case id("openlibrary") != "":
-		return sourceLink{"openlibrary", "https://openlibrary.org/works/" + id("openlibrary")}, true
-	case id("anilist") != "":
+		if l := w.Links[k]; len(l) > 0 {
+			switch v := l[0].(type) {
+			case float64:
+				return strconv.FormatInt(int64(v), 10)
+			case string:
+				return url.PathEscape(v)
+			}
+		}
+		return ""
+	}
+	var out []sitePage
+	add := func(source bool, provider, u string) {
+		out = append(out, sitePage{sourceLink{provider, u}, source})
+	}
+	screen := w.Type == "show" || w.Type == "movie"
+	if v := id("tmdb"); v != "" {
+		add(true, "tmdb", tmdbURL(w.Type, v))
+	}
+	if v := id("hardcover_slug"); v != "" {
+		add(true, "hardcover", "https://hardcover.app/books/"+v)
+	}
+	if v := id("openlibrary"); v != "" {
+		add(true, "openlibrary", "https://openlibrary.org/works/"+v)
+	}
+	if v := id("anilist"); v != "" {
 		kind := "manga"
-		if w.Type == "show" || w.Type == "movie" {
+		if screen {
 			kind = "anime"
 		}
-		return sourceLink{"anilist", fmt.Sprintf("https://anilist.co/%s/%s", kind, id("anilist"))}, true
-	case id("comicvine") != "":
-		if u, ok := ids["comicvine_url"].(string); ok && len(u) > 8 && u[:8] == "https://" {
-			return sourceLink{"comicvine", u}, true
-		}
-		return sourceLink{"comicvine", "https://comicvine.gamespot.com/volume/4050-" + id("comicvine") + "/"}, true
-	case id("podcastindex") != "":
-		return sourceLink{"podcastindex", "https://podcastindex.org/podcast/" + id("podcastindex")}, true
-	case id("bgg") != "":
-		// Expansions too: boardgamegeek.com/boardgame/<id> finds any thing.
-		return sourceLink{"bgg", "https://boardgamegeek.com/boardgame/" + id("bgg")}, true
+		add(true, "anilist", fmt.Sprintf("https://anilist.co/%s/%s", kind, v))
 	}
-	return sourceLink{}, false
+	if v := id("comicvine"); v != "" {
+		if u, ok := ids["comicvine_url"].(string); ok && len(u) > 8 && u[:8] == "https://" {
+			add(true, "comicvine", u)
+		} else {
+			add(true, "comicvine", "https://comicvine.gamespot.com/volume/4050-"+v+"/")
+		}
+	}
+	if v := id("podcastindex"); v != "" {
+		add(true, "podcastindex", "https://podcastindex.org/podcast/"+v)
+	}
+	if v := id("bgg"); v != "" {
+		// Expansions too: boardgamegeek.com/boardgame/<id> finds any thing.
+		add(true, "bgg", "https://boardgamegeek.com/boardgame/"+v)
+	}
+	// Other sites, by IDs the source reported or Wikidata found.
+	if v := linked("tmdb"); v != "" && id("tmdb") == "" && numeric.MatchString(v) && screen {
+		add(false, "tmdb", tmdbURL(w.Type, v))
+	}
+	if v := linked("imdb"); imdbTitle.MatchString(v) {
+		add(false, "imdb", "https://www.imdb.com/title/"+v+"/")
+	}
+	if v := id("mal"); numeric.MatchString(v) {
+		kind := "manga"
+		if screen {
+			kind = "anime"
+		}
+		add(false, "mal", fmt.Sprintf("https://myanimelist.net/%s/%s", kind, v))
+	}
+	if v := id("steam"); numeric.MatchString(v) && w.Type == "game" {
+		add(false, "steam", "https://store.steampowered.com/app/"+v+"/")
+	}
+	if v := id("itunes"); numeric.MatchString(v) && w.Type == "podcast" {
+		add(false, "apple_podcasts", "https://podcasts.apple.com/podcast/id"+v)
+	}
+	return out
+}
+
+func tmdbURL(typ, id string) string {
+	kind := "movie"
+	if typ == "show" {
+		kind = "tv"
+	}
+	return fmt.Sprintf("https://www.themoviedb.org/%s/%s", kind, id)
 }

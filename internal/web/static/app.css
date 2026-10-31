@@ -120,10 +120,11 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
 .card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
 /* Links alone in a paragraph or list item ("Back", "Whole backlog",
-   Settings' lists): the pad reaches past the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a,
+   Settings' lists), and an item's "Also on" links: the pad reaches past
+   the text, not over other links. */
+main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a,
 .brand, .bar-head a, table.numbers a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .brand::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
+main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .brand::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));

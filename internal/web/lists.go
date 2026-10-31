@@ -514,6 +514,9 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		}
 		status = append(status, st)
 	}
+	if s.Wikidata != nil {
+		status = append(status, credit{Status: s.Wikidata.Status(), providerInfo: providers["wikidata"]})
+	}
 	steam, err := s.steamSettings(r.Context(), r)
 	if err != nil {
 		s.fail(w, r, err)
