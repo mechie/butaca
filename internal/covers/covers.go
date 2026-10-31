@@ -245,9 +245,9 @@ func writeTemp(dir string, body []byte) (string, error) {
 // ShrinkFile saves a shrunk copy of an existing cover, with its
 // thumbnail, under a new name; the old file stays until Remove. A cover
 // that is already shrunk (it has a thumbnail) is left alone and its own
-// name returned.
+// name returned. Covers still named by work ID are renamed this way.
 func (s *Store) ShrinkFile(name string) (string, error) {
-	if !FileName.MatchString(name) {
+	if !FileName.MatchString(name) && !idName.MatchString(name) {
 		return "", fmt.Errorf("not a cover name: %q", name)
 	}
 	if t := Thumb(name); t != name {
@@ -255,7 +255,7 @@ func (s *Store) ShrinkFile(name string) (string, error) {
 			return name, nil
 		}
 	}
-	body, err := os.ReadFile(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName
+	body, err := os.ReadFile(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName or idName
 	if err != nil {
 		return "", err
 	}
@@ -265,11 +265,11 @@ func (s *Store) ShrinkFile(name string) (string, error) {
 // Remove deletes a cover file and its thumbnail; ones already gone are
 // fine.
 func (s *Store) Remove(name string) error {
-	if !FileName.MatchString(name) {
+	if !FileName.MatchString(name) && !idName.MatchString(name) {
 		return fmt.Errorf("not a cover name: %q", name)
 	}
 	for _, f := range []string{name, Thumb(name)} {
-		if err := os.Remove(filepath.Join(s.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- built from a name that matched FileName
+		if err := os.Remove(filepath.Join(s.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) { // #nosec G703 -- built from a name that matched FileName or idName
 			return err
 		}
 	}
@@ -278,6 +278,10 @@ func (s *Store) Remove(name string) error {
 
 // FileName matches the names Download gives covers (and older ones).
 var FileName = regexp.MustCompile(`^[a-z2-7]{26}\.(jpg|png|webp|gif)$`)
+
+// idName matches covers named by work ID, from before random names. They
+// aren't served; ShrinkFile gives them a FileName.
+var idName = regexp.MustCompile(`^[0-9]+\.(jpg|png|webp|gif)$`)
 
 // thumbName matches a thumbnail's name: its cover's, ending -t.jpg.
 var thumbName = regexp.MustCompile(`^([a-z2-7]{26})-t\.jpg$`)
