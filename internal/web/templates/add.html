@@ -20,6 +20,7 @@
   </div>
 </form>
 
+{{with .Data.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
 {{with .Data.Problem}}<p class="muted" role="status">{{t .}}</p>{{end}}
 
 {{with .Data.Results}}
@@ -49,7 +50,10 @@
 </ul>
 {{end}}
 
-<details{{if or .Data.Manual (not .Data.Sources) .Data.Problem}} open{{end}}>
+{{/* Open when it's the way forward: after a failed save or search, or for
+   a type no provider covers. With no type picked yet, the search's
+   chips come first, so this waits. */}}
+<details{{if or .Data.Manual .Data.Problem (and $type (not .Data.Sources))}} open{{end}}>
   <summary>{{if .Data.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
   <form method="post" action="/add" class="stack">
     {{with .Data.Duplicates}}
@@ -60,10 +64,13 @@
       <input type="hidden" name="confirm" value="1">
     </div>
     {{end}}
+    {{/* The type picked above carries over, folded away; it can still be changed. */}}
+    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary>{{t "add.type"}}: <strong>{{typ $type}}</strong> · {{t "action.change"}}</summary>{{end}}
     <fieldset class="chips{{if eq .Field "type"}} invalid{{end}}">
       <legend>{{t "add.type"}}</legend>
       {{range .Data.Types}}<label class="chip"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
     </fieldset>
+    {{if and $type (ne .Field "type")}}</details>{{end}}
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
       <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"></label>
     <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>

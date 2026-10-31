@@ -49,6 +49,14 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 // addForm is step one of adding something: what it is. With a type and
 // a query it searches that type's provider; adding by hand is always
 // there too. Step two is the log sheet (or nothing, for the backlog).
+// mainSource is the provider that covers each type best. When it isn't
+// set up (no key), the add page says so: a search then finds only what
+// another provider happens to cover (anime films on AniList, say).
+var mainSource = map[string]string{
+	"movie": "tmdb", "show": "tmdb", "game": "igdb", "comic": "comicvine",
+	"podcast": "podcastindex", "board_game": "bgg",
+}
+
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -61,6 +69,9 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Results": results, "Problem": problem}
 	if src != nil {
 		data["Source"] = src.ID()
+	}
+	if main := mainSource[typ]; main != "" && s.source(main) == nil {
+		data["Missing"] = main
 	}
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
@@ -197,6 +208,22 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The top actions act on the current pass: the newest in progress,
+	// else the newest paused (passes come newest first). Finished says
+	// whether starting now would be a repeat.
+	var active *store.Pass
+	activeCount, finished := 0, false
+	for i := range passes {
+		switch passes[i].Status {
+		case "in_progress", "paused":
+			activeCount++
+			if active == nil || active.Status == "paused" && passes[i].Status == "in_progress" {
+				active = &passes[i]
+			}
+		case "done":
+			finished = true
+		}
+	}
 	var plays []store.Play
 	playDefaults := url.Values{}
 	dateForm(playDefaults, "date", fuzzy.DayOf(s.today(r)))
@@ -232,6 +259,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
 		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source,
+		"Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
 }
 
@@ -497,7 +525,22 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p.Form = f
+	if err := s.previousPass(r, p, id, formID(f, "season"), 0, ""); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+}
+
+// previousPass puts the pass before this one (passID, 0 for a new one)
+// on the log sheet's page as Previous: the sheet names it rather than
+// asking whether this is a repeat.
+func (s *server) previousPass(r *http.Request, p *page, entryID, seasonID, passID int64, date fuzzy.Date) error {
+	prev, ok, err := s.store.PreviousPass(r.Context(), userID(r), entryID, seasonID, passID, date)
+	if ok {
+		p.Data["Previous"] = prev
+	}
+	return err
 }
 
 // passInput reads the log sheet.
@@ -551,6 +594,10 @@ func (s *server) log(w http.ResponseWriter, r *http.Request) {
 		err = s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
 	}
 	if err != nil {
+		if perr := s.previousPass(r, p, id, in.SeasonID, 0, ""); perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
@@ -609,6 +656,11 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 	f.Set("companions", strings.Join(names, ", "))
 	p.Form = f
 	p.Data["Pass"] = ps
+	key := store.PassInput{Started: ps.Started, Finished: ps.Finished}
+	if err := s.previousPass(r, p, ps.EntryID, ps.SeasonID, ps.ID, key.Key()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.renderPage(w, r, http.StatusOK, "pass_form", p)
 }
 
@@ -640,6 +692,10 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		err = s.store.UpdatePass(ctx, u, id, in)
 	}
 	if err != nil {
+		if perr := s.previousPass(r, p, ps.EntryID, in.SeasonID, id, in.Key()); perr != nil {
+			s.fail(w, r, perr)
+			return
+		}
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}

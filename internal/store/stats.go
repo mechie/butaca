@@ -300,13 +300,18 @@ func (s *Store) Recommenders(ctx context.Context, userID int64) ([]Recommender, 
 
 // repeatPasses is a CTE named rp: the user's passes, each with rep set
 // when it is a repeat (marked so, or with an earlier pass of the same
-// work or season).
-const repeatPasses = `rp AS (
+// work or season) and unlogged set when it stands for an earlier time
+// that isn't recorded: marked, and the first recorded pass. A marked
+// pass after a recorded one adds no time (saving clears such marks;
+// older data may still have them).
+const repeatPasses = `rp0 AS (
 	SELECT p.id, p.entry_id, p.season_work_id, p.is_repeat,
-		p.is_repeat = 1 OR EXISTS (SELECT 1 FROM v_passes q
+		EXISTS (SELECT 1 FROM v_passes q
 			WHERE q.entry_id = p.entry_id AND q.season_work_id IS p.season_work_id
-			  AND (coalesce(q.started, q.finished, ''), q.id) < (coalesce(p.started, p.finished, ''), p.id)) AS rep
-	FROM v_passes p WHERE p.user_id = ?)`
+			  AND (coalesce(q.started, q.finished, ''), q.id) < (coalesce(p.started, p.finished, ''), p.id)) AS later
+	FROM v_passes p WHERE p.user_id = ?),
+rp AS (SELECT id, entry_id, season_work_id, is_repeat, is_repeat = 1 OR later AS rep,
+	is_repeat = 1 AND NOT later AS unlogged FROM rp0)`
 
 // RepeatShare is how many passes touched a year (Year 0: all passes)
 // and how many of them were repeats.
@@ -337,8 +342,8 @@ func (s *Store) RepeatShares(ctx context.Context, userID int64) (years []RepeatS
 }
 
 // Repeated is a work or a show's season consumed more than once. Times
-// is a lower bound: its passes plus the earlier passes marked as
-// unrecorded.
+// is a lower bound: its passes, plus one when the first of them is
+// marked as a repeat (an earlier time that isn't recorded).
 type Repeated struct {
 	EntryID int64
 	Type    string
@@ -362,7 +367,7 @@ func (s *Store) MostRepeated(ctx context.Context, userID int64, year, limit int)
 		return x, r.Scan(&x.EntryID, &x.Type, &x.Title, &x.Season, &x.Times)
 	}, `WITH `+repeatPasses+`
 	SELECT rp.entry_id, w.type, `+shownTitle(ctx, "w")+`, coalesce(s.title, ''),
-		count(*) + sum(rp.is_repeat) AS times
+		count(*) + sum(rp.unlogged) AS times
 	FROM rp
 	JOIN library_entries e ON e.id = rp.entry_id
 	JOIN works w ON w.id = e.work_id

@@ -140,6 +140,22 @@ func TestRateLimitBeyondDeadline(t *testing.T) {
 	}
 }
 
+// A failure we back off from (here a refused connection) isn't the
+// provider asking us to wait: running out of time says what failed.
+func TestBackoffBeyondDeadlineIsNoRateLimit(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	c, clock := testClient(t, Limits{}, nil)
+	clock.now = time.Now()
+	ctx, cancel := context.WithDeadline(t.Context(), clock.now.Add(10*time.Millisecond))
+	defer cancel()
+	_, err := c.Do(ctx, Request{URL: url})
+	if err == nil || errors.Is(err, ErrRateLimited) {
+		t.Fatalf("got %v, want the connection error", err)
+	}
+}
+
 func TestBreaker(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

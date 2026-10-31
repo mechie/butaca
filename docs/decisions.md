@@ -110,7 +110,8 @@ review, linked from the year page): read-only queries in
 - **Board game co-players are companions**, for plays the user was at.
   Repeats leave board games out (plays are replays by nature). Repeats
   are a pass marked `is_repeat` or one with an earlier pass of the same
-  work or season; "times" is passes plus those marks, a lower bound.
+  work or season; "times" is passes plus one when the first is marked,
+  a lower bound.
 - **Shipped before the score backfill**: the spread shows from 10
   scored items, a recommender's average from 3 scored picks; below
   that the page says so and links to `/rate`. Coverage counts what
@@ -913,7 +914,11 @@ and raw text. Normalising drops the leading `~`, case and spacing
 ### 2026-10-23: `passes.is_repeat`
 Lists say "rewatch"/"reread" for items whose earlier pass was never
 recorded. A flag keeps that fact without inventing a pass, and "consumed
-more than once" counts it.
+more than once" counts it. It only means something on the first recorded
+pass of a work or season: saving a pass with an earlier one clears it,
+and the log sheet shows "A rewatch · last watched <date>" there instead
+of the checkbox, which invited marking every rewatch and counting it
+twice (2026-10-31).
 
 ### 2026-10-23: Aliases can name groups
 Shorthand like "parents" or a friend-group code means several people, and

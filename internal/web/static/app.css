@@ -104,6 +104,28 @@ nav.tabs a.add { color: var(--accent); font-weight: 700; }
 
 footer { margin-top: 3rem; font-size: 0.8rem; }
 
+/* For screen readers only: e.g. Home's h1, which the eye gets from the tab bar. */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Tap targets. A row or card is one target: its title link's ::after
+   covers it, and the controls in it sit above that. Short links that
+   can't grow without moving the layout (a year, a bar's label, a table
+   cell, the brand) get an invisible hit area of at least 44x44 around
+   them instead. The e2e tour measures both. */
+.row, .card { position: relative; }
+.row > a.title::after, .card > a.title::after { content: ""; position: absolute; inset: 0; }
+.row :is(button, .button, a:not(.title), input, select, summary, .handle),
+.card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
+.brand, nav.years a, .bar-head a, table.numbers a, button.small, .button.small { position: relative; }
+.brand::after, nav.years a::after, .bar-head a::after, table.numbers a::after, button.small::after, .button.small::after {
+  content: ""; position: absolute;
+  top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
+  left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
+}
+
 /* Lists of items. */
 .rows { list-style: none; margin: 0; padding: 0; }
 .row, .card, .pass {
@@ -116,6 +138,10 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 .title { font-weight: 600; text-decoration: none; color: var(--fg); flex: 1 1 60%; }
 .meta { color: var(--muted); font-size: 0.88rem; flex-basis: 100%; order: 3; }
 .card .meta, .item .meta { display: block; }
+/* A card's score sits in its top corner, as a row's sits beside the title. */
+.card > .score { position: absolute; top: 0.75rem; right: 0.75rem; }
+.card > .title { display: block; }
+.card:has(> .score) > .title { padding-right: 2.75rem; }
 .years { color: var(--muted); font-size: 0.85rem; order: 4; }
 .score {
   display: inline-block; min-width: 2rem; text-align: center; font-weight: 700;
@@ -196,18 +222,24 @@ details > summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
 .chip { display: inline-flex; flex-direction: row; position: relative; font-weight: 400; }
 .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .chip span, a.chip {
-  display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.8rem;
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 0.8rem;
   border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--fg); text-decoration: none;
 }
 .chip input:checked + span, a.chip[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.scores { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.scores legend { width: 100%; }
-.scores .chip span { min-width: 2.6rem; justify-content: center; padding: 0 0.5rem; }
+/* Scores, everywhere: 1-10 as two even rows of five, then "none" across
+   the width. minmax(0, 1fr), not 1fr, so a wider label ("10", "None")
+   can't widen its column, and no side padding so 320px screens fit. */
+.scores, .score-buttons { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; }
+.scores legend { padding: 0; margin-bottom: 0.3rem; }
+.scores .chip span { width: 100%; min-height: var(--tap); justify-content: center; padding: 0; border-radius: var(--radius); font-weight: 600; }
+.scores .chip.none, .score-buttons .none { grid-column: 1 / -1; }
+/* "No score" chosen is the resting state, not a pick: outlined, not filled. */
+.scores .chip.none input:checked + span { background: var(--card); color: var(--accent); border-color: var(--accent); }
 
 /* The finish screen's big score buttons. */
-.score-buttons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
-.score-buttons button { min-height: 56px; font-size: 1.2rem; font-weight: 700; }
+.score-buttons button { min-height: 56px; min-width: 0; padding: 0; font-size: 1.2rem; font-weight: 700; }
+.score-buttons button.none { min-height: var(--tap); font-size: 1rem; font-weight: 400; }
 .score-buttons button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 
 nav.years { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
