@@ -272,6 +272,9 @@ backup tool covers:
   rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
   always a complete, verified snapshot, in rollback-journal mode, so a
   stock `sqlite3` opens it with no `-wal`/`-shm` files.
+- Snapshots can be read only by their owner, the image's user (uid
+  65532): on a Linux host, give it the folder
+  (`chown 65532:65532 <backups dir>`) and run the backup tool as root.
 - Covers are mirrored into `covers/` in the backup folder after each
   snapshot (a cover deleted from the app is deleted there too).
 - Kept: the newest snapshot of each of the last 14 days that have one, and
