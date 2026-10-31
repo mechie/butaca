@@ -169,6 +169,8 @@ var ca = map[string]string{
 	"entry.notes":       "Notes",
 	"entry.on_source":   "Mira-ho a %s",
 	"entry.also_on":     "També a:",
+	"entry.more":        "Més",
+	"entry.less":        "Menys",
 	"entry.shared_work": "Els detalls d'aquest element venen d'un proveïdor i són compartits; aquí només pots editar les teves notes.",
 
 	"seasons.title":       "Temporades",

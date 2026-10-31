@@ -75,3 +75,17 @@ func TestSettingsPage(t *testing.T) {
 		t.Errorf("version shown %d times, want once (the footer)", n)
 	}
 }
+
+// A long description starts folded, with More and Less; a short one is
+// just shown.
+func TestLongDescription(t *testing.T) {
+	c, _, _ := newCatalogClient(t, &fakeSource{})
+	entry := c.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
+	contains(t, "long", c.get(entry), `<details class="description"><summary><span class="text">A ferry crew heads north.`,
+		`<span class="toggle more">More</span>`, `<span class="toggle less">Less</span>`)
+	for in, want := range map[string]bool{"Short.": false, strings.Repeat("x", 161): true, "a\nb\nc": true, "a\nb": false} {
+		if got := longText(in); got != want {
+			t.Errorf("longText(%q) = %v", in, got)
+		}
+	}
+}

@@ -307,14 +307,18 @@ ins { color: var(--done); text-decoration: none; }
 .item .cover { float: right; width: 7rem; height: auto; margin: 0 0 0.75rem 0.75rem; border-radius: 6px; }
 .card .thumb { float: left; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; margin: 0 0.75rem 0.25rem 0; }
 .card::after, .item::after { content: ""; display: block; clear: both; }
-.results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted);
+.results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .results .actions { order: 5; flex-basis: 100%; }
 /* An item's description: three lines, all of it on a tap. */
-details.description summary { list-style: none; cursor: pointer; color: var(--muted); font-size: 0.92rem; white-space: pre-line; }
+.description { color: var(--muted); font-size: 0.92rem; white-space: pre-line; overflow-wrap: anywhere; }
+details.description summary { list-style: none; cursor: pointer; }
 details.description summary::-webkit-details-marker { display: none; }
-details.description:not([open]) summary {
+details.description .text { display: block; }
+details.description:not([open]) .text {
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+details.description .toggle { display: inline-block; min-height: var(--tap); padding-top: 0.6rem; color: var(--accent); font-weight: 500; }
+details.description[open] .more, details.description:not([open]) .less { display: none; }
 /* A result's picture (or an empty frame) in a column of its own. */
 .results .pictured { padding-left: 3.75rem; min-height: 5.8rem; }
 .results .thumb { position: absolute; left: 0; top: 0.65rem; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; background: var(--line); }
