@@ -413,10 +413,10 @@ func TestLibraryFilters(t *testing.T) {
 	if years[len(years)-1] != 2021 {
 		t.Errorf("years %v", years)
 	}
-	if got := titles(must[[]Row](t)(s.InProgress(ctx, u))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
+	if got := titles(must[[]Row](t)(s.InProgress(ctx, u, ""))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
 		t.Errorf("in progress %q", got)
 	}
-	recent := must[[]RecentPass](t)(s.Recent(ctx, u, 2))
+	recent := must[[]RecentPass](t)(s.Recent(ctx, u, "", 2))
 	if len(recent) != 2 || recent[0].Title != "Salt and Static" {
 		t.Errorf("recent %+v", recent)
 	}

@@ -9,6 +9,7 @@ package anilist
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -238,4 +239,18 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		ids["mal"] = *m.IDMal
 	}
 	return &provider.Work{Candidate: m.candidate(), ExternalIDs: ids, Raw: raw}, nil
+}
+
+// Describe returns the description in a stored Fetch, of manga or anime.
+// A walked show's snapshot (a Chain) has none.
+func (s *Source) Describe(raw json.RawMessage) string {
+	var d struct {
+		Media *struct {
+			Description string `json:"description"`
+		} `json:"Media"`
+	}
+	if json.Unmarshal(raw, &d) != nil || d.Media == nil {
+		return ""
+	}
+	return stripTags(d.Media.Description)
 }

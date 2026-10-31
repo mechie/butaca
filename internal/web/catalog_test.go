@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -36,7 +37,7 @@ var fakeWorks = map[string]provider.Work{
 			{Number: 1, Title: "Season 1", ReleaseDate: "2022-04-01", ExternalIDs: map[string]any{"tmdb": 3001}},
 			{Number: 2, Title: "Season 2", ReleaseDate: "2024-05-10", ExternalIDs: map[string]any{"tmdb": 3002}},
 		},
-		Raw: []byte(`{"id":201}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
+		Raw: []byte(`{"id":201,"overview":"Two sisters run a lighthouse."}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
 	"101": {Candidate: provider.Candidate{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound", ReleaseDate: "2024-03-08"},
 		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
 }
@@ -56,6 +57,15 @@ func (f *fakeSource) Search(ctx context.Context, typ, query string) ([]provider.
 		}
 	}
 	return out, nil
+}
+
+// Describe reads the overview TMDB's snapshot has.
+func (f *fakeSource) Describe(raw json.RawMessage) string {
+	var d struct {
+		Overview string `json:"overview"`
+	}
+	json.Unmarshal(raw, &d)
+	return d.Overview
 }
 
 func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
@@ -105,7 +115,7 @@ func TestSearchAndAdd(t *testing.T) {
 	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
 	item := alexC.get(entry)
 	contains(t, "item", item, "Paper Moons", "Lunas de Papel", "Season 1", "Season 2", "1 Apr 2022",
-		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB")
+		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB", `<details class="description"><summary>Two sisters run a lighthouse.</summary>`)
 	settings := alexC.get("/settings")
 	contains(t, "credits", settings, `src="/static/brands/tmdb.svg"`, `href="https://www.themoviedb.org/"`,
 		"This product uses the TMDB API but is not endorsed or certified by TMDB.")

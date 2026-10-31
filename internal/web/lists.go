@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,7 +15,39 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+// filterTypes are the library filters that only make sense for some
+// types, by query parameter. With types picked, the others are hidden
+// (app.js) and ignored.
+var filterTypes = map[string][]string{
+	"finished":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
+	"format":       {"movie", "show", "book", "comic", "podcast", "live_event", "other"},
+	"platform":     {"game"},
+	"hours_min":    {"game"},
+	"completion":   {"game"},
+	"city":         {"live_event"},
+	"repeated":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
+	"open_seasons": {"show"},
+}
+
+// filterFits reports whether the filter param applies to any of the
+// types picked (to all, with none picked).
+func filterFits(param string, picked []string) bool {
+	picked = slices.DeleteFunc(slices.Clone(picked), func(t string) bool { return !inList(t, store.WorkTypes) })
+	fits, ok := filterTypes[param]
+	if !ok || len(picked) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(picked, func(t string) bool { return inList(t, fits) })
+}
+
+// forTypes is filterTypes[param] for a data-types attribute.
+func forTypes(param string) string {
+	return strings.Join(filterTypes[param], " ")
+}
+
 // libraryFilter reads the library's filters from the query string.
+// Filters that don't fit the types picked are dropped, and so is the
+// score range when only unscored entries are asked for.
 func (s *server) libraryFilter(q url.Values) store.Filter {
 	sort := q.Get("sort")
 	if !inList(sort, store.Sorts) {
@@ -27,7 +60,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	} else if d == "desc" {
 		desc = true
 	}
-	return store.Filter{
+	f := store.Filter{
 		Types:        q["type"],
 		Status:       q.Get("status"),
 		YearFrom:     formInt(q, "year_from"),
@@ -52,6 +85,35 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		Sort:         sort,
 		Desc:         desc,
 	}
+	fits := func(param string) bool { return filterFits(param, f.Types) }
+	if !fits("finished") {
+		f.FinishedFrom, f.FinishedTo = 0, 0
+	}
+	if !fits("format") {
+		f.Format = ""
+	}
+	if !fits("platform") {
+		f.Platform = ""
+	}
+	if !fits("hours_min") {
+		f.HoursMin = 0
+	}
+	if !fits("completion") {
+		f.Completion = ""
+	}
+	if !fits("city") {
+		f.City = ""
+	}
+	if !fits("repeated") {
+		f.Repeated = false
+	}
+	if !fits("open_seasons") {
+		f.OpenSeasons = false
+	}
+	if f.Unscored {
+		f.ScoreMin, f.ScoreMax = 0, 0
+	}
+	return f
 }
 
 // viewParams are the library's query parameters a saved view keeps.
@@ -264,15 +326,67 @@ func (s *server) year(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups := groupByType(rows)
+	q := r.URL.Query()
 	sort := "score"
-	if r.URL.Query().Get("sort") == "rank" {
+	if q.Get("sort") == "rank" {
 		sort = "rank"
 		sortByRank(groups, ranks)
 	}
+	// One type at a time, as on the backlog: a strip of the year's types
+	// with their counts, keeping the tab of the one shown even if empty.
+	typ := q.Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	link := func(year int, typ, sort string) string {
+		v := url.Values{}
+		if typ != "" {
+			v.Set("type", typ)
+		}
+		if sort != "score" {
+			v.Set("sort", sort)
+		}
+		if len(v) == 0 {
+			return fmt.Sprintf("/year/%d", year)
+		}
+		return fmt.Sprintf("/year/%d?%s", year, v.Encode())
+	}
+	types := []yearTab{{URL: link(year, "", sort), Current: typ == "", N: len(rows)}}
+	shown, count := groups, len(rows)
+	if typ != "" {
+		shown, count = nil, 0
+	}
+	for _, g := range groups {
+		types = append(types, yearTab{Type: g.Type, URL: link(year, g.Type, sort), Current: g.Type == typ, N: len(g.Rows)})
+		if g.Type == typ {
+			shown, count = []group{g}, len(g.Rows)
+		}
+	}
+	if typ != "" && count == 0 {
+		i := 1
+		for i < len(types) && slices.Index(store.WorkTypes, types[i].Type) < slices.Index(store.WorkTypes, typ) {
+			i++
+		}
+		types = slices.Insert(types, i, yearTab{Type: typ, URL: link(year, typ, sort), Current: true})
+	}
+	yearLinks := make([]yearTab, len(years))
+	for i, y := range years {
+		yearLinks[i] = yearTab{URL: link(y, typ, sort), Current: y == year, N: y}
+	}
 	s.render(w, r, http.StatusOK, "year", "year", "", map[string]any{
-		"Year": year, "Groups": groups, "Years": years, "Count": len(rows), "Plays": plays,
-		"Ranks": ranks, "Sort": sort,
+		"Year": year, "Groups": shown, "Years": yearLinks, "Count": count, "Plays": plays,
+		"Ranks": ranks, "Sort": sort, "Types": types,
+		"ByScore": link(year, typ, "score"), "ByRank": link(year, typ, "rank"),
 	})
+}
+
+// yearTab is a tab of the year page's strips: a type (Type "" for all)
+// or a year (N), with its link.
+type yearTab struct {
+	Type    string
+	URL     string
+	Current bool
+	N       int
 }
 
 func inInts(v int, list []int) bool {
@@ -517,6 +631,10 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	if s.Wikidata != nil {
 		status = append(status, credit{Status: s.Wikidata.Status(), providerInfo: providers["wikidata"]})
 	}
+	pr := reqCtx(r.Context()).printer
+	slices.SortFunc(status, func(a, b credit) int {
+		return strings.Compare(strings.ToLower(pr.T("provider."+a.Name)), strings.ToLower(pr.T("provider."+b.Name)))
+	})
 	steam, err := s.steamSettings(r.Context(), r)
 	if err != nil {
 		s.fail(w, r, err)
@@ -528,7 +646,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		return
 	}
 	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: map[string]any{
-		"Locales": i18n.Locales(), "Version": s.Version, "Providers": status, "Steam": steam,
+		"Locales": i18n.Locales(), "Providers": status, "Steam": steam,
 		"Remote": remote,
 	}}
 	if problem != "" {

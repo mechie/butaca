@@ -1,14 +1,19 @@
 {{define "content"}}
 {{$y := .Data.Year}}
 <nav class="strip" aria-label="{{t "year.other_years"}}">
-  {{range .Data.Years}}{{template "tab" dict "URL" (printf "/year/%d" .) "Label" . "Current" (eq . $y)}}{{end}}
+  {{range .Data.Years}}{{template "tab" dict "URL" .URL "Label" .N "Current" .Current}}{{end}}
 </nav>
 <h1>{{t "year.title" $y}}</h1>
+{{if gt (len .Data.Types) 2}}
+<nav class="strip" aria-label="{{t "add.type"}}">
+  {{range .Data.Types}}{{template "tab" dict "URL" .URL "Label" (or (and (not .Type) (t "library.all")) (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" .Current "N" .N "Counted" true}}{{end}}
+</nav>
+{{end}}
 <p class="muted">{{tn "year.count" .Data.Count}}{{if .Data.Count}} · <a href="/stats/{{$y}}">{{t "stats.review_link"}}</a> · <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a>{{end}}</p>
 {{if .Data.Ranks}}
 <nav class="strip" aria-label="{{t "library.sort"}}">
-  {{template "tab" dict "URL" (printf "/year/%d" $y) "Label" (t "sort.score") "Current" (eq .Data.Sort "score")}}
-  {{template "tab" dict "URL" (printf "/year/%d?sort=rank" $y) "Label" (t "sort.rank") "Current" (eq .Data.Sort "rank")}}
+  {{template "tab" dict "URL" .Data.ByScore "Label" (t "sort.score") "Current" (eq .Data.Sort "score")}}
+  {{template "tab" dict "URL" .Data.ByRank "Label" (t "sort.rank") "Current" (eq .Data.Sort "rank")}}
 </nav>
 {{end}}
 {{range .Data.Groups}}

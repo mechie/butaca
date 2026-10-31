@@ -173,6 +173,9 @@ func TestFetch(t *testing.T) {
 	if err := json.Unmarshal(w.Raw, &raw); err != nil || raw.ID != 9001 || len(raw.Names) != 3 || raw.MaxPlayers != "4" || len(raw.Links) != 4 {
 		t.Errorf("snapshot %s: %v", w.Raw, err)
 	}
+	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+		t.Errorf("Describe: %q, want %q", got, w.Overview)
+	}
 	if w, err := s.Fetch(t.Context(), "board_game", "9002"); err != nil || w.Title != "Harbor Lights: Tidewater" {
 		t.Errorf("expansion: %+v %v", w, err)
 	}

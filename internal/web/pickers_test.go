@@ -1,0 +1,77 @@
+package web
+
+import (
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/provider"
+)
+
+// Home and the year page show one type at a time, from a strip of tabs.
+func TestTypeStrips(t *testing.T) {
+	c := newClient(t)
+	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	c.post(book+"/log", form("status", "in_progress", "started_y", "2026"))
+	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
+	movie := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "done")), "/log?status=done")
+	c.post(movie+"/log", form("status", "done", "finished_y", "2026"))
+
+	home := c.get("/")
+	contains(t, "home", home, `href="/?type=book"`, `href="/?type=game"`, `href="/?type=movie"`, "The Long Orbit", "Quiet Valley", "Northbound")
+	lacks(t, "home", home, "Whole backlog")
+	games := c.get("/?type=game")
+	contains(t, "home's games", games, "Quiet Valley", `aria-current="page" href="/?type=game"`)
+	lacks(t, "home's games", games, "The Long Orbit", "Northbound")
+	contains(t, "home's movies", c.get("/?type=movie"), "Northbound", `href="/rate?type=movie"`)
+
+	year := c.get("/year/2026?type=movie")
+	contains(t, "year's movies", year, "Northbound", `href="/year/2026?type=book"`)
+	lacks(t, "year's movies", year, "The Long Orbit")
+	contains(t, "year, all", c.get("/year/2026"), "Northbound", "The Long Orbit")
+}
+
+// The library hides (and ignores) filters that don't fit the types
+// picked; "Unscored only" overrides the score range.
+func TestLibraryFiltersFitTypes(t *testing.T) {
+	c := newClient(t)
+	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	c.post(book+"/log", form("status", "in_progress", "started_y", "2026", "format", "audio"))
+
+	contains(t, "all types", c.get("/library"), `data-types="game">`)
+	books := c.get("/library?type=book")
+	contains(t, "books", books, `data-types="game" hidden>`, `data-types="show" hidden>`)
+	lacks(t, "books", books, `data-types="movie show book comic podcast live_event other" hidden`)
+	contains(t, "platform ignored for books", c.get("/library?type=book&platform=Switch"), "The Long Orbit")
+	contains(t, "score ignored when unscored", c.get("/library?unscored=1&score_min=9"), "The Long Orbit")
+
+	// Seasons are asked of shows only.
+	contains(t, "add a movie", c.get("/add?type=movie"), `data-types="show" hidden>`)
+	lacks(t, "add a show", c.get("/add?type=show"), `data-types="show" hidden>`)
+}
+
+// Settings save as they change, list providers A–Z, and leave the
+// version to the footer.
+func TestSettingsPage(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "9.9.9", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{&fakeSource{}, manySource{}}})
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	page := c.get("/settings")
+	contains(t, "settings", page, "data-autosave", "data-save", `<span class="brand-logo brand-mono" aria-hidden="true">I</span>`)
+	if i, j := strings.Index(page, ">IGDB<"), strings.Index(page, ">TMDB<"); i < 0 || j < 0 || i > j {
+		t.Errorf("providers not A–Z: IGDB at %d, TMDB at %d", i, j)
+	}
+	if n := strings.Count(page, "9.9.9"); n != 1 {
+		t.Errorf("version shown %d times, want once (the footer)", n)
+	}
+}

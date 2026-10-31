@@ -1,5 +1,5 @@
 {{define "content"}}
-{{$f := .Form}}
+{{$f := .Form}}{{$types := index $f "type"}}
 {{with .Data.Views}}
 <nav class="strip" aria-label="{{t "views.title"}}">
   {{range .}}{{template "tab" dict "URL" .URL "Label" .Name "Current" .Current}}{{end}}
@@ -27,7 +27,7 @@
         –
         <input name="year_to" value="{{$f.Get "year_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
       </fieldset>
-      <fieldset class="range">
+      <fieldset class="range" data-types="{{forTypes "finished"}}"{{if not (fits "finished" $types)}} hidden{{end}}>
         <legend>{{t "library.finished_in"}}</legend>
         <input name="finished_from" value="{{$f.Get "finished_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
         –
@@ -61,7 +61,7 @@
         </select></label>
       {{end}}
       {{with .Data.Formats}}
-      <label>{{t "pass.format"}}
+      <label data-types="{{forTypes "format"}}"{{if not (fits "format" $types)}} hidden{{end}}>{{t "pass.format"}}
         <select name="format">
           <option value="">{{t "library.any"}}</option>
           {{$fm := $f.Get "format"}}
@@ -69,23 +69,23 @@
         </select></label>
       {{end}}
       {{with .Data.Platforms}}
-      <label>{{t "pass.platform"}}
+      <label data-types="{{forTypes "platform"}}"{{if not (fits "platform" $types)}} hidden{{end}}>{{t "pass.platform"}}
         <select name="platform">
           <option value="">{{t "library.any"}}</option>
           {{$pl := $f.Get "platform"}}
           {{range .}}<option{{if eq . $pl}} selected{{end}}>{{.}}</option>{{end}}
         </select></label>
       {{end}}
-      <label>{{t "library.hours_min"}}
+      <label data-types="{{forTypes "hours_min"}}"{{if not (fits "hours_min" $types)}} hidden{{end}}>{{t "library.hours_min"}}
         <input name="hours_min" value="{{$f.Get "hours_min"}}" inputmode="decimal" autocomplete="off"></label>
-      <label>{{t "pass.completion"}}
+      <label data-types="{{forTypes "completion"}}"{{if not (fits "completion" $types)}} hidden{{end}}>{{t "pass.completion"}}
         <select name="completion">
           <option value="">{{t "library.any"}}</option>
           {{$co := $f.Get "completion"}}
           {{range .Data.Completions}}<option value="{{.}}"{{if eq . $co}} selected{{end}}>{{t (printf "completion.%s" .)}}</option>{{end}}
         </select></label>
       {{with .Data.Cities}}
-      <label>{{t "pass.city"}}
+      <label data-types="{{forTypes "city"}}"{{if not (fits "city" $types)}} hidden{{end}}>{{t "pass.city"}}
         <select name="city">
           <option value="">{{t "library.any"}}</option>
           {{$ci := $f.Get "city"}}
@@ -93,8 +93,8 @@
         </select></label>
       {{end}}
       <label class="check"><input type="checkbox" name="notes" value="1"{{if eq ($f.Get "notes") "1"}} checked{{end}}> {{t "library.has_notes"}}</label>
-      <label class="check"><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
-      <label class="check"><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>
+      <label class="check" data-types="{{forTypes "repeated"}}"{{if not (fits "repeated" $types)}} hidden{{end}}><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
+      <label class="check" data-types="{{forTypes "open_seasons"}}"{{if not (fits "open_seasons" $types)}} hidden{{end}}><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>
       <label>{{t "library.sort"}}
         <select name="sort">
           {{$so := .Data.Filter.Sort}}

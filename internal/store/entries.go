@@ -199,6 +199,21 @@ func (s *Store) Entry(ctx context.Context, userID, id int64) (Entry, error) {
 	return e, err
 }
 
+// EntryMetadata returns the provider snapshot (works.metadata) of an
+// entry's work, nil for a custom work or one without.
+func (s *Store) EntryMetadata(ctx context.Context, userID, entryID int64) (json.RawMessage, error) {
+	var raw sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT w.metadata FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 0`, entryID, userID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw.String), nil
+}
+
 func (s *Store) seasons(ctx context.Context, showID int64) ([]Work, error) {
 	return queryList(ctx, s.DB, func(r scanner) (Work, error) {
 		var w Work
