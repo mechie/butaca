@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"net"
 	"net/http"
@@ -104,6 +105,7 @@ type Store struct {
 
 	mu      sync.Mutex
 	clients map[string]*provider.Client
+	sizes   sync.Map // cover name → *Size; a name never changes content
 	// newClient builds a host's client; tests replace it.
 	newClient func(host string) *provider.Client
 }
@@ -238,6 +240,33 @@ func writeTemp(dir string, body []byte) (string, error) {
 		return "", err
 	}
 	return tmp.Name(), nil
+}
+
+// Size is a cover's width and height in pixels.
+type Size struct{ W, H int }
+
+// Size returns a cover's dimensions, for the width and height attributes
+// that let a page lay out before the image arrives; nil if the file
+// can't be read. It reads only the file's header, once per name.
+func (s *Store) Size(name string) *Size {
+	if s == nil || !FileName.MatchString(name) {
+		return nil
+	}
+	if v, ok := s.sizes.Load(name); ok {
+		return v.(*Size)
+	}
+	f, err := os.Open(filepath.Join(s.Dir, name)) // #nosec G703 -- name matched FileName
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil
+	}
+	size := &Size{cfg.Width, cfg.Height}
+	s.sizes.Store(name, size)
+	return size
 }
 
 // Remove deletes a cover file and its thumbnail; ones already gone are

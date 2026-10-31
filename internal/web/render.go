@@ -48,22 +48,23 @@ var pages = mustPages()
 // funcStubs lets templates parse; the real, locale-bound functions are
 // installed per request in render.
 var funcStubs = template.FuncMap{
-	"t":      func(string, ...any) string { return "" },
-	"tn":     func(string, int, ...any) string { return "" },
-	"date":   func(fuzzy.Date) string { return "" },
-	"num":    func(float64) string { return "" },
-	"month":  func(int) string { return "" },
-	"typ":    func(string) string { return "" },
-	"status": func(string) string { return "" },
-	"seq":    seq,
-	"dict":   dict,
-	"inList": inList,
-	"pct":    pct,
-	"scale":  scale,
-	"fixed":  fixed,
-	"avg":    avg,
-	"pid":    func(int64) string { return "" },
-	"thumb":  covers.Thumb,
+	"t":         func(string, ...any) string { return "" },
+	"tn":        func(string, int, ...any) string { return "" },
+	"date":      func(fuzzy.Date) string { return "" },
+	"num":       func(float64) string { return "" },
+	"month":     func(int) string { return "" },
+	"typ":       func(string) string { return "" },
+	"status":    func(string) string { return "" },
+	"seq":       seq,
+	"dict":      dict,
+	"inList":    inList,
+	"pct":       pct,
+	"scale":     scale,
+	"fixed":     fixed,
+	"avg":       avg,
+	"pid":       func(int64) string { return "" },
+	"thumb":     covers.Thumb,
+	"coverSize": func(string) *covers.Size { return nil },
 }
 
 func mustPages() map[string]*template.Template {
@@ -83,16 +84,17 @@ func mustPages() map[string]*template.Template {
 	return out
 }
 
-func funcsFor(p *i18n.Printer, ids *pid.Codec) template.FuncMap {
+func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMap {
 	return template.FuncMap{
-		"pid":    ids.Encode,
-		"t":      p.T,
-		"tn":     p.N,
-		"date":   p.Date,
-		"num":    p.Number,
-		"month":  p.MonthName,
-		"typ":    func(t string) string { return p.T("type." + t) },
-		"status": func(s string) string { return p.T("status." + s) },
+		"pid":       ids.Encode,
+		"coverSize": cs.Size,
+		"t":         p.T,
+		"tn":        p.N,
+		"date":      p.Date,
+		"num":       p.Number,
+		"month":     p.MonthName,
+		"typ":       func(t string) string { return p.T("type." + t) },
+		"status":    func(s string) string { return p.T("status." + s) },
 	}
 }
 
@@ -223,7 +225,7 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	var buf bytes.Buffer
-	if err := t.Funcs(funcsFor(rc.printer, s.IDs)).ExecuteTemplate(&buf, "layout", p); err != nil {
+	if err := t.Funcs(funcsFor(rc.printer, s.IDs, s.Covers)).ExecuteTemplate(&buf, "layout", p); err != nil {
 		s.serverError(w, r, fmt.Errorf("render %s: %w", name, err))
 		return
 	}

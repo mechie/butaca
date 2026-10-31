@@ -2,7 +2,7 @@
 {{$e := .Data.Entry}}{{$row := .Data.Row}}{{$editing := .Data.Editing}}
 {{$here := printf "/entries/%s" (pid $e.ID)}}
 <header class="item">
-  {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}" alt="">{{end}}
+  {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
   <h1>{{$e.Work.Shown}}</h1>
   {{with $e.Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
   <p class="meta">
