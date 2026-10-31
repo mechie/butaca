@@ -49,20 +49,28 @@ func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, er
 		WHERE c.user_id = ?1 AND c.deleted_at IS NULL ORDER BY c.name COLLATE NOCASE, c.id`, userID)
 }
 
+// visibleCollection says whether collection c is one user ?1 can see:
+// their own, or a shared one holding the work of one of their entries. A
+// shared collection exists because someone added one of its works, so
+// showing it to anyone would say what others have.
+const visibleCollection = `(c.user_id = ?1 OR (c.user_id IS NULL AND EXISTS (
+	SELECT 1 FROM collection_works vcw JOIN library_entries ve ON ve.work_id = vcw.work_id
+	WHERE vcw.collection_id = c.id AND ve.user_id = ?1 AND ve.deleted_at IS NULL)))`
+
 // WorkCollections lists the collections (the user's own, or shared) that
 // hold a work.
 func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Collection, error) {
 	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
-		WHERE (c.user_id = ?1 OR c.user_id IS NULL) AND c.deleted_at IS NULL
+		WHERE `+visibleCollection+` AND c.deleted_at IS NULL
 			AND c.id IN (SELECT collection_id FROM collection_works WHERE work_id = ?2)
 		ORDER BY c.name COLLATE NOCASE, c.id`, userID, workID)
 }
 
-// Collection returns one collection the user can see (their own, or a
-// shared one) and its works in order.
+// Collection returns one collection the user can see (visibleCollection)
+// and its works in order.
 func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, []CollectionItem, error) {
 	c, err := scanCollection(s.DB.QueryRowContext(ctx, collectionSelect+`
-		WHERE c.id = ?2 AND (c.user_id = ?1 OR c.user_id IS NULL) AND c.deleted_at IS NULL`, userID, id))
+		WHERE c.id = ?2 AND `+visibleCollection+` AND c.deleted_at IS NULL`, userID, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil, ErrNotFound
 	}

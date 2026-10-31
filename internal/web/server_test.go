@@ -150,6 +150,9 @@ func TestSecurityHeaders(t *testing.T) {
 		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("%s: nosniff %q", r.path, got)
 		}
+		if got := w.Header().Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
+			t.Errorf("%s: CORP %q", r.path, got)
+		}
 	}
 }
 

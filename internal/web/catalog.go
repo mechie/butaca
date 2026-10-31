@@ -168,7 +168,7 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	name, err := s.Covers.Download(ctx, added.WorkID, work.CoverURL, work.Source)
+	name, err := s.Covers.Download(ctx, work.CoverURL, work.Source)
 	if err != nil {
 		s.Log.Warn("cover download failed", "work", added.WorkID, "err", err)
 		if s.Refresh != nil {
@@ -179,7 +179,14 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 		}
 		return
 	}
-	if err := s.store.SetCover(ctx, added.WorkID, name); err != nil {
+	old, err := s.store.SetCover(ctx, added.WorkID, name)
+	if err != nil {
 		s.Log.Error("saving cover", "work", added.WorkID, "err", err)
+		old = name // nothing points at the new file
+	}
+	if old != "" {
+		if err := s.Covers.Remove(old); err != nil {
+			s.Log.Error("removing cover", "work", added.WorkID, "err", err)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -104,6 +105,10 @@ func TestApplyAnimeChain(t *testing.T) {
 	if len(items) != 2 || items[0].WorkID != a.WorkID || items[1].WorkID != res.NewFilms[20] {
 		t.Errorf("collection items %+v", items)
 	}
+	// Someone with none of its works doesn't see it.
+	if _, _, err := s.Collection(ctx, user(t, s, "robin@example.com"), cs[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("shared collection for a user without its works: %v", err)
+	}
 
 	// Picking a season that's already there finds the show.
 	again := anime(t, s, user(t, s, "sam@example.com"), 11)
@@ -115,7 +120,7 @@ func TestApplyAnimeChain(t *testing.T) {
 	}
 
 	// A walk again, with a new season and the same film: nothing doubles.
-	check(t, s.SetCover(ctx, a.WorkID, "1.jpg"))
+	must[string](t)(s.SetCover(ctx, a.WorkID, "1.jpg"))
 	res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20)))
 	if res.NeedsCover || len(res.NewFilms) != 0 {
 		t.Errorf("second walk %+v", res)
@@ -143,7 +148,7 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 	// Alex's show, walked: two seasons, plus one added by hand.
 	show := anime(t, s, alex, 10)
 	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
-	check(t, s.SetCover(ctx, show.WorkID, "1.jpg"))
+	must[string](t)(s.SetCover(ctx, show.WorkID, "1.jpg"))
 	check(t, s.AddSeason(ctx, alex, show.EntryID))
 	setNotes(t, s, show.EntryID, "great")
 

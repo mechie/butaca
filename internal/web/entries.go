@@ -86,8 +86,19 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
 }
 
+// cover serves a cover the user may see; any other name is not found, so
+// covers can't be walked to learn what other users have.
 func (s *server) cover(w http.ResponseWriter, r *http.Request) {
 	if s.Covers == nil {
+		s.notFound(w, r)
+		return
+	}
+	ok, err := s.store.CoverVisible(r.Context(), userID(r), r.PathValue("name"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
 		s.notFound(w, r)
 		return
 	}
