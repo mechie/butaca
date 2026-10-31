@@ -258,7 +258,7 @@ del { color: var(--danger); }
 ins { color: var(--done); text-decoration: none; }
 
 /* Covers, served from Butaca's own disk. */
-.item .cover { float: right; width: 7rem; margin: 0 0 0.75rem 0.75rem; border-radius: 6px; }
+.item .cover { float: right; width: 7rem; height: auto; margin: 0 0 0.75rem 0.75rem; border-radius: 6px; }
 .card .thumb { float: left; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; margin: 0 0.75rem 0.25rem 0; }
 .card::after, .item::after { content: ""; display: block; clear: both; }
 .results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted);
@@ -277,7 +277,7 @@ ins { color: var(--done); text-decoration: none; }
 .rate-card h2 { margin: 0 0 0.2rem; font-size: 1.25rem; }
 .rate-card .season { margin: 0; font-weight: 600; }
 .rate-card p { margin: 0.2rem 0; }
-.rate-card .rate-cover { float: right; width: 5.5rem; margin: 0 0 0.5rem 0.75rem; border-radius: 6px; }
+.rate-card .rate-cover { float: right; width: 5.5rem; height: auto; margin: 0 0 0.5rem 0.75rem; border-radius: 6px; }
 .rate-pick {
   position: sticky; bottom: calc(3.2rem + env(safe-area-inset-bottom)); z-index: 1;
   background: var(--bg); padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.5rem;
