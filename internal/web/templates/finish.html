@@ -7,7 +7,7 @@
   <p>{{t "finish.pick_score"}}</p>
   <div class="score-buttons">
     {{range seq 1 10}}<button name="score" value="{{.}}">{{.}}</button>{{end}}
+    <button name="score" value="0" class="secondary none">{{t "finish.no_score"}}</button>
   </div>
-  <p><button name="score" value="0" class="secondary">{{t "finish.no_score"}}</button></p>
 </form>
 {{end}}

@@ -19,7 +19,8 @@ func statsStore(t *testing.T) *Store {
 	_, err = s.DB.ExecContext(t.Context(), `
 INSERT INTO works (id, type, title, is_custom) VALUES (30, 'game', 'Ember Road', 1), (31, 'board_game', 'Tin Harbor', 1);
 INSERT INTO library_entries (id, user_id, work_id) VALUES (30, 1, 30), (31, 1, 31);
--- Northbound again in 2025, marked as seen once before that too.
+-- Northbound again in 2025, marked as a repeat though its first time is
+-- recorded (older data: saving now clears such marks).
 INSERT INTO passes (id, entry_id, status, started, finished, is_repeat) VALUES (30, 9, 'done', '2025', '2025', 1);
 -- A game left in progress since 2021.
 INSERT INTO passes (id, entry_id, status, started) VALUES (31, 30, 'in_progress', '2021');
@@ -146,7 +147,8 @@ func TestRepeats(t *testing.T) {
 		}
 	}
 	most := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 0, 10))
-	if len(most) != 2 || most[0].Title != "Northbound" || most[0].Times != 3 || most[1].Title != "Salt and Static" || most[1].Times != 2 {
+	// Northbound's mark adds no time: its earlier pass is the one it means.
+	if len(most) != 2 || most[0].Title != "Northbound" || most[0].Times != 2 || most[1].Title != "Salt and Static" || most[1].Times != 2 {
 		t.Errorf("most repeated %+v", most)
 	}
 	if y := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 2025, 10)); len(y) != 1 || y[0].Title != "Northbound" {

@@ -17,15 +17,34 @@
   {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
 </header>
 
+{{/* What the top buttons offer depends on where the item stands: while a
+   pass is going, finishing or pausing it; otherwise starting one or
+   logging one already done (wording as on Add). The backlog is for what
+   isn't started, so it's offered only then (or to take it off). */}}
+{{$active := .Data.Active}}
 <div class="actions">
   {{if ne $e.Work.Type "board_game"}}
-  <a class="button primary" href="{{$here}}/log?status=in_progress">{{t "action.start"}}</a>
-  <a class="button" href="{{$here}}/log?status=done">{{t "action.log_finished"}}</a>
+  {{if $active}}{{with $active}}
+  <a class="button primary" href="/passes/{{.ID}}/finish?back={{$here}}">{{t "action.done"}}</a>
+  <form method="post" action="/passes/{{.ID}}/status">
+    <input type="hidden" name="back" value="{{$here}}">
+    {{if eq .Status "paused"}}<input type="hidden" name="status" value="in_progress"><button>{{t "action.resume"}}</button>
+    {{else}}<input type="hidden" name="status" value="paused"><button>{{t "action.pause"}}</button>{{end}}
+  </form>
+  {{end}}{{else if $.Data.Finished}}
+  <a class="button primary" href="{{$here}}/log?status=in_progress">{{t "action.start_again"}}</a>
+  <a class="button" href="{{$here}}/log?status=done">{{t "action.log_another"}}</a>
+  {{else}}
+  <a class="button primary" href="{{$here}}/log?status=in_progress">{{t "add.then_start"}}</a>
+  <a class="button" href="{{$here}}/log?status=done">{{t "add.then_done"}}</a>
   {{end}}
+  {{end}}
+  {{if or $e.InBacklog (not $active)}}
   <form method="post" action="{{$here}}/backlog">
     <input type="hidden" name="on" value="{{if $e.InBacklog}}0{{else}}1{{end}}">
     <button>{{if $e.InBacklog}}{{t "action.backlog_remove"}}{{else}}{{t "action.backlog_add"}}{{end}}</button>
   </form>
+  {{end}}
   {{if $editing}}<a class="button" href="{{$here}}">{{t "action.done_editing"}}</a>
   {{else}}<a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
 </div>
@@ -43,7 +62,7 @@
   <h2>{{t "score.label"}}</h2>
   <form method="post" action="{{$here}}/score" class="score-buttons">
     {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
-    <button name="score" value="0" class="secondary">{{t "score.none"}}</button>
+    <button name="score" value="0" class="secondary none">{{t "score.none"}}</button>
   </form>
 </section>
 <section>
@@ -138,7 +157,8 @@
       <a class="button small" href="/passes/{{.ID}}/edit">{{t "action.edit"}}</a>
       <a class="button small danger" href="/passes/{{.ID}}/delete">{{t "action.delete"}}</a>
     </p>
-    {{else if or (eq .Status "in_progress") (eq .Status "paused")}}
+    {{else if and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused"))}}
+    {{/* With one current pass the top Done is this; with several, each gets its own. */}}
     <p class="actions"><a class="button small" href="/passes/{{.ID}}/finish?back={{$here}}">{{t "action.done"}}</a></p>
     {{end}}
   </article>

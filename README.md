@@ -170,6 +170,7 @@ the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`.
 | `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
 | `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
 | `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
+| `BUTACA_OPENLIBRARY_API_BASE` | `https://openlibrary.org` | Where Open Library is; only the browser tests change it, to a closed local address. |
 | `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
 | `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
@@ -344,6 +345,8 @@ Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 ```
 make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
+make demo    # the app on an invented sample library, at http://127.0.0.1:8080
+make qa      # screenshots of every page, in four setups, into qa-shots/
 ```
 
 Run `make check` before a PR, and `make e2e` too when it touches the UI.
@@ -366,14 +369,29 @@ on `PATH`, and skip when none is found (CI fails instead). Chrome runs
 sandboxed unless `CI` or `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test
 saves a screenshot and the page's HTML under
 `$BUTACA_E2E_ARTIFACTS` (default: the temp dir's `butaca-e2e-artifacts`);
-CI uploads them.
+CI uploads them. No test reaches a real provider: the keyless ones (Open
+Library, AniList) point at a closed local port unless a test starts a fake.
+
+`internal/demo` seeds an invented library (every type, two years of
+history, a backlog, plays, people) with dates relative to today, so pages
+can be looked at with realistic data and no personal data;
+`cmd/butaca-demo` runs it, and runs the header-adding proxy `make demo`
+uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts on
+that library, follows links until it has reached every GET route in
+`internal/web/routes.go`, and fails on errors, sideways scrolling,
+unlabelled fields, images without alt text, pages without an `h1`, and
+tap targets under 44px (counting the invisible hit areas in `app.css`,
+"Tap targets"; links in running text and chart bars are exempt); a new
+route needs a link the tour can follow, or a place in `tourSkip`. With
+`BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also saves a viewport and
+a full-page screenshot of each page per setup, and `report.txt`.
 
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
 hardening, migrations, change-log triggers, snapshots, restore),
 `internal/db/migrations` (numbered SQL files, embedded; what they define
 is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 (every read and write the app makes, scoped to the signed-in user),
-`internal/fuzzy` (partial dates), `internal/rank` (backlog and year-ranking sort keys),
+`internal/fuzzy` (partial dates), `internal/demo` (the sample library), `internal/rank` (backlog and year-ranking sort keys),
 `internal/i18n` (English and Catalan message catalogs and date/number
 formats; every UI string goes through it),
 `internal/provider` (the shared client every provider call goes through:

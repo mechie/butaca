@@ -1,0 +1,395 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/chromedp"
+)
+
+// strictTapTargets turns the tap-target report into failures: every
+// control is at least minTarget square, or has an invisible hit area
+// that is (app.css, "Tap targets").
+const strictTapTargets = true
+
+// minTarget is the smallest comfortable tap target, in CSS pixels.
+const minTarget = 44
+
+// tourSkip are GET routes the tour doesn't visit: files rather than
+// pages, a page that needs a Keep import's match, and OAuth's consent,
+// which needs a registered client.
+var tourSkip = []string{
+	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
+	"/review/{id}", "/oauth/authorize",
+}
+
+// tourExtra are pages the crawl wouldn't reach from links alone.
+var tourExtra = []string{
+	"/add?type=movie&q=Lighthouse", // a search: the providers fail fast, see closedURL
+	"/share?text=Night%20Ferry",
+	"/library?status=done&type=game", // the demo's saved view, with its delete link
+	"/offline",                       // the service worker's fallback
+	"/steam",                         // linked from Settings only when Steam is configured
+}
+
+// tourEntries are demo titles whose entry pages the tour visits, one per
+// kind of entry page (internal/demo).
+var tourEntries = []string{
+	"Night Ferry", "The Borrowed Kitchen", "Letters from the Lowlands", "A Field Guide to Fog",
+	"Starfall Saga, Vol. 1", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
+	"Paper Kites in Spring", "Harbour Masters", "Velvet Tide", "Small Hours",
+	"Museum of Small Things", "The Unfinished Map",
+}
+
+type tourSetup struct {
+	name          string
+	width, height int64
+	mobile        bool
+	dark          bool
+	locale        string
+}
+
+var tourSetups = []tourSetup{
+	{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en"},
+	{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"},
+	{name: "small-phone-en", width: 320, height: 640, mobile: true, locale: "en"},
+	{name: "desktop-en", width: 1280, height: 800, locale: "en"},
+}
+
+// TestTour visits every page with the demo library in several setups
+// and checks what a person would trip over: errors, sideways scrolling,
+// unlabelled fields, images without alt text, pages without a heading,
+// and controls too small to tap. With BUTACA_QA_SHOTS=DIR it also saves
+// screenshots and a report there (make qa).
+func TestTour(t *testing.T) {
+	shots := os.Getenv("BUTACA_QA_SHOTS")
+	routes := getRoutes(t)
+	var rep report
+	for _, setup := range tourSetups {
+		t.Run(setup.name, func(t *testing.T) {
+			s := start(t, seeded)
+			s.emulate(setup)
+			if setup.locale != "en" {
+				s.open("/settings")
+				s.set("select[name=locale]", setup.locale)
+				s.tapToLoad(`form[action="/settings"] button.primary`)
+			}
+			pages := s.crawl(routes)
+			for _, p := range pages {
+				s.tourPage(setup, p, shots, &rep)
+			}
+			// A missing entry is a 404 page, not an error page.
+			res := step(s, "open a missing entry", chromedp.NavigateResponse(s.base+"/entries/999999"))
+			if res.Status != 404 {
+				t.Errorf("missing entry: HTTP %d, want 404", res.Status)
+			}
+			s.takeProblems() // the 404 itself
+		})
+	}
+	t.Cleanup(func() {
+		if shots == "" {
+			return
+		}
+		if err := os.WriteFile(filepath.Join(shots, "report.txt"), []byte(rep.String()), 0o644); err != nil {
+			t.Error(err)
+		}
+		t.Logf("screenshots and report.txt in %s", shots)
+	})
+}
+
+// getRoutes reads the GET page routes from the app's route table, so a
+// new page joins the tour (or tourSkip) without anyone remembering to.
+func getRoutes(t *testing.T) []string {
+	t.Helper()
+	src, err := os.ReadFile("../internal/web/routes.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range regexp.MustCompile(`"GET (/[^"]*)"`).FindAllStringSubmatch(string(src), -1) {
+		if !slices.Contains(tourSkip, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	if len(out) < 20 {
+		t.Fatalf("found only %d GET routes in routes.go: has its format changed?", len(out))
+	}
+	return out
+}
+
+// routeRegexp turns a route pattern into a regexp for paths.
+func routeRegexp(route string) *regexp.Regexp {
+	if route == "/{$}" {
+		return regexp.MustCompile(`^/$`)
+	}
+	return regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(route), `[^/]+`) + "$")
+}
+
+// crawl follows links from the home page until it has one URL for every
+// route, plus tourExtra and an entry page for each of tourEntries. IDs
+// come from links, never from guesses.
+func (s *session) crawl(routes []string) []string {
+	s.t.Helper()
+	res := make([]*regexp.Regexp, len(routes))
+	for i, r := range routes {
+		res[i] = routeRegexp(r)
+	}
+	chosen := map[string]string{} // route → URL
+	var order []string
+	add := func(u string) {
+		if !slices.Contains(order, u) {
+			order = append(order, u)
+		}
+	}
+	queue := append([]string{"/"}, tourExtra...)
+	for _, title := range tourEntries {
+		queue = append(queue, "/library?q="+url.QueryEscape(title))
+	}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		u := queue[0]
+		queue = queue[1:]
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		s.open(u)
+		// Links resolved against the page: edit modes are "?edit=1".
+		// (getAttribute, not .href: SVG links' href isn't a string.)
+		links := step(s, "links on "+u, chromedp.Evaluate[[]string](`[...document.querySelectorAll("a[href]")]
+			.map(a => URL.parse(a.getAttribute("href"), location.href)).filter(l => l && l.origin === location.origin)
+			.map(l => l.pathname + l.search)`))
+		if strings.HasPrefix(u, "/library?q=") && len(links) > 0 {
+			// The first result of a title search: that title's entry.
+			for _, l := range links {
+				if entryPath.MatchString(l) {
+					add(l)
+					queue = append(queue, l)
+					break
+				}
+			}
+		}
+		for _, l := range append([]string{u}, links...) {
+			p, _, _ := strings.Cut(l, "#")
+			path, query, _ := strings.Cut(p, "?")
+			// This page in edit mode: where the delete links are.
+			if here, _, _ := strings.Cut(u, "?"); path == here && strings.Contains(query, "edit=") {
+				queue = append(queue, p)
+			}
+			for i, re := range res {
+				if _, ok := chosen[routes[i]]; !ok && re.MatchString(path) {
+					chosen[routes[i]] = p
+					add(p)
+					queue = append(queue, p)
+				}
+			}
+		}
+	}
+	for _, r := range routes {
+		if _, ok := chosen[r]; !ok {
+			s.t.Errorf("tour: no link leads to %s with the demo library: link to it, seed what it needs, or add it to tourSkip", r)
+		}
+	}
+	for _, e := range tourExtra {
+		add(e)
+	}
+	return order
+}
+
+// emulate sets the screen and colour scheme for a setup.
+func (s *session) emulate(setup tourSetup) {
+	s.t.Helper()
+	scale := 1.0
+	if setup.mobile {
+		scale = 2.625
+	}
+	scheme := "light"
+	if setup.dark {
+		scheme = "dark"
+	}
+	step(s, "emulate "+setup.name, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width: setup.width, Height: setup.height, DeviceScaleFactor: scale, Mobile: setup.mobile,
+		}); err != nil {
+			return err
+		}
+		_, err := cdp.Call(ctx, tg, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
+			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
+		})
+		return err
+	}))
+}
+
+// audit is what tourScript finds on a page.
+type audit struct {
+	Overflow  int      `json:"overflow"`
+	Unlabeled []string `json:"unlabeled"`
+	NoAlt     int      `json:"noAlt"`
+	H1        bool     `json:"h1"`
+	Small     []string `json:"small"`
+}
+
+// tourScript measures the page. Tap targets: links, buttons, fields,
+// summaries, and the labels of radios and checkboxes (the chips), but
+// not links inside running text, which may be small (WCAG 2.5.8's
+// inline exception).
+var tourScript = `(() => {
+	const min = ` + fmt.Sprint(minTarget) + `;
+	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+	const name = el => (el.getAttribute("aria-label") || el.textContent || el.name || el.getAttribute("href") || "").trim().replace(/\s+/g, " ").slice(0, 40);
+	// What a tap can land on: the element, or its ::after when that is
+	// positioned over a larger area (a row's stretched title link, or the
+	// invisible 44px pad around a short link; see app.css "Tap targets").
+	const hitArea = el => {
+		const own = el.getBoundingClientRect();
+		const after = getComputedStyle(el, "::after");
+		if (after.content === "none" || after.position !== "absolute") return own;
+		const cb = (getComputedStyle(el).position !== "static" ? el : el.offsetParent || el).getBoundingClientRect();
+		const px = v => parseFloat(v) || 0;
+		const w = cb.width - px(after.left) - px(after.right), h = cb.height - px(after.top) - px(after.bottom);
+		return { width: Math.max(own.width, w), height: Math.max(own.height, h) };
+	};
+	const small = new Set();
+	for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
+		let target = el;
+		if (el.matches("input[type=radio], input[type=checkbox]")) {
+			target = el.closest("label");
+			if (!target) continue;
+		}
+		if (el.matches("a") && el.parentElement && el.parentElement.matches("p, li, td, dd, span") &&
+			el.parentElement.textContent.trim() !== el.textContent.trim()) continue;
+		// A chart's bars and segments link too, but each figure also has a
+		// text link of full size (its label, or "The numbers").
+		if (el.closest("svg")) continue;
+		if (!visible(target)) continue;
+		const r = hitArea(target);
+		if (r.width < min - 0.5 || r.height < min - 0.5) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
+	}
+	const unlabeled = [];
+	for (const el of document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")) {
+		const labelled = el.closest("label") || (el.id && document.querySelector('label[for="' + el.id + '"]')) ||
+			el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.getAttribute("title");
+		if (!labelled) unlabeled.push(el.tagName.toLowerCase() + "[name=" + el.name + "]");
+	}
+	const doc = document.documentElement;
+	return {
+		overflow: doc.scrollWidth - doc.clientWidth,
+		unlabeled,
+		noAlt: [...document.querySelectorAll("img")].filter(i => !i.hasAttribute("alt")).length,
+		h1: !!document.querySelector("h1"),
+		small: [...small],
+	};
+})()`
+
+// tourPage opens one page, checks it, and saves its screenshots.
+func (s *session) tourPage(setup tourSetup, path, shots string, rep *report) {
+	s.t.Helper()
+	s.open(path)
+	a := step(s, "audit "+path, chromedp.Evaluate[audit](tourScript))
+	where := setup.name + " " + path
+	if a.Overflow > 0 {
+		s.t.Errorf("%s: scrolls sideways by %dpx", where, a.Overflow)
+	}
+	if len(a.Unlabeled) > 0 {
+		s.t.Errorf("%s: fields without a label: %v", where, a.Unlabeled)
+	}
+	if a.NoAlt > 0 {
+		s.t.Errorf("%s: %d images without alt", where, a.NoAlt)
+	}
+	if !a.H1 {
+		s.t.Errorf("%s: no h1", where)
+	}
+	if len(a.Small) > 0 {
+		if strictTapTargets {
+			s.t.Errorf("%s: tap targets under %dpx: %v", where, minTarget, a.Small)
+		} else {
+			s.t.Logf("%s: %d tap targets under %dpx", where, len(a.Small), minTarget)
+		}
+	}
+	rep.add(setup.name, path, a)
+	if shots == "" {
+		return
+	}
+	dir := filepath.Join(shots, setup.name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	slug := strings.Trim(regexp.MustCompile(`[^a-zA-Z0-9]+`).ReplaceAllString(path, "_"), "_")
+	if slug == "" {
+		slug = "home"
+	}
+	png := step(s, "screenshot "+path, chromedp.CaptureScreenshot())
+	if err := os.WriteFile(filepath.Join(dir, slug+".png"), png, 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+	// The tab bar is fixed to the screen; in a full-page shot it would
+	// sit in the middle of the page. Unfix it from script: an injected
+	// <style> is blocked by the CSP.
+	step(s, "unfix the tab bar", chromedp.Evaluate[bool](`(() => { const n = document.querySelector("nav.tabs"); if (n) n.style.position = "static"; return true; })()`))
+	png = step(s, "full screenshot "+path, chromedp.FullScreenshot(100))
+	if err := os.WriteFile(filepath.Join(dir, slug+".full.png"), png, 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// report collects the tour's findings for report.txt.
+type report struct {
+	mu    sync.Mutex
+	lines map[string][]string // setup → lines
+}
+
+func (r *report) add(setup, path string, a audit) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lines == nil {
+		r.lines = map[string][]string{}
+	}
+	var f []string
+	if a.Overflow > 0 {
+		f = append(f, fmt.Sprintf("  scrolls sideways by %dpx", a.Overflow))
+	}
+	for _, u := range a.Unlabeled {
+		f = append(f, "  no label: "+u)
+	}
+	if a.NoAlt > 0 {
+		f = append(f, fmt.Sprintf("  %d images without alt", a.NoAlt))
+	}
+	if !a.H1 {
+		f = append(f, "  no h1")
+	}
+	for _, sm := range a.Small {
+		f = append(f, "  small tap target: "+sm)
+	}
+	if len(f) > 0 {
+		r.lines[setup] = append(r.lines[setup], path+"\n"+strings.Join(f, "\n"))
+	}
+}
+
+func (r *report) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var b strings.Builder
+	setups := make([]string, 0, len(r.lines))
+	for k := range r.lines {
+		setups = append(setups, k)
+	}
+	sort.Strings(setups)
+	for _, k := range setups {
+		fmt.Fprintf(&b, "== %s\n%s\n\n", k, strings.Join(r.lines[k], "\n"))
+	}
+	if b.Len() == 0 {
+		return "Nothing found.\n"
+	}
+	return b.String()
+}

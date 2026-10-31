@@ -97,6 +97,12 @@ When in doubt, put it in `private/`.
   for UI changes; CI runs the same targets. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on
   text.
+- **Looking at the UI.** `make qa` screenshots every page on the demo
+  library (phone, dark Catalan, 320px, desktop) into `qa-shots/`, with
+  `report.txt`; read the images to review a UI change. `make demo` serves
+  that library for poking by hand. Drive pages with chromedp as `e2e/`
+  does: Playwright's injected styles (screenshot `style`, caret hiding)
+  trip the CSP and look like the app's own console errors.
 - **Docs before a PR.** Before opening any non-trivial PR, reread the docs
   it touches, here and in `private/`. Fix what the change made stale, and
   cut what no longer helps: finished plans, one-off incidents, history

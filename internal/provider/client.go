@@ -201,15 +201,27 @@ func (c *Client) fetch(ctx context.Context, req Request) ([]byte, error) {
 			}
 			return nil, err
 		}
-		if wait == 0 {
+		// asked: the provider set the wait (429, 503); otherwise it's our
+		// backoff after a failure such as a refused connection, which
+		// mustn't read as a rate limit when it runs out of time.
+		asked := wait > 0
+		if !asked {
 			wait = backoff(attempt)
 		}
 		if dl, ok := ctx.Deadline(); ok && c.Now().Add(wait).After(dl) {
 			c.pause(wait)
+			if !asked {
+				c.failed()
+				return nil, err
+			}
 			return nil, fmt.Errorf("%w: %s asked to wait %s", ErrRateLimited, c.Name, wait.Round(time.Second))
 		}
 		c.pause(wait)
-		c.Log.Info("provider asked to wait", "provider", c.Name, "wait", wait.String(), "attempt", attempt+1)
+		if asked {
+			c.Log.Info("provider asked to wait", "provider", c.Name, "wait", wait.String(), "attempt", attempt+1)
+		} else {
+			c.Log.Info("provider request failed, retrying", "provider", c.Name, "err", err, "wait", wait.String(), "attempt", attempt+1)
+		}
 	}
 }
 
