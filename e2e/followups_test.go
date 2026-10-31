@@ -2,10 +2,13 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -24,9 +27,31 @@ func (s *session) wantRejected() {
 }
 
 // history goes back or forward and waits to be on path (query aside).
+//
+// It moves through the browser's own history (the Page domain), not by
+// evaluating history.back() in the page: a page restored from the
+// back/forward cache can replace the current one before Runtime.evaluate
+// answers, and the evaluation then fails with "Inspected target navigated
+// or closed". chromedp.NavigateBack would wait for a load event that a
+// restored page never fires, hence polling the location instead.
 func (s *session) history(dir, path string) {
 	s.t.Helper()
-	step(s, dir, chromedp.Evaluate[any]("history."+dir+"()"))
+	by := map[string]int64{"back": -1, "forward": 1}[dir]
+	if by == 0 {
+		s.t.Fatalf("history %q: want back or forward", dir)
+	}
+	step(s, dir, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		h, err := cdp.Call(ctx, tg, page.GetNavigationHistory, cdp.Empty{})
+		if err != nil {
+			return err
+		}
+		i := h.CurrentIndex + by
+		if i < 0 || i >= int64(len(h.Entries)) {
+			return fmt.Errorf("no history entry to go %s to", dir)
+		}
+		_, err = cdp.Call(ctx, tg, page.NavigateToHistoryEntry, page.NavigateToHistoryEntryParams{EntryID: h.Entries[i].ID})
+		return err
+	}))
 	s.eventually(dir+" to "+path, func(ctx context.Context) bool {
 		loc, err := chromedp.Run(ctx, chromedp.Location())
 		u, perr := url.Parse(loc)
