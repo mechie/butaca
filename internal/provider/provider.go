@@ -113,11 +113,3 @@ func Date(s string) fuzzy.Date {
 	}
 	return d
 }
-
-// A Describer reads a work's description from the snapshot its Fetch
-// returned (Work.Raw, kept in works.metadata), so a page can show it
-// without asking the provider again. It returns "" for a snapshot it
-// doesn't recognise, such as another provider's.
-type Describer interface {
-	Describe(raw json.RawMessage) string
-}

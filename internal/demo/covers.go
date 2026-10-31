@@ -24,34 +24,38 @@ type coverShape struct {
 }
 
 var (
-	tmdbPoster  = coverShape{500, 750, "jpg"}   // TMDB w500
-	tmdbShort   = coverShape{500, 732, "jpg"}   // TMDB, a slightly short poster
-	anilist     = coverShape{460, 640, "png"}   // AniList coverImage.extraLarge, a PNG one
-	igdb        = coverShape{528, 704, "jpg"}   // IGDB t_cover_big_2x, always this size
-	openLibrary = coverShape{313, 500, "jpg"}   // Open Library -L
-	hardcover   = coverShape{1695, 2560, "jpg"} // Hardcover serves originals
-	squarish    = coverShape{485, 500, "jpg"}   // an odd edition's scan
-	comicVine   = coverShape{400, 618, "jpg"}   // ComicVine medium_url
-	comicGIF    = coverShape{467, 720, "gif"}   // ComicVine, a GIF one
-	bggWide     = coverShape{3500, 2500, "jpg"} // BoardGameGeek original, a wide box
-	bggSquare   = coverShape{1000, 1002, "png"} // BoardGameGeek, a square PNG
+	tmdbPoster     = coverShape{500, 750, "jpg"}   // TMDB w500
+	tmdbShort      = coverShape{500, 732, "jpg"}   // TMDB, a slightly short poster
+	aniList        = coverShape{460, 640, "png"}   // AniList coverImage.extraLarge, a PNG one
+	igdbCover      = coverShape{528, 704, "jpg"}   // IGDB t_cover_big_2x, always this size
+	openLibrary    = coverShape{313, 500, "jpg"}   // Open Library -L
+	hardcoverCover = coverShape{1695, 2560, "jpg"} // Hardcover serves originals
+	squarish       = coverShape{485, 500, "jpg"}   // an odd edition's scan
+	comicVine      = coverShape{400, 618, "jpg"}   // ComicVine medium_url
+	comicGIF       = coverShape{467, 720, "gif"}   // ComicVine, a GIF one
+	bggWide        = coverShape{3500, 2500, "jpg"} // BoardGameGeek original, a wide box
+	bggSquare      = coverShape{1000, 1002, "png"} // BoardGameGeek, a square PNG
 )
 
 // demoCovers gives some of the library's works a stand-in cover, by
-// title. Podcasts (their art isn't downloaded), live events, "other" and
-// a few custom works stay without one, as they would for real.
+// title, in the shape their provider sends. Podcasts (their art isn't
+// downloaded), live events, "other", a work whose provider had no
+// picture and most custom works stay without one, as they would for real.
 var demoCovers = map[string]coverShape{
-	"The Lighthouse Keeper": tmdbPoster, "Paper Moons": tmdbPoster, "Salt and Static": anilist,
-	"A Quiet Orbit": tmdbPoster, "The Glass Orchard": tmdbPoster, "Midnight Tram": tmdbPoster,
+	"The Lighthouse Keeper": tmdbPoster, "Paper Moons": tmdbPoster, "A Quiet Orbit": tmdbPoster,
+	"Borrowed Summers": tmdbPoster, "The Glass Orchard": tmdbPoster, "Midnight Tram": tmdbPoster,
 	"Atlas of Rain": tmdbPoster, "The Last Projectionist": tmdbPoster, "Velvet Tide": tmdbPoster,
-	"Small Hours": tmdbShort, "The Unfinished Map": tmdbPoster,
+	"Concrete Gardens": tmdbShort, "The Unfinished Map": tmdbPoster, "Ferryman's Song": tmdbPoster,
+	"Return to the Glass Orchard": tmdbShort, "The Long Way Round": tmdbPoster, "Lantern Festival": tmdbPoster,
+	"Small Hours": squarish, // a custom work with a cover the user uploaded… or found
 	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort,
-	"Kites over Lisbon":    tmdbPoster,
-	"A Field Guide to Fog": hardcover, "The Cartographer's Daughter": openLibrary, "Ninety Lanterns": openLibrary,
-	"Under the Copper Sky": squarish, "How to Build a Boat": openLibrary, "Orchards of the North": openLibrary,
-	"Starfall Saga, Vol. 1": comicGIF, "Starfall Saga, Vol. 2": comicVine,
-	"Orbit Gardener": igdb, "Tidebound": igdb, "Lantern Market": igdb, "Clockwork Lighthouse": igdb,
-	"Harbour Masters": bggWide, "Lighthouse Rescue": bggSquare,
+	"Kites over Lisbon": tmdbPoster, "Starlight Courier": aniList, "Salt and Static": aniList,
+	"A Field Guide to Fog": hardcoverCover, "The Cartographer's Daughter": hardcoverCover, "Under the Copper Sky": hardcoverCover,
+	"Letters from the Lowlands": hardcoverCover, "Ninety Lanterns": openLibrary, "How to Build a Boat": openLibrary,
+	"Orchards of the North": openLibrary,
+	"Starfall Saga, Vol. 1": comicGIF, "Starfall Saga, Vol. 2": comicVine, "Ga to Rantan": aniList,
+	"Orbit Gardener": igdbCover, "Tidebound": igdbCover, "Lantern Market": igdbCover, "Clockwork Lighthouse": igdbCover, "Endless Pastures": igdbCover,
+	"Harbour Masters": bggWide, "Lighthouse Rescue": bggSquare, "Harbour Masters: Storm Season": bggWide,
 }
 
 // coverImage draws a stand-in: a colour from the title, a darker band

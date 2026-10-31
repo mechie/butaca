@@ -1,0 +1,439 @@
+package demo
+
+import (
+	"fmt"
+
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// people are known before anything mentions them: aliases (one naming a
+// group), notes, and a duplicate merged away.
+func (sd *seeder) people() {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	ids := map[string]int64{}
+	for _, name := range []string{"Alex", "Sam", "Jordan", "Riley", "Morgan", "Sammy"} {
+		sd.do("adding a person", func() (err error) {
+			ids[name], err = s.AddPerson(ctx, u, name)
+			return err
+		})
+	}
+	sd.do("editing a person", func() error {
+		return s.UpdatePerson(ctx, u, ids["Alex"], "Alex", "Film club on Thursdays.", []string{"Al", "A"})
+	})
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S"}) })
+	// One alias for two people: "the twins" names Riley and Morgan.
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Riley"], "Riley", "", []string{"the twins"}) })
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Morgan"], "Morgan", "", []string{"the twins"}) })
+	sd.do("merging people", func() error { return s.MergePeople(ctx, u, ids["Sam"], ids["Sammy"]) })
+}
+
+func (sd *seeder) movies() {
+	// Watched over the last two years; a few without a score, for /rate.
+	keeper, _ := sd.catalog(tmdbWork{ID: 910001, Title: "The Lighthouse Keeper", Released: sd.date(7, 40), IMDb: "tt9100001",
+		Catalan: "El guardià del far",
+		Overview: "When the last keeper of a remote northern lighthouse is told the light will be automated in spring, " +
+			"she has one winter left to decide what to do with forty years of logbooks, a stubborn goat and the radio " +
+			"messages that keep arriving from a ship that sank before she was born.\n\n" +
+			"A quiet, windswept drama about work, memory and leaving.\n\nShot on the coast over a single winter.",
+	}.movie(), false)
+	sd.pass(keeper, store.PassInput{Status: "done", Started: sd.day(650), Finished: sd.day(650), Score: 8, Format: "cinema",
+		Companions: []string{"Alex"}})
+
+	papers, _ := sd.catalog(tmdbWork{ID: 910002, Title: "Paper Moons", Original: "Lunas de papel", Lang: "es",
+		Released: sd.date(2, 100), IMDb: "tt9100002", Catalan: "Llunes de paper",
+		Overview: "Two sisters inherit a failing puppet theatre in Seville and one summer to make it pay.",
+	}.movie(), false)
+	sd.done(papers, 610, 6)
+
+	sd.catalog(tmdbWork{ID: 910003, Title: "A Quiet Orbit", Released: sd.date(4, 12), IMDb: "tt9100003",
+		Overview: "An astronaut on a long solo mission starts receiving letters she never wrote.",
+	}.movie(), false)
+	sd.done(sd.entries["A Quiet Orbit"], 500, 7)
+
+	summers, _ := sd.catalog(tmdbWork{ID: 910004, Title: "Borrowed Summers", Released: sd.date(1, 200), IMDb: "tt9100004",
+		Overview: "Three friends house-sit the same seaside cottage every August for twenty years.",
+	}.movie(), false)
+	sd.done(summers, 440, 0)
+
+	orchard, _ := sd.catalog(tmdbWork{ID: 910005, Title: "The Glass Orchard", Released: sd.date(5, 60), IMDb: "tt9100005",
+		Catalan: "L'hort de vidre", Collection: 920001, CollectionOf: "The Glass Orchard Collection",
+		Overview: "A glassblower's apprentice discovers the orchard behind the workshop grows whatever is broken.",
+	}.movie(), false)
+	sd.done(orchard, 360, 10)
+
+	tram, _ := sd.catalog(tmdbWork{ID: 910006, Title: "Midnight Tram", Original: "Le Tram de minuit", Lang: "fr",
+		Released: sd.date(2, 30), IMDb: "tt9100006", Catalan: "El tramvia de mitjanit",
+		Overview: "On the last tram of the night, a driver and her only passenger have until the depot to settle an old debt.",
+	}.movie(), false)
+	sd.pass(tram, store.PassInput{Status: "done", Started: sd.day(300), Finished: sd.day(300), Score: 7, Format: "streaming",
+		Companions: []string{"the twins"}})
+
+	// A custom film, unscored.
+	harbour := sd.add("movie", "Harbour Lights", sd.released(1), 0, false)
+	sd.done(harbour, 255, 0)
+
+	// A description with a bare link, which must break on a phone.
+	rain, _ := sd.catalog(tmdbWork{ID: 910007, Title: "Atlas of Rain", Released: sd.date(0, 220), IMDb: "tt9100007",
+		Overview: "A meteorologist maps every rainfall in one valley for a year.\n\n" +
+			"More at https://example.com/films/atlas-of-rain/production-notes-and-the-complete-rainfall-dataset-for-the-valley",
+	}.movie(), false)
+	sd.pass(rain, store.PassInput{Status: "done", Started: sd.day(130), Finished: sd.day(130), Score: 9, Format: "cinema",
+		Companions: []string{"Sam", "Jordan"}})
+
+	projectionist, _ := sd.catalog(tmdbWork{ID: 910008, Title: "The Last Projectionist", Released: sd.date(6, 5), IMDb: "tt9100008",
+		Overview: "The final week of a small-town cinema, seen from the booth.",
+	}.movie(), false)
+	sd.done(projectionist, 50, 8)
+
+	// No overview, no IMDb ID: a page with nothing but the TMDB link.
+	breakfast, _ := sd.catalog(tmdbWork{ID: 910009, Title: "Second Breakfast Club", Released: sd.date(0, 40)}.movie(), false)
+	sd.pass(breakfast, store.PassInput{Status: "done", Started: sd.day(6), Finished: sd.day(6), Score: 4,
+		Notes: "Fell asleep halfway, then rewound. Still not great."})
+
+	// A rewatch whose first watch is recorded: the second pass isn't
+	// flagged, the earlier pass already makes it a repeat.
+	velvet, _ := sd.catalog(tmdbWork{ID: 910010, Title: "Velvet Tide", Released: sd.date(11, 90), IMDb: "tt9100010",
+		Overview: "A jazz singer returns to the seaside town where her band broke up.",
+	}.movie(), false)
+	sd.done(velvet, 570, 8)
+	sd.done(velvet, 100, 9)
+	// A rewatch of something first seen before Butaca: flagged.
+	small := sd.add("movie", "Small Hours", sd.released(8), 0, false)
+	sd.pass(small, store.PassInput{Status: "done", Started: sd.day(200), Finished: sd.day(200), Score: 6, IsRepeat: true})
+	// Given up on.
+	sd.catalog(tmdbWork{ID: 910011, Title: "Concrete Gardens", Released: sd.date(1, 15), IMDb: "tt9100011",
+		Overview: "An architect's last building, told by the people who live in it."}.movie(), false)
+	sd.pass(sd.entries["Concrete Gardens"], store.PassInput{Status: "dropped", Started: sd.day(80), Progress: "45 min",
+		Notes: "Not in the mood."})
+
+	// An anime film picked from TMDB: the daily job offers to move it to
+	// AniList (imports.go, matches).
+	festival, _ := sd.catalog(tmdbWork{ID: 910012, Title: "Lantern Festival", Original: "Chōchin Matsuri", Lang: "ja",
+		Released: sd.date(3, 160), IMDb: "tt9100012", Anime: true,
+		Overview: "A shy boy is asked to carry the biggest lantern in the summer festival."}.movie(), false)
+	sd.done(festival, 520, 7)
+
+	sd.rank(sd.yearsAgo(0), "movie", rain, projectionist, breakfast)
+}
+
+func (sd *seeder) shows() {
+	// Shows: one with a season still airing, one paused, one given up.
+	ferry, fs := sd.catalog(tmdbWork{ID: 930001, Title: "Night Ferry", Released: sd.date(6, 120), IMDb: "tt9300001", TVDB: 830001,
+		Catalan: "El ferri de nit", Status: "Returning Series",
+		Overview: "The crew of an overnight ferry between two islands, and the passengers who never seem to get off.",
+		Seasons: []tmdbSeason{
+			{930011, "Season 1", sd.date(6, 120), 8}, {930012, "Season 2", sd.date(4, 100), 8}, {930013, "Season 3", sd.date(0, 45), 10},
+		},
+	}.show(), false)
+	if len(fs) == 3 {
+		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(420), Finished: sd.day(400), Score: 8})
+		sd.pass(ferry, store.PassInput{SeasonID: fs[1], Status: "done", Started: sd.day(399), Finished: sd.day(375), Score: 9,
+			Companions: []string{"Alex"}})
+		sd.pass(ferry, store.PassInput{SeasonID: fs[2], Status: "in_progress", Ongoing: true, Started: sd.day(30), Progress: "E4"})
+	}
+	kitchen, ks := sd.catalog(tmdbWork{ID: 930002, Title: "The Borrowed Kitchen", Released: sd.date(3, 20), IMDb: "tt9300002",
+		Status: "Ended", Overview: "Home cooks swap kitchens, and families, for a week.",
+		Seasons: []tmdbSeason{{930021, "Season 1", sd.date(3, 20), 6}, {930022, "The Holiday Season", sd.date(2, 30), 6}},
+	}.show(), false)
+	if len(ks) == 2 {
+		sd.pass(kitchen, store.PassInput{SeasonID: ks[0], Status: "done", Started: sd.day(270), Finished: sd.day(240), Score: 7})
+		sd.pass(kitchen, store.PassInput{SeasonID: ks[1], Status: "paused", Started: sd.day(180), Progress: "E2"})
+	}
+	dunes, _ := sd.catalog(tmdbWork{ID: 930003, Title: "Dunes of Ash", Released: sd.date(2, 50), IMDb: "tt9300003", Status: "Canceled",
+		Overview: "Salt miners on a dying world.",
+		Seasons:  []tmdbSeason{{930031, "Season 1", sd.date(2, 50), 10}},
+	}.show(), false)
+	sd.pass(dunes, store.PassInput{Status: "dropped", Started: sd.day(230), Notes: "Too slow for me."})
+
+	// An anime show, from AniList: added as one entry, then walked into
+	// its chain (three seasons and a film, in a shared collection), and
+	// linked to TMDB and IMDb through Wikidata.
+	sd.anime()
+
+	// A custom show, with a season added by hand later.
+	quiz := sd.add("show", "Village Quiz Night", sd.released(4), 1, false)
+	sd.do("adding a season", func() error { return sd.s.AddSeason(sd.ctx, sd.u, quiz) })
+	if ss := sd.seasons(quiz); len(ss) == 2 {
+		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640), Score: 6})
+		sd.pass(quiz, store.PassInput{SeasonID: ss[1].ID, Status: "in_progress", Started: sd.day(60), Progress: "E3"})
+	}
+}
+
+// courier is the demo's anime chain: three TV seasons and a film.
+var courier = []aniListMedia{
+	{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
+		Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
+		Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
+		Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
+	{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
+		Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
+	{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
+		Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
+	{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
+		Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
+		Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
+		Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
+}
+
+func (sd *seeder) anime() {
+	y := sd.yearsAgo
+	for i, start := range [][3]int{{y(3), 4, 6}, {y(2), 1, 9}, {y(0), 7, 3}, {y(2), 8, 18}} {
+		courier[i].Start = start
+	}
+	// The film first, watched on its own: the walk finds it in the chain.
+	film, _ := sd.catalog(courier[3].film(), false)
+	sd.pass(film, store.PassInput{Status: "done", Started: sd.day(420), Finished: sd.day(420), Score: 8, Format: "cinema",
+		Companions: []string{"Jordan", "Sam"}})
+	show, _ := sd.catalog(courier[0].anime(), false)
+	if sd.err != nil {
+		return
+	}
+	e, err := sd.s.Entry(sd.ctx, sd.u, show)
+	if err != nil {
+		sd.err = err
+		return
+	}
+	sd.walk(e.Work.ID)
+	ss := sd.seasons(show)
+	if len(ss) != 3 {
+		if sd.err == nil {
+			sd.err = fmt.Errorf("anime chain: %d seasons, want 3", len(ss))
+		}
+		return
+	}
+	sd.pass(show, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.day(600), Finished: sd.day(560), Score: 9})
+	sd.pass(show, store.PassInput{SeasonID: ss[1].ID, Status: "done", Started: sd.day(330), Finished: sd.day(300), Score: 8,
+		Companions: []string{"Jordan"}})
+	sd.pass(show, store.PassInput{SeasonID: ss[2].ID, Status: "in_progress", Ongoing: true, Started: sd.day(20), Progress: "E3"})
+	sd.tag(show, "anime")
+	sd.do("linking", func() error {
+		return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
+	})
+}
+
+// walk stores the chain as the AniList walk would, and links its film
+// as Wikidata would.
+func (sd *seeder) walk(showID int64) {
+	ac, err := refresh.StoreChain(chain(courier))
+	if err != nil {
+		sd.err = err
+		return
+	}
+	sd.do("walking the anime chain", func() error {
+		_, err := sd.s.ApplyAnimeChain(sd.ctx, showID, ac)
+		return err
+	})
+	if film, ok := sd.entries[courier[3].English]; ok && sd.err == nil {
+		e, err := sd.s.Entry(sd.ctx, sd.u, film)
+		if err != nil {
+			sd.err = err
+			return
+		}
+		sd.do("linking", func() error {
+			return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990002"}, "tmdb": {float64(940002)}, "imdb": {"tt9400002"}})
+		})
+	}
+}
+
+func (sd *seeder) books() {
+	y := sd.yearsAgo
+	fog, _ := sd.catalog(hardcoverBook{ID: 970001, Title: "A Field Guide to Fog", Slug: "a-field-guide-to-fog",
+		Released: fmt.Sprintf("%d-03-14", y(5)), Authors: []string{"Imogen Vale"},
+		Description: "Where fog comes from, why it lingers in some valleys and not others, and how to walk through it " +
+			"without getting lost: a naturalist's year of mornings, with maps, recipes for a flask of soup, and " +
+			"a chapter on the foghorns of the north coast and the people who kept them sounding.",
+	}.work(), false)
+	sd.pass(fog, store.PassInput{Status: "done", Started: sd.day(660), Finished: sd.day(620), Score: 8, Format: "print"})
+	sd.tag(fog, "nonfiction")
+
+	// A series on Hardcover, also a collection of the user's.
+	daughter, _ := sd.catalog(hardcoverBook{ID: 970002, Title: "The Cartographer's Daughter", Slug: "the-cartographers-daughter",
+		Released: fmt.Sprintf("%d-09-01", y(10)), Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
+		Series: "The Mapmakers", SeriesID: 975001, Position: 1,
+		Description: "A girl who can draw maps of places that don't exist yet.",
+	}.work(), false)
+	sd.pass(daughter, store.PassInput{Status: "done", Started: sd.day(310), Finished: sd.day(290), Score: 5, Format: "ebook"})
+	copper, _ := sd.catalog(hardcoverBook{ID: 970003, Title: "Under the Copper Sky", Slug: "under-the-copper-sky",
+		Released: fmt.Sprintf("%d-05-20", y(8)), Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
+		Series: "The Mapmakers", SeriesID: 975001, Position: 2,
+		Description: "The maps start coming true.",
+	}.work(), false)
+	sd.pass(copper, store.PassInput{Status: "done", Started: sd.day(200), Finished: sd.day(180), Score: 7, Format: "ebook"})
+	sd.collect("The Mapmakers", "series", daughter, copper)
+
+	// Open Library works: no description.
+	lanterns, _ := sd.catalog(openLibraryBook{Key: "OL9800001W", Title: "Ninety Lanterns", Author: "June Okafor", Year: y(9), Cover: 9800001}.work(), false)
+	sd.pass(lanterns, store.PassInput{Status: "done", Started: sd.day(255), Finished: sd.day(235), Score: 6, Format: "audio", Hours: 11.5})
+	boat, _ := sd.catalog(openLibraryBook{Key: "OL9800002W", Title: "How to Build a Boat", Author: "Peter Lindqvist", Year: y(7), Cover: 9800002}.work(), false)
+	sd.pass(boat, store.PassInput{Status: "done", Started: sd.day(145), Finished: sd.day(125), Score: 8, Format: "print"})
+	sd.tag(boat, "nonfiction")
+	// A custom book.
+	feathers := sd.add("book", "The Weight of Feathers", sd.released(6), 0, false)
+	sd.pass(feathers, store.PassInput{Status: "done", Started: sd.day(90), Finished: sd.day(70), Score: 9})
+
+	letters, _ := sd.catalog(hardcoverBook{ID: 970004, Title: "Letters from the Lowlands", Slug: "letters-from-the-lowlands",
+		Released: sd.date(0, 240), Authors: []string{"Hedda Brink"},
+		Description: "Letters a lock-keeper wrote to her brother at sea, 1890–1911.",
+	}.work(), false)
+	sd.pass(letters, store.PassInput{Status: "in_progress", Started: sd.day(19), Progress: "p. 140", Format: "print"})
+
+	sd.rank(y(0), "book", feathers, boat, copper)
+}
+
+func (sd *seeder) comics() {
+	y := sd.yearsAgo
+	vol1, _ := sd.catalog(comicVineVolume{ID: 4900001, Name: "Starfall Saga, Vol. 1", StartYear: y(4), Issues: 6,
+		Publisher: "Example Comics", Slug: "starfall-saga-vol-1", Deck: "A comet's tail is a road, if you have the right ship."}.work(), false)
+	sd.done(vol1, 150, 7)
+	vol2, _ := sd.catalog(comicVineVolume{ID: 4900002, Name: "Starfall Saga, Vol. 2", StartYear: y(3), Issues: 6,
+		Publisher: "Example Comics", Slug: "starfall-saga-vol-2", Deck: "The road runs out."}.work(), true)
+	sd.collect("Starfall Saga", "series", vol1, vol2)
+
+	// A manga, from AniList.
+	moth, _ := sd.catalog(aniListMedia{ID: 961001, Mal: 861001, Format: "MANGA", Status: "RELEASING",
+		Romaji: "Ga to Rantan", Native: "蛾とランタン", Start: [3]int{y(6), 2, 1}, Chapters: 0, Volumes: 0, Staff: "Aoi Morimoto",
+		Description: "A moth spirit falls in love with the lantern-maker's light.<br>A gentle fantasy about craft.",
+		Plain:       "A moth spirit falls in love with the lantern-maker's light.\nA gentle fantasy about craft.",
+	}.manga(), false)
+	sd.pass(moth, store.PassInput{Status: "in_progress", Ongoing: true, Started: sd.month(380), Progress: "ch. 48", Format: "ebook"})
+}
+
+func (sd *seeder) games() {
+	y := sd.yearsAgo
+	pc := [2]string{"PC (Microsoft Windows)", "PC"}
+	sw := [2]string{"Nintendo Switch", "Switch"}
+	ps := [2]string{"PlayStation 5", "PS5"}
+	orbit, _ := sd.catalog(igdbGame{ID: 9910001, Name: "Orbit Gardener", Released: fmt.Sprintf("%d-04-11", y(3)), Steam: 3910001,
+		Platforms: [][2]string{pc, sw}, Collection: 9915001, SeriesName: "Gardener",
+		Summary: "Grow a garden on a tiny planet whose gravity changes with every plant."}.work(), false)
+	sd.pass(orbit, store.PassInput{Status: "done", Started: sd.day(510), Finished: sd.day(470), Score: 9, Completion: "100%", Hours: 42, Platform: "PC"})
+	tide, _ := sd.catalog(igdbGame{ID: 9910002, Name: "Tidebound", Released: fmt.Sprintf("%d-09-30", y(2)),
+		Platforms: [][2]string{sw, ps}, Summary: "A lighthouse, a tide that won't stop rising, and forty days."}.work(), false)
+	sd.pass(tide, store.PassInput{Status: "done", Started: sd.day(290), Finished: sd.day(245), Score: 8, Completion: "beaten", Hours: 25.5, Platform: "Switch"})
+	lantern, _ := sd.catalog(igdbGame{ID: 9910003, Name: "Lantern Market", Released: fmt.Sprintf("%d-02-02", y(1)), Steam: 3910003,
+		Platforms: [][2]string{pc}, Summary: "Run a night market stall in a city of paper lanterns."}.work(), false)
+	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC"})
+	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
+		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
+	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Platform: "PC"})
+	sd.tag(orbit, "cosy")
+	sd.tag(lantern, "cosy")
+	sd.tag(pastures, "cosy")
+	sd.do("adding a recommendation", func() error {
+		return sd.s.AddRecommendation(sd.ctx, sd.u, tide, "Jordan", "", "", sd.month(320))
+	})
+}
+
+func (sd *seeder) podcasts() {
+	// A podcast followed since last year, also counted in that year.
+	pod, _ := sd.catalog(podcastFeed{ID: 7700001, Title: "Field Notes Radio", Author: "Example Audio",
+		URL: "https://podcasts.example.com/field-notes/feed.xml", ITunes: 1770000001,
+		Description: "Naturalists record what they hear on a morning walk, and explain it."}.work(), false)
+	sd.pass(pod, store.PassInput{Status: "in_progress", Ongoing: true, Started: sd.month(400)})
+	sd.do("adding an activity", func() error { return sd.s.AddActivity(sd.ctx, sd.u, pod, sd.year(365), "", false) })
+	sd.do("adding an activity", func() error {
+		return sd.s.AddActivity(sd.ctx, sd.u, pod, sd.month(35), "The owl episode", false)
+	})
+	sd.do("adding a recommendation", func() error {
+		return sd.s.AddRecommendation(sd.ctx, sd.u, pod, "", "A newsletter", "", sd.month(420))
+	})
+}
+
+func (sd *seeder) events() {
+	// Concerts, with company, in two cities.
+	gig := sd.add("live_event", "Paper Kites in Spring", sd.day(165), 0, false)
+	sd.pass(gig, store.PassInput{Status: "done", Started: sd.day(165), Finished: sd.day(165), Score: 9,
+		Venue: "Riverside Hall", City: "Chicago", Performers: "The Paper Kites", Companions: []string{"Alex", "Sam"}})
+	fado := sd.add("live_event", "Fado at the Old Depot", sd.day(390), 0, false)
+	sd.pass(fado, store.PassInput{Status: "done", Started: sd.day(390), Finished: sd.day(390), Score: 8,
+		Venue: "The Old Tram Depot", City: "Lisbon", Performers: "Marta Pinto Trio", Companions: []string{"the twins"}})
+
+	other := sd.add("other", "Museum of Small Things (exhibition)", sd.released(0), 0, false)
+	sd.done(other, 75, 7)
+}
+
+func (sd *seeder) boardGames() {
+	y := sd.yearsAgo
+	// Board games: plays, competitive and co-op, and an entry score.
+	harbour, _ := sd.catalog(bggGame{ID: 8800001, Name: "Harbour Masters", Year: y(5), Players: [2]int{2, 5}, Minutes: 60,
+		Designer: "Lena Hart", Description: "Build piers, bid for cargo and race the tide.\n\n\"Ships don't wait.\"",
+		Escaped: "Build piers, bid for cargo and race the tide.&#10;&#10;&quot;Ships don't wait.&quot;"}.work(), false)
+	sd.play(harbour, store.PlayInput{Date: sd.day(90), Outcome: "competitive", Played: true, IWon: true, MyScore: 54, Others: []string{"Alex", "Sam"}})
+	sd.play(harbour, store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}})
+	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
+	sd.do("scoring a board game", func() error { return sd.s.SetEntryScore(sd.ctx, sd.u, harbour, 8) })
+	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
+		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",
+		Escaped: "Keep the lamp lit and the boats off the rocks, together."}.work(), false)
+	sd.play(rescue, store.PlayInput{Date: sd.day(28), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
+	sd.play(rescue, store.PlayInput{Date: sd.day(400), Outcome: "coop_loss", Played: true, Others: []string{"Sam", "Riley"}})
+	// A play logged by mistake, in the Trash.
+	oops := sd.play(rescue, store.PlayInput{Date: sd.day(27), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
+	sd.do("trashing a play", func() error { _, err := sd.s.TrashPlay(sd.ctx, sd.u, oops); return err })
+}
+
+func (sd *seeder) backlog() {
+	// The backlog, in order: provider works and custom ones.
+	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat",
+		Overview: "A sequel nobody expected to the film nobody saw."}.movie(), true)
+	sd.catalog(openLibraryBook{Key: "OL9800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 9800003}.work(), true)
+	sd.catalog(igdbGame{ID: 9910005, Name: "Clockwork Lighthouse", Released: sd.date(0, 90), Steam: 3910005,
+		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Wind the lighthouse, or the sea wins."}.work(), true)
+	sd.catalog(tmdbWork{ID: 930004, Title: "Kites over Lisbon", Original: "Papagaios sobre Lisboa", Lang: "pt",
+		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
+		Overview: "A kite-maker's family, three generations, one shop.",
+		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(), true)
+	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
+	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021",
+		Overview: "A river ferryman's last crossing."}.movie(), true)
+	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),
+		Collection: 920001, CollectionOf: "The Glass Orchard Collection",
+		Overview: "The apprentice, now a master, finds the orchard has stopped growing."}.movie(), true)
+	sd.catalog(bggGame{ID: 8800003, Name: "Harbour Masters: Storm Season", Year: sd.yearsAgo(1), Players: [2]int{2, 5}, Minutes: 75,
+		Designer: "Lena Hart", Expansion: true, Description: "Storms, insurance, and a sixth player.",
+		Escaped: "Storms, insurance, and a sixth player."}.work(), true)
+	sd.do("adding a recommendation", func() error {
+		return sd.s.AddRecommendation(sd.ctx, sd.u, sd.entries["Ferryman's Song"], "Alex, Sam", "", "Said it's best on a big screen.", sd.month(60))
+	})
+}
+
+// organize adds what's kept around the entries: tags, recommendations,
+// collections, saved views, an edit and the Trash.
+func (sd *seeder) organize() {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	ferry := sd.entries["Night Ferry"]
+	sd.tag(ferry, "cosy")
+	sd.do("adding a recommendation", func() error {
+		return s.AddRecommendation(ctx, u, ferry, "Alex", "", "Said season 2 is the best.", sd.month(450))
+	})
+	// A franchise across types, a creator, and a list of the user's own.
+	sd.collect("Glass Orchard", "franchise", sd.entries["The Glass Orchard"], sd.entries["Return to the Glass Orchard"])
+	sd.collect("Tomás Ferrer", "creator", sd.entries["The Cartographer's Daughter"], sd.entries["Under the Copper Sky"])
+	sd.collect("Rainy Sunday", "custom", sd.entries["Atlas of Rain"], sd.entries["Field Notes Radio"], sd.entries["Tidebound"])
+	sd.do("describing a collection", func() error {
+		col, err := s.CollectionByName(ctx, u, "Rainy Sunday", "custom")
+		if err != nil {
+			return err
+		}
+		return s.UpdateCollection(ctx, u, col, "Rainy Sunday", "custom", "For when it's pouring.")
+	})
+	sd.do("saving a view", func() error {
+		_, err := s.SaveView(ctx, u, "Finished games", "status=done&type=game") // as the library encodes it
+		return err
+	})
+	sd.do("saving a view", func() error {
+		_, err := s.SaveView(ctx, u, "Gigs in Lisbon", "city=Lisbon&type=live_event")
+		return err
+	})
+	// A custom work renamed: its history has an edit to undo.
+	sd.do("editing an entry", func() error {
+		return s.UpdateEntry(ctx, u, sd.entries["Harbour Lights"], store.EntryEdit{Title: "Harbour Lights", ReleaseDate: sd.released(1),
+			Notes: "Saw it on a plane."})
+	})
+	// Something in the Trash, and a pass trashed from a kept entry.
+	dup := sd.add("movie", "Paper Moons (duplicate)", sd.released(2), 0, false)
+	sd.do("trashing an entry", func() error { return s.TrashEntry(ctx, u, dup) })
+	extra := sd.done(sd.entries["A Quiet Orbit"], 499, 7)
+	sd.do("trashing a pass", func() error { return s.TrashPass(ctx, u, extra) })
+}

@@ -243,7 +243,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 
 // Describe returns the description in a stored Fetch, of manga or anime.
 // A walked show's snapshot (a Chain) has none.
-func (s *Source) Describe(raw json.RawMessage) string {
+func Describe(raw json.RawMessage) string {
 	var d struct {
 		Media *struct {
 			Description string `json:"description"`

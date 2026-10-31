@@ -27,11 +27,10 @@ const strictTapTargets = true
 const minTarget = 44
 
 // tourSkip are GET routes the tour doesn't visit: files rather than
-// pages, a page that needs a Keep import's match, and OAuth's consent,
-// which needs a registered client.
+// pages, and OAuth's consent, which needs a registered client.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
-	"/review/{id}", "/oauth/authorize", "/add/thumb",
+	"/oauth/authorize", "/add/thumb",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.
@@ -43,13 +42,20 @@ var tourExtra = []string{
 	"/steam",                         // linked from Settings only when Steam is configured
 }
 
+// tourEvery are routes the tour visits at every URL it finds, not only
+// the first: each of the demo's review items is a different case.
+var tourEvery = []string{"/review/{id}"}
+
 // tourEntries are demo titles whose entry pages the tour visits, one per
-// kind of entry page (internal/demo).
+// kind of entry page (internal/demo): each provider's, custom ones,
+// imported ones, and the states they can be in.
 var tourEntries = []string{
-	"Night Ferry", "The Borrowed Kitchen", "Letters from the Lowlands", "A Field Guide to Fog",
-	"Starfall Saga, Vol. 1", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
-	"Paper Kites in Spring", "Harbour Masters", "Velvet Tide", "Small Hours",
-	"Museum of Small Things", "The Unfinished Map",
+	"Night Ferry", "The Borrowed Kitchen", "Starlight Courier", "Salt and Static", "Village Quiz Night",
+	"The Lighthouse Keeper", "Atlas of Rain", "Second Breakfast Club", "Midnight Tram",
+	"Letters from the Lowlands", "A Field Guide to Fog", "Ninety Lanterns",
+	"Starfall Saga, Vol. 1", "Ga to Rantan", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
+	"The Tidepool Hour", "Paper Kites in Spring", "Harbour Masters", "Harbour Masters: Storm Season",
+	"Velvet Tide", "Small Hours", "Museum of Small Things", "The Unfinished Map", "Winter in the Valley", "Clockwork Moon",
 }
 
 type tourSetup struct {
@@ -187,7 +193,7 @@ func (s *session) crawl(routes []string) []string {
 				queue = append(queue, p)
 			}
 			for i, re := range res {
-				if _, ok := chosen[routes[i]]; !ok && re.MatchString(path) {
+				if _, ok := chosen[routes[i]]; (!ok || slices.Contains(tourEvery, routes[i]) && query == "") && re.MatchString(path) {
 					chosen[routes[i]] = p
 					add(p)
 					queue = append(queue, p)
