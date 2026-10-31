@@ -197,6 +197,8 @@ A type without a configured provider is added by hand.
 - The container runs as a non-root user with a read-only root
   filesystem, no capabilities, and a network of its own: the sidecars
   share only their socket's volume with it (`compose.example.yml`).
+  Logs are rotated (Docker keeps them forever by default, and anyone can
+  make the public MCP endpoint log).
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
   Every response carries a strict same-origin Content-Security-Policy.
 - Logs carry the login, method, path and status; never other headers,
