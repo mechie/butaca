@@ -191,7 +191,7 @@ func (s *Source) cacheEntry(ctx context.Context, e *Entry) {
 const walkFields = `id idMal type format status episodes
   title { romaji english native }
   startDate { year month day }
-  coverImage { large }`
+  coverImage { extraLarge }`
 
 type walkNode struct {
 	media
