@@ -18,9 +18,10 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// strictTapTargets turns the tap-target report into failures. Off until
-// every control is at least minTarget square; the report lists the rest.
-const strictTapTargets = false
+// strictTapTargets turns the tap-target report into failures: every
+// control is at least minTarget square, or has an invisible hit area
+// that is (app.css, "Tap targets").
+const strictTapTargets = true
 
 // minTarget is the smallest comfortable tap target, in CSS pixels.
 const minTarget = 44
@@ -247,6 +248,18 @@ var tourScript = `(() => {
 	const min = ` + fmt.Sprint(minTarget) + `;
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || el.name || el.getAttribute("href") || "").trim().replace(/\s+/g, " ").slice(0, 40);
+	// What a tap can land on: the element, or its ::after when that is
+	// positioned over a larger area (a row's stretched title link, or the
+	// invisible 44px pad around a short link; see app.css "Tap targets").
+	const hitArea = el => {
+		const own = el.getBoundingClientRect();
+		const after = getComputedStyle(el, "::after");
+		if (after.content === "none" || after.position !== "absolute") return own;
+		const cb = (getComputedStyle(el).position !== "static" ? el : el.offsetParent || el).getBoundingClientRect();
+		const px = v => parseFloat(v) || 0;
+		const w = cb.width - px(after.left) - px(after.right), h = cb.height - px(after.top) - px(after.bottom);
+		return { width: Math.max(own.width, w), height: Math.max(own.height, h) };
+	};
 	const small = new Set();
 	for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
 		let target = el;
@@ -256,9 +269,12 @@ var tourScript = `(() => {
 		}
 		if (el.matches("a") && el.parentElement && el.parentElement.matches("p, li, td, dd, span") &&
 			el.parentElement.textContent.trim() !== el.textContent.trim()) continue;
+		// A chart's bars and segments link too, but each figure also has a
+		// text link of full size (its label, or "The numbers").
+		if (el.closest("svg")) continue;
 		if (!visible(target)) continue;
-		const r = target.getBoundingClientRect();
-		if (r.width < min || r.height < min) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
+		const r = hitArea(target);
+		if (r.width < min - 0.5 || r.height < min - 0.5) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
 	}
 	const unlabeled = [];
 	for (const el of document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")) {

@@ -347,11 +347,12 @@ can be looked at with realistic data and no personal data;
 uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts on
 that library, follows links until it has reached every GET route in
 `internal/web/routes.go`, and fails on errors, sideways scrolling,
-unlabelled fields, images without alt text and pages without an `h1`; a
-new route needs a link the tour can follow, or a place in `tourSkip`.
-With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also saves a viewport
-and a full-page screenshot of each page per setup, and `report.txt` with
-tap targets under 44px.
+unlabelled fields, images without alt text, pages without an `h1`, and
+tap targets under 44px (counting the invisible hit areas in `app.css`,
+"Tap targets"; links in running text and chart bars are exempt); a new
+route needs a link the tour can follow, or a place in `tourSkip`. With
+`BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also saves a viewport and
+a full-page screenshot of each page per setup, and `report.txt`.
 
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
 hardening, migrations, change-log triggers, snapshots, restore),

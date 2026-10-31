@@ -81,13 +81,13 @@ header.top {
 }
 .brand { font-weight: 700; text-decoration: none; color: var(--fg); font-size: 1.15rem; }
 .menu { position: relative; }
-.menu summary { list-style: none; cursor: pointer; padding: 0.5rem; color: var(--accent); }
+.menu summary { list-style: none; cursor: pointer; padding: 0 0.5rem; min-height: var(--tap); display: flex; align-items: center; color: var(--accent); }
 .menu summary::-webkit-details-marker { display: none; }
 .menu ul {
   position: absolute; right: 0; z-index: 2; margin: 0; padding: 0.25rem 0; list-style: none;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); min-width: 10rem;
 }
-.menu li a { display: block; padding: 0.6rem 1rem; text-decoration: none; }
+.menu li a { display: flex; align-items: center; min-height: var(--tap); padding: 0 1rem; text-decoration: none; }
 
 nav.tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
@@ -119,8 +119,11 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 .row > a.title::after, .card > a.title::after { content: ""; position: absolute; inset: 0; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
 .card :is(button, .button, a:not(.title), input, select, summary, .handle) { position: relative; z-index: 1; }
-.brand, nav.years a, .bar-head a, table.numbers a, button.small, .button.small { position: relative; }
-.brand::after, nav.years a::after, .bar-head a::after, table.numbers a::after, button.small::after, .button.small::after {
+/* Links alone in a paragraph or list item ("Back", "Whole backlog",
+   Settings' lists): the pad reaches past the text, not over other links. */
+main :is(p, li) > a:only-child, .rate-card h2 a,
+.brand, nav.years a, .bar-head a, table.numbers a, .tag a, .lead a, button.small, .button.small { position: relative; }
+main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .brand::after, nav.years a::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -192,7 +195,7 @@ button[disabled] { opacity: 0.4; cursor: default; }
 
 form.stack, .stack { display: flex; flex-direction: column; gap: 0.9rem; }
 label { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 500; }
-label.check { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; }
+label.check { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; min-height: var(--tap); }
 input, select, textarea {
   font: inherit; color: var(--fg); background: var(--card);
   border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.6rem; min-height: var(--tap);
@@ -213,7 +216,7 @@ fieldset.range label.check { margin-left: 0.5rem; }
 .warning { border: 1px solid var(--paused); border-radius: var(--radius); padding: 0 0.75rem; }
 .notice { border: 1px solid var(--paused); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
 dl.hints dd p { margin: 0; }
-details > summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
+details > summary { cursor: pointer; color: var(--accent); padding: calc((var(--tap) - 1lh) / 2) 0; }
 .filters details { margin: 0.5rem 0; }
 
 /* Choice chips: radios and checkboxes that look like buttons. */
