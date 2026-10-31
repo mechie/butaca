@@ -40,8 +40,10 @@ about it is urgent.
   OpenLibrary also wants a contact email for the higher limit; make that an
   env var (`BUTACA_CONTACT`), never hard-coded.
 - **Covers are a separate budget** per image host (image.tmdb.org,
-  images.igdb.com, Hardcover's CDN, covers.openlibrary.org, s4.anilist.co):
-  2 req/s each, downloaded once, stored on disk.
+  images.igdb.com, assets.hardcover.app, covers.openlibrary.org,
+  s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
+  2 req/s each, downloaded once, stored on disk. What each one serves
+  (formats, sizes, placeholders for missing covers): `covers.md`.
 
 ## Import cost estimate
 
