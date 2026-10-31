@@ -650,6 +650,9 @@ var en = map[string]string{
 	"review.search_again":            "Search again",
 	"review.keep_custom":             "Keep as entered",
 	"review.keep_custom_hint":        "It stays a custom item and won't be matched again.",
+	"review.move.about":              "This was added from TMDB, but it's anime, and anime come from AniList, where each season is its own entry. Pick its AniList entry to move it there; your history stays. For a show, Butaca then proposes which AniList season each of its seasons is.",
+	"review.keep_tmdb":               "Keep it on TMDB",
+	"review.keep_tmdb_hint":          "It stays as it is and won't be suggested again.",
 	"review.notice.one":              "%d imported item needs a look.",
 	"review.notice.other":            "%d imported items need a look.",
 }

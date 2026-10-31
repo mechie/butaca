@@ -16,7 +16,8 @@ What it does:
   Podcast Index, BoardGameGeek (board games). A slow background sweep
   keeps anime and airing shows' seasons up to date. Wikidata links anime
   to TMDB, so a TMDB link or search hit for an anime finds the AniList
-  show.
+  show, and an anime added or matched from TMDB is moved to AniList
+  (or reviewed when its seasons don't line up).
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers
