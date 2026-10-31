@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -131,6 +132,9 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 		if err := checkSeason(ctx, tx, workID, in.SeasonID); err != nil {
 			return err
 		}
+		if err := in.dropRedundantRepeat(ctx, tx, entryID, newPassID); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
 			score, notes, format, platform, completion, hours, progress, is_repeat, details)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(json_patch('{}', ?), '{}'))`,
@@ -170,6 +174,9 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 		if err := checkSeason(ctx, tx, workID, in.SeasonID); err != nil {
 			return err
 		}
+		if err := in.dropRedundantRepeat(ctx, tx, entryID, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, status = ?, ongoing = ?, started = ?, finished = ?,
 			score = ?, notes = ?, format = ?, platform = ?, completion = ?, hours = ?, progress = ?, is_repeat = ?,
 			details = nullif(json_patch(coalesce(details, '{}'), ?), '{}'),
@@ -182,6 +189,80 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 		}
 		return setCompanions(ctx, tx, userID, id, in.Companions)
 	})
+}
+
+// PreviousPass is the latest live pass of the same entry and season that
+// comes before another, in the order the stats use (started, else
+// finished, then ID). Date is its finish, else its start; "" when it has
+// neither.
+type PreviousPass struct {
+	ID   int64
+	Date fuzzy.Date
+}
+
+// newPassID orders a pass not yet saved after every saved one.
+const newPassID = math.MaxInt64
+
+// previousPass finds the pass before one of entryID's passes on seasonID
+// (0 = none or the whole show) dated date; passID is that pass, or
+// newPassID for one being added. ok is false when there's none.
+func previousPass(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
+	var d sql.NullString
+	err = q.QueryRowContext(ctx, `SELECT id, coalesce(finished, started) FROM v_passes
+		WHERE entry_id = ? AND season_work_id IS ? AND id != ?
+		  AND (coalesce(started, finished, ''), id) < (?, ?)
+		ORDER BY coalesce(started, finished, '') DESC, id DESC LIMIT 1`,
+		entryID, nullID(seasonID), passID, string(date), passID).Scan(&prev.ID, &d)
+	if errors.Is(err, sql.ErrNoRows) {
+		return prev, false, nil
+	}
+	prev.Date = fuzzy.Date(d.String)
+	return prev, err == nil, err
+}
+
+// PreviousPass returns the pass before a new pass on the user's entry
+// and season, if there is one: the log sheet names it instead of asking
+// whether this is a repeat. passID is the pass being edited, 0 for a
+// new one; date is its start (else finish), "" for a new one, which
+// then comes after every saved pass.
+func (s *Store) PreviousPass(ctx context.Context, userID, entryID, seasonID, passID int64, date fuzzy.Date) (PreviousPass, bool, error) {
+	var owner int64
+	err := s.DB.QueryRowContext(ctx, `SELECT user_id FROM library_entries WHERE id = ? AND deleted_at IS NULL`, entryID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != userID) {
+		return PreviousPass{}, false, ErrNotFound
+	}
+	if err != nil {
+		return PreviousPass{}, false, err
+	}
+	if passID == 0 {
+		passID, date = newPassID, "9999"
+	}
+	return previousPass(ctx, s.DB, entryID, seasonID, passID, date)
+}
+
+// Key is the date that places a pass in the order PreviousPass uses: its
+// start, else its finish.
+func (in *PassInput) Key() fuzzy.Date {
+	if in.Started != "" {
+		return in.Started
+	}
+	return in.Finished
+}
+
+// dropRedundantRepeat clears IsRepeat when an earlier pass is recorded:
+// the flag means "an earlier time that isn't logged", and that earlier
+// pass already makes this one a repeat (decision "passes.is_repeat").
+func (in *PassInput) dropRedundantRepeat(ctx context.Context, tx *sql.Tx, entryID, passID int64) error {
+	if !in.IsRepeat {
+		return nil
+	}
+	_, ok, err := previousPass(ctx, tx, entryID, in.SeasonID, passID, in.Key())
+	if ok {
+		in.IsRepeat = false
+	}
+	return err
 }
 
 // passEntry returns the entry of one of the user's live passes.
