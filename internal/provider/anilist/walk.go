@@ -211,7 +211,7 @@ func (n walkNode) entry() *Entry {
 	e := &Entry{
 		ID: n.ID, Format: n.Format, Status: n.Status, Episodes: n.Episodes,
 		English: n.Title.English, Romaji: n.Title.Romaji, Native: n.Title.Native,
-		Start: n.date(), Cover: n.CoverImage.Large,
+		Start: n.date(), Cover: n.cover(),
 	}
 	if n.IDMal != nil {
 		e.MalID = *n.IDMal
