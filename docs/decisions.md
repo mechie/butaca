@@ -14,6 +14,18 @@ user's data to another. Each place is closed separately:
   entry got the work, so they don't date someone else's add. The cost:
   a later user doesn't see provider refreshes of a work that started as
   someone's import.
+- **Covers are served only to users with an entry on their work** (or
+  its show): every page with a cover shows one of the viewer's entries.
+  Files get random names (`crypto/rand.Text`, a hard link so a taken
+  name is drawn again, and a unique index on `works.cover_path`), so the
+  URL says nothing about the work or how many came before; a replaced
+  cover's file is deleted. No `Last-Modified` (it dated the first add),
+  and `Cross-Origin-Resource-Policy: same-origin` on every response, so
+  another site can't probe the catalog with `<img>` tags from a visitor
+  on the tailnet (`ts.net` names are in public certificate logs).
+- **A shared collection is visible only to users with one of its works**,
+  the rule the export already used: it exists because someone added one
+  of them, and its page lists titles.
 
 ### 2026-10-31: No listening port unless asked, and a locked-down container
 The app trusts `Tailscale-User-Login`, so a reachable port is a login

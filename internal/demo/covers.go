@@ -10,9 +10,8 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
-	"os"
-	"path/filepath"
-	"strconv"
+
+	"github.com/mechie/butaca/internal/covers"
 )
 
 // coverShape is a stand-in cover: the size and format a provider sends
@@ -73,7 +72,7 @@ func coverImage(title string, w, h int) *image.RGBA {
 
 // writeCover saves a stand-in for workID in dir as the cover store
 // would name it (<work id>.<ext>) and returns the file name.
-func writeCover(dir string, workID int64, title string, c coverShape) (string, error) {
+func writeCover(dir, title string, c coverShape) (string, error) {
 	img := coverImage(title, c.w, c.h)
 	var buf bytes.Buffer
 	var err error
@@ -90,9 +89,5 @@ func writeCover(dir string, workID int64, title string, c coverShape) (string, e
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	name := strconv.FormatInt(workID, 10) + "." + c.format
-	return name, os.WriteFile(filepath.Join(dir, name), buf.Bytes(), 0o600)
+	return covers.Write(dir, buf.Bytes(), "."+c.format)
 }

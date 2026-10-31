@@ -196,9 +196,36 @@ func nullJSON(b json.RawMessage) any {
 	return string(b)
 }
 
-// SetCover records a work's downloaded cover file.
-func (s *Store) SetCover(ctx context.Context, workID int64, file string) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), workID))
+// SetCover records a work's downloaded cover file, returning the one it
+// replaces ("" if none) so the caller can delete it.
+func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string, error) {
+	var old string
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM works WHERE id = ?`, workID).Scan(&old)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), workID)
+		return err
+	})
+	if old == file {
+		old = ""
+	}
+	return old, err
+}
+
+// CoverVisible says whether the user may see a cover: it belongs to the
+// work (or a season of the work) of one of their live entries. Every page
+// that shows a cover shows one of those.
+func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bool, error) {
+	var ok bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works w
+		JOIN library_entries e ON e.work_id = coalesce(w.parent_id, w.id)
+		WHERE w.cover_path = ? AND w.deleted_at IS NULL AND e.user_id = ? AND e.deleted_at IS NULL)`, file, userID).Scan(&ok)
+	return ok, err
 }
 
 // CatalogEntry returns the user's live entry for a provider work, if any:

@@ -146,8 +146,12 @@ func TestRefreshBeforeTheCap(t *testing.T) {
 func TestDropPastTheCap(t *testing.T) {
 	r, st, d, _ := setup(t, nil) // TMDB not configured: nothing can refresh
 	a := addShow(t, st, d, 201, 200)
-	cover := filepath.Join(r.Covers.Dir, strconv.FormatInt(a.WorkID, 10)+".jpg")
+	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
+	cover := filepath.Join(r.Covers.Dir, name)
 	os.WriteFile(cover, []byte("jpg"), 0o600)
+	if _, err := st.SetCover(t.Context(), a.WorkID, name); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Exec(`UPDATE works SET titles = '{"ca":"Llunes de Paper"}' WHERE id = ?`, a.WorkID); err != nil {
 		t.Fatal(err)
 	}

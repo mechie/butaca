@@ -11,8 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -143,9 +141,7 @@ func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
 		return err
 	}
 	if w.Cover != "" && r.Covers != nil {
-		if err := os.Remove(filepath.Join(r.Covers.Dir, w.Cover)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+		return r.Covers.Remove(w.Cover)
 	}
 	return nil
 }
@@ -195,12 +191,19 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 	if r.Covers == nil {
 		return nil
 	}
-	name, err := r.Covers.Download(ctx, j.WorkID, j.URL, j.Source)
+	name, err := r.Covers.Download(ctx, j.URL, j.Source)
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, provider.ErrNotFound) {
 		return jobs.Permanent(err)
 	}
 	if err != nil {
 		return err
 	}
-	return r.Store.SetCover(ctx, j.WorkID, name)
+	old, err := r.Store.SetCover(ctx, j.WorkID, name)
+	if err != nil {
+		return errors.Join(err, r.Covers.Remove(name))
+	}
+	if old != "" {
+		return r.Covers.Remove(old)
+	}
+	return nil
 }
