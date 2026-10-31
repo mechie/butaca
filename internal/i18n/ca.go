@@ -54,6 +54,10 @@ var ca = map[string]string{
 	"completion.100%":    "100%",
 	"completion.endless": "Interminable",
 
+	"format.print": "Paper",
+	"format.ebook": "Digital",
+	"format.audio": "Àudio",
+
 	"badge.backlog":  "Pendent",
 	"badge.ongoing":  "En emissió",
 	"badge.repeat":   "Repetició",

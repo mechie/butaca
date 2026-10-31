@@ -247,7 +247,9 @@ ins { color: var(--done); text-decoration: none; }
   position: sticky; bottom: calc(3.2rem + env(safe-area-inset-bottom)); z-index: 1;
   background: var(--bg); padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.5rem;
 }
+.rate-pick form { display: flex; flex-direction: column; gap: 0.5rem; }
 .rate-pick .skip { width: 100%; color: var(--muted); }
+.rate-card .rate-ask { clear: both; margin-top: 0.6rem; }
 .saved { border-left: 3px solid var(--done); padding-left: 0.6rem; }
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:

@@ -54,6 +54,11 @@ var en = map[string]string{
 	"completion.100%":    "100%",
 	"completion.endless": "Endless",
 
+	// A book's usual formats; other formats are shown as typed.
+	"format.print": "Print",
+	"format.ebook": "Ebook",
+	"format.audio": "Audio",
+
 	"badge.backlog":  "Backlog",
 	"badge.ongoing":  "Ongoing",
 	"badge.repeat":   "Repeat",
