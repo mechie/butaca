@@ -93,7 +93,7 @@ func TestYearView(t *testing.T) {
 
 	s.open("/year/2024")
 	s.wantText("main h1", "2024")
-	s.wantText(`nav.years a[aria-current="page"]`, "2024")
+	s.wantText(`nav.strip a[aria-current="page"]`, "2024")
 	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Book (1)", "Game (1)"}) {
 		t.Errorf("2024's groups: %q", got)
 	}
@@ -107,7 +107,7 @@ func TestYearView(t *testing.T) {
 	}
 
 	// The year links lead to the other years.
-	s.tapToLoad(`nav.years a[href="/year/2023"]`)
+	s.tapToLoad(`nav.strip a[href="/year/2023"]`)
 	if p := s.path(); p != "/year/2023" {
 		t.Errorf("year link went to %s", p)
 	}

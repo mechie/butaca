@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}{{$y := $d.Year}}{{$base := printf "/stats/%d" $y}}
-<nav class="years" aria-label="{{t "year.other_years"}}">
-  {{range $d.Years}}<a href="/stats/{{.}}"{{if eq . $y}} aria-current="page"{{end}}>{{.}}</a>{{end}}
+<nav class="strip" aria-label="{{t "year.other_years"}}">
+  {{range $d.Years}}{{template "tab" dict "URL" (printf "/stats/%d" .) "Label" . "Current" (eq . $y)}}{{end}}
 </nav>
 <h1>{{t "stats.review_title" $y}}</h1>
 <p class="muted">{{if $d.SoFar}}{{t "stats.so_far_note"}} · {{end}}<a href="/year/{{$y}}">{{t "stats.see_year" $y}}</a> · <a href="/stats">{{t "stats.title"}}</a></p>

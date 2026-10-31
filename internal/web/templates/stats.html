@@ -1,14 +1,21 @@
 {{define "content"}}
 {{$d := .Data}}
-<nav class="chips toc" aria-label="{{t "stats.contents"}}">
-  <a class="chip" href="#years">{{t "stats.volume"}}</a>
-  <a class="chip" href="#companions">{{t "stats.companions"}}</a>
-  <a class="chip" href="#recommenders">{{t "stats.recommenders"}}</a>
-  <a class="chip" href="#repeats">{{t "stats.repeats"}}</a>
-  <a class="chip" href="#board-games">{{t "stats.type.board_game"}}</a>
-  <a class="chip" href="#scores">{{t "stats.scores"}}</a>
-  <a class="chip" href="#backlog">{{t "backlog.title"}}</a>
-</nav>
+{{/* In-page links, not a view switch: a closed list, so it neither
+   looks like a filter nor wraps. */}}
+<details class="toc">
+  <summary>{{t "stats.contents"}}</summary>
+  <nav aria-label="{{t "stats.contents"}}">
+    <ul>
+      <li><a href="#years">{{t "stats.volume"}}</a></li>
+      <li><a href="#companions">{{t "stats.companions"}}</a></li>
+      <li><a href="#recommenders">{{t "stats.recommenders"}}</a></li>
+      <li><a href="#repeats">{{t "stats.repeats"}}</a></li>
+      <li><a href="#board-games">{{t "stats.type.board_game"}}</a></li>
+      <li><a href="#scores">{{t "stats.scores"}}</a></li>
+      <li><a href="#backlog">{{t "backlog.title"}}</a></li>
+    </ul>
+  </nav>
+</details>
 
 <ul class="tiles">
   <li><strong>{{$d.Volume.Total}}</strong><span>{{t "stats.tile.items"}}</span></li>

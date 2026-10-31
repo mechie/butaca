@@ -174,7 +174,8 @@ type Companion struct {
 // Companions are the people the user consumed things with, most often
 // first.
 type Companions struct {
-	Types  []string // types with any companion, in WorkTypes order
+	Types  []TypeCount // types with any companion, in WorkTypes order; Count is people
+	All    int         // people across every type
 	People []Companion
 }
 
@@ -222,11 +223,13 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		return Companions{}, err
 	}
 	var out Companions
-	seen := map[string]bool{}
+	perType := map[string]int{}
+	everyone := map[int64]bool{}
 	times := map[int64]*Companion{}
 	var people []*Companion
 	for _, r := range rows {
-		seen[r.typ] = true
+		perType[r.typ]++ // a row per person and type
+		everyone[r.PersonID] = true
 		if typ != "" && r.typ != typ {
 			continue
 		}
@@ -239,10 +242,11 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		c.Times += r.Times
 	}
 	for _, t := range WorkTypes {
-		if seen[t] {
-			out.Types = append(out.Types, t)
+		if n := perType[t]; n > 0 {
+			out.Types = append(out.Types, TypeCount{Type: t, Count: n})
 		}
 	}
+	out.All = len(everyone)
 	slices.SortFunc(people, func(a, b *Companion) int {
 		return cmp.Or(cmp.Compare(b.Times, a.Times), cmp.Compare(a.Name, b.Name), cmp.Compare(a.PersonID, b.PersonID))
 	})

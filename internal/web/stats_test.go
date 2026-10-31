@@ -59,11 +59,11 @@ func TestStats(t *testing.T) {
 
 	// The companions filter: board games only, then movies.
 	bg := c.get("/stats?with=board_game")
-	contains(t, "board game companions", bg, `aria-current="page">Board games`, "Jordan</a><span class=\"n\">2 times", "Sam</a><span class=\"n\">1 time<")
+	contains(t, "board game companions", bg, `aria-current="page" href="/stats?with=board_game#companions">Board games <span class="n">2</span>`, "Jordan</a><span class=\"n\">2 times", "Sam</a><span class=\"n\">1 time<")
 	movies := c.get("/stats?with=movie")
 	contains(t, "movie companions", movies, "Sam</a><span class=\"n\">2 times")
 	lacks(t, "movie companions", movies, "Jordan</a>")
-	contains(t, "unknown filter", c.get("/stats?with=nonsense"), `href="/stats#companions" aria-current="page"`)
+	contains(t, "unknown filter", c.get("/stats?with=nonsense"), `aria-current="page" href="/stats#companions">`)
 
 	// The year in review.
 	review := c.get("/stats/2025")
