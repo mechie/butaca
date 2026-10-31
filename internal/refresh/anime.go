@@ -22,10 +22,32 @@ type walkJob struct {
 	Fresh  bool  `json:"fresh,omitempty"` // skip the per-entry cache
 }
 
+// KindAnimeMoves moves TMDB shows and films that are anime to AniList
+// (internal/match handles it: it matches them as it does imported
+// anime). It runs daily, and soon after a TMDB show or film is added.
+const KindAnimeMoves = "anime_off_tmdb"
+
+const movesAfterAdd = time.Minute
+
+// QueueAnimeMoves schedules a run of KindAnimeMoves after delay.
+func (r *Refresher) QueueAnimeMoves(ctx context.Context, delay time.Duration) error {
+	if r.AniList == nil {
+		return nil
+	}
+	return r.Queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, r.now().Add(delay))
+}
+
 // AfterAdd queues what a newly added provider work needs next: an anime
-// show's other seasons, and an anime's links to TMDB and IMDb.
+// show's other seasons, an anime's links to TMDB and IMDb, and a check
+// that a TMDB show or film isn't anime.
 func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int64) error {
-	if source != "anilist" || (typ != "show" && typ != "movie") {
+	if typ != "show" && typ != "movie" {
+		return nil
+	}
+	if source == "tmdb" {
+		return r.QueueAnimeMoves(ctx, movesAfterAdd)
+	}
+	if source != "anilist" {
 		return nil
 	}
 	if err := r.queueLinks(ctx, linksAfterAdd); err != nil {

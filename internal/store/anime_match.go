@@ -142,7 +142,8 @@ func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p A
 // into a show of the same chain already in the catalog, and seasons
 // mapped to one entry become one season, their passes handed over. picked
 // is the entry the match was made on. by is "auto" or "user", as for
-// AcceptMatch.
+// AcceptMatch. A TMDB anime show being moved (anime_move.go) sheds TMDB
+// first, and its TMDB seasons that map to no entry and have no passes go.
 func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch AnimeChain, seasons map[int64]int64, picked int64,
 	by string, score float64) (AcceptResult, ChainApplied, error) {
 	var res AcceptResult
@@ -162,11 +163,12 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var workID int64
 		var typ string
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type FROM matches m
-			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND w.is_custom = 1
+		var moving bool
+		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, `+movingSQL+` FROM matches m
+			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, string(openJSON)).Scan(&workID, &typ)
+			userID, matchID, string(openJSON)).Scan(&workID, &typ, &moving)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -175,6 +177,11 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		}
 		if typ != "show" {
 			return fmt.Errorf("match %d: a %s isn't an anime show", matchID, typ)
+		}
+		if moving {
+			if err := offTMDB(ctx, tx, workID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, external_ids = json_patch(external_ids, ?),
 			updated_at = `+nowSQL+` WHERE id = ?`, ch.Root.ids(), workID); err != nil {
@@ -193,6 +200,17 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 				return fmt.Errorf("season %d: %w", season, err)
 			}
 		}
+		if moving {
+			// TMDB's seasons that map to no entry go, unless a pass
+			// points at one.
+			mapped, _ := json.Marshal(seasons)
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+				WHERE parent_id = ? AND deleted_at IS NULL
+				AND coalesce((SELECT value FROM json_each(?) WHERE key = CAST(works.id AS TEXT)), 0) = 0
+				AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = works.id)`, workID, string(mapped)); err != nil {
+				return err
+			}
+		}
 		// A show of the chain already in the catalog wins over this one.
 		if applied, err = applyAnimeChain(ctx, tx, workID, ch, false); err != nil {
 			return err
@@ -203,6 +221,11 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
 			userID, applied.ShowID).Scan(&res.EntryID); err != nil {
 			return err
+		}
+		if moving {
+			if err := closeMoves(ctx, tx, workID, matchID, "anilist", fmt.Sprint(picked), by, applied.ShowID); err != nil {
+				return err
+			}
 		}
 		return mustAffect(tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = 'anilist', source_id = ?, score = ?,
 			decided_by = ?, into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE id = ?`,

@@ -649,6 +649,9 @@ var ca = map[string]string{
 	"review.search_again":            "Torna a cercar",
 	"review.keep_custom":             "Deixa-ho com estava",
 	"review.keep_custom_hint":        "Es queda com a element propi i no es tornarà a associar.",
+	"review.move.about":              "Es va afegir des de TMDB, però és anime, i l'anime ve d'AniList, on cada temporada és una entrada a part. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté. Si és una sèrie, Butaca et proposarà quina temporada d'AniList és cadascuna de les seves.",
+	"review.keep_tmdb":               "Deixa-la a TMDB",
+	"review.keep_tmdb_hint":          "Es queda com està i no es tornarà a proposar.",
 	"review.notice.one":              "Cal revisar %d element importat.",
 	"review.notice.other":            "Cal revisar %d elements importats.",
 }
