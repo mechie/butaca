@@ -12,7 +12,9 @@ of the image used to be exactly that: `:8080` on every interface.
   beyond loopback is refused unless `BUTACA_INSECURE_TCP=1`, which still
   warns at startup: no documented setup needs one.
 - **Compose**: read-only root filesystem (`/tmp` a tmpfs), no
-  capabilities, `no-new-privileges`; each container on its own network,
+  capabilities, `no-new-privileges`, rotated logs (the public endpoint
+  logs every request, and Docker's default keeps them all); each
+  container on its own network,
   since they talk only through socket volumes, so the internet-facing MCP
   sidecar can reach neither the app nor the app's sidecar. The app's
   flows, the CLI and a restore were tested that way; the sidecars'

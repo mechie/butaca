@@ -48,6 +48,11 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "butaca", "healthcheck"]
@@ -78,6 +83,11 @@ services:
       - butaca-ts
     security_opt:
       - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
@@ -109,6 +119,11 @@ services:
       - butaca-mcp-ts # its own: it takes traffic from the internet
     security_opt:
       - no-new-privileges:true
+    logging: # Docker keeps logs forever unless told; the internet can fill the MCP side's
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
