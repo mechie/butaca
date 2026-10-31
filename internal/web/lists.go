@@ -1,9 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -292,8 +294,26 @@ func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	counts, err := s.store.BacklogCounts(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The strip lists the types with something waiting, and the one being
+	// shown even once it's empty, so the page never loses its own tab.
+	total, found := 0, typ == ""
+	for _, c := range counts {
+		total += c.Count
+		found = found || c.Type == typ
+	}
+	if !found {
+		counts = append(counts, store.TypeCount{Type: typ})
+		slices.SortFunc(counts, func(a, b store.TypeCount) int {
+			return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
+		})
+	}
 	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", map[string]any{
-		"Rows": rows, "Type": typ, "Types": store.WorkTypes,
+		"Rows": rows, "Type": typ, "Counts": counts, "Total": total,
 	})
 }
 

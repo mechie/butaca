@@ -306,6 +306,15 @@ func TestBacklogPage(t *testing.T) {
 		t.Errorf("after drop %s", got)
 	}
 	contains(t, "drag markup", c.get("/backlog?type=game"), "data-reorder", `data-id="`)
+
+	// The type strip: only types with something waiting, with counts,
+	// plus the one being shown even when it's empty.
+	c.post("/add", form("type", "book", "title", "Paper Harbor", "then", "backlog"))
+	all := c.get("/backlog")
+	contains(t, "type strip", all, `aria-current="page" href="/backlog">All <span class="n">4</span>`,
+		`href="/backlog?type=book">Books <span class="n">1</span>`, `href="/backlog?type=game">Games <span class="n">3</span>`)
+	lacks(t, "type strip", all, `href="/backlog?type=movie"`)
+	contains(t, "empty type", c.get("/backlog?type=movie"), `aria-current="page" href="/backlog?type=movie">Movies <span class="n">0</span>`)
 }
 
 func TestShowSeasons(t *testing.T) {

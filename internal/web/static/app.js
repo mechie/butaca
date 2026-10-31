@@ -1,9 +1,9 @@
 "use strict";
 // Butaca works without JavaScript. This script installs the service worker,
 // tells the server the device's time zone (in the "tz" cookie), so
-// "today" is the date where the user is, not where the server is, and lets
-// the rows of a backlog or a year ranking be dragged (the buttons do the
-// same without it).
+// "today" is the date where the user is, not where the server is, brings
+// a strip's current tab into view, and lets the rows of a backlog or a
+// year ranking be dragged (the buttons do the same without it).
 (function () {
   var tz;
   try {
@@ -23,6 +23,11 @@
       }
     }
   }
+  // A strip that scrolls sideways shows its current tab: centre it.
+  Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {
+    var nav = a.parentNode, r = a.getBoundingClientRect(), n = nav.getBoundingClientRect();
+    nav.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
+  });
   var list = document.querySelector("ol[data-reorder]");
   if (list && window.fetch) {
     reorder(list);

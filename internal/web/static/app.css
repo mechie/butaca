@@ -122,8 +122,8 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 /* Links alone in a paragraph or list item ("Back", "Whole backlog",
    Settings' lists): the pad reaches past the text, not over other links. */
 main :is(p, li) > a:only-child, .rate-card h2 a,
-.brand, nav.years a, .bar-head a, table.numbers a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .brand::after, nav.years a::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
+.brand, .bar-head a, table.numbers a, .tag a, .lead a, button.small, .button.small { position: relative; }
+main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .brand::after, .bar-head a::after, table.numbers a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -245,8 +245,52 @@ details > summary { cursor: pointer; color: var(--accent); padding: calc((var(--
 .score-buttons button.none { min-height: var(--tap); font-size: 1rem; font-weight: 400; }
 .score-buttons button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 
-nav.years { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
-nav.years a[aria-current="page"] { font-weight: 700; text-decoration: none; }
+/* The strip: one row of tabs switching between views of one list
+   (types, saved views, years, sorts), with counts beside the labels. It
+   never wraps; it scrolls sideways and fades at the edges it can scroll
+   to, and only when it overflows (a scroll timeline is inactive when
+   there's nowhere to scroll). Choices inside a form stay chips. */
+nav.strip {
+  display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin: 0.25rem 0 0.75rem; border-bottom: 1px solid var(--line);
+}
+nav.strip::-webkit-scrollbar { display: none; }
+nav.strip a {
+  flex: none; display: flex; align-items: center; gap: 0.35rem; min-height: var(--tap); padding: 0 0.75rem;
+  margin-bottom: -1px; border-bottom: 2px solid transparent;
+  color: var(--muted); text-decoration: none; white-space: nowrap;
+}
+nav.strip a:first-child { padding-left: 0; }
+nav.strip a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+nav.strip .n { font-size: 0.8rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+@supports (animation-timeline: scroll()) {
+  nav.strip { animation: strip-fade linear both; animation-timeline: scroll(x self); }
+}
+@keyframes strip-fade {
+  0% { mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent); }
+  2%, 98% { mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent); }
+  100% { mask-image: linear-gradient(to right, transparent, #000 2rem); }
+}
+
+/* The work types as choices: a fixed 3x3 grid, the same shape in every
+   language and width, each type with its chart colour. */
+.chips.types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+.types .chip span { width: 100%; gap: 0.45rem; padding: 0 0.55rem; border-radius: var(--radius); line-height: 1.15; overflow-wrap: anywhere; }
+.types .chip span::before {
+  content: ""; flex: none; width: 0.6rem; height: 0.6rem; border-radius: 2px;
+  background: var(--c); box-shadow: 0 0 0 1px var(--card);
+}
+/* Picked: outlined, not filled, so the swatch keeps its colour. */
+.types .chip input:checked + span { background: var(--card); color: var(--fg); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.c-movie { --c: var(--c-movie); }
+.c-show { --c: var(--c-show); }
+.c-book { --c: var(--c-book); }
+.c-comic { --c: var(--c-comic); }
+.c-game { --c: var(--c-game); }
+.c-podcast { --c: var(--c-podcast); }
+.c-live_event { --c: var(--c-live_event); }
+.c-board_game { --c: var(--c-board_game); }
+.c-other { --c: var(--c-other); }
 
 ol.history { list-style: none; padding: 0; }
 ol.history li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
@@ -289,7 +333,10 @@ ins { color: var(--done); text-decoration: none; }
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:
    the CSP allows no inline styles. Every chart has its numbers in text. */
-.toc { margin-bottom: 0.5rem; }
+/* Stats' sections: a closed list of in-page links. */
+.toc ul { list-style: none; margin: 0 0 0.5rem; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.toc li + li { border-top: 1px solid var(--line); }
+.toc li a { display: flex; align-items: center; min-height: var(--tap); padding: 0 1rem; text-decoration: none; }
 .tiles { list-style: none; margin: 0.75rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.5rem; }
 .tiles li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem 0.75rem; }
 .tiles strong { display: block; font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; }

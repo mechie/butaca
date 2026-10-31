@@ -32,18 +32,18 @@ func TestStats(t *testing.T) {
 		t.Errorf("companions: %q", got)
 	}
 
-	s.tapToLoad(`#companions a.chip[href="/stats?with=board_game#companions"]`)
+	s.tapToLoad(`#companions nav.strip a[href="/stats?with=board_game#companions"]`)
 	if p := s.path(); p != "/stats?with=board_game" {
 		t.Errorf("filter went to %s", p)
 	}
 	if got := s.texts(companions); !slices.Equal(got, []string{"Jordan"}) {
 		t.Errorf("board game companions: %q", got)
 	}
-	s.wantText(`#companions a.chip[aria-current="page"]`, "Board games")
+	s.wantText(`#companions nav.strip a[aria-current="page"]`, "Board games 1")
 
 	s.tapToLoad(`#years a[href="/stats/2025"]`)
 	s.wantText("main h1", "2025 in review")
-	s.wantText(`nav.years a[aria-current="page"]`, "2025")
+	s.wantText(`nav.strip a[aria-current="page"]`, "2025")
 	if s.count(`#top a.title[href="/entries/`+movie+`"]`) != 0 {
 		t.Error("an unscored movie is among the year's best")
 	}

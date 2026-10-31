@@ -237,7 +237,7 @@ func TestBacklogOrder(t *testing.T) {
 	// It persists: a fresh load, the all-types backlog and home's "up next".
 	s.open("/backlog?type=game")
 	order(b, c, a)
-	s.tapToLoad(`nav.chips a.chip[href="/backlog"]`)
+	s.tapToLoad(`nav.strip a[href="/backlog"]`)
 	order(b, c, a)
 	s.open("/")
 	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {

@@ -1,8 +1,8 @@
 {{define "content"}}
 {{$f := .Form}}
 {{with .Data.Views}}
-<nav class="chips" aria-label="{{t "views.title"}}">
-  {{range .}}<a class="chip"{{if .Current}} aria-current="page"{{end}} href="{{.URL}}">{{.Name}}</a>{{end}}
+<nav class="strip" aria-label="{{t "views.title"}}">
+  {{range .}}{{template "tab" dict "URL" .URL "Label" .Name "Current" .Current}}{{end}}
 </nav>
 {{end}}
 <form method="get" action="/library" class="filters">
@@ -13,10 +13,7 @@
   <details{{if .Data.Open}} open{{end}}>
     <summary>{{t "library.filters"}}</summary>
     <div class="stack">
-      <fieldset class="chips">
-        <legend>{{t "add.type"}}</legend>
-        {{range .Data.Types}}<label class="chip"><input type="checkbox" name="type" value="{{.}}"{{if inList . (index $f "type")}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
-      </fieldset>
+      {{template "type_choice" dict "Types" .Data.Types "Input" "checkbox" "Checked" (index $f "type")}}
       <label>{{t "pass.status"}}
         <select name="status">
           <option value="">{{t "library.any"}}</option>
