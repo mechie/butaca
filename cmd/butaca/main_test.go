@@ -44,7 +44,7 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DataDir != "/data" || c.BackupDir != "/backups" || c.Addr != ":8080" {
+	if c.DataDir != "/data" || c.BackupDir != "/backups" || c.Addr != "127.0.0.1:8080" {
 		t.Errorf("defaults: %+v", c)
 	}
 	if len(c.AllowedLogins) != 2 || c.AllowedLogins[1] != "sam@github" {
@@ -226,6 +226,24 @@ func TestLoadConfigUnixAddr(t *testing.T) {
 		})
 		if (err == nil) != ok {
 			t.Errorf("%s: err %v", addr, err)
+		}
+	}
+}
+
+func TestExposedTCP(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"unix:/run/butaca/butaca.sock": false,
+		"127.0.0.1:8080":               false,
+		"[::1]:8080":                   false,
+		"localhost:8080":               false,
+		":8080":                        true,
+		"0.0.0.0:8080":                 true,
+		"[::]:8080":                    true,
+		"192.0.2.10:8080":              true,
+		"butaca.example:8080":          true,
+	} {
+		if got := exposedTCP(addr); got != want {
+			t.Errorf("exposedTCP(%q) = %v", addr, got)
 		}
 	}
 }

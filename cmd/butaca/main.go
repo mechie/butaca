@@ -68,7 +68,8 @@ commands:
 environment:
   BUTACA_DATA_DIR        database folder (default /data)
   BUTACA_BACKUP_DIR      snapshot folder (default /backups)
-  BUTACA_ADDR            listen address: host:port or unix:/path (default :8080)
+  BUTACA_ADDR            listen address: unix:/path or host:port (default 127.0.0.1:8080;
+                         the image's is unix:/run/butaca/butaca.sock)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
@@ -197,7 +198,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	c := config{
 		DataDir:            get("BUTACA_DATA_DIR", "/data"),
 		BackupDir:          get("BUTACA_BACKUP_DIR", "/backups"),
-		Addr:               get("BUTACA_ADDR", ":8080"),
+		Addr:               get("BUTACA_ADDR", "127.0.0.1:8080"),
 		Contact:            get("BUTACA_CONTACT", ""),
 		TMDBToken:          get("TMDB_READ_ACCESS_TOKEN", ""),
 		HardcoverToken:     get("HARDCOVER_API_KEY", ""),
@@ -277,6 +278,10 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		return err
 	}
 
+	if exposedTCP(cfg.Addr) {
+		log.Warn("BUTACA_ADDR is a TCP port beyond loopback: anyone who can connect to it can sign in as any login by sending Tailscale-User-Login; listen on the Unix socket Serve proxies to (README, Security model)",
+			"addr", cfg.Addr)
+	}
 	if len(cfg.AllowedLogins) == 0 {
 		log.Warn("BUTACA_ALLOWED_LOGINS is empty: every request will be refused; copy the login from a refused request's log line")
 	}
@@ -633,6 +638,25 @@ func listen(addr string) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, nil
+}
+
+// exposedTCP reports whether addr is a TCP address other machines or
+// containers may reach: any host but a loopback one (an empty host is
+// every interface). The app trusts Tailscale-User-Login, so only Serve
+// may connect to it.
+func exposedTCP(addr string) bool {
+	if strings.HasPrefix(addr, "unix:") {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return true
+	}
+	if host == "localhost" {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
 }
 
 func healthcheck(ctx context.Context, cfg config) error {
