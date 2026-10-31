@@ -67,7 +67,7 @@ func TestFetch(t *testing.T) {
 	if w.ExternalIDs["podcastindex"] != int64(5001) || w.ExternalIDs["itunes"] != int64(777001) || w.ExternalIDs["feed_url"] != "https://feeds.example.com/small-hours.rss" {
 		t.Errorf("ids %v", w.ExternalIDs)
 	}
-	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+	if got := Describe(w.Raw); got == "" || got != w.Overview {
 		t.Errorf("Describe: %q, want %q", got, w.Overview)
 	}
 	if _, err := s.Fetch(t.Context(), "podcast", "9"); !errors.Is(err, provider.ErrNotFound) {

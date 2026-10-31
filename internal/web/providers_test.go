@@ -2,9 +2,12 @@ package web
 
 import (
 	"encoding/json"
+	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -93,5 +96,34 @@ func TestAlsoOn(t *testing.T) {
 	w.ExternalIDs["podcastindex"], w.ExternalIDs["bgg"], w.ExternalIDs["openlibrary"] = 4.0, 5.0, "OL1W"
 	if n := len(alsoOn(w)); n != maxAlsoOn {
 		t.Errorf("%d links", n)
+	}
+}
+
+// A description is read from the stored snapshot whether or not its
+// provider is configured now (here, none is).
+func TestDescriptionWithoutSource(t *testing.T) {
+	ctx := t.Context()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", IDs: testIDs(t, d)})
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "board_game", Title: "Harbour Masters", Source: "bgg",
+		ExternalIDs: map[string]any{"bgg": 7}, Metadata: []byte(`{"type":"boardgame","id":7,"description":"Race the tide.&#10;Build piers."}`)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, "Race the tide.\nBuild piers.") {
+		t.Error("no description from the snapshot of a provider that isn't configured")
 	}
 }

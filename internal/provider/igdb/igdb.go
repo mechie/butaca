@@ -250,7 +250,7 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]int6
 }
 
 // Describe returns the summary in a stored Fetch (a list of one game).
-func (s *Source) Describe(raw json.RawMessage) string {
+func Describe(raw json.RawMessage) string {
 	var g []struct {
 		Summary string `json:"summary"`
 	}

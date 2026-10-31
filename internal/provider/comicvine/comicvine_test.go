@@ -81,7 +81,7 @@ func TestFetch(t *testing.T) {
 	if w.ExternalIDs["comicvine"] != int64(4001) || w.ExternalIDs["comicvine_url"] != "https://comicvine.gamespot.com/lantern-city/4050-4001/" {
 		t.Errorf("ids %v", w.ExternalIDs)
 	}
-	if got := s.Describe(w.Raw); got == "" || got != w.Overview {
+	if got := Describe(w.Raw); got == "" || got != w.Overview {
 		t.Errorf("Describe: %q, want %q", got, w.Overview)
 	}
 	if _, err := s.Fetch(t.Context(), "comic", "9"); !errors.Is(err, provider.ErrNotFound) {
