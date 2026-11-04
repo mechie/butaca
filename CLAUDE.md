@@ -77,7 +77,8 @@ When in doubt, put it in `private/`.
   provider's `provider.Client` (limiter, backoff, breaker, cache), with the
   budgets in `docs/research/providers.md`. No loops calling a provider
   directly; tests never hit the network (synthetic fixtures in each
-  provider's `testdata/`).
+  provider's `testdata/`). The one exception is opt-in: `-tags live`
+  (`cmd/butaca/live_test.go`) checks the real APIs still match, by hand.
 - **Secrets** live in `.env` (gitignored). Never copy values into docs,
   logs, fixtures or commits.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct
