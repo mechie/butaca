@@ -105,6 +105,12 @@ When in doubt, put it in `private/`.
   user (their IDs in the path or form act like missing ones; path IDs
   404), that a GET writes nothing, and that no row ID or `back` link from
   the query leaks into the page.
+- **A new migration adds an upgrade fixture**: `go test ./internal/db -run
+  TestUpgrades -update` writes the demo library at the new version into
+  `internal/db/testdata/upgrade/`; commit it. `TestUpgrades` migrates every
+  fixture to the newest schema and fails on lost rows or changed exported
+  values; a migration that changes data on purpose says so in
+  `upgradeChanges` or `upgradeShrinks`.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
   triggers generated in `internal/db/audit.go`; a new table must be listed
   there as audited or not (a test checks).
