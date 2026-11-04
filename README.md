@@ -354,7 +354,11 @@ hand once you're happy with the restore.
 
 Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above;
 `restore` refused to run while the app was up. Repeat it after changes to
-the deployment or to snapshots.
+the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
+the same steps on the demo library with every test run (the nightly
+job's snapshot, a later change, a lost cover, `restore`) and checks the
+export, every table's rows, the covers and old URLs come back exactly;
+what it can't cover is the deployment: volumes, owners and the image.
 
 ## Development
 
