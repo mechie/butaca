@@ -30,6 +30,15 @@ when turned on: its public endpoint (Funnel) and OAuth server, anything
 that gets a token without consent, keeps one working after revocation,
 or reads beyond the read-only tools.
 
+## How the scope is tested
+
+- Every route is called as a second user with the first one's IDs, in
+  the path and in forms (`internal/web/sweep_test.go`); a new route
+  can't be added without a line there.
+- Remote MCP's OAuth flow is tested end to end (`internal/remote`), and
+  its endpoints, the MCP message handler and the parsers of outside
+  input are fuzzed nightly (`make fuzz`, `.github/workflows/security.yml`).
+
 ## How dependencies are watched
 
 - Dependabot opens security updates as soon as an advisory affects a Go

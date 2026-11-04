@@ -371,13 +371,16 @@ make e2e     # the same for e2e/, then the browser tests
 make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
+make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
 
 Run `make check` before a PR, and `make e2e` too when it touches the UI.
 CI runs the same targets; the `Makefile` has the commands and
 `tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
 the race detector with the flags that keep it fast. govulncheck also runs
-daily on its own (`.github/workflows/security.yml`), and Dependabot
+daily on its own (`.github/workflows/security.yml`), as does `make fuzz`
+over the parsers of outside input (`Fuzz*` tests; a failing input lands in
+the package's `testdata/fuzz/`, to commit with the fix), and Dependabot
 watches Go modules, Actions and images; see `SECURITY.md`. Tests never
 touch the network. `research/spike/` is a separate module with the SQLite
 driver comparison; it isn't part of the build.
