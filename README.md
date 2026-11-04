@@ -374,6 +374,10 @@ make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
 
+`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
+in the environment, calls each real provider once or twice to check its
+API still matches the fixtures; it never runs in CI.
+
 Run `make check` before a PR, and `make e2e` too when it touches the UI.
 CI runs the same targets; the `Makefile` has the commands and
 `tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
