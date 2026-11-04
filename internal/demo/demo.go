@@ -24,7 +24,9 @@ import (
 // the data looks recent whenever it runs: the same now gives the same
 // library. With coversDir (the app's covers folder) it also writes
 // stand-in covers there for some works (covers.go); "" skips them. It
-// expects an empty library; run twice, it adds everything twice.
+// expects an empty library; run twice, it adds everything twice. A second
+// user in the same database gets a library of their own (the route sweep
+// in internal/web seeds two).
 func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time, coversDir string) error {
 	sd := &seeder{ctx: ctx, s: s, u: userID, now: now, entries: map[string]int64{}}
 	sd.run()

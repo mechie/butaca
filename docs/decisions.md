@@ -211,7 +211,8 @@ user's data to another. Each place is closed separately:
   apart showed how many others had added in between, and the history's
   change IDs sat next to timestamps. Rows keep their integer keys; only
   the edge translates (`pathID`, `formID`, the URL helpers, the `pid`
-  template function). Chosen over a random `public_id` column per table,
+  template function). The route sweep (`internal/web/sweep_test.go`)
+  checks every page for a row ID shown as an integer. Chosen over a random `public_id` column per table,
   which every query feeding a page would have had to select and every
   handler look up. The key is in the database (`app_secrets`, made by its
   migration), so snapshots carry it and there is no secret to manage.
