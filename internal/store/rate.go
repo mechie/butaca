@@ -25,7 +25,8 @@ type RateKey struct {
 	ID   int64
 }
 
-// String is the key as it travels in URLs and forms: "2024-03_p17".
+// String is the key as text: "2024-03_p17". Pages show it with the ID
+// opaque (the web package's rateKey).
 func (k RateKey) String() string {
 	if k.ID == 0 {
 		return ""
