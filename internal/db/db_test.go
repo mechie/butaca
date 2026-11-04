@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+
+	"github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
 func openTest(t *testing.T) (*sql.DB, string) {
@@ -364,5 +367,52 @@ func TestMigrateConcurrent(t *testing.T) {
 	wg.Wait()
 	if total != 3 {
 		t.Errorf("applied %d migrations in total, want 3", total)
+	}
+}
+
+// The read-only guard has layers (query_only, the authorizer, no ATTACH),
+// so a query that one refuses usually fails on another too. Each layer is
+// checked here on its own.
+func TestReadOnlyLayers(t *testing.T) {
+	for _, c := range []struct {
+		action           sqlite3.AuthorizerActionCode
+		name3rd, name4th string
+		want             sqlite3.AuthorizerReturnCode
+	}{
+		{sqlite3.AUTH_SELECT, "", "", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_READ, "works", "title", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_PRAGMA, "user_version", "", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_PRAGMA, "table_info", "works", sqlite3.AUTH_OK},
+		{sqlite3.AUTH_PRAGMA, "user_version", "5", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_PRAGMA, "optimize", "", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_PRAGMA, "WAL_CHECKPOINT", "", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_PRAGMA, "shrink_memory", "", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_INSERT, "works", "", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_ATTACH, "x.db", "", sqlite3.AUTH_DENY},
+		{sqlite3.AUTH_CREATE_TEMP_TABLE, "t", "", sqlite3.AUTH_DENY},
+	} {
+		if got := readOnlyAuthorizer(c.action, c.name3rd, c.name4th, "", ""); got != c.want {
+			t.Errorf("%v %s(%s): %v, want %v", c.action, c.name3rd, c.name4th, got, c.want)
+		}
+	}
+
+	_, path := openTest(t)
+	ro, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	conn, err := ro.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.Raw(func(dc any) error {
+		if n := dc.(driver.Conn).Raw().Limit(sqlite3.LIMIT_ATTACHED, -1); n != 0 {
+			t.Errorf("a read-only connection may attach %d databases", n)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
