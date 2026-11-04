@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
@@ -37,16 +38,21 @@ func rateKey(ids *pid.Codec, k store.RateKey) string {
 	return string(k.Date) + "_" + k.Kind + ids.Encode(k.ID)
 }
 
-// parseRateKey reads a key written by rateKey.
+// parseRateKey reads a key written by rateKey, and nothing else: one
+// spelling per card.
 func (s *server) parseRateKey(v string) (store.RateKey, bool) {
 	if len(v) < pid.Len {
+		return store.RateKey{}, false
+	}
+	date, kind, ok := strings.Cut(v[:len(v)-pid.Len], "_")
+	if !ok || (kind != "p" && kind != "e") {
 		return store.RateKey{}, false
 	}
 	id, ok := s.IDs.Decode(v[len(v)-pid.Len:])
 	if !ok {
 		return store.RateKey{}, false
 	}
-	return store.ParseRateKey(v[:len(v)-pid.Len] + strconv.FormatInt(id, 10))
+	return store.ParseRateKey(date + "_" + kind + strconv.FormatInt(id, 10))
 }
 
 // rateQuery is the filter (cursor aside) as a query string, defaults

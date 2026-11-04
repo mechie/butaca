@@ -28,10 +28,22 @@ GOSEC = $(TOOL) gosec -quiet \
 # slower. Our code and the driver's Go wrapper stay instrumented.
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
 
-.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover
+.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz
 
 # The app module: what CI's test job runs.
 check: lint test vuln
+
+# Fuzzing: every Fuzz* test in turn, for FUZZTIME each (nightly in
+# .github/workflows/security.yml). make test already runs their seeds and
+# every failing input saved under a package's testdata/fuzz/; commit those.
+FUZZTIME ?= 1m
+fuzz:
+	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal cmd | xargs -n1 dirname | sort -u); do \
+		for name in $$(grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6-); do \
+			echo "$$dir $$name"; \
+			go test ./$$dir -run '^$$' -fuzz "^$$name$$" -fuzztime $(FUZZTIME) || exit 1; \
+		done; \
+	done
 
 lint:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
