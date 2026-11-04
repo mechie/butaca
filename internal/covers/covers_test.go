@@ -228,3 +228,35 @@ func TestPreview(t *testing.T) {
 		t.Errorf("other host: %v", err)
 	}
 }
+
+// Artwork from any host may redirect only over https, a few times; the
+// dialer then refuses private addresses wherever the redirect leads
+// (TestOpenSourceRefusesPrivateAddresses).
+func TestCheckOpenRedirect(t *testing.T) {
+	req := func(u string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, u, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	first := []*http.Request{req("https://art.example.com/a.png")}
+	if err := checkOpenRedirect(req("https://cdn.example.net/a.png"), first); err != nil {
+		t.Errorf("https elsewhere: %v", err)
+	}
+	if err := checkOpenRedirect(req("http://cdn.example.net/a.png"), first); !errors.Is(err, provider.ErrRefused) {
+		t.Errorf("down to http: %v", err)
+	}
+	if err := checkOpenRedirect(req("file:///etc/passwd"), first); !errors.Is(err, provider.ErrRefused) {
+		t.Errorf("to a file: %v", err)
+	}
+	three := []*http.Request{first[0], first[0], first[0]}
+	if err := checkOpenRedirect(req("https://cdn.example.net/a.png"), three); !errors.Is(err, provider.ErrRefused) {
+		t.Errorf("a fourth hop: %v", err)
+	}
+	// The error names where it went, without a password in the URL.
+	err := checkOpenRedirect(req("http://user:secret@cdn.example.net/a.png"), first)
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("error shows the password: %v", err)
+	}
+}
