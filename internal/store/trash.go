@@ -170,7 +170,9 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 }
 
 // diff lists the fields that differ between two JSON objects (an insert
-// has only after, a delete only before), skipping ids.
+// has only after, a delete only before), skipping ids: a row ID shown
+// would be a raw integer (internal/pid), and the change's Label already
+// names who or what a link row links.
 func diff(before, after string) []FieldChange {
 	var b, a map[string]json.RawMessage
 	json.Unmarshal([]byte(before), &b)
@@ -184,7 +186,7 @@ func diff(before, after string) []FieldChange {
 	}
 	var out []FieldChange
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
-		if k == "id" || k == "user_id" || k == "created_at" || k == "added_at" {
+		if isRowRef(k) || k == "created_at" || k == "added_at" {
 			continue
 		}
 		bv, av := show(b[k]), show(a[k])
@@ -198,6 +200,12 @@ func diff(before, after string) []FieldChange {
 		out = append(out, FieldChange{Field: k, Before: bv, After: av})
 	}
 	return out
+}
+
+// isRowRef says whether a logged column holds a row ID: id, the foreign
+// keys named *_id, and those that aren't (merged_into, created_by).
+func isRowRef(col string) bool {
+	return col == "id" || strings.HasSuffix(col, "_id") || col == "merged_into" || col == "created_by"
 }
 
 // show renders a JSON value for display: strings unquoted, null empty.

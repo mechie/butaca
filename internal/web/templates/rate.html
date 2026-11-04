@@ -61,7 +61,7 @@
 
 <div class="rate-pick">
   <form method="post" action="/rate" id="rate-form">
-    <input type="hidden" name="card" value="{{.Key}}">
+    <input type="hidden" name="card" value="{{rateKey .Key}}">
     {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
     {{$score := .Score}}
     <div class="score-buttons" role="group" aria-label="{{t "score.label"}}">
