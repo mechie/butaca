@@ -28,10 +28,26 @@ func SnapshotName(t time.Time) string {
 // it, and only then gives it its final name, so a file named
 // butaca-*.sqlite3 is always a complete, verified snapshot. The copy is in
 // rollback-journal mode and opens with a stock sqlite3 shell.
+//
+// Names are to the second. If now's is taken (an import's snapshot, then
+// its rollback's, within a second), the next free second's is used: an
+// existing snapshot is never overwritten, and a later one still sorts
+// after it.
 func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
 	final := filepath.Join(dir, SnapshotName(now))
-	if _, err := os.Stat(final); err == nil {
-		return "", fmt.Errorf("snapshot %s already exists", final)
+	for tries := 0; ; tries++ {
+		_, err := os.Stat(final)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if tries == 60 {
+			return "", fmt.Errorf("snapshot %s already exists, and the minute after it is taken", final)
+		}
+		now = now.Add(time.Second)
+		final = filepath.Join(dir, SnapshotName(now))
 	}
 	tmp := final + ".tmp"
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
