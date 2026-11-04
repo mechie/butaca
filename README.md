@@ -370,6 +370,7 @@ make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, go
 make e2e     # the same for e2e/, then the browser tests
 make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
+make cover   # coverage of the unit and browser tests together, into coverage/
 ```
 
 Run `make check` before a PR, and `make e2e` too when it touches the UI.

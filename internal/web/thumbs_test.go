@@ -6,6 +6,7 @@ import (
 	"html"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -59,8 +60,22 @@ func TestSearchPagesAndPictures(t *testing.T) {
 		t.Fatalf("no picture link in %s", first)
 	}
 	link := html.UnescapeString(m[1])
-	tampered := strings.Replace(link, "1.jpg", "2.jpg", 1)
-	if w := c.req(http.MethodGet, tampered, nil); w.Code != http.StatusNotFound {
-		t.Errorf("tampered link: %d", w.Code)
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The signature covers the source and the address together: changing
+	// either, or dropping it, gets nothing fetched.
+	for what, change := range map[string]func(url.Values){
+		"another address": func(q url.Values) { q.Set("u", strings.Replace(q.Get("u"), "1.jpg", "2.jpg", 1)) },
+		"another source":  func(q url.Values) { q.Set("src", "tmdb") },
+		"no signature":    func(q url.Values) { q.Del("sig") },
+		"an empty one":    func(q url.Values) { q.Set("sig", "") },
+	} {
+		q := u.Query()
+		change(q)
+		if w := c.req(http.MethodGet, "/add/thumb?"+q.Encode(), nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", what, w.Code)
+		}
 	}
 }
