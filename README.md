@@ -440,6 +440,9 @@ CSV), `internal/mcp` (the MCP server), `internal/oauth` and
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A
 binary refuses to start on a database migrated by a newer version.
+`internal/db/testdata/upgrade/` holds the demo library as it was at each
+schema version from 13 on; `TestUpgrades` migrates each to the newest
+schema and checks no row or exported value was lost.
 
 ## Dependencies
 
