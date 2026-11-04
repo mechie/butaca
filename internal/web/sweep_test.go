@@ -423,6 +423,13 @@ func (f *sweepFixture) app(t *testing.T) *sweepApp {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	return &sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}
+}
+
+// fullConfig is the app on d with every optional part configured, so no
+// route is off.
+func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Config {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := &store.Store{DB: d}
 	q := &jobs.Queue{DB: d}
@@ -435,14 +442,14 @@ func (f *sweepFixture) app(t *testing.T) *sweepApp {
 		t.Fatal(err)
 	}
 	sources := []provider.Source{&fakeSource{}}
-	return &sweepApp{d: d, h: New(Config{
-		DB: d, IDs: f.ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: sweepNow,
+	return Config{
+		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: sweepNow,
 		Sources: sources,
-		Covers:  covers.New(f.coversDir, "", log),
+		Covers:  covers.New(coversDir, "", log),
 		Matcher: &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log},
 		Steam:   &steamsync.Syncer{Store: st, Queue: q, Log: log, Now: sweepNow},
 		OAuth:   auth,
-	})}
+	}
 }
 
 // do sends one request as robin.
