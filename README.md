@@ -317,7 +317,8 @@ backup tool covers:
   is over a day old. Also before applying any migration.
 - `VACUUM INTO` a `.tmp` file, open it read-only, require
   `PRAGMA integrity_check` = `ok` and Butaca's `application_id`, then
-  rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
+  rename to `butaca-YYYYMMDD-HHMMSS.sqlite3` (the next free second if
+  another snapshot took that one). A file with that name is
   always a complete, verified snapshot, in rollback-journal mode, so a
   stock `sqlite3` opens it with no `-wal`/`-shm` files.
 - Snapshots can be read only by their owner, the image's user (uid

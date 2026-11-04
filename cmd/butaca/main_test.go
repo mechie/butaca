@@ -428,3 +428,56 @@ func TestImportKeepReconcile(t *testing.T) {
 		t.Errorf("after: %d\n%s\n%s", code, out, errOut)
 	}
 }
+
+// The rest of a Keep import's life from the command line: -people seeds
+// people and aliases, -match queues the works, -rollback trashes it all
+// (after a snapshot).
+func TestImportKeepPeopleMatchRollback(t *testing.T) {
+	_, backupDir := testEnv(t)
+	export := "../../internal/keep/testdata/export.json"
+	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
+	login := []string{"-login", "alex@example.com"}
+	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
+		t.Fatal(errOut)
+	}
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.txt")
+	os.WriteFile(bad, []byte("Sam Jordan\n"), 0o600)
+	if code, _, errOut := runCmd(t, append(append([]string{"import", "keep", "-commit", "-people", bad}, login...), export, extracted)...); code != 1 || !strings.Contains(errOut, "bad.txt:1: want alias<TAB>names") {
+		t.Errorf("a people file without a tab: %d %q", code, errOut)
+	}
+	people := filepath.Join(dir, "people.txt")
+	os.WriteFile(people, []byte("# alias<TAB>names\n\nSam\tSam Rivera\nS&J\tSam Rivera; Jordan Lee ;\n"), 0o600)
+	code, out, errOut := runCmd(t, append(append([]string{"import", "keep", "-commit", "-people", people}, login...), export, extracted)...)
+	if code != 0 {
+		t.Fatalf("commit: %d %s %s", code, out, errOut)
+	}
+	_, out, _ = runCmd(t, "sql", `SELECT p.name || ':' || coalesce(group_concat(a.alias, ','), '') AS who FROM people p
+		LEFT JOIN person_aliases a ON a.person_id = p.id GROUP BY p.id ORDER BY p.name`)
+	if !strings.Contains(out, "Jordan Lee:") || !strings.Contains(out, "Sam Rivera:S&J,Sam") {
+		t.Errorf("people after the import:\n%s", out)
+	}
+
+	code, out, errOut = runCmd(t, append([]string{"import", "keep", "-match"}, login...)...)
+	if code != 0 || !strings.Contains(out, "works queued for matching") || !strings.Contains(out, "pending") {
+		t.Errorf("match: %d %q %q", code, out, errOut)
+	}
+	if code, _, _ := runCmd(t, append([]string{"import", "keep", "-match", "extra"}, login...)...); code != 2 {
+		t.Errorf("-match with a file: %d", code)
+	}
+
+	snaps, _ := db.ListSnapshots(backupDir, time.UTC)
+	code, out, errOut = runCmd(t, append([]string{"import", "keep", "-rollback"}, login...)...)
+	if code != 0 || !strings.Contains(out, "imported entries to the Trash") {
+		t.Fatalf("rollback: %d %q %q", code, out, errOut)
+	}
+	if after, _ := db.ListSnapshots(backupDir, time.UTC); len(after) <= len(snaps) {
+		t.Error("rollback took no snapshot first")
+	}
+	if _, out, _ := runCmd(t, "sql", "SELECT count(*) AS live FROM library_entries WHERE deleted_at IS NULL"); !strings.Contains(out, "\n0") {
+		t.Errorf("live entries after the rollback:\n%s", out)
+	}
+	if code, _, _ := runCmd(t, append([]string{"import", "keep", "-rollback", "extra"}, login...)...); code != 2 {
+		t.Errorf("-rollback with a file: %d", code)
+	}
+}
