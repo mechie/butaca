@@ -241,3 +241,29 @@ func TestSeeOtherStaysOnSite(t *testing.T) {
 		}
 	}
 }
+
+// A failure inside the app logs its cause and shows the browser only a
+// generic 500: no SQL, paths or other internals.
+func TestServerErrorHidesCause(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&logs, nil))
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: log, Version: "test"})
+	d.Close()
+	w := do(h, req{path: "/library", hdr: map[string]string{loginHeader: alex}})
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("with the database gone: %d", w.Code)
+	}
+	if body := w.Body.String(); body != "Internal Server Error\n" {
+		t.Errorf("500 body: %q", body)
+	}
+	if !strings.Contains(logs.String(), "database is closed") {
+		t.Errorf("the log lacks the cause:\n%s", logs.String())
+	}
+}

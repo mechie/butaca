@@ -2,7 +2,13 @@ package web
 
 import "net/http"
 
-func (s *server) routes(mux *http.ServeMux) {
+// router is what routes registers on: an *http.ServeMux, or the route
+// list a test reads (sweep_test.go checks every route against a table).
+type router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
+func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	mux.HandleFunc("GET /sw.js", s.serviceWorker)

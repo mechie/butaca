@@ -65,6 +65,7 @@ var funcStubs = template.FuncMap{
 	"fixed":     fixed,
 	"avg":       avg,
 	"pid":       func(int64) string { return "" },
+	"rateKey":   func(store.RateKey) string { return "" },
 	"thumb":     covers.Thumb,
 	"coverSize": func(string) *covers.Size { return nil },
 }
@@ -89,6 +90,7 @@ func mustPages() map[string]*template.Template {
 func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMap {
 	return template.FuncMap{
 		"pid":       ids.Encode,
+		"rateKey":   func(k store.RateKey) string { return rateKey(ids, k) },
 		"coverSize": cs.Size,
 		"t":         p.T,
 		"tn":        p.N,
@@ -274,6 +276,16 @@ func redirect(w http.ResponseWriter, r *http.Request, def string) {
 		to = b
 	}
 	seeOther(w, r, to)
+}
+
+// queryBack is the page a link should go back to: the query's back if it
+// is a local path, else def. A page shows it as a link, so a crafted
+// back mustn't lead off the site.
+func queryBack(r *http.Request, def string) string {
+	if b := r.URL.Query().Get("back"); localPath(b) {
+		return b
+	}
+	return def
 }
 
 // seeOther redirects to a page on this site, or else to the home page.

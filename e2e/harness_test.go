@@ -6,7 +6,8 @@
 // Chrome is found through BUTACA_E2E_CHROME, then the cache folder that
 // getchrome.sh fills, then the usual names on PATH. Without one the tests
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
-// BUTACA_E2E_NO_SANDBOX=1 is set. The app gets no real provider keys and
+// BUTACA_E2E_NO_SANDBOX=1 is set. With BUTACA_E2E_COVERDIR (make cover),
+// the app records which statements the tests ran. The app gets no real provider keys and
 // the tests never search a real provider; the Steam and review tests
 // point the app at fake Steam and TMDB servers on this machine. Nothing
 // leaves the machine.
@@ -79,8 +80,15 @@ func run(m *testing.M) int {
 	defer os.RemoveAll(tmp)
 	appBinary = filepath.Join(tmp, "butaca")
 	demoBinary = filepath.Join(tmp, "butaca-demo")
+	// make cover sets BUTACA_E2E_COVERDIR: the binaries are built to
+	// record coverage, and every run of them writes it there.
+	coverArgs := []string{}
+	if dir := os.Getenv("BUTACA_E2E_COVERDIR"); dir != "" {
+		coverArgs = []string{"-cover", "-coverpkg=github.com/mechie/butaca/..."}
+		os.Setenv("GOCOVERDIR", dir)
+	}
 	for _, b := range [][2]string{{appBinary, "./cmd/butaca"}, {demoBinary, "./cmd/butaca-demo"}} {
-		build := exec.Command("go", "build", "-o", b[0], b[1])
+		build := exec.Command("go", append(append([]string{"build"}, coverArgs...), "-o", b[0], b[1])...)
 		build.Dir = ".." // the repo root
 		if out, err := build.CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "e2e: building %s: %v\n%s", b[1], err, out)
@@ -170,6 +178,9 @@ func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []stri
 		"BUTACA_ANILIST_API_BASE=" + closedURL,
 		"BUTACA_WIKIDATA_API_BASE=" + closedURL,
 		"TZ=" + tz,
+	}
+	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
+		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
 	}
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdout, cmd.Stderr = &logs, &logs

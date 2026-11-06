@@ -317,7 +317,8 @@ backup tool covers:
   is over a day old. Also before applying any migration.
 - `VACUUM INTO` a `.tmp` file, open it read-only, require
   `PRAGMA integrity_check` = `ok` and Butaca's `application_id`, then
-  rename to `butaca-YYYYMMDD-HHMMSS.sqlite3`. A file with that name is
+  rename to `butaca-YYYYMMDD-HHMMSS.sqlite3` (the next free second if
+  another snapshot took that one). A file with that name is
   always a complete, verified snapshot, in rollback-journal mode, so a
   stock `sqlite3` opens it with no `-wal`/`-shm` files.
 - Snapshots can be read only by their owner, the image's user (uid
@@ -354,7 +355,11 @@ hand once you're happy with the restore.
 
 Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above;
 `restore` refused to run while the app was up. Repeat it after changes to
-the deployment or to snapshots.
+the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
+the same steps on the demo library with every test run (the nightly
+job's snapshot, a later change, a lost cover, `restore`) and checks the
+export, every table's rows, the covers and old URLs come back exactly;
+what it can't cover is the deployment: volumes, owners and the image.
 
 ## Development
 
@@ -365,13 +370,21 @@ make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, go
 make e2e     # the same for e2e/, then the browser tests
 make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
+make cover   # coverage of the unit and browser tests together, into coverage/
+make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
+
+`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
+in the environment, calls each real provider once or twice to check its
+API still matches the fixtures; it never runs in CI.
 
 Run `make check` before a PR, and `make e2e` too when it touches the UI.
 CI runs the same targets; the `Makefile` has the commands and
 `tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
 the race detector with the flags that keep it fast. govulncheck also runs
-daily on its own (`.github/workflows/security.yml`), and Dependabot
+daily on its own (`.github/workflows/security.yml`), as does `make fuzz`
+over the parsers of outside input (`Fuzz*` tests; a failing input lands in
+the package's `testdata/fuzz/`, to commit with the fix), and Dependabot
 watches Go modules, Actions and images; see `SECURITY.md`. Tests never
 touch the network. `research/spike/` is a separate module with the SQLite
 driver comparison; it isn't part of the build.
@@ -440,6 +453,9 @@ CSV), `internal/mcp` (the MCP server), `internal/oauth` and
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A
 binary refuses to start on a database migrated by a newer version.
+`internal/db/testdata/upgrade/` holds the demo library as it was at each
+schema version from 13 on; `TestUpgrades` migrates each to the newest
+schema and checks no row or exported value was lost.
 
 ## Dependencies
 

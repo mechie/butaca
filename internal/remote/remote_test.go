@@ -580,6 +580,14 @@ func TestAccess(t *testing.T) {
 		t.Errorf("token for another resource: %d", code)
 	}
 	e.rw.Exec(`UPDATE oauth_grants SET resource = ?`, resource)
+	// So is one whose grant lacks the read scope.
+	e.rw.Exec(`UPDATE oauth_grants SET scope = 'other'`)
+	if _, code := e.callTool(tk.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("token without library:read: %d", code)
+	}
+	e.rw.Exec(`UPDATE oauth_grants SET scope = 'library:read'`)
+	verifier, challenge := pkce()
+	pending := e.consent(alex, e.clientID, challenge)
 
 	// Taking Alex off BUTACA_MCP_LOGINS ends his grant on its next use.
 	off, err := oauth.New(oauth.Config{DB: e.rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
@@ -588,6 +596,16 @@ func TestAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := Handler(Config{OAuth: off, DB: e.ro, IDs: e.ids, Version: "test", Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
+	// A code given before is no longer redeemed.
+	tr := httptest.NewRequest(http.MethodPost, mcpURL+"/oauth/token", strings.NewReader(url.Values{
+		"grant_type": {"authorization_code"}, "code": {pending}, "redirect_uri": {callback},
+		"client_id": {e.clientID}, "code_verifier": {verifier}, "resource": {resource}}.Encode()))
+	tr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tw := httptest.NewRecorder()
+	h.ServeHTTP(tw, tr)
+	if tw.Code != http.StatusBadRequest || decode(t, tw)["error"] != "invalid_grant" {
+		t.Errorf("code redeemed after losing remote access: %d %s", tw.Code, tw.Body)
+	}
 	r := httptest.NewRequest(http.MethodPost, mcpURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+tk.access)
@@ -733,4 +751,61 @@ func TestSlots(t *testing.T) {
 	}
 	rel2()
 	rel3()
+}
+
+// A code is bound to everything about the request that made it: the
+// client, the redirect URI, the resource and a well-formed PKCE verifier.
+// A request that differs in any is refused, and the code is spent.
+func TestCodeExchangeRefusals(t *testing.T) {
+	e := newEnv(t, []string{alex}, Limits{})
+	e.clientID = e.register()
+	other := e.register()
+	short := strings.Repeat("a", 42) // one under RFC 7636's minimum
+	sum := sha256.Sum256([]byte(short))
+	shortChallenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	for _, c := range []struct {
+		name      string
+		challenge string
+		change    func(f url.Values, verifier string)
+		want      string
+	}{
+		{"another client", "", func(f url.Values, _ string) { f.Set("client_id", other) }, "invalid_grant"},
+		{"another redirect URI", "", func(f url.Values, _ string) { f.Set("redirect_uri", callback+"x") }, "invalid_grant"},
+		{"another resource", "", func(f url.Values, _ string) { f.Set("resource", mcpURL+"/other") }, "invalid_target"},
+		{"no verifier", "", func(f url.Values, _ string) { f.Del("code_verifier") }, "invalid_grant"},
+		{"a verifier too short, though it hashes right", shortChallenge, func(f url.Values, _ string) { f.Set("code_verifier", short) }, "invalid_grant"},
+	} {
+		verifier, challenge := pkce()
+		if c.challenge != "" {
+			challenge = c.challenge
+		}
+		code := e.consent(alex, e.clientID, challenge)
+		f := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {callback},
+			"client_id": {e.clientID}, "code_verifier": {verifier}, "resource": {resource}}
+		c.change(f, verifier)
+		w := e.post("/oauth/token", f)
+		if w.Code != http.StatusBadRequest || decode(t, w)["error"] != c.want {
+			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
+		}
+		if c.challenge == "" {
+			if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusBadRequest {
+				t.Errorf("%s: the right request after it: %d", c.name, w.Code)
+			}
+		}
+	}
+}
+
+// An over-long state goes back to the client as an error, not into a
+// code.
+func TestAuthorizeStateTooLong(t *testing.T) {
+	e := newEnv(t, []string{alex}, Limits{})
+	e.clientID = e.register()
+	_, challenge := pkce()
+	q := e.authQuery(e.clientID, challenge)
+	q.Set("state", strings.Repeat("s", 1025))
+	w := e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || loc == nil || !strings.HasPrefix(loc.String(), callback+"?") || loc.Query().Get("error") != "invalid_request" {
+		t.Errorf("state of 1025 bytes: %d %s", w.Code, w.Header().Get("Location"))
+	}
 }

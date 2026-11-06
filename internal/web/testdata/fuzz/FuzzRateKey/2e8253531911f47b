@@ -1,0 +1,2 @@
+go test fuzz v1
+string("_p0y7222a7772272")

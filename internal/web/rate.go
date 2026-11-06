@@ -5,14 +5,16 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
+	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 )
 
 // rateFilter reads quick-rating mode's filters from a query string or
 // form. "Unscored only" is on unless the last unscored value is 0 (the
 // rescore link's, kept by the filter form as a hidden field).
-func rateFilter(v url.Values) store.RateFilter {
+func (s *server) rateFilter(v url.Values) store.RateFilter {
 	f := store.RateFilter{Type: v.Get("type"), Year: formInt(v, "year"), Unscored: true}
 	if !inList(f.Type, store.WorkTypes) {
 		f.Type = ""
@@ -23,8 +25,34 @@ func rateFilter(v url.Values) store.RateFilter {
 	if u := v["unscored"]; len(u) > 0 && u[len(u)-1] == "0" {
 		f.Unscored = false
 	}
-	f.After, _ = store.ParseRateKey(v.Get("after"))
+	f.After, _ = s.parseRateKey(v.Get("after"))
 	return f
+}
+
+// rateKey is a card's key as it travels in forms and URLs: the store's
+// (RateKey.String), with the row ID in its opaque form (internal/pid).
+func rateKey(ids *pid.Codec, k store.RateKey) string {
+	if k.ID == 0 {
+		return ""
+	}
+	return string(k.Date) + "_" + k.Kind + ids.Encode(k.ID)
+}
+
+// parseRateKey reads a key written by rateKey, and nothing else: one
+// spelling per card.
+func (s *server) parseRateKey(v string) (store.RateKey, bool) {
+	if len(v) < pid.Len {
+		return store.RateKey{}, false
+	}
+	date, kind, ok := strings.Cut(v[:len(v)-pid.Len], "_")
+	if !ok || (kind != "p" && kind != "e") {
+		return store.RateKey{}, false
+	}
+	id, ok := s.IDs.Decode(v[len(v)-pid.Len:])
+	if !ok {
+		return store.RateKey{}, false
+	}
+	return store.ParseRateKey(date + "_" + kind + strconv.FormatInt(id, 10))
 }
 
 // rateQuery is the filter (cursor aside) as a query string, defaults
@@ -63,7 +91,7 @@ func rateURL(f store.RateFilter, after, saved string) string {
 func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
-	f := rateFilter(q)
+	f := s.rateFilter(q)
 	queue, err := s.store.RateQueue(ctx, u, f)
 	if err != nil {
 		s.fail(w, r, err)
@@ -96,7 +124,7 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 		data["Formats"] = suggestions(defaultFormats[c.Type], typed)
 	}
 	// The card just scored, so a mis-tap can be put right.
-	if k, ok := store.ParseRateKey(q.Get("saved")); ok {
+	if k, ok := s.parseRateKey(q.Get("saved")); ok {
 		if c, err := s.store.RateCard(ctx, u, k.Kind, k.ID); err == nil {
 			data["Saved"] = c
 		}
@@ -109,8 +137,8 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 // way, so a skipped game still keeps its completion.
 func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	f := rateFilter(r.PostForm)
-	k, ok := store.ParseRateKey(r.PostFormValue("card"))
+	f := s.rateFilter(r.PostForm)
+	k, ok := s.parseRateKey(r.PostFormValue("card"))
 	if !ok {
 		s.notFound(w, r)
 		return
@@ -153,9 +181,9 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	saved := k.String()
+	saved := rateKey(s.IDs, k)
 	if skip {
 		saved = ""
 	}
-	seeOther(w, r, rateURL(f, k.String(), saved))
+	seeOther(w, r, rateURL(f, rateKey(s.IDs, k), saved))
 }

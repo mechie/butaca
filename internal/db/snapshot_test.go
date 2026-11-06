@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,8 +42,22 @@ func TestSnapshot(t *testing.T) {
 		t.Errorf("snapshot has %q", got)
 	}
 
-	if _, err := Snapshot(t.Context(), db, dir, now); err == nil {
-		t.Error("overwrote an existing snapshot")
+	// A second snapshot in the same second takes the next second's name,
+	// and leaves the first alone.
+	before, _ := os.ReadFile(path)
+	mustExec(t, db, `INSERT INTO t VALUES ('later')`)
+	second, err := Snapshot(t.Context(), db, dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "butaca-20260314-033001.sqlite3"); second != want {
+		t.Errorf("second snapshot %s, want %s", second, want)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(after, before) {
+		t.Error("the second snapshot changed the first")
+	}
+	if snaps, err := ListSnapshots(dir, time.UTC); err != nil || len(snaps) != 2 || snaps[0].Path != second {
+		t.Errorf("snapshots, newest first: %v %v", snaps, err)
 	}
 }
 
