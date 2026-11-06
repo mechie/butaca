@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -308,7 +309,8 @@ func moveIDs(ctx context.Context, d *sql.DB) error {
 }
 
 // digest hashes every table's rows. Timestamps count only as set or
-// not: the clock moves between two runs of the same request.
+// not, in change_log's before and after too: the clock moves between two
+// runs of the same request.
 func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 	rows, err := d.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
@@ -342,8 +344,14 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 				return nil, err
 			}
 			for i, v := range vals {
-				if c := cols[i]; c == "at" || strings.HasSuffix(c, "_at") || c == "run_after" {
+				switch c := cols[i]; {
+				case isTimeColumn(c):
 					v = v != nil
+				case t == "change_log" && (c == "before" || c == "after") && v != nil:
+					if v, err = maskTimes(v); err != nil {
+						rows.Close()
+						return nil, err
+					}
 				}
 				fmt.Fprintf(h, "%q;", fmt.Sprint(v))
 			}
@@ -353,6 +361,25 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 		out[t] = hex.EncodeToString(h.Sum(nil))
 	}
 	return out, nil
+}
+
+func isTimeColumn(c string) bool {
+	return c == "at" || strings.HasSuffix(c, "_at") || c == "run_after"
+}
+
+// maskTimes is a logged row's JSON with its timestamps reduced to set or not.
+func maskTimes(v any) (any, error) {
+	var row map[string]any
+	if err := json.Unmarshal([]byte(fmt.Sprint(v)), &row); err != nil {
+		return nil, err
+	}
+	for c, x := range row {
+		if isTimeColumn(c) {
+			row[c] = x != nil
+		}
+	}
+	b, err := json.Marshal(row) // sorts the keys
+	return string(b), err
 }
 
 // changed lists the tables whose digests differ.
