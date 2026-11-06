@@ -988,8 +988,9 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **IGDB's token lives in `provider_state`**, renewed a week before expiry
   or on a 401 (then the query is retried once). The token request goes
   through its own uncached client because its URL carries the secret.
-- **Covers may redirect** only to allow-listed hosts or `*.archive.org`
-  (where Open Library serves covers); a refused redirect isn't retried.
+- **Covers may redirect** only to allow-listed hosts, `archive.org` or
+  `*.archive.org` (where Open Library serves covers); a refused redirect
+  isn't retried.
 
 ### 2026-10-24: Provider plumbing
 - **One `provider.Client` per provider** does pacing (minimum interval +
