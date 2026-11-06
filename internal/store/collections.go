@@ -121,6 +121,23 @@ func (s *Store) CollectionByName(ctx context.Context, userID int64, name, kind s
 	return id, err
 }
 
+// CollectEntry adds an entry's work to the user's collection with this
+// name, creating it with kind if there's none. A missing entry creates
+// nothing.
+func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, kind string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		workID, _, err := entryWork(ctx, tx, userID, entryID)
+		if err != nil {
+			return err
+		}
+		cid, err := collectionByName(ctx, tx, userID, name, kind)
+		if err != nil {
+			return err
+		}
+		return addToCollection(ctx, tx, cid, workID, 0)
+	})
+}
+
 func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind string) (int64, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
