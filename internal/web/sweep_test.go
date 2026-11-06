@@ -681,6 +681,11 @@ func TestRouteSweep(t *testing.T) {
 				if c := changed(dm, dt); len(c) > 0 {
 					t.Errorf("alex's %s changed %v, which a missing one doesn't", col, c)
 				}
+				// A 404 writes nothing, not even what alex's ID and a
+				// missing one would both write.
+				if c := changed(f.digest, dm); wm.Code == http.StatusNotFound && len(c) > 0 {
+					t.Errorf("a missing %s: 404, but changed %v", col, c)
+				}
 				norm := func(w *httptest.ResponseRecorder, id string) string {
 					return strings.ReplaceAll(w.Body.String()+w.Header().Get("Location"), id, "ID")
 				}
