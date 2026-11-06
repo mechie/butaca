@@ -77,7 +77,8 @@ When in doubt, put it in `private/`.
   provider's `provider.Client` (limiter, backoff, breaker, cache), with the
   budgets in `docs/research/providers.md`. No loops calling a provider
   directly; tests never hit the network (synthetic fixtures in each
-  provider's `testdata/`).
+  provider's `testdata/`). The one exception is opt-in: `-tags live`
+  (`cmd/butaca/live_test.go`) checks the real APIs still match, by hand.
 - **Secrets** live in `.env` (gitignored). Never copy values into docs,
   logs, fixtures or commits.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct
@@ -94,11 +95,23 @@ When in doubt, put it in `private/`.
   `// #nosec G### -- why` on its line (the rule and reason are required).
   Redirect with `seeOther` (or `redirect`), never `http.Redirect`.
 - **Every store method takes the user ID** and scopes its query by it,
-  including lookups by ID from a URL.
+  including lookups by ID from a URL. `TestStoreMethodsTakeUserID` lists
+  the exceptions (background jobs on shared works) with why each is safe.
 - **Row IDs never leave as integers.** Templates write `{{pid .ID}}`;
   handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
   friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs
   (TMDB, AniList, Steam) stay as they are.
+- **A new route gets a line in `sweepRoutes`** (`internal/web/sweep_test.go`):
+  how to call it on the demo library. The sweep then checks it as another
+  user (their IDs in the path or form act like missing ones; path IDs
+  404), that a GET writes nothing, and that no row ID or `back` link from
+  the query leaks into the page.
+- **A new migration adds an upgrade fixture**: `go test ./internal/db -run
+  TestUpgrades -update` writes the demo library at the new version into
+  `internal/db/testdata/upgrade/`; commit it. `TestUpgrades` migrates every
+  fixture to the newest schema and fails on lost rows or changed exported
+  values; a migration that changes data on purpose says so in
+  `upgradeChanges` or `upgradeShrinks`.
 - **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
   triggers generated in `internal/db/audit.go`; a new table must be listed
   there as audited or not (a test checks).

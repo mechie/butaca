@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 
@@ -474,6 +475,30 @@ func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activi
 func (s *Store) TrashActivity(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE activity SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, id, userID))
+}
+
+// entryChildren are the rows EntryOf looks up, by kind: each table has an
+// entry_id and a deleted_at.
+var entryChildren = map[string]string{
+	"activity":       "activity",
+	"recommendation": "recommendations",
+	"play":           "plays",
+}
+
+// EntryOf returns the entry that one of the user's live activity rows,
+// recommendations or plays (kind) belongs to.
+func (s *Store) EntryOf(ctx context.Context, userID int64, kind string, id int64) (int64, error) {
+	table, ok := entryChildren[kind]
+	if !ok {
+		return 0, fmt.Errorf("store: EntryOf: unknown kind %q", kind)
+	}
+	var entryID int64
+	err := s.DB.QueryRowContext(ctx, `SELECT c.entry_id FROM `+table+` c JOIN library_entries e ON e.id = c.entry_id
+		WHERE c.id = ? AND c.deleted_at IS NULL AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&entryID) // #nosec G202 -- table is from entryChildren
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return entryID, err
 }
 
 // Recommendation is a reason an entry is in the library: a person, or

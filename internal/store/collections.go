@@ -212,8 +212,7 @@ func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, 
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM collection_works WHERE collection_id = ? AND work_id = ?`, collectionID, workID)
-		return err
+		return mustAffect(tx.ExecContext(ctx, `DELETE FROM collection_works WHERE collection_id = ? AND work_id = ?`, collectionID, workID))
 	})
 }
 

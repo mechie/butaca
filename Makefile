@@ -28,10 +28,22 @@ GOSEC = $(TOOL) gosec -quiet \
 # slower. Our code and the driver's Go wrapper stay instrumented.
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
 
-.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo
+.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz
 
 # The app module: what CI's test job runs.
 check: lint test vuln
+
+# Fuzzing: every Fuzz* test in turn, for FUZZTIME each (nightly in
+# .github/workflows/security.yml). make test already runs their seeds and
+# every failing input saved under a package's testdata/fuzz/; commit those.
+FUZZTIME ?= 1m
+fuzz:
+	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal cmd | xargs -n1 dirname | sort -u); do \
+		for name in $$(grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6-); do \
+			echo "$$dir $$name"; \
+			go test ./$$dir -run '^$$' -fuzz "^$$name$$" -fuzztime $(FUZZTIME) || exit 1; \
+		done; \
+	done
 
 lint:
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
@@ -66,6 +78,20 @@ e2e-test: chrome
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:
 	sh e2e/getchrome.sh
+
+# Coverage of the unit tests and the browser tests together, which the
+# unit tests' own numbers miss: e2e drives handlers no unit test calls.
+# Writes COVER/index.html (open it), COVER/profile.txt and prints each
+# package's share. A map of what nothing runs, not a target to chase.
+COVER ?= $(CURDIR)/coverage
+cover: chrome
+	rm -rf $(COVER) && mkdir -p $(COVER)/unit $(COVER)/e2e
+	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir=$(COVER)/unit > /dev/null
+	cd e2e && BUTACA_E2E_COVERDIR=$(COVER)/e2e go test -count=1 ./... > /dev/null
+	go tool covdata textfmt -i=$(COVER)/unit,$(COVER)/e2e -o $(COVER)/profile.txt
+	go tool cover -html=$(COVER)/profile.txt -o $(COVER)/index.html
+	@awk -f e2e/coverpkgs.awk $(COVER)/profile.txt | sort -n
+	@go tool cover -func=$(COVER)/profile.txt | tail -1
 
 # Visual review: the e2e tour (e2e/tour_test.go) on the demo library,
 # saving screenshots of every page in each setup, and report.txt (small

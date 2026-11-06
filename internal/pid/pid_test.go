@@ -2,6 +2,7 @@ package pid
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -37,7 +38,7 @@ func TestDecodeRefuses(t *testing.T) {
 	good := c.Encode(42)
 	for _, s := range []string{
 		"", "42", "0000000000042", good[:Len-1], good + "a", "ABCDEFGHIJKLM", "abcdefghijk1m",
-		good[:Len-1] + "b", // the spare bit set: another spelling of a valid ID
+		spareBitSet(good), // another spelling of a valid ID
 	} {
 		if id, ok := c.Decode(s); ok {
 			t.Errorf("%q decoded to %d", s, id)
@@ -49,6 +50,14 @@ func TestDecodeRefuses(t *testing.T) {
 	if _, ok := c.Decode(c.Encode(-5)); ok {
 		t.Error("decoded a negative ID")
 	}
+}
+
+// spareBitSet is s with the 65th bit set: 13 base32 characters hold 65
+// bits, and the last character's lowest one carries none of the ID.
+func spareBitSet(s string) string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+	i := strings.IndexByte(alphabet, s[Len-1])
+	return s[:Len-1] + string(alphabet[i|1])
 }
 
 func TestKeyed(t *testing.T) {

@@ -108,6 +108,12 @@ func (sd *seeder) matches() {
 	}
 	y := sd.released
 	accept := func(title string, cw catalogWork, by string, score float64) {
+		// A second library in the database: its AntennaPod import found
+		// the Podcast Index work the first one's match made, so there is
+		// nothing to accept.
+		if _, ok := byTitle[title]; !ok && cw.Source == "podcastindex" {
+			return
+		}
 		sd.do("accepting "+title, func() error {
 			res, err := s.AcceptMatch(ctx, u, match(title), cw.CatalogWork, by, score)
 			sd.entries[cw.Title] = res.EntryID

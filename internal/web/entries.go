@@ -826,7 +826,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		notes = e.Notes
 	}
 	s.render(w, r, http.StatusOK, "finish", "home", "finish.title", map[string]any{
-		"Pass": ps, "Entry": e, "Notes": notes, "Back": r.URL.Query().Get("back"),
+		"Pass": ps, "Entry": e, "Notes": notes, "Back": queryBack(r, ""),
 	})
 }
 
@@ -1011,8 +1011,24 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.entryURL(id)+"/history")
 }
 
+// childDeleteConfirm asks before trashing one of an entry's activity
+// rows, recommendations or plays; Cancel goes back to the entry.
+func (s *server) childDeleteConfirm(w http.ResponseWriter, r *http.Request, kind, msg string) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	entryID, err := s.store.EntryOf(r.Context(), userID(r), kind, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, msg, "", queryBack(r, s.entryURL(entryID)))
+}
+
 func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	s.confirm(w, r, "confirm.delete_activity", "", r.URL.Query().Get("back"))
+	s.childDeleteConfirm(w, r, "activity", "confirm.delete_activity")
 }
 
 func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
@@ -1029,7 +1045,7 @@ func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	s.confirm(w, r, "confirm.delete_recommendation", "", r.URL.Query().Get("back"))
+	s.childDeleteConfirm(w, r, "recommendation", "confirm.delete_recommendation")
 }
 
 func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
@@ -1068,7 +1084,7 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) playDeleteConfirm(w http.ResponseWriter, r *http.Request) {
-	s.confirm(w, r, "confirm.delete_play", "", r.URL.Query().Get("back"))
+	s.childDeleteConfirm(w, r, "play", "confirm.delete_play")
 }
 
 func (s *server) playDelete(w http.ResponseWriter, r *http.Request) {
