@@ -2,13 +2,17 @@ package covers
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	imagepng "image/png"
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -195,5 +199,215 @@ func TestOrientAll(t *testing.T) {
 		if !near(out.At(want.X, want.Y), red) {
 			t.Errorf("orientation %d: red not at %v", o, want)
 		}
+	}
+}
+
+// jpegHeader is a JPEG up to its first scan: enough for DecodeConfig. comps
+// holds each component's ID and sampling factors.
+func jpegHeader(sof byte, w, h int, adobe bool, comps ...[2]byte) []byte {
+	out := []byte{0xff, 0xd8}
+	segment := func(marker byte, data []byte) {
+		n := len(data) + 2
+		out = append(out, 0xff, marker, byte(n>>8), byte(n))
+		out = append(out, data...)
+	}
+	if adobe {
+		segment(0xee, []byte("Adobe\x00\x64\x00\x00\x00\x00\x00"))
+	}
+	frame := []byte{8, byte(h >> 8), byte(h), byte(w >> 8), byte(w), byte(len(comps))}
+	for _, c := range comps {
+		frame = append(frame, c[0], c[1], 0)
+	}
+	segment(sof, frame)
+	segment(0xda, nil)
+	return out
+}
+
+var (
+	ycbcr420 = [][2]byte{{1, 0x22}, {2, 0x11}, {3, 0x11}}
+	ycbcr444 = [][2]byte{{1, 0x11}, {2, 0x11}, {3, 0x11}}
+	rgb      = [][2]byte{{'R', 0x11}, {'G', 0x11}, {'B', 0x11}}
+	cmyk     = [][2]byte{{1, 0x11}, {2, 0x11}, {3, 0x11}, {4, 0x11}}
+)
+
+func TestJPEGBytesPerPixel(t *testing.T) {
+	for name, c := range map[string]struct {
+		body []byte
+		want float64
+	}{
+		"gray":               {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0x11}), 1},
+		"gray, odd sampling": {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0x22}), 1},
+		"4:2:0":              {jpegHeader(0xc0, 8, 8, false, ycbcr420...), 1.5},
+		"4:4:4":              {jpegHeader(0xc0, 8, 8, false, ycbcr444...), 3},
+		"extended 4:2:0":     {jpegHeader(0xc1, 8, 8, false, ycbcr420...), 1.5},
+		"progressive 4:2:0":  {jpegHeader(0xc2, 8, 8, false, ycbcr420...), 7.5},
+		"progressive 4:4:4":  {jpegHeader(0xc2, 8, 8, false, ycbcr444...), 15},
+		"RGB by ID":          {jpegHeader(0xc0, 8, 8, false, rgb...), 7},
+		"RGB by Adobe":       {jpegHeader(0xc0, 8, 8, true, ycbcr444...), 7},
+		"CMYK":               {jpegHeader(0xc0, 8, 8, false, cmyk...), 8},
+		"no frame header":    {[]byte{0xff, 0xd8, 0xff, 0xd9}, 24},
+		"restart marker hides the frame": {
+			append([]byte{0xff, 0xd8, 0xff, 0xd0, 0, 2}, jpegHeader(0xc0, 8, 8, false, ycbcr420...)[2:]...), 24,
+		},
+		"cut-off components": {jpegHeader(0xc0, 8, 8, false, ycbcr420...)[:12], 24},
+		"zero sampling":      {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0}), 24},
+	} {
+		if got := jpegBytesPerPixel(c.body); got != c.want {
+			t.Errorf("%s: %v bytes a pixel, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestDecodedBytes(t *testing.T) {
+	interlaced := make([]byte, 29)
+	interlaced[28] = 1
+	for name, c := range map[string]struct {
+		model  color.Model
+		format string
+		body   []byte
+		want   int64
+	}{
+		"PNG gray":           {color.GrayModel, "png", nil, 100},
+		"PNG gray 16":        {color.Gray16Model, "png", nil, 200},
+		"PNG palette":        {color.Palette{color.Black}, "png", nil, 100},
+		"PNG RGB":            {color.RGBAModel, "png", nil, 400},
+		"PNG RGBA":           {color.NRGBAModel, "png", nil, 400},
+		"PNG RGB 16":         {color.RGBA64Model, "png", nil, 800},
+		"PNG RGBA 16":        {color.NRGBA64Model, "png", nil, 800},
+		"PNG RGBA interlace": {color.NRGBAModel, "png", interlaced, 800},
+		"GIF":                {color.Palette{color.Black}, "gif", nil, 100},
+		"WebP says lossy":    {color.YCbCrModel, "webp", nil, 400},
+		"JPEG":               {color.YCbCrModel, "jpeg", jpegHeader(0xc0, 10, 10, false, ycbcr420...), 150},
+	} {
+		cfg := image.Config{ColorModel: c.model, Width: 10, Height: 10}
+		if got := decodedBytes(cfg, c.format, c.body); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		}
+	}
+}
+
+// pngHeader is a PNG of 8-bit RGBA up to its header chunk.
+func pngHeader(w, h uint32) []byte {
+	chunk := []byte("IHDR")
+	chunk = binary.BigEndian.AppendUint32(chunk, w)
+	chunk = binary.BigEndian.AppendUint32(chunk, h)
+	chunk = append(chunk, 8, 6, 0, 0, 0)
+	out := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), chunk...)
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(chunk))
+}
+
+// The survey's largest cover (docs/research/covers.md) stays within the
+// budget; the same size saved another way doesn't.
+func TestShrinkMemoryBudget(t *testing.T) {
+	survey := image.Config{ColorModel: color.YCbCrModel, Width: 6478, Height: 4673}
+	if need := decodedBytes(survey, "jpeg", jpegHeader(0xc0, 6478, 4673, false, ycbcr420...)); need > maxDecodedBytes {
+		t.Errorf("a 30-megapixel JPEG takes %d bytes", need)
+	}
+	for name, body := range map[string][]byte{
+		"progressive": jpegHeader(0xc2, 6478, 4673, false, ycbcr420...),
+		"4:4:4":       jpegHeader(0xc0, 6478, 4673, false, ycbcr444...),
+		"RGBA PNG":    pngHeader(6300, 6300),
+	} {
+		if _, _, err := Shrink(body); !errors.Is(err, ErrImage) || !strings.Contains(err.Error(), "to decode") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// totalAlloc is the bytes f allocates, freed or not.
+func totalAlloc(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// The scaler's buffer grows with the source's height. Without reduce these
+// take 128 MB and 77 MB for it alone.
+func TestShrinkBoundsScaler(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		w, h         int
+		limit        uint64
+		cover, thumb image.Point
+	}{
+		{"sliver", 1, 4_000_000, 16 << 20, image.Pt(1, 800), image.Pt(1, 1)},
+		{"poster", 4000, 6000, 56 << 20, image.Pt(400, 600), image.Pt(160, 240)},
+	} {
+		body := encodePNG(image.NewGray(image.Rect(0, 0, c.w, c.h)))
+		var cover, thumb []byte
+		var err error
+		used := totalAlloc(func() { cover, thumb, err = Shrink(body) })
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if used > c.limit {
+			t.Errorf("%s: allocated %d MB", c.name, used>>20)
+		}
+		ci, _ := decode(t, cover)
+		ti, _ := decode(t, thumb)
+		if size(ci) != c.cover || size(ti) != c.thumb {
+			t.Errorf("%s: cover %v, thumb %v", c.name, size(ci), size(ti))
+		}
+	}
+}
+
+func TestReduce(t *testing.T) {
+	// 5×3 by 2: blocks of 2×2, 1×2 on the right, 2×1 and 1×1 along the bottom.
+	src := image.NewNRGBA(image.Rect(10, 20, 15, 23))
+	draw.Draw(src, src.Rect, image.NewUniform(color.NRGBA{100, 100, 100, 255}), image.Point{}, draw.Src)
+	src.Set(10, 20, color.NRGBA{200, 0, 40, 255})
+	src.Set(14, 22, color.NRGBA{0, 0, 0, 255})
+	got := reduce(src, 2)
+	if got.Rect != image.Rect(0, 0, 3, 2) {
+		t.Fatalf("bounds %v", got.Rect)
+	}
+	for _, c := range []struct {
+		x, y int
+		want color.RGBA
+	}{
+		{0, 0, color.RGBA{125, 75, 85, 255}},
+		{1, 0, color.RGBA{100, 100, 100, 255}},
+		{2, 0, color.RGBA{100, 100, 100, 255}},
+		{0, 1, color.RGBA{100, 100, 100, 255}},
+		{2, 1, color.RGBA{0, 0, 0, 255}},
+	} {
+		if p := got.RGBAAt(c.x, c.y); p != c.want {
+			t.Errorf("(%d,%d) = %v, want %v", c.x, c.y, p, c.want)
+		}
+	}
+	// A clear pixel adds no colour to its block's mean.
+	clearBlock := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	clearBlock.Set(0, 0, color.NRGBA{200, 0, 0, 255})
+	if p := reduce(clearBlock, 2).RGBAAt(0, 0); p != (color.RGBA{100, 0, 0, 127}) {
+		t.Errorf("half clear: %v", p)
+	}
+}
+
+// A JPEG's own bytes are kept only if the original fits, not what it was
+// reduced to on the way.
+func TestShrinkKeepsOnlyOriginalsThatFit(t *testing.T) {
+	big := encodeJPEG(t, solid(800, 1600, red), 1)
+	cover, _, err := Shrink(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img, _ := decode(t, cover); size(img) != image.Pt(400, 800) {
+		t.Errorf("cover is %v", size(img))
+	}
+}
+
+// A large sideways photo is reduced and then turned.
+func TestShrinkOrientsLargeImages(t *testing.T) {
+	img := solid(3200, 1600, blue)
+	draw.Draw(img, image.Rect(0, 0, 1600, 1600), image.NewUniform(red), image.Point{}, draw.Src)
+	cover, _, err := Shrink(withOrientation(encodeJPEG(t, img, 90), 6, "MM"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := decode(t, cover)
+	if size(out) != image.Pt(400, 800) || !near(out.At(200, 100), red) || !near(out.At(200, 700), blue) {
+		t.Errorf("%v, top %v, bottom %v", size(out), out.At(200, 100), out.At(200, 700))
 	}
 }
