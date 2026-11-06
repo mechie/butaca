@@ -3,6 +3,38 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-06: Cover decoding fits the container's memory
+`compose.example.yml` gives the app 128 MiB, and it idles around 40. In a
+container with that limit, synthetic images under every old cap got it
+OOM-killed, the survey's 30-megapixel JPEG shape included (measurements in
+`docs/research/covers.md`). Podcast feeds can point at any host, so the
+image is untrusted input.
+- **A decoded-memory budget of 48 MiB**, worked out from the header before
+  decoding (`covers.decodedBytes`): colour model for PNG, plus whether it's
+  interlaced; sampling, progressive and RGB or CMYK storage for JPEG, which
+  takes its own walk of the markers because `image.DecodeConfig` reports
+  none of it. A JPEG header that walk can't follow counts as the worst case.
+  Going over is `ErrImage`, so the job gives up at once. 40 megapixels stays
+  as the limit on time.
+- **Images with a side of 1,600 px or more are box-averaged first**
+  (`covers.reduce`, a whole-number factor, longest side 800–1,599), and the
+  decoded image is dropped with a forced GC before scaling. A budget alone
+  couldn't work: x/image's Catmull-Rom scaler allocates 32 bytes per output
+  column per source row, 60 MB on top of the 45 MB of pixels for the
+  30-megapixel JPEG, and 1.3 GB for a 1×40,000,000 PNG of 77 KB. The result
+  looks the same and is quicker. Very wide or tall images lose some
+  thumbnail resolution, since the factor follows the longest side.
+- **Budget, not a bigger limit**: raising `mem_limit` would still leave
+  the size of the worst image up to whoever serves it. What the budget gives
+  up: RGBA PNGs over about 12.5 megapixels, progressive JPEGs over about 6.7,
+  and all WebPs over 12.5, since a WebP's header can't be trusted to say
+  lossless or lossy. The survey has no such cover except possibly among
+  BoardGameGeek's PNGs, which show up as a failed job and no cover.
+- **Attempts are counted before a job runs**, and its `run_after` moves to
+  the next retry at the same time. A job that kills the process waits out
+  the backoff and gives up after 8 starts, rather than crash-looping on
+  every restart. A clean shutdown puts both back, so deploys cost nothing.
+
 ### 2026-10-31: A demo library that shows every feature
 The demo seed (`internal/demo`) is the data UI and design work use, so it
 must show every feature, not only every page:
@@ -158,9 +190,9 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
 - **Pure Go**: the standard library's decoders and JPEG encoder, plus
   `golang.org/x/image` (WebP decoding, Catmull-Rom scaling). Go's
   decoders are memory-safe, so a crafted image can't do what one can to
-  a C library; what's left is resource use, so `image.DecodeConfig`
-  refuses anything over 40 megapixels before decoding, and one image is
-  decoded at a time.
+  a C library; what's left is resource use, so the header is checked
+  before decoding (see "Cover decoding fits the container's memory"), and
+  one image is decoded at a time.
 - **What that costs**: JPEG only (no WebP or AVIF encoder exists in the
   standard library or `golang.org/x`; the C libraries in a Wasm sandbox
   aren't worth ~30% of a 30 KB file), the standard library's encoder is
@@ -171,7 +203,7 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
   work ID or not) aren't converted or served. Existing deployments start
   over from an empty data folder.
 - **A download that isn't a usable image** (too big, not an image, too
-  many pixels) fails for good rather than being retried. The byte cap is
+  much to decode) fails for good rather than being retried. The byte cap is
   the provider client's 8 MB read limit, not a cover rule.
 - **Pages give a cover's width and height** on its `<img>` (with
   `height: auto` in CSS), so text doesn't jump when it loads. They're
@@ -968,8 +1000,8 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **`jobs`** holds background work that must survive restarts: kind, a
   key (one pending job per kind and key), a JSON payload, `run_after`,
   attempts. One runner in the app works through it, retrying with backoff
-  from a minute to a day and giving up after 8 tries (the row stays, with
-  `failed = 1` and the error, for 30 days).
+  from a minute to a day and giving up after 8 tries, counted as they start
+  (the row stays, with `failed = 1` and the error, for 30 days).
 - **`works.metadata_at`** records when a provider snapshot was fetched. A
   daily chore queues TMDB works 30 days before `BUTACA_TMDB_MAX_AGE_DAYS`;
   a refresh skips the response cache (`provider.Fresh`), updates titles,
