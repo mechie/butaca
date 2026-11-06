@@ -51,6 +51,16 @@ func TestDownload(t *testing.T) {
 			http.Redirect(w, r, "https://ia800100.us.archive.org/ok.png", http.StatusFound)
 		case "/b/id/2-L.jpg":
 			http.Redirect(w, r, "https://evil.example/ok.png", http.StatusFound)
+		case "/b/id/3-L.jpg":
+			http.Redirect(w, r, "https://archive.org/download/item/item.zip/3-L.jpg", http.StatusFound)
+		case "/download/item/item.zip/3-L.jpg":
+			http.Redirect(w, r, "https://ia800100.us.archive.org/ok.png", http.StatusFound)
+		case "/b/id/4-L.jpg":
+			http.Redirect(w, r, "https://evilarchive.org/ok.png", http.StatusFound)
+		case "/b/id/5-L.jpg":
+			http.Redirect(w, r, "https://archive.org.evil.example/ok.png", http.StatusFound)
+		case "/b/id/6-L.jpg":
+			http.Redirect(w, r, "http://archive.org/ok.png", http.StatusFound)
 		case "/ok.png":
 			w.Write(png)
 		case "/t/p/w500/html.png":
@@ -76,6 +86,7 @@ func TestDownload(t *testing.T) {
 		"https://evil.example/x.png",
 		"http://image.tmdb.org/t/p/w500/ok.png",
 		"https://image.tmdb.org.evil.example/ok.png",
+		"https://archive.org/ok.png",
 		"file:///etc/passwd",
 	} {
 		if _, err := s.Download(ctx, bad, "tmdb"); !errors.Is(err, ErrHost) {
@@ -83,10 +94,15 @@ func TestDownload(t *testing.T) {
 		}
 	}
 	if name, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/1-L.jpg", "openlibrary"); err != nil || !FileName.MatchString(name) {
-		t.Errorf("redirect to archive.org: %q %v", name, err)
+		t.Errorf("redirect to a mirror: %q %v", name, err)
 	}
-	if _, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/2-L.jpg", "openlibrary"); !errors.Is(err, ErrHost) {
-		t.Errorf("redirect elsewhere: %v", err)
+	if name, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/3-L.jpg", "openlibrary"); err != nil || !FileName.MatchString(name) {
+		t.Errorf("redirect through archive.org to a mirror: %q %v", name, err)
+	}
+	for _, id := range []string{"2", "4", "5", "6"} {
+		if _, err := s.Download(ctx, "https://covers.openlibrary.org/b/id/"+id+"-L.jpg", "openlibrary"); !errors.Is(err, ErrHost) {
+			t.Errorf("refused redirect %s: %v", id, err)
+		}
 	}
 	if _, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/html.png", "tmdb"); !errors.Is(err, ErrImage) {
 		t.Errorf("HTML as a cover: %v", err)

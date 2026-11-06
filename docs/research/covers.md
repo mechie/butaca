@@ -58,12 +58,13 @@ client only builds URLs from `cover_i`.
 | image.tmdb.org | none | `public, max-age=31919000` | **yes**: `Accept: image/webp` gives WebP (19 KB instead of 34 KB) |
 | images.igdb.com | none | `public, max-age=31536000, immutable` | no |
 | s4.anilist.co | none | `max-age=2678400` | no |
-| covers.openlibrary.org | most covers 302 to `ia*.us.archive.org` (`view_archive.php`) | `public`, `Expires` a century out | no |
+| covers.openlibrary.org | most covers 302 to `ia*.us.archive.org` (`view_archive.php`), some through `archive.org/download/…` first | `public`, `Expires` a century out | no |
 | assets.hardcover.app | none | `max-age=14400` | no |
 | comicvine.gamespot.com | none | `public, max-age=604800` | no |
 | cf.geekdo-images.com | none | `max-age=157680000,public` (`Vary: Accept`) | no, for this image |
 
-- Open Library's redirect is why `redirectDomains` allows `.archive.org`.
+- Open Library's redirects are why `covers.archiveHost` allows `archive.org`
+  and its subdomains.
 - One Open Library fetch returned a transient **502 `text/html`**; the retry
   worked. The provider client treats 5xx as retryable, and decoding
   keeps an HTML error page out of the cover store.

@@ -37,26 +37,19 @@ var Hosts = map[string]bool{
 	"cf.geekdo-images.com":   true,
 }
 
-// redirectDomains may be redirected to from an allowed host: Open
-// Library serves covers from archive.org mirrors (ia800100.us.archive.org).
-var redirectDomains = []string{".archive.org"}
+// archiveHost reports whether an allowed host may redirect to h: Open
+// Library serves covers through archive.org, which redirects again to a
+// mirror (ia800100.us.archive.org).
+func archiveHost(h string) bool {
+	return h == "archive.org" || strings.HasSuffix(h, ".archive.org")
+}
 
 func allowed(u *url.URL, redirect bool) bool {
 	if u.Scheme != "https" {
 		return false
 	}
 	h := u.Hostname()
-	if Hosts[h] {
-		return true
-	}
-	if redirect {
-		for _, d := range redirectDomains {
-			if strings.HasSuffix(h, d) {
-				return true
-			}
-		}
-	}
-	return false
+	return Hosts[h] || (redirect && archiveHost(h))
 }
 
 // OpenSources are providers whose covers live on arbitrary hosts (a
