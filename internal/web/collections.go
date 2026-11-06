@@ -134,12 +134,7 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ctx, u := r.Context(), userID(r)
-	cid, err := s.store.CollectionByName(ctx, u, r.PostFormValue("name"), "series")
-	if err == nil {
-		err = s.store.AddToCollection(ctx, u, cid, id, 0)
-	}
-	if err != nil {
+	if err := s.store.CollectEntry(r.Context(), userID(r), id, r.PostFormValue("name"), "series"); err != nil {
 		s.fail(w, r, err)
 		return
 	}
