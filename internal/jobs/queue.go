@@ -151,6 +151,9 @@ func (r *Runner) Run(ctx context.Context) {
 }
 
 // RunOne runs the next due job, if any, and reports whether it ran one.
+// The attempt is counted before the handler starts, so a job that takes the
+// whole process down (out of memory, say) backs off like any other failure
+// and eventually gives up, instead of running again on every restart.
 func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 	q := r.Queue
 	now := q.now()
@@ -159,14 +162,32 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 		kind     string
 		payload  string
 		attempts int
+		runAfter string
 	)
-	err := q.DB.QueryRowContext(ctx, `SELECT id, kind, payload, attempts FROM jobs
+	err := q.DB.QueryRowContext(ctx, `SELECT id, kind, payload, attempts, run_after FROM jobs
 		WHERE done_at IS NULL AND run_after <= ? ORDER BY run_after, id LIMIT 1`,
-		now.UTC().Format(tsLayout)).Scan(&id, &kind, &payload, &attempts)
+		now.UTC().Format(tsLayout)).Scan(&id, &kind, &payload, &attempts, &runAfter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
+		return false, err
+	}
+	maxAttempts := r.MaxAttempts
+	if maxAttempts == 0 {
+		maxAttempts = 8
+	}
+	if attempts >= maxAttempts {
+		// Failures give up as they happen, so these attempts never finished.
+		err = fmt.Errorf("the process stopped during all %d attempts", attempts)
+		r.Log.Warn("jobs: giving up", "kind", kind, "id", id, "attempts", attempts, "err", err)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, last_error = ? WHERE id = ?`,
+			now.UTC().Format(tsLayout), err.Error(), id)
+		return true, err
+	}
+	attempts++
+	retryAt := func() string { return q.now().Add(retryDelay(attempts)).UTC().Format(tsLayout) }
+	if _, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts, retryAt(), id); err != nil {
 		return false, err
 	}
 	h, ok := r.Handlers[kind]
@@ -176,26 +197,21 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 		err = h(ctx, json.RawMessage(payload))
 	}
 	if ctx.Err() != nil {
-		return false, ctx.Err() // shutting down: leave it for next time
+		// Shutting down isn't the job's fault: leave it as it was for next time.
+		_, undoErr := q.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts-1, runAfter, id)
+		return false, errors.Join(ctx.Err(), undoErr)
 	}
-	attempts++
 	ts := q.now().UTC().Format(tsLayout)
-	maxAttempts := r.MaxAttempts
-	if maxAttempts == 0 {
-		maxAttempts = 8
-	}
 	var perm permanent
 	switch {
 	case err == nil:
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, attempts = ?, last_error = NULL WHERE id = ?`, ts, attempts, id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, last_error = NULL WHERE id = ?`, ts, id)
 	case errors.As(err, &perm) || attempts >= maxAttempts:
 		r.Log.Warn("jobs: giving up", "kind", kind, "id", id, "attempts", attempts, "err", err)
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, attempts = ?, last_error = ? WHERE id = ?`,
-			ts, attempts, err.Error(), id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, last_error = ? WHERE id = ?`, ts, err.Error(), id)
 	default:
 		r.Log.Info("jobs: will retry", "kind", kind, "id", id, "attempts", attempts, "err", err)
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, last_error = ?, run_after = ? WHERE id = ?`,
-			attempts, err.Error(), q.now().Add(retryDelay(attempts)).UTC().Format(tsLayout), id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET last_error = ?, run_after = ? WHERE id = ?`, err.Error(), retryAt(), id)
 	}
 	return true, err
 }
