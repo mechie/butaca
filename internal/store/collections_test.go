@@ -71,3 +71,25 @@ func TestCollections(t *testing.T) {
 		t.Errorf("restored %+v", cs)
 	}
 }
+
+func TestCollectEntry(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "The Long Orbit"}))
+
+	// Another user's entry is a missing one, and leaves no collection behind.
+	if err := s.CollectEntry(ctx, other, e, "Orbit", "series"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user's entry: %v, want ErrNotFound", err)
+	}
+	if cs := must[[]Collection](t)(s.Collections(ctx, other)); len(cs) != 0 {
+		t.Errorf("a failed collect created %+v", cs)
+	}
+
+	check(t, s.CollectEntry(ctx, u, e, " orbit ", "series"))
+	check(t, s.CollectEntry(ctx, u, e, "ORBIT", "custom")) // same collection, already in
+	cs := must[[]Collection](t)(s.Collections(ctx, u))
+	if len(cs) != 1 || cs[0].Name != "orbit" || cs[0].Kind != "series" || cs[0].Total != 1 {
+		t.Errorf("collections %+v", cs)
+	}
+}
