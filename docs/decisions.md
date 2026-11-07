@@ -21,7 +21,16 @@ AniList), the add and review pages' "Search in" chips are checkboxes.
 - **A result that looks like an entry says so.** Providers share no IDs, so
   a work added from one still offers to be added from another. A result
   with a similar title and a year at most one off links to that entry, but
-  adding still works: titles repeat, so nothing is merged or blocked.
+  adding still works: titles repeat, so nothing is merged or blocked. An
+  entry marks only its closest result in year, since a common title matches
+  many.
+- **A slow provider doesn't hold up the others.** The page waits 5s for a
+  first answer and 3s more for the rest, then shows what it has and says
+  who's still searching. That search finishes in the background (up to a
+  minute, joined rather than repeated if the page is fetched again), and
+  `app.js` adds its results at the end of the list, so rows don't move
+  under a thumb; a link does the same without JavaScript. ComicVine's one
+  request per 20s is why.
 - **A result's IGDB page is kept** (`igdb_url`) when the game is fetched, as
   ComicVine's is. Games added earlier have no link until they're fetched again.
 

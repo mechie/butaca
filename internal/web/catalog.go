@@ -3,20 +3,34 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
-	"runtime/debug"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 )
+
+// searchAgainURL is this page with only what its search depends on, for
+// fetching it again once a slow provider has answered.
+func searchAgainURL(r *http.Request) string {
+	q := r.URL.Query()
+	keep := url.Values{}
+	for _, k := range []string{"type", "q", "src", "page"} {
+		if v, ok := q[k]; ok {
+			keep[k] = v
+		}
+	}
+	if sh := sharelink.Find(q.Get("shared"), ""); sh != "" {
+		keep.Set("shared", sh)
+	}
+	return r.URL.Path + "?" + keep.Encode()
+}
 
 // searchTimeout bounds a provider call made while the user waits.
 const searchTimeout = 15 * time.Second
@@ -57,9 +71,11 @@ type searched struct {
 	Sources []provider.Source // the ones searched
 	Results []result
 	// Problem is a message ID saying why there are no results; Failed
-	// the sources that failed while others answered.
+	// the sources that failed while others answered; Pending those still
+	// searching when the page stopped waiting.
 	Problem string
 	Failed  []string
+	Pending []string
 }
 
 // picked is whether the source with id was searched, for its checkbox.
@@ -83,9 +99,7 @@ func (s *server) search(r *http.Request, typ, query string, srcIDs []string) sea
 		if err != nil {
 			s.Log.Error("library lookup", "err", err)
 		}
-		for i := range f.Results {
-			f.Results[i].Likely = likelyEntry(f.Results[i], entries)
-		}
+		markLikely(f.Results, entries)
 	}
 	return f
 }
@@ -94,32 +108,56 @@ func (s *server) search(r *http.Request, typ, query string, srcIDs []string) sea
 // entry. It's above a subtitle match's discount: a sequel isn't the same work.
 const likelySameTitle = 0.9
 
-// likelyEntry finds an entry that may be this result under another
-// provider or added by hand. Providers share no IDs, so it goes by titles
-// and year; a year more than one off is a remake. Another work at the same
-// provider is by definition not the same one.
-func likelyEntry(res result, entries []store.Entry) *store.Entry {
-	if res.EntryID != 0 {
-		return nil
-	}
-	year := res.ReleaseDate.Year()
-	for i := range entries {
-		w := &entries[i].Work
-		if _, ok := w.ExternalIDs[res.Source]; ok {
+// markLikely points results at entries that may be the same work under
+// another provider or added by hand. Providers share no IDs, so it goes by
+// titles and year; a year more than one off is a remake, and another work at
+// the entry's own provider is by definition not the same one. A common title
+// matches many results, so an entry only marks its closest in year.
+func markLikely(results []result, entries []store.Entry) {
+	closest := map[int64]int{}
+	for i := range results {
+		res := &results[i]
+		if res.EntryID != 0 {
 			continue
 		}
-		if other := w.ReleaseDate.Year(); year != 0 && other != 0 && abs(year-other) > 1 {
-			continue
-		}
-		for _, a := range []string{res.Title, res.OriginalTitle} {
-			for _, b := range []string{w.Title, w.OriginalTitle, w.LocalTitle} {
-				if match.TitleSimilarity(a, b) >= likelySameTitle {
-					return &entries[i]
-				}
+		for j := range entries {
+			e := &entries[j]
+			if !looksLike(res, e) {
+				continue
+			}
+			if k, ok := closest[e.ID]; !ok || yearGap(res, e) < yearGap(&results[k], e) {
+				closest[e.ID] = i
 			}
 		}
 	}
-	return nil
+	for j := range entries {
+		if i, ok := closest[entries[j].ID]; ok && results[i].Likely == nil {
+			results[i].Likely = &entries[j]
+		}
+	}
+}
+
+func looksLike(res *result, e *store.Entry) bool {
+	if _, ok := e.Work.ExternalIDs[res.Source]; ok || yearGap(res, e) > 1 {
+		return false
+	}
+	for _, a := range []string{res.Title, res.OriginalTitle} {
+		for _, b := range []string{e.Work.Title, e.Work.OriginalTitle, e.Work.LocalTitle} {
+			if match.TitleSimilarity(a, b) >= likelySameTitle {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// yearGap is how many years apart they are, or 0 when one has no year.
+func yearGap(res *result, e *store.Entry) int {
+	a, b := res.ReleaseDate.Year(), e.Work.ReleaseDate.Year()
+	if a == 0 || b == 0 {
+		return 0
+	}
+	return abs(a - b)
 }
 
 func abs(n int) int {
@@ -130,10 +168,9 @@ func abs(n int) int {
 }
 
 // searchIn searches those of sources whose IDs are in srcIDs, else the
-// first: by default the one that covers the type best, as a second
-// source costs another request and mostly adds noise (AniList's few
-// Western films). They're searched at once, and their results taken in
-// turns, so each source's best come first whatever its count.
+// first, as a second source costs another request and mostly adds noise
+// (AniList's few Western films). They're searched at once, and their results
+// taken in turns, so each source's best come first whatever its count.
 func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query string, srcIDs []string) (f searched) {
 	if len(sources) == 0 || strings.TrimSpace(query) == "" {
 		return f
@@ -146,30 +183,23 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	if len(f.Sources) == 0 {
 		f.Sources = sources[:1]
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
-	defer cancel()
-	found := make([][]provider.Candidate, len(f.Sources))
-	errs := make([]error, len(f.Sources))
-	var wg sync.WaitGroup
+	runs := make([]*searchRun, len(f.Sources))
 	for i, src := range f.Sources {
-		wg.Go(func() {
-			// net/http only recovers panics on the request's own goroutine.
-			defer func() {
-				if p := recover(); p != nil {
-					errs[i] = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
-				}
-			}()
-			found[i], errs[i] = src.Search(ctx, typ, query)
-		})
+		runs[i] = s.startSearch(r.Context(), src, typ, query)
 	}
-	wg.Wait()
-	for i, err := range errs {
-		if err != nil {
-			s.Log.Warn("provider search failed", "provider", f.Sources[i].ID(), "err", err)
-			found[i], f.Failed = nil, append(f.Failed, f.Sources[i].ID())
+	waitForSearches(r.Context(), runs)
+	found := make([][]provider.Candidate, len(runs))
+	for i, run := range runs {
+		switch {
+		case !s.finished(run):
+			f.Pending = append(f.Pending, f.Sources[i].ID())
+		case run.err != nil:
+			f.Failed = append(f.Failed, f.Sources[i].ID())
 			if f.Problem == "" {
-				f.Problem = providerProblem(err)
+				f.Problem = providerProblem(run.err)
 			}
+		default:
+			found[i] = run.found
 		}
 	}
 	for _, c := range interleave(found) {
@@ -181,12 +211,12 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 			Page: resultPage(c.Source, typ, c.ID, c.URL)})
 	}
 	switch {
-	case len(f.Results) > 0:
+	case len(f.Results) > 0, len(f.Pending) > 0:
 		f.Problem = ""
 	case f.Problem == "":
 		f.Problem = "add.no_results"
 	}
-	if len(f.Results) == 0 || len(f.Sources) == 1 {
+	if f.Problem != "" || len(f.Sources) == 1 {
 		f.Failed = nil // the problem says it
 	}
 	return f

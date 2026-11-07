@@ -323,3 +323,58 @@ func TestLikelyEntry(t *testing.T) {
 		t.Error("another work at the same provider, a remake or a sequel is hinted too")
 	}
 }
+
+// slowSource answers once released.
+type slowSource struct {
+	listSource
+	release chan struct{}
+}
+
+func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	l.searches++
+	select {
+	case <-l.release:
+		return l.cands, l.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
+	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{fast, slow}})
+	// One language: each is its own search, and get would fetch both.
+	c := &client{t: t, h: h, login: alex, lang: "en", ids: testIDs(t, d)}
+
+	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
+	began := time.Now()
+	body := c.get(page)
+	if took := time.Since(began); took > searchGrace+2*time.Second {
+		t.Errorf("waited %s for the slow provider", took)
+	}
+	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-search-pending`, "Check again", "src=anilist")
+	lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
+
+	close(slow.release)
+	eventually := time.Now().Add(5 * time.Second)
+	for !strings.Contains(body, "The Movie") && time.Now().Before(eventually) {
+		body = c.get(page)
+	}
+	contains(t, "once answered", body, "Northbound", "The Movie")
+	lacks(t, "once answered", body, "still searching", `data-search-pending`)
+	if slow.searches != 1 {
+		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
+	}
+}

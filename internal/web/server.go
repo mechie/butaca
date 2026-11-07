@@ -74,6 +74,7 @@ type server struct {
 	// thumbKey signs search results' picture URLs (thumbs.go); a new one
 	// each start.
 	thumbKey []byte
+	searches searchRuns
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {

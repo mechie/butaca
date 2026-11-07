@@ -91,7 +91,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	found := s.search(r, typ, query, q["src"])
 	results := found.Results
 	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Problem": found.Problem,
-		"Failed": found.Failed, "Pictures": s.Covers != nil, "Picked": found.picked()}
+		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r), "Pictures": s.Covers != nil, "Picked": found.picked()}
 	if len(found.Sources) == 0 {
 		if srcs := s.sourcesFor(typ); len(srcs) > 0 {
 			data["Picked"] = map[string]bool{srcs[0].ID(): true}
