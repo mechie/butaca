@@ -18,6 +18,12 @@ AniList), the add and review pages' "Search in" chips are checkboxes.
   in its meta line, not by its title: on a phone the title is where a
   thumb lands to look closer, and leaving the app for another site there
   would surprise; the name says where the link goes.
+- **A result that looks like an entry says so.** Providers share no IDs, so
+  a work added from one still offers to be added from another. A result
+  with a similar title and a year at most one off links to that entry, but
+  adding still works: titles repeat, so nothing is merged or blocked.
+- **A result's IGDB page is kept** (`igdb_url`) when the game is fetched, as
+  ComicVine's is. Games added earlier have no link until they're fetched again.
 
 ### 2026-11-06: Cover decoding fits the container's memory
 `compose.example.yml` gives the app 128 MiB, and it idles around 40. In a

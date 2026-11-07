@@ -142,6 +142,7 @@ var en = map[string]string{
 	"add.source_failed":       "%s couldn't be searched just now; these results are from the rest.",
 	"add.no_results":          "Nothing found. Try another spelling, or add it by hand.",
 	"add.in_library":          "In your library",
+	"add.likely_have":         "You may already have this: %s",
 	"add.by_hand":             "Add by hand",
 	"add.by_hand_instead":     "Not there? Add it by hand",
 
