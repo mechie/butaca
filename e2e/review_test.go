@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bufio"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -96,20 +96,12 @@ func TestReviewQueue(t *testing.T) {
 	s.tapToLoad(`form[action="/review/match"] button`)
 
 	// The jobs run in the background: Northbound is matched on its own,
-	// the two shows wait for review.
+	// the two shows wait for review, and the page shows them as they come.
+	s.wantContains("main p.notice", "waiting to be matched")
 	items := `main ul.rows a.title[href^="/review/"]`
-	deadline := time.Now().Add(stepTimeout)
-	for {
-		s.open("/review")
-		if s.count(items) == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("matching didn't finish: %d items to review", s.count(items))
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	s.wantContains("main", "Matched: 1")
+	s.eventually("the shows to wait for review", func(context.Context) bool {
+		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "Matched: 1")
+	})
 	s.open("/")
 	s.tapToLoad(`main p.notice a[href="/review"]`)
 
@@ -129,7 +121,19 @@ func TestReviewQueue(t *testing.T) {
 	if n := s.count(`form[action$="/pick"]`); n != 2 {
 		t.Errorf("%d candidates, want 2", n)
 	}
-	s.tapToLoad(`form[action="` + paper + `/pick"]:has(input[name=work][value="201"]) button`)
+	// Searching again redraws only the results, and the address follows.
+	step(s, "mark the page", chromedp.Evaluate[bool](`window.kept = true`))
+	s.tap(`form[data-swap] button.primary`)
+	s.eventually("the search results", func(context.Context) bool {
+		return s.count(`#search-results [data-key="tmdb:201"]`) == 1
+	})
+	if !step(s, "check the page", chromedp.Evaluate[bool](`window.kept === true`)) {
+		t.Error("searching loaded the whole page")
+	}
+	if p := s.path(); !strings.HasPrefix(p, paper+"?") || !strings.Contains(p, "q=Paper+Moons") {
+		t.Errorf("after searching: %s", p)
+	}
+	s.tapToLoad(`#search-results form[action="` + paper + `/pick"]:has(input[name=work][value="201"]) button`)
 
 	// On to the next one, Iron Garden, which found nothing: keep it.
 	if p := s.path(); p == paper || !strings.HasPrefix(p, "/review/") {
@@ -141,6 +145,10 @@ func TestReviewQueue(t *testing.T) {
 	if v := s.value(`input[name=q]`); v != "Iron Garden" {
 		t.Errorf("search again holds %q", v)
 	}
+	s.tap(`form[data-swap] button.primary`)
+	s.eventually("nothing found, under the search", func(context.Context) bool {
+		return strings.Contains(s.text("#search-status"), "Nothing found")
+	})
 	s.tapToLoad(`form[action$="/keep"] button`)
 	if p := s.path(); p != "/review" {
 		t.Fatalf("after the last one: %s", p)

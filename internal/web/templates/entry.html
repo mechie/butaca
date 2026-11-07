@@ -111,9 +111,9 @@
 {{end}}
 
 {{if eq $e.Work.Type "show"}}
-<section>
+<section id="seasons">
   <h2>{{t "seasons.title"}}</h2>
-  {{if .Data.Walking}}<p class="meta">{{t "seasons.walking"}} <a href="{{$here}}">{{t "action.reload"}}</a></p>{{end}}
+  {{if .Data.Walking}}<p class="meta" role="status" data-poll="seasons">{{t "seasons.walking"}} <a href="{{$here}}" data-fallback>{{t "action.reload"}}</a></p>{{end}}
   <ul class="rows">
     {{range .Data.Seasons}}
     <li class="row">

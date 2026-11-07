@@ -190,6 +190,29 @@ button.danger, .button.danger { color: var(--danger); border-color: var(--danger
 button.secondary { color: var(--muted); }
 button.small, .button.small { min-height: 36px; padding: 0 0.7rem; font-size: 0.9rem; }
 button[disabled] { opacity: 0.4; cursor: default; }
+
+/* Working (app.js): the tapped button spins; a page on its way shows a
+   bar along the top, a region being redrawn dims and takes no taps. Both
+   wait a moment, so a quick answer doesn't flicker. */
+button.busy { cursor: progress; }
+button.busy::after {
+  content: ""; width: 0.9em; height: 0.9em; margin-left: 0.5em; flex: none;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+html.loading body::before {
+  content: ""; position: fixed; z-index: 10; top: 0; left: 0; height: 3px; width: 100%;
+  background: var(--accent); transform-origin: left;
+  animation: loading 8s cubic-bezier(0.1, 0.6, 0.3, 1) 0.15s both;
+}
+[aria-busy="true"] { opacity: 0.5; pointer-events: none; transition: opacity 0.2s ease 0.15s; }
+html.polling [data-fallback] { display: none; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes loading { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+@media (prefers-reduced-motion: reduce) {
+  button.busy::after { animation-duration: 2s; }
+  html.loading body::before { animation: none; transform: none; opacity: 0.6; }
+}
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.6rem 0; }
 .actions form { display: inline; margin: 0; }
 .row .actions { flex-basis: 100%; order: 5; margin: 0.3rem 0 0; }

@@ -4,8 +4,9 @@
 // "today" is the date where the user is, not where the server is, brings
 // a strip's current tab into view, fits forms' fields to the types picked,
 // saves settings as they change, lets the rows of a backlog or a
-// year ranking be dragged (the buttons do the same without it), and
-// fills in a slow provider's search results (a link does without it).
+// year ranking be dragged (the buttons do the same without it), shows
+// that a form is working, redraws only the results of a search, and
+// follows what's still under way (each has a link that does without it).
 (function () {
   var tz;
   try {
@@ -25,50 +26,48 @@
       }
     }
   }
-  // A provider is still searching: fetch the page until it has answered.
-  // New rows go at the end, so nothing moves under a thumb about to tap.
-  if (document.querySelector("[data-search-pending]")) {
-    var searchTries = 0;
-    var showAgain = function () {
-      var a = document.querySelector("[data-search-again]");
-      if (a) a.hidden = false;
-    };
-    var fillResults = function (doc) {
-      var here = document.querySelector("[data-search-results]"), there = doc.querySelector("[data-search-results]");
-      var list = here.querySelector(".results");
-      if (!list || !list.children.length) {
-        here.replaceWith(document.adoptNode(there));
-        return;
-      }
-      var shown = {};
-      Array.prototype.forEach.call(list.children, function (li) { shown[li.dataset.result] = true; });
-      Array.prototype.forEach.call(there.querySelectorAll("[data-result]"), function (li) {
-        if (!shown[li.dataset.result]) list.appendChild(document.adoptNode(li));
-      });
-      var pager = here.querySelector(".pager"), newPager = there.querySelector(".pager");
-      if (pager) pager.remove();
-      if (newPager) here.appendChild(document.adoptNode(newPager));
-    };
-    var pollSearch = function () {
-      fetch(location.href).then(function (r) {
-        if (!r.ok) throw new Error(r.status);
-        return r.text();
-      }).then(function (text) {
-        var doc = new DOMParser().parseFromString(text, "text/html");
-        document.querySelector("[data-search-status]").replaceWith(document.adoptNode(doc.querySelector("[data-search-status]")));
-        fillResults(doc);
-        if (!document.querySelector("[data-search-pending]")) return;
-        if (++searchTries < 20) {
-          document.querySelector("[data-search-again]").hidden = true;
-          setTimeout(pollSearch, 1000);
-        } else {
-          showAgain();
-        }
-      }).catch(showAgain);
-    };
-    document.querySelector("[data-search-again]").hidden = true;
-    pollSearch();
-  }
+  var root = document.documentElement;
+  var each = function (list, f) {
+    Array.prototype.slice.call(list).forEach(f);
+  };
+  var busy = function (b, on) {
+    if (!b) return;
+    b.classList.toggle("busy", on);
+    if (on) b.setAttribute("aria-disabled", "true");
+    else b.removeAttribute("aria-disabled");
+  };
+  // A form that loads a page shows it's working at once (its button
+  // spins, a bar runs along the top), and a second tap doesn't send it
+  // again. One with data-swap="id…" is a search that only redraws those
+  // regions of the page.
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (ev.defaultPrevented) return;
+    if (form.dataset.sent) {
+      ev.preventDefault();
+      return;
+    }
+    form.dataset.sent = "1";
+    busy(ev.submitter, true);
+    if (form.dataset.swap && form.method === "get" && window.fetch) {
+      ev.preventDefault();
+      swap(form, ev.submitter);
+      return;
+    }
+    root.classList.add("loading");
+  });
+  // Back to a page the browser kept as it was left: nothing is loading.
+  window.addEventListener("pageshow", function (ev) {
+    if (!ev.persisted) return;
+    root.classList.remove("loading");
+    each(document.querySelectorAll("form[data-sent]"), function (f) {
+      delete f.dataset.sent;
+    });
+    each(document.querySelectorAll(".busy"), function (b) {
+      busy(b, false);
+    });
+  });
+  poll();
   // A strip that scrolls sideways shows its current tab: centre it.
   Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {
     var nav = a.parentNode, r = a.getBoundingClientRect(), n = nav.getBoundingClientRect();
@@ -130,6 +129,118 @@
   }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
+  }
+
+  // fetchPage gets a page as a document. Sent somewhere else (a match
+  // decided meanwhile), it goes there instead.
+  function fetchPage(url) {
+    return fetch(url, { credentials: "same-origin", cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      if (r.redirected) {
+        location.assign(r.url);
+        throw new Error("moved");
+      }
+      return r.text();
+    }).then(function (text) {
+      return new DOMParser().parseFromString(text, "text/html");
+    });
+  }
+
+  // redraw puts the regions (by id) of a fetched page in place of this
+  // page's, reporting whether both have them all. With add, a region's
+  // list marked data-append keeps its rows (keyed by data-key) and gains
+  // the new ones at the end, so nothing moves under a thumb about to tap;
+  // the rest of the region is redrawn after it.
+  function redraw(doc, ids, add) {
+    return ids.every(function (id) {
+      var here = document.getElementById(id), there = doc.getElementById(id);
+      if (!here || !there) return false;
+      var list = add && here.querySelector(":scope > [data-append]"), more = there.querySelector(":scope > [data-append]");
+      if (!list || !more || !list.querySelector("[data-key]")) {
+        here.replaceWith(document.adoptNode(there));
+        return true;
+      }
+      var shown = {};
+      each(list.children, function (li) {
+        shown[li.dataset.key] = true;
+      });
+      each(more.children, function (li) {
+        if (!shown[li.dataset.key]) list.appendChild(document.adoptNode(li));
+      });
+      each(here.children, function (c) {
+        if (c !== list) c.remove();
+      });
+      each(there.children, function (c) {
+        if (c !== more) here.appendChild(document.adoptNode(c));
+      });
+      return true;
+    });
+  }
+
+  // swap runs a search form's query and redraws its regions; the address
+  // follows, so a reload shows the same. Should anything fail, the form
+  // loads the page as it would without JavaScript.
+  function swap(form, button) {
+    var ids = form.dataset.swap.split(" ");
+    var url = new URL(form.action);
+    url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
+    ids.forEach(function (id) {
+      var r = document.getElementById(id);
+      if (r) r.setAttribute("aria-busy", "true");
+    });
+    fetchPage(url.href).then(function (doc) {
+      if (!redraw(doc, ids, false)) throw new Error("no region");
+      history.replaceState(null, "", url.href);
+      poll();
+    }).catch(function (err) {
+      if (err.message !== "moved") location.assign(url.href);
+    }).finally(function () {
+      delete form.dataset.sent;
+      busy(button, false);
+      ids.forEach(function (id) {
+        var r = document.getElementById(id);
+        if (r) r.removeAttribute("aria-busy");
+      });
+    });
+  }
+
+  // While a page shows something still under way (data-poll="id…": a
+  // provider searching, seasons being found, matches waiting), it fetches
+  // itself and redraws those regions until that's done, or loads the page
+  // if they're gone. Links to check by hand (data-fallback) hide meanwhile,
+  // and come back if it gives up.
+  var polling = false;
+  function poll() {
+    if (polling || !document.querySelector("[data-poll]")) return;
+    polling = true;
+    root.classList.add("polling");
+    var tries = 0;
+    var stop = function () {
+      polling = false;
+      root.classList.remove("polling");
+    };
+    var tick = function () {
+      if (document.hidden) {
+        document.addEventListener("visibilitychange", tick, { once: true });
+        return;
+      }
+      var el = document.querySelector("[data-poll]");
+      var ids = el ? el.dataset.poll.split(" ") : [];
+      if (!el || !ids.every(function (id) { return document.getElementById(id); })) return stop();
+      var url = location.href;
+      fetchPage(url).then(function (doc) {
+        if (url === location.href && !redraw(doc, ids, true)) {
+          location.reload();
+          return;
+        }
+        wait();
+      }).catch(stop);
+    };
+    var wait = function () {
+      if (!document.querySelector("[data-poll]") || ++tries > 300) return stop();
+      setTimeout(tick, tries <= 10 ? 1000 : 3000);
+    };
+    wait();
   }
 
   // Drag a row by its handle; on drop, tell the server which row it now

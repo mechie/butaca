@@ -1,10 +1,11 @@
 {{define "content"}}
 {{$d := .Data}}
 <p class="muted">{{t "review.intro"}}</p>
+<div id="review-status"{{if index .Data.Counts "pending"}} data-poll="review-status review-list"{{end}}>
+{{if .Data.Asked}}<p class="notice" role="status">{{with .Data.Queued}}{{tn "review.queued" .}}{{else}}{{t "review.queued_none"}}{{end}}</p>{{end}}
 <ul class="plain review-counts">
   {{range .Data.Statuses}}<li>{{t (printf "review.count.%s" .)}}: <strong>{{index $d.Counts .}}</strong></li>{{end}}
 </ul>
-{{if .Data.Asked}}<p class="notice" role="status">{{with .Data.Queued}}{{tn "review.queued" .}}{{else}}{{t "review.queued_none"}}{{end}}</p>{{end}}
 {{$failed := index .Data.Counts "failed"}}
 {{if .Data.Unqueued}}
 <form method="post" action="/review/match" class="stack">
@@ -17,11 +18,13 @@
   <p class="muted">{{tn "review.retry_failed_hint" $failed}}</p>
 </form>
 {{end}}
+</div>
 
 <h2>{{t "review.to_review"}}</h2>
-<ul class="rows">
+<div id="review-list">
+<ul class="rows" data-append>
   {{range .Data.Items}}
-  <li class="row">
+  <li class="row" data-key="{{pid .ID}}">
     <a class="title" href="/review/{{pid .ID}}">{{.Title}}</a>
     <span class="meta">{{typ .Type}} · {{if .Candidates}}{{t "review.best" .Percent}}{{else}}{{t "review.no_candidates"}}{{end}}</span>
   </li>
@@ -30,4 +33,5 @@
   {{end}}
 </ul>
 {{if .Data.More}}<p class="muted">{{t "review.more"}}</p>{{end}}
+</div>
 {{end}}

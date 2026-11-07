@@ -12,17 +12,17 @@
 </form>
 
 {{with .Data.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
-<div data-search-status>
+<div id="search-status">
 {{with .Data.Problem}}<p class="muted" role="status">{{t .}}</p>{{end}}
 {{template "source_failed" .Data.Failed}}
 {{template "source_pending" .Data}}
 </div>
 
-<div data-search-results>
+<div id="search-results">
 {{with .Data.Results}}
-<ul class="rows results">
+<ul class="rows results" data-append>
   {{range .}}
-  <li class="row{{if $.Data.Pictures}} pictured{{end}}" data-result="{{.Source}}:{{.ID}}">
+  <li class="row{{if $.Data.Pictures}} pictured{{end}}" data-key="{{.Source}}:{{.ID}}">
     {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else if $.Data.Pictures}}<span class="thumb"></span>{{end}}
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
