@@ -175,4 +175,4 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 </div>{{end}}{{end}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
-{{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+{{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}

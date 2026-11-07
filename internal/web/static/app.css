@@ -115,7 +115,8 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
    covers it, and the controls in it sit above that. Short links that
    can't grow without moving the layout (a year, a bar's label, a table
    cell, the brand) get an invisible hit area of at least 44x44 around
-   them instead. The e2e tour measures both. */
+   them instead, in ::before (::after is a link's arrow, a button's
+   spinner). The e2e tour measures both. */
 .row, .card { position: relative; }
 .row > a.title::after, .card > a.title::after { content: ""; position: absolute; inset: 0; }
 .row :is(button, .button, a:not(.title), input, select, summary, .handle),
@@ -125,7 +126,7 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
    the text, not over other links. */
 main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a, .results .meta a,
 .brand, .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .results .meta a::after, .brand::after, .bar-head a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::before, .results .meta a::before, .brand::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -190,6 +191,7 @@ button.danger, .button.danger { color: var(--danger); border-color: var(--danger
 button.secondary { color: var(--muted); }
 button.small, .button.small { min-height: 36px; padding: 0 0.7rem; font-size: 0.9rem; }
 button[disabled] { opacity: 0.4; cursor: default; }
+a[target="_blank"]::after { content: "\2009\2197" / ""; }
 
 /* Working (app.js): the tapped button spins; a page on its way shows a
    bar along the top, a region being redrawn dims and takes no taps. Both

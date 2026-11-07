@@ -254,7 +254,7 @@ func TestSearchSources(t *testing.T) {
 		Sources: []provider.Source{tmdb, ani}})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 
-	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
+	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" target="_blank" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
 	page := c.get("/add?type=movie")
 	contains(t, "unsearched", page, `type="checkbox" name="src" value="tmdb" checked`, `type="checkbox" name="src" value="anilist">`)
 	page = c.get("/add?type=movie&q=north")
@@ -266,7 +266,7 @@ func TestSearchSources(t *testing.T) {
 
 	page = c.get("/add?type=movie&q=north&src=tmdb&src=anilist")
 	contains(t, "both", page, `value="tmdb" checked`, `value="anilist" checked`, tmdbLink,
-		`<a href="https://anilist.co/anime/9001" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
+		`<a href="https://anilist.co/anime/9001" target="_blank" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
 	first, second, third := strings.Index(page, ">Northbound<"), strings.Index(page, "The Movie"), strings.Index(page, "Northbound Again")
 	if first < 0 || !(first < second && second < third) {
 		t.Errorf("results not in turns: %d %d %d", first, second, third)

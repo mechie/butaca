@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}{{$shared := .Form.Get "shared"}}
-{{with $shared}}<p class="muted shared-link">{{t "share.from"}} <a href="{{.}}" rel="noreferrer">{{.}}</a></p>{{end}}
+{{with $shared}}<p class="muted shared-link">{{t "share.from"}} <a href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
 <form method="get" action="/add" class="stack">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
   {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true}}
