@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mechie/butaca/internal/provider"
 )
@@ -31,6 +32,7 @@ const (
 	searchTTL = 7 * 24 * time.Hour
 	fetchTTL  = 30 * 24 * time.Hour
 	fields    = "key,title,subtitle,author_name,first_publish_year,cover_i,edition_count"
+	minQuery  = 3 // shorter queries get HTTP 422
 )
 
 // Source is the Open Library client.
@@ -92,6 +94,9 @@ func (s *Source) search(ctx context.Context, q string, limit int, ttl time.Durat
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	if typ != "book" {
 		return nil, fmt.Errorf("openlibrary: can't search %s", typ)
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(query)) < minQuery {
+		return nil, nil
 	}
 	docs, _, err := s.search(ctx, query, 15, searchTTL)
 	if err != nil {

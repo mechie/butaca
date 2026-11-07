@@ -10,6 +10,8 @@ import (
 	_ "image/gif" // decoders for image.Decode
 	"image/jpeg"
 	_ "image/png"
+	"iter"
+	"runtime/debug"
 	"sync"
 
 	"golang.org/x/image/draw"
@@ -24,9 +26,12 @@ const (
 	coverWidth, coverHeight = 400, 800
 	thumbWidth, thumbHeight = 160, 240
 	jpegQuality             = 80
-	// maxPixels caps what is decoded: a decoded image takes up to 4 bytes
-	// a pixel, 160 MB at the cap.
-	maxPixels = 40_000_000
+	// maxPixels bounds the time an image can take, maxDecodedBytes the
+	// memory (decision "Cover decoding fits the container's memory").
+	maxPixels       = 40_000_000
+	maxDecodedBytes = 48 << 20
+	// reduceTo is the longest side at which scaling starts; see reduce.
+	reduceTo = 800
 )
 
 // ErrImage means a download isn't a cover Butaca can use; trying again
@@ -48,11 +53,22 @@ func Shrink(body []byte) (cover, thumb []byte, err error) {
 	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
 		return nil, nil, fmt.Errorf("%w: %d×%d pixels", ErrImage, cfg.Width, cfg.Height)
 	}
+	if need := decodedBytes(cfg, format, body); need > maxDecodedBytes {
+		return nil, nil, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, cfg.Width, cfg.Height, format, need>>20)
+	}
 	decodeMu.Lock()
 	defer decodeMu.Unlock()
+	f := max(cfg.Width, cfg.Height) / reduceTo
+	if f >= 2 {
+		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
+	}
 	img, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrImage, err)
+	}
+	if f >= 2 {
+		img = reduce(img, f)
+		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
 	}
 	orientation := 1
 	if format == "jpeg" {
@@ -65,14 +81,151 @@ func Shrink(body []byte) (cover, thumb []byte, err error) {
 	if cover, err = encode(fit(img, coverWidth, coverHeight)); err != nil {
 		return nil, nil, err
 	}
-	b := img.Bounds()
-	if format == "jpeg" && orientation == 1 && b.Dx() <= coverWidth && b.Dy() <= coverHeight && len(body) <= len(cover) {
+	if format == "jpeg" && orientation == 1 && cfg.Width <= coverWidth && cfg.Height <= coverHeight && len(body) <= len(cover) {
 		cover = body
 	}
 	if thumb, err = encode(fill(img, thumbWidth, thumbHeight)); err != nil {
 		return nil, nil, err
 	}
 	return cover, thumb, nil
+}
+
+// decodedBytes estimates the most memory the decoders hold for an image,
+// from its header alone.
+func decodedBytes(cfg image.Config, format string, body []byte) int64 {
+	var perPixel float64
+	switch format {
+	case "jpeg":
+		perPixel = jpegBytesPerPixel(body)
+	case "png":
+		perPixel = 4
+		switch cfg.ColorModel {
+		case color.GrayModel:
+			perPixel = 1
+		case color.Gray16Model:
+			perPixel = 2
+		case color.RGBA64Model, color.NRGBA64Model:
+			perPixel = 8
+		default:
+			if _, paletted := cfg.ColorModel.(color.Palette); paletted {
+				perPixel = 1
+			}
+		}
+		if len(body) > 28 && body[28] == 1 { // interlaced: each pass has its own image, then they're merged
+			perPixel *= 2
+		}
+	case "gif":
+		perPixel = 1
+	default: // WebP: lossless takes 4, and its header can report lossy's colour model
+		perPixel = 4
+	}
+	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel)
+}
+
+// jpegBytesPerPixel works out what the standard library's decoder needs for
+// a JPEG, which image.DecodeConfig doesn't tell: 1 byte for each sample a
+// pixel has after subsampling, 4 more per sample for a progressive file's
+// coefficients, and a 4-byte copy for RGB and CMYK. A header it can't
+// walk counts as the worst case.
+func jpegBytesPerPixel(jpg []byte) float64 {
+	const worst = 24
+	var (
+		samples     float64
+		progressive bool
+		copied      bool
+	)
+	for marker, seg := range jpegSegments(jpg) {
+		switch marker {
+		case 0xc0, 0xc1, 0xc2:
+			if samples != 0 || len(seg) < 6 || len(seg) < 6+3*int(seg[5]) || seg[5] == 0 {
+				return worst
+			}
+			progressive = marker == 0xc2
+			comps := seg[6:]
+			var sum, maxH, maxV int
+			for i := range int(seg[5]) {
+				h, v := int(comps[3*i+1]>>4), int(comps[3*i+1]&15)
+				if h == 0 || v == 0 {
+					return worst
+				}
+				sum += h * v
+				maxH, maxV = max(maxH, h), max(maxV, v)
+			}
+			samples = float64(sum) / float64(maxH*maxV)
+			switch seg[5] {
+			case 1:
+				samples = 1
+			case 3:
+				copied = copied || string([]byte{comps[0], comps[3], comps[6]}) == "RGB"
+			default:
+				copied = true
+			}
+		case 0xee: // Adobe's marker: transform 0 means stored as RGB
+			if len(seg) >= 12 && bytes.HasPrefix(seg, []byte("Adobe")) && seg[11] == 0 {
+				copied = true
+			}
+		}
+	}
+	if samples == 0 {
+		return worst
+	}
+	if progressive {
+		samples *= 5
+	}
+	if copied {
+		samples += 4
+	}
+	return samples
+}
+
+// jpegSegments yields a JPEG's marker segments up to the image data. It
+// stops at anything but a plain segment, where the decoder could read the
+// bytes differently.
+func jpegSegments(jpg []byte) iter.Seq2[byte, []byte] {
+	return func(yield func(byte, []byte) bool) {
+		if len(jpg) < 4 || jpg[0] != 0xff || jpg[1] != 0xd8 {
+			return
+		}
+		for i := 2; i+4 <= len(jpg) && jpg[i] == 0xff; {
+			marker := jpg[i+1]
+			if marker == 0x00 || marker == 0xff || (marker >= 0xd0 && marker <= 0xda) {
+				return
+			}
+			n := int(binary.BigEndian.Uint16(jpg[i+2:]))
+			if n < 2 || i+2+n > len(jpg) || !yield(marker, jpg[i+4:i+2+n]) {
+				return
+			}
+			i += 2 + n
+		}
+	}
+}
+
+// reduce averages each f×f block of img into one pixel, a row at a time. The
+// Catmull-Rom scaler needs 32 bytes per output column per source row (80 MB
+// for a 6,300-pixel-tall image); it only runs on what comes out of this.
+func reduce(img image.Image, f int) *image.RGBA {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, (w+f-1)/f, (h+f-1)/f))
+	row := image.NewRGBA(image.Rect(0, 0, w, 1))
+	sums := make([]int, dst.Stride)
+	for dy := range dst.Rect.Dy() {
+		clear(sums)
+		rows := min(f, h-dy*f)
+		for sy := range rows {
+			draw.Draw(row, row.Rect, img, image.Pt(b.Min.X, b.Min.Y+dy*f+sy), draw.Src)
+			for x := range w {
+				for c := range 4 {
+					sums[x/f*4+c] += int(row.Pix[x*4+c])
+				}
+			}
+		}
+		out := dst.Pix[dy*dst.Stride:]
+		for i, sum := range sums {
+			out[i] = uint8(sum / (rows * min(f, w-i/4*f))) // #nosec G115 -- the mean of bytes fits in a byte
+		}
+	}
+	return dst
 }
 
 func encode(img image.Image) ([]byte, error) {
@@ -169,26 +322,10 @@ func orient(img image.Image, o int) image.Image {
 // exifOrientation reads a JPEG's EXIF orientation tag; 1 (as stored) if
 // there's none or the EXIF data doesn't parse.
 func exifOrientation(jpg []byte) int {
-	if len(jpg) < 4 || jpg[0] != 0xff || jpg[1] != 0xd8 {
-		return 1
-	}
-	for i := 2; i+4 <= len(jpg); {
-		if jpg[i] != 0xff {
-			return 1
-		}
-		marker := jpg[i+1]
-		if marker == 0xda || marker == 0xd9 { // image data starts: no EXIF before it
-			return 1
-		}
-		n := int(binary.BigEndian.Uint16(jpg[i+2:]))
-		if n < 2 || i+2+n > len(jpg) {
-			return 1
-		}
-		seg := jpg[i+4 : i+2+n]
+	for marker, seg := range jpegSegments(jpg) {
 		if marker == 0xe1 && bytes.HasPrefix(seg, []byte("Exif\x00\x00")) {
 			return tiffOrientation(seg[6:])
 		}
-		i += 2 + n
 	}
 	return 1
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/provider"
 )
 
 // Feed states (Feeds.state).
@@ -34,13 +35,16 @@ const minListen = time.Minute
 
 // Feed is one podcast in the backup with what it says about listening.
 type Feed struct {
-	URL      string `json:"feed_url"` // Feeds.download_url: the feed's identity
-	Title    string `json:"title"`    // the user's custom title, else the feed's
-	Author   string `json:"author,omitempty"`
-	Link     string `json:"link,omitempty"` // the podcast's website
-	State    int    `json:"state"`
-	Episodes int    `json:"episodes"` // episodes the app knows of
-	Played   int    `json:"played"`   // of them, marked played (by listening or by hand)
+	URL   string `json:"feed_url"` // Feeds.download_url: the feed's identity
+	Title string `json:"title"`    // the user's custom title, else the feed's
+	// TitleScrubbed: the title held an email address, now removed. It came
+	// from a private feed, so the match goes to review.
+	TitleScrubbed bool   `json:"title_scrubbed,omitempty"`
+	Author        string `json:"author,omitempty"`
+	Link          string `json:"link,omitempty"` // the podcast's website
+	State         int    `json:"state"`
+	Episodes      int    `json:"episodes"` // episodes the app knows of
+	Played        int    `json:"played"`   // of them, marked played (by listening or by hand)
 	// Newest is the newest episode's publication time; zero if none.
 	Newest time.Time `json:"newest,omitzero"`
 	// Listens are the dated listens: for each episode listened to, its
@@ -53,14 +57,6 @@ type Feed struct {
 func (f Feed) Web() bool {
 	u, err := url.Parse(f.URL)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
-}
-
-// Shareable reports whether the feed URL can be sent to a third party
-// (Podcast Index) as is: no user info and no query string, which is
-// where private feeds (paid, members-only) usually carry their token.
-func (f Feed) Shareable() bool {
-	u, err := url.Parse(f.URL)
-	return err == nil && f.Web() && u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
 
 // Read reads the feeds of an AntennaPod backup, never writing to it.
@@ -248,6 +244,7 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 		}
 	}
 	for _, f := range feeds {
+		f.Title, f.TitleScrubbed = provider.ScrubEmail(f.Title)
 		switch {
 		case !f.Web():
 			p.NotWeb = append(p.NotWeb, f)

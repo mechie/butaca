@@ -74,8 +74,11 @@ data lives anywhere else (the OPML export has subscriptions only).
 
 ## Identity
 
-`Feeds.download_url` is unique per feed and is what Podcast Index's
-`/podcasts/byfeedurl` takes. It changes if the publisher moves the feed
-and the app follows the redirect. Private feeds (paid or members-only)
-usually carry a token in the URL, often in the query string: don't send
-those to third parties.
+`Feeds.download_url` is unique per feed. It changes if the publisher moves
+the feed and the app follows the redirect (Podcast Index's `originalUrl`
+can keep the older one). Private feeds (paid or members-only) carry a token
+in the URL, in the query string or the path (Substack:
+`https://api.substack.com/feed/podcast/<id>/private/<token>.rss`), and
+some put the subscriber's email in `title` ("Show (private feed for
+someone@example.com)"). Neither goes to third parties; the rule and its
+trade-off are in `docs/decisions.md`, "AntennaPod import".

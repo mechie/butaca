@@ -3,7 +3,9 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -30,7 +32,8 @@ type Candidate struct {
 	ReleaseDate   fuzzy.Date
 	CoverURL      string
 	Overview      string
-	Hint          string // a short disambiguation, e.g. an author
+	Hint          string   // a short disambiguation, e.g. an author
+	FeedURLs      []string // a podcast's feed, at the URLs the source knows it by
 }
 
 // Work is a fetched work, normalized.
@@ -112,4 +115,22 @@ func Date(s string) fuzzy.Date {
 		return ""
 	}
 	return d
+}
+
+const emailPattern = `[^\s@()\[\]{}<>,;:"']+@[^\s@()\[\]{}<>,;:"']+\.[^\s@()\[\]{}<>,;:"']+`
+
+var (
+	bracketedEmail = regexp.MustCompile(`\s*[(\[{<][^)\]}>]*` + emailPattern + `[^)\]}>]*[)\]}>]`)
+	bareEmail      = regexp.MustCompile(`(?i)\s*[-–—:|·,]?\s*(?:private\s+feed\s+)?(?:for\s+)?` + emailPattern)
+)
+
+// ScrubEmail takes email addresses out of text bound for a provider,
+// along with the "(private feed for ...)" around them, and reports
+// whether there were any.
+func ScrubEmail(s string) (string, bool) {
+	out := bareEmail.ReplaceAllString(bracketedEmail.ReplaceAllString(s, ""), "")
+	if out == s {
+		return s, false
+	}
+	return strings.TrimSpace(out), true
 }

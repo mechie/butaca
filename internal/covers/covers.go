@@ -37,26 +37,19 @@ var Hosts = map[string]bool{
 	"cf.geekdo-images.com":   true,
 }
 
-// redirectDomains may be redirected to from an allowed host: Open
-// Library serves covers from archive.org mirrors (ia800100.us.archive.org).
-var redirectDomains = []string{".archive.org"}
+// archiveHost reports whether an allowed host may redirect to h: Open
+// Library serves covers through archive.org, which redirects again to a
+// mirror (ia800100.us.archive.org).
+func archiveHost(h string) bool {
+	return h == "archive.org" || strings.HasSuffix(h, ".archive.org")
+}
 
 func allowed(u *url.URL, redirect bool) bool {
 	if u.Scheme != "https" {
 		return false
 	}
 	h := u.Hostname()
-	if Hosts[h] {
-		return true
-	}
-	if redirect {
-		for _, d := range redirectDomains {
-			if strings.HasSuffix(h, d) {
-				return true
-			}
-		}
-	}
-	return false
+	return Hosts[h] || (redirect && archiveHost(h))
 }
 
 // OpenSources are providers whose covers live on arbitrary hosts (a
@@ -95,6 +88,15 @@ func publicOnly(network, address string, _ syscall.RawConn) error {
 // hostLimits: 2 requests/s per image host (docs/research/providers.md).
 var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 2}
 
+// A slot covers an image from before its download until it's shrunk, across
+// all hosts: bodies waiting to decode are what a burst of covers would
+// otherwise pile up in memory. slotHold keeps a slow or rate-limited host
+// from keeping one (decision "Cover decoding fits the container's memory").
+const (
+	slots    = 2
+	slotHold = time.Minute
+)
+
 // Store keeps covers in Dir under random names (<26 base32 characters>.jpg),
 // so a cover's URL says nothing about which work it is or how many came
 // before it. Each cover has a thumbnail next to it (see Thumb).
@@ -103,16 +105,21 @@ type Store struct {
 	UserAgent string
 	Log       *slog.Logger
 
-	mu      sync.Mutex
-	clients map[string]*provider.Client
-	sizes   sync.Map // cover name → *Size; a name never changes content
+	mu       sync.Mutex
+	clients  map[string]*provider.Client
+	sizes    sync.Map // cover name → *Size; a name never changes content
+	slots    chan struct{}
+	slotHold time.Duration
 	// newClient builds a host's client; tests replace it.
 	newClient func(host string) *provider.Client
 }
 
 // New returns a cover store in dir.
 func New(dir, userAgent string, log *slog.Logger) *Store {
-	return &Store{Dir: dir, UserAgent: userAgent, Log: log, clients: map[string]*provider.Client{}}
+	return &Store{
+		Dir: dir, UserAgent: userAgent, Log: log, clients: map[string]*provider.Client{},
+		slots: make(chan struct{}, slots), slotHold: slotHold,
+	}
 }
 
 func (s *Store) client(host string, open bool) *provider.Client {
@@ -169,6 +176,11 @@ func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 // Download fetches rawURL and saves it under a new name, which it returns.
 // source is the provider the URL came from (see OpenSources).
 func (s *Store) Download(ctx context.Context, rawURL, source string) (string, error) {
+	ctx, release, err := s.takeSlot(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	body, err := s.fetch(ctx, rawURL, source)
 	if err != nil {
 		return "", err
@@ -179,12 +191,32 @@ func (s *Store) Download(ctx context.Context, rawURL, source string) (string, er
 // Preview fetches rawURL as Download does and returns its thumbnail,
 // saving nothing: the picture by a search result.
 func (s *Store) Preview(ctx context.Context, rawURL, source string) ([]byte, error) {
+	ctx, release, err := s.takeSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	body, err := s.fetch(ctx, rawURL, source)
 	if err != nil {
 		return nil, err
 	}
 	_, thumb, err := Shrink(body)
 	return thumb, err
+}
+
+// takeSlot waits for a slot, for as long as ctx allows, and returns a context
+// for the fetch that runs out after slotHold.
+func (s *Store) takeSlot(ctx context.Context) (context.Context, func(), error) {
+	select {
+	case s.slots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.slotHold)
+	return ctx, func() {
+		cancel()
+		<-s.slots
+	}, nil
 }
 
 func (s *Store) fetch(ctx context.Context, rawURL, source string) ([]byte, error) {
