@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
@@ -157,11 +158,8 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 			return m.decide(ctx, j.UserID, mt, []store.MatchCandidate{*found})
 		}
 	}
+	queries := searchable(&mt)
 	subject := SubjectOf(mt)
-	queries := []string{mt.Title}
-	if len(mt.Hints.AltTitles) > 0 {
-		queries = append(queries, mt.Hints.AltTitles[0])
-	}
 	var cands []store.MatchCandidate
 	seen := map[string]bool{}
 	for _, src := range sources {
@@ -195,6 +193,25 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	return m.decide(ctx, j.UserID, mt, cands)
 }
 
+// searchable returns the titles to search a match by, with any email
+// address taken out of them and of the match. A title that held one goes
+// to review, since all that's left may not name the work.
+func searchable(mt *store.Match) []string {
+	title, scrubbed := provider.ScrubEmail(mt.Title)
+	mt.Title = title
+	mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
+	var queries []string
+	if title != "" {
+		queries = append(queries, title)
+	}
+	if len(mt.Hints.AltTitles) > 0 {
+		if alt, _ := provider.ScrubEmail(mt.Hints.AltTitles[0]); alt != "" {
+			queries = append(queries, alt)
+		}
+	}
+	return queries
+}
+
 // FeedLookup is a podcast source that can find a podcast by its feed
 // URL (Podcast Index).
 type FeedLookup interface {
@@ -203,8 +220,12 @@ type FeedLookup interface {
 
 // byFeedURL looks a podcast's feed up at the sources that can: the same
 // feed is the same podcast, so a hit is a sure match (score 1). Nil if
-// none knows it.
+// none knows it, or if the URL isn't safe to send: hints stored by an
+// older import are checked here too.
 func (m *Matcher) byFeedURL(ctx context.Context, sources []provider.Source, feedURL string) (*store.MatchCandidate, error) {
+	if !antennapod.ShareableURL(feedURL) {
+		return nil, nil
+	}
 	for _, src := range sources {
 		fl, ok := src.(FeedLookup)
 		if !ok {

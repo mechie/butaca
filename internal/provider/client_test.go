@@ -319,3 +319,22 @@ func TestRetryAfterParsing(t *testing.T) {
 		t.Errorf("reset header: %v", d)
 	}
 }
+
+func TestScrubEmail(t *testing.T) {
+	for in, want := range map[string]string{
+		"Harbor Tales (private feed for someone@example.com)": "Harbor Tales",
+		"Harbor Tales [someone@example.com]":                  "Harbor Tales",
+		"Harbor Tales - private feed for someone@example.com": "Harbor Tales",
+		"Harbor Tales: someone.else+tag@mail.example.org":     "Harbor Tales",
+		"someone@example.com":                                 "",
+	} {
+		if got, scrubbed := ScrubEmail(in); got != want || !scrubbed {
+			t.Errorf("%q: %q, %v", in, got, scrubbed)
+		}
+	}
+	for _, same := range []string{"Harbor Tales", "Meet @ Noon", "Harbor (the private feed)", "Q@A"} {
+		if got, scrubbed := ScrubEmail(same); got != same || scrubbed {
+			t.Errorf("%q: %q, %v", same, got, scrubbed)
+		}
+	}
+}

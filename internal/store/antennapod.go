@@ -232,7 +232,7 @@ func (im *apImport) podcast(p antennapod.Podcast, rep *AntennaPodReport) (Antenn
 		row.Found = "catalog"
 		if workID == 0 {
 			row.Found = "new"
-			h := KeepHints{Creator: p.Author, Links: links(p.Link)}
+			h := KeepHints{Creator: p.Author, Links: links(p.Link), Uncertain: p.TitleScrubbed}
 			if p.Shareable() {
 				// A private feed's URL carries its token: it stays in
 				// the refs, and matching searches by title instead.

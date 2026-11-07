@@ -218,14 +218,61 @@ func TestReadAndAssemble(t *testing.T) {
 
 func TestShareable(t *testing.T) {
 	for url, want := range map[string]bool{
-		"https://feeds.example.com/harbor.rss":           true,
-		"http://feeds.example.com/harbor":                true,
-		"https://members.example.com/rss?auth=abc":       false,
-		"https://user:secret@feeds.example.com/feed.xml": false,
-		"antennapod_local:content://folder":              false,
+		"https://feeds.example.com/harbor.rss":                             true,
+		"http://feeds.example.com/harbor":                                  true,
+		"https://feeds.example.com/the-long-and-winding-harbor-tales-show": true,
+		"https://www.omnycontent.com/d/playlist/1f0e7d3a-52c4-4a18-9b6e-0d2f4c8a7e11/3a9c1b72-6e0d-4f25-8c41-7b5d2e9f0a36/podcast.rss": true,
+		"https://feeds.acast.com/public/shows/64b7f1c2a9d3e80012f4c6ab":                                                                true,
+		"https://feeds.megaphone.fm/ABCD1234567890":                                                                                    true,
+		"https://feeds.megaphone.fm/WXYZ123456789012":                                                                                  true,
+		"https://feeds.feedburner.com/TheLongAndWindingHarborTale":                                                                     true,
+		"https://feeds.buzzsprout.com/1234567.rss":                                                                                     true,
+		"https://www.buzzsprout.com/1234567.rss":                                                                                       true,
+		"https://api.substack.com/feed/podcast/1234567.rss":                                                                            true,
+		"https://feeds.libsyn.com/123456/rss":                                                                                          true,
+		"https://harbor.libsyn.com/rss":                                                                                                true,
+		"https://feeds.simplecast.com/a1B2c3D4":                                                                                        true,
+		"https://anchor.fm/s/1a2b3c4d/podcast/rss":                                                                                     true,
+		"https://feeds.soundcloud.com/users/soundcloud:users:123456789/sounds.rss":                                                     true,
+
+		"https://members.example.com/rss?auth=abc":                                           false,
+		"https://user:secret@feeds.example.com/feed.xml":                                     false,
+		"antennapod_local:content://folder":                                                  false,
+		"https://feeds.example.com/harbor.rss#token":                                         false,
+		"https://members.example.com/harbor.rss":                                             false,
+		"https://api.substack.com/feed/podcast/1234567/private/9f3Kq7ZxP2mL8vT1bN6cR4wY.rss": false,
+		"https://feeds.example.com/private/harbor.rss":                                       false,
+		"https://feeds.example.com/harbor-premium.rss":                                       false,
+		"https://feeds.example.com/harbor;token=abc":                                         false,
+		"https://feeds.example.com/1f0e7d3a-52c4-4a18-9b6e-0d2f4c8a7e11/rss":                 false,
+		"https://feeds.example.com/episodes/64b7f1c2a9d3e80012f4c6ab.rss":                    false,
+		"https://feeds.example.com/9f3Kq7ZxP2mL8vT1bN6c":                                     false,
+		"https://feeds.example.com/QwErTyUiOpAsDfGhJkLzXcVbNmQwErTyUi":                       false,
+		"https://feeds.example.com/for/someone@example.com/rss":                              false,
+		"https://feeds.example.com/for/someone%40example.com/rss":                            false,
+		"https://www.omnycontent.com/d/playlist/private/podcast.rss":                         false,
+		"https://www.omnycontent.com/d/playlist/9f3Kq7ZxP2mL8vT1bN6c/podcast.rss":            false,
 	} {
 		if got := (Feed{URL: url}).Shareable(); got != want {
 			t.Errorf("%s: %v", url, got)
+		}
+	}
+}
+
+func TestAssembleScrubsEmail(t *testing.T) {
+	listened := []time.Time{time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)}
+	p := Assemble([]Feed{
+		{URL: "https://example.com/a.rss", Title: "Harbor Tales (private feed for someone@example.com)", Listens: listened},
+		{URL: "https://example.com/b.rss", Title: "someone@example.com", Listens: listened},
+		{URL: "https://example.com/c.rss", Title: "Open Water", Listens: listened},
+	}, time.UTC)
+	want := map[string]bool{"Harbor Tales": true, "example.com": true, "Open Water": false}
+	if len(p.Podcasts) != len(want) {
+		t.Fatalf("%+v", p.Podcasts)
+	}
+	for _, pc := range p.Podcasts {
+		if scrubbed, ok := want[pc.Title]; !ok || scrubbed != pc.TitleScrubbed {
+			t.Errorf("%q: scrubbed %v", pc.Title, pc.TitleScrubbed)
 		}
 	}
 }
