@@ -164,20 +164,27 @@ func TestBreaker(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		w.WriteHeader(http.StatusBadRequest)
+		if r.URL.Path == "/rejected" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
 	c, clock := testClient(t, Limits{}, nil)
 	ctx := t.Context()
-	// 404s don't count against the provider.
+	// 404s and rejected requests don't count against the provider.
 	for range 10 {
 		if _, err := c.Do(ctx, Request{URL: srv.URL + "/missing"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("404: %v", err)
 		}
+		if _, err := c.Do(ctx, Request{URL: srv.URL + "/rejected"}); !Rejected(err) {
+			t.Fatalf("422: %v", err)
+		}
 	}
 	for i := range breakAfter {
 		var se *StatusError
-		if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.As(err, &se) || se.Status != 400 {
+		if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.As(err, &se) || se.Status != 403 {
 			t.Fatalf("failure %d: %v", i, err)
 		}
 	}
@@ -310,5 +317,24 @@ func TestRetryAfterParsing(t *testing.T) {
 	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(time.Minute).Unix(), 10))
 	if d := retryAfter(h, now); d != time.Minute {
 		t.Errorf("reset header: %v", d)
+	}
+}
+
+func TestScrubEmail(t *testing.T) {
+	for in, want := range map[string]string{
+		"Harbor Tales (private feed for someone@example.com)": "Harbor Tales",
+		"Harbor Tales [someone@example.com]":                  "Harbor Tales",
+		"Harbor Tales - private feed for someone@example.com": "Harbor Tales",
+		"Harbor Tales: someone.else+tag@mail.example.org":     "Harbor Tales",
+		"someone@example.com":                                 "",
+	} {
+		if got, scrubbed := ScrubEmail(in); got != want || !scrubbed {
+			t.Errorf("%q: %q, %v", in, got, scrubbed)
+		}
+	}
+	for _, same := range []string{"Harbor Tales", "Meet @ Noon", "Harbor (the private feed)", "Q@A"} {
+		if got, scrubbed := ScrubEmail(same); got != same || scrubbed {
+			t.Errorf("%q: %q, %v", same, got, scrubbed)
+		}
 	}
 }

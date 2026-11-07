@@ -110,6 +110,78 @@ func TestQueue(t *testing.T) {
 	}
 }
 
+// A job that kills the process never gets to report back. Its attempts still
+// count and it still waits between them, so restarts can't loop on it.
+func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
+	q, now := testQueue(t)
+	ctx := t.Context()
+	runs := 0
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), MaxAttempts: 3, Handlers: map[string]Handler{
+		"deadly": func(context.Context, json.RawMessage) error {
+			runs++
+			panic("killed")
+		},
+	}}
+	crash := func() {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Fatal("handler didn't run")
+			}
+		}()
+		r.RunOne(ctx)
+	}
+	q.Enqueue(ctx, "deadly", "x", nil, time.Time{})
+	for attempt := 1; attempt <= 3; attempt++ {
+		crash()
+		if ran, err := r.RunOne(ctx); ran || err != nil { // the restart
+			t.Fatalf("attempt %d: ran again at once (%v)", attempt, err)
+		}
+		*now = now.Add(retryDelay(attempt))
+	}
+	if ran, err := r.RunOne(ctx); !ran || err != nil {
+		t.Fatalf("not given up: %v %v", ran, err)
+	}
+	if ran, _ := r.RunOne(ctx); ran || runs != 3 {
+		t.Errorf("ran %d times, still running: %v", runs, ran)
+	}
+	st, ok, err := q.Latest(ctx, "deadly", "x")
+	if err != nil || !ok || st.Pending || !st.Failed || st.LastError == "" {
+		t.Errorf("state %+v, %v, %v", st, ok, err)
+	}
+}
+
+// Stopping the server isn't the job's fault: it costs no attempt or wait.
+func TestShutdownLeavesTheJobAsItWas(t *testing.T) {
+	q, _ := testQueue(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	q.Enqueue(ctx, "slow", "x", nil, time.Time{})
+	runs := 0
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Handlers: map[string]Handler{
+		"slow": func(context.Context, json.RawMessage) error {
+			runs++
+			if runs == 1 {
+				cancel()
+				return errors.New("cancelled")
+			}
+			return nil
+		},
+	}}
+	if _, err := r.RunOne(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	var attempts int
+	var lastError *string
+	q.DB.QueryRow(`SELECT attempts, last_error FROM jobs`).Scan(&attempts, &lastError)
+	if attempts != 0 || lastError != nil {
+		t.Errorf("attempts %d, last error %v", attempts, lastError)
+	}
+	if ran, err := r.RunOne(t.Context()); !ran || err != nil || runs != 2 {
+		t.Errorf("not due again: ran %v, %v, runs %d", ran, err, runs)
+	}
+}
+
 func TestRetryDelay(t *testing.T) {
 	prev := time.Duration(0)
 	for a := 1; a <= 12; a++ {

@@ -216,16 +216,20 @@ func TestReadAndAssemble(t *testing.T) {
 	}
 }
 
-func TestShareable(t *testing.T) {
-	for url, want := range map[string]bool{
-		"https://feeds.example.com/harbor.rss":           true,
-		"http://feeds.example.com/harbor":                true,
-		"https://members.example.com/rss?auth=abc":       false,
-		"https://user:secret@feeds.example.com/feed.xml": false,
-		"antennapod_local:content://folder":              false,
-	} {
-		if got := (Feed{URL: url}).Shareable(); got != want {
-			t.Errorf("%s: %v", url, got)
+func TestAssembleScrubsEmail(t *testing.T) {
+	listened := []time.Time{time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)}
+	p := Assemble([]Feed{
+		{URL: "https://example.com/a.rss", Title: "Harbor Tales (private feed for someone@example.com)", Listens: listened},
+		{URL: "https://example.com/b.rss", Title: "someone@example.com", Listens: listened},
+		{URL: "https://example.com/c.rss", Title: "Open Water", Listens: listened},
+	}, time.UTC)
+	want := map[string]bool{"Harbor Tales": true, "example.com": true, "Open Water": false}
+	if len(p.Podcasts) != len(want) {
+		t.Fatalf("%+v", p.Podcasts)
+	}
+	for _, pc := range p.Podcasts {
+		if scrubbed, ok := want[pc.Title]; !ok || scrubbed != pc.TitleScrubbed {
+			t.Errorf("%q: scrubbed %v", pc.Title, pc.TitleScrubbed)
 		}
 	}
 }

@@ -18,10 +18,13 @@ func fake(t *testing.T) *Source {
 			return
 		}
 		file := "search.json"
-		switch r.URL.Query().Get("q") {
-		case "key:/works/OL1001W":
+		switch q := r.URL.Query().Get("q"); {
+		case len(q) < 3, q == "rejected":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			file = "too_short.json"
+		case q == "key:/works/OL1001W":
 			file = "key.json"
-		case "key:/works/OL404W":
+		case q == "key:/works/OL404W":
 			file = "none.json"
 		}
 		b, _ := os.ReadFile("testdata/" + file)
@@ -31,6 +34,18 @@ func fake(t *testing.T) *Source {
 	s := New(provider.NewClient("openlibrary", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
 	s.Base = srv.URL
 	return s
+}
+
+func TestSearchShortQuery(t *testing.T) {
+	s := fake(t)
+	for _, q := range []string{"We", " V ", "東京"} {
+		if got, err := s.Search(t.Context(), "book", q); err != nil || got != nil {
+			t.Errorf("%q: %v, %v", q, got, err)
+		}
+	}
+	if _, err := s.Search(t.Context(), "book", "rejected"); !provider.Rejected(err) {
+		t.Errorf("a 422: %v", err)
+	}
 }
 
 func TestSearch(t *testing.T) {

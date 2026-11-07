@@ -2,8 +2,10 @@ package match
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/covers"
@@ -314,63 +317,125 @@ func TestAutoAccept(t *testing.T) {
 	}
 }
 
-// feedFake is a podcast source that also looks feeds up by URL.
-type feedFake struct {
-	*fake
-	urls map[string]string // feed URL → ID
-}
-
-func (f *feedFake) ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error) {
-	if id, ok := f.urls[feedURL]; ok {
-		for _, w := range f.works {
-			if w.ID == id {
-				return w.Candidate, nil
-			}
-		}
-	}
-	return provider.Candidate{}, provider.ErrNotFound
-}
-
-func TestMatchByFeedURL(t *testing.T) {
-	s := newSetup(t)
+// feedMatch imports one podcast and matches it, returning the review
+// queue. stale, if set, first changes the database to what an older
+// import would have left.
+func feedMatch(t *testing.T, s *setup, pi *fake, title, feed string, stale func(d *sql.DB)) []store.Match {
+	t.Helper()
 	ctx := t.Context()
-	pi := &feedFake{
-		fake: &fake{id: "podcastindex", types: []string{"podcast"}, works: []provider.Work{
-			work("podcastindex", "5001", "podcast", "Small Hours", "", "Night Owl Audio"),
-		}},
-		urls: map[string]string{"https://feeds.example.com/small-hours.rss": "5001"},
-	}
 	s.m.Sources = append(s.m.Sources, pi)
-	pod := func(title, feed string) antennapod.Podcast {
-		return antennapod.Podcast{Feed: antennapod.Feed{URL: feed, Title: title}, Status: "paused", Started: "2025-01-01", Years: []int{2025}}
-	}
-	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
-		// A title the search wouldn't settle, but a known feed.
-		pod("Small Hours (after midnight)", "https://feeds.example.com/small-hours.rss"),
-		pod("Unlisted Show", "https://feeds.example.com/unlisted.rss"),
-	}}
+	plan := antennapod.Assemble([]antennapod.Feed{{URL: feed, Title: title, Listens: []time.Time{time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)}}}, time.UTC)
 	if _, err := s.store.ImportAntennaPod(ctx, s.user, plan, false); err != nil {
 		t.Fatal(err)
+	}
+	if stale != nil {
+		stale(s.store.DB)
 	}
 	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
 		t.Fatal(err)
 	}
 	s.runAll(t)
-	ms, err := s.store.Matches(ctx, s.user, store.MatchAccepted, 100)
+	ms, err := s.store.Matches(ctx, s.user, store.MatchReview, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i := slices.IndexFunc(ms, func(m store.Match) bool { return m.Source == "podcastindex" }); i < 0 || ms[i].SourceID != "5001" || ms[i].Title != "Small Hours" {
+	return ms
+}
+
+// podcastFake's works are id, title, feed URL triples.
+func podcastFake(works ...[3]string) *fake {
+	f := &fake{id: "podcastindex", types: []string{"podcast"}}
+	for _, w := range works {
+		pw := work("podcastindex", w[0], "podcast", w[1], "", "Night Owl Audio")
+		pw.FeedURLs = []string{w[2]}
+		f.works = append(f.works, pw)
+	}
+	return f
+}
+
+func TestMatchBySameFeed(t *testing.T) {
+	s := newSetup(t)
+	// Two shows with one title would go to review, but one is the feed.
+	pi := podcastFake(
+		[3]string{"5001", "Small Hours", "https://feeds.example.com/other.rss"},
+		[3]string{"5002", "Small Hours", "https://www.feeds.example.org/small-hours.rss/"},
+	)
+	feedMatch(t, s, pi, "Small Hours", "http://feeds.example.org/small-hours.rss", nil)
+	ms, err := s.store.Matches(t.Context(), s.user, store.MatchAccepted, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(ms, func(m store.Match) bool { return m.Source == "podcastindex" }); i < 0 || ms[i].SourceID != "5002" {
 		t.Errorf("accepted %+v", ms)
 	}
-	if !slices.Equal(pi.searches, []string{"Unlisted Show"}) {
-		t.Errorf("searched for %v (the known feed needs no search)", pi.searches)
+}
+
+func TestFeedURLStaysHome(t *testing.T) {
+	s := newSetup(t)
+	const private = "https://api.substack.com/feed/podcast/1234567/private/9f3Kq7ZxP2mL8vT1bN6cR4wY.rss"
+	pi := podcastFake([3]string{"5001", "Harbor Tales", "https://feeds.example.com/harbor.rss"})
+	review := feedMatch(t, s, pi, "Harbor Tales (private feed for someone@example.com)", private, func(d *sql.DB) {
+		if _, err := d.Exec(`UPDATE works SET title = ? WHERE title = 'Harbor Tales'`, "Harbor Tales (private feed for someone@example.com)"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !slices.Equal(pi.searches, []string{"Harbor Tales"}) {
+		t.Errorf("searched for %q", pi.searches)
 	}
-	review, err := s.store.Matches(ctx, s.user, store.MatchReview, 100)
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Type == "podcast" }) {
+		t.Errorf("a decisive hit on a scrubbed title wasn't reviewed: %+v", review)
+	}
+}
+
+func TestSameFeedWithEmailTitleGoesToReview(t *testing.T) {
+	s := newSetup(t)
+	const feed = "https://feeds.example.com/harbor.rss"
+	pi := podcastFake([3]string{"5001", "Harbor Tales", feed})
+	review := feedMatch(t, s, pi, "Harbor Tales (private feed for someone@example.com)", feed, nil)
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Type == "podcast" && !strings.Contains(m.Title, "@") }) {
+		t.Errorf("not in review: %+v", review)
+	}
+}
+
+func TestEmailOnlyTitleSearchesNothingPrivate(t *testing.T) {
+	s := newSetup(t)
+	pi := podcastFake([3]string{"5001", "Harbor Tales", "https://feeds.example.com/harbor.rss"})
+	review := feedMatch(t, s, pi, "someone@example.com", "https://feeds.example.org/unlisted.rss", nil)
+	for _, q := range pi.searches {
+		if strings.Contains(q, "@") {
+			t.Errorf("sent %q", q)
+		}
+	}
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Type == "podcast" }) {
+		t.Errorf("not in review: %+v", review)
+	}
+}
+
+func TestRejectedSearchGoesToReview(t *testing.T) {
+	s := newSetup(t)
+	s.ol.err = &provider.StatusError{Provider: "openlibrary", Status: http.StatusUnprocessableEntity}
+	s.hc.err = provider.ErrNotFound
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	assertNoJobsLeft(t, s)
+	review, err := s.store.Matches(t.Context(), s.user, store.MatchReview, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Title == "Unlisted Show" }) {
-		t.Errorf("review %+v", review)
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return m.Type == "book" }) {
+		t.Errorf("no book in review: %+v", review)
+	}
+}
+
+func assertNoJobsLeft(t *testing.T, s *setup) {
+	t.Helper()
+	var n int
+	if err := s.store.DB.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND (done_at IS NULL OR failed = 1)`, Kind).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d match jobs waiting to retry", n)
 	}
 }

@@ -3,6 +3,53 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-06: Cover decoding fits the container's memory
+`compose.example.yml` gives the app 128 MiB, and it idles around 40. In a
+container with that limit, synthetic images under every old cap got it
+OOM-killed, the survey's 30-megapixel JPEG shape included (measurements in
+`docs/research/covers.md`). Podcast feeds can point at any host, so the
+image is untrusted input.
+- **A decoded-memory budget of 48 MiB**, worked out from the header before
+  decoding (`covers.decodedBytes`): colour model for PNG, plus whether it's
+  interlaced; sampling, progressive and RGB or CMYK storage for JPEG, which
+  takes its own walk of the markers because `image.DecodeConfig` reports
+  none of it. A JPEG header that walk can't follow counts as the worst case.
+  Going over is `ErrImage`, so the job gives up at once. 40 megapixels stays
+  as the limit on time.
+- **Images with a side of 1,600 px or more are box-averaged first**
+  (`covers.reduce`, a whole-number factor, longest side 800–1,599). A budget alone
+  couldn't work: x/image's Catmull-Rom scaler allocates 32 bytes per output
+  column per source row, 60 MB on top of the 45 MB of pixels for the
+  30-megapixel JPEG, and 1.3 GB for a 1×40,000,000 PNG of 77 KB. The result
+  looks the same and is quicker. Very wide or tall images lose some
+  thumbnail resolution, since the factor follows the longest side.
+- **Memory goes back to the OS around each large image**
+  (`debug.FreeOSMemory`, before decoding and before scaling). With the
+  default `GOGC`, the last image's garbage was still there when the next
+  decode began, and a plain `runtime.GC()` still got killed in 1 of 20 runs:
+  it frees memory without returning it, so a download landing in the gap sent
+  the next decode to fresh pages. `GOMEMLIMIT` added nothing on top of this,
+  so the deployment's settings don't change.
+- **Two images at a time, across all hosts** (`covers.Store` slots, held from
+  before the download until the image is shrunk). `decodeMu` only ever
+  serialised decoding, so bodies waiting for it piled up in memory, and the
+  per-host limits don't help when podcast artwork comes from many hosts.
+  Waiting holds no body and respects the caller's context, so in a burst
+  some search pictures run out their 10 seconds and show nothing. A slot
+  allows a fetch one minute, so a hanging or rate-limited host can't keep it:
+  a cover job that would have sat out a long `Retry-After` now fails and
+  retries with the usual backoff.
+- **Budget, not a bigger limit**: raising `mem_limit` would still leave
+  the size of the worst image up to whoever serves it. What the budget gives
+  up: RGBA PNGs over about 12.5 megapixels, progressive JPEGs over about 6.7,
+  and all WebPs over 12.5, since a WebP's header can't be trusted to say
+  lossless or lossy. The survey has no such cover except possibly among
+  BoardGameGeek's PNGs, which show up as a failed job and no cover.
+- **Attempts are counted before a job runs**, and its `run_after` moves to
+  the next retry at the same time. A job that kills the process waits out
+  the backoff and gives up after 8 starts, rather than crash-looping on
+  every restart. A clean shutdown puts both back, so deploys cost nothing.
+
 ### 2026-10-31: A demo library that shows every feature
 The demo seed (`internal/demo`) is the data UI and design work use, so it
 must show every feature, not only every page:
@@ -158,9 +205,9 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
 - **Pure Go**: the standard library's decoders and JPEG encoder, plus
   `golang.org/x/image` (WebP decoding, Catmull-Rom scaling). Go's
   decoders are memory-safe, so a crafted image can't do what one can to
-  a C library; what's left is resource use, so `image.DecodeConfig`
-  refuses anything over 40 megapixels before decoding, and one image is
-  decoded at a time.
+  a C library; what's left is resource use, so the header is checked
+  before decoding (see "Cover decoding fits the container's memory"), and
+  one image is decoded at a time.
 - **What that costs**: JPEG only (no WebP or AVIF encoder exists in the
   standard library or `golang.org/x`; the C libraries in a Wasm sandbox
   aren't worth ~30% of a 30 KB file), the standard library's encoder is
@@ -171,7 +218,7 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
   work ID or not) aren't converted or served. Existing deployments start
   over from an empty data folder.
 - **A download that isn't a usable image** (too big, not an image, too
-  many pixels) fails for good rather than being retried. The byte cap is
+  much to decode) fails for good rather than being retried. The byte cap is
   the provider client's 8 MB read limit, not a cover rule.
 - **Pages give a cover's width and height** on its `<img>` (with
   `height: auto` in CSS), so text doesn't jump when it loads. They're
@@ -436,11 +483,23 @@ show-level: per podcast one pass, plus an activity row per year listened.
   entry; anything else is a custom work with `metadata.antennapod` hints
   (author, website, feed URL).
 - **Matching** reuses the Keep matching (`-match` on either import queues
-  both imports' works). A podcast with a feed URL is first looked up with
-  Podcast Index's `/podcasts/byfeedurl` (through its client): a hit is the
-  same feed, accepted with score 1; a miss falls back to the title search.
-  A feed URL with user info or a query string is treated as private (paid
-  feeds carry their token there) and never sent: those match by title.
+  both imports' works): a title search. A result whose feed URL
+  (`url` or `originalUrl`) is the podcast's own is the same feed, accepted
+  with score 1 even among same-named shows.
+- **Feed URLs are never sent to a provider.** Private feeds carry their
+  token in user info, the query string or the path, in no fixed shape, and
+  a short token looks just like a public feed's short ID, so no check of a
+  URL's looks can tell them apart. Comparing search results locally needs
+  no such check. On a real backup checked on 2026-11-06, title search found
+  nearly every podcast's own feed. The cost is that a renamed podcast, or
+  a title too generic for the top results, goes to review rather than
+  matching by itself. The URL stays in the database and the export
+  (`source_ref`, hints), which are the user's own.
+- **Emails in titles aren't sent or stored.** Some private feeds put the
+  subscriber's address in their title. The import drops it with its
+  "(private feed for ...)", and the work goes to review, since what's left
+  may not name it. Matching scrubs it again before searching, for titles
+  already stored; it doesn't rewrite them.
 
 ### 2026-10-28: The refresh sweep
 Beyond the refreshes TMDB's age cap forces, a daily chore queues a small
@@ -968,8 +1027,8 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **`jobs`** holds background work that must survive restarts: kind, a
   key (one pending job per kind and key), a JSON payload, `run_after`,
   attempts. One runner in the app works through it, retrying with backoff
-  from a minute to a day and giving up after 8 tries (the row stays, with
-  `failed = 1` and the error, for 30 days).
+  from a minute to a day and giving up after 8 tries, counted as they start
+  (the row stays, with `failed = 1` and the error, for 30 days).
 - **`works.metadata_at`** records when a provider snapshot was fetched. A
   daily chore queues TMDB works 30 days before `BUTACA_TMDB_MAX_AGE_DAYS`;
   a refresh skips the response cache (`provider.Fresh`), updates titles,
@@ -988,8 +1047,9 @@ field; `testdata/export.extracted.jsonl` is a worked example).
 - **IGDB's token lives in `provider_state`**, renewed a week before expiry
   or on a 401 (then the query is retried once). The token request goes
   through its own uncached client because its URL carries the secret.
-- **Covers may redirect** only to allow-listed hosts or `*.archive.org`
-  (where Open Library serves covers); a refused redirect isn't retried.
+- **Covers may redirect** only to allow-listed hosts, `archive.org` or
+  `*.archive.org` (where Open Library serves covers); a refused redirect
+  isn't retried.
 
 ### 2026-10-24: Provider plumbing
 - **One `provider.Client` per provider** does pacing (minimum interval +

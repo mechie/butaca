@@ -53,8 +53,8 @@ type KeepHints struct {
 	Anime       bool     `json:"anime,omitempty"`
 	// SeasonTitles are seasons' own names (an arc), by Keep's number.
 	SeasonTitles map[int]string `json:"season_titles,omitempty"`
-	// FeedURL is a podcast's feed (AntennaPod), looked up on Podcast
-	// Index before any search.
+	// FeedURL is a podcast's feed (AntennaPod), compared with search
+	// results here. It may hold a token: it never leaves.
 	FeedURL string `json:"feed_url,omitempty"`
 	// FromTMDB: the work isn't custom but a TMDB work that is anime,
 	// being moved to AniList (anime_move.go).
