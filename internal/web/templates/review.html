@@ -4,10 +4,17 @@
 <ul class="plain review-counts">
   {{range .Data.Statuses}}<li>{{t (printf "review.count.%s" .)}}: <strong>{{index $d.Counts .}}</strong></li>{{end}}
 </ul>
-{{if .Data.CanMatch}}
+{{if .Data.Asked}}<p class="notice" role="status">{{with .Data.Queued}}{{tn "review.queued" .}}{{else}}{{t "review.queued_none"}}{{end}}</p>{{end}}
+{{$failed := index .Data.Counts "failed"}}
+{{if .Data.Unqueued}}
 <form method="post" action="/review/match" class="stack">
   <button>{{t "review.match_all"}}</button>
-  <p class="muted">{{t "review.match_all_hint"}}</p>
+  <p class="muted">{{tn "review.match_all_hint" .Data.Unqueued}}</p>
+</form>
+{{else if and .Data.CanMatch $failed}}
+<form method="post" action="/review/match" class="stack">
+  <button>{{t "review.retry_failed"}}</button>
+  <p class="muted">{{tn "review.retry_failed_hint" $failed}}</p>
 </form>
 {{end}}
 
