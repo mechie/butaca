@@ -3,6 +3,54 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-07: Searching several providers at once
+Where a type has more than one provider (films and shows: TMDB and
+AniList; books: Hardcover and Open Library; comics: ComicVine and
+AniList), the add and review pages' "Search in" chips are checkboxes.
+- **The main provider alone by default.** Ticking every source by default
+  would double each search's requests against the budgets and mostly add
+  noise (AniList's few Western films); the second is one tap away.
+- **Searched at once, results in turns**: each provider's own ranking is
+  kept and its best come first, whatever the other returns. Scores aren't
+  comparable across providers, so there's no merged ranking.
+- **One failing leaves the rest's results**, with a line naming it.
+- **A result links to its page at the provider by the provider's name**
+  in its meta line, not by its title: on a phone the title is where a
+  thumb lands to look closer, and leaving the app for another site there
+  would surprise; the name says where the link goes.
+- **A result that looks like an entry says so.** Providers share no IDs, so
+  a work added from one still offers to be added from another. A result
+  with a similar title and a year at most one off links to that entry, but
+  adding still works: titles repeat, so nothing is merged or blocked. An
+  entry marks only its closest result in year, since a common title matches
+  many.
+- **A slow provider doesn't hold up the others.** The page waits 5s for a
+  first answer and 3s more for the rest, then shows what it has and says
+  who's still searching. That search finishes in the background (up to a
+  minute, joined rather than repeated if the page is fetched again), and
+  `app.js` adds its results at the end of the list, so rows don't move
+  under a thumb; a link does the same without JavaScript. ComicVine's one
+  request per 20s is why.
+- **A result's IGDB page is kept** (`igdb_url`) when the game is fetched, as
+  ComicVine's is. Games added earlier have no link until they're fetched again.
+
+### 2026-11-06: A custom work's type can be changed
+A title can be a different type at its provider than in the list it was
+imported from (a film that TMDB has as a miniseries), or simply entered
+wrong. The type is a choice on the edit form of custom works, not a choice
+in review, because a work with no provider results still needs correcting.
+- **Matching follows the type.** An open match (pending, review, failed)
+  loses its candidates and is searched again; one kept custom stays kept.
+  Accepting a match still refuses a different type, so a provider work's
+  type always comes from its provider, and can't be changed here.
+- **Nothing gets hidden.** Pages and the pass form only show the fields of
+  the work's type, and saving a pass blanks the ones not shown. So the
+  change is refused while the entry holds something the new type can't
+  (plays, a pass for one season, a game's hours, a live event's venue), with
+  a message saying what to clear. A show's empty seasons go to the Trash.
+- **Per-type orderings don't carry over.** The entry goes to the bottom of
+  the backlog and off its year rankings.
+
 ### 2026-11-06: Cover decoding fits the container's memory
 `compose.example.yml` gives the app 128 MiB, and it idles around 40. In a
 container with that limit, synthetic images under every old cap got it

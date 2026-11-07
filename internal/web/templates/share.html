@@ -23,7 +23,7 @@
 <header class="item">
   <h1>{{.TitleIn $.Lang}}</h1>
   {{with (.OtherTitlesIn $.Lang)}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-  <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{t (printf "provider.%s" .Source)}}</p>
+  <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{template "result_source" dict "Source" .Source "Page" $.Data.Page}}</p>
   {{with .Overview}}<p class="notes">{{.}}</p>{{end}}
 </header>
 <form method="post" action="/share" class="stack">

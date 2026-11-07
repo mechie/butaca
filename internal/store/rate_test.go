@@ -34,7 +34,7 @@ func TestRateQueue(t *testing.T) {
 
 	movie := entry(u, "movie", "Northbound")
 	movieP := pass(u, movie, PassInput{Status: "done", Finished: "2024-03", Notes: "loved the ending", Companions: []string{"Sam"}})
-	check(t, s.UpdateEntry(ctx, u, movie, EntryEdit{Title: "Northbound", Notes: "ask Sam about the sequel"}))
+	must[*QueuedMatch](t)(s.UpdateEntry(ctx, u, movie, EntryEdit{Title: "Northbound", Notes: "ask Sam about the sequel"}))
 	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Harbor Lights", Seasons: 2}))
 	seasons := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
 	s1 := pass(u, show, PassInput{SeasonID: seasons[0].ID, Status: "done", Started: "2021", Finished: "2023"})

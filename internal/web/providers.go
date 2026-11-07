@@ -124,35 +124,22 @@ func pagesFor(w store.Work) []sitePage {
 		out = append(out, sitePage{sourceLink{provider, u}, source})
 	}
 	screen := w.Type == "show" || w.Type == "movie"
-	if v := id("tmdb"); v != "" {
-		add(true, "tmdb", tmdbURL(w.Type, v))
-	}
-	if v := id("hardcover_slug"); v != "" {
-		add(true, "hardcover", "https://hardcover.app/books/"+v)
-	}
-	if v := id("openlibrary"); v != "" {
-		add(true, "openlibrary", "https://openlibrary.org/works/"+v)
-	}
-	if v := id("anilist"); v != "" {
-		kind := "manga"
-		if screen {
-			kind = "anime"
+	for _, p := range []string{"tmdb", "hardcover", "openlibrary", "anilist", "comicvine", "podcastindex", "bgg", "igdb"} {
+		switch v := id(p); {
+		case p == "hardcover":
+			if slug := id("hardcover_slug"); slug != "" {
+				add(true, p, "https://hardcover.app/books/"+slug)
+			}
+		case v == "":
+		case p == "comicvine" && strings.HasPrefix(fmt.Sprint(ids["comicvine_url"]), "https://"):
+			add(true, p, fmt.Sprint(ids["comicvine_url"]))
+		case p == "igdb":
+			if u := fmt.Sprint(ids["igdb_url"]); strings.HasPrefix(u, "https://www.igdb.com/") {
+				add(true, p, u)
+			}
+		default:
+			add(true, p, sourcePage(p, w.Type, v))
 		}
-		add(true, "anilist", fmt.Sprintf("https://anilist.co/%s/%s", kind, v))
-	}
-	if v := id("comicvine"); v != "" {
-		if u, ok := ids["comicvine_url"].(string); ok && len(u) > 8 && u[:8] == "https://" {
-			add(true, "comicvine", u)
-		} else {
-			add(true, "comicvine", "https://comicvine.gamespot.com/volume/4050-"+v+"/")
-		}
-	}
-	if v := id("podcastindex"); v != "" {
-		add(true, "podcastindex", "https://podcastindex.org/podcast/"+v)
-	}
-	if v := id("bgg"); v != "" {
-		// Expansions too: boardgamegeek.com/boardgame/<id> finds any thing.
-		add(true, "bgg", "https://boardgamegeek.com/boardgame/"+v)
 	}
 	// Other sites, by IDs the source reported or Wikidata found.
 	if v := linked("tmdb"); v != "" && id("tmdb") == "" && numeric.MatchString(v) && screen {
@@ -175,6 +162,41 @@ func pagesFor(w store.Work) []sitePage {
 		add(false, "apple_podcasts", "https://podcasts.apple.com/podcast/id"+v)
 	}
 	return out
+}
+
+// sourcePage is a work's page at a provider Butaca fetches from, made
+// from its ID (path-escaped), or "" for one whose pages need more than
+// the ID (Hardcover's and IGDB's use slugs: provider.Candidate.URL).
+func sourcePage(source, typ, id string) string {
+	switch source {
+	case "tmdb":
+		return tmdbURL(typ, id)
+	case "openlibrary":
+		return "https://openlibrary.org/works/" + id
+	case "anilist":
+		kind := "manga"
+		if typ == "show" || typ == "movie" {
+			kind = "anime"
+		}
+		return fmt.Sprintf("https://anilist.co/%s/%s", kind, id)
+	case "comicvine":
+		return "https://comicvine.gamespot.com/volume/4050-" + id + "/"
+	case "podcastindex":
+		return "https://podcastindex.org/podcast/" + id
+	case "bgg":
+		// Expansions too: boardgamegeek.com/boardgame/<id> finds any thing.
+		return "https://boardgamegeek.com/boardgame/" + id
+	}
+	return ""
+}
+
+// resultPage is a search result's page at its source: the URL the
+// provider gave, else one made from its ID.
+func resultPage(source, typ, id, given string) string {
+	if strings.HasPrefix(given, "https://") {
+		return given
+	}
+	return sourcePage(source, typ, url.PathEscape(id))
 }
 
 func tmdbURL(typ, id string) string {

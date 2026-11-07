@@ -3,8 +3,9 @@
 // tells the server the device's time zone (in the "tz" cookie), so
 // "today" is the date where the user is, not where the server is, brings
 // a strip's current tab into view, fits forms' fields to the types picked,
-// saves settings as they change, and lets the rows of a backlog or a
-// year ranking be dragged (the buttons do the same without it).
+// saves settings as they change, lets the rows of a backlog or a
+// year ranking be dragged (the buttons do the same without it), and
+// fills in a slow provider's search results (a link does without it).
 (function () {
   var tz;
   try {
@@ -23,6 +24,50 @@
         location.reload();
       }
     }
+  }
+  // A provider is still searching: fetch the page until it has answered.
+  // New rows go at the end, so nothing moves under a thumb about to tap.
+  if (document.querySelector("[data-search-pending]")) {
+    var searchTries = 0;
+    var showAgain = function () {
+      var a = document.querySelector("[data-search-again]");
+      if (a) a.hidden = false;
+    };
+    var fillResults = function (doc) {
+      var here = document.querySelector("[data-search-results]"), there = doc.querySelector("[data-search-results]");
+      var list = here.querySelector(".results");
+      if (!list || !list.children.length) {
+        here.replaceWith(document.adoptNode(there));
+        return;
+      }
+      var shown = {};
+      Array.prototype.forEach.call(list.children, function (li) { shown[li.dataset.result] = true; });
+      Array.prototype.forEach.call(there.querySelectorAll("[data-result]"), function (li) {
+        if (!shown[li.dataset.result]) list.appendChild(document.adoptNode(li));
+      });
+      var pager = here.querySelector(".pager"), newPager = there.querySelector(".pager");
+      if (pager) pager.remove();
+      if (newPager) here.appendChild(document.adoptNode(newPager));
+    };
+    var pollSearch = function () {
+      fetch(location.href).then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.text();
+      }).then(function (text) {
+        var doc = new DOMParser().parseFromString(text, "text/html");
+        document.querySelector("[data-search-status]").replaceWith(document.adoptNode(doc.querySelector("[data-search-status]")));
+        fillResults(doc);
+        if (!document.querySelector("[data-search-pending]")) return;
+        if (++searchTries < 20) {
+          document.querySelector("[data-search-again]").hidden = true;
+          setTimeout(pollSearch, 1000);
+        } else {
+          showAgain();
+        }
+      }).catch(showAgain);
+    };
+    document.querySelector("[data-search-again]").hidden = true;
+    pollSearch();
   }
   // A strip that scrolls sideways shows its current tab: centre it.
   Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {

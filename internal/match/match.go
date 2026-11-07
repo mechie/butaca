@@ -84,6 +84,14 @@ func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := m.QueueMatches(ctx, userID, pending); err != nil {
+		return 0, err
+	}
+	return len(pending), nil
+}
+
+// QueueMatches queues the jobs for pending matches.
+func (m *Matcher) QueueMatches(ctx context.Context, userID int64, pending []store.QueuedMatch) error {
 	var anime []int64
 	for _, q := range pending {
 		if q.Anime {
@@ -91,15 +99,15 @@ func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
 			continue
 		}
 		if err := m.Queue.Enqueue(ctx, Kind, "match:"+strconv.FormatInt(q.ID, 10), job{userID, q.ID}, time.Time{}); err != nil {
-			return 0, err
+			return err
 		}
 	}
 	for batch := range slices.Chunk(anime, animeBatch) {
 		if err := m.Queue.Enqueue(ctx, KindAnime, batchKey(batch), animeJob{userID, batch}, time.Time{}); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	return len(pending), nil
+	return nil
 }
 
 // SourcesFor returns the configured sources a type is matched against,
@@ -270,7 +278,7 @@ func candidate(c provider.Candidate) store.MatchCandidate {
 	}
 	return store.MatchCandidate{
 		Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle, ReleaseDate: c.ReleaseDate,
-		Hint: c.Hint, Overview: overview, CoverURL: c.CoverURL,
+		Hint: c.Hint, Overview: overview, CoverURL: c.CoverURL, URL: c.URL,
 	}
 }
 

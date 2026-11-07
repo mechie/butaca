@@ -135,10 +135,13 @@ func (sd *seeder) matches() {
 		URL: "https://podcasts.example.com/tidepool/feed.xml", ITunes: 1770000002,
 		Description: "A marine biologist and a comedian go rock-pooling, every week, whatever the weather."}.work(), "auto", 1)
 
-	// Waiting for the user, with candidates.
+	// Waiting for the user, with candidates: each links to its page at
+	// the provider, but a Hardcover one only with the slug its search
+	// gave (the second has none).
 	review("Winter in the Valley", "",
 		store.MatchCandidate{Source: "hardcover", ID: "970010", Title: "Winter in the Valley", ReleaseDate: y(6),
-			Hint: "Rosa Okafor · Valley Quartet", Overview: "A schoolteacher snowed in with the village's only radio.", Score: 0.86},
+			Hint: "Rosa Okafor · Valley Quartet", Overview: "A schoolteacher snowed in with the village's only radio.", Score: 0.86,
+			URL: "https://hardcover.app/books/winter-in-the-valley"},
 		store.MatchCandidate{Source: "openlibrary", ID: "OL9800010W", Title: "Winter in the Valley", ReleaseDate: y(6), Hint: "Rosa Okafor", Score: 0.81},
 		store.MatchCandidate{Source: "hardcover", ID: "970011", Title: "Winter in the Valley: Stories", ReleaseDate: y(31), Hint: "M. Okafor", Score: 0.58},
 	)

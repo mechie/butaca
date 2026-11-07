@@ -141,11 +141,15 @@ type game struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"collections"`
+	URL string `json:"url"` // its page, addressed by a slug
 }
 
 func (g game) candidate() provider.Candidate {
 	c := provider.Candidate{
 		Source: "igdb", ID: strconv.FormatInt(g.ID, 10), Type: "game", Title: g.Name, Overview: g.Summary,
+	}
+	if strings.HasPrefix(g.URL, "https://www.igdb.com/") {
+		c.URL = g.URL
 	}
 	if g.FirstReleaseDate > 0 {
 		c.ReleaseDate = provider.Date(time.Unix(g.FirstReleaseDate, 0).UTC().Format("2006-01-02"))
@@ -165,7 +169,7 @@ func (g game) candidate() provider.Candidate {
 	return c
 }
 
-const searchFields = "name,first_release_date,summary,cover.image_id,platforms.name,platforms.abbreviation"
+const searchFields = "name,first_release_date,summary,cover.image_id,platforms.name,platforms.abbreviation,url"
 
 // Search finds games by name.
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
@@ -201,6 +205,9 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	}
 	g := games[0]
 	ids := map[string]any{"igdb": g.ID}
+	if c := g.candidate(); c.URL != "" {
+		ids["igdb_url"] = c.URL
+	}
 	for _, eg := range g.ExternalGames {
 		if eg.Source == steamSource && eg.UID != "" {
 			ids["steam"] = eg.UID

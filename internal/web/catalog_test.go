@@ -13,6 +13,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
 )
 
 // fakeSource is a provider with two shows and a movie. Like TMDB, it
@@ -203,4 +204,177 @@ func TestReviewSearchInCatalan(t *testing.T) {
 	page = en.get(ig + "?q=paper")
 	contains(t, "English review search", page, `<span class="title">Paper Moons`)
 	lacks(t, "English review search", page, "Llunes")
+}
+
+// listSource is a provider that finds the same candidates for any query,
+// or fails with err; searches counts its searches.
+type listSource struct {
+	id       string
+	types    []string
+	cands    []provider.Candidate
+	err      error
+	panics   bool
+	searches int
+}
+
+func (l *listSource) ID() string      { return l.id }
+func (l *listSource) Types() []string { return l.types }
+func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	l.searches++
+	if l.panics {
+		panic("an odd response")
+	}
+	return l.cands, l.err
+}
+func (l *listSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	return nil, provider.ErrNotFound
+}
+
+// TestSearchSources: a type more than one provider covers searches the
+// main one unless others are ticked; several at once take turns in the
+// results, and one failing leaves the rest's. Each result links to its
+// page at its provider.
+func TestSearchSources(t *testing.T) {
+	tmdb := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"},
+		{Source: "tmdb", ID: "102", Type: "movie", Title: "Northbound Again"},
+	}}
+	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"},
+	}}
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{tmdb, ani}})
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+
+	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
+	page := c.get("/add?type=movie")
+	contains(t, "unsearched", page, `type="checkbox" name="src" value="tmdb" checked`, `type="checkbox" name="src" value="anilist">`)
+	page = c.get("/add?type=movie&q=north")
+	contains(t, "main only", page, "Northbound Again", tmdbLink, `value="anilist">`)
+	lacks(t, "main only", page, "The Movie")
+	if ani.searches != 0 {
+		t.Errorf("AniList searched %d times unasked", ani.searches)
+	}
+
+	page = c.get("/add?type=movie&q=north&src=tmdb&src=anilist")
+	contains(t, "both", page, `value="tmdb" checked`, `value="anilist" checked`, tmdbLink,
+		`<a href="https://anilist.co/anime/9001" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
+	first, second, third := strings.Index(page, ">Northbound<"), strings.Index(page, "The Movie"), strings.Index(page, "Northbound Again")
+	if first < 0 || !(first < second && second < third) {
+		t.Errorf("results not in turns: %d %d %d", first, second, third)
+	}
+
+	ani.err = provider.ErrRateLimited
+	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
+	contains(t, "one failed", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
+	page = c.get("/add?type=movie&q=north&src=anilist")
+	contains(t, "only one, failed", page, `value="anilist" checked`, "<details open>")
+	lacks(t, "only one, failed", page, "couldn&#39;t be searched", "Northbound")
+
+	ani.panics, ani.err = true, nil
+	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
+	contains(t, "one panicked", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
+}
+
+func TestLikelyEntry(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "1", Type: "movie", Title: "Paper Moons", ReleaseDate: "2022"},
+		{Source: "anilist", ID: "2", Type: "movie", Title: "Paper Moons", ReleaseDate: "1990"},
+		{Source: "anilist", ID: "3", Type: "movie", Title: "Paper Moons: The Return", ReleaseDate: "2022"},
+		{Source: "anilist", ID: "4", Type: "movie", Title: "Harbor", ReleaseDate: "2020"},
+	}}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{ani}})
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	moons := c.post("/add", form("type", "movie", "title", "Paper Moons", "release_y", "2021", "then", "none"))
+
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(t.Context(), alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{Type: "movie", Title: "Harbor", ReleaseDate: "2020", Source: "anilist",
+		ExternalIDs: map[string]any{"anilist": 99}}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	page := c.get("/add?type=movie&q=paper")
+	if n := strings.Count(page, `<a href="`+moons+`">`); n != 1 {
+		t.Errorf("%d results point at the entry, want the one close in year with the same title", n)
+	}
+	contains(t, "the hint", page, "You may already have this: Paper Moons")
+	if strings.Count(page, "You may already have this") != 1 {
+		t.Error("another work at the same provider, a remake or a sequel is hinted too")
+	}
+}
+
+// slowSource answers once released.
+type slowSource struct {
+	listSource
+	release chan struct{}
+}
+
+func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	l.searches++
+	select {
+	case <-l.release:
+		return l.cands, l.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
+	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{fast, slow}})
+	// One language: each is its own search, and get would fetch both.
+	c := &client{t: t, h: h, login: alex, lang: "en", ids: testIDs(t, d)}
+
+	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
+	began := time.Now()
+	body := c.get(page)
+	if took := time.Since(began); took > searchGrace+2*time.Second {
+		t.Errorf("waited %s for the slow provider", took)
+	}
+	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-search-pending`, "Check again", "src=anilist")
+	lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
+
+	close(slow.release)
+	eventually := time.Now().Add(5 * time.Second)
+	for !strings.Contains(body, "The Movie") && time.Now().Before(eventually) {
+		body = c.get(page)
+	}
+	contains(t, "once answered", body, "Northbound", "The Movie")
+	lacks(t, "once answered", body, "still searching", `data-search-pending`)
+	if slow.searches != 1 {
+		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
+	}
 }

@@ -4,13 +4,7 @@
 <form method="get" action="/add" class="stack">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
   {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true}}
-  {{$cur := .Data.Source}}
-  {{with .Data.Sources}}{{if gt (len .) 1}}
-  <fieldset class="chips">
-    <legend>{{t "add.source"}}</legend>
-    {{range .}}<label class="chip"><input type="radio" name="src" value="{{.ID}}"{{if eq .ID $cur}} checked{{end}}><span>{{t (printf "provider.%s" .ID)}}</span></label>{{end}}
-  </fieldset>
-  {{end}}{{end}}
+  {{template "source_choice" dict "Sources" .Data.Sources "Picked" .Data.Picked}}
   <div class="inline-form">
     <input type="search" name="q" value="{{$q}}" placeholder="{{t "work.title"}}" aria-label="{{t "work.title"}}" autocomplete="off" autofocus>
     <button class="primary">{{t "action.search"}}</button>
@@ -18,16 +12,22 @@
 </form>
 
 {{with .Data.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
+<div data-search-status>
 {{with .Data.Problem}}<p class="muted" role="status">{{t .}}</p>{{end}}
+{{template "source_failed" .Data.Failed}}
+{{template "source_pending" .Data}}
+</div>
 
+<div data-search-results>
 {{with .Data.Results}}
 <ul class="rows results">
   {{range .}}
-  <li class="row{{if $.Data.Pictures}} pictured{{end}}">
+  <li class="row{{if $.Data.Pictures}} pictured{{end}}" data-result="{{.Source}}:{{.ID}}">
     {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else if $.Data.Pictures}}<span class="thumb"></span>{{end}}
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
-    <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{t (printf "provider.%s" .Source)}}</span>
+    <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
     {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+    {{with .Likely}}<p class="muted"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}
     {{if $shared}}
     <div class="actions"><a class="button small{{if not .EntryID}} primary{{end}}" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{if .EntryID}}{{t "add.in_library"}}{{else}}{{t "share.pick"}}{{end}}</a></div>
     {{else if .EntryID}}
@@ -53,6 +53,7 @@
   {{with .Data.Next}}<a class="button small" href="{{.}}" rel="next">{{t "add.next"}}</a>{{end}}
 </nav>
 {{end}}
+</div>
 
 {{/* Folded away unless it's the only way forward: after a failed save
    (its message is inside), while the provider fails, or for a type no
