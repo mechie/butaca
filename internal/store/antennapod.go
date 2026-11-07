@@ -28,8 +28,7 @@ import (
 // and adds only the activity rows. A podcast in the catalog but not in
 // the library (same feed URL) gets an entry on that work. Anything else
 // becomes a custom work, with what matching needs in metadata.antennapod
-// (KeepHints: the author, the website, and the feed URL unless it looks
-// private).
+// (KeepHints: the author, the website and the feed URL).
 
 // AntennaPodReport says what an import did (or, dry, would do).
 type AntennaPodReport struct {
@@ -232,12 +231,7 @@ func (im *apImport) podcast(p antennapod.Podcast, rep *AntennaPodReport) (Antenn
 		row.Found = "catalog"
 		if workID == 0 {
 			row.Found = "new"
-			h := KeepHints{Creator: p.Author, Links: links(p.Link), Uncertain: p.TitleScrubbed}
-			if p.Shareable() {
-				// A private feed's URL carries its token: it stays in
-				// the refs, and matching searches by title instead.
-				h.FeedURL = p.URL
-			}
+			h := KeepHints{Creator: p.Author, Links: links(p.Link), Uncertain: p.TitleScrubbed, FeedURL: p.URL}
 			hints, _ := json.Marshal(map[string]any{"antennapod": h})
 			if workID, err = im.exec(`INSERT INTO works (type, title, is_custom, metadata, created_by) VALUES ('podcast', ?, 1, ?, ?)`,
 				p.Title, string(hints), im.user); err != nil {
@@ -348,6 +342,12 @@ func links(link string) []string {
 
 // normTitle compares podcast titles: case and spacing don't matter.
 func normTitle(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
+
+// SameFeed reports whether two URLs name the same feed (normFeedURL).
+func SameFeed(a, b string) bool {
+	n := normFeedURL(a)
+	return n != "" && n == normFeedURL(b)
+}
 
 // normFeedURL compares feed URLs: scheme, host case, "www." and a
 // trailing slash don't matter.

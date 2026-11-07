@@ -45,8 +45,9 @@ opening the database.
 -rollback: trashes what AntennaPod imports added, after a snapshot.
 
 -match: queues LOGIN's imported custom works for matching, as
-butaca import keep -match does (both imports' works). Podcasts are looked
-up on Podcast Index by feed URL first (unless the URL looks private).
+butaca import keep -match does (both imports' works). Podcasts are searched
+by title; a result with the same feed URL is a sure match. The URL itself
+is never sent.
 `
 
 func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {

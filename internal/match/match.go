@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
@@ -149,15 +148,6 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	if len(sources) == 0 {
 		return m.Store.SetMatchReview(ctx, j.UserID, mt.ID, nil, NoProvider)
 	}
-	if mt.Hints.FeedURL != "" {
-		found, err := m.byFeedURL(ctx, sources, mt.Hints.FeedURL)
-		if err != nil {
-			return err
-		}
-		if found != nil {
-			return m.decide(ctx, j.UserID, mt, []store.MatchCandidate{*found})
-		}
-	}
 	queries := searchable(&mt)
 	subject := SubjectOf(mt)
 	var cands []store.MatchCandidate
@@ -173,6 +163,11 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 			}
 			if err != nil && !errors.Is(err, provider.ErrNotFound) && !provider.Rejected(err) {
 				return fmt.Errorf("%s search: %w", src.ID(), err)
+			}
+			if i := slices.IndexFunc(found, func(c provider.Candidate) bool { return sameFeed(c, mt.Hints.FeedURL) }); i >= 0 {
+				mc := candidate(found[i])
+				mc.Score = 1
+				return m.decide(ctx, j.UserID, mt, []store.MatchCandidate{mc})
 			}
 			for _, c := range found {
 				key := c.Source + ":" + c.ID
@@ -212,37 +207,11 @@ func searchable(mt *store.Match) []string {
 	return queries
 }
 
-// FeedLookup is a podcast source that can find a podcast by its feed
-// URL (Podcast Index).
-type FeedLookup interface {
-	ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error)
-}
-
-// byFeedURL looks a podcast's feed up at the sources that can: the same
-// feed is the same podcast, so a hit is a sure match (score 1). Nil if
-// none knows it, or if the URL isn't safe to send: hints stored by an
-// older import are checked here too.
-func (m *Matcher) byFeedURL(ctx context.Context, sources []provider.Source, feedURL string) (*store.MatchCandidate, error) {
-	if !antennapod.ShareableURL(feedURL) {
-		return nil, nil
-	}
-	for _, src := range sources {
-		fl, ok := src.(FeedLookup)
-		if !ok {
-			continue
-		}
-		c, err := fl.ByFeedURL(ctx, feedURL)
-		if errors.Is(err, provider.ErrNotFound) || provider.Rejected(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s feed lookup: %w", src.ID(), err)
-		}
-		mc := candidate(c)
-		mc.Score = 1
-		return &mc, nil
-	}
-	return nil, nil
+// sameFeed reports whether a search result is the feed itself, which
+// makes it a sure match. Feed URLs can hold a token, so this is compared
+// here and the URL is never sent to a provider.
+func sameFeed(c provider.Candidate, feedURL string) bool {
+	return slices.ContainsFunc(c.FeedURLs, func(u string) bool { return store.SameFeed(u, feedURL) })
 }
 
 // decide accepts a match's best candidate or leaves the match in review.

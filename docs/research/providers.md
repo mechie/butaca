@@ -241,15 +241,12 @@ docs.hardcover.app itself blocks non-browser clients.
 - Limits: none published. The [Terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md)
   say they set and enforce limits at their discretion and ask you not to
   circumvent them.
-- Useful endpoints: `/search/byterm`, `/search/bytitle`, `/podcasts/byfeedurl`
-  (matching AntennaPod imports, which know each podcast's feed URL),
+- Useful endpoints: `/search/byterm` (results carry `url` and `originalUrl`,
+  compared locally with an AntennaPod import's feed URL), `/search/bytitle`,
   `/podcasts/byitunesid`.
-- `/podcasts/byfeedurl` answers a feed it doesn't know with **HTTP 400**,
-  `{"status":"false","description":"Feed url not found."}`, whether the URL
-  is well formed or not (checked 2026-11-06 with invented URLs); an unknown
-  ID at `/podcasts/byfeedid` is a 200 with an empty list. Butaca takes that
-  400 for "not found". A private feed URL must never reach this endpoint
-  (`docs/decisions.md`, "AntennaPod import").
+- Butaca doesn't call `/podcasts/byfeedurl`: feed URLs can hold a token
+  (`docs/decisions.md`, "AntennaPod import"). It answers an unknown feed with
+  HTTP 400, `"Feed url not found."` (checked 2026-11-06 with invented URLs).
 
 ## BoardGameGeek
 

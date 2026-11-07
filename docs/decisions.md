@@ -483,22 +483,18 @@ show-level: per podcast one pass, plus an activity row per year listened.
   entry; anything else is a custom work with `metadata.antennapod` hints
   (author, website, feed URL).
 - **Matching** reuses the Keep matching (`-match` on either import queues
-  both imports' works). A podcast with a feed URL is first looked up with
-  Podcast Index's `/podcasts/byfeedurl` (through its client): a hit is the
-  same feed, accepted with score 1; a miss falls back to the title search.
-- **Private feeds aren't sent** (`antennapod.ShareableURL`, checked at
-  import and again just before the lookup, so hints an older import stored
-  aren't sent either). Private feeds carry their token in user info, the
-  query string or the path, in no fixed shape, so a list of known shapes
-  would always miss some. The rule is broad instead: besides user info, a
-  query or a fragment, it refuses a path or first host label with a word
-  like `private` or `members`, an email address, and any path segment that
-  looks random (16+ hex digits, UUIDs included; a run of 20+ letters and
-  digits with a digit; a run of 32+ of either). The errors cost differently:
-  refusing a public feed costs a title search and perhaps a review, while
-  sending a private one gives a credential away for good. So public feeds
-  with long IDs are refused too, except on hosts known to publish public
-  hex IDs (Omny, Acast), and a token under those lengths still gets through.
+  both imports' works): a title search. A result whose feed URL
+  (`url` or `originalUrl`) is the podcast's own is the same feed, accepted
+  with score 1 even among same-named shows.
+- **Feed URLs are never sent to a provider.** Private feeds carry their
+  token in user info, the query string or the path, in no fixed shape, and
+  a short token looks just like a public feed's short ID, so no check of a
+  URL's looks can tell them apart. Comparing search results locally needs
+  no such check. On a real backup checked on 2026-11-06, title search found
+  nearly every podcast's own feed. The cost is that a renamed podcast, or
+  a title too generic for the top results, goes to review rather than
+  matching by itself. The URL stays in the database and the export
+  (`source_ref`, hints), which are the user's own.
 - **Emails in titles aren't sent or stored.** Some private feeds put the
   subscriber's address in their title. The import drops it with its
   "(private feed for ...)", and the work goes to review, since what's left
