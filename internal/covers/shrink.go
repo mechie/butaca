@@ -11,7 +11,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"iter"
-	"runtime"
+	"runtime/debug"
 	"sync"
 
 	"golang.org/x/image/draw"
@@ -58,13 +58,17 @@ func Shrink(body []byte) (cover, thumb []byte, err error) {
 	}
 	decodeMu.Lock()
 	defer decodeMu.Unlock()
+	f := max(cfg.Width, cfg.Height) / reduceTo
+	if f >= 2 {
+		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
+	}
 	img, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrImage, err)
 	}
-	if f := max(cfg.Width, cfg.Height) / reduceTo; f >= 2 {
+	if f >= 2 {
 		img = reduce(img, f)
-		runtime.GC() // the scaler below reuses the decoded image's memory instead of adding to it
+		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
 	}
 	orientation := 1
 	if format == "jpeg" {

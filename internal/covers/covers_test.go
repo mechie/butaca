@@ -1,6 +1,7 @@
 package covers
 
 import (
+	"context"
 	"errors"
 	"image/color"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/provider"
 )
@@ -242,6 +244,66 @@ func TestPreview(t *testing.T) {
 	}
 	if _, err := s.Preview(t.Context(), "https://evil.example/ok.png", "tmdb"); !errors.Is(err, ErrHost) {
 		t.Errorf("other host: %v", err)
+	}
+}
+
+// However many hosts are involved, two images at a time are in memory.
+// Others wait without holding a body, for as long as their context allows.
+func TestSlots(t *testing.T) {
+	arrived := make(chan struct{}, 8)
+	proceed := make(chan struct{})
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-proceed
+		w.Write(png)
+	})
+	hosts := []string{"image.tmdb.org", "images.igdb.com", "s4.anilist.co", "assets.hardcover.app"}
+	errs := make(chan error, len(hosts))
+	for _, host := range hosts {
+		go func() {
+			_, err := s.Preview(t.Context(), "https://"+host+"/a.png", "tmdb")
+			errs <- err
+		}()
+	}
+	<-arrived
+	<-arrived
+	impatient, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := s.Download(impatient, "https://comicvine.gamespot.com/a.png", "comicvine"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("no slot free: %v", err)
+	}
+	if n := len(arrived); n != 0 {
+		t.Errorf("%d more requests went out with both slots taken", n)
+	}
+	close(proceed)
+	for range hosts {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if len(s.slots) != 0 {
+		t.Errorf("%d slots still taken", len(s.slots))
+	}
+}
+
+// A host that hangs gives its slot up rather than blocking every other cover.
+func TestSlotHold(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	s.slotHold = 20 * time.Millisecond
+	for range slots + 1 {
+		if _, err := s.Preview(t.Context(), "https://image.tmdb.org/a.png", "tmdb"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("hung host: %v", err)
+		}
+	}
+	if len(s.slots) != 0 {
+		t.Errorf("%d slots still taken", len(s.slots))
 	}
 }
 

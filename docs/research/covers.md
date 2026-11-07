@@ -79,7 +79,7 @@ the 8 MB cap as well. The app itself wasn't run in these containers.
 
 | Image | File | Decoder needs | Before: peak, at 128 MiB | After, at 128 MiB |
 | --- | --- | --- | --- | --- |
-| 6478×4673 JPEG, baseline 4:2:0 | 0.5 MB | 1.5 B/px, 45 MB | 134 MB, killed | 102 MB |
+| 6478×4673 JPEG, baseline 4:2:0 | 0.5 MB | 1.5 B/px, 45 MB | 134 MB, killed | 101 MB |
 | Same, progressive 4:2:0 | 0.1 MB | 7.5 B/px | 312 MB, killed | refused |
 | Same, progressive 4:4:4 | 0.2 MB | 15 B/px | 534 MB, killed | refused |
 | 6300×6300 PNG, 8-bit RGBA | 0.9 MB | 4 B/px | 274 MB, killed | refused |
@@ -87,10 +87,26 @@ the 8 MB cap as well. The app itself wasn't run in these containers.
 | 6300×6300 PNG, 16-bit gray | 0.5 MB | 2 B/px | 196 MB, killed | refused |
 | 1×40,000,000 PNG, gray | 77 KB | 1 B/px | 3.8 GB, killed | 94 MB |
 | 3500×3500 PNG, 8-bit RGBA (at the budget) | 0.3 MB | 4 B/px | not run | 106 MB |
-| 2000×3200 JPEG, progressive 4:2:0 (at the budget) | 18 KB | 7.5 B/px | not run | 104 MB |
-| 2400×2500 PNG, interlaced RGBA (at the budget) | 46 KB | 8 B/px | not run | 105 MB |
-| 6324×6324 PNG, gray | 0.2 MB | 1 B/px | not run | 98 MB |
-| 1630×1630 PNG of noise (near the body cap) | 7.8 MB | 4 B/px | not run | 86 MB |
+| 2000×3200 JPEG, progressive 4:2:0 (at the budget) | 18 KB | 7.5 B/px | not run | 103 MB |
+| 2400×2500 PNG, interlaced RGBA (at the budget) | 46 KB | 8 B/px | not run | 104 MB |
+| 6324×6324 PNG, gray | 0.2 MB | 1 B/px | not run | 97 MB |
+| 1630×1630 PNG of noise (near the body cap) | 7.8 MB | 4 B/px | not run | 81 MB |
+
+Bursts through `Store.Preview`, each from its own host and all at once, in
+the same container with 40 MiB allocated first. The test's own TLS server ran
+in that process too, so these overstate a little. Five runs of each with the
+final code; before slots, any of these could be killed.
+
+| Burst | Peak | Time |
+| --- | --- | --- |
+| 200 PNGs of 1 MB | 118–121 MB | 7.5 s |
+| 30 PNGs of 7.8 MB | 98 MB | 5.5 s |
+| 8 JPEGs of 30 megapixels | 102 MB | 11 s |
+| 8 PNGs at the budget | 105 MB | 5 s |
+
+The container is killed at about 134 MB. The 8 JPEGs take longer than the
+10 seconds `/add/thumb` waits, so the last of such a burst would show no
+picture.
 
 - **Why peaks beat the pixels.** `draw.CatmullRom.Scale` allocates a buffer of
   `output width × source height × 32 bytes`, which is what makes a 77 KB

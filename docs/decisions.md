@@ -17,13 +17,28 @@ image is untrusted input.
   Going over is `ErrImage`, so the job gives up at once. 40 megapixels stays
   as the limit on time.
 - **Images with a side of 1,600 px or more are box-averaged first**
-  (`covers.reduce`, a whole-number factor, longest side 800–1,599), and the
-  decoded image is dropped with a forced GC before scaling. A budget alone
+  (`covers.reduce`, a whole-number factor, longest side 800–1,599). A budget alone
   couldn't work: x/image's Catmull-Rom scaler allocates 32 bytes per output
   column per source row, 60 MB on top of the 45 MB of pixels for the
   30-megapixel JPEG, and 1.3 GB for a 1×40,000,000 PNG of 77 KB. The result
   looks the same and is quicker. Very wide or tall images lose some
   thumbnail resolution, since the factor follows the longest side.
+- **Memory goes back to the OS around each large image**
+  (`debug.FreeOSMemory`, before decoding and before scaling). With the
+  default `GOGC`, the last image's garbage was still there when the next
+  decode began, and a plain `runtime.GC()` still got killed in 1 of 20 runs:
+  it frees memory without returning it, so a download landing in the gap sent
+  the next decode to fresh pages. `GOMEMLIMIT` added nothing on top of this,
+  so the deployment's settings don't change.
+- **Two images at a time, across all hosts** (`covers.Store` slots, held from
+  before the download until the image is shrunk). `decodeMu` only ever
+  serialised decoding, so bodies waiting for it piled up in memory, and the
+  per-host limits don't help when podcast artwork comes from many hosts.
+  Waiting holds no body and respects the caller's context, so in a burst
+  some search pictures run out their 10 seconds and show nothing. A slot
+  allows a fetch one minute, so a hanging or rate-limited host can't keep it:
+  a cover job that would have sat out a long `Retry-After` now fails and
+  retries with the usual backoff.
 - **Budget, not a bigger limit**: raising `mem_limit` would still leave
   the size of the worst image up to whoever serves it. What the budget gives
   up: RGBA PNGs over about 12.5 megapixels, progressive JPEGs over about 6.7,
