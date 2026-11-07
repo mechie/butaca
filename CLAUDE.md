@@ -2,7 +2,7 @@
 
 Self-hosted, single-binary tracker for everything you watch, read, play and
 listen to: Go + SQLite + server-rendered HTML (a little plain JavaScript,
-no htmx yet), installed on a phone as a PWA, reachable over a tailnet only.
+no htmx), installed on a phone as a PWA, reachable over a tailnet only.
 
 **If `private/` exists, read `private/CLAUDE.md` first.** It holds the
 owner's spec, data and machine details, which are deliberately kept out of
@@ -86,6 +86,12 @@ When in doubt, put it in `private/`.
   `github.com/ncruces/go-sqlite3`.
 - **No Node, no npm, no build step** for the frontend. Pages must work
   without JavaScript.
+- **No tap looks dead.** With JavaScript, forms show they're working on
+  their own; a search that keeps most of the page redraws its regions
+  (`data-swap`), and anything under way refreshes itself (`data-poll`,
+  with its by-hand link marked `data-fallback`). Skip a step that has
+  nothing to decide rather than showing it. Links to other sites take
+  `target="_blank" rel="noreferrer"` (the route sweep checks).
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
   the English message to `internal/i18n/en.go` and its Catalan
   translation to `ca.go` (tests fail on unknown IDs, on an ID missing
