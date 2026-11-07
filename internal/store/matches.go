@@ -71,6 +71,7 @@ type MatchCandidate struct {
 	Hint          string     `json:"hint,omitempty"`
 	Overview      string     `json:"overview,omitempty"`
 	CoverURL      string     `json:"cover_url,omitempty"`
+	URL           string     `json:"url,omitempty"` // provider.Candidate.URL
 	Score         float64    `json:"score"`
 }
 

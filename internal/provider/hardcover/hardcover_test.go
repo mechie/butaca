@@ -70,10 +70,11 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("%d results (box set should be dropped): %+v", len(got), got)
 	}
 	b := got[0]
-	if b.ID != "501" || b.ReleaseDate != "2019-09-10" || b.Hint != "Ada Quill · Orbit Cycle" || !strings.HasPrefix(b.CoverURL, "https://assets.hardcover.app/") {
+	if b.ID != "501" || b.ReleaseDate != "2019-09-10" || b.Hint != "Ada Quill · Orbit Cycle" || !strings.HasPrefix(b.CoverURL, "https://assets.hardcover.app/") ||
+		b.URL != "https://hardcover.app/books/the-long-orbit" {
 		t.Errorf("first %+v", b)
 	}
-	if got[1].ReleaseDate != "2015" || got[1].CoverURL != "" {
+	if got[1].ReleaseDate != "2015" || got[1].CoverURL != "" || got[1].URL != "" {
 		t.Errorf("second %+v", got[1])
 	}
 }
@@ -84,7 +85,8 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Hint != "Ada Quill · Orbit Cycle" || w.ExternalIDs["hardcover"] != 501 || w.ExternalIDs["hardcover_series"] != 77 || len(w.Raw) == 0 {
+	if w.Hint != "Ada Quill · Orbit Cycle" || w.ExternalIDs["hardcover"] != 501 || w.ExternalIDs["hardcover_series"] != 77 || len(w.Raw) == 0 ||
+		w.URL != "https://hardcover.app/books/the-long-orbit" {
 		t.Errorf("%+v %v", w.Candidate, w.ExternalIDs)
 	}
 	if got := Describe(w.Raw); got == "" || got != w.Overview {

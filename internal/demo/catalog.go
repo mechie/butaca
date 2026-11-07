@@ -356,11 +356,13 @@ func (g igdbGame) work() catalogWork {
 		}
 		hint += p[1]
 	}
+	page := fmt.Sprintf("https://www.igdb.com/games/demo-%d", g.ID)
 	game := map[string]any{
 		"id": g.ID, "name": g.Name, "first_release_date": t.Unix(), "summary": g.Summary,
 		"cover": map[string]any{"image_id": fmt.Sprintf("co%x", g.ID)}, "platforms": plats,
+		"url": page,
 	}
-	ids := map[string]any{"igdb": g.ID}
+	ids := map[string]any{"igdb": g.ID, "igdb_url": page}
 	if g.Steam != 0 {
 		// IGDB's uid is text; Fetch keeps it as it comes.
 		game["external_games"] = []any{

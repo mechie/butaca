@@ -136,7 +136,8 @@ func TestReviewQueue(t *testing.T) {
 	// Search again: Paper Moons is in the library already, so picking it
 	// merges the two.
 	found := alexC.get(igPath + "?q=paper")
-	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`)
+	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`,
+		`<a href="https://www.themoviedb.org/tv/201" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`)
 	next := alexC.post(igPath+"/pick", form("source", "tmdb", "work", "201", "score", "0.4"))
 	if !strings.HasPrefix(next, "/review/") || next == igPath {
 		t.Errorf("after picking: %s", next)
@@ -171,5 +172,38 @@ func TestReviewQueue(t *testing.T) {
 	// A decided match takes no more picks.
 	if w := alexC.req(http.MethodPost, "/review/"+alexC.id(left[0])+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
 		t.Errorf("picked for a decided match: %d", w.Code)
+	}
+}
+
+func TestTypeChangeSearchesAgain(t *testing.T) {
+	c, _, st, u := reviewSetup(t)
+	ctx := t.Context()
+	inReview, err := st.Matches(ctx, u, store.MatchReview, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(inReview, func(m store.Match) bool { return m.Type == "book" })
+	if i < 0 {
+		t.Fatal("no book in review")
+	}
+	m := inReview[i]
+	item := "/review/" + c.ids.Encode(m.ID)
+	entry := "/entries/" + c.ids.Encode(m.EntryID)
+	contains(t, "the way to the form", c.get(item), entry+"/edit")
+
+	c.post(entry+"/edit", form("title", m.Title, "type", "comic"))
+	got, err := st.Match(ctx, u, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.MatchPending || got.Type != "comic" {
+		t.Errorf("after the change: %s, %s", got.Status, got.Type)
+	}
+	var waiting int
+	if err := st.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE done_at IS NULL AND payload ->> '$.match_id' = ?`, m.ID).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	if waiting != 1 {
+		t.Errorf("%d jobs waiting for the match", waiting)
 	}
 }

@@ -273,7 +273,7 @@ var tourScript = `(() => {
 			if (!target) continue;
 		}
 		if (el.matches("a") && el.parentElement && el.parentElement.matches("p, li, td, dd, span") &&
-			el.parentElement.textContent.trim() !== el.textContent.trim()) continue;
+			el.parentElement.textContent.trim() !== el.textContent.trim() && !el.closest(".results")) continue;
 		// A chart's bars and segments link too, but each figure also has a
 		// text link of full size (its label, or "The numbers").
 		if (el.closest("svg")) continue;

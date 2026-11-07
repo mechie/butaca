@@ -93,7 +93,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Entry"] = e
 	} else {
-		data["Work"] = work
+		data["Work"], data["Page"] = work, resultPage(work.Source, work.Type, work.ID, work.URL)
 	}
 	names, err := s.store.PeopleNames(r.Context(), userID(r))
 	if err != nil {

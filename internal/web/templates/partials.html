@@ -152,3 +152,27 @@ the same places. dict: Types, Input ("radio" or "checkbox"), Checked
   {{- $d := .}}{{range .Types}}<label class="chip c-{{.}}"><input type="{{$d.Input}}" name="type" value="{{.}}"{{if $d.Required}} required{{end}}{{if inList . $d.Checked}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
 </fieldset>
 {{end}}
+
+{{/* The providers a search can ask, as checkboxes: one or more. Picked
+   holds the IDs searched (or to search by default). */}}
+{{define "source_choice"}}{{$picked := .Picked}}
+{{with .Sources}}{{if gt (len .) 1}}
+<fieldset class="chips">
+  <legend>{{t "add.source"}}</legend>
+  {{range .}}<label class="chip"><input type="checkbox" name="src" value="{{.ID}}"{{if index $picked .ID}} checked{{end}}><span>{{t (printf "provider.%s" .ID)}}</span></label>{{end}}
+</fieldset>
+{{end}}{{end}}
+{{end}}
+
+{{/* Providers whose search failed while others answered. */}}
+{{define "source_failed"}}{{range .}}<p class="muted" role="status">{{t "add.source_failed" (t (printf "provider.%s" .))}}</p>{{end}}{{end}}
+
+{{/* Providers still searching; app.js fills their results in, and the link
+is the way without JavaScript. dict or page data: Pending, Again. */}}
+{{define "source_pending"}}{{if .Pending}}<div data-search-pending>
+{{range .Pending}}<p class="muted" role="status">{{t "add.source_pending" (t (printf "provider.%s" .))}}</p>{{end}}
+<p data-search-again><a href="{{.Again}}">{{t "add.check_again"}}</a></p>
+</div>{{end}}{{end}}
+
+{{/* A search result's provider, linked to its page there when it has one. */}}
+{{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}

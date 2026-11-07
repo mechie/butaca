@@ -225,6 +225,23 @@ func TestCoreLoop(t *testing.T) {
 	contains(t, "history", c.get(entry+"/history"), "Added", "Changed", "score")
 }
 
+func TestEditType(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	contains(t, "custom work's edit form", c.get(entry+"/edit"), `name="type" value="show"`)
+
+	c.post(entry+"/edit", form("title", "Northbound", "type", "show"))
+	contains(t, "after the change", c.get(entry), "Show")
+
+	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "progress", "E3"))
+	w := c.req(http.MethodPost, entry+"/edit", form("title", "Northbound", "type", "movie"))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a type that hides the pass's progress: %d", w.Code)
+	}
+	contains(t, "refused, with the pick kept", w.Body.String(), `value="movie" checked`, "doesn&#39;t keep")
+	contains(t, "unchanged", c.get(entry), "Show")
+}
+
 func TestEditAndTrash(t *testing.T) {
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))

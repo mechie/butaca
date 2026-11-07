@@ -124,7 +124,7 @@ func TestHistoryOfSharedWork(t *testing.T) {
 	// Alex's imported custom work, renamed, then matched in place: it is
 	// now the catalog's TMDB 101.
 	nb := importedMatches(t, s, alex)["Northbound"]
-	check(t, s.UpdateEntry(ctx, alex, nb.EntryID, EntryEdit{Title: "Northbound, watched with Sam"}))
+	must[*QueuedMatch](t)(s.UpdateEntry(ctx, alex, nb.EntryID, EntryEdit{Title: "Northbound, watched with Sam"}))
 	must[AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, CatalogWork{
 		Type: "movie", Title: "Northbound", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101},
 	}, "auto", 1))

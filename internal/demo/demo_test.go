@@ -129,6 +129,7 @@ var features = []struct{ name, query string }{
 	{"a BoardGameGeek game", `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' IS NOT NULL AND metadata ->> '$.type' = 'boardgame'`},
 	{"a BoardGameGeek expansion", `SELECT count(*) FROM works WHERE metadata ->> '$.type' = 'boardgameexpansion'`},
 	{"a custom work", `SELECT count(*) FROM works WHERE is_custom AND parent_id IS NULL AND deleted_at IS NULL`},
+	{"a custom work whose type was changed", `SELECT count(*) FROM change_log WHERE table_name = 'works' AND op = 'update' AND before ->> '$.type' <> after ->> '$.type'`},
 	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
 	// What provider works carry.
 	{"a Catalan title", `SELECT count(*) FROM works WHERE titles ->> '$.ca' IS NOT NULL`},
@@ -178,6 +179,7 @@ var features = []struct{ name, query string }{
 	{"a series", `SELECT count(*) FROM collections WHERE kind = 'series' AND user_id IS NOT NULL`},
 	{"a franchise", `SELECT count(*) FROM collections WHERE kind = 'franchise'`},
 	{"a creator", `SELECT count(*) FROM collections WHERE kind = 'creator'`},
+	{"a game with its IGDB page", `SELECT count(*) FROM works WHERE external_ids ->> '$.igdb_url' IS NOT NULL`},
 	{"a custom collection with notes", `SELECT count(*) FROM collections WHERE kind = 'custom' AND notes IS NOT NULL`},
 	{"a person with notes", `SELECT count(*) FROM people WHERE notes IS NOT NULL AND deleted_at IS NULL`},
 	{"an alias", `SELECT count(*) FROM person_aliases`},
@@ -198,6 +200,7 @@ var features = []struct{ name, query string }{
 	{"a match accepted by the user", `SELECT count(*) FROM matches WHERE status = 'accepted' AND decided_by = 'user'`},
 	{"a match kept custom", `SELECT count(*) FROM matches WHERE status = 'kept_custom'`},
 	{"a match failed", `SELECT count(*) FROM matches WHERE status = 'failed' AND error IS NOT NULL`},
+	{"a review candidate with its page by slug", `SELECT count(*) FROM matches m, json_each(m.candidates) c WHERE c.value ->> '$.url' IS NOT NULL`},
 	{"a match with a note", `SELECT count(*) FROM matches WHERE status = 'review' AND error IS NOT NULL`},
 	{"an anime match with its seasons proposed", `SELECT count(*) FROM matches WHERE proposal ->> '$.chain' IS NOT NULL`},
 	{"an anime TMDB work to move to AniList", `SELECT count(*) FROM matches WHERE status = 'review' AND hints ->> '$.from_tmdb' = 1`},

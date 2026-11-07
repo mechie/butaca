@@ -67,6 +67,8 @@ Total wall time is well under an hour; matching runs as background jobs
 Checked 2026-10-27. Butaca credits every provider by name with a link in
 Settings → About (A–Z, names only), and each provider work's page links to it at its
 source ("View on …"; not IGDB, whose pages use slugs Butaca doesn't keep).
+Search results and review candidates link to theirs too, by the provider's
+name, IGDB's and Hardcover's from the page or slug their search returns.
 Under that, "Also on" links its pages at other sites Butaca has IDs for
 (IMDb, MyAnimeList, Steam, Apple Podcasts, and TMDB for anime): plain
 links, no API use. Beyond that:

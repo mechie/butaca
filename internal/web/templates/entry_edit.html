@@ -6,6 +6,10 @@
     <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
   <label>{{t "work.original_title"}}
     <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
+  {{if $e.Work.IsCustom}}
+  {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Invalid" (eq .Field "type")}}
+  <p class="muted">{{t "entry.type_hint"}}</p>
+  {{end}}
   {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
   {{if eq $e.Work.Type "board_game"}}
   {{template "score_input" dict "Name" "score" "Value" (.Form.Get "score")}}
