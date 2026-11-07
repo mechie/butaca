@@ -295,6 +295,7 @@ func TestSlotHold(t *testing.T) {
 		case <-release:
 		case <-r.Context().Done():
 		}
+		panic(http.ErrAbortHandler) // a response could reach the client as it hangs up
 	})
 	s.slotHold = 20 * time.Millisecond
 	for range slots + 1 {
