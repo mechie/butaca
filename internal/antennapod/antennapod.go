@@ -59,10 +59,6 @@ func (f Feed) Web() bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
-// Shareable reports whether the feed URL can be sent to a third party
-// (ShareableURL).
-func (f Feed) Shareable() bool { return ShareableURL(f.URL) }
-
 // Read reads the feeds of an AntennaPod backup, never writing to it.
 func Read(ctx context.Context, path string) ([]Feed, error) {
 	d, err := db.OpenImmutable(ctx, path)

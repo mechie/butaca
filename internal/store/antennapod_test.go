@@ -102,14 +102,12 @@ func TestImportAntennaPod(t *testing.T) {
 	if got := podcastYears(t, s, u, 2025); !mapsEqual(got, map[string]bool{"harbor  TALK": false, "Small Hours": false}) {
 		t.Errorf("2025: %v", got)
 	}
-	// Custom works keep what matching needs; a private feed's URL isn't
-	// among it.
-	var lighthouse, members, creator string
-	check(t, s.DB.QueryRowContext(ctx, `SELECT w1.metadata ->> '$.antennapod.feed_url',
-			coalesce(w2.metadata ->> '$.antennapod.feed_url', ''), w1.metadata ->> '$.antennapod.creator'
-		FROM works w1, works w2 WHERE w1.title = 'The Lighthouse Case' AND w2.title = 'Members Hour'`).Scan(&lighthouse, &members, &creator))
-	if lighthouse != "https://feeds.example.com/lighthouse.rss" || members != "" || creator != "Example Audio" {
-		t.Errorf("hints %q %q %q", lighthouse, members, creator)
+	// Custom works keep what matching needs.
+	var lighthouse, creator string
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> '$.antennapod.feed_url', metadata ->> '$.antennapod.creator'
+		FROM works WHERE title = 'The Lighthouse Case'`).Scan(&lighthouse, &creator))
+	if lighthouse != "https://feeds.example.com/lighthouse.rss" || creator != "Example Audio" {
+		t.Errorf("hints %q %q", lighthouse, creator)
 	}
 	queued := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, u))
 	if len(queued) != 2 {

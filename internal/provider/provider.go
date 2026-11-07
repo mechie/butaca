@@ -32,7 +32,8 @@ type Candidate struct {
 	ReleaseDate   fuzzy.Date
 	CoverURL      string
 	Overview      string
-	Hint          string // a short disambiguation, e.g. an author
+	Hint          string   // a short disambiguation, e.g. an author
+	FeedURLs      []string // a podcast's feed, at the URLs the source knows it by
 }
 
 // Work is a fetched work, normalized.
