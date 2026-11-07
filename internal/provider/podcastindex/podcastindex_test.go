@@ -24,6 +24,10 @@ func fake(t *testing.T) *Source {
 			return
 		}
 		file := "feed_missing.json"
+		if r.URL.Path == "/podcasts/byfeedurl" && r.URL.Query().Get("url") != "https://feeds.example.com/small-hours.rss" {
+			w.WriteHeader(http.StatusBadRequest)
+			file = "feed_url_not_found.json"
+		}
 		switch {
 		case r.URL.Path == "/search/byterm":
 			file = "search.json"

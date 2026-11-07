@@ -10,6 +10,7 @@ import (
 	"crypto/sha1" // #nosec G505 -- the API's auth header is a SHA-1
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -113,15 +114,19 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 
 // ByFeedURL finds the podcast whose feed is at feedURL (as an AntennaPod
 // backup names it): provider.ErrNotFound if Podcast Index doesn't know
-// that URL.
+// that URL, which it answers with HTTP 400.
 func (s *Source) ByFeedURL(ctx context.Context, feedURL string) (provider.Candidate, error) {
 	var resp struct {
 		Feed json.RawMessage `json:"feed"`
 	}
-	if _, err := s.get(ctx, "/podcasts/byfeedurl", url.Values{"url": {feedURL}}, fetchTTL, &resp); err != nil {
+	_, err := s.get(ctx, "/podcasts/byfeedurl", url.Values{"url": {feedURL}}, fetchTTL, &resp)
+	var se *provider.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusBadRequest {
+		return provider.Candidate{}, provider.ErrNotFound
+	}
+	if err != nil {
 		return provider.Candidate{}, err
 	}
-	// An unknown URL comes back as an empty list, as an unknown ID does.
 	var f feed
 	if len(resp.Feed) == 0 || resp.Feed[0] != '{' || json.Unmarshal(resp.Feed, &f) != nil || f.ID == 0 {
 		return provider.Candidate{}, provider.ErrNotFound

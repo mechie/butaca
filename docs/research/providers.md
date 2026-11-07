@@ -183,6 +183,9 @@ docs.hardcover.app itself blocks non-browser clients.
   (403 over); by cover ID (`/b/id/<id>-L.jpg`) or OLID they are not. Search
   results carry `cover_i`, so always use cover-ID URLs.
   [Covers API](https://openlibrary.org/dev/docs/api/covers)
+- `search.json` answers a `q` under 3 characters with **HTTP 422** ("Query
+  too short", checked 2026-11-06). Butaca doesn't send those: such a title
+  can only be found at Hardcover, or picked in review.
 
 ## AniList
 
@@ -241,6 +244,12 @@ docs.hardcover.app itself blocks non-browser clients.
 - Useful endpoints: `/search/byterm`, `/search/bytitle`, `/podcasts/byfeedurl`
   (matching AntennaPod imports, which know each podcast's feed URL),
   `/podcasts/byitunesid`.
+- `/podcasts/byfeedurl` answers a feed it doesn't know with **HTTP 400**,
+  `{"status":"false","description":"Feed url not found."}`, whether the URL
+  is well formed or not (checked 2026-11-06 with invented URLs); an unknown
+  ID at `/podcasts/byfeedid` is a 200 with an empty list. Butaca takes that
+  400 for "not found". A private feed URL must never reach this endpoint
+  (`docs/decisions.md`, "AntennaPod import").
 
 ## BoardGameGeek
 

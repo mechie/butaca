@@ -164,20 +164,27 @@ func TestBreaker(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		w.WriteHeader(http.StatusBadRequest)
+		if r.URL.Path == "/rejected" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
 	c, clock := testClient(t, Limits{}, nil)
 	ctx := t.Context()
-	// 404s don't count against the provider.
+	// 404s and rejected requests don't count against the provider.
 	for range 10 {
 		if _, err := c.Do(ctx, Request{URL: srv.URL + "/missing"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("404: %v", err)
 		}
+		if _, err := c.Do(ctx, Request{URL: srv.URL + "/rejected"}); !Rejected(err) {
+			t.Fatalf("422: %v", err)
+		}
 	}
 	for i := range breakAfter {
 		var se *StatusError
-		if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.As(err, &se) || se.Status != 400 {
+		if _, err := c.Do(ctx, Request{URL: srv.URL}); !errors.As(err, &se) || se.Status != 403 {
 			t.Fatalf("failure %d: %v", i, err)
 		}
 	}

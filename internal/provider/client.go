@@ -54,6 +54,14 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s: HTTP %d", e.Provider, e.Status)
 }
 
+// Rejected reports whether the provider turned this request down for what
+// it asked (HTTP 400 or 422): sending it again gets the same answer, and
+// the provider itself is fine.
+func Rejected(err error) bool {
+	var se *StatusError
+	return errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusUnprocessableEntity)
+}
+
 // Limits is a provider's request budget.
 type Limits struct {
 	Interval    time.Duration // minimum time between request starts
@@ -197,9 +205,9 @@ func (c *Client) fetch(ctx context.Context, req Request) ([]byte, error) {
 			return body, nil
 		}
 		if wait < 0 || attempt == maxRetries {
-			// Not worth retrying (or out of tries): a 404 isn't a failure
-			// of the provider.
-			if !errors.Is(err, ErrNotFound) {
+			// Not worth retrying (or out of tries): a 404 or a rejected
+			// request isn't a failure of the provider.
+			if !errors.Is(err, ErrNotFound) && !Rejected(err) {
 				c.failed()
 			}
 			return nil, err
