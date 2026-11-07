@@ -486,8 +486,24 @@ show-level: per podcast one pass, plus an activity row per year listened.
   both imports' works). A podcast with a feed URL is first looked up with
   Podcast Index's `/podcasts/byfeedurl` (through its client): a hit is the
   same feed, accepted with score 1; a miss falls back to the title search.
-  A feed URL with user info or a query string is treated as private (paid
-  feeds carry their token there) and never sent: those match by title.
+- **Private feeds aren't sent** (`antennapod.ShareableURL`, checked at
+  import and again just before the lookup, so hints an older import stored
+  aren't sent either). Private feeds carry their token in user info, the
+  query string or the path, in no fixed shape, so a list of known shapes
+  would always miss some. The rule is broad instead: besides user info, a
+  query or a fragment, it refuses a path or first host label with a word
+  like `private` or `members`, an email address, and any path segment that
+  looks random (16+ hex digits, UUIDs included; a run of 20+ letters and
+  digits with a digit; a run of 32+ of either). The errors cost differently:
+  refusing a public feed costs a title search and perhaps a review, while
+  sending a private one gives a credential away for good. So public feeds
+  with long IDs are refused too, except on hosts known to publish public
+  hex IDs (Omny, Acast), and a token under those lengths still gets through.
+- **Emails in titles aren't sent or stored.** Some private feeds put the
+  subscriber's address in their title. The import drops it with its
+  "(private feed for ...)", and the work goes to review, since what's left
+  may not name it. Matching scrubs it again before searching, for titles
+  already stored; it doesn't rewrite them.
 
 ### 2026-10-28: The refresh sweep
 Beyond the refreshes TMDB's age cap forces, a daily chore queues a small

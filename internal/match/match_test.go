@@ -415,6 +415,53 @@ func podcastFake(title string) *feedFake {
 	}}}
 }
 
+func TestStoredPrivateHintsAreNotSent(t *testing.T) {
+	s := newSetup(t)
+	pi := podcastFake("Harbor Tales")
+	const private = "https://api.substack.com/feed/podcast/1234567/private/9f3Kq7ZxP2mL8vT1bN6cR4wY.rss"
+	const email = "someone@example.com"
+	feedMatch(t, s, pi, "Harbor Tales", private, func(d *sql.DB) {
+		if _, err := d.Exec(`UPDATE works SET title = ?, metadata = json_set(metadata, '$.antennapod.feed_url', ?) WHERE title = 'Harbor Tales'`,
+			"Harbor Tales (private feed for "+email+")", private); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(pi.lookup) != 0 {
+		t.Errorf("sent the private URL: %v", pi.lookup)
+	}
+	if !slices.Equal(pi.searches, []string{"Harbor Tales"}) {
+		t.Errorf("searched for %q", pi.searches)
+	}
+	review, err := s.store.Matches(t.Context(), s.user, store.MatchReview, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(review, func(m store.Match) bool { return strings.Contains(m.Title, "Harbor Tales") }) {
+		t.Errorf("a decisive title hit from a scrubbed title wasn't reviewed: %+v", review)
+	}
+}
+
+func TestEmailTitleGoesToReview(t *testing.T) {
+	for name, title := range map[string]string{
+		"with a show's name": "Harbor Tales (private feed for someone@example.com)",
+		"nothing else":       "someone@example.com",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSetup(t)
+			pi := podcastFake("Harbor Tales")
+			review := feedMatch(t, s, pi, title, "https://feeds.example.com/harbor.rss", nil)
+			for _, q := range pi.searches {
+				if strings.Contains(q, "@") {
+					t.Errorf("sent %q", q)
+				}
+			}
+			if !slices.ContainsFunc(review, func(m store.Match) bool { return !strings.Contains(m.Title, "@") && m.Type == "podcast" }) {
+				t.Errorf("not in review: %+v", review)
+			}
+		})
+	}
+}
+
 func TestRejectedFeedLookupFallsBackToSearch(t *testing.T) {
 	s := newSetup(t)
 	pi := podcastFake("Harbor Tales")
