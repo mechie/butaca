@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,6 +98,7 @@ type hit struct {
 
 type document struct {
 	ID          string   `json:"id"`
+	Slug        string   `json:"slug"`
 	Title       string   `json:"title"`
 	ReleaseDate string   `json:"release_date"`
 	ReleaseYear int      `json:"release_year"`
@@ -138,7 +140,7 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 		c := provider.Candidate{
 			Source: "hardcover", ID: d.ID, Type: "book", Title: d.Title,
 			ReleaseDate: releaseDate(d.ReleaseDate, d.ReleaseYear), Overview: d.Description,
-			Hint: hint(d.AuthorNames, d.SeriesNames),
+			Hint: hint(d.AuthorNames, d.SeriesNames), URL: bookURL(d.Slug),
 		}
 		if d.Image != nil {
 			c.CoverURL = d.Image.URL
@@ -146,6 +148,14 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// bookURL is a book's page, or "" without a slug.
+func bookURL(slug string) string {
+	if slug == "" {
+		return ""
+	}
+	return "https://hardcover.app/books/" + url.PathEscape(slug)
 }
 
 // releaseDate prefers the full date, except that Hardcover fills unknown
@@ -246,7 +256,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		Candidate: provider.Candidate{
 			Source: "hardcover", ID: strconv.Itoa(b.ID), Type: "book", Title: title,
 			ReleaseDate: releaseDate(b.ReleaseDate, b.ReleaseYear), Overview: b.Description,
-			Hint: hint(authors, series),
+			Hint: hint(authors, series), URL: bookURL(b.Slug),
 		},
 		ExternalIDs: ids,
 		Raw:         raw,

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -36,53 +38,112 @@ func (s *server) source(id string) provider.Source {
 	return nil
 }
 
-// result is a search hit with whether the user already has it, and its
-// picture's link (thumbs.go).
+// result is a search hit with whether the user already has it, its
+// picture's link (thumbs.go) and its page at the source.
 type result struct {
 	provider.Candidate
 	EntryID int64
 	Thumb   string
+	Page    string
+}
+
+// searched is what a search found, in which of the sources asked.
+type searched struct {
+	Sources []provider.Source // the ones searched
+	Results []result
+	// Problem is a message ID saying why there are no results; Failed
+	// the sources that failed while others answered.
+	Problem string
+	Failed  []string
+}
+
+// picked is whether the source with id was searched, for its checkbox.
+func (f searched) picked() map[string]bool {
+	m := map[string]bool{}
+	for _, src := range f.Sources {
+		m[src.ID()] = true
+	}
+	return m
 }
 
 // search runs the add page's provider search, if the form asks for one.
-// It returns the results, or a message ID explaining why there are none.
 // It asks in the viewer's language: the results are only read. (The
 // review page's searches stay in English: the matcher scores them
 // against the import's titles.)
-func (s *server) search(r *http.Request, typ, query, srcID string) (src provider.Source, results []result, problem string) {
+func (s *server) search(r *http.Request, typ, query string, srcIDs []string) searched {
 	r = r.WithContext(provider.WithLang(r.Context(), reqCtx(r.Context()).printer.Lang))
-	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcID)
+	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcIDs)
 }
 
-// searchIn searches one of sources: srcID's, else the first.
-func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query, srcID string) (src provider.Source, results []result, problem string) {
+// searchIn searches those of sources whose IDs are in srcIDs, else the
+// first: by default the one that covers the type best, as a second
+// source costs another request and mostly adds noise (AniList's few
+// Western films). They're searched at once, and their results taken in
+// turns, so each source's best come first whatever its count.
+func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query string, srcIDs []string) (f searched) {
 	if len(sources) == 0 || strings.TrimSpace(query) == "" {
-		return nil, nil, ""
+		return f
 	}
-	src = sources[0]
-	for _, alt := range sources {
-		if alt.ID() == srcID {
-			src = alt
+	for _, src := range sources {
+		if slices.Contains(srcIDs, src.ID()) {
+			f.Sources = append(f.Sources, src)
 		}
+	}
+	if len(f.Sources) == 0 {
+		f.Sources = sources[:1]
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
-	cands, err := src.Search(ctx, typ, query)
-	if err != nil {
-		s.Log.Warn("provider search failed", "provider", src.ID(), "err", err)
-		return src, nil, providerProblem(err)
+	found := make([][]provider.Candidate, len(f.Sources))
+	errs := make([]error, len(f.Sources))
+	var wg sync.WaitGroup
+	for i, src := range f.Sources {
+		wg.Go(func() { found[i], errs[i] = src.Search(ctx, typ, query) })
 	}
-	for _, c := range cands {
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			s.Log.Warn("provider search failed", "provider", f.Sources[i].ID(), "err", err)
+			found[i], f.Failed = nil, append(f.Failed, f.Sources[i].ID())
+			if f.Problem == "" {
+				f.Problem = providerProblem(err)
+			}
+		}
+	}
+	for _, c := range interleave(found) {
 		id, err := s.store.CatalogEntry(r.Context(), userID(r), typ, c.Source, c.ID)
 		if err != nil {
 			s.Log.Error("catalog lookup", "err", err)
 		}
-		results = append(results, result{Candidate: c, EntryID: id, Thumb: s.thumbURL(c.Source, c.CoverURL)})
+		f.Results = append(f.Results, result{Candidate: c, EntryID: id, Thumb: s.thumbURL(c.Source, c.CoverURL),
+			Page: resultPage(c.Source, typ, c.ID, c.URL)})
 	}
-	if len(results) == 0 {
-		return src, nil, "add.no_results"
+	switch {
+	case len(f.Results) > 0:
+		f.Problem = ""
+	case f.Problem == "":
+		f.Problem = "add.no_results"
 	}
-	return src, results, ""
+	if len(f.Results) == 0 || len(f.Sources) == 1 {
+		f.Failed = nil // the problem says it
+	}
+	return f
+}
+
+// interleave takes one from each list in turn until all are used.
+func interleave[T any](lists [][]T) []T {
+	var out []T
+	for i := 0; ; i++ {
+		took := false
+		for _, l := range lists {
+			if i < len(l) {
+				out, took = append(out, l[i]), true
+			}
+		}
+		if !took {
+			return out
+		}
+	}
 }
 
 // providerProblem turns a provider error into a message ID.

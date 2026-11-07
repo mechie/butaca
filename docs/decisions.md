@@ -3,6 +3,22 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-07: Searching several providers at once
+Where a type has more than one provider (films and shows: TMDB and
+AniList; books: Hardcover and Open Library; comics: ComicVine and
+AniList), the add and review pages' "Search in" chips are checkboxes.
+- **The main provider alone by default.** Ticking every source by default
+  would double each search's requests against the budgets and mostly add
+  noise (AniList's few Western films); the second is one tap away.
+- **Searched at once, results in turns**: each provider's own ranking is
+  kept and its best come first, whatever the other returns. Scores aren't
+  comparable across providers, so there's no merged ranking.
+- **One failing leaves the rest's results**, with a line naming it.
+- **A result links to its page at the provider by the provider's name**
+  in its meta line, not by its title: on a phone the title is where a
+  thumb lands to look closer, and leaving the app for another site there
+  would surprise; the name says where the link goes.
+
 ### 2026-11-06: Cover decoding fits the container's memory
 `compose.example.yml` gives the app 128 MiB, and it idles around 40. In a
 container with that limit, synthetic images under every old cap got it

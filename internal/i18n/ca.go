@@ -135,6 +135,7 @@ var ca = map[string]string{
 	"add.duplicate":           "Ja tens:",
 	"add.source":              "Cerca a",
 	"add.source_missing":      "%s no està configurat en aquest servidor, i aquesta cerca no ho trobarà tot.",
+	"add.source_failed":       "Ara mateix no s'ha pogut cercar a %s; aquests resultats són de la resta.",
 	"add.no_results":          "No s'ha trobat res. Prova d'escriure-ho d'una altra manera o afegeix-ho a mà.",
 	"add.in_library":          "A la teva biblioteca",
 	"add.by_hand":             "Afegeix a mà",

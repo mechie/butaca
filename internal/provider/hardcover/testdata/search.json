@@ -1,5 +1,5 @@
 {"data":{"search":{"results":{"found":3,"hits":[
  {"document":{"id":"503","title":"Long Orbits: Essays","release_date":null,"release_year":2015,"author_names":[],"series_names":[],"compilation":false,"users_count":3,"image":null}},
  {"document":{"id":"502","title":"The Long Orbit Box Set","release_year":2021,"author_names":["Ada Quill"],"series_names":[],"compilation":true,"users_count":12}},
- {"document":{"id":"501","title":"The Long Orbit","release_date":"2019-09-10","release_year":2019,"author_names":["Ada Quill"],"series_names":["Orbit Cycle"],"compilation":false,"users_count":4200,"description":"A courier ship loses its way.","image":{"url":"https://assets.hardcover.app/edition/1/orbit.jpeg"}}}
+ {"document":{"id":"501","slug":"the-long-orbit","title":"The Long Orbit","release_date":"2019-09-10","release_year":2019,"author_names":["Ada Quill"],"series_names":["Orbit Cycle"],"compilation":false,"users_count":4200,"description":"A courier ship loses its way.","image":{"url":"https://assets.hardcover.app/edition/1/orbit.jpeg"}}}
 ]}}}}

@@ -204,3 +204,73 @@ func TestReviewSearchInCatalan(t *testing.T) {
 	contains(t, "English review search", page, `<span class="title">Paper Moons`)
 	lacks(t, "English review search", page, "Llunes")
 }
+
+// listSource is a provider that finds the same candidates for any query,
+// or fails with err; searches counts its searches.
+type listSource struct {
+	id       string
+	types    []string
+	cands    []provider.Candidate
+	err      error
+	searches int
+}
+
+func (l *listSource) ID() string      { return l.id }
+func (l *listSource) Types() []string { return l.types }
+func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
+	l.searches++
+	return l.cands, l.err
+}
+func (l *listSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	return nil, provider.ErrNotFound
+}
+
+// TestSearchSources: a type more than one provider covers searches the
+// main one unless others are ticked; several at once take turns in the
+// results, and one failing leaves the rest's. Each result links to its
+// page at its provider.
+func TestSearchSources(t *testing.T) {
+	tmdb := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"},
+		{Source: "tmdb", ID: "102", Type: "movie", Title: "Northbound Again"},
+	}}
+	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"},
+	}}
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{tmdb, ani}})
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+
+	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
+	page := c.get("/add?type=movie")
+	contains(t, "unsearched", page, `type="checkbox" name="src" value="tmdb" checked`, `type="checkbox" name="src" value="anilist">`)
+	page = c.get("/add?type=movie&q=north")
+	contains(t, "main only", page, "Northbound Again", tmdbLink, `value="anilist">`)
+	lacks(t, "main only", page, "The Movie")
+	if ani.searches != 0 {
+		t.Errorf("AniList searched %d times unasked", ani.searches)
+	}
+
+	page = c.get("/add?type=movie&q=north&src=tmdb&src=anilist")
+	contains(t, "both", page, `value="tmdb" checked`, `value="anilist" checked`, tmdbLink,
+		`<a href="https://anilist.co/anime/9001" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
+	first, second, third := strings.Index(page, ">Northbound<"), strings.Index(page, "The Movie"), strings.Index(page, "Northbound Again")
+	if first < 0 || !(first < second && second < third) {
+		t.Errorf("results not in turns: %d %d %d", first, second, third)
+	}
+
+	ani.err = provider.ErrRateLimited
+	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
+	contains(t, "one failed", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
+	page = c.get("/add?type=movie&q=north&src=anilist")
+	contains(t, "only one, failed", page, `value="anilist" checked`, "<details open>")
+	lacks(t, "only one, failed", page, "couldn&#39;t be searched", "Northbound")
+}

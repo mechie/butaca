@@ -92,10 +92,11 @@ func TestSearchAndToken(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("%d results", len(got))
 	}
-	if g := got[0]; g.ID != "7001" || g.ReleaseDate != "2020-09-17" || g.Hint != "PC, Switch" || g.CoverURL != imageBase+"co1abc.jpg" {
+	if g := got[0]; g.ID != "7001" || g.ReleaseDate != "2020-09-17" || g.Hint != "PC, Switch" || g.CoverURL != imageBase+"co1abc.jpg" ||
+		g.URL != "https://www.igdb.com/games/tidebreaker" {
 		t.Errorf("first %+v", g)
 	}
-	if g := got[1]; g.Hint != "DOS" || g.CoverURL != "" {
+	if g := got[1]; g.Hint != "DOS" || g.CoverURL != "" || g.URL != "" {
 		t.Errorf("second %+v", g)
 	}
 	if !strings.HasPrefix(f.queries[0], `search "Tide \"breaker\""; fields`) {

@@ -139,6 +139,7 @@ var en = map[string]string{
 	"add.duplicate":           "You already have:",
 	"add.source":              "Search in",
 	"add.source_missing":      "%s isn't set up on this server, so this search can't find everything.",
+	"add.source_failed":       "%s couldn't be searched just now; these results are from the rest.",
 	"add.no_results":          "Nothing found. Try another spelling, or add it by hand.",
 	"add.in_library":          "In your library",
 	"add.by_hand":             "Add by hand",

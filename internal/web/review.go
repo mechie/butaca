@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,8 +28,9 @@ const reviewListSize = 100
 // reviewCandidate is a candidate as the review page shows it.
 type reviewCandidate struct {
 	store.MatchCandidate
-	Percent int   // the score, as a percentage (may pass 100 with a year or author match)
-	EntryID int64 // the user already has this work: picking merges
+	Percent int    // the score, as a percentage (may pass 100 with a year or author match)
+	EntryID int64  // the user already has this work: picking merges
+	Page    string // its page at the source
 	// LocalTitle and LocalOverview are in the viewer's language, when it
 	// isn't the catalog's and the source has them; shown, never scored.
 	LocalTitle, LocalOverview string
@@ -44,7 +46,7 @@ func percent(score float64) int { return int(math.Round(score * 100)) }
 func (s *server) localizeCandidates(ctx context.Context, src provider.Source, typ, query string, found []reviewCandidate) {
 	lang := i18n.LangFrom(ctx)
 	l, ok := src.(provider.Localizer)
-	if lang == i18n.Default || !ok || !l.SearchesIn(lang) || len(found) == 0 {
+	if lang == i18n.Default || !ok || !l.SearchesIn(lang) || !slices.ContainsFunc(found, func(f reviewCandidate) bool { return f.Source == src.ID() }) {
 		return
 	}
 	local, err := src.Search(provider.WithLang(ctx, lang), typ, query)
@@ -58,7 +60,7 @@ func (s *server) localizeCandidates(ctx context.Context, src provider.Source, ty
 	}
 	for i, f := range found {
 		c, ok := byID[f.ID]
-		if !ok {
+		if !ok || f.Source != src.ID() {
 			continue
 		}
 		if c.Title != f.Title {
@@ -139,7 +141,8 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	subject := match.SubjectOf(m)
 	cands := make([]reviewCandidate, len(m.Candidates))
 	for i, c := range m.Candidates {
-		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: s.libraryEntry(ctx, u, m.Type, c.Source, c.ID)}
+		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: s.libraryEntry(ctx, u, m.Type, c.Source, c.ID),
+			Page: resultPage(c.Source, m.Type, c.ID, c.URL)}
 	}
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
@@ -156,26 +159,23 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		data["Query"] = m.Title
 	}
 	if query != "" && len(sources) > 0 {
-		src, results, searchProblem := s.searchIn(r, sources, m.Type, query, q.Get("src"))
-		found := make([]reviewCandidate, len(results))
-		for i, res := range results {
-			mc := store.MatchCandidate{Source: res.Source, ID: res.ID, Title: res.Title, OriginalTitle: res.OriginalTitle,
-				ReleaseDate: res.ReleaseDate, Hint: res.Hint, Overview: res.Overview}
+		res := s.searchIn(r, sources, m.Type, query, q["src"])
+		found := make([]reviewCandidate, len(res.Results))
+		for i, c := range res.Results {
+			mc := store.MatchCandidate{Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle,
+				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Overview: c.Overview, URL: c.URL}
 			mc.Score = match.Score(subject, mc)
-			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: res.EntryID}
+			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: c.EntryID, Page: c.Page}
 		}
-		if src != nil {
+		for _, src := range res.Sources {
 			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
-		data["Results"], data["Searched"] = found, true
-		if src != nil {
-			data["Source"] = src.ID()
-		}
+		data["Results"], data["Searched"], data["Failed"], data["Picked"] = found, true, res.Failed, res.picked()
 		if data["Problem"] == "" {
-			data["Problem"] = searchProblem
+			data["Problem"] = res.Problem
 		}
 	} else if len(sources) > 0 {
-		data["Source"] = sources[0].ID()
+		data["Picked"] = map[string]bool{sources[0].ID(): true}
 	}
 	s.render(w, r, code, "review_item", "more", "review.title", data)
 }
