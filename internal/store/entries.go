@@ -238,20 +238,27 @@ type EntryEdit struct {
 	OriginalTitle string
 	ReleaseDate   fuzzy.Date
 	Notes         string
-	Score         int // board games only
+	Score         int    // board games only
+	Type          string // custom works only; empty keeps it
 }
 
 // UpdateEntry saves an edited entry. The work's fields are shared with
 // other users of the same work, so only custom works can be edited here.
-func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit) error {
+// A custom work's new type sends its open match back to pending, returned
+// for its job to be queued.
+func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit) (*QueuedMatch, error) {
 	ed.Title = strings.TrimSpace(ed.Title)
 	if ed.Title == "" {
-		return invalid("title", "error.required")
+		return nil, invalid("title", "error.required")
 	}
 	if ed.Score < 0 || ed.Score > 10 {
-		return invalid("score", "error.score")
+		return nil, invalid("score", "error.score")
 	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
+	if ed.Type != "" && !oneOf(ed.Type, WorkTypes) {
+		return nil, invalid("type", "error.type")
+	}
+	var requeued *QueuedMatch
+	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var workID int64
 		var typ string
 		var custom bool
@@ -262,6 +269,12 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 		}
 		if err != nil {
 			return err
+		}
+		if custom && ed.Type != "" && ed.Type != typ {
+			if requeued, err = changeWorkType(ctx, tx, userID, id, workID, typ, ed.Type); err != nil {
+				return err
+			}
+			typ = ed.Type
 		}
 		if ed.Score != 0 && typ != "board_game" {
 			return invalid("score", "error.score_board_games")
@@ -276,6 +289,109 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 			nullString(ed.Notes), nullInt(ed.Score), id)
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return requeued, nil
+}
+
+// changeWorkType makes a custom work another type. Backlog order and year
+// rankings are kept per type, so the entry goes to the bottom of the
+// backlog and off its rankings. A show's seasons, empty by now, go to the
+// Trash. A match the user kept custom stays that way.
+func changeWorkType(ctx context.Context, tx *sql.Tx, userID, entryID, workID int64, from, to string) (*QueuedMatch, error) {
+	if err := checkTypeHolds(ctx, tx, entryID, workID, from, to); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE works SET type = ?, updated_at = `+nowSQL+` WHERE id = ?`, to, workID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE parent_id = ? AND deleted_at IS NULL`, workID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM year_ranks WHERE user_id = ? AND entry_id = ?`, userID, entryID); err != nil {
+		return nil, err
+	}
+	key, err := backlogKeyAtEnd(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = ?, updated_at = `+nowSQL+`
+		WHERE id = ? AND in_backlog = 1`, key, entryID); err != nil {
+		return nil, err
+	}
+	var q QueuedMatch
+	err = tx.QueryRowContext(ctx, `UPDATE matches SET status = 'pending', candidates = '[]', score = NULL, error = NULL,
+		proposal = NULL, updated_at = `+nowSQL+`
+		WHERE user_id = ? AND work_id = ? AND status IN ('pending', 'review', 'failed')
+		RETURNING id, ? IN ('show', 'movie') AND coalesce(hints ->> '$.anime', 0) = 1`, userID, workID, to).Scan(&q.ID, &q.Anime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+// checkTypeHolds refuses a change of type that would hide what the entry
+// already holds: pages only show, and the pass form only saves, the fields
+// of the work's type.
+func checkTypeHolds(ctx context.Context, tx *sql.Tx, entryID, workID int64, from, to string) error {
+	exists := func(query string, args ...any) (bool, error) {
+		var found bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (`+query+`)`, args...).Scan(&found)
+		return found, err
+	}
+	switch from {
+	case "show":
+		found, err := exists(`SELECT 1 FROM passes WHERE entry_id = ? AND deleted_at IS NULL AND season_work_id IS NOT NULL`, entryID)
+		if err != nil {
+			return err
+		}
+		if found {
+			return invalid("type", "error.type_seasons")
+		}
+	case "board_game":
+		found, err := exists(`SELECT 1 FROM library_entries e WHERE e.id = ? AND (e.score IS NOT NULL
+			OR EXISTS (SELECT 1 FROM plays p WHERE p.entry_id = e.id AND p.deleted_at IS NULL))`, entryID)
+		if err != nil {
+			return err
+		}
+		if found {
+			return invalid("type", "error.type_plays")
+		}
+	}
+	found, err := exists(`SELECT 1 FROM passes WHERE entry_id = ? AND deleted_at IS NULL AND (`+passFieldsLost(to)+`)`, entryID)
+	if err != nil {
+		return err
+	}
+	if found {
+		return invalid("type", "error.type_passes")
+	}
+	return nil
+}
+
+// passFieldsLost is the SQL condition for a pass holding something a type
+// doesn't show (as in pass_form.html). Board games have plays, not passes.
+func passFieldsLost(typ string) string {
+	if typ == "board_game" {
+		return "1"
+	}
+	lost := []string{"0"}
+	if typ != "game" {
+		lost = append(lost, "platform IS NOT NULL", "completion IS NOT NULL", "hours IS NOT NULL")
+	} else {
+		lost = append(lost, "format IS NOT NULL")
+	}
+	if typ != "live_event" {
+		lost = append(lost, "details IS NOT NULL")
+	}
+	if !oneOf(typ, []string{"book", "comic", "show", "podcast", "game"}) {
+		lost = append(lost, "progress IS NOT NULL")
+	}
+	return strings.Join(lost, " OR ")
 }
 
 // SetEntryScore sets a board game's score (0 clears it).

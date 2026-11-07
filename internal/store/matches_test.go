@@ -236,3 +236,108 @@ func TestAcceptMatchMerges(t *testing.T) {
 		t.Errorf("match %+v", m)
 	}
 }
+
+func TestChangeWorkType(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	imported := importedMatches(t, s, alex)
+	retype := func(entry int64, typ string) (*QueuedMatch, error) {
+		return s.UpdateEntry(ctx, alex, entry, EntryEdit{Title: "Renamed", Type: typ})
+	}
+	refused := func(t *testing.T, entry int64, typ, msg string) {
+		t.Helper()
+		var v *ValidationError
+		if _, err := retype(entry, typ); !errors.As(err, &v) || v.Field != "type" || v.Msg != msg {
+			t.Errorf("to %s: %v, want %s", typ, err, msg)
+		}
+	}
+	typeOf := func(entry int64) string {
+		return must[Entry](t)(s.Entry(ctx, alex, entry)).Work.Type
+	}
+
+	t.Run("a match in review is searched again", func(t *testing.T) {
+		m := imported["Iron Garden"]
+		check(t, s.SetMatchReview(ctx, alex, m.ID, []MatchCandidate{{Source: "tmdb", ID: "1", Title: "Iron Garden", Score: 0.8}}, ""))
+		to := "comic"
+		q := must[*QueuedMatch](t)(retype(m.EntryID, to))
+		if q == nil || q.ID != m.ID {
+			t.Fatalf("requeued %+v, want match %d", q, m.ID)
+		}
+		got := must[Match](t)(s.Match(ctx, alex, m.ID))
+		if got.Status != MatchPending || len(got.Candidates) != 0 || got.Type != to {
+			t.Errorf("after the change: %+v", got)
+		}
+	})
+
+	t.Run("a match kept custom stays kept", func(t *testing.T) {
+		m := imported["Northbound"]
+		check(t, s.KeepCustom(ctx, alex, m.ID))
+		if q := must[*QueuedMatch](t)(retype(m.EntryID, "other")); q != nil {
+			t.Errorf("requeued %+v", q)
+		}
+		if got := must[Match](t)(s.Match(ctx, alex, m.ID)); got.Status != MatchKeptCustom {
+			t.Errorf("status %s", got.Status)
+		}
+	})
+
+	t.Run("a provider work keeps its type", func(t *testing.T) {
+		added := must[Added](t)(s.AddFromCatalog(ctx, alex, CatalogWork{Type: "movie", Title: "Shared", Source: "tmdb",
+			ExternalIDs: map[string]any{"tmdb": 99}}, false))
+		must[*QueuedMatch](t)(retype(added.EntryID, "show"))
+		if got := typeOf(added.EntryID); got != "movie" {
+			t.Errorf("type %s", got)
+		}
+	})
+
+	t.Run("backlog and rankings", func(t *testing.T) {
+		ranked := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "movie", Title: "Ranked"}))
+		must[int64](t)(s.AddPass(ctx, alex, ranked, PassInput{Status: "done", Finished: "2024"}))
+		check(t, s.AddToRanking(ctx, alex, 2024, "movie", ranked))
+		must[*QueuedMatch](t)(retype(ranked, "show"))
+		var ranks int
+		check(t, s.DB.QueryRow(`SELECT count(*) FROM year_ranks WHERE entry_id = ?`, ranked).Scan(&ranks))
+		if ranks != 0 {
+			t.Errorf("still ranked")
+		}
+
+		first := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "movie", Title: "First", Backlog: true}))
+		must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "show", Title: "Later", Backlog: true}))
+		must[*QueuedMatch](t)(retype(first, "show"))
+		var last int64
+		check(t, s.DB.QueryRow(`SELECT id FROM library_entries WHERE user_id = ? AND in_backlog = 1 AND deleted_at IS NULL
+			ORDER BY backlog_rank DESC LIMIT 1`, alex).Scan(&last))
+		if last != first {
+			t.Errorf("not at the bottom of the backlog")
+		}
+	})
+
+	t.Run("refused when the new type would hide data", func(t *testing.T) {
+		show := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "show", Title: "Seasons", Seasons: 2}))
+		seasons := must[Entry](t)(s.Entry(ctx, alex, show)).Seasons
+		pass := must[int64](t)(s.AddPass(ctx, alex, show, PassInput{Status: "done", SeasonID: seasons[0].ID}))
+		refused(t, show, "movie", "error.type_seasons")
+		check(t, s.TrashPass(ctx, alex, pass))
+		must[*QueuedMatch](t)(retype(show, "movie"))
+		if got := must[Entry](t)(s.Entry(ctx, alex, show)); got.Work.Type != "movie" || len(got.Seasons) != 0 {
+			t.Errorf("empty seasons stayed: %+v", got)
+		}
+
+		game := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "game", Title: "Hours"}))
+		must[int64](t)(s.AddPass(ctx, alex, game, PassInput{Status: "done", Hours: 12}))
+		refused(t, game, "book", "error.type_passes")
+
+		board := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "board_game", Title: "Plays"}))
+		must[int64](t)(s.AddPlay(ctx, alex, board, PlayInput{Outcome: "coop_win"}))
+		refused(t, board, "game", "error.type_plays")
+
+		film := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "movie", Title: "Pass"}))
+		must[int64](t)(s.AddPass(ctx, alex, film, PassInput{Status: "done", Format: "cinema"}))
+		refused(t, film, "board_game", "error.type_passes")
+		refused(t, film, "game", "error.type_passes")
+		must[*QueuedMatch](t)(retype(film, "show"))
+		if got := typeOf(film); got != "show" {
+			t.Errorf("movie to show: %s", got)
+		}
+	})
+}

@@ -34,6 +34,23 @@ AniList), the add and review pages' "Search in" chips are checkboxes.
 - **A result's IGDB page is kept** (`igdb_url`) when the game is fetched, as
   ComicVine's is. Games added earlier have no link until they're fetched again.
 
+### 2026-11-06: A custom work's type can be changed
+A title can be a different type at its provider than in the list it was
+imported from (a film that TMDB has as a miniseries), or simply entered
+wrong. The type is a choice on the edit form of custom works, not a choice
+in review, because a work with no provider results still needs correcting.
+- **Matching follows the type.** An open match (pending, review, failed)
+  loses its candidates and is searched again; one kept custom stays kept.
+  Accepting a match still refuses a different type, so a provider work's
+  type always comes from its provider, and can't be changed here.
+- **Nothing gets hidden.** Pages and the pass form only show the fields of
+  the work's type, and saving a pass blanks the ones not shown. So the
+  change is refused while the entry holds something the new type can't
+  (plays, a pass for one season, a game's hours, a live event's venue), with
+  a message saying what to clear. A show's empty seasons go to the Trash.
+- **Per-type orderings don't carry over.** The entry goes to the bottom of
+  the backlog and off its year rankings.
+
 ### 2026-11-06: Cover decoding fits the container's memory
 `compose.example.yml` gives the app 128 MiB, and it idles around 40. In a
 container with that limit, synthetic images under every old cap got it
