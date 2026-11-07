@@ -72,9 +72,9 @@
   </form>
   {{if .Data.Searched}}
   <div data-search-status>
+  {{with .Data.SearchProblem}}<p class="muted" role="status">{{t .}}</p>{{end}}
   {{template "source_failed" .Data.Failed}}
   {{template "source_pending" .Data}}
-  {{if not .Data.Results}}{{if not .Data.Problem}}{{if not .Data.Pending}}<p class="muted">{{t "add.no_results"}}</p>{{end}}{{end}}{{end}}
   </div>
   <div data-search-results>{{template "review_candidates" dict "Items" .Data.Results "Match" $m}}</div>
   {{end}}

@@ -133,6 +133,13 @@ func TestReviewQueue(t *testing.T) {
 		t.Errorf("robin picked for alex's match: %d", w.Code)
 	}
 
+	// Nothing found: said under the search, not as a problem with the item.
+	nothing := alexC.get(igPath + "?q=zzqx")
+	if form, msg := strings.Index(nothing, `name="q"`), strings.Index(nothing, "Nothing found."); msg < form {
+		t.Errorf("no results: the note at %d, the search at %d", msg, form)
+	}
+	lacks(t, "no results", nothing, `role="alert"`)
+
 	// Search again: Paper Moons is in the library already, so picking it
 	// merges the two.
 	found := alexC.get(igPath + "?q=paper")
