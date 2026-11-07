@@ -52,6 +52,8 @@ func TestReviewAnimeShow(t *testing.T) {
 		animeShow("long-river", "Long River", false, map[int]string{2: "Kaigan Arc", 3: "Epilogue"}, 1, 2, 3),
 		// The list wasn't sure: review, with nothing walked.
 		animeShow("star-garden", "Star Garden", true, nil, 1, 2),
+		// Logged as a whole: once picked, there's nothing left to ask.
+		animeShow("sky-garden", "Sky Garden", true, nil, 0),
 	}}
 	if _, err := st.ImportKeep(ctx, u.ID, plan, nil, false); err != nil {
 		t.Fatal(err)
@@ -117,6 +119,17 @@ func TestReviewAnimeShow(t *testing.T) {
 		t.Errorf("stale seasons: %d", w.Code)
 	} else {
 		contains(t, "stale", w.Body.String(), "changed meanwhile")
+	}
+
+	// Sky Garden has no seasons to map: the pick moves on, and the walk
+	// accepts it.
+	sky := matchID(t, st, u.ID, "show:sky-garden")
+	if loc := alexC.post("/review/"+alexC.id(sky)+"/pick", form("source", "anilist", "work", "9101", "score", "0.6")); loc != lrPath {
+		t.Errorf("after picking Sky Garden: %s", loc)
+	}
+	runAll()
+	if mt, _ := st.Match(ctx, u.ID, sky); mt.Status != store.MatchAccepted || mt.SourceID != "9101" {
+		t.Errorf("Sky Garden %+v", mt)
 	}
 
 	// Star Garden: no proposal; the user picks season 2's entry, and the
