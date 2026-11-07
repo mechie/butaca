@@ -129,6 +129,7 @@ var features = []struct{ name, query string }{
 	{"a BoardGameGeek game", `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' IS NOT NULL AND metadata ->> '$.type' = 'boardgame'`},
 	{"a BoardGameGeek expansion", `SELECT count(*) FROM works WHERE metadata ->> '$.type' = 'boardgameexpansion'`},
 	{"a custom work", `SELECT count(*) FROM works WHERE is_custom AND parent_id IS NULL AND deleted_at IS NULL`},
+	{"a custom work whose type was changed", `SELECT count(*) FROM change_log WHERE table_name = 'works' AND op = 'update' AND before ->> '$.type' <> after ->> '$.type'`},
 	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
 	// What provider works carry.
 	{"a Catalan title", `SELECT count(*) FROM works WHERE titles ->> '$.ca' IS NOT NULL`},

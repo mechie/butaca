@@ -428,8 +428,15 @@ func (sd *seeder) organize() {
 	})
 	// A custom work renamed: its history has an edit to undo.
 	sd.do("editing an entry", func() error {
-		return s.UpdateEntry(ctx, u, sd.entries["Harbour Lights"], store.EntryEdit{Title: "Harbour Lights", ReleaseDate: sd.released(1),
+		_, err := s.UpdateEntry(ctx, u, sd.entries["Harbour Lights"], store.EntryEdit{Title: "Harbour Lights", ReleaseDate: sd.released(1),
 			Notes: "Saw it on a plane."})
+		return err
+	})
+	// A custom work entered as the wrong type, then corrected.
+	miniseries := sd.add("movie", "The Long Tide", sd.released(30), 0, false)
+	sd.do("changing a work's type", func() error {
+		_, err := s.UpdateEntry(ctx, u, miniseries, store.EntryEdit{Title: "The Long Tide", ReleaseDate: sd.released(30), Type: "show"})
+		return err
 	})
 	// Something in the Trash, and a pass trashed from a kept entry.
 	dup := sd.add("movie", "Paper Moons (duplicate)", sd.released(2), 0, false)

@@ -19,6 +19,7 @@
   {{end}}
   {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
   {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
+  {{if and .Data.Open $m.EntryID (not $m.Hints.FromTMDB)}}<p class="muted"><a href="/entries/{{pid $m.EntryID}}/edit">{{t "review.wrong_type"}}</a></p>{{end}}
   {{if $m.Hints.FromTMDB}}<p class="muted">{{t "review.move.about"}}</p>
   {{else if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
 </section>

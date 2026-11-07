@@ -174,3 +174,36 @@ func TestReviewQueue(t *testing.T) {
 		t.Errorf("picked for a decided match: %d", w.Code)
 	}
 }
+
+func TestTypeChangeSearchesAgain(t *testing.T) {
+	c, _, st, u := reviewSetup(t)
+	ctx := t.Context()
+	inReview, err := st.Matches(ctx, u, store.MatchReview, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(inReview, func(m store.Match) bool { return m.Type == "book" })
+	if i < 0 {
+		t.Fatal("no book in review")
+	}
+	m := inReview[i]
+	item := "/review/" + c.ids.Encode(m.ID)
+	entry := "/entries/" + c.ids.Encode(m.EntryID)
+	contains(t, "the way to the form", c.get(item), entry+"/edit")
+
+	c.post(entry+"/edit", form("title", m.Title, "type", "comic"))
+	got, err := st.Match(ctx, u, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.MatchPending || got.Type != "comic" {
+		t.Errorf("after the change: %s, %s", got.Status, got.Type)
+	}
+	var waiting int
+	if err := st.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE done_at IS NULL AND payload ->> '$.match_id' = ?`, m.ID).Scan(&waiting); err != nil {
+		t.Fatal(err)
+	}
+	if waiting != 1 {
+		t.Errorf("%d jobs waiting for the match", waiting)
+	}
+}

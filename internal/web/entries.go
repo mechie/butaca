@@ -350,11 +350,12 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Set("original_title", e.Work.OriginalTitle)
 	f.Set("notes", e.Notes)
+	f.Set("type", e.Work.Type)
 	if e.Score != 0 {
 		f.Set("score", strconv.Itoa(e.Score))
 	}
 	dateForm(f, "release", e.Work.ReleaseDate)
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e}})
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes}})
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -370,19 +371,25 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e}}
+	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes}}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
 		return
 	}
-	err = s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
+	requeued, err := s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
 		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
-		Notes: f.Get("notes"), Score: formInt(f, "score"),
+		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"),
 	})
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
 		return
+	}
+	if requeued != nil && s.Matcher != nil {
+		// A failure leaves it pending: the review page's button queues it.
+		if err := s.Matcher.QueueMatches(ctx, u, []store.QueuedMatch{*requeued}); err != nil {
+			s.Log.Error("queueing a retyped work's match", "match", requeued.ID, "err", err)
+		}
 	}
 	seeOther(w, r, s.entryURL(id))
 }
