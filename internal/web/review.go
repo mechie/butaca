@@ -92,10 +92,20 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	for i, m := range items {
 		list[i] = item{m, percent(m.Score)}
 	}
-	s.render(w, r, http.StatusOK, "review", "more", "review.title", map[string]any{
+	data := map[string]any{
 		"Counts": counts, "Statuses": store.MatchStatuses, "Items": list, "More": counts[store.MatchReview] > len(items),
-		"CanMatch": s.Matcher != nil,
-	})
+	}
+	if s.Matcher != nil {
+		data["CanMatch"] = true
+		if data["Unqueued"], err = s.store.UnqueuedImports(ctx, u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("queued")); err == nil {
+		data["Asked"], data["Queued"] = true, n
+	}
+	s.render(w, r, http.StatusOK, "review", "more", "review.title", data)
 }
 
 // reviewMatch queues the user's imported works for matching.
@@ -104,11 +114,12 @@ func (s *server) reviewMatch(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if _, err := s.Matcher.QueueAll(r.Context(), userID(r)); err != nil {
+	n, err := s.Matcher.QueueAll(r.Context(), userID(r))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, "/review")
+	seeOther(w, r, "/review?queued="+strconv.Itoa(n))
 }
 
 // reviewItem shows one match: the work, what the lists said, the

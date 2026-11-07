@@ -143,6 +143,26 @@ type QueuedMatch struct {
 	Anime bool // an anime show or film (the Keep hints say so)
 }
 
+// importedWorks are the user's imported custom works that matching
+// covers. Arguments: the user ID, the types (a JSON array).
+const importedWorks = `
+	FROM library_entries e JOIN works w ON w.id = e.work_id
+	WHERE e.user_id = ? AND e.deleted_at IS NULL AND (e.source_ref LIKE 'keep:work:%' OR e.source_ref LIKE 'antennapod:%')
+		AND w.deleted_at IS NULL AND w.is_custom = 1 AND w.parent_id IS NULL
+		AND w.type IN (SELECT value FROM json_each(?))
+		AND coalesce(json_type(w.metadata, '$.keep'), json_type(w.metadata, '$.antennapod')) = 'object'`
+
+// UnqueuedImports counts the imported works QueueImportMatches would
+// add: those never queued for matching.
+func (s *Store) UnqueuedImports(ctx context.Context, userID int64) (int, error) {
+	types, _ := json.Marshal(MatchTypes)
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT count(*)`+importedWorks+`
+		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_id = e.user_id AND m.work_id = w.id)`,
+		userID, string(types)).Scan(&n)
+	return n, err
+}
+
 // QueueImportMatches gives every live custom work the user's Keep and
 // AntennaPod imports created (of a type with a provider) a match row,
 // sends failed ones back to pending, and returns all pending rows, for
@@ -152,12 +172,7 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 	var ids []QueuedMatch
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
-			SELECT e.user_id, w.id, coalesce(w.metadata -> '$.keep', w.metadata -> '$.antennapod')
-			FROM library_entries e JOIN works w ON w.id = e.work_id
-			WHERE e.user_id = ? AND e.deleted_at IS NULL AND (e.source_ref LIKE 'keep:work:%' OR e.source_ref LIKE 'antennapod:%')
-				AND w.deleted_at IS NULL AND w.is_custom = 1 AND w.parent_id IS NULL
-				AND w.type IN (SELECT value FROM json_each(?))
-				AND coalesce(json_type(w.metadata, '$.keep'), json_type(w.metadata, '$.antennapod')) = 'object'
+			SELECT e.user_id, w.id, coalesce(w.metadata -> '$.keep', w.metadata -> '$.antennapod')`+importedWorks+`
 			ORDER BY e.id
 			ON CONFLICT (user_id, work_id) DO NOTHING`, userID, string(types)); err != nil {
 			return err

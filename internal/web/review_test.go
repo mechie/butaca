@@ -114,8 +114,9 @@ func TestReviewQueue(t *testing.T) {
 	lacks(t, "robin's home", robin.get("/"), "need a look")
 	list := alexC.get("/review")
 	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>4</strong>",
-		"Iron Garden", "The Long Orbit", "No candidates found.", `action="/review/match"`)
-	lacks(t, "review list", list, ">Northbound<")
+		"Iron Garden", "The Long Orbit", "No candidates found.")
+	// Everything was queued already: no button that would do nothing.
+	lacks(t, "review list", list, ">Northbound<", `action="/review/match"`)
 	contains(t, "settings", alexC.get("/settings"), `href="/review"`)
 
 	ig := matchID(t, st, alexID, "show:iron-garden")
@@ -173,9 +174,10 @@ func TestReviewQueue(t *testing.T) {
 	contains(t, "done", alexC.get("/review"), "Nothing to review.", "Kept as entered: <strong>3</strong>")
 	lacks(t, "home", alexC.get("/"), "need a look")
 	// Matching again finds nothing new.
-	if loc := alexC.post("/review/match", form()); loc != "/review" {
+	if loc := alexC.post("/review/match", form()); loc != "/review?queued=0" {
 		t.Errorf("match all: %s", loc)
 	}
+	contains(t, "matched again", alexC.get("/review?queued=0"), "Nothing to match")
 	// A decided match takes no more picks.
 	if w := alexC.req(http.MethodPost, "/review/"+alexC.id(left[0])+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
 		t.Errorf("picked for a decided match: %d", w.Code)
