@@ -12,7 +12,7 @@
     {{with .Year}}<dt>{{t "review.hint.year"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Creator}}<dt>{{t "review.hint.creator"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Series}}<dt>{{t "review.hint.series"}}</dt><dd>{{.}}{{with $m.Hints.SeriesIndex}} #{{num .}}{{end}}</dd>{{end}}
-    {{with $d.Links}}<dt>{{t "review.hint.links"}}</dt><dd>{{range .}}<a href="{{.}}" rel="noreferrer">{{.}}</a> {{end}}</dd>{{end}}
+    {{with $d.Links}}<dt>{{t "review.hint.links"}}</dt><dd>{{range .}}<a href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a> {{end}}</dd>{{end}}
     {{with .Doubts}}<dt>{{t "review.hint.doubts"}}</dt><dd>{{range .}}<p>{{.}}</p>{{end}}</dd>{{end}}
   </dl>
   {{if .Uncertain}}<p class="warning">{{t "review.hint.uncertain"}}</p>{{end}}

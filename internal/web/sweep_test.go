@@ -645,6 +645,9 @@ func TestRouteSweep(t *testing.T) {
 			if l := f.leaked(w); len(l) > 0 && r.leaks == "" {
 				t.Errorf("row IDs as integers: %v", l)
 			}
+			if l := sameTabOffsite(w.Body.String()); len(l) > 0 {
+				t.Errorf("links off the site open in Butaca's tab: %v", l)
+			}
 
 			// Each ID swapped for alex's acts like an ID that names nothing.
 			_, rawPath, _ := strings.Cut(r.pattern, " ")
@@ -695,6 +698,20 @@ func TestRouteSweep(t *testing.T) {
 			}
 		})
 	}
+}
+
+var offsiteRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^"]*"[^>]*>`)
+
+// sameTabOffsite returns the links to other sites that don't open in a
+// new tab.
+func sameTabOffsite(body string) []string {
+	var out []string
+	for _, a := range offsiteRE.FindAllString(body, -1) {
+		if !strings.Contains(a, `target="_blank"`) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 var titleRE = regexp.MustCompile(`(?s)<title>(.*?)</title>.*?<main[^>]*>(.*?)</main>`)
