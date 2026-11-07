@@ -138,6 +138,8 @@ var ca = map[string]string{
 	"add.source_failed":       "Ara mateix no s'ha pogut cercar a %s; aquests resultats són de la resta.",
 	"add.no_results":          "No s'ha trobat res. Prova d'escriure-ho d'una altra manera o afegeix-ho a mà.",
 	"add.in_library":          "A la teva biblioteca",
+	"add.source_pending":      "%s encara està cercant.",
+	"add.check_again":         "Torna-ho a comprovar",
 	"add.likely_have":         "Potser ja ho tens: %s",
 	"add.by_hand":             "Afegeix a mà",
 	"add.by_hand_instead":     "No hi és? Afegeix-ho a mà",

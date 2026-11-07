@@ -12,13 +12,17 @@
 </form>
 
 {{with .Data.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
+<div data-search-status>
 {{with .Data.Problem}}<p class="muted" role="status">{{t .}}</p>{{end}}
 {{template "source_failed" .Data.Failed}}
+{{template "source_pending" .Data}}
+</div>
 
+<div data-search-results>
 {{with .Data.Results}}
 <ul class="rows results">
   {{range .}}
-  <li class="row{{if $.Data.Pictures}} pictured{{end}}">
+  <li class="row{{if $.Data.Pictures}} pictured{{end}}" data-result="{{.Source}}:{{.ID}}">
     {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else if $.Data.Pictures}}<span class="thumb"></span>{{end}}
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
@@ -49,6 +53,7 @@
   {{with .Data.Next}}<a class="button small" href="{{.}}" rel="next">{{t "add.next"}}</a>{{end}}
 </nav>
 {{end}}
+</div>
 
 {{/* Folded away unless it's the only way forward: after a failed save
    (its message is inside), while the provider fails, or for a type no

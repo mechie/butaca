@@ -171,6 +171,7 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
 		data["Results"], data["Searched"], data["Failed"], data["Picked"] = found, true, res.Failed, res.picked()
+		data["Pending"], data["Again"] = res.Pending, searchAgainURL(r)
 		if data["Problem"] == "" {
 			data["Problem"] = res.Problem
 		}
