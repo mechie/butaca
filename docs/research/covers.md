@@ -95,7 +95,8 @@ the 8 MB cap as well. The app itself wasn't run in these containers.
 Bursts through `Store.Preview`, each from its own host and all at once, in
 the same container with 40 MiB allocated first. The test's own TLS server ran
 in that process too, so these overstate a little. Five runs of each with the
-final code; before slots, any of these could be killed.
+final code. Without slots the first three were killed; the fourth wasn't run
+that way.
 
 | Burst | Peak | Time |
 | --- | --- | --- |
