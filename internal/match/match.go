@@ -170,7 +170,10 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 				break
 			}
 			found, err := src.Search(ctx, mt.Type, q)
-			if err != nil && !errors.Is(err, provider.ErrNotFound) {
+			if provider.Rejected(err) && m.Log != nil {
+				m.Log.Warn("search rejected", "match", mt.ID, "source", src.ID(), "err", err)
+			}
+			if err != nil && !errors.Is(err, provider.ErrNotFound) && !provider.Rejected(err) {
 				return fmt.Errorf("%s search: %w", src.ID(), err)
 			}
 			for _, c := range found {
@@ -208,7 +211,7 @@ func (m *Matcher) byFeedURL(ctx context.Context, sources []provider.Source, feed
 			continue
 		}
 		c, err := fl.ByFeedURL(ctx, feedURL)
-		if errors.Is(err, provider.ErrNotFound) {
+		if errors.Is(err, provider.ErrNotFound) || provider.Rejected(err) {
 			continue
 		}
 		if err != nil {
