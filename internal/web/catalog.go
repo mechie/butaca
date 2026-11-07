@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -47,6 +48,8 @@ type result struct {
 	EntryID int64
 	Thumb   string
 	Page    string
+	// Likely is an entry that may be this same work from elsewhere.
+	Likely *store.Entry
 }
 
 // searched is what a search found, in which of the sources asked.
@@ -74,7 +77,56 @@ func (f searched) picked() map[string]bool {
 // against the import's titles.)
 func (s *server) search(r *http.Request, typ, query string, srcIDs []string) searched {
 	r = r.WithContext(provider.WithLang(r.Context(), reqCtx(r.Context()).printer.Lang))
-	return s.searchIn(r, s.sourcesFor(typ), typ, query, srcIDs)
+	f := s.searchIn(r, s.sourcesFor(typ), typ, query, srcIDs)
+	if len(f.Results) > 0 {
+		entries, err := s.store.EntriesOfType(r.Context(), userID(r), typ)
+		if err != nil {
+			s.Log.Error("library lookup", "err", err)
+		}
+		for i := range f.Results {
+			f.Results[i].Likely = likelyEntry(f.Results[i], entries)
+		}
+	}
+	return f
+}
+
+// likelySameTitle is how close titles must be for a result to look like an
+// entry. It's above a subtitle match's discount: a sequel isn't the same work.
+const likelySameTitle = 0.9
+
+// likelyEntry finds an entry that may be this result under another
+// provider or added by hand. Providers share no IDs, so it goes by titles
+// and year; a year more than one off is a remake. Another work at the same
+// provider is by definition not the same one.
+func likelyEntry(res result, entries []store.Entry) *store.Entry {
+	if res.EntryID != 0 {
+		return nil
+	}
+	year := res.ReleaseDate.Year()
+	for i := range entries {
+		w := &entries[i].Work
+		if _, ok := w.ExternalIDs[res.Source]; ok {
+			continue
+		}
+		if other := w.ReleaseDate.Year(); year != 0 && other != 0 && abs(year-other) > 1 {
+			continue
+		}
+		for _, a := range []string{res.Title, res.OriginalTitle} {
+			for _, b := range []string{w.Title, w.OriginalTitle, w.LocalTitle} {
+				if match.TitleSimilarity(a, b) >= likelySameTitle {
+					return &entries[i]
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // searchIn searches those of sources whose IDs are in srcIDs, else the

@@ -159,6 +159,12 @@ func (s *Store) Duplicates(ctx context.Context, userID int64, typ, title string)
 		userID, typ, strings.TrimSpace(title))
 }
 
+// EntriesOfType returns the user's live entries of this type.
+func (s *Store) EntriesOfType(ctx context.Context, userID int64, typ string) ([]Entry, error) {
+	return queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = ?`, userID, typ)
+}
+
 func entrySelect(ctx context.Context) string {
 	return `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0),
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),

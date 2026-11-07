@@ -23,6 +23,7 @@
     <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
     {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+    {{with .Likely}}<p class="muted"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}
     {{if $shared}}
     <div class="actions"><a class="button small{{if not .EntryID}} primary{{end}}" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{if .EntryID}}{{t "add.in_library"}}{{else}}{{t "share.pick"}}{{end}}</a></div>
     {{else if .EntryID}}

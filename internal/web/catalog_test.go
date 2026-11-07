@@ -13,6 +13,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
 )
 
 // fakeSource is a provider with two shows and a movie. Like TMDB, it
@@ -281,4 +282,44 @@ func TestSearchSources(t *testing.T) {
 	ani.panics, ani.err = true, nil
 	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
 	contains(t, "one panicked", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
+}
+
+func TestLikelyEntry(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
+		{Source: "anilist", ID: "1", Type: "movie", Title: "Paper Moons", ReleaseDate: "2022"},
+		{Source: "anilist", ID: "2", Type: "movie", Title: "Paper Moons", ReleaseDate: "1990"},
+		{Source: "anilist", ID: "3", Type: "movie", Title: "Paper Moons: The Return", ReleaseDate: "2022"},
+		{Source: "anilist", ID: "4", Type: "movie", Title: "Harbor", ReleaseDate: "2020"},
+	}}
+	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
+		Sources: []provider.Source{ani}})
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	moons := c.post("/add", form("type", "movie", "title", "Paper Moons", "release_y", "2021", "then", "none"))
+
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(t.Context(), alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{Type: "movie", Title: "Harbor", ReleaseDate: "2020", Source: "anilist",
+		ExternalIDs: map[string]any{"anilist": 99}}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	page := c.get("/add?type=movie&q=paper")
+	if n := strings.Count(page, `<a href="`+moons+`">`); n != 1 {
+		t.Errorf("%d results point at the entry, want the one close in year with the same title", n)
+	}
+	contains(t, "the hint", page, "You may already have this: Paper Moons")
+	if strings.Count(page, "You may already have this") != 1 {
+		t.Error("another work at the same provider, a remake or a sequel is hinted too")
+	}
 }
