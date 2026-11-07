@@ -178,6 +178,7 @@ var features = []struct{ name, query string }{
 	{"a series", `SELECT count(*) FROM collections WHERE kind = 'series' AND user_id IS NOT NULL`},
 	{"a franchise", `SELECT count(*) FROM collections WHERE kind = 'franchise'`},
 	{"a creator", `SELECT count(*) FROM collections WHERE kind = 'creator'`},
+	{"a game with its IGDB page", `SELECT count(*) FROM works WHERE external_ids ->> '$.igdb_url' IS NOT NULL`},
 	{"a custom collection with notes", `SELECT count(*) FROM collections WHERE kind = 'custom' AND notes IS NOT NULL`},
 	{"a person with notes", `SELECT count(*) FROM people WHERE notes IS NOT NULL AND deleted_at IS NULL`},
 	{"an alias", `SELECT count(*) FROM person_aliases`},

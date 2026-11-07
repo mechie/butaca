@@ -123,9 +123,9 @@ footer { margin-top: 3rem; font-size: 0.8rem; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a,
+main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a, .results .meta a,
 .brand, .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .brand::after, .bar-head a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
+main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after, .results .meta a::after, .brand::after, .bar-head a::after, .tag a::after, .lead a::after, button.small::after, .button.small::after {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -143,9 +143,6 @@ main :is(p, li) > a:only-child::after, .rate-card h2 a::after, .also-on a::after
 .title { font-weight: 600; text-decoration: none; color: var(--fg); flex: 1 1 60%; }
 .meta { color: var(--muted); font-size: 0.88rem; flex-basis: 100%; order: 3; }
 .card .meta, .item .meta { display: block; }
-/* A result's provider link: a taller tap target than its small text,
-   without moving the lines around it. */
-.results .meta a { display: inline-block; padding-block: 0.5rem; margin-block: -0.5rem; }
 /* A card's score sits in its top corner, as a row's sits beside the title. */
 .card > .score { position: absolute; top: 0.75rem; right: 0.75rem; }
 .card > .title { display: block; }

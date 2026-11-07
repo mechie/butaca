@@ -123,7 +123,7 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.ExternalIDs["steam"] != "999001" || w.ExternalIDs["igdb"] != int64(7001) || w.ExternalIDs["igdb_collection"] != int64(300) {
+	if w.ExternalIDs["steam"] != "999001" || w.ExternalIDs["igdb"] != int64(7001) || w.ExternalIDs["igdb_collection"] != int64(300) || w.ExternalIDs["igdb_url"] == nil {
 		t.Errorf("ids %v", w.ExternalIDs)
 	}
 	if got := Describe(w.Raw); got == "" || got != w.Overview {

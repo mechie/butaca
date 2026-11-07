@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -98,7 +100,15 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	errs := make([]error, len(f.Sources))
 	var wg sync.WaitGroup
 	for i, src := range f.Sources {
-		wg.Go(func() { found[i], errs[i] = src.Search(ctx, typ, query) })
+		wg.Go(func() {
+			// net/http only recovers panics on the request's own goroutine.
+			defer func() {
+				if p := recover(); p != nil {
+					errs[i] = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
+				}
+			}()
+			found[i], errs[i] = src.Search(ctx, typ, query)
+		})
 	}
 	wg.Wait()
 	for i, err := range errs {
