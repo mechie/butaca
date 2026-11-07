@@ -88,10 +88,14 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(q.Get("q"))
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
-	src, results, problem := s.search(r, typ, query, q.Get("src"))
-	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Problem": problem, "Pictures": s.Covers != nil}
-	if src != nil {
-		data["Source"] = src.ID()
+	found := s.search(r, typ, query, q["src"])
+	results := found.Results
+	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Problem": found.Problem,
+		"Failed": found.Failed, "Pictures": s.Covers != nil, "Picked": found.picked()}
+	if len(found.Sources) == 0 {
+		if srcs := s.sourcesFor(typ); len(srcs) > 0 {
+			data["Picked"] = map[string]bool{srcs[0].ID(): true}
+		}
 	}
 	// A phone screen's worth of results at a time. Searches are cached,
 	// so another page costs no request.
@@ -100,8 +104,8 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	data["Results"] = results[from:min(from+resultsPerPage, len(results))]
 	pageURL := func(n int) string {
 		v := url.Values{"type": {typ}, "q": {query}}
-		if src != nil {
-			v.Set("src", src.ID())
+		for _, src := range found.Sources {
+			v.Add("src", src.ID())
 		}
 		if sh := sharelink.Find(q.Get("shared"), ""); sh != "" {
 			v.Set("shared", sh)

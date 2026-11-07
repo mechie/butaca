@@ -136,7 +136,8 @@ func TestReviewQueue(t *testing.T) {
 	// Search again: Paper Moons is in the library already, so picking it
 	// merges the two.
 	found := alexC.get(igPath + "?q=paper")
-	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`)
+	contains(t, "search again", found, "Paper Moons", "Already in your library", `action="`+igPath+`/pick"`,
+		`<a href="https://www.themoviedb.org/tv/201" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`)
 	next := alexC.post(igPath+"/pick", form("source", "tmdb", "work", "201", "score", "0.4"))
 	if !strings.HasPrefix(next, "/review/") || next == igPath {
 		t.Errorf("after picking: %s", next)

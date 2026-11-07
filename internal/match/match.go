@@ -270,7 +270,7 @@ func candidate(c provider.Candidate) store.MatchCandidate {
 	}
 	return store.MatchCandidate{
 		Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle, ReleaseDate: c.ReleaseDate,
-		Hint: c.Hint, Overview: overview, CoverURL: c.CoverURL,
+		Hint: c.Hint, Overview: overview, CoverURL: c.CoverURL, URL: c.URL,
 	}
 }
 
