@@ -364,7 +364,7 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 	if took := time.Since(began); took > searchGrace+2*time.Second {
 		t.Errorf("waited %s for the slow provider", took)
 	}
-	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-search-pending`, "Check again", "src=anilist")
+	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")
 	lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
 
 	close(slow.release)
@@ -373,7 +373,7 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 		body = c.get(page)
 	}
 	contains(t, "once answered", body, "Northbound", "The Movie")
-	lacks(t, "once answered", body, "still searching", `data-search-pending`)
+	lacks(t, "once answered", body, "still searching", `data-poll="search-status search-results"`)
 	if slow.searches != 1 {
 		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
 	}

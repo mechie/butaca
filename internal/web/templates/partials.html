@@ -169,9 +169,9 @@ the same places. dict: Types, Input ("radio" or "checkbox"), Checked
 
 {{/* Providers still searching; app.js fills their results in, and the link
 is the way without JavaScript. dict or page data: Pending, Again. */}}
-{{define "source_pending"}}{{if .Pending}}<div data-search-pending>
+{{define "source_pending"}}{{if .Pending}}<div data-poll="search-status search-results">
 {{range .Pending}}<p class="muted" role="status">{{t "add.source_pending" (t (printf "provider.%s" .))}}</p>{{end}}
-<p data-search-again><a href="{{.Again}}">{{t "add.check_again"}}</a></p>
+<p data-fallback><a href="{{.Again}}">{{t "add.check_again"}}</a></p>
 </div>{{end}}{{end}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
