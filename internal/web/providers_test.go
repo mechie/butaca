@@ -38,6 +38,8 @@ func TestSourceFor(t *testing.T) {
 		{work("board_game", `{"bgg": 9001}`), "https://boardgamegeek.com/boardgame/9001"},
 		{work("book", `{"hardcover_slug": "a/b?c"}`), "https://hardcover.app/books/a%2Fb%3Fc"},
 		{work("game", `{"igdb": 113112, "steam": "1145360"}`), ""},
+		{work("game", `{"igdb": 113112, "igdb_url": "https://www.igdb.com/games/lantern-drift"}`), "https://www.igdb.com/games/lantern-drift"},
+		{work("game", `{"igdb": 113112, "igdb_url": "javascript:alert(1)"}`), ""},
 		{work("other", `{}`), ""},
 	}
 	for _, c := range cases {

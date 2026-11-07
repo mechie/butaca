@@ -205,6 +205,9 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	}
 	g := games[0]
 	ids := map[string]any{"igdb": g.ID}
+	if c := g.candidate(); c.URL != "" {
+		ids["igdb_url"] = c.URL
+	}
 	for _, eg := range g.ExternalGames {
 		if eg.Source == steamSource && eg.UID != "" {
 			ids["steam"] = eg.UID

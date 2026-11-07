@@ -212,6 +212,7 @@ type listSource struct {
 	types    []string
 	cands    []provider.Candidate
 	err      error
+	panics   bool
 	searches int
 }
 
@@ -219,6 +220,9 @@ func (l *listSource) ID() string      { return l.id }
 func (l *listSource) Types() []string { return l.types }
 func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	l.searches++
+	if l.panics {
+		panic("an odd response")
+	}
 	return l.cands, l.err
 }
 func (l *listSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
@@ -273,4 +277,8 @@ func TestSearchSources(t *testing.T) {
 	page = c.get("/add?type=movie&q=north&src=anilist")
 	contains(t, "only one, failed", page, `value="anilist" checked`, "<details open>")
 	lacks(t, "only one, failed", page, "couldn&#39;t be searched", "Northbound")
+
+	ani.panics, ani.err = true, nil
+	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
+	contains(t, "one panicked", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
 }

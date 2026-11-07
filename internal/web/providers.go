@@ -124,7 +124,7 @@ func pagesFor(w store.Work) []sitePage {
 		out = append(out, sitePage{sourceLink{provider, u}, source})
 	}
 	screen := w.Type == "show" || w.Type == "movie"
-	for _, p := range []string{"tmdb", "hardcover", "openlibrary", "anilist", "comicvine", "podcastindex", "bgg"} {
+	for _, p := range []string{"tmdb", "hardcover", "openlibrary", "anilist", "comicvine", "podcastindex", "bgg", "igdb"} {
 		switch v := id(p); {
 		case p == "hardcover":
 			if slug := id("hardcover_slug"); slug != "" {
@@ -133,6 +133,10 @@ func pagesFor(w store.Work) []sitePage {
 		case v == "":
 		case p == "comicvine" && strings.HasPrefix(fmt.Sprint(ids["comicvine_url"]), "https://"):
 			add(true, p, fmt.Sprint(ids["comicvine_url"]))
+		case p == "igdb":
+			if u := fmt.Sprint(ids["igdb_url"]); strings.HasPrefix(u, "https://www.igdb.com/") {
+				add(true, p, u)
+			}
 		default:
 			add(true, p, sourcePage(p, w.Type, v))
 		}
