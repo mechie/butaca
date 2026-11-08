@@ -34,7 +34,7 @@ func chain(seasons []int64, films ...int64) AnimeChain {
 		c.Films = append(c.Films, e(id, 2011+i*2))
 	}
 	c.Root = c.Seasons[0]
-	c.Snapshot = json.RawMessage(`{"seasons":[]}`)
+	c.Snapshot = json.RawMessage(`{"Seasons":[{"id":1,"description":""}]}`)
 	return c
 }
 
@@ -82,7 +82,7 @@ func TestApplyAnimeChain(t *testing.T) {
 	pass := must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: a.Season, Status: "done", Finished: "2024"}))
 
 	res := must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12}, 20)))
-	if res.ShowID != a.WorkID || !res.NeedsCover || len(res.Merged) != 0 || res.NewFilms[20] == 0 {
+	if res.ShowID != a.WorkID || !res.NeedsCover || len(res.Merged) != 0 || res.Unfetched[20] == 0 {
 		t.Fatalf("%+v", res)
 	}
 	seasons := showSeasons(t, s, a.WorkID)
@@ -102,7 +102,7 @@ func TestApplyAnimeChain(t *testing.T) {
 		t.Fatalf("collections %+v", cs)
 	}
 	_, items := must2c(t)(s.Collection(ctx, u, cs[0].ID))
-	if len(items) != 2 || items[0].WorkID != a.WorkID || items[1].WorkID != res.NewFilms[20] {
+	if len(items) != 2 || items[0].WorkID != a.WorkID || items[1].WorkID != res.Unfetched[20] {
 		t.Errorf("collection items %+v", items)
 	}
 	// Someone with none of its works doesn't see it.
@@ -119,11 +119,17 @@ func TestApplyAnimeChain(t *testing.T) {
 		t.Errorf("search result not marked: %d", id)
 	}
 
-	// A walk again, with a new season and the same film: nothing doubles.
+	// A walk again, with a new season and the same film: nothing doubles,
+	// and the film is still to fetch until it has a snapshot.
 	must[string](t)(s.SetCover(ctx, a.WorkID, "1.jpg"))
+	film := res.Unfetched[20]
 	res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20)))
-	if res.NeedsCover || len(res.NewFilms) != 0 {
+	if res.NeedsCover || len(res.Unfetched) != 1 || res.Unfetched[20] != film {
 		t.Errorf("second walk %+v", res)
+	}
+	check(t, s.RefreshWork(ctx, film, CatalogWork{Title: "Title 20", ExternalIDs: map[string]any{"anilist": 20}, Metadata: json.RawMessage(`{"Media":{}}`)}))
+	if res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20))); len(res.Unfetched) != 0 {
+		t.Errorf("fetched film still to fetch: %+v", res)
 	}
 	if got := aniIDs(showSeasons(t, s, a.WorkID)); !slices.Equal(got, []int64{10, 11, 12, 13}) {
 		t.Errorf("seasons after a new one %v", got)
@@ -250,8 +256,13 @@ func TestAnimeShowsToWalk(t *testing.T) {
 		t.Errorf("none due: %v", got)
 	}
 	// A walk that changed nothing still counts as one.
-	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{}`), false))
+	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Films":[{"id":50,"description":"About 50."}]}`), false))
 	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
 		t.Errorf("after a snapshot: %+v", got)
+	}
+	// Walked before walks fetched descriptions: due again.
+	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Seasons":[{"id":50}]}`), false))
+	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
+		t.Errorf("walked without descriptions: %v", got)
 	}
 }

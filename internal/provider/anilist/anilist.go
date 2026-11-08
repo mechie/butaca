@@ -241,16 +241,22 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	return &provider.Work{Candidate: m.candidate(), ExternalIDs: ids, Raw: raw}, nil
 }
 
-// Describe returns the description in a stored Fetch, of manga or anime.
-// A walked show's snapshot (a Chain) has none.
+// Describe returns the description in a stored Fetch, of manga or anime,
+// or in a walked show's snapshot (its chain).
 func Describe(raw json.RawMessage) string {
 	var d struct {
 		Media *struct {
 			Description string `json:"description"`
 		} `json:"Media"`
+		Chain *Chain `json:"anilist_chain"`
 	}
-	if json.Unmarshal(raw, &d) != nil || d.Media == nil {
+	switch {
+	case json.Unmarshal(raw, &d) != nil:
 		return ""
+	case d.Media != nil:
+		return stripTags(d.Media.Description)
+	case d.Chain != nil:
+		return d.Chain.description()
 	}
-	return stripTags(d.Media.Description)
+	return ""
 }

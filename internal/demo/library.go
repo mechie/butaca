@@ -263,9 +263,11 @@ func (sd *seeder) books() {
 	sd.collect("The Mapmakers", "series", daughter, copper)
 
 	// Open Library works: no description.
-	lanterns, _ := sd.catalog(openLibraryBook{Key: "OL9800001W", Title: "Ninety Lanterns", Author: "June Okafor", Year: y(9), Cover: 9800001}.work(), false)
+	lanterns, _ := sd.catalog(openLibraryBook{Key: "OL9800001W", Title: "Ninety Lanterns", Author: "June Okafor", Year: y(9), Cover: 9800001,
+		Description: "A lamplighter's daughter keeps a harbour town lit through the longest winter on record."}.work(), false)
 	sd.pass(lanterns, store.PassInput{Status: "done", Started: sd.day(255), Finished: sd.day(235), Score: 6, Format: "audio", Hours: 11.5})
-	boat, _ := sd.catalog(openLibraryBook{Key: "OL9800002W", Title: "How to Build a Boat", Author: "Peter Lindqvist", Year: y(7), Cover: 9800002}.work(), false)
+	boat, _ := sd.catalog(openLibraryBook{Key: "OL9800002W", Title: "How to Build a Boat", Author: "Peter Lindqvist", Year: y(7), Cover: 9800002,
+		Description: "A practical guide to building a small wooden rowing boat in a garage, from lofting the lines to the first launch."}.work(), false)
 	sd.pass(boat, store.PassInput{Status: "done", Started: sd.day(145), Finished: sd.day(125), Score: 8, Format: "print"})
 	sd.tag(boat, "nonfiction")
 	// A custom book.
@@ -377,7 +379,8 @@ func (sd *seeder) backlog() {
 	// The backlog, in order: provider works and custom ones.
 	sd.catalog(tmdbWork{ID: 910020, Title: "The Unfinished Map", Released: sd.date(0, 10), Catalan: "El mapa inacabat",
 		Overview: "A sequel nobody expected to the film nobody saw."}.movie(), true)
-	sd.catalog(openLibraryBook{Key: "OL9800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 9800003}.work(), true)
+	sd.catalog(openLibraryBook{Key: "OL9800003W", Title: "Orchards of the North", Author: "June Okafor", Year: sd.yearsAgo(2), Cover: 9800003,
+		Description: "Three generations tend the same apple orchard while the valley around it empties."}.work(), true)
 	sd.catalog(igdbGame{ID: 9910005, Name: "Clockwork Lighthouse", Released: sd.date(0, 90), Steam: 3910005,
 		Platforms: [][2]string{{"PC (Microsoft Windows)", "PC"}}, Summary: "Wind the lighthouse, or the sea wins."}.work(), true)
 	sd.catalog(tmdbWork{ID: 930004, Title: "Kites over Lisbon", Original: "Papagaios sobre Lisboa", Lang: "pt",

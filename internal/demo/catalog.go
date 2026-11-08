@@ -180,26 +180,29 @@ func (b hardcoverBook) work() catalogWork {
 	return catalog("book", "hardcover", w, map[string]any{"books": []any{book}}, b.Description)
 }
 
-// openLibraryBook is an Open Library work, from a search for its key.
-// Its snapshot has no description: Open Library's search doesn't carry
-// one.
+// openLibraryBook is an Open Library work: a search for its key, and
+// its record, which holds the description.
 type openLibraryBook struct {
-	Key    string // OL…W
-	Title  string
-	Author string
-	Year   int
-	Cover  int64
+	Key         string // OL…W
+	Title       string
+	Author      string
+	Year        int
+	Cover       int64
+	Description string
 }
 
 func (b openLibraryBook) work() catalogWork {
 	doc := map[string]any{"key": "/works/" + b.Key, "title": b.Title, "author_name": []string{b.Author},
 		"first_publish_year": b.Year, "cover_i": b.Cover, "edition_count": 3}
+	record := map[string]any{"key": "/works/" + b.Key, "title": b.Title, "covers": []int64{b.Cover},
+		"description": map[string]any{"type": "/type/text", "value": b.Description}}
 	w := provider.Work{
 		Candidate: provider.Candidate{Source: "openlibrary", ID: b.Key, Type: "book", Title: b.Title,
-			ReleaseDate: fuzzy.Date(strconv.Itoa(b.Year)), Hint: b.Author},
+			ReleaseDate: fuzzy.Date(strconv.Itoa(b.Year)), Hint: b.Author, Overview: b.Description},
 		ExternalIDs: map[string]any{"openlibrary": b.Key},
 	}
-	return catalog("book", "openlibrary", w, map[string]any{"numFound": 1, "start": 0, "docs": []any{doc}}, "")
+	snapshot := map[string]any{"search": map[string]any{"numFound": 1, "start": 0, "docs": []any{doc}}, "work": record}
+	return catalog("book", "openlibrary", w, snapshot, b.Description)
 }
 
 // aniListMedia is an AniList entry: a manga (fetched as a comic) or an
@@ -298,7 +301,7 @@ func (m aniListMedia) film() catalogWork {
 // entry is the media as a walk sees it, with its chain relations.
 func (m aniListMedia) entry(edges ...anilist.Edge) anilist.Entry {
 	e := anilist.Entry{ID: m.ID, MalID: m.Mal, Format: m.Format, Status: m.Status, English: m.English, Romaji: m.Romaji,
-		Native: m.Native, Start: provider.Date(m.date()), Edges: edges}
+		Native: m.Native, Start: provider.Date(m.date()), Description: m.Plain, Edges: edges}
 	if m.Episodes > 0 {
 		n := m.Episodes
 		e.Episodes = &n

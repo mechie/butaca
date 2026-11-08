@@ -188,6 +188,11 @@ docs.hardcover.app itself blocks non-browser clients.
 - `search.json` answers a `q` under 3 characters with **HTTP 422** ("Query
   too short", checked 2026-11-06). Butaca doesn't send those: such a title
   can only be found at Hardcover, or picked in review.
+- **Search can't return a description** (`fields=description` is ignored,
+  checked 2026-11-07); the work record `/works/<id>.json` has it, as a
+  string or a `{type, value}` object, often Markdown. Butaca's fetch is a
+  `search.json` for `key:/works/<id>` (authors, first year) plus that
+  record: two requests per book.
 
 ## AniList
 
@@ -212,11 +217,12 @@ docs.hardcover.app itself blocks non-browser clients.
   null episodes and no start date. Split cours are separate entries.
 - **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
   a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
-  two levels of relations), at most 10 requests and 40 entries per walk.
-  Entries are cached one by one for 30 days; the sweep's re-walks (weekly
+  two levels of relations, each entry with its description), at most 10
+  requests and 40 entries per walk. Entries are cached one by one for 30 days; the sweep's re-walks (weekly
   while something airs or is announced, monthly otherwise, at most one
   every 20 minutes) skip that cache. Adding a show
-  costs one fetch, then its walk (one to a few requests) as a job.
+  costs one fetch, then its walk (one to a few requests) as a job, and a
+  fetch of each film the walk finds that has no snapshot yet.
 - **Matching imported anime** (`internal/match/anime.go`): searches go
   10 to a request as aliased `Page` fields (one request per 10 works,
   plus one for the other titles of those still undecided); each answer is
