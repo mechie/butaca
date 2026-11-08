@@ -728,7 +728,10 @@ func pageMessage(body string) string {
 
 // Queries for rows of the user's (?1) that sweepRoutes share.
 const (
-	anyEntry  = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	anyEntry   = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	lastSeason = `SELECT e.id, s.id AS season FROM library_entries e JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL AND s.is_custom = 1
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND s.sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = s.parent_id AND o.deleted_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id AND p.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
 	showEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'show' AND w.created_by = ?1 ORDER BY e.id LIMIT 1`
 	gameEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'board_game' ORDER BY e.id LIMIT 1`
 	backlog2  = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
@@ -783,6 +786,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/move", ids: backlog2, form: "before={before}&js=1", want: http.StatusNoContent},
 	{pattern: "POST /entries/{id}/score", ids: gameEntry, form: "score=7"},
 	{pattern: "POST /entries/{id}/seasons", ids: showEntry},
+	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},
 	{pattern: "GET /entries/{id}/log", ids: anyEntry},
 	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8"},
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},

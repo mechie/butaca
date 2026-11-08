@@ -121,6 +121,8 @@ var features = []struct{ name, query string }{
 	// Where works come from.
 	{"a TMDB movie", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.type = 'movie' AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
 	{"a TMDB show with seasons", `SELECT count(*) FROM works w WHERE w.parent_id IS NOT NULL AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a season added by hand, not started", `SELECT count(*) FROM works s WHERE s.is_custom = 1 AND s.parent_id IS NOT NULL AND s.deleted_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id)`},
 	{"a Hardcover book", `SELECT count(*) FROM works WHERE external_ids ->> '$.hardcover_slug' IS NOT NULL AND deleted_at IS NULL`},
 	{"an Open Library book", `SELECT count(*) FROM works WHERE external_ids ->> '$.openlibrary' IS NOT NULL AND deleted_at IS NULL`},
 	{"an AniList manga", `SELECT count(*) FROM works WHERE type = 'comic' AND external_ids ->> '$.anilist' IS NOT NULL`},

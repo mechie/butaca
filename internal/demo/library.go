@@ -151,10 +151,13 @@ func (sd *seeder) shows() {
 	// linked to TMDB and IMDb through Wikidata.
 	sd.anime()
 
-	// A custom show, with a season added by hand later.
+	// A custom show, with seasons added by hand later: one under way, and
+	// one not started (which can be taken back).
 	quiz := sd.add("show", "Village Quiz Night", sd.released(4), 1, false)
-	sd.do("adding a season", func() error { return sd.s.AddSeason(sd.ctx, sd.u, quiz) })
-	if ss := sd.seasons(quiz); len(ss) == 2 {
+	for range 2 {
+		sd.do("adding a season", func() error { return sd.s.AddSeason(sd.ctx, sd.u, quiz) })
+	}
+	if ss := sd.seasons(quiz); len(ss) == 3 {
 		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640), Score: 6})
 		sd.pass(quiz, store.PassInput{SeasonID: ss[1].ID, Status: "in_progress", Started: sd.day(60), Progress: "E3"})
 	}

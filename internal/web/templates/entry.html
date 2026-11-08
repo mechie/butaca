@@ -122,6 +122,7 @@
       <span class="meta">{{with .Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}</span>
       {{with .Pass}}{{with .Score}}<span class="score">{{.}}</span>{{end}}{{end}}
       <a class="button small" href="{{$here}}/log?season={{pid .ID}}">{{t "action.log"}}</a>
+      {{if .Removable}}<form method="post" action="{{$here}}/seasons/{{pid .ID}}/remove" class="inline"><button class="small" aria-label="{{t "seasons.remove" .Title}}">×</button></form>{{end}}
     </li>
     {{end}}
   </ul>

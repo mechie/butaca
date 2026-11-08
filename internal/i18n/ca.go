@@ -180,6 +180,7 @@ var ca = map[string]string{
 
 	"seasons.title":       "Temporades",
 	"seasons.add":         "Afegeix una temporada",
+	"seasons.remove":      "Treu %s",
 	"seasons.not_started": "Sense començar",
 	"seasons.progress":    "%d/%d temporades",
 
