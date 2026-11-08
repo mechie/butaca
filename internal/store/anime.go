@@ -51,10 +51,12 @@ type AnimeChain struct {
 
 // ChainApplied says what ApplyAnimeChain did.
 type ChainApplied struct {
-	ShowID     int64           // the show the chain now lives in; 0 if there was none
-	NeedsCover bool            // the show is newly keyed by its root, or has no cover
-	NewFilms   map[int64]int64 // film works created: AniList ID → work ID
-	Merged     []int64         // shows merged into ShowID
+	ShowID     int64 // the show the chain now lives in; 0 if there was none
+	NeedsCover bool  // the show is newly keyed by its root, or has no cover
+	// Unfetched films have no provider snapshot yet (new ones among
+	// them): AniList ID → work ID.
+	Unfetched map[int64]int64
+	Merged    []int64 // shows merged into ShowID
 }
 
 // ApplyAnimeChain stores a walked chain for show showID. Every live show
@@ -78,7 +80,7 @@ func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain
 // applyAnimeChain is ApplyAnimeChain in a transaction. Of the shows keyed
 // by the root (else of all), showID wins if own, else the oldest other.
 func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChain, own bool) (ChainApplied, error) {
-	res := ChainApplied{NewFilms: map[int64]int64{}}
+	res := ChainApplied{Unfetched: map[int64]int64{}}
 	if len(ch.Seasons) == 0 || ch.Root.AniList == 0 || ch.Root.Title == "" {
 		return res, errors.New("anime chain without seasons")
 	}
@@ -194,8 +196,9 @@ func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChai
 		// Films, shared by AniList ID like any provider work.
 		films := make([]int64, len(ch.Films))
 		for i, f := range ch.Films {
-			err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL
-				AND external_ids ->> '$.anilist' = ? ORDER BY id LIMIT 1`, f.AniList).Scan(&films[i])
+			var unfetched bool
+			err := tx.QueryRowContext(ctx, `SELECT id, metadata IS NULL FROM works WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL
+				AND external_ids ->> '$.anilist' = ? ORDER BY id LIMIT 1`, f.AniList).Scan(&films[i], &unfetched)
 			if errors.Is(err, sql.ErrNoRows) {
 				r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom)
 					VALUES ('movie', ?, ?, ?, ?, 0)`, f.Title, nullString(f.OriginalTitle), f.ReleaseDate.Null(), f.ids())
@@ -205,9 +208,12 @@ func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChai
 				if films[i], err = r.LastInsertId(); err != nil {
 					return err
 				}
-				res.NewFilms[f.AniList] = films[i]
+				unfetched = true
 			} else if err != nil {
 				return err
+			}
+			if unfetched {
+				res.Unfetched[f.AniList] = films[i]
 			}
 		}
 		if len(films) == 0 {
@@ -286,8 +292,8 @@ func jsonValues(m map[int64]int64) string {
 // AnimeShowsToWalk returns the AniList shows due a walk, never walked
 // first (their first walk failed for good), then the stalest: walked
 // before openCutoff with something still open (airing, announced,
-// unknown), or before allCutoff at all. SourceID is the AniList ID each
-// is keyed by.
+// unknown), before allCutoff at all, or before walks fetched
+// descriptions. SourceID is the AniList ID each is keyed by.
 func (s *Store) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
 		var w WorkRef
@@ -297,7 +303,8 @@ func (s *Store) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time
 		AND external_ids ->> '$.anilist' IS NOT NULL
 		AND (metadata ->> '$.anilist_chain' IS NULL
 			OR (metadata ->> '$.open' = 1 AND metadata_at < ?1)
-			OR metadata_at < ?2)
+			OR metadata_at < ?2
+			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'description'))
 		ORDER BY metadata ->> '$.anilist_chain' IS NOT NULL, metadata_at, id`,
 		openCutoff.UTC().Format(tsLayout), allCutoff.UTC().Format(tsLayout))
 }

@@ -191,8 +191,10 @@ A round of UI feedback, and what it settled:
 - **Descriptions are read from the stored snapshot**
   (each provider's `Describe`), not stored apart: every provider work already
   keeps its Fetch in `works.metadata`, so no column, backfill or export
-  change, and a description goes when TMDB data must. Walked anime shows
-  (whose snapshot is the chain) and Open Library have none.
+  change, and a description goes when TMDB data must. A walked anime
+  show's snapshot is its chain, whose entries carry their descriptions
+  (the show's is its root's); Open Library's fetch adds the work record
+  to the search it already made, since search can't return one.
 - **Settings save as they change** (`data-autosave` in app.js); the
   Save buttons stay for pages without JavaScript. A SteamID that fails
   its pattern isn't sent.
@@ -592,7 +594,8 @@ slice of each provider's budget to keep long-lived works current
   shows only get the age-cap refresh.
 - **How much**: one job per interval per source, spread over the day
   (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
-  most 288, plus at most 200 works still lacking Catalan titles),
+  most 288, plus at most 200 works still lacking Catalan titles; Open
+  Library, at most 100 works fetched before their record was),
   stalest first, so background work never bursts and searches
   made while the user waits stay quick. Each job goes through the
   provider's client, which still paces, backs off and obeys AniList's
@@ -920,11 +923,14 @@ works). Choices the spec left open:
   one-season show of its own; a walk never merges shows that way.
 - **Films go into a shared collection** (kind series, keyed by the root's
   AniList ID): the show first, then the films by date, undated last. No
-  collection when a chain has no films.
+  collection when a chain has no films. A film the walk finds without a
+  snapshot is fetched like an added one (one request), for its
+  description and cover.
 - **Walks again**: weekly for shows whose last walk found something
   airing, on hiatus, announced, without a format, or cut off at the limit
   (`metadata.open`), monthly for the rest, and at once for shows never
-  walked (their first walk failed for good). See "The refresh sweep".
+  walked (their first walk failed for good) or walked before walks
+  fetched descriptions. See "The refresh sweep".
 
 ### 2026-10-28: gosec in CI
 `make lint` (so CI) runs gosec after staticcheck. Three rules are off (the reasons are next to the command in the
@@ -1121,7 +1127,7 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   Its `YYYY-01-01` release dates are placeholders and stored as the year.
 - **Open Library is always on** as the keyless book fallback; a fetch is
   a `search.json` query for `key:/works/<id>`, which returns authors and
-  the first publication year in one request.
+  the first publication year, plus the work record for its description.
 - **IGDB's token lives in `provider_state`**, renewed a week before expiry
   or on a 401 (then the query is retried once). The token request goes
   through its own uncached client because its URL carries the secret.

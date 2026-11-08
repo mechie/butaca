@@ -114,22 +114,60 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 var workID = regexp.MustCompile(`^OL[0-9]+W$`)
 
 // Fetch returns one work. It asks the search endpoint for that key, which
-// gives authors and the first publication year in one request.
+// gives authors and the first publication year in one request, then the
+// work's record for its description, which search can't return. The
+// snapshot keeps both responses.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	if typ != "book" || !workID.MatchString(id) {
 		return nil, fmt.Errorf("openlibrary: bad %s id %q", typ, id)
 	}
-	docs, raw, err := s.search(ctx, "key:/works/"+id, 1, fetchTTL)
+	docs, found, err := s.search(ctx, "key:/works/"+id, 1, fetchTTL)
 	if err != nil {
 		return nil, err
 	}
 	if len(docs) == 0 {
 		return nil, provider.ErrNotFound
 	}
-	d := docs[0]
-	return &provider.Work{
-		Candidate:   d.candidate(),
-		ExternalIDs: map[string]any{"openlibrary": id},
-		Raw:         raw,
-	}, nil
+	path := "/works/" + id + ".json"
+	record, err := s.Client.Do(ctx, provider.Request{URL: s.Base + path, CacheKey: path, TTL: fetchTTL})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(snapshot{Search: found, Work: record})
+	if err != nil {
+		return nil, err
+	}
+	c := docs[0].candidate()
+	c.Overview = Describe(raw)
+	return &provider.Work{Candidate: c, ExternalIDs: map[string]any{"openlibrary": id}, Raw: raw}, nil
+}
+
+type snapshot struct {
+	Search json.RawMessage `json:"search"`
+	Work   json.RawMessage `json:"work"`
+}
+
+// Describe returns the work's description in a stored Fetch: a string,
+// or a {type, value} object, in the record.
+func Describe(raw json.RawMessage) string {
+	var snap snapshot
+	if json.Unmarshal(raw, &snap) != nil || snap.Work == nil {
+		return ""
+	}
+	var w struct {
+		Description json.RawMessage `json:"description"`
+	}
+	if json.Unmarshal(snap.Work, &w) != nil || w.Description == nil {
+		return ""
+	}
+	var text string
+	var typed struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(w.Description, &typed) == nil {
+		text = typed.Value
+	} else if json.Unmarshal(w.Description, &text) != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }

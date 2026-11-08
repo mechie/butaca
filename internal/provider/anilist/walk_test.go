@@ -51,8 +51,9 @@ func (g graph) add(nodes ...node) graph {
 func (n node) fields() map[string]any {
 	m := map[string]any{
 		"id": n.id, "idMal": nil, "type": cmpOr(n.typ, "ANIME"), "status": cmpOr(n.status, "FINISHED"),
-		"title":      map[string]any{"romaji": fmt.Sprintf("Romaji %d", n.id), "english": fmt.Sprintf("Title %d", n.id), "native": nil},
-		"coverImage": map[string]any{"large": fmt.Sprintf("https://s4.anilist.co/file/%d.png", n.id)},
+		"title":       map[string]any{"romaji": fmt.Sprintf("Romaji %d", n.id), "english": fmt.Sprintf("Title %d", n.id), "native": nil},
+		"coverImage":  map[string]any{"large": fmt.Sprintf("https://s4.anilist.co/file/%d.png", n.id)},
+		"description": fmt.Sprintf("About <i>%d</i>.<br>More.", n.id),
 	}
 	m["format"] = nil
 	if n.format != "" {
@@ -202,6 +203,29 @@ func TestWalkStraightChain(t *testing.T) {
 	c, _ := walk(t, g, 12)
 	if c.SeasonTitle(1) != "Title 11" || c.Seasons[0].Start != "2020-01-05" {
 		t.Errorf("%q %q", c.SeasonTitle(1), c.Seasons[0].Start)
+	}
+}
+
+// A walked show's snapshot describes it as its root, every entry
+// fetched at either level of relations carrying its own description; a
+// show picked as an entry that isn't a season is described as that entry.
+func TestWalkDescriptions(t *testing.T) {
+	g := graph{}.add(seq(
+		node{id: 10, format: "TV", start: "2020-01-05"},
+		node{id: 20, format: "MOVIE", start: "2020-09-01"},
+		node{id: 11, format: "TV", start: "2021-04-01"},
+	)...)
+	for seed, want := range map[int64]string{11: "About 10.\nMore.", 20: "About 20.\nMore."} {
+		c, _ := walk(t, g, seed)
+		for _, e := range slices.Concat(c.Seasons, c.Films) {
+			if e.Description != fmt.Sprintf("About %d.\nMore.", e.ID) {
+				t.Errorf("entry %d: description %q", e.ID, e.Description)
+			}
+		}
+		raw, _ := json.Marshal(map[string]any{"anilist_chain": c, "open": c.Open})
+		if got := Describe(raw); got != want {
+			t.Errorf("seed %d: Describe = %q, want %q", seed, got, want)
+		}
 	}
 }
 

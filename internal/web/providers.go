@@ -15,6 +15,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/comicvine"
 	"github.com/mechie/butaca/internal/provider/hardcover"
 	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/store"
@@ -218,14 +219,13 @@ var describers = []struct {
 }{
 	{"tmdb", tmdb.Describe}, {"hardcover", hardcover.Describe}, {"anilist", anilist.Describe},
 	{"comicvine", comicvine.Describe}, {"podcastindex", podcastindex.Describe}, {"bgg", bgg.Describe},
-	{"igdb", igdb.Describe},
+	{"igdb", igdb.Describe}, {"openlibrary", openlibrary.Describe},
 }
 
 // describe returns the description of an entry's work from its stored
 // snapshot: asked of each provider with an ID for the work, as a work can
 // carry several (an anime's TMDB link) while its snapshot is one
-// source's. "" when none has one (Open Library's snapshots, and walked
-// anime shows', never do).
+// source's. "" when none has one.
 func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
 	raw, err := s.store.EntryMetadata(r.Context(), userID(r), e.ID)
 	if err != nil || raw == nil {
