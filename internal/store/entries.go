@@ -471,89 +471,79 @@ const (
 	MoveBottom = "bottom"
 )
 
-// MoveBacklog moves an entry within the backlog of its own type: one place
-// up or down, or to the top or bottom. Only that entry's key changes.
-func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, move string) error {
+// MoveBacklog moves an entry in the backlog: to the top or bottom, or one
+// place up or down among the entries of type typ ("" for all of them),
+// which is what a view filtered by type shows. Only that entry's key
+// changes.
+func (s *Store) MoveBacklog(ctx context.Context, userID, id int64, typ, move string) error {
 	switch move {
 	case MoveTop, MoveUp, MoveDown, MoveBottom:
 	default:
 		return invalid("move", "error.move")
 	}
-	return s.placeBacklog(ctx, userID, id, func(others []int64, pos int) (int, bool) {
+	return s.placeBacklog(ctx, userID, id, func(others []backlogItem, pos int) (int, bool) {
+		shown := func(i int) bool { return typ == "" || others[i].typ == typ }
 		switch move {
 		case MoveTop:
 			return 0, true
 		case MoveUp:
-			return max(pos-1, 0), true
+			for i := pos - 1; i >= 0; i-- {
+				if shown(i) {
+					return i, true
+				}
+			}
 		case MoveDown:
-			return min(pos+1, len(others)), true
+			for i := pos; i < len(others); i++ {
+				if shown(i) {
+					return i + 1, true
+				}
+			}
+		case MoveBottom:
+			return len(others), true
 		}
-		return len(others), true
+		return pos, true
 	})
 }
 
-// PlaceBacklog moves an entry just above another entry of the same type
-// in the backlog (a drag and drop), or to the bottom of its type when
-// before is 0.
+// PlaceBacklog moves an entry just above another backlog entry (a drag
+// and drop), or to the bottom when before is 0.
 func (s *Store) PlaceBacklog(ctx context.Context, userID, id, before int64) error {
 	if before == id {
 		return nil
 	}
-	return s.placeBacklog(ctx, userID, id, func(others []int64, _ int) (int, bool) {
+	return s.placeBacklog(ctx, userID, id, func(others []backlogItem, _ int) (int, bool) {
 		if before == 0 {
 			return len(others), true
 		}
-		i := slices.Index(others, before)
+		i := slices.IndexFunc(others, func(it backlogItem) bool { return it.id == before })
 		return i, i >= 0
 	})
 }
 
-// placeBacklog moves entry id within its type's backlog. where receives
-// the other entries of that type in order and the entry's position among
-// them, and says before which of them it goes (len(others) for the end),
-// or false when the target isn't there. Only the entry's key changes, and
-// keys stay ordered across types.
-func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(others []int64, pos int) (int, bool)) error {
+type backlogItem struct {
+	id       int64
+	key, typ string
+}
+
+// placeBacklog moves entry id within the backlog. where receives the
+// other entries in order and the entry's position among them, and says
+// before which of them it goes (len(others) for the end), or false when
+// the target isn't there. Only the entry's key changes.
+func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(others []backlogItem, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		var typ string
-		err := tx.QueryRowContext(ctx, `SELECT w.type FROM library_entries e JOIN works w ON w.id = e.work_id
-			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND e.in_backlog = 1`, id, userID).Scan(&typ)
-		if errors.Is(err, sql.ErrNoRows) {
+		all, err := queryList(ctx, tx, func(r scanner) (backlogItem, error) {
+			var it backlogItem
+			return it, r.Scan(&it.id, &it.key, &it.typ)
+		}, `SELECT e.id, e.backlog_rank, w.type FROM library_entries e JOIN works w ON w.id = e.work_id
+			WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL ORDER BY e.backlog_rank, e.id`, userID)
+		if err != nil {
+			return err
+		}
+		pos := slices.IndexFunc(all, func(it backlogItem) bool { return it.id == id })
+		if pos < 0 {
 			return ErrNotFound
 		}
-		if err != nil {
-			return err
-		}
-		type item struct {
-			id   int64
-			key  string
-			same bool
-		}
-		all, err := queryList(ctx, tx, func(r scanner) (item, error) {
-			var it item
-			err := r.Scan(&it.id, &it.key, &it.same)
-			return it, err
-		}, `SELECT e.id, e.backlog_rank, w.type = ? FROM library_entries e JOIN works w ON w.id = e.work_id
-			WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL ORDER BY e.backlog_rank, e.id`, typ, userID)
-		if err != nil {
-			return err
-		}
-		// The backlog without the entry; same indexes its type's items.
-		var items []item
-		var same []int
-		var others []int64
-		pos := 0
-		for _, it := range all {
-			if it.id == id {
-				pos = len(same)
-				continue
-			}
-			if it.same {
-				same = append(same, len(items))
-				others = append(others, it.id)
-			}
-			items = append(items, it)
-		}
+		others := slices.Delete(slices.Clone(all), pos, pos+1)
 		to, ok := where(others, pos)
 		if !ok {
 			return ErrNotFound
@@ -561,24 +551,12 @@ func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(o
 		if to == pos {
 			return nil
 		}
-		// Between items[lo] and items[hi] (-1 / len = open). The ends of
-		// the type go to the ends of the whole backlog.
-		lo, hi := -1, len(items)
-		switch {
-		case to == 0:
-			hi = 0
-		case to == len(same):
-			lo = len(items) - 1
-		default:
-			hi = same[to]
-			lo = hi - 1
-		}
 		a, b := "", ""
-		if lo >= 0 {
-			a = items[lo].key
+		if to > 0 {
+			a = others[to-1].key
 		}
-		if hi < len(items) {
-			b = items[hi].key
+		if to < len(others) {
+			b = others[to].key
 		}
 		if a == b && a != "" {
 			// Two items share a key (e.g. imported data); nothing fits between.

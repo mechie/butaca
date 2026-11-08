@@ -5,25 +5,17 @@
   {{range .Data.Counts}}{{template "tab" dict "URL" (printf "/backlog?type=%s" .Type) "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
 </nav>
 {{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
-<ol class="rows backlog"{{if $type}} data-reorder{{end}}>
+<ol class="rows backlog" data-reorder>
   {{range $i, $r := .Data.Rows}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
     {{template "row_head" $r}}
     <div class="actions">
       <a class="button small primary" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
-      {{if $type}}
-      <form method="post" action="/entries/{{pid $r.EntryID}}/move">
-        <input type="hidden" name="back" value="{{$back}}">
-        <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if eq $i 0}} disabled{{end}}>⤒</button>
-        <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
-        <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
-      </form>
-      {{end}}
+      {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}
     </div>
   </li>
   {{else}}
   <li class="muted">{{t "backlog.empty"}}</li>
   {{end}}
 </ol>
-{{if not $type}}{{with .Data.Rows}}<p class="muted">{{t "backlog.pick_type"}}</p>{{end}}{{end}}
 {{end}}
