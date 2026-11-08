@@ -341,6 +341,29 @@ func TestAnimePickInReview(t *testing.T) {
 		t.Errorf("seasons %v", got)
 	}
 
+	// A show the lists didn't split into seasons: once walked, the pick
+	// is all there was to decide.
+	s3 := newAnimeSetup(t, func() keep.PlanWork {
+		w := animeWork("show", "whole", "Star Garden", nil, pass(0, "done", "2020"))
+		w.Uncertain = true
+		return w
+	}())
+	if _, err := s3.m.QueueAll(ctx, s3.user); err != nil {
+		t.Fatal(err)
+	}
+	s3.runAll(t)
+	whole := s3.byTitle(t)["show:whole"]
+	if seasons, _ := s3.store.KeepSeasons(ctx, s3.user, whole.ID); whole.Status != store.MatchReview || len(seasons) != 0 {
+		t.Fatalf("whole show %+v, seasons %v", whole, seasons)
+	}
+	if err := s3.m.PickAnimeShow(ctx, s3.user, whole.ID, "9101", 0.6); err != nil {
+		t.Fatal(err)
+	}
+	s3.runAll(t)
+	if m, _ := s3.store.Match(ctx, s3.user, whole.ID); m.Status != store.MatchAccepted || m.SourceID != "9101" || m.DecidedBy != "user" {
+		t.Errorf("whole show after its walk %+v", m)
+	}
+
 	// A pick AniList no longer has: the proposal says so.
 	s2 := newAnimeSetup(t, animeWork("show", "x", "Nothing Here", nil, pass(1, "done", "2020")))
 	if _, err := s2.m.QueueAll(ctx, s2.user); err != nil {

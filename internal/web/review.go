@@ -92,10 +92,20 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	for i, m := range items {
 		list[i] = item{m, percent(m.Score)}
 	}
-	s.render(w, r, http.StatusOK, "review", "more", "review.title", map[string]any{
+	data := map[string]any{
 		"Counts": counts, "Statuses": store.MatchStatuses, "Items": list, "More": counts[store.MatchReview] > len(items),
-		"CanMatch": s.Matcher != nil,
-	})
+	}
+	if s.Matcher != nil {
+		data["CanMatch"] = true
+		if data["Unqueued"], err = s.store.UnqueuedImports(ctx, u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("queued")); err == nil {
+		data["Asked"], data["Queued"] = true, n
+	}
+	s.render(w, r, http.StatusOK, "review", "more", "review.title", data)
 }
 
 // reviewMatch queues the user's imported works for matching.
@@ -104,11 +114,12 @@ func (s *server) reviewMatch(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if _, err := s.Matcher.QueueAll(r.Context(), userID(r)); err != nil {
+	n, err := s.Matcher.QueueAll(r.Context(), userID(r))
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, "/review")
+	seeOther(w, r, "/review?queued="+strconv.Itoa(n))
 }
 
 // reviewItem shows one match: the work, what the lists said, the
@@ -171,10 +182,7 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
 		data["Results"], data["Searched"], data["Failed"], data["Picked"] = found, true, res.Failed, res.picked()
-		data["Pending"], data["Again"] = res.Pending, searchAgainURL(r)
-		if data["Problem"] == "" {
-			data["Problem"] = res.Problem
-		}
+		data["Pending"], data["Again"], data["SearchProblem"] = res.Pending, searchAgainURL(r), res.Problem
 	} else if len(sources) > 0 {
 		data["Picked"] = map[string]bool{sources[0].ID(): true}
 	}
@@ -229,13 +237,23 @@ func (s *server) reviewPick(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		seasons, err := s.store.KeepSeasons(ctx, userID(r), id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if len(seasons) == 0 {
+			// Nothing to map: the walk accepts it on its own.
+			s.nextReview(w, r, id)
+			return
+		}
 		seeOther(w, r, "/review/"+s.IDs.Encode(id))
 		return
 	}
 	_, err = s.Matcher.Accept(ctx, userID(r), id, source, workID, "user", score)
 	switch {
 	case err == nil:
-		s.nextReview(w, r)
+		s.nextReview(w, r, id)
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	default:
@@ -372,7 +390,7 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 	_, err = s.Matcher.AcceptAnimeSeasons(r.Context(), userID(r), id, seed, seasons)
 	switch {
 	case err == nil:
-		s.nextReview(w, r)
+		s.nextReview(w, r, id)
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	case errors.Is(err, match.ErrStale):
@@ -393,19 +411,22 @@ func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.nextReview(w, r)
+	s.nextReview(w, r, id)
 }
 
-// nextReview goes on to the next work to review, or back to the queue.
-func (s *server) nextReview(w http.ResponseWriter, r *http.Request) {
-	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, 1)
+// nextReview goes on to the next work to review after done (which may
+// still be waiting for its walk), or back to the queue.
+func (s *server) nextReview(w http.ResponseWriter, r *http.Request, done int64) {
+	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, 2)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if len(next) == 0 {
-		seeOther(w, r, "/review")
-		return
+	for _, m := range next {
+		if m.ID != done {
+			seeOther(w, r, "/review/"+s.IDs.Encode(m.ID))
+			return
+		}
 	}
-	seeOther(w, r, "/review/"+s.IDs.Encode(next[0].ID))
+	seeOther(w, r, "/review")
 }

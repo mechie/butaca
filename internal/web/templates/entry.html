@@ -20,8 +20,8 @@
     <span class="toggle more">{{t "entry.more"}}</span><span class="toggle less">{{t "entry.less"}}</span></summary></details>
   {{else}}<p class="description">{{.}}</p>{{end}}{{end}}
   {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
-  {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
-  {{with .Data.AlsoOn}}<p class="muted also-on">{{t "entry.also_on"}} {{range $i, $l := .}}{{if $i}} · {{end}}<a href="{{$l.URL}}" rel="noreferrer">{{t (printf "provider.%s" $l.Provider)}}</a>{{end}}</p>{{end}}
+  {{with .Data.Source}}<p class="muted"><a href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a></p>{{end}}
+  {{with .Data.AlsoOn}}<p class="muted also-on">{{t "entry.also_on"}} {{range $i, $l := .}}{{if $i}} · {{end}}<a href="{{$l.URL}}" target="_blank" rel="noreferrer">{{t (printf "provider.%s" $l.Provider)}}</a>{{end}}</p>{{end}}
 </header>
 
 {{/* What the top buttons offer depends on where the item stands: while a
@@ -111,9 +111,9 @@
 {{end}}
 
 {{if eq $e.Work.Type "show"}}
-<section>
+<section id="seasons">
   <h2>{{t "seasons.title"}}</h2>
-  {{if .Data.Walking}}<p class="meta">{{t "seasons.walking"}} <a href="{{$here}}">{{t "action.reload"}}</a></p>{{end}}
+  {{if .Data.Walking}}<p class="meta" role="status" data-poll="seasons">{{t "seasons.walking"}} <a href="{{$here}}" data-fallback>{{t "action.reload"}}</a></p>{{end}}
   <ul class="rows">
     {{range .Data.Seasons}}
     <li class="row">

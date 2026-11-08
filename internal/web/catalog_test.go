@@ -254,7 +254,7 @@ func TestSearchSources(t *testing.T) {
 		Sources: []provider.Source{tmdb, ani}})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 
-	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
+	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" target="_blank" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
 	page := c.get("/add?type=movie")
 	contains(t, "unsearched", page, `type="checkbox" name="src" value="tmdb" checked`, `type="checkbox" name="src" value="anilist">`)
 	page = c.get("/add?type=movie&q=north")
@@ -266,7 +266,7 @@ func TestSearchSources(t *testing.T) {
 
 	page = c.get("/add?type=movie&q=north&src=tmdb&src=anilist")
 	contains(t, "both", page, `value="tmdb" checked`, `value="anilist" checked`, tmdbLink,
-		`<a href="https://anilist.co/anime/9001" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
+		`<a href="https://anilist.co/anime/9001" target="_blank" rel="noreferrer" aria-label="View on AniList">AniList</a>`)
 	first, second, third := strings.Index(page, ">Northbound<"), strings.Index(page, "The Movie"), strings.Index(page, "Northbound Again")
 	if first < 0 || !(first < second && second < third) {
 		t.Errorf("results not in turns: %d %d %d", first, second, third)
@@ -364,7 +364,7 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 	if took := time.Since(began); took > searchGrace+2*time.Second {
 		t.Errorf("waited %s for the slow provider", took)
 	}
-	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-search-pending`, "Check again", "src=anilist")
+	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")
 	lacks(t, "while it searches", body, "The Movie", "couldn&#39;t be searched")
 
 	close(slow.release)
@@ -373,7 +373,7 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 		body = c.get(page)
 	}
 	contains(t, "once answered", body, "Northbound", "The Movie")
-	lacks(t, "once answered", body, "still searching", `data-search-pending`)
+	lacks(t, "once answered", body, "still searching", `data-poll="search-status search-results"`)
 	if slow.searches != 1 {
 		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
 	}

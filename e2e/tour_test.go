@@ -253,17 +253,21 @@ var tourScript = `(() => {
 	const min = ` + fmt.Sprint(minTarget) + `;
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || el.name || el.getAttribute("href") || "").trim().replace(/\s+/g, " ").slice(0, 40);
-	// What a tap can land on: the element, or its ::after when that is
-	// positioned over a larger area (a row's stretched title link, or the
-	// invisible 44px pad around a short link; see app.css "Tap targets").
+	// What a tap can land on: the element, or its ::after or ::before
+	// when that is positioned over a larger area (a row's stretched title
+	// link, or the invisible 44px pad around a short link; see app.css
+	// "Tap targets").
 	const hitArea = el => {
-		const own = el.getBoundingClientRect();
-		const after = getComputedStyle(el, "::after");
-		if (after.content === "none" || after.position !== "absolute") return own;
-		const cb = (getComputedStyle(el).position !== "static" ? el : el.offsetParent || el).getBoundingClientRect();
-		const px = v => parseFloat(v) || 0;
-		const w = cb.width - px(after.left) - px(after.right), h = cb.height - px(after.top) - px(after.bottom);
-		return { width: Math.max(own.width, w), height: Math.max(own.height, h) };
+		let r = el.getBoundingClientRect();
+		r = { width: r.width, height: r.height };
+		for (const pseudo of ["::after", "::before"]) {
+			const p = getComputedStyle(el, pseudo);
+			if (p.content === "none" || p.position !== "absolute") continue;
+			const cb = (getComputedStyle(el).position !== "static" ? el : el.offsetParent || el).getBoundingClientRect();
+			const px = v => parseFloat(v) || 0;
+			r = { width: Math.max(r.width, cb.width - px(p.left) - px(p.right)), height: Math.max(r.height, cb.height - px(p.top) - px(p.bottom)) };
+		}
+		return r;
 	};
 	const small = new Set();
 	for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
