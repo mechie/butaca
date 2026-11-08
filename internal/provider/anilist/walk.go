@@ -38,6 +38,9 @@ type Entry struct {
 	Native   string     `json:"native,omitempty"`
 	Start    fuzzy.Date `json:"start,omitempty"`
 	Cover    string     `json:"cover,omitempty"`
+	// Description is plain text. Kept even when empty, so a chain walked
+	// before descriptions were fetched shows by its absence.
+	Description string `json:"description"`
 	// Edges are its relations that matter to a walk: SEQUEL and PREQUEL
 	// (the chain), ALTERNATIVE and SUMMARY (recuts), to other anime.
 	Edges []Edge `json:"edges,omitempty"`
@@ -91,6 +94,22 @@ func (c *Chain) SeasonTitle(i int) string {
 // HasSeason reports whether id is one of the chain's seasons.
 func (c *Chain) HasSeason(id int64) bool {
 	return slices.ContainsFunc(c.Seasons, func(e Entry) bool { return e.ID == id })
+}
+
+// description is that of the entry the show is keyed by: its root, or
+// the picked entry when that turned out not to be a season.
+func (c *Chain) description() string {
+	if len(c.Seasons) > 0 && c.HasSeason(c.Seed) {
+		return c.Seasons[0].Description
+	}
+	for _, l := range [][]Entry{c.Films, c.Pending, c.Recuts} {
+		for _, e := range l {
+			if e.ID == c.Seed {
+				return e.Description
+			}
+		}
+	}
+	return ""
 }
 
 // IDs returns every entry in the chain, of any kind.
@@ -156,7 +175,7 @@ func (s *Source) Walk(ctx context.Context, seed int64) (*Chain, error) {
 	return Build(got, seed, truncated), nil
 }
 
-func entryKey(id int64) string { return "entry:" + strconv.FormatInt(id, 10) }
+func entryKey(id int64) string { return "walk-entry:" + strconv.FormatInt(id, 10) }
 
 func (s *Source) cachedEntry(ctx context.Context, id int64) (*Entry, bool) {
 	c := s.Client.Cache
@@ -191,6 +210,7 @@ func (s *Source) cacheEntry(ctx context.Context, e *Entry) {
 const walkFields = `id idMal type format status episodes
   title { romaji english native }
   startDate { year month day }
+  description(asHtml: false)
   coverImage { extraLarge }`
 
 type walkNode struct {
@@ -211,7 +231,7 @@ func (n walkNode) entry() *Entry {
 	e := &Entry{
 		ID: n.ID, Format: n.Format, Status: n.Status, Episodes: n.Episodes,
 		English: n.Title.English, Romaji: n.Title.Romaji, Native: n.Title.Native,
-		Start: n.date(), Cover: n.cover(),
+		Start: n.date(), Cover: n.cover(), Description: stripTags(n.Description),
 	}
 	if n.IDMal != nil {
 		e.MalID = *n.IDMal

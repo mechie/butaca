@@ -26,6 +26,7 @@ func fakeAniList(t *testing.T) (*anilist.Source, *int) {
 		return `{"id":` + itoa(id) + `,"idMal":null,"type":"ANIME","format":"` + format + `","status":"` + status + `","episodes":null,
 			"title":{"romaji":"Hoshi ` + itoa(id) + `","english":null,"native":null},
 			"startDate":{"year":` + y + `,"month":` + strings.TrimLeft(m, "0") + `,"day":` + strings.TrimLeft(d, "0") + `},
+			"description":"About Hoshi ` + itoa(id) + `.",
 			"coverImage":{"extraLarge":"https://s4.anilist.co/file/` + itoa(id) + `.png"}` + rels + `}`
 	}
 	short := func(id int, rel string) string {
@@ -106,11 +107,19 @@ func TestAnimeWalk(t *testing.T) {
 	if err != nil || len(cs) != 1 || cs[0].Total != 2 {
 		t.Errorf("collections %+v %v", cs, err)
 	}
-	// Covers for the show (now keyed by its root) and the new film.
-	var covers int
+	// The show is described as its root.
+	var meta string
+	r.Queue.DB.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ?`, added.WorkID).Scan(&meta)
+	if got := anilist.Describe(json.RawMessage(meta)); got != "About Hoshi 1." {
+		t.Errorf("description %q", got)
+	}
+	// The show's cover (now keyed by its root), and a fetch of the new
+	// film, which brings its own.
+	var covers, fetches int
 	r.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL AND payload LIKE '%s4.anilist.co%'`, KindCover).Scan(&covers)
-	if covers != 2 {
-		t.Errorf("%d cover jobs", covers)
+	r.Queue.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL AND payload ->> '$.source' = 'anilist'`, KindRefresh).Scan(&fetches)
+	if covers != 1 || fetches != 1 {
+		t.Errorf("%d cover jobs, %d fetches", covers, fetches)
 	}
 	if *requests != 2 { // the airing season and the film, then the first season
 		t.Errorf("%d requests", *requests)

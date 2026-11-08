@@ -1,12 +1,16 @@
 package refresh
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/openlibrary"
+	"github.com/mechie/butaca/internal/store"
 )
 
 // brokenTMDB is a TMDB whose breaker is open.
@@ -121,6 +125,60 @@ func TestSweepBackfillsTitles(t *testing.T) {
 	}
 	if got, _ := st.UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
 		t.Errorf("still untitled: %+v", got)
+	}
+}
+
+// fakeOpenLibrary fetches every book with its record.
+type fakeOpenLibrary struct{}
+
+func (fakeOpenLibrary) ID() string      { return "openlibrary" }
+func (fakeOpenLibrary) Types() []string { return []string{"book"} }
+func (fakeOpenLibrary) Search(context.Context, string, string) ([]provider.Candidate, error) {
+	return nil, nil
+}
+
+func (fakeOpenLibrary) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
+	return &provider.Work{
+		Candidate:   provider.Candidate{Source: "openlibrary", ID: id, Type: typ, Title: "Book " + id},
+		ExternalIDs: map[string]any{"openlibrary": id},
+		Raw:         []byte(`{"search":{"docs":[]},"work":{"description":"About ` + id + `."}}`),
+	}, nil
+}
+
+// Open Library works fetched before Fetch kept the record are fetched
+// again, once.
+func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
+	r, st, d, _ := setup(t, nil)
+	r.Sources = []provider.Source{fakeOpenLibrary{}}
+	ctx := t.Context()
+	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := func(id, meta string) int64 {
+		a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "book", Title: id, Source: "openlibrary",
+			ExternalIDs: map[string]any{"openlibrary": id}, Metadata: json.RawMessage(meta)}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.WorkID
+	}
+	old := book("OL1W", `{"numFound":1,"docs":[{"key":"/works/OL1W"}]}`)
+	book("OL2W", `{"search":{"docs":[]},"work":{}}`)
+	if err := r.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := queryJobs(d, KindRefresh); len(got) != 1 || got[workKey(old)] == "" {
+		t.Fatalf("queued %v, want only work %d", got, old)
+	}
+	runJobs(t, r)
+	var meta string
+	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, old).Scan(&meta)
+	if got := openlibrary.Describe(json.RawMessage(meta)); got != "About OL1W." {
+		t.Errorf("description after the backfill: %q", got)
+	}
+	if got, _ := st.UnrecordedOpenLibraryWorks(ctx, 10); len(got) != 0 {
+		t.Errorf("still to fetch: %+v", got)
 	}
 }
 

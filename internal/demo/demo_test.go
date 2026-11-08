@@ -20,6 +20,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/comicvine"
 	"github.com/mechie/butaca/internal/provider/hardcover"
 	"github.com/mechie/butaca/internal/provider/igdb"
+	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
 	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/store"
@@ -233,8 +234,7 @@ func TestSeedFeatures(t *testing.T) {
 
 // Each provider's snapshots are in the shape its Describe reads, so the
 // entry pages show the descriptions the seed wrote. All of them, but
-// those that have none (Open Library's, a walked anime show's, and the
-// TMDB film left without one).
+// the TMDB film left without one.
 func TestSeedDescriptions(t *testing.T) {
 	s, u := newStore(t)
 	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
@@ -242,12 +242,11 @@ func TestSeedDescriptions(t *testing.T) {
 	}
 	describe := map[string]func(json.RawMessage) string{
 		"tmdb": tmdb.Describe, "hardcover": hardcover.Describe, "anilist": anilist.Describe, "comicvine": comicvine.Describe,
-		"podcastindex": podcastindex.Describe, "bgg": bgg.Describe, "igdb": igdb.Describe,
+		"podcastindex": podcastindex.Describe, "bgg": bgg.Describe, "igdb": igdb.Describe, "openlibrary": openlibrary.Describe,
 	}
 	rows, err := s.DB.QueryContext(t.Context(), `SELECT w.title, w.external_ids, coalesce(w.metadata, '')
 		FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.deleted_at IS NULL AND NOT w.is_custom AND w.external_ids ->> '$.openlibrary' IS NULL
-			AND w.metadata ->> '$.anilist_chain' IS NULL AND w.title <> 'Second Breakfast Club'`)
+		WHERE e.deleted_at IS NULL AND NOT w.is_custom AND w.title <> 'Second Breakfast Club'`)
 	if err != nil {
 		t.Fatal(err)
 	}

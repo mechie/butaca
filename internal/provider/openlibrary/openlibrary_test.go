@@ -1,6 +1,7 @@
 package openlibrary
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,11 @@ import (
 func fake(t *testing.T) *Source {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/works/OL1001W.json" {
+			b, _ := os.ReadFile("testdata/work.json")
+			w.Write(b)
+			return
+		}
 		if r.URL.Path != "/search.json" || r.URL.Query().Get("fields") == "" {
 			http.NotFound(w, r)
 			return
@@ -64,11 +70,31 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// The record's description is a string or a {type, value} object; a
+// snapshot from before Fetch kept the record has none.
+func TestDescribe(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"search":{},"work":{"description":"Plain."}}`:                                 "Plain.",
+		`{"search":{},"work":{"description":{"type":"/type/text","value":" Typed. "}}}`: "Typed.",
+		`{"search":{},"work":{}}`:                                                       "",
+		`{"numFound":1,"docs":[{"key":"/works/OL1W"}]}`:                                 "",
+		`{"Media":{"description":"Another provider's."}}`:                               "",
+	} {
+		if got := Describe(json.RawMessage(raw)); got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestFetch(t *testing.T) {
 	s := fake(t)
 	w, err := s.Fetch(t.Context(), "book", "OL1001W")
 	if err != nil || w.Title != "The Long Orbit" || w.ExternalIDs["openlibrary"] != "OL1001W" {
 		t.Fatalf("%+v %v", w, err)
+	}
+	const about = "A courier ship drifts past its last port.\n\nTwo pilots argue about going home."
+	if w.Overview != about || Describe(w.Raw) != about {
+		t.Errorf("description %q, from the snapshot %q", w.Overview, Describe(w.Raw))
 	}
 	if _, err := s.Fetch(t.Context(), "book", "OL404W"); err != provider.ErrNotFound {
 		t.Errorf("missing: %v", err)

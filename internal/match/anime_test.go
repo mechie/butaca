@@ -204,15 +204,18 @@ func TestAnimeShowAutoAccepted(t *testing.T) {
 		t.Errorf("Star Garden entry %+v, %v", e.Work, err)
 	}
 	// The film between the seasons is a movie work now, in the show's
-	// collection, and its cover and the show's are queued.
+	// collection; the show's cover and a fetch of the film are queued.
 	var film int64
 	if err := s.store.DB.QueryRowContext(ctx, `SELECT id FROM works WHERE type = 'movie' AND external_ids ->> '$.anilist' = 9103`).Scan(&film); err != nil {
 		t.Errorf("no film: %v", err)
 	}
-	for _, w := range []int64{sg.WorkID, film} {
-		if pending, _ := s.queue.Pending(ctx, refresh.KindCover, "work:"+itoa(w)); !pending {
-			t.Errorf("no cover queued for work %d", w)
-		}
+	if pending, _ := s.queue.Pending(ctx, refresh.KindCover, "work:"+itoa(sg.WorkID)); !pending {
+		t.Error("no cover queued for the show")
+	}
+	var fetches int
+	s.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND key = ?`, refresh.KindRefresh, "work:"+itoa(film)).Scan(&fetches)
+	if fetches != 1 {
+		t.Error("no fetch queued for the film")
 	}
 
 	mt := ms["show:moon-tales"]
