@@ -243,6 +243,14 @@ func TestBacklogOrder(t *testing.T) {
 	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
 		t.Errorf("home's up next: %q, want %q", got, want)
 	}
+	// Home reorders it too, and stays home.
+	s.tapToLoad(`main section:nth-of-type(2) ` + row(a) + ` button[value=up]`)
+	if p := s.path(); p != "/" {
+		t.Errorf("after moving on home: %s", p)
+	}
+	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[a], names[c]}; !slices.Equal(got, want) {
+		t.Errorf("home's up next after a move: %q, want %q", got, want)
+	}
 }
 
 // dragRow drags a row of a reorderable list (the backlog, a year ranking)
@@ -567,5 +575,24 @@ func TestWorksWithoutJavaScript(t *testing.T) {
 
 	if v, ok := s.cookie("tz"); ok {
 		t.Errorf("tz cookie %q is set, so scripts ran", v)
+	}
+}
+
+// An item opened from a list links back to that list, through the
+// item's own steps (here, editing), so a list is worked through one tap
+// per item.
+func TestBackLink(t *testing.T) {
+	s := start(t)
+	s.addByHand("game", "Moss Garden", "backlog", "")
+	id := s.entryID()
+	s.open("/backlog?type=game")
+	s.tapToLoad(row(id) + ` a.title`)
+	back := `p.back a[href="/backlog?type=game"]`
+	s.wantText(back, "‹ Backlog")
+	s.tapToLoad(`a[href="/entries/` + id + `?edit=1"]`)
+	s.tapToLoad(`a[href="/entries/` + id + `"].button`)
+	s.tapToLoad(back)
+	if p := s.path(); p != "/backlog?type=game" {
+		t.Errorf("back to %s", p)
 	}
 }

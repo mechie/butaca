@@ -33,14 +33,18 @@
 <section>
   <h2>{{t "home.up_next"}}</h2>
   {{with .Data.UpNext}}
-  <ul class="rows">
-    {{range .}}
-    <li class="row">
-      {{template "row_head" .}}
-      <a class="button small" href="/entries/{{pid .EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+  {{$back := "/"}}{{if $type}}{{$back = printf "/?type=%s" $type}}{{end}}
+  <ol class="rows backlog" data-reorder>
+    {{range $i, $r := .}}
+    <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
+      {{template "row_head" $r}}
+      <div class="actions">
+        <a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+        {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}
+      </div>
     </li>
     {{end}}
-  </ul>
+  </ol>
   {{else}}
   <p class="muted">{{t "home.backlog_empty"}}</p>
   {{end}}

@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$row := .Data.Row}}{{$editing := .Data.Editing}}
 {{$here := printf "/entries/%s" (pid $e.ID)}}
+<p class="back" hidden><a href="/" data-back>‹ <span>{{t "nav.home"}}</span></a></p>
 <header class="item">
   {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
   <h1>{{$e.Work.Shown}}</h1>

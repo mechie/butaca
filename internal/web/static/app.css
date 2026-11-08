@@ -417,3 +417,6 @@ svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
 .up { color: var(--done); }
 .down { color: var(--danger); }
 .same { color: var(--muted); }
+
+/* An item's link back to the list it was opened from (app.js). */
+.back { margin: 0 0 0.75rem; }

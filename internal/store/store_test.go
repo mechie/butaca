@@ -263,26 +263,26 @@ func TestBacklog(t *testing.T) {
 	add := func(typ, title string) int64 {
 		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: typ, Title: title, Backlog: true}))
 	}
-	g1, _, g2, g3 := add("game", "G1"), add("book", "B1"), add("game", "G2"), add("game", "G3")
+	g1, b1, g2, g3 := add("game", "G1"), add("book", "B1"), add("game", "G2"), add("game", "G3")
 	games := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "game", 0))) }
 	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
 		t.Fatalf("initial %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, MoveUp))
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
 	if got := games(); !slices.Equal(got, []string{"G1", "G3", "G2"}) {
 		t.Errorf("up: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, MoveUp))
-	check(t, s.MoveBacklog(ctx, u, g3, MoveUp)) // already first: no-op
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp)) // already first: no-op
 	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
 		t.Errorf("up twice: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g1, MoveDown))
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveDown))
 	if got := games(); !slices.Equal(got, []string{"G2", "G1", "G3"}) {
 		t.Errorf("bottom then down: %v", got)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, MoveTop))
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
 	if got := games(); !slices.Equal(got, []string{"G3", "G2", "G1"}) {
 		t.Errorf("top: %v", got)
 	}
@@ -303,9 +303,9 @@ func TestBacklog(t *testing.T) {
 	if err := s.PlaceBacklog(ctx, u, g1, 999); !errors.Is(err, ErrNotFound) {
 		t.Errorf("above a missing entry: %v", err)
 	}
-	check(t, s.MoveBacklog(ctx, u, g3, MoveTop))
-	check(t, s.MoveBacklog(ctx, u, g1, MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g2, MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
+	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveBottom))
 	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
 		t.Errorf("reset: %v", got)
 	}
@@ -314,6 +314,29 @@ func TestBacklog(t *testing.T) {
 	if len(all) != 4 || !slices.Contains(all, "B1") {
 		t.Errorf("all %v", all)
 	}
+	// Across types, up and down step over every entry, and a drop can go
+	// above an entry of another type.
+	everything := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0))) }
+	check(t, s.MoveBacklog(ctx, u, b1, "", MoveTop))
+	check(t, s.MoveBacklog(ctx, u, b1, "", MoveDown))
+	if got := everything(); !slices.Equal(got, []string{"G3", "B1", "G1", "G2"}) {
+		t.Errorf("book top then down: %v", got)
+	}
+	check(t, s.MoveBacklog(ctx, u, b1, "", MoveBottom))
+	check(t, s.MoveBacklog(ctx, u, b1, "", MoveUp))
+	if got := everything(); !slices.Equal(got, []string{"G3", "G1", "B1", "G2"}) {
+		t.Errorf("book bottom then up: %v", got)
+	}
+	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveUp))
+	if got := everything(); !slices.Equal(got, []string{"G3", "G2", "G1", "B1"}) {
+		t.Errorf("game up over the book: %v", got)
+	}
+	check(t, s.PlaceBacklog(ctx, u, b1, g3))
+	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveDown))
+	if got := everything(); !slices.Equal(got, []string{"B1", "G3", "G1", "G2"}) {
+		t.Errorf("book above G3, then G2 down: %v", got)
+	}
+	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
 	// Logging a pass takes it off the backlog.
 	must[int64](t)(s.AddPass(ctx, u, g2, PassInput{Status: "in_progress", Started: "2026"}))
 	if got := games(); !slices.Equal(got, []string{"G3", "G1"}) {

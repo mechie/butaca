@@ -4,7 +4,8 @@
 // "today" is the date where the user is, not where the server is, brings
 // a strip's current tab into view, fits forms' fields to the types picked,
 // saves settings as they change, lets the rows of a backlog or a
-// year ranking be dragged (the buttons do the same without it), shows
+// year ranking be dragged (the buttons do the same without it), links
+// an item back to the list it was opened from, shows
 // that a form is working, redraws only the results of a search, and
 // follows what's still under way (each has a link that does without it).
 (function () {
@@ -123,10 +124,29 @@
       }, 0);
     });
   });
-  var list = document.querySelector("ol[data-reorder]");
-  if (list && window.fetch) {
-    reorder(list);
+  if (window.fetch) {
+    document.querySelectorAll("ol[data-reorder]").forEach(reorder);
   }
+  // An item's page links back to the last page this tab showed that
+  // isn't the item's own (its edits, passes, plays…), so working through
+  // a list stays one tap per item, however many steps each one takes.
+  try {
+    var back = document.querySelector("a[data-back]");
+    if (back) {
+      var from = JSON.parse(sessionStorage.getItem("back") || "null");
+      if (from) {
+        back.href = from.url;
+        back.querySelector("span").textContent = from.label;
+        back.parentNode.hidden = false;
+      }
+    } else if (!/^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) {
+      var h1 = document.querySelector("main h1");
+      sessionStorage.setItem("back", JSON.stringify({
+        url: location.pathname + location.search,
+        label: (h1 ? h1.textContent : document.title).trim(),
+      }));
+    }
+  } catch (e) {}
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
   }
