@@ -243,6 +243,14 @@ func TestBacklogOrder(t *testing.T) {
 	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
 		t.Errorf("home's up next: %q, want %q", got, want)
 	}
+	// Home reorders it too, and stays home.
+	s.tapToLoad(`main section:nth-of-type(2) ` + row(a) + ` button[value=up]`)
+	if p := s.path(); p != "/" {
+		t.Errorf("after moving on home: %s", p)
+	}
+	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[a], names[c]}; !slices.Equal(got, want) {
+		t.Errorf("home's up next after a move: %q, want %q", got, want)
+	}
 }
 
 // dragRow drags a row of a reorderable list (the backlog, a year ranking)

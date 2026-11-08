@@ -12,6 +12,18 @@ status and score. */}}
 {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
 {{end}}
 
+{{/* A backlog row's top, up and down buttons. Type is the type shown
+   ("" for all), whose rows up and down step over. */}}
+{{define "backlog_moves"}}
+<form method="post" action="/entries/{{pid .ID}}/move">
+  <input type="hidden" name="back" value="{{.Back}}">
+  {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
+  <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if .First}} disabled{{end}}>⤒</button>
+  <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if .First}} disabled{{end}}>↑</button>
+  <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
+</form>
+{{end}}
+
 {{/* A list of library rows. */}}
 {{define "rows"}}
 <ul class="rows">

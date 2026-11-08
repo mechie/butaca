@@ -453,7 +453,6 @@ var en = map[string]string{
 	"rank.remove":                "Remove",
 	"backlog.title":              "Backlog",
 	"backlog.empty":              "Nothing here.",
-	"backlog.pick_type":          "Pick a type to reorder its backlog.",
 	"backlog.top":                "Move to top",
 	"backlog.up":                 "Move up",
 	"backlog.down":               "Move down",

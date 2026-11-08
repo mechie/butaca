@@ -123,9 +123,8 @@
       }, 0);
     });
   });
-  var list = document.querySelector("ol[data-reorder]");
-  if (list && window.fetch) {
-    reorder(list);
+  if (window.fetch) {
+    document.querySelectorAll("ol[data-reorder]").forEach(reorder);
   }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
