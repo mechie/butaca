@@ -427,8 +427,8 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 		m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
 	}
 	if m.Refresh != nil {
-		if err := m.Refresh.QueueChainCovers(ctx, applied, &ch); err != nil && m.Log != nil {
-			m.Log.Error("queueing anime covers", "work", res.WorkID, "err", err)
+		if err := m.Refresh.AfterChain(ctx, applied, &ch); err != nil && m.Log != nil {
+			m.Log.Error("queueing after an anime chain", "work", res.WorkID, "err", err)
 		}
 	}
 	return res, nil

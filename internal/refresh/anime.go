@@ -114,7 +114,7 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	if len(res.Merged) > 0 {
 		r.Log.Info("anime walk: merged shows", "into", res.ShowID, "merged", res.Merged)
 	}
-	return r.QueueChainCovers(ctx, res, ch)
+	return r.AfterChain(ctx, res, ch)
 }
 
 // StoreChain turns a walked chain with seasons into what the store keeps:
@@ -141,21 +141,22 @@ func StoreChain(ch *anilist.Chain) (store.AnimeChain, error) {
 	return ac, nil
 }
 
-// QueueChainCovers queues the covers a stored chain needs: the show's
-// (the root's), if it has none or was newly keyed by the root, and the
-// new films'.
-func (r *Refresher) QueueChainCovers(ctx context.Context, res store.ChainApplied, ch *anilist.Chain) error {
-	if r.Covers == nil || res.ShowID == 0 {
+// AfterChain queues what a stored chain needs next: the show's cover
+// (the root's), if it has none or was newly keyed by the root, and a
+// fetch of each film without a snapshot, which brings its description
+// and, for a new one, its cover.
+func (r *Refresher) AfterChain(ctx context.Context, res store.ChainApplied, ch *anilist.Chain) error {
+	if res.ShowID == 0 {
 		return nil
 	}
-	if res.NeedsCover && len(ch.Seasons) > 0 && ch.Seasons[0].Cover != "" {
+	if r.Covers != nil && res.NeedsCover && len(ch.Seasons) > 0 && ch.Seasons[0].Cover != "" {
 		if err := r.QueueCover(ctx, res.ShowID, ch.Seasons[0].Cover, "anilist"); err != nil {
 			return err
 		}
 	}
 	for _, e := range ch.Films {
-		if id := res.NewFilms[e.ID]; id != 0 && e.Cover != "" {
-			if err := r.QueueCover(ctx, id, e.Cover, "anilist"); err != nil {
+		if id := res.Unfetched[e.ID]; id != 0 {
+			if err := r.Queue.Enqueue(ctx, KindRefresh, workKey(id), refreshJob{id, "anilist"}, time.Time{}); err != nil {
 				return err
 			}
 		}
