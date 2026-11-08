@@ -185,6 +185,7 @@ var en = map[string]string{
 
 	"seasons.title":       "Seasons",
 	"seasons.add":         "Add a season",
+	"seasons.remove":      "Remove %s",
 	"seasons.not_started": "Not started",
 	"seasons.walking":     "Finding the other seasons on AniList…",
 	"seasons.progress":    "%d/%d seasons",

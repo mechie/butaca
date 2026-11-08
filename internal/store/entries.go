@@ -429,6 +429,17 @@ func (s *Store) AddSeason(ctx context.Context, userID, entryID int64) error {
 	})
 }
 
+// RemoveSeason takes back a season added by hand: only a show's last
+// season, custom, and with nothing logged on it by anyone.
+func (s *Store) RemoveSeason(ctx context.Context, userID, entryID, seasonID int64) error {
+	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE id = ?3 AND is_custom = 1 AND deleted_at IS NULL
+			AND parent_id = (SELECT e.work_id FROM library_entries e WHERE e.id = ?2 AND e.user_id = ?1 AND e.deleted_at IS NULL)
+			AND sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = works.parent_id AND o.deleted_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = works.id AND p.deleted_at IS NULL)`,
+		userID, entryID, seasonID))
+}
+
 // TrashEntry moves an entry to the Trash, with everything hanging off it.
 func (s *Store) TrashEntry(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE library_entries SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`

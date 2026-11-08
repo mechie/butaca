@@ -31,6 +31,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /entries/{id}/move", s.entryMove)
 	mux.HandleFunc("POST /entries/{id}/score", s.entryScore)
 	mux.HandleFunc("POST /entries/{id}/seasons", s.entryAddSeason)
+	mux.HandleFunc("POST /entries/{id}/seasons/{season}/remove", s.entryRemoveSeason)
 	mux.HandleFunc("GET /entries/{id}/log", s.logForm)
 	mux.HandleFunc("POST /entries/{id}/log", s.log)
 	mux.HandleFunc("POST /entries/{id}/still", s.entryStill)
