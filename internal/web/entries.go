@@ -252,7 +252,8 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	// Per-season status for shows: the latest pass on each season.
 	type season struct {
 		store.Work
-		Pass *store.Pass
+		Pass      *store.Pass
+		Removable bool
 	}
 	var seasons []season
 	for _, sw := range e.Seasons {
@@ -264,6 +265,10 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		seasons = append(seasons, se)
+	}
+	if n := len(seasons); n > 0 {
+		last := &seasons[n-1]
+		last.Removable = last.IsCustom && last.Pass == nil
 	}
 	row, err := s.store.Row(ctx, u, id)
 	if err != nil {
@@ -493,6 +498,20 @@ func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.AddSeason(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	season, ok2 := s.pathID(r, "season")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.RemoveSeason(r.Context(), userID(r), id, season); err != nil {
 		s.fail(w, r, err)
 		return
 	}

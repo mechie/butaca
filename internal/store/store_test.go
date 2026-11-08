@@ -91,6 +91,28 @@ func TestEntriesAndPasses(t *testing.T) {
 		t.Errorf("after AddSeason: %d seasons", len(e.Seasons))
 	}
 
+	// Only the last season goes back, and only while nothing's logged on it.
+	s3 := e.Seasons[2].ID
+	if err := s.RemoveSeason(ctx, u, show, e.Seasons[1].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removed a season before the last: %v", err)
+	}
+	if err := s.RemoveSeason(ctx, other, show, s3); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user removed a season: %v", err)
+	}
+	logged := must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: s3, Status: "in_progress"}))
+	if err := s.RemoveSeason(ctx, u, show, s3); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removed a logged season: %v", err)
+	}
+	check(t, s.TrashPass(ctx, u, logged))
+	check(t, s.RemoveSeason(ctx, u, show, s3))
+	if e = must[Entry](t)(s.Entry(ctx, u, show)); len(e.Seasons) != 2 {
+		t.Errorf("after RemoveSeason: %d seasons", len(e.Seasons))
+	}
+	check(t, s.AddSeason(ctx, u, show))
+	if e = must[Entry](t)(s.Entry(ctx, u, show)); len(e.Seasons) != 3 || e.Seasons[2].Title != "Paper Moons S3" {
+		t.Errorf("season added again: %+v", e.Seasons)
+	}
+
 	if dups := must[[]Entry](t)(s.Duplicates(ctx, u, "show", "paper moons")); len(dups) != 1 {
 		t.Errorf("duplicates %v", dups)
 	}
