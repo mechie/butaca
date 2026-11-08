@@ -577,3 +577,22 @@ func TestWorksWithoutJavaScript(t *testing.T) {
 		t.Errorf("tz cookie %q is set, so scripts ran", v)
 	}
 }
+
+// An item opened from a list links back to that list, through the
+// item's own steps (here, editing), so a list is worked through one tap
+// per item.
+func TestBackLink(t *testing.T) {
+	s := start(t)
+	s.addByHand("game", "Moss Garden", "backlog", "")
+	id := s.entryID()
+	s.open("/backlog?type=game")
+	s.tapToLoad(row(id) + ` a.title`)
+	back := `p.back a[href="/backlog?type=game"]`
+	s.wantText(back, "‹ Backlog")
+	s.tapToLoad(`a[href="/entries/` + id + `?edit=1"]`)
+	s.tapToLoad(`a[href="/entries/` + id + `"].button`)
+	s.tapToLoad(back)
+	if p := s.path(); p != "/backlog?type=game" {
+		t.Errorf("back to %s", p)
+	}
+}

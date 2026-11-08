@@ -3,6 +3,14 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-07: An item links back to its list
+An item's page starts with "‹ Backlog" (the list it was opened from),
+not a close button: an X reads as dismissing an overlay and doesn't say
+where it leads. app.js keeps, per tab, the last page that isn't an
+item's own (its edits, passes, plays…), so the link survives logging and
+editing without threading a parameter through every form. Without
+JavaScript there's no link; the browser's back still works.
+
 ### 2026-11-07: Feedback on taps, and partial updates in plain JavaScript
 - **Every form shows it's working** (`app.js`, for all forms, so new ones
   get it free): its button spins, a bar runs along the top after 150ms
@@ -1159,8 +1167,10 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   before the start falls back to the start date.
 - **Each custom add creates its own work.** Works are only shared once
   they come from a provider (M2); a duplicate title gets a warning.
-- **Backlog order** is changed with top/up/down buttons within a type (and
-  by dragging, with JavaScript).
+- **Backlog order** is one order across types, changed with top/up/down
+  buttons (and by dragging, with JavaScript) on the backlog and on home's
+  "Up next", filtered by type or not: up and down step over the rows
+  shown (2026-11-07; it was by type only).
 - **Edit and delete sit behind an Edit step** on the item page, deletes
   ask for confirmation, and the Trash restores. The change history is
   shown per item, and single changes can be undone from it.
