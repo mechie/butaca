@@ -349,7 +349,6 @@ var ca = map[string]string{
 	"year.win_rate":     "%d %% guanyades",
 	"backlog.title":     "Pendents",
 	"backlog.empty":     "No hi ha res.",
-	"backlog.pick_type": "Tria un tipus per reordenar-ne els pendents.",
 	"backlog.top":       "Mou a dalt de tot",
 	"backlog.up":        "Puja",
 	"backlog.down":      "Baixa",

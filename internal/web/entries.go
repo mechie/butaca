@@ -454,7 +454,12 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		// A drag and drop (app.js): above that entry.
 		err = s.store.PlaceBacklog(r.Context(), userID(r), id, s.formID(r.PostForm, "before"))
 	} else {
-		err = s.store.MoveBacklog(r.Context(), userID(r), id, r.PostFormValue("move"))
+		// Up and down step over the rows the page shows: one type's, or all.
+		typ := r.PostFormValue("type")
+		if !inList(typ, store.WorkTypes) {
+			typ = ""
+		}
+		err = s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
 	}
 	if err != nil {
 		s.fail(w, r, err)

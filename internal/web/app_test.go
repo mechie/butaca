@@ -326,12 +326,25 @@ func TestBacklogPage(t *testing.T) {
 
 	// The type strip: only types with something waiting, with counts,
 	// plus the one being shown even when it's empty.
-	c.post("/add", form("type", "book", "title", "Paper Harbor", "then", "backlog"))
+	book := c.post("/add", form("type", "book", "title", "Paper Harbor", "then", "backlog"))
 	all := c.get("/backlog")
 	contains(t, "type strip", all, `aria-current="page" href="/backlog">All <span class="n">4</span>`,
 		`href="/backlog?type=book">Books <span class="n">1</span>`, `href="/backlog?type=game">Games <span class="n">3</span>`)
 	lacks(t, "type strip", all, `href="/backlog?type=movie"`)
 	contains(t, "empty type", c.get("/backlog?type=movie"), `aria-current="page" href="/backlog?type=movie">Movies <span class="n">0</span>`)
+
+	// All types reorder too, on the backlog and on home's up next: up and
+	// down step over every row.
+	for _, page := range []string{all, c.get("/")} {
+		contains(t, "reorder all types", page, "data-reorder", book+`/move"`)
+	}
+	if loc := c.post(book+"/move", form("move", "up", "back", "/")); loc != "/" {
+		t.Errorf("back to %s", loc)
+	}
+	everything := regexp.MustCompile(`(Quiet Valley|Starfall Tactics|Hollow Lanterns|Paper Harbor)</a>`).FindAllString(c.get("/backlog"), -1)
+	if got := strings.Join(everything, ","); got != "Quiet Valley</a>,Hollow Lanterns</a>,Paper Harbor</a>,Starfall Tactics</a>" {
+		t.Errorf("book up in all types: %s", got)
+	}
 }
 
 func TestShowSeasons(t *testing.T) {
