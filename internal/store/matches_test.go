@@ -40,7 +40,14 @@ func TestQueueImportMatches(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	must[KeepReport](t)(s.ImportKeep(ctx, robin, examplePlan(t), nil, false))
+	if n := must[int](t)(s.UnqueuedImports(ctx, robin)); n != 6 {
+		t.Errorf("robin's unqueued imports: %d", n)
+	}
 	ms := importedMatches(t, s, alex)
+	if n := must[int](t)(s.UnqueuedImports(ctx, alex)); n != 0 {
+		t.Errorf("unqueued after queueing: %d", n)
+	}
 	var got []string
 	for title := range ms {
 		got = append(got, title)
@@ -60,8 +67,8 @@ func TestQueueImportMatches(t *testing.T) {
 	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, alex)); len(ids) != 6 {
 		t.Errorf("queued again: %v", ids)
 	}
-	if ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, robin)); len(ids) != 0 {
-		t.Errorf("robin's queue %v", ids)
+	if n := must[int](t)(s.UnqueuedImports(ctx, robin)); n != 6 {
+		t.Errorf("robin's unqueued imports after alex queued: %d", n)
 	}
 	if _, err := s.Match(ctx, robin, pm.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("robin read alex's match: %v", err)

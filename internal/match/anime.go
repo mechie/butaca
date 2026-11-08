@@ -341,8 +341,9 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 	return m.proposed(ctx, j.UserID, mt, *p)
 }
 
-// proposed stores a walked proposal, and for the matching job's own pick
-// accepts it if it's sure, else sends the show to review.
+// proposed stores a walked proposal and accepts it when nothing is left
+// to decide: the matching job's own pick if it's sure, the user's if the
+// show has no seasons to map. The job's other picks go to review.
 func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p store.AnimeProposal) error {
 	if err := m.Store.SetAnimeProposal(ctx, userID, mt.ID, p); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -350,15 +351,15 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 		}
 		return err
 	}
-	if p.By != "auto" {
-		return nil
-	}
-	if p.Sure && p.Error == "" && !mt.Hints.Uncertain {
-		_, err := m.acceptAnime(ctx, userID, mt.ID, p, "auto")
+	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
+		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
 		return err
+	}
+	if p.By != "auto" {
+		return nil
 	}
 	return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
 }

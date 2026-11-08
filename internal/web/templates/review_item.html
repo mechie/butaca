@@ -12,7 +12,7 @@
     {{with .Year}}<dt>{{t "review.hint.year"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Creator}}<dt>{{t "review.hint.creator"}}</dt><dd>{{.}}</dd>{{end}}
     {{with .Series}}<dt>{{t "review.hint.series"}}</dt><dd>{{.}}{{with $m.Hints.SeriesIndex}} #{{num .}}{{end}}</dd>{{end}}
-    {{with $d.Links}}<dt>{{t "review.hint.links"}}</dt><dd>{{range .}}<a href="{{.}}" rel="noreferrer">{{.}}</a> {{end}}</dd>{{end}}
+    {{with $d.Links}}<dt>{{t "review.hint.links"}}</dt><dd>{{range .}}<a href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a> {{end}}</dd>{{end}}
     {{with .Doubts}}<dt>{{t "review.hint.doubts"}}</dt><dd>{{range .}}<p>{{.}}</p>{{end}}</dd>{{end}}
   </dl>
   {{if .Uncertain}}<p class="warning">{{t "review.hint.uncertain"}}</p>{{end}}
@@ -28,10 +28,10 @@
 
 {{if .Data.Open}}
 {{with .Data.Anime}}
-<section class="anime-seasons">
+<section class="anime-seasons" id="anime-seasons">
   <h2>{{t "review.anime.seasons"}}</h2>
   {{if .Walking}}
-  <p class="meta" role="status">{{t "review.anime.walking"}} <a href="/review/{{pid $m.ID}}">{{t "action.reload"}}</a></p>
+  <p class="meta" role="status" data-poll="anime-seasons">{{t "review.anime.walking"}} <a href="/review/{{pid $m.ID}}" data-fallback>{{t "action.reload"}}</a></p>
   {{else if .Error}}
   <p class="error">{{t (printf "review.anime.error.%s" .Error)}}</p>
   {{else}}
@@ -61,23 +61,21 @@
 </section>
 
 {{if .Data.Sources}}
-<section>
+<section id="search">
   <h2>{{t "review.search_again"}}</h2>
-  <form method="get" action="/review/{{pid $m.ID}}" class="stack">
+  <form method="get" action="/review/{{pid $m.ID}}#search" class="stack" data-swap="search-status search-results">
     {{template "source_choice" dict "Sources" .Data.Sources "Picked" .Data.Picked}}
     <div class="inline-form">
       <input type="search" name="q" value="{{.Data.Query}}" aria-label="{{t "work.title"}}" autocomplete="off">
       <button class="primary">{{t "action.search"}}</button>
     </div>
   </form>
-  {{if .Data.Searched}}
-  <div data-search-status>
+  <div id="search-status">
+  {{with .Data.SearchProblem}}<p class="muted" role="status">{{t .}}</p>{{end}}
   {{template "source_failed" .Data.Failed}}
   {{template "source_pending" .Data}}
-  {{if not .Data.Results}}{{if not .Data.Problem}}{{if not .Data.Pending}}<p class="muted">{{t "add.no_results"}}</p>{{end}}{{end}}{{end}}
   </div>
-  <div data-search-results>{{template "review_candidates" dict "Items" .Data.Results "Match" $m}}</div>
-  {{end}}
+  <div id="search-results">{{if .Data.Searched}}{{template "review_candidates" dict "Items" .Data.Results "Match" $m}}{{end}}</div>
 </section>
 {{end}}
 
@@ -95,9 +93,9 @@
 
 {{define "review_candidates"}}
 {{$m := .Match}}
-<ul class="rows results">
+<ul class="rows results" data-append>
   {{range .Items}}
-  <li class="row" data-result="{{.Source}}:{{.ID}}">
+  <li class="row" data-key="{{.Source}}:{{.ID}}">
     <span class="title">{{or .LocalTitle .Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}

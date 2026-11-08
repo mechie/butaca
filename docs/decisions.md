@@ -3,6 +3,29 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-07: Feedback on taps, and partial updates in plain JavaScript
+- **Every form shows it's working** (`app.js`, for all forms, so new ones
+  get it free): its button spins, a bar runs along the top after 150ms
+  (a quick answer doesn't flicker), and a second tap isn't sent. An
+  installed PWA has no browser bar to show a page loading.
+- **Partial updates without htmx.** A region is an element with an id. A
+  GET form with `data-swap="ids"` fetches the same page and redraws those
+  regions (the review search); `data-poll="ids"` marks something under way
+  (a provider searching, AniList seasons being found, matches waiting) and
+  the page refetches itself until it's gone. The server renders whole
+  pages as before, so without JavaScript the same URLs work. That's ~150
+  lines; htmx would add a dependency for what two attributes do.
+  Revisit if pages need more than swap and poll.
+- **By-hand links hide while JavaScript does their job** (`data-fallback`)
+  and come back if polling fails or gives up.
+- **A step with nothing to decide is skipped.** An anime show picked in
+  review whose lists numbered no seasons is accepted once walked, and the
+  review moves on. "Match imported items" shows only when it would queue
+  something (as "Retry failed matches" when only failures are left), and
+  says what it queued.
+- **Links to other sites open in a new tab**, with a small arrow; the route
+  sweep fails on one that doesn't.
+
 ### 2026-11-07: Searching several providers at once
 Where a type has more than one provider (films and shows: TMDB and
 AniList; books: Hardcover and Open Library; comics: ComicVine and
@@ -1008,8 +1031,7 @@ can't alter a CHECK, so migration 0006 rebuilds `plays` and
 ### 2026-10-27: Drag to reorder, saved views, undo
 - **Drag to reorder needs no htmx.** About 60 lines in `app.js` (pointer
   events, so touch and mouse) post "place above entry X" to the same
-  endpoint the buttons use, which answers 204 for it. htmx stays out
-  until something needs partial page updates.
+  endpoint the buttons use, which answers 204 for it.
 - **Saved views** store the library's query string in a canonical form
   (known parameters with a value, default sort left out), so the page can
   tell when it's showing one.

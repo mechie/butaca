@@ -30,12 +30,12 @@ func TestSlowSearchFillsIn(t *testing.T) {
 	url, release := slowTMDB(t)
 	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+url))
 	s.open(slowSearch)
-	if s.count("[data-search-pending]") != 1 || s.count("[data-result]") != 0 {
-		t.Fatalf("while searching: %d pending, %d results", s.count("[data-search-pending]"), s.count("[data-result]"))
+	if s.count("[data-poll]") != 1 || s.count("#search-results [data-key]") != 0 {
+		t.Fatalf("while searching: %d pending, %d results", s.count("[data-poll]"), s.count("#search-results [data-key]"))
 	}
 	close(release)
 	s.eventually("the results to fill in", func(context.Context) bool {
-		return s.count(`[data-result="tmdb:101"]`) == 1 && s.count("[data-search-pending]") == 0
+		return s.count(`[data-key="tmdb:101"]`) == 1 && s.count("[data-poll]") == 0
 	})
 	if s.path() != slowSearch {
 		t.Errorf("left the page: %s", s.path())
@@ -47,8 +47,8 @@ func TestSlowSearchWithoutJS(t *testing.T) {
 	s := start(t, withoutJS, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+url))
 	s.open(slowSearch)
 	close(release)
-	s.tapToLoad("[data-search-again] a")
-	if s.count(`[data-result="tmdb:101"]`) != 1 {
+	s.tapToLoad("[data-fallback] a")
+	if s.count(`[data-key="tmdb:101"]`) != 1 {
 		t.Errorf("no result after checking again")
 	}
 }
