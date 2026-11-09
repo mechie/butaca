@@ -359,6 +359,12 @@ func (s *session) watch() {
 			if d.Exception != nil {
 				msg += " " + d.Exception.Description
 			}
+			// A page's crossfade (app.css) that Chrome drops because the
+			// service worker is still installing (a session's first pages)
+			// rejects a promise no page can catch; the page just appears.
+			if strings.Contains(msg, "ViewTransition opt-in disabled") {
+				continue
+			}
 			s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
 		}
 	}()
@@ -464,6 +470,7 @@ func (s *session) open(path string) {
 	if res.Status != http.StatusOK {
 		s.t.Fatalf("open %s: HTTP %d", path, res.Status)
 	}
+	s.settle()
 	s.checkPage()
 }
 
@@ -484,6 +491,7 @@ func (s *session) tapToLoad(sel string) {
 	s.taps++
 	s.reach(sel)
 	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible)))
+	s.settle()
 	s.checkPage()
 }
 
@@ -507,15 +515,22 @@ func (s *session) reach(sel string) {
 	}
 }
 
-// settle waits for what's moving on the page (a section sliding open, a
-// row gliding to its place) to come to rest, as a thumb would before the
-// next tap. Long or endless animations (a spinner, the loading bar) and
+// settle waits for what's moving on the page (a page fading in, a
+// section sliding open, a row gliding to its place) to come to rest, as a
+// thumb would before the next tap; meanwhile a page fading in takes no
+// taps. It polls rather than awaits in the page, so it works without
+// JavaScript too, after a moment for a page just loaded to start its
+// transition. Long or endless animations (a spinner, the loading bar) and
 // scroll-driven ones don't count.
 func (s *session) settle() {
 	s.t.Helper()
-	step(s, "settle", chromedp.Evaluate[bool](`Promise.all(document.getAnimations().filter(a =>
-		a.timeline === document.timeline && a.effect && a.effect.getComputedTiming().endTime <= 1000
-	).map(a => a.finished.catch(() => {}))).then(() => true)`, chromedp.EvalAwaitPromise))
+	time.Sleep(50 * time.Millisecond)
+	s.eventually("the page to settle", func(ctx context.Context) bool {
+		still, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.activeViewTransition &&
+			!document.getAnimations().some(a => a.timeline === document.timeline && a.effect &&
+				a.effect.getComputedTiming().endTime <= 1000 && (a.playState === "running" || a.pending))`))
+		return err == nil && still
+	})
 }
 
 // typeIn types text into an empty field.
