@@ -492,6 +492,7 @@ func (s *session) tapToLoad(sel string) {
 // the tap. It fails when something still covers the element.
 func (s *session) reach(sel string) {
 	s.t.Helper()
+	s.settle()
 	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
 	arg, _ := json.Marshal(sel)
 	hit := step(s, "scroll to "+sel, chromedp.Evaluate[bool](`((sel) => {
@@ -504,6 +505,17 @@ func (s *session) reach(sel string) {
 	if !hit {
 		s.t.Fatalf("tap %s: another element covers it", sel)
 	}
+}
+
+// settle waits for what's moving on the page (a section sliding open, a
+// row gliding to its place) to come to rest, as a thumb would before the
+// next tap. Long or endless animations (a spinner, the loading bar) and
+// scroll-driven ones don't count.
+func (s *session) settle() {
+	s.t.Helper()
+	step(s, "settle", chromedp.Evaluate[bool](`Promise.all(document.getAnimations().filter(a =>
+		a.timeline === document.timeline && a.effect && a.effect.getComputedTiming().endTime <= 1000
+	).map(a => a.finished.catch(() => {}))).then(() => true)`, chromedp.EvalAwaitPromise))
 }
 
 // typeIn types text into an empty field.

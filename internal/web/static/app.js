@@ -6,8 +6,9 @@
 // saves settings as they change, lets the rows of a backlog or a
 // year ranking be dragged (the buttons do the same without it), links
 // an item back to the list it was opened from, shows
-// that a form is working, redraws only the results of a search, and
-// follows what's still under way (each has a link that does without it).
+// that a form is working, redraws only the results of a search,
+// follows what's still under way (each has a link that does without it),
+// and slides folded sections open and shut (unless asked for less motion).
 (function () {
   var tz;
   try {
@@ -127,6 +128,19 @@
   if (window.fetch) {
     document.querySelectorAll("ol[data-reorder]").forEach(reorder);
   }
+  // A folded section (<details>: a description's More and Less, Add's
+  // by-hand form, filters…) slides open and shut instead of jumping. The
+  // menu drops down over the page, so CSS fades it in instead.
+  if (Element.prototype.animate) {
+    document.addEventListener("click", function (ev) {
+      var s = ev.target.closest && ev.target.closest("summary");
+      var d = s && s.parentElement;
+      if (ev.defaultPrevented || !d || d.tagName !== "DETAILS" || d.classList.contains("menu") ||
+        s !== d.querySelector(":scope > summary") || still()) return;
+      ev.preventDefault();
+      fold(d, !(d.dataset.folding ? d.dataset.folding === "open" : d.open));
+    });
+  }
   // An item's page links back to the last page this tab showed that
   // isn't the item's own (its edits, passes, plays…), so working through
   // a list stays one tap per item, however many steps each one takes.
@@ -149,6 +163,40 @@
   } catch (e) {}
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
+  }
+
+  // still reports whether the user asked for less motion.
+  function still() {
+    return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  // fold opens or shuts a <details> by animating its height from where it
+  // is now (a second tap halfway turns it back). It stays open, clipped,
+  // until it's shut, so its contents slide out of view rather than vanish.
+  function fold(d, open) {
+    var from = d.getBoundingClientRect().height;
+    if (d.fold) d.fold.cancel();
+    d.open = true;
+    var to = d.getBoundingClientRect().height;
+    if (!open) {
+      d.open = false;
+      to = d.getBoundingClientRect().height;
+      d.open = true;
+    }
+    d.dataset.folding = open ? "open" : "shut";
+    var a = d.fold = d.animate({ height: [from + "px", to + "px"] }, {
+      duration: Math.min(400, 160 + Math.abs(to - from) / 3),
+      easing: "cubic-bezier(0.2, 0, 0, 1)",
+    });
+    a.onfinish = function () {
+      d.open = open;
+      a.oncancel();
+    };
+    a.oncancel = function () {
+      if (d.fold !== a) return;
+      d.fold = null;
+      delete d.dataset.folding;
+    };
   }
 
   // fetchPage gets a page as a document. Sent somewhere else (a match
@@ -177,6 +225,7 @@
       if (!here || !there) return false;
       var list = add && here.querySelector(":scope > [data-append]"), more = there.querySelector(":scope > [data-append]");
       if (!list || !more || !list.querySelector("[data-key]")) {
+        if (!add) there.classList.add("redrawn");
         here.replaceWith(document.adoptNode(there));
         return true;
       }
@@ -185,7 +234,9 @@
         shown[li.dataset.key] = true;
       });
       each(more.children, function (li) {
-        if (!shown[li.dataset.key]) list.appendChild(document.adoptNode(li));
+        if (shown[li.dataset.key]) return;
+        li.classList.add("arrived");
+        list.appendChild(document.adoptNode(li));
       });
       each(here.children, function (c) {
         if (c !== list) c.remove();
@@ -281,6 +332,22 @@
         drag(ev, li);
       });
     });
+    // slide makes a change in the rows' order, and the rows it moves
+    // glide from where they were to where they are now.
+    function slide(change) {
+      var all = rows();
+      var was = all.map(function (r) {
+        var top = r.getBoundingClientRect().top;
+        if (r.slid) r.slid.cancel();
+        return top;
+      });
+      change();
+      if (still() || !Element.prototype.animate) return;
+      all.forEach(function (r, i) {
+        var dy = was[i] - r.getBoundingClientRect().top;
+        if (dy) r.slid = r.animate({ transform: ["translateY(" + dy + "px)", "none"] }, { duration: 150, easing: "ease-out" });
+      });
+    }
     function drag(ev, li) {
       ev.preventDefault();
       list.setPointerCapture(ev.pointerId);
@@ -294,7 +361,11 @@
           if (r === li) return false;
           var b = r.getBoundingClientRect();
           if (e.clientY < b.top || e.clientY >= b.bottom) return false;
-          list.insertBefore(li, e.clientY < b.top + b.height / 2 ? r : r.nextSibling);
+          var to = e.clientY < b.top + b.height / 2 ? r : r.nextSibling;
+          if (to === li || to === li.nextSibling) return true;
+          slide(function () {
+            list.insertBefore(li, to);
+          });
           return true;
         });
       }
