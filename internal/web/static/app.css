@@ -141,12 +141,13 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; margin-bottom: 0.6rem; }
 .pass { display: block; }
 .pass p { margin: 0.2rem 0; }
-.title { font-weight: 600; text-decoration: none; color: var(--fg); flex: 1 1 60%; }
+.title { font-weight: 600; text-decoration: none; color: var(--fg); flex: 1 1 60%; overflow-wrap: anywhere; }
+/* In a list, a title stops at three lines; its page has the rest. */
+:is(.row, .card) > a.title { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .meta { color: var(--muted); font-size: 0.88rem; flex-basis: 100%; order: 3; }
 .card .meta, .item .meta { display: block; }
 /* A card's score sits in its top corner, as a row's sits beside the title. */
 .card > .score { position: absolute; top: 0.75rem; right: 0.75rem; }
-.card > .title { display: block; }
 .card:has(> .score) > .title { padding-right: 2.75rem; }
 .years { color: var(--muted); font-size: 0.85rem; order: 4; }
 .score {
@@ -330,8 +331,12 @@ ins { color: var(--done); text-decoration: none; }
 
 /* Covers, served from Butaca's own disk. */
 .item .cover { float: right; width: 7rem; height: auto; margin: 0 0 0.75rem 0.75rem; border-radius: 6px; }
-.card .thumb { float: left; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; margin: 0 0.75rem 0.25rem 0; }
-.card::after, .item::after { content: ""; display: block; clear: both; }
+/* A card's picture, or an empty frame, in a column of its own, so its
+   title, details and buttons line up however long the title. */
+.card.pictured { display: grid; grid-template-columns: 3rem minmax(0, 1fr); column-gap: 0.75rem; align-items: start; }
+.card.pictured > * { grid-column: 2; order: 0; }
+.card.pictured > .thumb { grid-column: 1; grid-row: 1 / span 3; display: block; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: 4px; background: var(--line); }
+.item::after { content: ""; display: block; clear: both; }
 .results .overview { flex-basis: 100%; order: 4; margin: 0.2rem 0; font-size: 0.88rem; color: var(--muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .results .actions { order: 5; flex-basis: 100%; }
