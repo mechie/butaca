@@ -89,6 +89,9 @@ header.top {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); min-width: 10rem;
 }
 .menu li a { display: flex; align-items: center; min-height: var(--tap); padding: 0 1rem; text-decoration: none; }
+/* The menu drops down from its button rather than appearing at once. */
+.menu[open] ul { transform-origin: top right; animation: drop 0.16s cubic-bezier(0.2, 0, 0, 1); }
+@keyframes drop { from { opacity: 0; transform: translateY(-0.4rem) scale(0.96); } }
 
 nav.tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
@@ -229,8 +232,16 @@ html.loading body::before {
 [aria-busy="true"] { opacity: 0.5; pointer-events: none; transition: opacity 0.2s ease 0.15s; }
 html.polling [data-fallback] { display: none; }
 @keyframes spin { to { transform: rotate(1turn); } }
+@keyframes fade { from { opacity: 0; } }
 @keyframes loading { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+/* Rows a list gains while it's followed, and results a search redraws,
+   fade in (app.js marks them) rather than appear at once. */
+.arrived { animation: arrive 0.3s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(0.4rem); } }
+.redrawn { animation: redrawn 0.2s ease-out; }
+@keyframes redrawn { from { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
+  .menu[open] ul, .arrived { animation-name: fade; }
   button.busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
 }
@@ -263,6 +274,8 @@ fieldset.range label.check { margin-left: 0.5rem; }
 .notice { border: 1px solid var(--paused); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
 dl.hints dd p { margin: 0; }
 details > summary { cursor: pointer; color: var(--accent); padding: calc((var(--tap) - 1lh) / 2) 0; }
+/* Opening or shutting (app.js animates the height), what doesn't fit yet is hidden. */
+details[data-folding] { overflow: hidden; }
 .filters details { margin: 0.5rem 0; }
 
 /* Choice chips: radios and checkboxes that look like buttons. */
@@ -274,6 +287,8 @@ details > summary { cursor: pointer; color: var(--accent); padding: calc((var(--
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 0.8rem;
   border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--fg); text-decoration: none;
 }
+/* A choice changes colour quickly rather than at once. */
+.chip span, button, .button, nav.strip a { transition: background-color 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s; }
 .chip input:checked + span, a.chip[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Scores, everywhere: 1-10 as two even rows of five, then "none" across
