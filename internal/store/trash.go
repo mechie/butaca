@@ -8,15 +8,18 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // TrashItem is something the user deleted, which can be restored.
 type TrashItem struct {
 	Kind      string // entry, pass, activity, recommendation, play, person, tag, view, collection
 	ID        int64
-	Label     string // what it was: a title, a name
-	Detail    string // e.g. the pass's dates, the season
-	EntryID   int64  // where it belonged, if anywhere
+	Label     string     // what it was: a title, a name
+	Detail    string     // e.g. the pass's season, who recommended it
+	From, To  fuzzy.Date // the days it covers: a pass's, or a play's one day in both
+	EntryID   int64      // where it belonged, if anywhere
 	DeletedAt string
 }
 
@@ -25,35 +28,35 @@ type TrashItem struct {
 // the parent brings them back. {title} stands for the work's shown title
 // (trashList).
 var trashKinds = map[string]struct{ table, list string }{
-	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, {title} AS label, '' AS detail, e.id AS entry_id, e.deleted_at AS deleted_at
+	"entry": {"library_entries", `SELECT 'entry' AS kind, e.id AS id, {title} AS label, '' AS detail, '' AS date_from, '' AS date_to, e.id AS entry_id, e.deleted_at AS deleted_at
 		FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND e.deleted_at IS NOT NULL AND e.merged_into IS NULL`},
 	"pass": {"passes", `SELECT 'pass' AS kind, p.id AS id, {title} AS label,
-		trim(coalesce(s.title, '') || ' ' || coalesce(p.started, '') || '–' || coalesce(p.finished, '')) AS detail,
+		coalesce(s.title, '') AS detail, coalesce(p.started, '') AS date_from, coalesce(p.finished, '') AS date_to,
 		e.id AS entry_id, p.deleted_at AS deleted_at
 		FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE e.user_id = ?1 AND p.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, {title} AS label, a.date AS detail, e.id AS entry_id, a.deleted_at AS deleted_at
+	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, {title} AS label, '' AS detail, a.date AS date_from, a.date AS date_to, e.id AS entry_id, a.deleted_at AS deleted_at
 		FROM activity a JOIN library_entries e ON e.id = a.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND a.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"recommendation": {"recommendations", `SELECT 'recommendation' AS kind, r.id AS id, {title} AS label, coalesce(pe.name, r.free_text, '') AS detail,
+	"recommendation": {"recommendations", `SELECT 'recommendation' AS kind, r.id AS id, {title} AS label, coalesce(pe.name, r.free_text, '') AS detail, '' AS date_from, '' AS date_to,
 		e.id AS entry_id, r.deleted_at AS deleted_at
 		FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id
 		LEFT JOIN people pe ON pe.id = r.person_id
 		WHERE e.user_id = ?1 AND r.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
-	"play": {"plays", `SELECT 'play' AS kind, pl.id AS id, {title} AS label, coalesce(pl.date, '') AS detail,
+	"play": {"plays", `SELECT 'play' AS kind, pl.id AS id, {title} AS label, '' AS detail, coalesce(pl.date, '') AS date_from, coalesce(pl.date, '') AS date_to,
 		e.id AS entry_id, pl.deleted_at AS deleted_at
 		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND pl.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
 	"person": {"people", `SELECT 'person' AS kind, p.id AS id, p.name AS label,
-		coalesce((SELECT name FROM people m WHERE m.id = p.merged_into), '') AS detail, 0 AS entry_id, p.deleted_at AS deleted_at
+		coalesce((SELECT name FROM people m WHERE m.id = p.merged_into), '') AS detail, '' AS date_from, '' AS date_to, 0 AS entry_id, p.deleted_at AS deleted_at
 		FROM people p WHERE p.user_id = ?1 AND p.deleted_at IS NOT NULL`},
-	"collection": {"collections", `SELECT 'collection' AS kind, c.id AS id, c.name AS label, '' AS detail, 0 AS entry_id, c.deleted_at AS deleted_at
+	"collection": {"collections", `SELECT 'collection' AS kind, c.id AS id, c.name AS label, '' AS detail, '' AS date_from, '' AS date_to, 0 AS entry_id, c.deleted_at AS deleted_at
 		FROM collections c WHERE c.user_id = ?1 AND c.deleted_at IS NOT NULL`},
-	"view": {"saved_views", `SELECT 'view' AS kind, v.id AS id, v.name AS label, '' AS detail, 0 AS entry_id, v.deleted_at AS deleted_at
+	"view": {"saved_views", `SELECT 'view' AS kind, v.id AS id, v.name AS label, '' AS detail, '' AS date_from, '' AS date_to, 0 AS entry_id, v.deleted_at AS deleted_at
 		FROM saved_views v WHERE v.user_id = ?1 AND v.deleted_at IS NOT NULL`},
-	"tag": {"tags", `SELECT 'tag' AS kind, t.id AS id, t.name AS label, '' AS detail, 0 AS entry_id, t.deleted_at AS deleted_at FROM tags t WHERE t.user_id = ?1 AND t.deleted_at IS NOT NULL`},
+	"tag": {"tags", `SELECT 'tag' AS kind, t.id AS id, t.name AS label, '' AS detail, '' AS date_from, '' AS date_to, 0 AS entry_id, t.deleted_at AS deleted_at FROM tags t WHERE t.user_id = ?1 AND t.deleted_at IS NOT NULL`},
 }
 
 // Trash lists the user's deleted rows, most recently deleted first.
@@ -64,7 +67,7 @@ func (s *Store) Trash(ctx context.Context, userID int64) ([]TrashItem, error) {
 	}
 	return queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
 		var t TrashItem
-		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.EntryID, &t.DeletedAt)
+		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.From, &t.To, &t.EntryID, &t.DeletedAt)
 	}, `SELECT * FROM (`+strings.Join(parts, "\nUNION ALL\n")+`) ORDER BY deleted_at DESC, id DESC`, userID)
 }
 
