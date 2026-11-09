@@ -74,7 +74,11 @@ h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Header and the bottom tab bar. */
+/* Above the page, so its menu is too. It needs its own z-index: being
+   named for page transitions makes it a stacking context, which would
+   otherwise keep the menu under everything after it. */
 header.top {
+  position: relative; z-index: 4;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -161,20 +165,28 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .rank { font-weight: 700; color: var(--accent); min-width: 2.2rem; font-variant-numeric: tabular-nums; }
 .group-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 1.5rem 0 0.5rem; }
 .group-head h2 { margin: 0; }
+/* A row that can be dragged (app.js adds the handle) keeps its handle in
+   a column of its own: a strip down the row's whole height, a full tap
+   wide, so a thumb finds it without landing on the title. A long title,
+   its details and its buttons all start at the same edge beside it. */
 .handle {
   touch-action: none; user-select: none; cursor: grab; color: var(--muted);
-  padding: 0 0.6rem 0 0.1rem; font-size: 1.2rem; line-height: 1;
+  display: flex; align-items: center; justify-content: center; width: var(--tap);
+  font-size: 1.4rem; line-height: 1;
 }
 .dragging { opacity: 0.6; background: var(--card); }
-/* A backlog row keeps its handle in a column of its own, so a long title,
-   its details and its buttons all start at the same edge. */
-.backlog > .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.5rem; align-items: baseline; }
-.backlog > .row > * { grid-column: 2; order: 0; }
-.backlog > .row > .title { grid-row: 1; }
-.backlog > .row > .meta { grid-row: 2; }
-.backlog > .row > .actions { grid-row: 3; }
-.backlog > .row > .handle { grid-column: 1; grid-row: 1 / span 3; align-self: start; padding-right: 0; }
-.backlog > .row > .score { grid-column: 3; grid-row: 1; }
+.dragging .handle { cursor: grabbing; }
+[data-reorder] > .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.4rem; align-items: baseline; }
+[data-reorder] > .row > * { grid-column: 2; order: 0; }
+[data-reorder] > .row > :is(.title, .rank) { grid-row: 1; }
+[data-reorder] > .row > .meta { grid-row: 2; }
+[data-reorder] > .row > .actions { grid-row: 3; }
+[data-reorder] > .row > .score { grid-column: -2; grid-row: 1; }
+[data-reorder] > .row > .handle { grid-column: 1; grid-row: 1 / span 3; align-self: stretch; margin: -0.65rem 0; }
+/* A ranking's number sits before its title. */
+.ranking[data-reorder] > .row { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.ranking[data-reorder] > .row > .title { grid-column: 3; }
+.ranking[data-reorder] > .row > :is(.meta, .actions) { grid-column: 2 / -1; }
 /* A row with one button at its end: the button stays beside the title
    and its details, whatever their length. */
 .row.trailing { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem; align-items: center; }

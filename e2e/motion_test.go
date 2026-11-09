@@ -68,3 +68,15 @@ func TestFoldsSlide(t *testing.T) {
 	}
 	s.wantText(d+` .more`, "More")
 }
+
+// TestMenuOverPage checks the menu drops down over the page, not under
+// it: on the demo's Home, the strip and cards lie under its links, and
+// none of them may cover a tap (reach fails if one does).
+func TestMenuOverPage(t *testing.T) {
+	s := start(t, seeded)
+	s.open("/")
+	s.tap(`details.menu summary`)
+	for _, p := range []string{"/stats", "/rate", "/people", "/collections", "/trash", "/settings"} {
+		s.reach(`details.menu a[href="` + p + `"]`)
+	}
+}
