@@ -7,7 +7,7 @@ status and score. */}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
-  {{if .SeasonsTotal}} · {{t "seasons.progress" .SeasonsDone .SeasonsTotal}}{{end}}
+  {{if .SeasonsTotal}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
 </span>
 {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
 {{end}}

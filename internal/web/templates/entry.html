@@ -11,7 +11,7 @@
     {{with $row.Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
     {{if $row.Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
     {{if $e.InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}
-    {{if $row.SeasonsTotal}} · {{t "seasons.progress" $row.SeasonsDone $row.SeasonsTotal}}{{end}}
+    {{if $row.SeasonsTotal}} · <span class="nowrap">{{t "seasons.progress" $row.SeasonsDone $row.SeasonsTotal}}</span>{{end}}
     {{with $row.Score}} <span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
   </p>
   {{/* A long description starts as three lines, opened and closed by its

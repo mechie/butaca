@@ -1,7 +1,7 @@
 {{define "content"}}
 <ul class="rows">
   {{range .Data.Items}}
-  <li class="row">
+  <li class="row trailing">
     {{if and .EntryID (ne .Kind "entry")}}<a class="title" href="/entries/{{pid .EntryID}}">{{.Label}}</a>{{else}}<span class="title">{{.Label}}</span>{{end}}
     <span class="meta">{{t (printf "trash.kind.%s" .Kind)}}{{with .Detail}} · {{.}}{{end}}</span>
     <form method="post" action="/trash/restore">
