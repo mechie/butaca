@@ -12,8 +12,8 @@
   <h2>{{t "home.in_progress"}}</h2>
   {{$year := .Year}}
   {{range .Data.InProgress}}
-  <article class="card">
-    {{with .CoverPath}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy">{{end}}
+  <article class="card pictured">
+    {{with .CoverPath}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy">{{else}}<span class="thumb"></span>{{end}}
     {{template "row_head" .}}
     {{if .PassID}}
     <div class="actions">

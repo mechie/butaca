@@ -283,6 +283,17 @@ func (sd *seeder) books() {
 	}.work(), false)
 	sd.pass(letters, store.PassInput{Status: "in_progress", Started: sd.day(19), Progress: "p. 140", Format: "print"})
 
+	// Titles at both extremes, under way: one that wraps three times on a
+	// phone, with a cover, and a custom one of two letters with no cover
+	// or year.
+	companion, _ := sd.catalog(hardcoverBook{ID: 970005, Slug: "a-lamplighters-companion",
+		Title:    "A Lamplighter's Companion to the Northern Harbours: Being a Practical Primer on Wicks, Weather and the Keeping of Small Lights",
+		Released: sd.date(1, 30), Authors: []string{"Ida Varga"}, Description: "Everything a harbour lamplighter needs, in order of urgency.",
+	}.work(), false)
+	sd.pass(companion, store.PassInput{Status: "in_progress", Started: sd.day(12), Format: "ebook"})
+	ox := sd.add("book", "Ox", "", 0, false)
+	sd.pass(ox, store.PassInput{Status: "in_progress", Started: sd.day(9)})
+
 	sd.rank(y(0), "book", feathers, boat, copper)
 }
 
@@ -391,6 +402,7 @@ func (sd *seeder) backlog() {
 		Overview: "A kite-maker's family, three generations, one shop.",
 		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(), true)
 	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
+	sd.add("comic", "There's No Way I'm Inheriting the Lighthouse! Unless..., Vol. 2", sd.released(1), 0, true)
 	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021",
 		Overview: "A river ferryman's last crossing."}.movie(), true)
 	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),

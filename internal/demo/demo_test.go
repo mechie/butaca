@@ -132,6 +132,9 @@ var features = []struct{ name, query string }{
 	{"a BoardGameGeek game", `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' IS NOT NULL AND metadata ->> '$.type' = 'boardgame'`},
 	{"a BoardGameGeek expansion", `SELECT count(*) FROM works WHERE metadata ->> '$.type' = 'boardgameexpansion'`},
 	{"a custom work", `SELECT count(*) FROM works WHERE is_custom AND parent_id IS NULL AND deleted_at IS NULL`},
+	{"a title that wraps three times", `SELECT count(*) FROM v_library WHERE length(title) > 100 AND status = 'in_progress'`},
+	{"a title of two letters, under way with no cover or year", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE length(l.title) <= 2 AND l.status = 'in_progress' AND w.cover_path IS NULL AND w.release_date IS NULL`},
+	{"a long custom title in the backlog", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE w.is_custom AND length(l.title) > 50 AND l.in_backlog`},
 	{"a custom work whose type was changed", `SELECT count(*) FROM change_log WHERE table_name = 'works' AND op = 'update' AND before ->> '$.type' <> after ->> '$.type'`},
 	{"a custom show with a season added by hand", `SELECT count(*) FROM works s JOIN works p ON p.id = s.parent_id WHERE p.is_custom AND s.sort_index = 2`},
 	// What provider works carry.

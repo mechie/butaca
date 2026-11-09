@@ -51,7 +51,7 @@ var demoCovers = map[string]coverShape{
 	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort,
 	"Kites over Lisbon": tmdbPoster, "Starlight Courier": aniList, "Salt and Static": aniList,
 	"A Field Guide to Fog": hardcoverCover, "The Cartographer's Daughter": hardcoverCover, "Under the Copper Sky": hardcoverCover,
-	"Letters from the Lowlands": hardcoverCover, "Ninety Lanterns": openLibrary, "How to Build a Boat": openLibrary,
+	"Letters from the Lowlands": hardcoverCover, "A Lamplighter's Companion to the Northern Harbours: Being a Practical Primer on Wicks, Weather and the Keeping of Small Lights": hardcoverCover, "Ninety Lanterns": openLibrary, "How to Build a Boat": openLibrary,
 	"Orchards of the North": openLibrary,
 	"Starfall Saga, Vol. 1": comicGIF, "Starfall Saga, Vol. 2": comicVine, "Ga to Rantan": aniList,
 	"Orbit Gardener": igdbCover, "Tidebound": igdbCover, "Lantern Market": igdbCover, "Clockwork Lighthouse": igdbCover, "Endless Pastures": igdbCover,
