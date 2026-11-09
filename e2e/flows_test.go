@@ -258,6 +258,7 @@ func TestBacklogOrder(t *testing.T) {
 // row onto's height.
 func (s *session) dragRow(id, onto string, frac float64) {
 	s.t.Helper()
+	s.settle() // rows still gliding from the last drop aren't where they'll be
 	handle := `ol[data-reorder] ` + row(id) + ` .handle`
 	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
 	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + row(onto), frac})
