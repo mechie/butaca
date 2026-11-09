@@ -8,7 +8,8 @@
 // an item back to the list it was opened from, shows
 // that a form is working, redraws only the results of a search,
 // follows what's still under way (each has a link that does without it),
-// and slides folded sections open and shut (unless asked for less motion).
+// and slides folded sections open and shut (unless asked for less motion);
+// app.css crossfades from page to page.
 (function () {
   var tz;
   try {
