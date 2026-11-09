@@ -276,6 +276,13 @@ func TestEditAndTrash(t *testing.T) {
 	id := strings.TrimPrefix(entry, "/entries/")
 	c.post("/trash/restore", form("kind", "entry", "id", id))
 	contains(t, "restored", c.get(entry), "Northbound", ">7<")
+
+	// A trashed pass shows its dates as other pages do, one day once.
+	c.post("/passes/"+c.id(1)+"/edit", form("status", "done", "started_y", "2024", "started_m", "6", "started_d", "27", "finished_y", "2024", "finished_m", "6", "finished_d", "27"))
+	c.post("/passes/"+c.id(1)+"/delete", form("back", entry))
+	trash = c.get("/trash")
+	contains(t, "trashed pass", trash, "Pass · 27 Jun 2024<")
+	lacks(t, "trashed pass", trash, "2024-06-27")
 }
 
 func TestDuplicateWarning(t *testing.T) {

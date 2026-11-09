@@ -3,7 +3,8 @@
   {{range .Data.Items}}
   <li class="row trailing">
     {{if and .EntryID (ne .Kind "entry")}}<a class="title" href="/entries/{{pid .EntryID}}">{{.Label}}</a>{{else}}<span class="title">{{.Label}}</span>{{end}}
-    <span class="meta">{{t (printf "trash.kind.%s" .Kind)}}{{with .Detail}} · {{.}}{{end}}</span>
+    <span class="meta">{{t (printf "trash.kind.%s" .Kind)}}{{with .Detail}} · {{.}}{{end}}
+      {{- if or .From .To}} · {{if eq .From .To}}{{date .From}}{{else}}{{with .From}}{{date .}}{{end}}–{{with .To}}{{date .}}{{end}}{{end}}{{end}}</span>
     <form method="post" action="/trash/restore">
       <input type="hidden" name="kind" value="{{.Kind}}">
       <input type="hidden" name="id" value="{{pid .ID}}">
