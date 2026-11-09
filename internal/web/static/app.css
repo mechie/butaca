@@ -234,6 +234,18 @@ html.polling [data-fallback] { display: none; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes loading { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+/* Going from page to page crossfades, as an app's screens do, rather
+   than flashing (browsers without view transitions just load the page).
+   The top bar and the tab bar are the same on both, so they stay put. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+header.top { view-transition-name: top; }
+nav.tabs { view-transition-name: tabs; }
+::view-transition-old(root) { animation: 0.12s ease-in both fade-out; }
+::view-transition-new(root) { animation: 0.2s ease-out 0.05s both fade; }
+@keyframes fade-out { to { opacity: 0; } }
+
 /* Rows a list gains while it's followed, and results a search redraws,
    fade in (app.js marks them) rather than appear at once. */
 .arrived { animation: arrive 0.3s ease-out; }
