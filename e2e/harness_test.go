@@ -524,12 +524,20 @@ func (s *session) reach(sel string) {
 // scroll-driven ones don't count.
 func (s *session) settle() {
 	s.t.Helper()
+	// Still twice in a row: what an animation does when it ends (a fold
+	// closing its <details>) runs a moment after it stops.
 	time.Sleep(50 * time.Millisecond)
+	calm := 0
 	s.eventually("the page to settle", func(ctx context.Context) bool {
 		still, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.activeViewTransition &&
 			!document.getAnimations().some(a => a.timeline === document.timeline && a.effect &&
 				a.effect.getComputedTiming().endTime <= 1000 && (a.playState === "running" || a.pending))`))
-		return err == nil && still
+		if err != nil || !still {
+			calm = 0
+			return false
+		}
+		calm++
+		return calm >= 2
 	})
 }
 
