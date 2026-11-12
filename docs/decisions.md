@@ -1330,11 +1330,12 @@ connection and writes a new file.
 
 ### 2026-10-23: Go 1.27
 For `net/http.CrossOriginProtection` (1.25+), verified in the spike.
-The `go` lines in `go.mod`, `tools/go.mod` and `e2e/go.mod` name the patch
-release (as the Dockerfile's image does), so CI's setup-go and local
-`GOTOOLCHAIN=auto` build with the same standard library. A bare `go 1.27`
-let them use 1.27.0, which `make vuln` fails on. When govulncheck flags
-the standard library, bump all four together.
+The `go` lines in `go.mod`, `tools/go.mod`, `e2e/go.mod` and
+`research/spike/go.mod` name the patch release (as the Dockerfile's image
+does), so CI's setup-go and local `GOTOOLCHAIN=auto` build with the same
+standard library. A bare `go 1.27` let them use 1.27.0, which `make vuln`
+fails on. When govulncheck flags
+the standard library, bump all five together.
 
 ### 2026-10-23: Snapshots as `.sqlite3` files on a host bind mount
 `VACUUM INTO` output is in rollback-journal mode, so stock `sqlite3` opens
