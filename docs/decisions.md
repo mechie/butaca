@@ -3,6 +3,14 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-12: CI on main skips what the PR already tested
+A push to main runs `test`, `e2e` and `image` only when the merge's code
+wasn't tested on its PR: the `gate` job in `ci.yml` skips them when the
+merge commit's tree equals its PR head's (the branch already held main's
+tip) and a `pull_request` run of CI passed on that head. Out-of-order
+merges, merges that resolve conflicts and squash merges still run
+everything; tags always do. The nightly `security.yml` is unchanged.
+
 ### 2026-11-07: An item links back to its list
 An item's page starts with "‹ Backlog" (the list it was opened from),
 not a close button: an X reads as dismissing an overlay and doesn't say

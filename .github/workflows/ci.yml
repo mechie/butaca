@@ -10,9 +10,46 @@ permissions:
   contents: read
 
 jobs:
+  # On a push to main, skip the rest when the merged PR already tested
+  # this exact tree: a merge commit whose tree equals its PR head's (the
+  # branch already held main's tip, so the PR's run tested the merge's
+  # code) and a green PR run of this workflow on that head. Out-of-order
+  # merges, merges that change files and tags run everything.
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          run=true
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] &&
+             head=$(git rev-parse -q --verify HEAD^2) &&
+             [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$head^{tree}")" ]; then
+            ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=$head" --jq .total_count)
+            if [ "$ok" -gt 0 ]; then
+              run=false
+              echo "Same tree as $head, which passed on its PR: skipping." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # The commands live in the Makefile, which local runs use too. Steps
   # call its smaller targets so each one's time shows separately.
   test:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,6 +66,8 @@ jobs:
 
   # Browser tests (e2e/, its own module) in the Chrome that getchrome.sh pins.
   e2e:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
