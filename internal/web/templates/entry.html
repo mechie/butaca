@@ -34,13 +34,26 @@
       <h1>{{$e.Work.Shown}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
       <p class="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}</p>
-      <p class="tags-row">
+      <div class="tags-row">
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
         {{if $e.InBacklog}}<span class="pill">{{t "badge.backlog"}}</span>{{end}}
         {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
-        {{if eq $type "board_game"}}{{with $e.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}{{else}}{{with $row.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}{{end}}
-      </p>
+        {{if eq $type "board_game"}}
+        {{with $e.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+        <details class="sheet-menu change-score">
+          <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
+          <div class="panel">
+            <span class="grab" aria-hidden="true"></span>
+            <h2 class="panel-title">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</h2>
+            <form method="post" action="{{$here}}/score" class="panel-body score-buttons">
+              {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+              <button name="score" value="0" class="none">{{t "score.none"}}</button>
+            </form>
+          </div>
+        </details>
+        {{else}}{{with $row.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}{{end}}
+      </div>
     </div>
   </header>
 
@@ -140,24 +153,20 @@
 {{end}}
 
 {{if eq $type "board_game"}}{{$st := .Data.PlayStats}}
+{{if $st.Plays}}
 <section>
-  {{if $st.Plays}}
   <ul class="tiles three">
     <li><strong>{{$st.Plays}}</strong><span>{{t "stats.tile.plays"}}</span></li>
     {{if $st.Decided}}<li><strong>{{t "stats.pct" (pct $st.Won $st.Decided)}}</strong><span>{{t "plays.won_tile"}}</span></li>{{end}}
     {{with $st.With}}<li><strong class="name">{{.}}</strong><span>{{t "plays.most_with"}}</span></li>{{end}}
   </ul>
-  {{end}}
-  <details class="change-score">
-    <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
-    <form method="post" action="{{$here}}/score" class="score-buttons">
-      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
-      <button name="score" value="0" class="none">{{t "score.none"}}</button>
-    </form>
-  </details>
 </section>
-<section>
-  <div class="section-head"><h2>{{t "plays.title"}}</h2></div>
+{{end}}
+<section id="plays">
+  <div class="section-head">
+    <h2>{{t "plays.title"}}</h2>
+    {{if gt $st.Plays (len .Data.Plays)}}<a href="{{$here}}?plays=all#plays">{{t "plays.all" $st.Plays}} ›</a>{{end}}
+  </div>
   {{if .Data.Plays}}
   <div class="cards">
   {{range .Data.Plays}}
@@ -190,15 +199,19 @@
   {{with .Data.Whole}}{{template "whole_show" dict "Whole" .}}{{end}}
   <ul class="rows seasons">
     {{range $i, $s := .Data.Seasons}}
-    <li class="row">
+    <li class="row{{if $s.Announced}} announced{{end}}">
       <span class="rank num">{{add $i 1}}</span>
-      <span class="row-main">
+      {{if $s.Pass}}<a class="row-main" href="#pass-{{pid $s.Pass.ID}}">{{else}}<span class="row-main">{{end}}
         <span class="title">{{$s.Title}}</span>
-        <span class="meta">{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{else}}{{t "seasons.not_started"}}{{end}}</span>
-      </span>
+        <span class="meta">{{if $s.Announced}}{{t "seasons.announced"}} · {{date $s.ReleaseDate}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
+      {{if $s.Pass}}</a>{{else}}</span>{{end}}
       <span class="trail">
-        {{with $s.Pass}}{{with .Score}}<span class="score">{{.}}</span>{{end}}{{end}}
-        <a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
+        {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" $s.Title}}"><span>{{icon "check"}}</span></a>
+        {{else if $s.Score}}<span class="score" title="{{t "score.label"}}">{{$s.Score}}</span>
+        {{else if not $s.Pass}}{{if not $s.Announced}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>{{end}}
+        {{else if eq $s.Pass.Status "done"}}<a class="rate-pill" href="/passes/{{pid $s.Pass.ID}}/edit">{{t "home.rate"}}</a>
+        {{else if eq $s.Pass.Status "dropped"}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
+        {{end}}
         {{if $s.Removable}}<form method="post" action="{{$here}}/seasons/{{pid $s.ID}}/remove"><button class="small link" aria-label="{{t "seasons.remove" $s.Title}}">{{icon "close"}}</button></form>{{end}}
       </span>
     </li>
@@ -216,7 +229,7 @@
   </div>
   <div class="cards">
   {{range .Data.Passes}}
-  <article class="card pass">
+  <article class="card pass" id="pass-{{pid .ID}}">
     <p class="card-head">
       <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{with .SeasonTitle}} · {{.}}{{end}}</span>
       {{if .Ongoing}}<span class="badge">{{t "badge.ongoing"}}</span>{{end}}
@@ -246,9 +259,11 @@
     {{/* With one current pass the top Done is this; with several, each gets its own. */}}
     {{$done := and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing)}}
     {{$split := and (eq $type "show") (not .SeasonID) $.Data.Seasons}}
-    {{if or $done $split}}
+    {{$again := index $.Data.Again .ID}}
+    {{if or $done $split $again}}
     <p class="actions">
       {{if $done}}<a class="button small" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{t "action.done"}}</a>{{end}}
+      {{with $again}}<a class="button small" href="{{$here}}/log?season={{pid .}}">{{t "action.log_another"}}</a>{{end}}
       {{if $split}}<a class="button small" href="/passes/{{pid .ID}}/split">{{t "split.title"}}</a>{{end}}
     </p>
     {{end}}
@@ -288,7 +303,7 @@
   <h2>{{t "collections.title"}}</h2>
   {{with .Data.Collections}}
   <ul class="rows">
-    {{range .}}<li class="row"><span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></span></li>{{end}}
+    {{range .}}{{template "collection_row" .}}{{end}}
   </ul>
   {{end}}
   <details class="add-inline">

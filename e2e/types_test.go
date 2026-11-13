@@ -39,8 +39,29 @@ func TestShowSeasons(t *testing.T) {
 	if got := s.texts("article.pass .card-head"); len(got) != 1 || !strings.Contains(got[0], "· ") {
 		t.Errorf("passes %q, want one naming its season", got)
 	}
+	// A finished season's row leads to its pass, and offers no Log.
+	if n := s.count(seasons + `:nth-child(1) a.button[href*="/log?season="]`); n != 0 {
+		t.Errorf("the finished season still ends in Log (%d)", n)
+	}
+	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article.pass[id="`+target+`"]`) != 1 {
+		t.Errorf("the finished season's row points at %q, which is no pass card", target)
+	}
 	s.open("/library")
 	s.wantContains(row(id)+" .meta", "1/2 seasons")
+
+	// Start the second season: its row ends in a tick that opens the done
+	// sheet, where a score finishes it.
+	s.open("/entries/" + id)
+	s.tapToLoad(seasons + `:nth-child(2) a.button[href^="/entries/` + id + `/log?season="]`)
+	s.tap(`fieldset.chips label.chip:has(input[name=status][value=in_progress]) span`)
+	s.tapToLoad(saveForm)
+	s.tap(seasons + `:nth-child(2) a.season-done[href^="/passes/"][href*="/finish"]`)
+	s.tapToLoad(`.sheet button[name=score][value="9"]`)
+	if p := s.path(); p != "/entries/"+id {
+		t.Errorf("after the season's tick: %s, want the show's page", p)
+	}
+	s.wantContains("#seasons .section-head", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(2) .score`, "9")
 }
 
 func TestSplitWholeShowPass(t *testing.T) {

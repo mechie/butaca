@@ -293,27 +293,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// Per-season status for shows: the latest pass on each season.
-	type season struct {
-		store.Work
-		Pass      *store.Pass
-		Removable bool
-	}
-	var seasons []season
-	for _, sw := range e.Seasons {
-		se := season{Work: sw}
-		for i := range passes {
-			if passes[i].SeasonID == sw.ID {
-				se.Pass = &passes[i]
-				break
-			}
-		}
-		seasons = append(seasons, se)
-	}
-	if n := len(seasons); n > 0 {
-		last := &seasons[n-1]
-		last.Removable = last.IsCustom && last.Pass == nil
-	}
+	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	row, err := s.store.Row(ctx, u, id)
 	if err != nil {
 		s.fail(w, r, err)
@@ -341,6 +321,10 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+	}
+	shown := plays
+	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
+		shown = shown[:playsShown]
 	}
 	playStats := statsOf(plays)
 	var source *sourceLink
@@ -372,10 +356,81 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "PeopleNames": names, "Row": row,
-		"Plays": plays, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Seasons": seasons, "Again": watchAgain(seasons), "Whole": wholeShowOf(passes), "Walking": walking, "PeopleNames": names, "Row": row,
+		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
+}
+
+// playsShown is how many of a board game's plays its page lists before
+// "All N plays".
+const playsShown = 3
+
+// season is one of a show's seasons as its row shows it.
+type season struct {
+	store.Work
+	Pass      *store.Pass // the latest on it
+	Score     int         // the latest scored pass's
+	Rewatches int         // watches after the first
+	Announced bool        // not out yet, and not started
+	Removable bool
+}
+
+// Watching says the season's latest pass is one to mark done: under way
+// or paused, and not still coming out.
+func (s season) Watching() bool {
+	return s.Pass != nil && (s.Pass.Status == "in_progress" || s.Pass.Status == "paused") && !s.Pass.Ongoing
+}
+
+// seasonsOf sums up each season's passes (newest first, as the store
+// lists them). The earliest, when marked as a repeat, stands for a watch
+// before it that isn't recorded.
+func seasonsOf(works []store.Work, passes []store.Pass, today fuzzy.Date) []season {
+	seasons := make([]season, 0, len(works))
+	for _, w := range works {
+		se := season{Work: w}
+		watches := 0
+		var first *store.Pass
+		for i := range passes {
+			p := &passes[i]
+			if p.SeasonID != w.ID {
+				continue
+			}
+			if se.Pass == nil {
+				se.Pass = p
+			}
+			if se.Score == 0 {
+				se.Score = p.Score
+			}
+			if p.Status != "dropped" {
+				watches++
+			}
+			first = p
+		}
+		if first != nil && first.IsRepeat {
+			watches++
+		}
+		se.Rewatches = max(watches-1, 0)
+		se.Announced = se.Pass == nil && today.Before(w.ReleaseDate)
+		seasons = append(seasons, se)
+	}
+	if n := len(seasons); n > 0 {
+		last := &seasons[n-1]
+		last.Removable = last.IsCustom && last.Pass == nil
+	}
+	return seasons
+}
+
+// watchAgain maps the latest pass of each season already watched to its
+// season: where that pass's card offers logging another watch.
+func watchAgain(seasons []season) map[int64]int64 {
+	again := map[int64]int64{}
+	for _, se := range seasons {
+		if se.Pass != nil && se.Pass.Status == "done" {
+			again[se.Pass.ID] = se.ID
+		}
+	}
+	return again
 }
 
 // playStats sums up a board game's plays for the tiles over them.
