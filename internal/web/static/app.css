@@ -246,9 +246,11 @@ nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav),
 .tile[data-open] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile[data-open] :is(.reveal, .tile-done), .tile:focus-within :is(.reveal, .tile-done) { display: flex; animation: rise 0.16s ease-out; }
 .tile[data-open] .reveal, .tile:focus-within .reveal { display: block; }
+.tile:is([data-open], :focus-within) .empty span { visibility: hidden; }
 @media (hover: hover) {
   .tile:hover .reveal { display: block; animation: rise 0.16s ease-out; }
   .tile:hover .tile-done { display: flex; animation: rise 0.16s ease-out; }
+  .tile:hover .empty span { visibility: hidden; }
 }
 /* A strip of small covers with a corner badge: a score, Rate, a status. */
 .covers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
