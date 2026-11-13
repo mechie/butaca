@@ -79,7 +79,7 @@ func TestQuickRating(t *testing.T) {
 
 	// Board games are scored on the entry.
 	game := c.post("/add", form("type", "board_game", "title", "Tidebreaker", "then", "none"))
-	c.post(game+"/plays", form("date_y", "2026", "date_m", "3", "outcome", "coop_win", "played", "1"))
+	c.post(game+"/plays", form("date", "2026-03", "outcome", "coop_win", "played", "1"))
 	page = c.get("/rate?type=board_game")
 	contains(t, "board game card", page, "Tidebreaker", "1 play", "last played Mar 2026")
 	c.post("/rate", form("card", cardKey(t, page), "score", "8", "type", "board_game"))

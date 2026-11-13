@@ -711,4 +711,12 @@ var ca = map[string]string{
 	"review.keep_tmdb_hint":          "Es queda com està i no es tornarà a proposar.",
 	"review.notice.one":              "Cal revisar %d títol importat.",
 	"review.notice.other":            "Cal revisar %d títols importats.",
+
+	// Plays and Share
+	"plays.how":          "Com ha anat",
+	"plays.players":      "Jugadors",
+	"plays.winner":       "Ha guanyat",
+	"plays.someone_else": "Algú més",
+	"share.someone_else": "Algú més",
+	"share.more":         "Una altra cosa, o una nota",
 }

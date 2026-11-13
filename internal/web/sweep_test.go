@@ -799,7 +799,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
-	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date_y=2026&outcome=competitive&won=1"},
+	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam"},
 	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
 	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
 

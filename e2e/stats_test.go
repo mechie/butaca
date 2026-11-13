@@ -19,7 +19,7 @@ func TestStats(t *testing.T) {
 	game := s.entryID()
 	form := `form[action="/entries/` + game + `/plays"]`
 	s.tap(`details:has(` + form + `) summary`)
-	s.setDate(form, "date", "2025", "5", "10")
+	s.set(form+` input[name=date]`, "2025-05-10")
 	s.tap(form + ` label.chip:has(input[value=coop_win]) span`)
 	s.typeIn(form+` input[name=players]`, "Jordan")
 	s.tapToLoad(form + ` button.primary`)
