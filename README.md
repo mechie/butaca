@@ -8,8 +8,10 @@ What it does:
 
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
-  (drag to reorder); library filters and saved views; a year view; people
-  and aliases; collections; undo from an item's history; a Trash.
+  (drag to reorder); library filters and saved views; a year in review; people
+  and aliases; collections; undo from an item's history, or from the
+  toast after marking something done, moving it in the backlog, logging a
+  play or splitting a whole-show pass into seasons; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
@@ -25,13 +27,15 @@ What it does:
   scores one card at a time (with games' completion and books' format);
   podcast history from AntennaPod; a Steam sync, with an inbox for
   picking which owned games to track and hours that follow Steam.
-- **Extras**: year rankings ("my #1 book of 2024"), stats and a page per
-  year, an Android share target (share a link into the backlog, with a
+- **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
+  review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
 - **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
   server, and an opt-in remote MCP endpoint for Claude on the phone.
 - **Languages**: English and Catalan (Settings → Language, or the
   browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
+- **Looks**: light and dark themes (Settings → Appearance, or the
+  device's), with each title's cover tinting its page.
 
 Not yet: Catalan descriptions, a CSV import.
 
@@ -463,6 +467,10 @@ schema and checks no row or exported value was lost.
 | --- | --- |
 | `github.com/ncruces/go-sqlite3` | SQLite without CGO (Wasm build of SQLite translated to Go), so the binary is static and the image distroless. Chosen over `modernc.org/sqlite` for its smaller dependency tree and per-connection init hook; see `docs/research/infra.md`. |
 | `golang.org/x/image` | Shrinking covers (`internal/covers`): WebP decoding and Catmull-Rom scaling, which the standard library lacks. Pure Go, so decoding a provider's image can't corrupt memory the way a C image library can. |
+
+The UI's typeface, Figtree (SIL Open Font License, `internal/web/static/fonts/OFL.txt`),
+is served from `static/fonts/` as two variable woff2 subsets (Latin and
+Latin Extended, ~30 KB together): the CSP allows no other origin.
 
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.

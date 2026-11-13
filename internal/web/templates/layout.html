@@ -1,43 +1,68 @@
 {{define "layout"}}<!doctype html>
-<html lang="{{.Lang}}"{{with .TZ}} data-tz="{{.}}"{{end}}>
+<html lang="{{.Lang}}"{{with .User.Theme}} data-theme="{{.}}"{{end}}{{with .TZ}} data-tz="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#8c1c2c">
+{{- if eq .User.Theme "dark"}}
+<meta name="theme-color" content="#33302c">
+{{- else if eq .User.Theme "light"}}
+<meta name="theme-color" content="#f6f1e9">
+{{- else}}
+<meta name="theme-color" content="#f6f1e9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#33302c" media="(prefers-color-scheme: dark)">
+{{- end}}
 <title>{{with .Title}}{{.}} · {{end}}Butaca</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{.Assets}}">
 <script src="/static/app.js?v={{.Assets}}" defer></script>
 </head>
-<body>
+<body data-close="{{t "action.close"}}">
 <header class="top">
-  <a href="/" class="brand">Butaca</a>
-  <details class="menu">
-    <summary>{{t "nav.more"}}</summary>
-    <ul>
-      <li><a href="/stats">{{t "stats.title"}}</a></li>
-      <li><a href="/rate">{{t "rate.title"}}</a></li>
-      <li><a href="/people">{{t "people.title"}}</a></li>
-      <li><a href="/collections">{{t "collections.title"}}</a></li>
-      <li><a href="/trash">{{t "trash.title"}}</a></li>
-      <li><a href="/settings">{{t "settings.title"}}</a></li>
-    </ul>
+  {{- block "top" .}}
+  {{- block "heading" .}}
+  {{- if .Title}}<h1>{{.Title}}</h1>
+  {{- else if eq .Nav "home"}}<a href="/" class="wordmark">butaca</a>
+  {{- else}}<span></span>{{end}}
+  {{- end}}
+  <details class="menu more">
+    <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
+    <nav aria-label="{{t "nav.more"}}">
+      <span class="grab" aria-hidden="true"></span>
+      {{- with .Waiting.Review}}
+      <a href="/review" class="waiting">{{icon "search"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      {{- with .Waiting.Steam}}
+      <a href="/steam" class="waiting">{{icon "inbox"}}<span>{{t "steam.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      {{- with .Waiting.Unscored}}
+      <a href="/rate" class="waiting">{{icon "star"}}<span>{{t "rate.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      <a href="/people"{{if .Waiting.Any}} class="split"{{end}}>{{icon "people"}}<span>{{t "people.title"}}</span></a>
+      <a href="/collections">{{icon "collections"}}<span>{{t "collections.title"}}</span></a>
+      <a href="/trash" class="split">{{icon "trash"}}<span>{{t "trash.title"}}</span></a>
+      <a href="/settings">{{icon "settings"}}<span>{{t "settings.title"}}</span></a>
+    </nav>
   </details>
+  {{- end}}
 </header>
 <main>
-{{with .Title}}<h1>{{.}}</h1>{{end}}
+{{with .Toast}}<div class="toast" role="status" data-toast>
+  <span>{{t .Msg .Title}}</span>
+  {{if .Entry}}<form method="post" action="/entries/{{pid .Entry}}/undo">
+    <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
+    <input type="hidden" name="back" value="{{$.URL.RequestURI}}">
+    <button class="link">{{t "history.undo"}}</button>
+  </form>{{end}}
+</div>{{end}}
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{template "content" .}}
 </main>
-<footer class="muted">{{t "footer.signed_in" .Login}}{{with .Name}} ({{.}}){{end}} · Butaca {{.Version}}</footer>
-<nav class="tabs">
-  <a href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{t "nav.home"}}</a>
-  <a href="/library"{{if eq .Nav "library"}} aria-current="page"{{end}}>{{t "nav.library"}}</a>
-  <a href="/add" class="add"{{if eq .Nav "add"}} aria-current="page"{{end}}>{{t "nav.add"}}</a>
-  <a href="/backlog"{{if eq .Nav "backlog"}} aria-current="page"{{end}}>{{t "nav.backlog"}}</a>
-  <a href="/year"{{if eq .Nav "year"}} aria-current="page"{{end}}>{{t "nav.year"}}</a>
+<nav class="tabs" aria-label="{{t "nav.main"}}">
+  <a href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{icon "home"}}<span>{{t "nav.home"}}</span></a>
+  <a href="/library"{{if eq .Nav "library"}} aria-current="page"{{end}}>{{icon "library"}}<span>{{t "nav.library"}}</span></a>
+  <a href="/add" class="add" aria-label="{{t "nav.add"}}"{{if eq .Nav "add"}} aria-current="page"{{end}}>{{icon "plus"}}</a>
+  <a href="/backlog"{{if eq .Nav "backlog"}} aria-current="page"{{end}}>{{icon "backlog"}}<span>{{t "nav.backlog"}}</span></a>
+  <a href="/stats"{{if eq .Nav "stats"}} aria-current="page"{{end}}>{{icon "stats"}}<span>{{t "nav.stats"}}</span></a>
 </nav>
 </body>
 </html>

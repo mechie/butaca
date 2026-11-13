@@ -737,8 +737,13 @@ const (
 	backlog2  = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
 		JOIN library_entries b ON b.user_id = a.user_id AND b.in_backlog = 1 AND b.deleted_at IS NULL AND b.id <> a.id JOIN works bw ON bw.id = b.work_id AND bw.type = aw.type
 		WHERE a.user_id = ?1 AND a.in_backlog = 1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
-	anyPass     = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
-	openPass    = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.status = 'in_progress' ORDER BY p.id LIMIT 1`
+	anyPass   = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
+	openPass  = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.status = 'in_progress' ORDER BY p.id LIMIT 1`
+	wholePass = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL AND w.type = 'show'
+			AND EXISTS (SELECT 1 FROM works s WHERE s.parent_id = w.id AND s.deleted_at IS NULL) ORDER BY p.id LIMIT 1`
+	wholeSplit = `SELECT p.id, s.id AS season FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL
+		WHERE e.user_id = ?1 AND s.created_by = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL ORDER BY p.id, s.sort_index LIMIT 1`
 	anyPlay     = `SELECT p.id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`
 	anyAct      = `SELECT a.id FROM activity a JOIN library_entries e ON e.id = a.entry_id WHERE e.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id LIMIT 1`
 	anyRec      = `SELECT r.id FROM recommendations r JOIN library_entries e ON e.id = r.entry_id WHERE e.user_id = ?1 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1`
@@ -770,7 +775,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /offline"},
 
 	{pattern: "GET /add", form: "type=movie&q=Northbound&src=tmdb"},
-	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020&confirm=1"},
+	{pattern: "GET /add/local", form: "type=movie&q=North"},
+	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020"},
 	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
 	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
 	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
@@ -797,7 +803,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/history", ids: anyEntry},
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
-	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date_y=2026&outcome=competitive&won=1"},
+	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
+	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam"},
 	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
 	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
 
@@ -808,6 +815,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /passes/{id}/finish", ids: openPass},
 	{pattern: "POST /passes/{id}/finish", ids: openPass, form: "score=9"},
 	{pattern: "POST /passes/{id}/status", ids: openPass, form: "status=paused"},
+	{pattern: "GET /passes/{id}/split", ids: wholePass},
+	{pattern: "POST /passes/{id}/split", ids: wholeSplit, form: "season={season}"},
 
 	{pattern: "GET /activity/{id}/delete", ids: anyAct},
 	{pattern: "POST /activity/{id}/delete", ids: anyAct},
@@ -818,14 +827,15 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone"},
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
-	{pattern: "GET /year"},
-	{pattern: "GET /year/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
+	{pattern: "GET /year", want: http.StatusSeeOther},
+	{pattern: "GET /year/{year}", ids: `SELECT 2025 AS year WHERE ?1`, want: http.StatusSeeOther},
 	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/move", ids: ranked, form: "move=down"},
 	{pattern: "GET /backlog"},
 	{pattern: "GET /stats"},
+	{pattern: "GET /stats/all"},
 	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
 	{pattern: "GET /rate"},
 	{pattern: "POST /rate", form: "card=_p{pass}&score=7", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},

@@ -1,14 +1,11 @@
 {{define "content"}}
+{{if .Data.Collections}}
 <ul class="rows">
-  {{range .Data.Collections}}
-  <li class="row">
-    <a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a>
-    <span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span>
-  </li>
-  {{else}}
-  <li class="muted">{{t "collections.empty"}}</li>
+  {{range .Data.Collections}}{{template "collection_row" .}}
   {{end}}
 </ul>
+{{else}}{{template "empty" dict "Icon" "collections" "Text" (t "collections.empty")}}
+{{end}}
 <h2>{{t "collections.new"}}</h2>
 <form method="post" action="/collections" class="stack">
   <label>{{t "collections.name"}}<input name="name" required autocomplete="off"></label>

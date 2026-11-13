@@ -50,8 +50,9 @@ func TestSavedViews(t *testing.T) {
 	if s.count(row(film)) != 1 || s.count(row(book)) != 0 {
 		t.Fatalf("filtering to movies on %s: movie %d, book %d rows", s.path(), s.count(row(film)), s.count(row(book)))
 	}
-	s.typeIn(`form.save-view input[name=name]`, "Films")
-	s.tapToLoad(`form.save-view button`)
+	s.tap(`details.save-view > summary`)
+	s.typeIn(`details.save-view input[name=name]`, "Films")
+	s.tapToLoad(`details.save-view button`)
 	const view = "/library?type=movie"
 	if p := s.path(); p != view {
 		t.Errorf("after saving: %s, want %s", p, view)
@@ -61,8 +62,8 @@ func TestSavedViews(t *testing.T) {
 	if got := s.attr(chip, "aria-current"); got != "page" {
 		t.Errorf("the saved view's chip isn't current: aria-current = %q", got)
 	}
-	if got := s.value(`form.save-view input[name=name]`); got != "Films" {
-		t.Errorf("the save form names the view %q, want Films", got)
+	if s.count(`details.save-view`) != 0 {
+		t.Error("a saved view offers to save it again")
 	}
 
 	// From the unfiltered library, the chip brings the view back.
@@ -79,7 +80,7 @@ func TestSavedViews(t *testing.T) {
 	}
 
 	// Deleting asks first; the Trash brings it back.
-	del := `form.save-view a.button[href^="/views/"][href$="/delete"]`
+	del := `.active a.chip[href^="/views/"][href$="/delete"]`
 	viewID := strings.Split(s.attr(del, "href"), "/")[2]
 	s.tapToLoad(del)
 	s.confirmDelete()
@@ -99,6 +100,7 @@ func TestCollections(t *testing.T) {
 	collect := func(name string) {
 		t.Helper()
 		form := `form[action="/entries/` + s.entryID() + `/collections"]`
+		s.tap(`details:has(` + form + `) > summary`)
 		s.typeIn(form+` input[name=name]`, name)
 		s.tapToLoad(form + ` button`)
 	}
@@ -121,7 +123,7 @@ func TestCollections(t *testing.T) {
 	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Series · 1 of 3 done")
 
 	s.tapToLoad(`a.title[href="` + here + `"]`)
-	s.wantText("main h1", "Lantern Cycle")
+	s.wantText("header.top h1", "Lantern Cycle")
 	s.wantText("main p.meta", "Series · 1 of 3 done")
 	order := func(want ...string) {
 		t.Helper()
@@ -149,7 +151,7 @@ func TestCollections(t *testing.T) {
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
 	s.set(`form[action="`+here+`/edit"] select[name=kind]`, "franchise")
 	s.tapToLoad(`form[action="` + here + `/edit"] button.primary`)
-	s.wantText("main h1", "Lantern Saga")
+	s.wantText("header.top h1", "Lantern Saga")
 	s.wantText("main p.meta", "Franchise · 1 of 2 done")
 
 	// The removed book no longer lists it; the others do.
@@ -180,7 +182,7 @@ func TestCollections(t *testing.T) {
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] button.primary`)
-	s.wantText("main h1", "Rainy Day Picks")
+	s.wantText("header.top h1", "Rainy Day Picks")
 	s.wantText("main p.meta", "Collection · 0 of 0 done")
 }
 
@@ -198,7 +200,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.open("/people")
 	s.typeIn(`form[action="/people"] input[name=name]`, "Sam")
 	s.tapToLoad(`form[action="/people"] button`)
-	s.wantText("header.item h1", "Sam")
+	s.wantText("header.top h1", "Sam")
 	sam := s.path()
 
 	// Fold Alexander into Alex.
@@ -208,7 +210,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}
-	s.wantText("header.item p.muted", "Aliases: Alexander")
+	s.wantText("main > p.muted", "Aliases: Alexander")
 	for _, id := range []string{first, second} {
 		if s.count(row(id)) != 1 {
 			t.Errorf("entry %s missing from Alex's page after the merge", id)
@@ -233,7 +235,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.typeIn(form+` input[name=people]`, "Sam")
 	s.typeIn(form+` input[name=note]`, "said it's short")
 	s.tapToLoad(form + ` button`)
-	if got := s.attr(`ul.plain a[href^="/people/"]`, "href"); got != sam {
+	if got := s.attr(`.people a.person[href^="/people/"]`, "href"); got != sam {
 		t.Errorf("recommendation links to %s, want %s", got, sam)
 	}
 	s.open(sam)
@@ -251,9 +253,10 @@ func TestTags(t *testing.T) {
 	tagged := s.logDone("movie", "Velvet Hours", 8, "")
 	other := s.logDone("movie", "Granite Bay", 6, "")
 	s.open("/entries/" + tagged)
+	s.tap(`details:has(form[action$="/tags"]) > summary`)
 	s.typeIn(`form[action$="/tags"] input[name=tag]`, "comfort")
 	s.tapToLoad(`form[action$="/tags"] button`)
-	tag := `p.tags a[href^="/library?tag="]`
+	tag := `.tags a[href^="/library?tag="]`
 	s.wantText(tag, "comfort")
 
 	// The tag links to the library filtered by it.
@@ -262,12 +265,8 @@ func TestTags(t *testing.T) {
 		t.Errorf("the tag's library on %s: tagged %d, other %d rows", s.path(), s.count(row(tagged)), s.count(row(other)))
 	}
 
-	// Removing it needs edit mode.
+	// Its chip removes it.
 	s.open("/entries/" + tagged)
-	if s.count(`form[action*="/tags/"][action$="/remove"]`) != 0 {
-		t.Error("tag removal offered outside edit mode")
-	}
-	s.open("/entries/" + tagged + "?edit=1")
 	s.tapToLoad(`form[action*="/tags/"][action$="/remove"] button`)
 	if s.count(tag) != 0 {
 		t.Error("the tag is still on the item")

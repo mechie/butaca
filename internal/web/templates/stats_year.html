@@ -1,74 +1,103 @@
 {{define "content"}}
-{{$d := .Data}}{{$y := $d.Year}}{{$base := printf "/stats/%d" $y}}
-<nav class="strip" aria-label="{{t "year.other_years"}}">
-  {{range $d.Years}}{{template "tab" dict "URL" (printf "/stats/%d" .) "Label" . "Current" (eq . $y)}}{{end}}
-</nav>
-<h1>{{t "stats.review_title" $y}}</h1>
-<p class="muted">{{if $d.SoFar}}{{t "stats.so_far_note"}} · {{end}}<a href="/year/{{$y}}">{{t "stats.see_year" $y}}</a> · <a href="/stats">{{t "stats.title"}}</a></p>
+{{$d := .Data}}{{$y := $d.Year}}
+<div class="stats">
+{{template "stats_switch" $d.Switch}}
 
 {{if or $d.Total $d.Games.Plays}}
-<section id="volume">
-  <ul class="tiles">
-    <li><strong>{{$d.Total}}</strong><span>{{t "stats.tile.items"}}</span></li>
-    {{if $d.TotalBefore}}<li><strong>{{template "delta" $d.TotalDelta}}</strong><span>{{t "stats.vs_year" $d.PrevYear}}</span></li>{{end}}
-  </ul>
+{{- $label := t "stats.headline.other"}}{{if eq $d.Total 1}}{{$label = t "stats.headline.one"}}{{end}}
+{{- if $d.SoFar}}{{$label = printf "%s %s" $label (t "stats.so_far")}}{{end}}
+{{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear)}}
+
+<section id="by-type">
+  <div class="section-head">
+    <h2>{{t "stats.by_type"}}</h2>
+    <a href="/library?year_from={{$y}}&year_to={{$y}}&sort=type">{{t "stats.see_year" $y}} ›</a>
+  </div>
   <ul class="bars">
-    {{range $d.Changes}}
-    <li>
-      <div class="bar-head">
-        {{if .N}}<a href="/library?type={{.Type}}&year_from={{$y}}&year_to={{$y}}">{{t (printf "stats.type.%s" .Type)}}</a>{{else}}<span>{{t (printf "stats.type.%s" .Type)}}</span>{{end}}
-        <span class="n">{{.N}}{{if .Shows}} <span class="muted">({{tn "stats.shows" .Shows}})</span>{{end}} <span class="delta" title="{{t "stats.vs_year" $d.PrevYear}}">{{template "delta" .Delta}}</span></span>
-      </div>
-      {{template "bar" (dict "N" .N "Max" $d.Total "Class" (printf "t-%s" .Type))}}
-    </li>
-    {{end}}
+    {{- range $d.ByType}}
+    {{- $meta := ""}}{{if .Shows}}{{$meta = tn "stats.shows" .Shows}}{{end}}
+    {{template "stat_bar" (dict "Label" (t (printf "stats.type.%s" .Type)) "URL" (printf "/library?type=%s&year_from=%d&year_to=%d" .Type $y $y) "Value" .Count "Meta" $meta "N" .Count "Max" $d.MaxType "Class" (printf "t-%s" .Type))}}
+    {{- end}}
   </ul>
 </section>
 
-<section id="top">
-  <h2>{{t "stats.top"}}</h2>
-  {{range $d.Top}}
-  <h3>{{if eq .Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" .Type)}}{{end}} <span class="muted">{{if .Ranked}}{{t "stats.top_ranked"}}{{else}}{{t "stats.top_scored"}}{{end}}</span></h3>
-  <ol class="rows">
-    {{range .Rows}}<li class="row">{{template "row_head" .}}</li>{{end}}
-  </ol>
-  {{else}}
-  <p class="muted">{{t "stats.top_empty"}} <a href="/rate?year={{$y}}">{{t "rate.year_link"}}</a></p>
-  {{end}}
+<section id="best">
+  <h2>{{t "stats.best_of" $y}}</h2>
+  {{- if $d.HasTop}}{{template "stat_covers" (dict "Top" $d.Top "Ranks" $d.Ranks)}}
+  {{- else}}
+  {{template "stat_not_enough" (dict "Text" (t "stats.top_empty") "URL" (printf "/rate?year=%d" $y) "Action" (t "rate.year_link"))}}
+  {{- end}}
+  <nav class="rank-links" aria-label="{{t "rank.link"}}">
+    <span class="label">{{t "rank.link"}}</span>
+    {{- range $d.Top}}
+    <a class="chip" href="/year/{{$y}}/rank/{{.Type}}">{{if eq .Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" .Type)}}{{end}} ›</a>
+    {{- end}}
+  </nav>
 </section>
 
-{{template "stat_companions" (dict "Base" $base "C" $d.Companions "With" $d.With)}}
-
-<section id="new-people">
-  <h2>{{t "stats.new_people"}}</h2>
-  {{with $d.NewPeople}}
-  <p class="tags">{{range .}}<a class="tag" href="/people/{{pid .ID}}">{{.Name}}</a>{{end}}</p>
-  {{else}}<p class="muted">{{t "stats.new_people_empty"}}</p>{{end}}
+{{if or $d.Companions $d.NewPeople}}
+<section id="people">
+  <h2>{{t "stats.people"}}</h2>
+  {{- with $d.Companions}}{{$max := (index . 0).Times}}
+  <ul class="bars">
+    {{- range .}}
+    <li>
+      <div class="bar-head"><a href="/library?companion={{pid .PersonID}}&year_from={{$y}}&year_to={{$y}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
+      {{template "bar" (dict "N" .Times "Max" $max)}}
+      <p class="meta">{{range $i, $t := .ByType}}{{if $i}} · {{end}}{{t (printf "stats.type.%s" .Type)}} {{.Count}}{{end}}</p>
+    </li>
+    {{- end}}
+  </ul>
+  {{- end}}
+  {{- with $d.NewPeople}}
+  <h3>{{t "stats.new_people"}}</h3>
+  <p class="tags">{{range .}}{{template "person" (dict "ID" .ID "Name" .Name)}}{{end}}</p>
+  {{- end}}
 </section>
-
-<section id="repeats">
-  <h2>{{t "stats.repeats"}}</h2>
-  {{with $d.Share}}{{if .Passes}}
-  <p>{{t "stats.repeat_share_year" .Repeats .Passes (pct .Repeats .Passes)}}</p>
-  {{end}}{{end}}
-  {{with $d.Repeated}}{{template "stat_repeated" .}}{{else}}<p class="muted">{{t "stats.repeats_empty_year"}}</p>{{end}}
-</section>
-
-<section id="board-games">
-  <h2>{{t "stats.type.board_game"}}</h2>
-  {{if $d.Games.Plays}}{{template "stat_board_games" (dict "G" $d.Games "Top" $d.GamesTop)}}
-  {{else}}<p class="muted">{{t "stats.board_empty_year"}}</p>{{end}}
-</section>
+{{end}}
 
 <section id="scores">
   <h2>{{t "stats.scores"}}</h2>
-  {{if $d.Finished}}
-  <div class="bar-head"><span>{{t "stats.scored_year" $d.Scored $d.Finished}}</span><span class="n">{{t "stats.pct" (pct $d.Scored $d.Finished)}}</span></div>
-  {{template "bar" (dict "N" $d.Scored "Max" $d.Finished "Track" $d.Finished)}}
-  {{if lt $d.Scored $d.Finished}}<p><a class="button" href="/rate?year={{$y}}">{{t "rate.year_link"}}</a></p>{{end}}
-  {{else}}<p class="muted">{{t "stats.coverage_empty"}}</p>{{end}}
+  {{- if $d.Finished}}
+  {{- $rate := ""}}{{if lt $d.Scored $d.Finished}}{{$rate = printf "/rate?year=%d" $y}}{{end}}
+  {{template "stat_progress" (dict "Text" (t "stats.scored_year" $d.Scored $d.Finished) "N" $d.Scored "Max" $d.Finished "URL" $rate "Action" (t "stats.score_rest"))}}
+  <h3>{{t "stats.spread"}}</h3>
+  {{- if ge $d.SpreadN $d.MinSpread}}
+  {{template "stat_spread" (dict "Columns" $d.Spread "Label" (t "stats.spread") "Year" $y)}}
+  {{- else}}
+  {{template "stat_not_enough" (dict "Text" (t "stats.not_enough" $d.MinSpread $d.SpreadN) "URL" $rate "Action" (t "stats.rate_now"))}}
+  {{- end}}
+  {{- else}}
+  <p class="muted">{{t "stats.coverage_empty"}}</p>
+  {{- end}}
 </section>
-{{else}}
-<p class="muted">{{t "year.empty"}}</p>
+
+{{if or $d.Games.Plays $d.Share.Repeats}}
+<section id="numbers">
+  <h2>{{t "stats.numbers"}}</h2>
+  <ul class="tiles">
+    {{- if $d.Games.Plays}}
+    {{template "stat_tile" (dict "Value" $d.Games.Plays "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}
+    {{- if $d.Decided}}
+    {{template "stat_tile" (dict "Value" (t "stats.pct" (pct $d.Won $d.Decided)) "Label" (t "stats.won_of" $d.Won $d.Decided))}}
+    {{- end}}
+    {{- end}}
+    {{- if $d.Share.Repeats}}
+    {{template "stat_tile" (dict "Value" $d.Share.Repeats "Label" (t "stats.tile.revisited"))}}
+    {{- end}}
+  </ul>
+  {{- with $d.GamesTop}}{{$max := (index . 0).Plays}}
+  <h3>{{t "stats.most_played"}}</h3>
+  <ul class="bars">
+    {{- range .}}
+    {{- $meta := ""}}{{if .Decided}}{{$meta = t "year.win_rate" (pct .Wins .Decided)}}{{end}}
+    {{template "stat_bar" (dict "Label" .Title "URL" (printf "/entries/%s" (pid .EntryID)) "Value" (tn "year.plays" .Plays) "Meta" $meta "N" .Plays "Max" $max)}}
+    {{- end}}
+  </ul>
+  {{- end}}
+</section>
 {{end}}
+{{else}}{{template "empty" dict "Icon" "stats" "Text" (t "year.empty") "URL" "/add" "Action" (t "home.add_something")}}
+{{end}}
+</div>
 {{end}}

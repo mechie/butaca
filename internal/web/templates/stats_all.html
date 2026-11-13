@@ -1,0 +1,86 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="stats">
+{{template "stats_switch" $d.Switch}}
+
+<ul class="tiles">
+  {{template "stat_tile" (dict "Value" $d.Volume.Total "Label" (t "stats.tile.items") "URL" "/library")}}
+  {{template "stat_tile" (dict "Value" $d.Volume.Finished "Label" (t "stats.tile.finished"))}}
+  {{template "stat_tile" (dict "Value" $d.Volume.Plays "Label" (t "stats.tile.plays"))}}
+  {{- if $d.FirstYear}}
+  {{- $years := printf "%d" $d.FirstYear}}{{if ne $d.FirstYear $d.LastYear}}{{$years = printf "%d–%d" $d.FirstYear $d.LastYear}}{{end}}
+  {{template "stat_tile" (dict "Value" $years "Label" (t "stats.tile.years"))}}
+  {{- end}}
+</ul>
+
+<section id="years">
+  <h2>{{t "stats.volume"}}</h2>
+  {{- with $d.YearBars}}
+  <ul class="legend">
+    {{- range $d.VolumeTypes}}
+    <li><svg class="swatch" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><rect class="t-{{.}}" width="10" height="10" rx="2"/></svg>{{t (printf "stats.type.%s" .)}}</li>
+    {{- end}}
+  </ul>
+  <ul class="bars years">
+    {{- range .}}{{$y := .Year}}
+    <li>
+      <div class="bar-head"><a href="/stats/{{$y}}">{{$y}}</a><span class="n">{{tn "stats.items" .Total}}{{if eq $y $d.Today}} {{t "stats.so_far"}}{{end}}</span></div>
+      <svg class="bar stacked" viewBox="0 0 100 10" preserveAspectRatio="none" role="group" aria-label="{{$y}}: {{range $i, $s := .Segments}}{{if $i}}, {{end}}{{t (printf "stats.type.%s" .Type)}} {{.N}}{{end}}">
+        {{- range .Segments}}<a href="/library?type={{.Type}}&year_from={{$y}}&year_to={{$y}}" aria-label="{{t (printf "stats.type.%s" .Type)}}: {{.N}}"><rect class="t-{{.Type}}" x="{{fixed .X}}" width="{{fixed .W}}" height="10"/></a>{{end -}}
+      </svg>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">{{t "stats.volume_empty"}}</p>
+  {{- end}}
+</section>
+
+<section id="recommenders">
+  <h2>{{t "stats.recommenders"}}</h2>
+  {{- with $d.Recommenders}}
+  <ul class="bars">
+    {{- range .}}
+    <li>
+      <div class="bar-head">
+        {{- if .PersonID}}<a href="/library?recommender={{pid .PersonID}}">{{.Name}}</a>{{else}}<span>{{t "stats.other_sources"}}</span>{{end -}}
+        <span class="n">{{tn "stats.recommended" .Recommended}}</span>
+      </div>
+      {{template "bar" (dict "N" .Consumed "Max" $d.RecommendMax "Track" .Recommended)}}
+      <p class="meta">{{t "stats.got_to" .Consumed .Recommended (pct .Consumed .Recommended)}}{{if ge .Scored $d.MinRecommendScored}} · {{t "stats.average" (num (avg .ScoreSum .Scored)) .Scored}}{{end}}</p>
+    </li>
+    {{- end}}
+  </ul>
+  {{- if not $d.RecommendAverages}}
+  {{template "stat_not_enough" (dict "Text" (t "stats.averages_need_scores" $d.MinRecommendScored) "URL" "/rate" "Action" (t "stats.rate_now"))}}
+  {{- end}}
+  {{- else}}
+  <p class="muted">{{t "stats.recommenders_empty"}}</p>
+  {{- end}}
+</section>
+
+<section id="stalled">
+  <div class="section-head">
+    <h2>{{t "stats.stalled"}}</h2>
+    {{- if gt $d.StalledAll (len $d.Stalled)}}
+    <a href="/stats/all?stalled=all#stalled">{{t "stats.all_n" $d.StalledAll}} ›</a>
+    {{- end}}
+  </div>
+  {{- with $d.Stalled}}
+  <ul class="rows">
+    {{- range .}}
+    <li class="row">
+      <span class="row-main">
+        <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
+        <span class="meta"><span class="status status-{{.Status}}">{{status .Status}}</span> · {{t "stats.last_touched" .LastYear}}</span>
+      </span>
+    </li>
+    {{- end}}
+  </ul>
+  {{- else}}
+  <p class="muted">{{t "stats.stalled_empty"}}</p>
+  {{- end}}
+</section>
+</div>
+{{end}}

@@ -48,7 +48,7 @@ var demoCovers = map[string]coverShape{
 	"Concrete Gardens": tmdbShort, "The Unfinished Map": tmdbPoster, "Ferryman's Song": tmdbPoster,
 	"Return to the Glass Orchard": tmdbShort, "The Long Way Round": tmdbPoster, "Lantern Festival": tmdbPoster,
 	"Small Hours": squarish, // a custom work with a cover the user uploaded… or found
-	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort,
+	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort, "The Tidewater Inn": tmdbPoster,
 	"Kites over Lisbon": tmdbPoster, "Starlight Courier": aniList, "Salt and Static": aniList,
 	"A Field Guide to Fog": hardcoverCover, "The Cartographer's Daughter": hardcoverCover, "Under the Copper Sky": hardcoverCover,
 	"Letters from the Lowlands": hardcoverCover, "A Lamplighter's Companion to the Northern Harbours: Being a Practical Primer on Wicks, Weather and the Keeping of Small Lights": hardcoverCover, "Ninety Lanterns": openLibrary, "How to Build a Boat": openLibrary,

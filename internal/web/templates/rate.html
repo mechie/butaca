@@ -1,28 +1,28 @@
 {{define "content"}}
 {{$d := .Data}}{{$f := $d.Filter}}{{$q := $d.Queue}}
-<form method="get" action="/rate" class="rate-filters">
+<form method="get" action="/rate" class="rate-filters" data-autosave>
   <label><span class="sr">{{t "add.type"}}</span>
-    <select name="type" aria-label="{{t "add.type"}}">
+    <select name="type" class="select-chip" aria-label="{{t "add.type"}}">
       <option value="">{{t "rate.any_type"}}</option>
       {{range $d.Types}}<option value="{{.}}"{{if eq . $f.Type}} selected{{end}}>{{typ .}}</option>{{end}}
     </select></label>
   <label><span class="sr">{{t "library.consumed_in"}}</span>
-    <select name="year" aria-label="{{t "library.consumed_in"}}">
+    <select name="year" class="select-chip" aria-label="{{t "library.consumed_in"}}">
       <option value="">{{t "rate.any_year"}}</option>
       {{range $d.Years}}<option value="{{.}}"{{if eq . $f.Year}} selected{{end}}>{{.}}</option>{{end}}
     </select></label>
   {{if not $f.Unscored}}<input type="hidden" name="unscored" value="0">{{end}}
-  <button class="small">{{t "action.apply"}}</button>
+  <button class="small" data-save>{{t "action.apply"}}</button>
 </form>
 {{if not $f.Unscored}}<p class="muted">{{t "rate.rescoring"}} <a href="{{$d.UnscoredOnly}}">{{t "rate.unscored_only"}}</a></p>{{end}}
 
 {{with $d.Saved}}
-<p class="saved" role="status">{{t "rate.saved" .Title .Score}}
+<p class="saved toast" role="status" data-toast>{{t "rate.saved" .Title .Score}}
   <a href="{{if .Key.IsPass}}/passes/{{pid .Key.ID}}/edit{{else}}/entries/{{pid .EntryID}}{{end}}">{{t "rate.change"}}</a></p>
 {{end}}
 
 {{with $q.Card}}{{$asks := .Asks}}
-<p class="muted">{{tn "rate.left" $q.Left}}</p>
+<div class="to-go"><span class="muted">{{tn "rate.left" $q.Left}}</span>{{template "bar" (dict "N" (sub $q.Total $q.Left) "Max" $q.Total "Track" $q.Total "Class" "done-fill")}}</div>
 <article class="card rate-card">
   {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
   <h2><a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
@@ -71,12 +71,15 @@
   </form>
 </div>
 {{else}}
-{{if $q.Total}}
-<p>{{t "rate.end"}}{{if $f.Unscored}} {{tn "rate.skipped" $q.Total}}{{end}}</p>
-<p><a class="button primary" href="{{$d.Again}}">{{t "rate.again"}}</a></p>
-{{else}}
-<p class="muted">{{if $f.Unscored}}{{t "rate.all_scored"}}{{else}}{{t "rate.none"}}{{end}}</p>
-{{end}}
-{{if $f.Unscored}}<p><a href="{{$d.Rescore}}">{{t "rate.rescore"}}</a></p>{{end}}
+<div class="empty">
+  <span class="empty-icon">{{icon "star"}}</span>
+  {{if $q.Total}}
+  <h2>{{t "rate.end"}}{{if $f.Unscored}} {{tn "rate.skipped" $q.Total}}{{end}}</h2>
+  <a class="button primary" href="{{$d.Again}}">{{t "rate.again"}}</a>
+  {{else}}
+  <h2>{{if $f.Unscored}}{{t "rate.all_scored"}}{{else}}{{t "rate.none"}}{{end}}</h2>
+  {{end}}
+  {{if $f.Unscored}}<a class="button link" href="{{$d.Rescore}}">{{t "rate.rescore"}}</a>{{end}}
+</div>
 {{end}}
 {{end}}

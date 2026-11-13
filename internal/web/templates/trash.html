@@ -1,4 +1,5 @@
 {{define "content"}}
+{{if .Data.Items}}
 <ul class="rows">
   {{range .Data.Items}}
   <li class="row trailing">
@@ -11,8 +12,8 @@
       <button class="small">{{t "action.restore"}}</button>
     </form>
   </li>
-  {{else}}
-  <li class="muted">{{t "trash.empty"}}</li>
   {{end}}
 </ul>
+{{else}}{{template "empty" dict "Icon" "trash" "Text" (t "trash.empty")}}
+{{end}}
 {{end}}

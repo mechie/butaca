@@ -42,10 +42,17 @@ BoardGameGeek (`internal/provider/bgg`) completes M4. Of M6, year rankings, the 
 (`internal/mcp`), a local read-only MCP server over stdio, and remote MCP
 (opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
 deployed yet; `docs/research/mcp.md`) are in, as are the first stats pages (`/stats`,
-`/stats/{year}`, `internal/store/stats.go`). M5: the UI is fully in Catalan
+`/stats/{year}`, `/stats/all`, `internal/store/stats.go`). M5: the UI is fully in Catalan
 (Settings → Language), and so are TMDB's movie and show titles
 (`works.titles`, chosen per request in the store; decision "Catalan
 titles from TMDB"); Catalan descriptions are still to do.
+The UI is the "Matinee" design (decided in `private/design/visual-design.md`):
+tokens in `light-dark()` at the top of `app.css` (`users.theme` picks
+light or dark), a few shared components (rows, chips, segmented
+controls, `<details>` bottom sheets that work without JavaScript, the
+toast with Undo in `internal/web/toast.go`), and cover tints computed
+from thumbnails (`internal/covers/tint.go`). New pages use those
+components rather than new styles.
 
 ## Read first
 
@@ -132,7 +139,7 @@ When in doubt, put it in `private/`.
   in the provider's own response shape) and a line to `features` in
   `demo_test.go`. Invented data only.
 - **Looking at the UI.** `make qa` screenshots every page on the demo
-  library (phone, dark Catalan, 320px, desktop) into `qa-shots/`, with
+  library (phone, dark Catalan, Catalan at 320px, desktop) into `qa-shots/`, with
   `report.txt`; read the images to review a UI change. `make demo` serves
   that library for poking by hand. Drive pages with chromedp as `e2e/`
   does: Playwright's injected styles (screenshot `style`, caret hiding)

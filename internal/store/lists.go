@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -29,6 +30,7 @@ type Row struct {
 	LastFinished fuzzy.Date
 	SeasonsTotal int
 	SeasonsDone  int
+	WholeShow    bool // shows: a pass on the whole show, not on a season
 	Recommenders string
 	Companions   string
 	Tags         string
@@ -70,7 +72,8 @@ func rowColumns(ctx context.Context) string {
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
-	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), '')`
+	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), ''),
+	l.type = 'show' AND EXISTS (SELECT 1 FROM v_passes wp WHERE wp.entry_id = l.entry_id AND wp.season_work_id IS NULL)`
 }
 
 func scanRow(r scanner) (Row, error) {
@@ -78,7 +81,7 @@ func scanRow(r scanner) (Row, error) {
 	var last string
 	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
-		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath)
+		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath, &x.WholeShow)
 	x.LastFinished = fuzzy.Date(last)
 	return x, err
 }
@@ -86,8 +89,8 @@ func scanRow(r scanner) (Row, error) {
 // Filter narrows the library. Zero values don't filter.
 type Filter struct {
 	Types        []string
-	Status       string // a pass status, or "backlog"
-	YearFrom     int    // consumed in (v_entry_years)
+	Statuses     []string // pass statuses or "backlog", any of them
+	YearFrom     int      // consumed in (v_entry_years)
 	YearTo       int
 	FinishedFrom int // a pass finished in
 	FinishedTo   int
@@ -106,12 +109,12 @@ type Filter struct {
 	Repeated     bool
 	OpenSeasons  bool // shows with a season started and never finished
 	Query        string
-	Sort         string // score, title, finished, added, year
+	Sort         string // score, title, finished, added, year, type
 	Desc         bool
 }
 
 // Sorts lists the library's sort orders.
-var Sorts = []string{"score", "title", "finished", "year", "added"}
+var Sorts = []string{"score", "title", "finished", "year", "added", "type"}
 
 // Library returns the user's entries matching f.
 func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, error) {
@@ -134,11 +137,19 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		}
 		add("l.type IN ("+placeholders(len(types))+")", a...)
 	}
-	switch {
-	case f.Status == "backlog":
-		add("l.in_backlog = 1")
-	case oneOf(f.Status, Statuses):
-		add("l.status = ?", f.Status)
+	var statuses []string
+	var statusArgs []any
+	for _, st := range f.Statuses {
+		switch {
+		case st == "backlog":
+			statuses = append(statuses, "l.in_backlog = 1")
+		case oneOf(st, Statuses):
+			statuses = append(statuses, "l.status = ?")
+			statusArgs = append(statusArgs, st)
+		}
+	}
+	if len(statuses) > 0 {
+		add("("+strings.Join(statuses, " OR ")+")", statusArgs...)
 	}
 	if f.YearFrom != 0 || f.YearTo != 0 {
 		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year BETWEEN ? AND ?)", yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
@@ -218,12 +229,26 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		order = "l.last_year " + dir + " " + nulls
 	case "added":
 		order = "l.added_at " + dir
+	case "type":
+		// Grouped in the types' own order, best first within each.
+		order = typeOrder("l.type") + ", l.score DESC NULLS LAST"
 	default:
 		order = "l.score " + dir + " " + nulls
 	}
 	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
 		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id`
 	return queryList(ctx, s.DB, scanRow, q, args...)
+}
+
+// typeOrder is an ORDER BY term putting col's work types in WorkTypes order.
+func typeOrder(col string) string {
+	var b strings.Builder
+	b.WriteString("CASE " + col)
+	for i, t := range WorkTypes {
+		fmt.Fprintf(&b, " WHEN '%s' THEN %d", t, i)
+	}
+	b.WriteString(" END")
+	return b.String()
 }
 
 func yearOr(y, def int) int {
@@ -303,8 +328,9 @@ func (s *Store) Years(ctx context.Context, userID int64) ([]int, error) {
 // RecentPass is a pass on the home screen's recent list.
 type RecentPass struct {
 	Pass
-	Title string
-	Type  string
+	Title     string
+	Type      string
+	CoverPath string // the season's, else the work's
 }
 
 // Recent returns the user's most recently dated passes, of type typ
@@ -313,11 +339,11 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 	return queryList(ctx, s.DB, func(r scanner) (RecentPass, error) {
 		var rp RecentPass
 		var started, finished string
-		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.Title, &rp.Type)
+		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.Title, &rp.Type, &rp.CoverPath)
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type
+		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }

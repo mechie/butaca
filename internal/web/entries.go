@@ -38,12 +38,19 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	upNext, err := s.store.Backlog(ctx, u, typ, 5)
+	// On All, In progress shows two rows of covers and links to the rest;
+	// a type shows all of its own.
+	more := 0
+	if typ == "" && len(inProgress) > 6 {
+		more = len(inProgress)
+		inProgress = inProgress[:6]
+	}
+	upNext, err := s.store.Backlog(ctx, u, typ, 3)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.store.Recent(ctx, u, typ, 8)
+	recent, err := s.store.Recent(ctx, u, typ, 4)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -61,7 +68,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
 		"Type": typ, "Types": types,
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
+		"InProgress": inProgress, "AllInProgress": more, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
 		"Unscored": unscored.Total, "RateURL": rateURL(rateFilter, "", ""),
 	})
 }
@@ -80,6 +87,9 @@ var mainSource = map[string]string{
 // resultsPerPage is how many search results the add page shows at once.
 const resultsPerPage = 5
 
+// addTypeCookie keeps the type last searched, for the next time Add opens.
+const addTypeCookie = "addtype"
+
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -87,6 +97,13 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		typ = ""
 	}
 	query := strings.TrimSpace(q.Get("q"))
+	if typ != "" {
+		// #nosec G124 -- a UI preference, not a credential; TLS ends at the tailnet proxy
+		http.SetCookie(w, &http.Cookie{Name: addTypeCookie, Value: typ, Path: "/add", MaxAge: 365 * 24 * 3600,
+			HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	} else if c, err := r.Cookie(addTypeCookie); err == nil && query == "" && inList(c.Value, store.WorkTypes) {
+		typ = c.Value
+	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
 	found := s.search(r, typ, query, q["src"])
 	results := found.Results
@@ -124,6 +141,22 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	if main := mainSource[typ]; main != "" && s.source(main) == nil {
 		data["Missing"] = main
 	}
+	data["Total"], data["From"], data["To"] = len(results), from+1, min(from+resultsPerPage, len(results))
+	var searched []string
+	for _, src := range found.Sources {
+		searched = append(searched, reqCtx(r.Context()).printer.T("provider."+src.ID()))
+	}
+	data["Searched"] = strings.Join(searched, ", ")
+	local, err := s.store.Similar(r.Context(), userID(r), typ, query, 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data["Local"] = local
+	if len(local) > 3 {
+		local = local[:3]
+	}
+	data["Similar"] = local
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
 		form.Set("shared", shared)
@@ -179,21 +212,11 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
 		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
-	// Warn once about a duplicate; the form then carries confirm=1.
-	if f.Get("confirm") == "" {
-		dups, err := s.store.Duplicates(ctx, u, n.Type, n.Title)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if len(dups) > 0 {
-			p.Data["Duplicates"] = dups
-			s.renderPage(w, r, http.StatusOK, "add", p)
-			return
-		}
-	}
 	id, err := s.store.AddEntry(ctx, u, n)
 	if err != nil {
+		if similar, e := s.store.Similar(ctx, u, n.Type, n.Title, 3); e == nil {
+			p.Data["Similar"] = similar
+		}
 		s.formError(w, r, err, "add", p)
 		return
 	}
@@ -210,6 +233,27 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	default:
 		seeOther(w, r, entry)
 	}
+}
+
+// addLocal is what Add finds in the library while a title is typed, as
+// regions for app.js to put in place: the search's "In your library"
+// and the by-hand form's "Similar in your library". It asks no provider.
+func (s *server) addLocal(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	typ := q.Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	local, err := s.store.Similar(r.Context(), userID(r), typ, q.Get("q"), 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	similar := local
+	if len(similar) > 3 {
+		similar = similar[:3]
+	}
+	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", map[string]any{"Local": local, "Similar": similar})
 }
 
 func (s *server) entry(w http.ResponseWriter, r *http.Request) {
@@ -249,27 +293,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// Per-season status for shows: the latest pass on each season.
-	type season struct {
-		store.Work
-		Pass      *store.Pass
-		Removable bool
-	}
-	var seasons []season
-	for _, sw := range e.Seasons {
-		se := season{Work: sw}
-		for i := range passes {
-			if passes[i].SeasonID == sw.ID {
-				se.Pass = &passes[i]
-				break
-			}
-		}
-		seasons = append(seasons, se)
-	}
-	if n := len(seasons); n > 0 {
-		last := &seasons[n-1]
-		last.Removable = last.IsCustom && last.Pass == nil
-	}
+	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	row, err := s.store.Row(ctx, u, id)
 	if err != nil {
 		s.fail(w, r, err)
@@ -292,14 +316,17 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var plays []store.Play
-	playDefaults := url.Values{}
-	dateForm(playDefaults, "date", fuzzy.DayOf(s.today(r)))
 	if e.Work.Type == "board_game" {
 		if plays, err = s.store.Plays(ctx, u, id); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 	}
+	shown := plays
+	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
+		shown = shown[:playsShown]
+	}
+	playStats := statsOf(plays)
 	var source *sourceLink
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
@@ -329,10 +356,139 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
-		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Seasons": seasons, "Again": watchAgain(seasons), "Whole": wholeShowOf(passes), "Walking": walking, "PeopleNames": names, "Row": row,
+		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
+}
+
+// playsShown is how many of a board game's plays its page lists before
+// "All N plays".
+const playsShown = 3
+
+// season is one of a show's seasons as its row shows it.
+type season struct {
+	store.Work
+	Pass      *store.Pass // the latest on it
+	Score     int         // the latest scored pass's
+	Rewatches int         // watches after the first
+	Announced bool        // not out yet, and not started
+	Removable bool
+}
+
+// Watching says the season's latest pass is one to mark done: under way
+// or paused, and not still coming out.
+func (s season) Watching() bool {
+	return s.Pass != nil && (s.Pass.Status == "in_progress" || s.Pass.Status == "paused") && !s.Pass.Ongoing
+}
+
+// seasonsOf sums up each season's passes (newest first, as the store
+// lists them). The earliest, when marked as a repeat, stands for a watch
+// before it that isn't recorded.
+func seasonsOf(works []store.Work, passes []store.Pass, today fuzzy.Date) []season {
+	seasons := make([]season, 0, len(works))
+	for _, w := range works {
+		se := season{Work: w}
+		watches := 0
+		var first *store.Pass
+		for i := range passes {
+			p := &passes[i]
+			if p.SeasonID != w.ID {
+				continue
+			}
+			if se.Pass == nil {
+				se.Pass = p
+			}
+			if se.Score == 0 {
+				se.Score = p.Score
+			}
+			if p.Status != "dropped" {
+				watches++
+			}
+			first = p
+		}
+		if first != nil && first.IsRepeat {
+			watches++
+		}
+		se.Rewatches = max(watches-1, 0)
+		se.Announced = se.Pass == nil && today.Before(w.ReleaseDate)
+		seasons = append(seasons, se)
+	}
+	if n := len(seasons); n > 0 {
+		last := &seasons[n-1]
+		last.Removable = last.IsCustom && last.Pass == nil
+	}
+	return seasons
+}
+
+// watchAgain maps the latest pass of each season already watched to its
+// season: where that pass's card offers logging another watch.
+func watchAgain(seasons []season) map[int64]int64 {
+	again := map[int64]int64{}
+	for _, se := range seasons {
+		if se.Pass != nil && se.Pass.Status == "done" {
+			again[se.Pass.ID] = se.ID
+		}
+	}
+	return again
+}
+
+// playStats sums up a board game's plays for the tiles over them.
+type playStats struct {
+	Plays, Won, Decided int
+	With                string // who it's most played with
+}
+
+func statsOf(plays []store.Play) playStats {
+	st := playStats{Plays: len(plays)}
+	times := map[string]int{}
+	for _, p := range plays {
+		if p.Outcome != "unfinished" {
+			st.Decided++
+			if p.Won() {
+				st.Won++
+			}
+		}
+		for _, pl := range p.Players {
+			if !pl.Self {
+				times[pl.Name]++
+			}
+		}
+	}
+	best := 0
+	for name, n := range times {
+		if n > best || n == best && name < st.With {
+			st.With, best = name, n
+		}
+	}
+	return st
+}
+
+// coPlayer is someone a board game was played with, offered as a row
+// of the play sheet; Last says they played the latest play.
+type coPlayer struct {
+	ID   int64
+	Name string
+	Last bool
+}
+
+// playersOf lists who a game was played with, most often first.
+func playersOf(plays []store.Play) []coPlayer {
+	times := map[int64]int{}
+	var out []coPlayer
+	for i, p := range plays {
+		for _, pl := range p.Players {
+			if pl.Self {
+				continue
+			}
+			if times[pl.PersonID] == 0 {
+				out = append(out, coPlayer{ID: pl.PersonID, Name: pl.Name, Last: i == 0})
+			}
+			times[pl.PersonID]++
+		}
+	}
+	slices.SortStableFunc(out, func(a, b coPlayer) int { return times[b.ID] - times[a.ID] })
+	return out
 }
 
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
@@ -464,7 +620,9 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		if !inList(typ, store.WorkTypes) {
 			typ = ""
 		}
-		err = s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		err = s.withUndo(w, r, id, "toast.moved", func() error {
+			return s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		})
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -838,7 +996,8 @@ func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.entryURL(ps.EntryID))
 }
 
-// finishForm is the home screen's "done" action: pick a score (or none).
+// finishForm is the done sheet: when it ended, a few optional details
+// and a score. JavaScript shows it over the page it was opened from.
 func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
@@ -856,12 +1015,18 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	notes := ps.Notes
-	if notes == "" {
-		notes = e.Notes
+	names, err := s.store.PeopleNames(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	s.render(w, r, http.StatusOK, "finish", "home", "finish.title", map[string]any{
-		"Pass": ps, "Entry": e, "Notes": notes, "Back": queryBack(r, ""),
+	var formats []string
+	if ps.Format != "" {
+		formats = []string{ps.Format}
+	}
+	s.render(w, r, http.StatusOK, "finish", "", "", map[string]any{
+		"Pass": ps, "Entry": e, "Back": queryBack(r, ""), "PeopleNames": names,
+		"Completions": store.Completions, "Formats": suggestions(defaultFormats["book"], formats),
 	})
 }
 
@@ -872,7 +1037,33 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.FinishPass(ctx, u, id, fuzzy.MonthOf(s.today(r)), formInt(r.PostForm, "score")); err != nil {
+	f := r.PostForm
+	in := store.Finish{
+		Finished:   fuzzy.MonthOf(s.today(r)),
+		Score:      formInt(f, "score"),
+		Completion: f.Get("completion"),
+		Format:     strings.TrimSpace(f.Get("format")),
+		Companions: store.SplitNames(f.Get("with")),
+	}
+	if d, err := fuzzy.Parse(f.Get("finished")); err == nil && d != "" {
+		in.Finished = d
+	}
+	if h := strings.TrimSpace(f.Get("hours")); h != "" {
+		hours, err := i18n.ParseNumber(h)
+		if err != nil {
+			s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
+				"Message": "error.hours", "Back": r.URL.Path,
+			})
+			return
+		}
+		in.Hours = hours
+	}
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.withUndo(w, r, ps.EntryID, "toast.done", func() error { return s.store.FinishPass(ctx, u, id, in) }); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -946,7 +1137,7 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	date, err := formDate(f, "date")
 	if err == nil {
-		err = s.store.AddRecommendation(r.Context(), userID(r), id, f.Get("people"), f.Get("free_text"), f.Get("note"), date)
+		err = s.store.AddRecommendation(r.Context(), userID(r), id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
 	}
 	if err != nil {
 		s.entryFormError(w, r, id, err)
@@ -1022,7 +1213,7 @@ func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
 		"Message": "confirm.undo", "Label": pr.T("history.op."+c.Op) + " · " + pr.T("history.table."+c.Table),
 		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
-		"Button": "history.undo", "Note": "confirm.undo_note",
+		"Button": "history.undo",
 	})
 }
 
@@ -1102,13 +1293,25 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	// Known players come as rows (player, winner), anyone else typed in
+	// players, with others_won for whether they won.
 	f := r.PostForm
-	date, err := formDate(f, "date")
-	if err == nil {
-		_, err = s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
-			Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
-			MyScore: formInt(f, "my_score"), Others: store.SplitNames(f.Get("players")),
-			Winners: store.SplitNames(f.Get("winners")), Notes: f.Get("notes"),
+	date, err := fuzzy.Parse(f.Get("date"))
+	if err != nil {
+		err = &store.ValidationError{Field: "date", Msg: "error.date"}
+	} else {
+		typed := store.SplitNames(f.Get("players"))
+		winners := slices.Clone(f["winner"])
+		if f.Get("others_won") == "1" {
+			winners = append(winners, typed...)
+		}
+		err = s.withUndo(w, r, id, "toast.played", func() error {
+			_, err := s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
+				Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
+				MyScore: formInt(f, "my_score"), Others: append(slices.Clone(f["player"]), typed...),
+				Winners: winners, Notes: f.Get("notes"),
+			})
+			return err
 		})
 	}
 	if err != nil {

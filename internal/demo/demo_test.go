@@ -154,6 +154,7 @@ var features = []struct{ name, query string }{
 	{"a pass in progress", `SELECT count(*) FROM v_passes WHERE status = 'in_progress' AND NOT ongoing`},
 	{"an ongoing pass", `SELECT count(*) FROM v_passes WHERE ongoing`},
 	{"a paused pass", `SELECT count(*) FROM v_passes WHERE status = 'paused'`},
+	{"more stalled passes than Stats lists at first", `SELECT count(*) >= 5 FROM v_passes WHERE status = 'paused' AND CAST(substr(started, 1, 4) AS INT) <= (SELECT max(CAST(substr(started, 1, 4) AS INT)) FROM v_passes) - 3`},
 	{"a pass given up", `SELECT count(*) FROM v_passes WHERE status = 'dropped'`},
 	{"an unscored finished pass (for /rate)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND score IS NULL`},
 	{"a flagged rewatch", `SELECT count(*) FROM v_passes WHERE is_repeat`},
@@ -170,8 +171,15 @@ var features = []struct{ name, query string }{
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
 	{"activity with a note", `SELECT count(*) FROM activity WHERE note IS NOT NULL AND deleted_at IS NULL`},
 	{"a season of a show finished and one not", `SELECT count(*) FROM v_library WHERE seasons_done > 0 AND seasons_done < seasons_total`},
+	{"a show with seasons watched whole, more than once", `SELECT count(*) FROM v_library l WHERE l.seasons_total > 0 AND l.seasons_done = 0
+		AND (SELECT count(*) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NULL AND p.status = 'done') > 1`},
+	{"a season watched twice", `SELECT count(*) FROM (SELECT 1 FROM passes WHERE season_work_id IS NOT NULL AND status = 'done' AND deleted_at IS NULL
+		GROUP BY season_work_id HAVING count(*) > 1)`},
+	{"a season under way that isn't still coming out", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'in_progress' AND NOT ongoing AND deleted_at IS NULL`},
+	{"a season finished without a score", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'done' AND score IS NULL AND deleted_at IS NULL`},
+	{"a season announced, not out yet", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND release_date > '2026-10-31' AND deleted_at IS NULL`},
 	// Board games.
-	{"a competitive play won", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE pp.is_self AND pp.is_winner`},
+	{"a board game with more plays than its page lists at first", `SELECT count(*) FROM (SELECT 1 FROM plays WHERE deleted_at IS NULL GROUP BY entry_id HAVING count(*) > 3)`}, {"a competitive play won", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE pp.is_self AND pp.is_winner`},
 	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},
 	{"a co-op win", `SELECT count(*) FROM plays WHERE outcome = 'coop_win' AND deleted_at IS NULL`},
 	{"a co-op loss", `SELECT count(*) FROM plays WHERE outcome = 'coop_loss'`},

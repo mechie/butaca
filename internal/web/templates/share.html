@@ -1,40 +1,77 @@
 {{define "content"}}
+{{with .Data.Link}}<p class="shared-link"><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
+
 {{with .Data.Entry}}
-<header class="item">
-  {{with .Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{end}}
-  <h1>{{.Work.Shown}}</h1>
-  {{with .Work.OtherTitles}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-  <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}{{if .InBacklog}} <span class="badge">{{t "badge.backlog"}}</span>{{end}}</p>
-</header>
-<p role="status">{{t "share.in_library"}} <a href="/entries/{{pid .ID}}">{{t "share.open"}}</a></p>
+<article class="card match">
+  <div class="sheet-head">
+    {{template "thumb" .Work.CoverPath}}
+    <div>
+      <h2>{{.Work.Shown}}</h2>
+      {{with .Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
+      <p class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{date .}}{{end}}</p>
+      {{if .InBacklog}}<p class="tags-row"><span class="pill">{{t "badge.backlog"}}</span></p>{{end}}
+    </div>
+  </div>
+</article>
+<a class="notice" href="/entries/{{pid .ID}}" role="status">{{icon "check"}}<span>{{t "share.in_library"}} {{t "share.open"}}</span></a>
+<form method="post" action="/entries/{{pid .ID}}/recommendations" class="share-form">
+  {{template "share_recommenders" $}}
+  <button class="primary">{{t "share.save_recommendation"}}</button>
+</form>
 {{if not .InBacklog}}
-<form method="post" action="/entries/{{pid .ID}}/backlog" class="actions">
+<form method="post" action="/entries/{{pid .ID}}/backlog" class="share-form">
   <input type="hidden" name="on" value="1">
   <button>{{t "action.backlog_add"}}</button>
 </form>
 {{end}}
-<form method="post" action="/entries/{{pid .ID}}/recommendations" class="stack">
-  {{template "recommender_fields" dict "Form" $.Form}}
-  <button class="primary">{{t "share.save_recommendation"}}</button>
-</form>
 {{end}}
 
 {{with .Data.Work}}
-<header class="item">
-  <h1>{{.TitleIn $.Lang}}</h1>
-  {{with (.OtherTitlesIn $.Lang)}}<p class="muted">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-  <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{template "result_source" dict "Source" .Source "Page" $.Data.Page}}</p>
-  {{with .Overview}}<p class="notes">{{.}}</p>{{end}}
-</header>
-<form method="post" action="/share" class="stack">
+<article class="card match">
+  <div class="sheet-head">
+    {{with $.Data.Thumb}}<img class="thumb" src="{{.}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+    <div>
+      <h2>{{.TitleIn $.Lang}}</h2>
+      {{with (.OtherTitlesIn $.Lang)}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
+      <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{template "result_source" dict "Source" .Source "Page" $.Data.Page}}</p>
+    </div>
+  </div>
+  {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+</article>
+<form method="post" action="/share" class="share-form">
   <input type="hidden" name="source" value="{{.Source}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="id" value="{{.ID}}">
-  {{template "recommender_fields" dict "Form" $.Form}}
+  {{template "share_recommenders" $}}
   <button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>
+  <div class="pair">
+    <button name="then" value="start">{{t "add.then_start"}}</button>
+    <button name="then" value="done">{{t "add.then_done"}}</button>
+  </div>
 </form>
 {{end}}
 
-<p><a href="{{.Data.Search}}">{{t "share.not_this"}}</a></p>
+<a class="notice not-this" href="{{.Data.Search}}"><span>{{t "share.not_this"}}</span></a>
 {{template "people_list" .Data.PeopleNames}}
+{{end}}
+
+{{/* Who recommended it: the usual recommenders as chips to pick, anyone
+   else typed in, and the rarer fields folded away. */}}
+{{define "share_recommenders"}}
+<fieldset class="recommenders">
+  <legend class="label">{{t "recommendations.title"}}</legend>
+  <div class="people">
+    {{range .Data.Recommenders}}<label class="pick"><input type="checkbox" name="person" value="{{.Name}}"><span class="person"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}</span></label>{{end}}
+    <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "share.someone_else"}}</span>
+      <input name="people" list="people" value="{{.Form.Get "people"}}" placeholder="{{t "share.someone_else"}}" autocomplete="off"></label>
+  </div>
+</fieldset>
+<details class="share-more">
+  <summary>{{t "share.more"}}</summary>
+  <div class="stack">
+    <label>{{t "recommendations.free_text"}}
+      <input name="free_text" value="{{.Form.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
+    <label>{{t "form.note"}} <input name="note" value="{{.Form.Get "note"}}" autocomplete="off"></label>
+  </div>
+</details>
 {{end}}

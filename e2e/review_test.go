@@ -91,8 +91,7 @@ func TestReviewQueue(t *testing.T) {
 	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL))
 	s.importWatchLists()
 
-	s.open("/settings")
-	s.tapToLoad(`main a[href="/review"]`)
+	s.open("/review")
 	s.tapToLoad(`form[action="/review/match"] button`)
 
 	// The jobs run in the background: Northbound is matched on its own,
@@ -103,7 +102,7 @@ func TestReviewQueue(t *testing.T) {
 		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "Matched: 1")
 	})
 	s.open("/")
-	s.tapToLoad(`main p.notice a[href="/review"]`)
+	s.tapToLoad(`main a.notice[href="/review"]`)
 
 	// Paper Moons: pick the 2022 show of the two candidates.
 	links := step(s, "review links", chromedp.Evaluate[[][]string](
@@ -172,10 +171,10 @@ func TestReviewQueue(t *testing.T) {
 	// With the UI in Catalan, Northbound shows TMDB's Catalan title, the
 	// canonical one under it, and the library finds it by either.
 	s.open("/settings")
-	s.setToLoad(`form[action="/settings"] select[name=locale]`, "ca")
+	s.tapToLoad(`form[action="/settings"] input[name=locale][value=ca] + span`)
 	s.open("/library?q=northbound")
 	s.wantContains(`main a.title[href^="/entries/"]`, "Rumb al Nord")
 	s.tapToLoad(`main a.title[href^="/entries/"]`)
 	s.wantText("header.item h1", "Rumb al Nord")
-	s.wantText("header.item p.muted", "Northbound")
+	s.wantText("header.item p.other-titles", "Northbound")
 }
