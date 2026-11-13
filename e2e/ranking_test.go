@@ -99,7 +99,7 @@ func TestYearRanking(t *testing.T) {
 	}
 
 	// The year's best book is the ranking's first.
-	s.tapToLoad(`main a[href$="#best"]`)
+	s.tapToLoad(`header.top a.back[href$="#best"]`)
 	best := `#best .covers li:has(a[href="/entries/` + c + `"]) .sr`
 	if got, want := s.texts(best), []string{names[c] + ", #1"}; !slices.Equal(got, want) {
 		t.Errorf("year's best: %q, want %q", got, want)

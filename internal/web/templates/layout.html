@@ -22,9 +22,11 @@
 <body data-close="{{t "action.close"}}">
 <header class="top">
   {{- block "top" .}}
+  {{- block "heading" .}}
   {{- if .Title}}<h1>{{.Title}}</h1>
   {{- else if eq .Nav "home"}}<a href="/" class="wordmark">butaca</a>
   {{- else}}<span></span>{{end}}
+  {{- end}}
   <details class="menu more">
     <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
     <nav aria-label="{{t "nav.more"}}">

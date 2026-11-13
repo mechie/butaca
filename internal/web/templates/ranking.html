@@ -1,7 +1,8 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/stats/%d#best" .Data.Year) "Label" (t "rank.back" .Data.Year) "Name" (t "rank.title" (typ .Data.Type) .Data.Year)}}{{end}}
+
 {{define "content"}}
-{{$y := .Data.Year}}{{$url := .Data.URL}}
-<p><a href="/stats/{{$y}}#best">{{t "rank.back" $y}}</a></p>
-<h1>{{t "rank.title" (typ .Data.Type) $y}}</h1>
+{{$url := .Data.URL}}
+{{if or .Data.Ranked .Data.Others}}
 <ol class="rows ranking" data-reorder>
   {{range $i, $r := .Data.Ranked}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="{{$url}}/{{pid $r.EntryID}}/move">
@@ -36,5 +37,7 @@
   </li>
   {{end}}
 </ul>
-{{else}}{{if not .Data.Ranked}}<p class="muted">{{t "year.empty"}}</p>{{end}}{{end}}
+{{end}}
+{{else}}{{template "empty" dict "Icon" "stats" "Text" (t "year.empty")}}
+{{end}}
 {{end}}

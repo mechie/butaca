@@ -1,6 +1,7 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/collections" "Label" (t "collections.title") "Name" .Data.Collection.Name}}{{end}}
+
 {{define "content"}}
 {{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
-<h1>{{$c.Name}}</h1>
 <p class="meta">{{t (printf "collection.kind.%s" $c.Kind)}} · {{t "collections.progress" $c.Done $c.Total}}</p>
 {{with $c.Notes}}<p>{{.}}</p>{{end}}
 <ol class="rows">

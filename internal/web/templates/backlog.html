@@ -5,6 +5,7 @@
   {{range .Data.Counts}}{{template "tab" dict "URL" (printf "/backlog?type=%s" .Type) "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
 </nav>
 {{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
+{{if .Data.Rows}}
 <ol class="rows backlog" data-reorder>
   {{range $i, $r := .Data.Rows}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
@@ -29,8 +30,8 @@
       </details>
     </span>
   </li>
-  {{else}}
-  <li class="muted">{{t "backlog.empty"}}</li>
   {{end}}
 </ol>
+{{else}}{{template "empty" dict "Icon" "backlog" "Text" (t "home.backlog_empty") "URL" "/add" "Action" (t "home.add_something")}}
+{{end}}
 {{end}}
