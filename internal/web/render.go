@@ -68,6 +68,7 @@ var funcStubs = template.FuncMap{
 	"icon":     icon,
 	"list":     func(v ...string) []string { return v },
 	"add":      func(a, b int) int { return a + b },
+	"sub":      func(a, b int) int { return a - b },
 	"hue":      func(id int64) int64 { return id % 8 },
 	"initial": func(name string) string {
 		for _, r := range name {

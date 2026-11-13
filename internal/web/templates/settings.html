@@ -1,7 +1,7 @@
 {{define "content"}}
-<section>
+<section class="settings">
   <h2 class="label">{{t "settings.appearance"}}</h2>
-  <form method="post" action="/settings" class="group" data-autosave>
+  <form method="post" action="/settings" class="card group" data-autosave>
     <fieldset class="seg-row">
       <legend>{{t "settings.theme"}}</legend>
       <span class="seg">
@@ -20,33 +20,38 @@
     <button class="primary" data-save>{{t "action.save"}}</button>
   </form>
 </section>
-<section id="steam">
-  <h2>{{t "steam.settings"}}</h2>
+<section id="steam" class="settings">
+  <h2 class="label">{{t "steam.settings"}}</h2>
+  <div class="card group">
   {{with .Data.Steam}}
   {{if .Enabled}}
   <form method="post" action="/settings/steam" class="stack" data-autosave>
     <label{{if eq $.Field "steam_id"}} class="invalid"{{end}}>{{t "steam.id_label"}}
-      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off"
+      <input name="steam_id" value="{{if eq $.Field "steam_id"}}{{$.Form.Get "steam_id"}}{{else}}{{.SteamID}}{{end}}" inputmode="numeric" autocomplete="off" aria-describedby="steam-hint"
         pattern="\s*(7656[0-9]{13}|(https?://)?(www\.)?steamcommunity\.com/profiles/[0-9]{17}/?)\s*" title="{{t "steam.invalid_id"}}"></label>
-    <p class="muted">{{t "steam.id_hint"}}</p>
+    <p class="hint" id="steam-hint"><span>{{t "steam.id_hint"}}</span><span>{{t "steam.id_hint_public"}}</span></p>
     <button data-save>{{t "action.save"}}</button>
   </form>
   {{if .SteamID}}
-  <p>{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</p>
+  <div class="setting-row">
+    <span><span class="status{{if not .Status.Problem}} status-done{{end}}">{{if .LastSync}}{{t "steam.last_sync" (date .LastSync)}}{{else}}{{t "steam.never_synced"}}{{end}}</span>{{if .Status.Pending}} · {{t "steam.sync_pending"}}{{end}}</span>
+    <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
+  </div>
   {{with .Status.Problem}}<p class="error">{{t .}}</p>{{end}}
-  <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
   {{end}}
   {{else}}
   <p class="muted">{{t "steam.disabled"}}</p>
   {{end}}
   {{if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
-  <p><a href="/steam">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a></p>
+  <a class="setting-link" href="/steam">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
   {{end}}
   {{end}}
+  </div>
 </section>
 {{with .Data.Remote}}
-<section id="connections">
-  <h2>{{t "oauth.settings"}}</h2>
+<section id="connections" class="settings">
+  <h2 class="label">{{t "oauth.settings"}}</h2>
+  <div class="card group">
   {{if .Access}}
   <p>{{t "oauth.settings_hint"}}</p>
   <p><code>{{.URL}}</code></p>
@@ -55,39 +60,36 @@
   {{end}}
   <ul class="plain">
     {{range .Grants}}
-    <li>{{.Client}} · {{t "oauth.grant" (date .Connected) (date .Until)}}
-      <form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small">{{t "oauth.revoke"}}</button></form></li>
+    <li class="setting-row"><span>{{.Client}} <span class="muted">· {{t "oauth.grant" (date .Connected) (date .Until)}}</span></span>
+      <form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger">{{t "oauth.revoke"}}</button></form></li>
     {{else}}
     <li class="muted">{{t "oauth.no_grants"}}</li>
     {{end}}
   </ul>
+  </div>
 </section>
 {{end}}
-<section>
-  <h2>{{t "settings.data"}}</h2>
-  <ul class="plain">
-    <li><a href="/people">{{t "people.title"}}</a></li>
-    <li><a href="/trash">{{t "trash.title"}}</a></li>
-    <li><a href="/review">{{t "review.title"}}</a></li>
-  </ul>
-  <p>{{t "settings.export"}}</p>
-  <ul class="plain">
-    <li><a href="/export/json" download>{{t "settings.export_json"}}</a></li>
-    <li><a href="/export/csv" download>{{t "settings.export_csv"}}</a></li>
-  </ul>
-  <p class="muted">{{t "settings.sql_hint"}}</p>
+<section class="settings">
+  <h2 class="label">{{t "settings.data"}}</h2>
+  <div class="card group links-list">
+    <a href="/export/json" download>{{t "settings.export_json"}}</a>
+    <a href="/export/csv" download>{{t "settings.export_csv"}}</a>
+    <a href="/trash">{{t "trash.title"}}</a>
+  </div>
 </section>
-<section>
-  <h2>{{t "settings.about"}}</h2>
+<section class="settings">
+  <h2 class="label">{{t "settings.about"}}</h2>
+  <div class="card group">
+  <p class="muted">Butaca {{.Version}} · {{t "footer.signed_in" .Login}}{{with .Name}} ({{.}}){{end}}</p>
   <p>{{t "about.data_sources"}}</p>
-  <ul class="plain">
+  <p class="providers">
     {{range .Data.Providers}}
-    <li><a href="{{.Home}}" target="_blank" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} · <span class="error">{{t "provider.parked"}}</span>{{end}}</li>
+    <a class="link-chip" href="{{.Home}}" target="_blank" rel="noreferrer">{{t (printf "provider.%s" .Name)}}</a>{{if not .BrokenUntil.IsZero}} <span class="error">{{t "provider.parked"}}</span>{{end}}
     {{else}}
-    <li class="muted">{{t "about.no_providers"}}</li>
+    <span class="muted">{{t "about.no_providers"}}</span>
     {{end}}
-  </ul>
-  <p class="muted">{{t "footer.signed_in" .Login}}{{with .Name}} ({{.}}){{end}} · Butaca {{.Version}}</p>
+  </p>
   <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
+  </div>
 </section>
 {{end}}
