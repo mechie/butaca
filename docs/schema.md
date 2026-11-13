@@ -260,7 +260,7 @@ ORDER BY m.score DESC NULLS LAST, w.title
 ### 15. My top 5 books of 2024, in my order
 
 The ranking's own order, not the scores. Ranked rows whose entry is no
-longer in that year are left out, as on the year page.
+longer in that year are left out, as in the year in review.
 
 ```sql
 SELECT l.title, l.score

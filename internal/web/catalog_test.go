@@ -180,7 +180,7 @@ func TestCatalanTitles(t *testing.T) {
 	lacks(t, "English library", lib, "Rumb al Nord")
 	ca.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
 	contains(t, "Catalan home", ca.get("/"), "Rumb al Nord")
-	contains(t, "Catalan year", ca.get("/year/2024"), "Rumb al Nord")
+	contains(t, "Catalan year", ca.get("/stats/2024"), "Rumb al Nord")
 	// A provider work's title is read-only in the edit form, so it is in
 	// the viewer's language too; saving leaves the canonical one alone.
 	contains(t, "Catalan edit", ca.get(entry+"/edit"), `name="title" value="Rumb al Nord"`)

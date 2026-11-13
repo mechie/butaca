@@ -87,6 +87,9 @@ func TestCompanions(t *testing.T) {
 	if got := names(c.People); !slices.Equal(got, []string{"Sam 6", "Jordan 2", "Riley 2"}) {
 		t.Errorf("all: %q", got)
 	}
+	if got := c.People[0].ByType; !slices.Equal(got, []TypeCount{{Type: "movie", Count: 2}, {Type: "show", Count: 2}, {Type: "board_game", Count: 2}}) {
+		t.Errorf("Sam by type: %v", got)
+	}
 	// Per type, people: the strip's counts.
 	if want := []TypeCount{{Type: "movie", Count: 2}, {Type: "show", Count: 1}, {Type: "board_game", Count: 3}}; !slices.Equal(c.Types, want) || c.All != 3 {
 		t.Errorf("types %v, all %d", c.Types, c.All)
@@ -196,13 +199,16 @@ func TestScoreStats(t *testing.T) {
 	if cov := must[[]Coverage](t)(s.ScoreCoverage(ctx, 1, 2023)); !slices.Equal(cov, []Coverage{{"book", 1, 1}, {"game", 1, 1}}) {
 		t.Errorf("2023: %+v", cov)
 	}
-	counts, n, err := s.ScoreSpread(ctx, 1)
+	counts, n, err := s.ScoreSpread(ctx, 1, 0)
 	check(t, err)
 	// Salt and Static counts once, by its latest score (8).
 	if n != 10 || counts != [10]int{0, 0, 0, 0, 1, 1, 2, 3, 2, 1} {
 		t.Errorf("spread %v (%d)", counts, n)
 	}
-	if _, n, _ := s.ScoreSpread(ctx, 2); n != 1 {
+	if _, n, _ := s.ScoreSpread(ctx, 1, 2023); n != 2 {
+		t.Errorf("2023: %d scores", n)
+	}
+	if _, n, _ := s.ScoreSpread(ctx, 2, 0); n != 1 {
 		t.Errorf("other user: %d scores", n)
 	}
 }

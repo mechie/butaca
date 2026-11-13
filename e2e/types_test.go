@@ -91,10 +91,18 @@ func TestYearView(t *testing.T) {
 	book := finished("book", "The Hollow Bell", "2024", "2")
 	game := finished("game", "Starlit Forge", "2024", "11")
 
+	// The old year page is the year in review, which leads to everything
+	// from that year in the Library, by type.
 	s.open("/year/2024")
-	s.wantText("main h1", "2024")
-	s.wantText(`nav.strip a[aria-current="page"]`, "2024")
-	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Book (1)", "Game (1)"}) {
+	if p := s.path(); p != "/stats/2024" {
+		t.Errorf("/year/2024 went to %s", p)
+	}
+	s.wantText(`.stats-switch summary`, "2024")
+	s.tapToLoad(`#by-type .section-head a`)
+	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
+		t.Errorf("everything from 2024 went to %s", p)
+	}
+	if got := s.texts("h2.group"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
 		t.Errorf("2024's groups: %q", got)
 	}
 	for _, id := range []string{book, game} {
@@ -106,15 +114,16 @@ func TestYearView(t *testing.T) {
 		t.Error("the 2023 movie shows in 2024")
 	}
 
-	// The year links lead to the other years.
-	s.tapToLoad(`nav.strip a[href="/year/2023"]`)
-	if p := s.path(); p != "/year/2023" {
-		t.Errorf("year link went to %s", p)
+	// The year picker leads to the other years, and a type's bar to its
+	// titles that year.
+	s.open("/stats/2024")
+	s.tap(`.stats-switch summary`)
+	s.tapToLoad(`.year-pick a[href="/stats/2023"]`)
+	s.wantText(`.stats-switch summary`, "2023")
+	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
+	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 {
+		t.Errorf("2023's movies on %s", s.path())
 	}
-	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Movie (1)"}) {
-		t.Errorf("2023's groups: %q", got)
-	}
-	s.wantText(row(movie)+" .years", "2023")
 }
 
 // Fields that don't fit the types picked step aside: the library's

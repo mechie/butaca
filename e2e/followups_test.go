@@ -59,16 +59,16 @@ func (s *session) history(dir, path string) {
 	})
 }
 
-// A rewatch shows up in the stats: two logged times make ×2, and a first
-// time marked as seen before (not logged) adds one more. The second log
-// names the first instead of asking.
+// A rewatch shows up in the year in review: the second logged time is a
+// revisit, and so is a first time marked as seen before (not logged).
+// The second log names the first instead of asking.
 func TestRewatchCountedOnStats(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Velvet Tide", "done", "2015")
 	s.setDate("main", "finished", "2025", "6", "")
 	s.tapToLoad(saveForm)
 	id := s.entryID()
-	revisited := `#repeats li.row:has(a.title[href="/entries/` + id + `"]) .times`
+	const revisited = `#numbers .tiles strong`
 
 	s.tapToLoad(logDone)
 	if s.count(previous) != 1 || s.count(repeatBox) != 0 {
@@ -76,10 +76,14 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	}
 	s.setDate("main", "finished", "2026", "1", "")
 	s.tapToLoad(saveForm)
-	s.open("/stats")
-	s.wantText(revisited, "×2")
+	s.open("/stats/2026")
+	s.wantText(revisited, "1")
+	s.open("/stats/2025")
+	if s.count(revisited) != 0 {
+		t.Error("the first time counts as a revisit")
+	}
 
-	// Mark the first time as seen before: three times, at least.
+	// Mark the first time as seen before.
 	// History lists the newest first, each pass with its Edit.
 	s.open("/entries/" + id)
 	s.open(s.attr(`article.pass:last-of-type a[href^="/passes/"][href$="/edit"]`, "href"))
@@ -88,8 +92,8 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	}
 	s.tap(`label.check:has(` + repeatBox + `)`)
 	s.tapToLoad(saveForm)
-	s.open("/stats")
-	s.wantText(revisited, "×3")
+	s.open("/stats/2025")
+	s.wantText(revisited, "1")
 }
 
 // What's typed in Catalan is read as Catalan: hours with a decimal comma,

@@ -3,6 +3,25 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-12: Stats takes over the year page
+The Stats tab opens on this year's review (`/stats`; other years at
+`/stats/{year}`, all time at `/stats/all`), and `/year` and
+`/year/{year}` redirect there. The year page's list is Library's:
+"Everything from YYYY" is `/library?year_from=Y&year_to=Y&sort=type`,
+and the rankings are reached from the review's "Best of YYYY".
+- **A stat that stands for a set of titles links to it in Library**
+  when Library can filter it (a type's bar, a score, a companion);
+  where it can't (revisits, stalled), it doesn't, rather than growing
+  filters for Stats.
+- **Each year's review shows only what that year adds**; all time keeps
+  totals, the years side by side, recommendations and stalled passes.
+  Companions over all time, repeats per year and backlog counts were
+  dropped: People and the Library filters answer them.
+- **Charts are a few shapes** (partials in `templates/partials.html`:
+  headline, tile, ranked bar, spread, cover row, progress, not enough
+  data) in inline SVG, with their numbers in text; type colours only
+  stand for types.
+
 ### 2026-11-12: CI on main skips what the PR already tested
 A push to main runs `test`, `e2e` and `image` only when the merge's code
 wasn't tested on its PR: the `gate` job in `ci.yml` skips them when the
@@ -452,8 +471,8 @@ after matching or edits; every `-commit`, dry run too, ends with it.
   to that entry instead of making the custom work anew.
 
 ### 2026-10-28: Stats pages
-`/stats` (overview, from the More menu) and `/stats/{year}` (year in
-review, linked from the year page): read-only queries in
+An overview and a year in review (laid out anew on 2026-11-12, "Stats
+takes over the year page"): read-only queries in
 `internal/store/stats.go`, every one scoped by user.
 - **What's on them**: items per year by type and lifetime totals; top
   companions, filterable by type (`?with=board_game`); a recommenders
@@ -735,7 +754,7 @@ The manifest's `share_target` sends what another app shares to
 
 ### 2026-10-28: Year rankings
 A ranking orders some of what a user consumed in a year, per work type
-(`year_ranks`, migration 0011): "Rank" on each type of the year page.
+(`year_ranks`, migration 0011): "Rank" on each type of the year in review.
 - **It ranks entries, not passes** (the spec sketched `pass_id`): a
   reread in the same year would otherwise be two items, and board games
   have no passes. The type isn't stored; it's the entry's work's.
@@ -749,9 +768,8 @@ A ranking orders some of what a user consumed in a year, per work type
   other link tables. Not part of an item's history or undo.
 - Drag reuses the backlog's code (each row carries its `data-move` URL);
   top/up/down buttons without JavaScript. New items go to the bottom.
-- The year page shows each ranked item's place ("#1") and can sort by
-  the ranking (ranked first, then the rest by score); score stays the
-  default.
+- The year in review's "Best of" shows a type's ranking, with places
+  ("#1"), where it has one, and its top scores otherwise.
 
 ### 2026-10-28: Matching anime
 Shows and films whose Keep line the extraction marked `anime` are

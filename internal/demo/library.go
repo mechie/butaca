@@ -293,6 +293,11 @@ func (sd *seeder) books() {
 	sd.pass(companion, store.PassInput{Status: "in_progress", Started: sd.day(12), Format: "ebook"})
 	ox := sd.add("book", "Ox", "", 0, false)
 	sd.pass(ox, store.PassInput{Status: "in_progress", Started: sd.day(9)})
+	// Stalled: put down years ago, more of them than Stats lists at first.
+	for i, title := range []string{"The Long Thaw", "Notes from a Lighthouse", "Gravel and Glass", "The Quiet Engine", "Saltmarsh Letters"} {
+		e := sd.add("book", title, sd.released(8), 0, false)
+		sd.pass(e, store.PassInput{Status: "paused", Started: sd.year(365 * (3 + i)), Progress: "p. 80"})
+	}
 
 	sd.rank(y(0), "book", feathers, boat, copper)
 }

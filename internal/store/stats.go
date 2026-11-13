@@ -169,6 +169,7 @@ type Companion struct {
 	PersonID int64
 	Name     string
 	Times    int
+	ByType   []TypeCount // Times per type, most first
 }
 
 // Companions are the people the user consumed things with, most often
@@ -240,6 +241,7 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 			people = append(people, c)
 		}
 		c.Times += r.Times
+		c.ByType = append(c.ByType, TypeCount{Type: r.typ, Count: r.Times})
 	}
 	for _, t := range WorkTypes {
 		if n := perType[t]; n > 0 {
@@ -251,6 +253,9 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		return cmp.Or(cmp.Compare(b.Times, a.Times), cmp.Compare(a.Name, b.Name), cmp.Compare(a.PersonID, b.PersonID))
 	})
 	for i, c := range people {
+		slices.SortFunc(c.ByType, func(a, b TypeCount) int {
+			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(slices.Index(WorkTypes, a.Type), slices.Index(WorkTypes, b.Type)))
+		})
 		if limit > 0 && i == limit {
 			break
 		}
@@ -536,8 +541,20 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 
 // ScoreSpread counts the user's current scores: Counts[n-1] items scored
 // n. An item is a work or a show's season, scored by its latest scored
-// pass; board games by their entry's score.
-func (s *Store) ScoreSpread(ctx context.Context, userID int64) (counts [10]int, total int, err error) {
+// pass; board games by their entry's score. A year (0 = ever) keeps the
+// items touched in it.
+func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts [10]int, total int, err error) {
+	passYear, gameYear := "", ""
+	args := []any{userID}
+	if year != 0 {
+		passYear = ` AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)`
+		args = append(args, year)
+	}
+	args = append(args, userID)
+	if year != 0 {
+		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`
+		args = append(args, year)
+	}
 	type bin struct{ score, n int }
 	bins, err := queryList(ctx, s.DB, func(r scanner) (bin, error) {
 		var b bin
@@ -549,13 +566,13 @@ func (s *Store) ScoreSpread(ctx context.Context, userID int64) (counts [10]int, 
 			ORDER BY q.finished DESC NULLS LAST, q.started DESC NULLS LAST, q.created_at DESC, q.id DESC
 			LIMIT 1) AS score
 		FROM v_passes p JOIN works w ON w.id = p.work_id
-		WHERE p.user_id = ? AND w.type <> 'board_game'
+		WHERE p.user_id = ? AND w.type <> 'board_game'`+passYear+`
 		GROUP BY p.entry_id, p.season_work_id
 		UNION ALL
 		SELECT e.score FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
-		WHERE e.user_id = ? AND e.deleted_at IS NULL
+		WHERE e.user_id = ? AND e.deleted_at IS NULL`+gameYear+`
 	) WHERE score BETWEEN 1 AND 10
-	GROUP BY score`, userID, userID)
+	GROUP BY score`, args...)
 	for _, b := range bins {
 		counts[b.score-1] = b.n
 		total += b.n

@@ -27,10 +27,13 @@ func TestTypeStrips(t *testing.T) {
 	lacks(t, "home's games", games, "The Long Orbit", "Northbound")
 	contains(t, "home's movies", c.get("/?type=movie"), "Northbound", `href="/rate?type=movie"`)
 
-	year := c.get("/year/2026?type=movie")
-	contains(t, "year's movies", year, "Northbound", `href="/year/2026?type=book"`)
+	// The year in review's type bars lead to that type in that year.
+	review := c.get("/stats/2026")
+	contains(t, "year in review", review, `href="/library?type=movie&amp;year_from=2026&amp;year_to=2026"`, `href="/library?year_from=2026&year_to=2026&sort=type"`)
+	year := c.get("/library?type=movie&year_from=2026&year_to=2026")
+	contains(t, "year's movies", year, "Northbound")
 	lacks(t, "year's movies", year, "The Long Orbit")
-	contains(t, "year, all", c.get("/year/2026"), "Northbound", "The Long Orbit")
+	contains(t, "year, all", c.get("/library?year_from=2026&year_to=2026&sort=type"), "Northbound", "The Long Orbit")
 }
 
 // The library hides (and ignores) filters that don't fit the types

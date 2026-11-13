@@ -916,10 +916,6 @@ select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:
    the CSP allows no inline styles. Every chart has its numbers in text. */
-/* Stats' sections: a closed list of in-page links. */
-.toc ul { list-style: none; margin: 0 0 0.5rem; padding: 0; background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: hidden; }
-.toc li + li { border-top: 1px solid var(--line); }
-.toc li a { display: flex; align-items: center; min-height: var(--tap); padding: 0 1rem; text-decoration: none; }
 .tiles { list-style: none; margin: 0.75rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.5rem; }
 .tiles li { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-1); padding: 14px; }
 .tiles strong { display: block; font-size: 1.625rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -948,19 +944,58 @@ svg.bar a:focus-visible rect { stroke: var(--fg); }
 .legend { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; }
 .legend li { display: inline-flex; align-items: center; gap: 0.3rem; }
 svg.swatch { width: 0.75rem; height: 0.75rem; border-radius: 2px; }
-figure.chart { margin: 0.5rem 0; }
 svg.columns { display: block; width: 100%; max-width: 30rem; height: auto; }
 svg.columns text { font-size: 11px; font-variant-numeric: tabular-nums; }
 svg.columns .axis { fill: var(--muted); }
 svg.columns .value { fill: var(--fg); }
 svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
-.times { font-weight: 800; color: var(--fg); order: 2; font-variant-numeric: tabular-nums; }
-.delta { font-size: 0.85rem; }
-.up { color: var(--done); }
-.down { color: var(--danger); }
-.same { color: var(--muted); }
 
 /* An item's link back to the list it was opened from (app.js). */
 /* A link back to where the page was opened from (app.js names it). */
 a.back { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); padding: 0 var(--s-3) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; }
 a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
+
+/* Stats */
+.stats > .seg { margin: var(--s-2) 0 var(--s-5); }
+.stats-switch > details { flex: 1; display: flex; }
+.stats-switch > details > summary {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--tap); padding: 0 10px;
+  border-radius: 9px; color: var(--fg); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; list-style: none;
+}
+.stats-switch > details > summary::-webkit-details-marker { display: none; }
+.stats-switch > details > summary svg.icon { width: 16px; height: 16px; }
+.stats-switch > details > summary.on { background: var(--fg); color: var(--bg); font-weight: 700; }
+.stats-switch .year-pick[open] > nav { min-width: 100%; max-height: 60dvh; overflow-y: auto; font-variant-numeric: tabular-nums; }
+.headline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.headline p { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font-size: 1.125rem; font-weight: 600; color: var(--muted); }
+.headline strong { font-size: 3rem; font-weight: 800; line-height: 1; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
+.change {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg); font-size: 0.8125rem; font-weight: 700;
+}
+.change.more { border-color: transparent; background: var(--done-soft); color: var(--done-soft-fg); }
+.stats .bars li { padding: 6px 0; }
+.stats .bar-head a { color: var(--fg); font-weight: 600; text-decoration-color: var(--line-strong); }
+.stats .bar-head .n { color: var(--fg); font-size: 0.875rem; font-weight: 700; }
+.stats .years .bar-head .n { color: var(--muted); font-weight: 600; }
+.stats .bars .meta { margin-top: 2px; font-size: 0.8125rem; }
+.cover-type { display: block; margin-top: var(--s-1); font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.covers + .rank-links, .not-enough + .rank-links { margin-top: var(--s-3); }
+.rank-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.rank-links .label { margin: 0 var(--s-1) 0 0; }
+.stats .progress p { margin: var(--s-3) 0 0; }
+.not-enough { margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); border: 1px dashed var(--line-strong); border-radius: var(--r-lg); color: var(--muted); font-size: 0.875rem; }
+.not-enough a { font-weight: 600; }
+svg.spread { margin: var(--s-2) 0; }
+svg.spread text { font-size: 12px; }
+svg.spread .value { font-weight: 700; }
+svg.spread .hit { fill: transparent; }
+svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
+.stats .tiles { margin: var(--s-4) 0; }
+.stats .tiles strong { font-size: clamp(1.25rem, 6.4vw, 1.625rem); white-space: nowrap; }
+.stats .tiles li span { display: block; margin-top: 2px; line-height: 1.3; color: var(--muted); font-size: 0.85rem; }
+.stats .tiles li:has(> a) { padding: 0; }
+.stats .tiles li > a { position: relative; display: block; height: 100%; padding: 14px; border-radius: inherit; color: inherit; text-decoration: none; }
+.stats .tiles li > a::after { content: "\203A"; position: absolute; top: 12px; right: 14px; color: var(--muted); }
+.stats .legend { margin: 0 0 var(--s-3); color: var(--muted); }
+.stats .rows { margin-top: var(--s-2); }

@@ -119,10 +119,10 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	s.wantText(row(id)+" .score", "8")
 	s.wantContains(row(id)+" .meta", "Done")
 
-	s.open("/year/2024")
-	s.wantText(`section:has(a.title[href="/entries/`+id+`"]) h2`, "Movie (1)")
+	s.open("/library?year_from=2024&year_to=2024&sort=type")
+	s.wantText(`h2.group`, "Movies · 1")
 	s.wantText(row(id)+" .score", "8")
-	s.open("/year/2023")
+	s.open("/library?year_from=2023&year_to=2023")
 	if s.count(row(id)) != 0 {
 		t.Error("the movie shows in 2023 too")
 	}
@@ -471,8 +471,11 @@ func TestBoardGamePlays(t *testing.T) {
 		t.Errorf("the lost play's players: %q", got)
 	}
 
-	s.open("/year/2025")
-	s.wantText(row(id)+" .years", "2 plays · won 50%")
+	// The year in review counts the plays and the win rate.
+	played := `#numbers li:has(> .bar-head a[href="/entries/` + id + `"])`
+	s.open("/stats/2025")
+	s.wantText(played+" .n", "2 plays")
+	s.wantText(played+" .meta", "won 50%")
 
 	// Delete the lost play (it asks first): the win rate follows, and the
 	// Trash brings the play back.
@@ -488,11 +491,13 @@ func TestBoardGamePlays(t *testing.T) {
 	if n := s.count("article.play"); n != 1 {
 		t.Errorf("%d plays after deleting one of 2", n)
 	}
-	s.open("/year/2025")
-	s.wantText(row(id)+" .years", "1 play · won 100%")
+	s.open("/stats/2025")
+	s.wantText(played+" .n", "1 play")
+	s.wantText(played+" .meta", "won 100%")
 	s.restore("play", playID)
-	s.open("/year/2025")
-	s.wantText(row(id)+" .years", "2 plays · won 50%")
+	s.open("/stats/2025")
+	s.wantText(played+" .n", "2 plays")
+	s.wantText(played+" .meta", "won 50%")
 }
 
 func TestTimeZoneFollowsDevice(t *testing.T) {

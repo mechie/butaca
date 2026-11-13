@@ -34,7 +34,7 @@ func TestQuickRating(t *testing.T) {
 
 	contains(t, "home", c.get("/"), "3 finished without a score", `href="/rate"`)
 	contains(t, "menu", c.get("/library"), `href="/rate"`)
-	contains(t, "year page", c.get("/year/2024"), `href="/rate?year=2024"`)
+	contains(t, "year in review", c.get("/stats/2024"), `href="/rate?year=2024"`)
 
 	// Newest first: the book given up in 2025.
 	page := c.get("/rate")

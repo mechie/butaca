@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -445,113 +444,6 @@ func groupByType(rows []store.Row) []group {
 		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
 	}
 	return out
-}
-
-func (s *server) year(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
-	year := s.today(r).Year()
-	if v := r.PathValue("year"); v != "" {
-		y, err := strconv.Atoi(v)
-		if err != nil || y < 1000 || y > 2999 {
-			s.notFound(w, r)
-			return
-		}
-		year = y
-	}
-	rows, err := s.store.Year(ctx, u, year)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	years, err := s.store.Years(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if !inInts(year, years) {
-		years = append(years, year)
-	}
-	plays, err := s.store.YearPlays(ctx, u, year)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	ranks, err := s.store.YearRanks(ctx, u, year)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	groups := groupByType(rows)
-	q := r.URL.Query()
-	sort := "score"
-	if q.Get("sort") == "rank" {
-		sort = "rank"
-		sortByRank(groups, ranks)
-	}
-	// One type at a time, as on the backlog: a strip of the year's types
-	// with their counts, keeping the tab of the one shown even if empty.
-	typ := q.Get("type")
-	if !inList(typ, store.WorkTypes) {
-		typ = ""
-	}
-	link := func(year int, typ, sort string) string {
-		v := url.Values{}
-		if typ != "" {
-			v.Set("type", typ)
-		}
-		if sort != "score" {
-			v.Set("sort", sort)
-		}
-		if len(v) == 0 {
-			return fmt.Sprintf("/year/%d", year)
-		}
-		return fmt.Sprintf("/year/%d?%s", year, v.Encode())
-	}
-	types := []yearTab{{URL: link(year, "", sort), Current: typ == "", N: len(rows)}}
-	shown, count := groups, len(rows)
-	if typ != "" {
-		shown, count = nil, 0
-	}
-	for _, g := range groups {
-		types = append(types, yearTab{Type: g.Type, URL: link(year, g.Type, sort), Current: g.Type == typ, N: len(g.Rows)})
-		if g.Type == typ {
-			shown, count = []group{g}, len(g.Rows)
-		}
-	}
-	if typ != "" && count == 0 {
-		i := 1
-		for i < len(types) && slices.Index(store.WorkTypes, types[i].Type) < slices.Index(store.WorkTypes, typ) {
-			i++
-		}
-		types = slices.Insert(types, i, yearTab{Type: typ, URL: link(year, typ, sort), Current: true})
-	}
-	yearLinks := make([]yearTab, len(years))
-	for i, y := range years {
-		yearLinks[i] = yearTab{URL: link(y, typ, sort), Current: y == year, N: y}
-	}
-	s.render(w, r, http.StatusOK, "year", "stats", "", map[string]any{
-		"Year": year, "Groups": shown, "Years": yearLinks, "Count": count, "Plays": plays,
-		"Ranks": ranks, "Sort": sort, "Types": types,
-		"ByScore": link(year, typ, "score"), "ByRank": link(year, typ, "rank"),
-	})
-}
-
-// yearTab is a tab of the year page's strips: a type (Type "" for all)
-// or a year (N), with its link.
-type yearTab struct {
-	Type    string
-	URL     string
-	Current bool
-	N       int
-}
-
-func inInts(v int, list []int) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
