@@ -87,6 +87,9 @@ var mainSource = map[string]string{
 // resultsPerPage is how many search results the add page shows at once.
 const resultsPerPage = 5
 
+// addTypeCookie keeps the type last searched, for the next time Add opens.
+const addTypeCookie = "addtype"
+
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -94,6 +97,13 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		typ = ""
 	}
 	query := strings.TrimSpace(q.Get("q"))
+	if typ != "" {
+		// #nosec G124 -- a UI preference, not a credential; TLS ends at the tailnet proxy
+		http.SetCookie(w, &http.Cookie{Name: addTypeCookie, Value: typ, Path: "/add", MaxAge: 365 * 24 * 3600,
+			HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	} else if c, err := r.Cookie(addTypeCookie); err == nil && query == "" && inList(c.Value, store.WorkTypes) {
+		typ = c.Value
+	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
 	found := s.search(r, typ, query, q["src"])
 	results := found.Results
@@ -131,6 +141,22 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	if main := mainSource[typ]; main != "" && s.source(main) == nil {
 		data["Missing"] = main
 	}
+	data["Total"], data["From"], data["To"] = len(results), from+1, min(from+resultsPerPage, len(results))
+	var searched []string
+	for _, src := range found.Sources {
+		searched = append(searched, reqCtx(r.Context()).printer.T("provider."+src.ID()))
+	}
+	data["Searched"] = strings.Join(searched, ", ")
+	local, err := s.store.Similar(r.Context(), userID(r), typ, query, 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data["Local"] = local
+	if len(local) > 3 {
+		local = local[:3]
+	}
+	data["Similar"] = local
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
 		form.Set("shared", shared)
@@ -186,21 +212,11 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
 		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
-	// Warn once about a duplicate; the form then carries confirm=1.
-	if f.Get("confirm") == "" {
-		dups, err := s.store.Duplicates(ctx, u, n.Type, n.Title)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if len(dups) > 0 {
-			p.Data["Duplicates"] = dups
-			s.renderPage(w, r, http.StatusOK, "add", p)
-			return
-		}
-	}
 	id, err := s.store.AddEntry(ctx, u, n)
 	if err != nil {
+		if similar, e := s.store.Similar(ctx, u, n.Type, n.Title, 3); e == nil {
+			p.Data["Similar"] = similar
+		}
 		s.formError(w, r, err, "add", p)
 		return
 	}
@@ -217,6 +233,27 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	default:
 		seeOther(w, r, entry)
 	}
+}
+
+// addLocal is what Add finds in the library while a title is typed, as
+// regions for app.js to put in place: the search's "In your library"
+// and the by-hand form's "Similar in your library". It asks no provider.
+func (s *server) addLocal(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	typ := q.Get("type")
+	if !inList(typ, store.WorkTypes) {
+		typ = ""
+	}
+	local, err := s.store.Similar(r.Context(), userID(r), typ, q.Get("q"), 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	similar := local
+	if len(similar) > 3 {
+		similar = similar[:3]
+	}
+	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", map[string]any{"Local": local, "Similar": similar})
 }
 
 func (s *server) entry(w http.ResponseWriter, r *http.Request) {

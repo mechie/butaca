@@ -95,9 +95,9 @@ func TestSearchAndAdd(t *testing.T) {
 	alexC, robin, d := newCatalogClient(t, src)
 
 	page := alexC.get("/add?type=show&q=paper")
-	contains(t, "results", page, "Paper Moons", "Lunas de Papel", "(2022)", "Two sisters", `action="/add/catalog"`)
+	contains(t, "results", page, "Paper Moons", "Lunas de Papel", `<span class="muted">2022</span>`, "Two sisters", `action="/add/catalog"`)
 	contains(t, "books have no source yet", alexC.get("/add?type=book&q=orbit"), "Add by hand")
-	contains(t, "no results", alexC.get("/add?type=movie&q=zzz"), "Nothing found")
+	contains(t, "no results", alexC.get("/add?type=movie&q=zzz"), "No results on")
 
 	loc := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start"))
 	if !strings.HasSuffix(loc, "/log?status=in_progress") {
@@ -135,7 +135,7 @@ func TestSearchAndAdd(t *testing.T) {
 
 	// Provider errors leave adding by hand open.
 	src.err = provider.ErrUnavailable
-	contains(t, "provider down", alexC.get("/add?type=movie&q=north"), "isn&#39;t answering", "<details open>")
+	contains(t, "provider down", alexC.get("/add?type=movie&q=north"), "isn&#39;t answering", `<details id="by-hand" open>`)
 	w := alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start"))
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "isn&#39;t answering") {
 		t.Errorf("fetch failure: %d", w.Code)
@@ -276,7 +276,7 @@ func TestSearchSources(t *testing.T) {
 	page = c.get("/add?type=movie&q=north&src=anilist&src=tmdb")
 	contains(t, "one failed", page, "Northbound Again", "AniList couldn&#39;t be searched just now")
 	page = c.get("/add?type=movie&q=north&src=anilist")
-	contains(t, "only one, failed", page, `value="anilist" checked`, "<details open>")
+	contains(t, "only one, failed", page, `value="anilist" checked`, `<details id="by-hand" open>`)
 	lacks(t, "only one, failed", page, "couldn&#39;t be searched", "Northbound")
 
 	ani.panics, ani.err = true, nil
@@ -315,7 +315,7 @@ func TestLikelyEntry(t *testing.T) {
 	}
 
 	page := c.get("/add?type=movie&q=paper")
-	if n := strings.Count(page, `<a href="`+moons+`">`); n != 1 {
+	if n := strings.Count(page, `<a href="`+moons+`">You may`); n != 1 {
 		t.Errorf("%d results point at the entry, want the one close in year with the same title", n)
 	}
 	contains(t, "the hint", page, "You may already have this: Paper Moons")
