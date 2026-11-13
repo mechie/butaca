@@ -30,6 +30,7 @@ type Row struct {
 	LastFinished fuzzy.Date
 	SeasonsTotal int
 	SeasonsDone  int
+	WholeShow    bool // shows: a pass on the whole show, not on a season
 	Recommenders string
 	Companions   string
 	Tags         string
@@ -71,7 +72,8 @@ func rowColumns(ctx context.Context) string {
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
-	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), '')`
+	coalesce((SELECT cover_path FROM works cw WHERE cw.id = l.work_id), ''),
+	l.type = 'show' AND EXISTS (SELECT 1 FROM v_passes wp WHERE wp.entry_id = l.entry_id AND wp.season_work_id IS NULL)`
 }
 
 func scanRow(r scanner) (Row, error) {
@@ -79,7 +81,7 @@ func scanRow(r scanner) (Row, error) {
 	var last string
 	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
-		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath)
+		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath, &x.WholeShow)
 	x.LastFinished = fuzzy.Date(last)
 	return x, err
 }

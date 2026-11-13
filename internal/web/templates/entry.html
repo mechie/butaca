@@ -182,10 +182,11 @@
 <section id="seasons">
   <div class="section-head">
     <h2>{{t "seasons.title"}}</h2>
-    {{if $row.SeasonsTotal}}<span class="muted">{{t "seasons.done_of" $row.SeasonsDone $row.SeasonsTotal}}</span>{{end}}
+    {{if $row.SeasonProgress}}<span class="muted">{{t "seasons.done_of" $row.SeasonsDone $row.SeasonsTotal}}</span>{{end}}
   </div>
-  {{if $row.SeasonsTotal}}<p class="segments" aria-hidden="true">{{range .Data.Seasons}}<span{{with .Pass}} class="s-{{.Status}}"{{end}}></span>{{end}}</p>{{end}}
+  {{if $row.SeasonProgress}}<p class="segments" aria-hidden="true">{{range .Data.Seasons}}<span{{with .Pass}} class="s-{{.Status}}"{{end}}></span>{{end}}</p>{{end}}
   {{if .Data.Walking}}<p class="meta" role="status" data-poll="seasons">{{t "seasons.walking"}} <a href="{{$here}}" data-fallback>{{t "action.reload"}}</a></p>{{end}}
+  {{with .Data.Whole}}{{template "whole_show" dict "Whole" . "Seasons" $.Data.Seasons}}{{end}}
   <ul class="rows seasons">
     {{range $i, $s := .Data.Seasons}}
     <li class="row">
@@ -336,4 +337,34 @@
 </section>
 
 {{template "people_list" .Data.PeopleNames}}
+{{end}}
+
+{{/* A show's passes on the whole show rather than a season: one dashed
+   row above the seasons that opens them, each with Split into seasons. */}}
+{{define "whole_show"}}{{$w := .Whole}}
+<details class="whole-show" id="whole-show">
+  <summary class="row">
+    <span class="rank num" aria-hidden="true">{{icon "collections"}}</span>
+    <span class="row-main">
+      <span class="title">{{t "pass.whole_show"}}</span>
+      <span class="meta">{{if $w.Watched}}{{tn "whole.watched" $w.Watched}}{{else}}{{status (index $w.Passes 0).Status}}{{end}}{{with $w.Years}} · {{range $i, $y := .}}{{if $i}}, {{end}}{{$y}}{{end}}{{end}}</span>
+    </span>
+    <span class="trail">{{with $w.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}<span class="open-mark">{{icon "down"}}</span></span>
+  </summary>
+  <div class="cards">
+  {{range $w.Passes}}
+  <article class="card pass">
+    <p class="card-head">
+      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{if and .Started .Finished}} · {{t "whole.span" (date .Started) (date .Finished)}}{{else if or .Started .Finished}} · {{date (or .Finished .Started)}}{{end}}</span>
+      {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
+      {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+      <a class="icon-button" href="/passes/{{pid .ID}}/edit" aria-label="{{t "passes.edit"}}">{{icon "pencil"}}</a>
+    </p>
+    {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
+    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
+    {{if $.Seasons}}<p class="actions"><a class="button small" href="/passes/{{pid .ID}}/split">{{t "split.title"}}</a></p>{{end}}
+  </article>
+  {{end}}
+  </div>
+</details>
 {{end}}

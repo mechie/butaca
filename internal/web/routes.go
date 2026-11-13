@@ -55,6 +55,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /passes/{id}/finish", s.finishForm)
 	mux.HandleFunc("POST /passes/{id}/finish", s.finish)
 	mux.HandleFunc("POST /passes/{id}/status", s.passStatus)
+	mux.HandleFunc("GET /passes/{id}/split", s.splitForm)
+	mux.HandleFunc("POST /passes/{id}/split", s.split)
 
 	mux.HandleFunc("GET /activity/{id}/delete", s.activityDeleteConfirm)
 	mux.HandleFunc("POST /activity/{id}/delete", s.activityDelete)

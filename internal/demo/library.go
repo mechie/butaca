@@ -145,6 +145,18 @@ func (sd *seeder) shows() {
 		Seasons:  []tmdbSeason{{930031, "Season 1", sd.date(2, 50), 10}},
 	}.show(), false)
 	sd.pass(dunes, store.PassInput{Status: "dropped", Started: sd.day(230), Notes: "Too slow for me."})
+	// Watched whole a few times, as old records have it, never by season:
+	// each pass can be split into the seasons it covered.
+	inn, _ := sd.catalog(tmdbWork{ID: 930005, Title: "The Tidewater Inn", Released: sd.date(9, 40), IMDb: "tt9300005", Status: "Ended",
+		Overview: "Three generations run a seaside inn that never quite turns a profit.",
+		Seasons: []tmdbSeason{
+			{930051, "Season 1", sd.date(9, 40), 10}, {930052, "Season 2", sd.date(8, 40), 10}, {930053, "Season 3", sd.date(7, 40), 8},
+		},
+	}.show(), false)
+	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365 * 6), Score: 7})
+	sd.pass(inn, store.PassInput{Status: "done", Started: sd.month(365*4 + 60), Finished: sd.month(365 * 4), Score: 8,
+		Companions: []string{"Alex"}, Notes: "Over the winter holidays."})
+	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365), Score: 9})
 
 	// An anime show, from AniList: added as one entry, then walked into
 	// its chain (three seasons and a film, in a shared collection), and
@@ -161,6 +173,8 @@ func (sd *seeder) shows() {
 		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640), Score: 6})
 		sd.pass(quiz, store.PassInput{SeasonID: ss[1].ID, Status: "in_progress", Started: sd.day(60), Progress: "E3"})
 	}
+	// From before it had seasons: a whole-show pass on a custom show.
+	sd.pass(quiz, store.PassInput{Status: "dropped", Started: sd.year(900), Notes: "Caught a few episodes at a friend's."})
 }
 
 // courier is the demo's anime chain: three TV seasons and a film.

@@ -720,4 +720,14 @@ var en = map[string]string{
 	"plays.someone_else": "Someone else",
 	"share.someone_else": "Someone else",
 	"share.more":         "Something else, or a note",
+	// Whole-show passes
+	"whole.watched.one":   "Watched once",
+	"whole.watched.other": "Watched %d×",
+	"whole.span":          "%s – %s",
+	"split.title":         "Split into seasons",
+	"split.which":         "Which seasons did this watch cover?",
+	"split.hint":          "Each season you pick gets its own pass with these dates, score, companions and notes. This whole-show pass goes to the Trash, where you can restore it.",
+	"split.save":          "Split",
+	"error.split_none":    "Pick at least one season.",
+	"error.split_season":  "This pass is already on one season.",
 }
