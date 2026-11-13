@@ -20,6 +20,10 @@ type Collection struct {
 	Shared bool // filled from a provider, not the user's own
 	Total  int  // works in it
 	Done   int  // of them, ones the user has finished
+	// Covers are up to three of its works' cover files, for the stack on
+	// its row: the user's own entries' (the ones CoverVisible lets them
+	// see) first, "" for a work without one.
+	Covers []string
 }
 
 // CollectionItem is a work in a collection, with the user's entry for it
@@ -30,17 +34,27 @@ type CollectionItem struct {
 	Row      // EntryID 0: not in the library
 }
 
-// collectionSelect lists collections with the user's progress; ?1 is the
-// user.
+// collectionSelect lists collections with the user's progress and
+// covers; ?1 is the user.
 const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.user_id IS NULL,
 	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
 	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
-		WHERE cw.collection_id = c.id AND l.status = 'done')
+		WHERE cw.collection_id = c.id AND l.status = 'done'),
+	(SELECT group_concat(cover, char(31)) FROM (SELECT CASE WHEN e.work_id IS NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
+		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
+		LEFT JOIN (SELECT work_id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL) e ON e.work_id = w.id
+		WHERE cw.collection_id = c.id
+		ORDER BY cover = '', cw.position IS NULL, cw.position, w.release_date, w.title, w.id LIMIT 3))
 	FROM collections c`
 
 func scanCollection(r scanner) (Collection, error) {
 	var c Collection
-	return c, r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &c.Total, &c.Done)
+	var covers sql.NullString
+	err := r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &c.Total, &c.Done, &covers)
+	if covers.Valid {
+		c.Covers = strings.Split(covers.String, "\x1f")
+	}
+	return c, err
 }
 
 // Collections lists the user's collections by name.
