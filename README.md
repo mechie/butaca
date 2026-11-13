@@ -10,7 +10,8 @@ What it does:
   fuzzy dates, scores, companions and recommenders; a ranked backlog
   (drag to reorder); library filters and saved views; a year in review; people
   and aliases; collections; undo from an item's history, or from the
-  toast after marking something done or moving it in the backlog; a Trash.
+  toast after marking something done, moving it in the backlog, logging a
+  play or splitting a whole-show pass into seasons; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),

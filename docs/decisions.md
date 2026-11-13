@@ -20,7 +20,11 @@ page. What it changed beyond looks:
   after, leaves the range in a short-lived cookie, and the next page
   shows it once; Undo reverses that range (`POST /entries/{id}/undo`).
   No new undo bookkeeping, and anything the history can undo, the toast
-  can.
+  can (plays joined the history for it).
+- **Whole-show passes**: a dashed row above the seasons sums them up
+  and leads to their cards in Your watches (no second copy), where each
+  has Split into seasons, by hand: no bulk guess at which seasons an old
+  watch covered.
 - **No edit mode and no duplicate confirm.** An item's page has a ⋯ menu
   and per-card edit links instead of `?edit=1`; Add shows "Similar in
   your library" as you type and never blocks.

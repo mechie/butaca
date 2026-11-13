@@ -542,6 +542,14 @@ func TestBoardGamePlays(t *testing.T) {
 	s.open("/stats/2025")
 	s.wantText(played+" .n", "2 plays")
 	s.wantText(played+" .meta", "won 50%")
+
+	// A play logged by mistake goes with its toast's Undo.
+	s.open(here)
+	play("2025-07-01", "coop_win", nil, "")
+	s.tapToLoad(`[data-toast] form[action="/entries/` + id + `/undo"] button`)
+	if n := s.count("article.play"); n != 2 {
+		t.Errorf("%d plays after undoing the third, want 2", n)
+	}
 }
 
 func TestTimeZoneFollowsDevice(t *testing.T) {

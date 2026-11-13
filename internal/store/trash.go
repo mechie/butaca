@@ -159,7 +159,7 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 		FROM change_log c
 		WHERE (c.user_id = ?1 AND (
 				(c.table_name = 'library_entries' AND c.row_id = ?2)
-				OR (c.table_name IN ('passes', 'activity', 'recommendations', 'entry_tags')
+				OR (c.table_name IN ('passes', 'activity', 'recommendations', 'entry_tags', 'plays')
 					AND coalesce(c.after ->> 'entry_id', c.before ->> 'entry_id') = ?2)
 				OR (c.table_name = 'pass_people'
 					AND coalesce(c.after ->> 'pass_id', c.before ->> 'pass_id') IN (SELECT id FROM my_passes))))

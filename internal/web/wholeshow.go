@@ -93,7 +93,11 @@ func (s *server) split(w http.ResponseWriter, r *http.Request) {
 			seasons = append(seasons, id)
 		}
 	}
-	if _, err := s.store.SplitPass(r.Context(), userID(r), ps.ID, seasons); err != nil {
+	err := s.withUndo(w, r, e.ID, "toast.split", func() error {
+		_, err := s.store.SplitPass(r.Context(), userID(r), ps.ID, seasons)
+		return err
+	})
+	if err != nil {
 		s.formError(w, r, err, "pass_split", &page{Title: "split.title", Data: map[string]any{"Pass": ps, "Entry": e}})
 		return
 	}
