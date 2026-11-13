@@ -706,7 +706,7 @@ var ca = map[string]string{
 	"review.keep_custom":             "Deixa-ho com estava",
 	"review.keep_custom_hint":        "Es queda tal com l'has entrat i no es tornarà a associar.",
 	"review.wrong_type":              "El tipus és incorrecte? Canvia'l i es tornarà a cercar.",
-	"review.move.about":              "Es va afegir des de TMDB, però és anime, i l'anime ve d'AniList, on cada temporada és una entrada a part. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté. Si és una sèrie, Butaca et proposarà quina temporada d'AniList és cadascuna de les seves.",
+	"review.move.about":              "Es va afegir des de TMDB, però l'anime ve d'AniList. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté.",
 	"review.keep_tmdb":               "Deixa-la a TMDB",
 	"review.keep_tmdb_hint":          "Es queda com està i no es tornarà a proposar.",
 	"review.notice.one":              "Cal revisar %d títol importat.",
