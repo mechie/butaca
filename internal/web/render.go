@@ -189,6 +189,7 @@ type page struct {
 	Assets  string        // cache-busting key for static files
 	Nav     string        // the active tab
 	Waiting store.Waiting // the More menu's badges
+	Toast   *toast        // what the last tap did, shown once
 	Title   string        // already translated
 	Today   fuzzy.Date    // the user's date, in their time zone
 	Year    int
@@ -220,6 +221,9 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 			s.Log.Warn("waiting counts", "err", err)
 		}
 		p.Waiting = w
+	}
+	if r.Method == http.MethodGet {
+		p.Toast = takeToast(w, r)
 	}
 	p.Version = s.Version
 	p.Assets = assetVersion

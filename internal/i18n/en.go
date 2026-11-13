@@ -314,6 +314,8 @@ var en = map[string]string{
 	"rate.left.other":     "%d to go",
 	"rate.skip":           "Skip",
 	"rate.saved":          "Scored %[1]s: %[2]d.",
+	"toast.done":          "Done: %s",
+	"toast.moved":         "Moved %s",
 	"rate.change":         "Change",
 	"rate.last_played":    "last played %s",
 	"rate.end":            "That's the end of the list.",

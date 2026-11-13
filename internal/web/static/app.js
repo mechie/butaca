@@ -2,7 +2,8 @@
 // Butaca works without JavaScript. This script installs the service worker,
 // tells the server the device's time zone (in the "tz" cookie), so
 // "today" is the date where the user is, not where the server is, brings
-// a strip's current tab into view, fits forms' fields to the types picked,
+// a strip's current tab into view, floats what a tap just did (with its
+// Undo) above the tab bar, fits forms' fields to the types picked,
 // saves settings as they change, lets the rows of a backlog or a
 // year ranking be dragged (the buttons do the same without it), links
 // an item back to the list it was opened from, shows
@@ -39,6 +40,24 @@
     if (on) b.setAttribute("aria-disabled", "true");
     else b.removeAttribute("aria-disabled");
   };
+  // What the last tap did floats above the tab bar for a few seconds,
+  // longer while a finger or the focus is on it (its Undo).
+  each(document.querySelectorAll("[data-toast]"), function (t) {
+    var timer;
+    var later = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        t.classList.add("gone");
+        setTimeout(function () { t.remove(); }, 300);
+      }, 4500);
+    };
+    t.classList.add("float");
+    t.addEventListener("pointerenter", function () { clearTimeout(timer); });
+    t.addEventListener("focusin", function () { clearTimeout(timer); });
+    t.addEventListener("pointerleave", later);
+    t.addEventListener("focusout", later);
+    later();
+  });
   // A form that loads a page shows it's working at once (its button
   // spins, a bar runs along the top), and a second tap doesn't send it
   // again. One with data-swap="id…" is a search that only redraws those

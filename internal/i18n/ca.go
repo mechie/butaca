@@ -308,6 +308,8 @@ var ca = map[string]string{
 	"rate.left.other":     "En queden %d",
 	"rate.skip":           "Salta",
 	"rate.saved":          "Has puntuat %[1]s amb un %[2]d.",
+	"toast.done":          "Acabat: %s",
+	"toast.moved":         "Has mogut %s",
 	"rate.change":         "Canvia",
 	"rate.last_played":    "última partida: %s",
 	"rate.end":            "S'ha acabat la llista.",
