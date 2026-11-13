@@ -91,8 +91,7 @@ func TestReviewQueue(t *testing.T) {
 	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL))
 	s.importWatchLists()
 
-	s.open("/settings")
-	s.tapToLoad(`main a[href="/review"]`)
+	s.open("/review")
 	s.tapToLoad(`form[action="/review/match"] button`)
 
 	// The jobs run in the background: Northbound is matched on its own,
