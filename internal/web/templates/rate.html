@@ -17,7 +17,7 @@
 {{if not $f.Unscored}}<p class="muted">{{t "rate.rescoring"}} <a href="{{$d.UnscoredOnly}}">{{t "rate.unscored_only"}}</a></p>{{end}}
 
 {{with $d.Saved}}
-<p class="saved toast" role="status">{{t "rate.saved" .Title .Score}}
+<p class="saved toast" role="status" data-toast>{{t "rate.saved" .Title .Score}}
   <a href="{{if .Key.IsPass}}/passes/{{pid .Key.ID}}/edit{{else}}/entries/{{pid .EntryID}}{{end}}">{{t "rate.change"}}</a></p>
 {{end}}
 
