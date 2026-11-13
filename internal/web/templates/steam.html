@@ -3,7 +3,6 @@
 <nav class="strip" aria-label="{{t "steam.filter"}}">
   {{range .Data.Filters}}{{template "tab" dict "URL" (or (and (eq . "played") "/steam") (printf "/steam?show=%s" .)) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" (index $d.Steam.Summary.Counts .) "Counted" true}}{{end}}
 </nav>
-<p class="muted">{{t (printf "steam.hint.%s" .Data.Filter)}}</p>
 <ul class="rows">
   {{range .Data.Games}}
   <li class="row">

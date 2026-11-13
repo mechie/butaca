@@ -177,7 +177,7 @@ func TestReviewQueue(t *testing.T) {
 	if loc := alexC.post("/review/match", form()); loc != "/review?queued=0" {
 		t.Errorf("match all: %s", loc)
 	}
-	contains(t, "matched again", alexC.get("/review?queued=0"), "Nothing to match")
+	contains(t, "matched again", alexC.get("/review?queued=0"), "Every imported title is matched")
 	// A decided match takes no more picks.
 	if w := alexC.req(http.MethodPost, "/review/"+alexC.id(left[0])+"/pick", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
 		t.Errorf("picked for a decided match: %d", w.Code)
