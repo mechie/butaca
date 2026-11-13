@@ -37,6 +37,26 @@ var icons = map[string]string{
 	"filter":      "M4 6h16M7 12h10M10 18h4",
 	"sort":        "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4",
 	"external":    "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+
+	"type-movie":      "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21",
+	"type-show":       "M5 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM8 3l4 4 4-4M9 22h6",
+	"type-book":       "M12 6.5C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500v13",
+	"type-comic":      "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 10.500h16M10.500 3v7.500M15.500 10.500l-3 10.500",
+	"type-game":       "M7.500 7h9a5.500 5.500 0 0 1 0 11h-9a5.500 5.500 0 0 1 0-11zM7 10.500v4M5 12.500h4M15.500 11.300h.01M18 13.700h.01",
+	"type-podcast":    "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+	"type-board_game": "M7.500 4h9A3.500 3.500 0 0 1 20 7.500v9a3.500 3.500 0 0 1-3.500 3.500h-9A3.500 3.500 0 0 1 4 16.500v-9A3.500 3.500 0 0 1 7.500 4zM8.600 8.600h.01M12 12h.01M15.400 15.400h.01",
+	"type-other":      "M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM14.500 12.500h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z",
+}
+
+// typeIcon is a work type's glyph, for a title with no cover.
+func typeIcon(typ string) (template.HTML, error) {
+	name := "type-" + typ
+	if typ == "live_event" {
+		name = "star"
+	} else if _, ok := icons[name]; !ok {
+		name = "type-other"
+	}
+	return icon(name)
 }
 
 // icon draws one of icons, or fails the page on an unknown name.

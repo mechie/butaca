@@ -28,7 +28,7 @@ func TestYearRanking(t *testing.T) {
 			list = list[:i]
 		}
 		var out []string
-		for _, m := range regexp.MustCompile(`#(\d)</span>\s*(?:<img[^>]*>|<span class="thumb"></span>)\s*<span class="row-main">\s*<a class="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
+		for _, m := range regexp.MustCompile(`#(\d)</span>\s*(?:<img[^>]*>|<span class="thumb.*?</span>)\s*<span class="row-main">\s*<a class="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
 			out = append(out, m[1]+" "+m[2])
 		}
 		return out
