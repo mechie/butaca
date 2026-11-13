@@ -628,6 +628,7 @@ var en = map[string]string{
 
 	"error.title":                   "Something's not right",
 	"error.required":                "This can't be empty.",
+	"error.activity_counted":        "It already counts in that year.",
 	"error.collection_kind":         "Pick a kind of collection.",
 	"error.undo_changed":            "This has changed again since. Undo the later change first.",
 	"error.type":                    "Pick a type.",
