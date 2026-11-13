@@ -47,8 +47,7 @@ func TestQuickRating(t *testing.T) {
 
 	// Filters: no books finished, so nothing to rate.
 	s.open("/rate")
-	s.set(`form.rate-filters select[name=type]`, "book")
-	s.tapToLoad(`form.rate-filters button`)
+	s.setToLoad(`form.rate-filters select[name=type]`, "book")
 	if p := s.path(); !strings.Contains(p, "type=book") {
 		t.Errorf("filtered to %s", p)
 	}
