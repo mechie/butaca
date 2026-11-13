@@ -7,9 +7,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// A year ranking: rank three books from the year page, reorder them by
-// drag and by buttons, and find the order after a reload and on the year
-// page.
+// A year ranking: rank three books from the year in review, reorder them
+// by drag and by buttons, and find the order after a reload and among the
+// year's best.
 func TestYearRanking(t *testing.T) {
 	s := start(t)
 	names := map[string]string{} // entry ID → title
@@ -44,8 +44,8 @@ func TestYearRanking(t *testing.T) {
 		}
 	}
 
-	s.open("/year")
-	s.tapToLoad(`main a.button[href$="/rank/book"]`)
+	s.open("/stats")
+	s.tapToLoad(`#best a[href$="/rank/book"]`)
 	page := s.path()
 	if s.count(`ol[data-reorder] li.row`) != 0 {
 		t.Fatal("a new ranking isn't empty")
@@ -98,18 +98,10 @@ func TestYearRanking(t *testing.T) {
 		t.Error("the removed item isn't listed as not ranked")
 	}
 
-	// The year page shows the places and sorts by them on request.
-	s.tapToLoad(`main a[href$="?sort=rank"]`)
-	if got, want := s.texts(`main section li.row a.title`), titlesOf(c, b, a); !slices.Equal(got, want) {
-		t.Errorf("year page by rank: %q, want %q", got, want)
-	}
-	s.wantText(row(c)+` .rank`, "#1")
-	s.wantText(row(b)+` .rank`, "#2")
-	if s.count(row(a)+` .rank`) != 0 {
-		t.Error("an unranked item shows a place")
-	}
-	s.tapToLoad(`nav.strip:has(a[href$="?sort=rank"]) a:not([href*="sort"])`)
-	if got, want := s.texts(`main section li.row a.title`), titlesOf(b, c, a); !slices.Equal(got, want) {
-		t.Errorf("year page by score: %q, want %q", got, want)
+	// The year's best book is the ranking's first.
+	s.tapToLoad(`header.top a.back[href$="#best"]`)
+	best := `#best .covers li:has(a[href="/entries/` + c + `"]) .sr`
+	if got, want := s.texts(best), []string{names[c] + ", #1"}; !slices.Equal(got, want) {
+		t.Errorf("year's best: %q, want %q", got, want)
 	}
 }

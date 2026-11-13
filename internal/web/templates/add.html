@@ -1,95 +1,134 @@
 {{define "content"}}
-{{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}{{$shared := .Form.Get "shared"}}
-{{with $shared}}<p class="muted shared-link">{{t "share.from"}} <a href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
-<form method="get" action="/add" class="stack">
+{{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}{{$shared := .Form.Get "shared"}}{{$d := .Data}}
+{{with $shared}}<p class="shared-link"><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
+<form method="get" action="/add" class="add-search" data-local="/add/local">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
-  {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true}}
-  {{template "source_choice" dict "Sources" .Data.Sources "Picked" .Data.Picked}}
-  <div class="inline-form">
-    <input type="search" name="q" value="{{$q}}" placeholder="{{t "work.title"}}" aria-label="{{t "work.title"}}" autocomplete="off" autofocus>
-    <button class="primary">{{t "action.search"}}</button>
+  <fieldset>
+    <legend class="visually-hidden">{{t "add.type"}}</legend>
+    <div class="chips type-strip">
+    {{range $d.Types}}<label class="chip c-{{.}}"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
+    </div>
+  </fieldset>
+  <div class="search">
+    {{icon "search"}}
+    <input type="search" name="q" value="{{$q}}" placeholder="{{t "add.search"}}" aria-label="{{t "add.search"}}" autocomplete="off" enterkeyhint="search"{{if not $q}} autofocus{{end}}>
+    {{with $d.Sources}}{{if gt (len .) 1}}
+    <details class="source-pick">
+      <summary>{{range $i, $src := .}}{{if index $d.Picked $src.ID}}<span>{{t (printf "provider.%s" $src.ID)}}</span>{{end}}{{end}}{{icon "down"}}</summary>
+      <fieldset class="pop">
+        <legend class="label">{{t "add.source"}}</legend>
+        {{range .}}<label class="check"><input type="checkbox" name="src" value="{{.ID}}"{{if index $d.Picked .ID}} checked{{end}}> {{t (printf "provider.%s" .ID)}}</label>{{end}}
+      </fieldset>
+    </details>
+    {{end}}{{end}}
+    <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
   </div>
 </form>
 
-{{with .Data.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
+{{with $d.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
+
+{{template "add_local" $d}}
+
 <div id="search-status">
-{{with .Data.Problem}}<p class="muted" role="status">{{t .}}</p>{{end}}
-{{template "source_failed" .Data.Failed}}
-{{template "source_pending" .Data}}
+{{with $d.Problem}}{{if ne . "add.no_results"}}<p class="muted" role="status">{{t .}}</p>{{end}}{{end}}
+{{template "source_failed" $d.Failed}}
+{{template "source_pending" $d}}
 </div>
 
 <div id="search-results">
-{{with .Data.Results}}
-<ul class="rows results" data-append>
+{{if eq $d.Problem "add.no_results"}}
+<div class="empty">
+  <span class="empty-icon">{{icon "search"}}</span>
+  <h2>{{t "add.nothing" $d.Searched}}</h2>
+  <a class="button primary" href="#by-hand-title" data-open="by-hand">{{t "add.by_hand"}}</a>
+  <a class="button" href="/add?q={{$q}}{{with $shared}}&amp;shared={{.}}{{end}}">{{t "add.other_type"}}</a>
+</div>
+{{end}}
+{{with $d.Results}}
+<h2 class="label">{{t "add.on_source" $d.Searched}} <span class="muted">· {{t "add.range" $d.From $d.To $d.Total}}</span></h2>
+<ul class="rows results{{if gt (len .) 3}} many{{end}}" data-append>
   {{range .}}
-  <li class="row{{if $.Data.Pictures}} pictured{{end}}" data-key="{{.Source}}:{{.ID}}">
-    {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else if $.Data.Pictures}}<span class="thumb"></span>{{end}}
-    <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
-    <span class="meta">{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
-    {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-    {{with .Likely}}<p class="muted"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}
-    {{if $shared}}
-    <div class="actions"><a class="button small{{if not .EntryID}} primary{{end}}" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{if .EntryID}}{{t "add.in_library"}}{{else}}{{t "share.pick"}}{{end}}</a></div>
-    {{else if .EntryID}}
-    <div class="actions"><a class="button small" href="/entries/{{pid .EntryID}}">{{t "add.in_library"}}</a></div>
-    {{else}}
-    <form method="post" action="/add/catalog" class="actions">
-      <input type="hidden" name="source" value="{{.Source}}">
-      <input type="hidden" name="id" value="{{.ID}}">
-      <input type="hidden" name="type" value="{{.Type}}">
-      <input type="hidden" name="q" value="{{$q}}">
-      <button class="small primary" name="then" value="start">{{t "add.then_start"}}</button>
-      <button class="small" name="then" value="done">{{t "add.then_done"}}</button>
-      <button class="small" name="then" value="backlog">{{t "add.then_backlog"}}</button>
-    </form>
-    {{end}}
+  <li class="result" data-key="{{.Source}}:{{.ID}}">
+    <details class="sheet-menu">
+      <summary class="row">
+        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+        <span class="row-main">
+          <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
+          {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
+        </span>
+        {{if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}
+      </summary>
+      <div class="panel">
+        <span class="grab" aria-hidden="true"></span>
+        <div class="panel-body preview">
+          <div class="sheet-head">
+            {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{end}}
+            <div>
+              <h2>{{.Title}}</h2>
+              <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
+            </div>
+          </div>
+          {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+          {{if .EntryID}}<p class="notice"><a href="/entries/{{pid .EntryID}}">{{t "add.already_have"}}</a></p>
+          {{else}}{{with .Likely}}<p class="notice"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}{{end}}
+          {{if $shared}}
+          <a class="button primary" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{t "share.pick"}}</a>
+          {{else if not .EntryID}}
+          <form method="post" action="/add/catalog" class="stack">
+            <input type="hidden" name="source" value="{{.Source}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input type="hidden" name="type" value="{{.Type}}">
+            <input type="hidden" name="q" value="{{$q}}">
+            <button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
+            <div class="pair">
+              <button name="then" value="done">{{t "add.then_done"}}</button>
+              <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
+            </div>
+            <button class="link" name="then" value="none">{{t "add.then_none"}}</button>
+          </form>
+          {{end}}
+        </div>
+      </div>
+    </details>
   </li>
   {{end}}
 </ul>
 {{end}}
-{{if or .Data.Previous .Data.Next}}
+{{if or $d.Previous $d.Next}}
 <nav class="pager" aria-label="{{t "add.results_pages"}}">
-  {{with .Data.Previous}}<a class="button small" href="{{.}}" rel="prev">{{t "add.previous"}}</a>{{end}}
-  {{with .Data.Next}}<a class="button small" href="{{.}}" rel="next">{{t "add.next"}}</a>{{end}}
+  {{with $d.Previous}}<a class="button small" href="{{.}}" rel="prev" data-fallback>{{t "add.previous"}}</a>{{end}}
+  {{with $d.Next}}<a class="button" href="{{.}}" rel="next" data-more="search-results">{{t "add.next"}}</a>{{end}}
 </nav>
 {{end}}
 </div>
 
-{{/* Folded away unless it's the only way forward: after a failed save
-   (its message is inside), while the provider fails, or for a type no
-   provider covers. No results leaves it folded: the query may be off. */}}
-<details{{if or .Data.Manual (and .Data.Problem (ne .Data.Problem "add.no_results")) (and $type (not .Data.Sources))}} open{{end}}>
-  <summary>{{if .Data.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
+<details id="by-hand"{{if or $d.Manual (and $d.Problem (ne $d.Problem "add.no_results")) (and $type (not $d.Sources))}} open{{end}}>
+  <summary class="by-hand-bar">{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
   <form method="post" action="/add" class="stack">
-    {{with .Data.Duplicates}}
-    <div class="warning" role="alert">
-      <p>{{t "add.duplicate"}}</p>
-      <ul>{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} ({{date .}}){{end}}</li>{{end}}</ul>
-      <p>{{t "add.duplicate_anyway"}}</p>
-      <input type="hidden" name="confirm" value="1">
-    </div>
-    {{end}}
     {{/* The type picked above carries over, folded away; it can still be changed. */}}
-    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary>{{t "add.type"}}: <strong>{{typ $type}}</strong> · {{t "action.change"}}</summary>{{end}}
-    {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
+    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary class="button small">{{typ $type}} · {{t "action.change"}}</summary>{{end}}
+    {{template "type_choice" dict "Types" $d.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
     {{if and $type (ne .Field "type")}}</details>{{end}}
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
-      <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"></label>
+      <input id="by-hand-title" name="title" value="{{.Form.Get "title"}}" required autocomplete="off" data-similar="/add/local"></label>
+    {{template "add_similar" $d.Similar}}
     <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>
     {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
     {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
-    <label{{if eq .Field "seasons"}} class="invalid"{{end}} data-types="show"{{if and $type (ne $type "show")}} hidden{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "add.seasons_hint"}}</span></span>
+    <label{{if eq .Field "seasons"}} class="invalid"{{end}} data-types="show"{{if and $type (ne $type "show")}} hidden{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric" placeholder="{{t "add.seasons_placeholder"}}"></label>
     {{if $shared}}{{template "recommender_fields" dict "Form" .Form}}{{end}}
-    <div class="actions">
+    <div class="stack">
       {{if $shared}}<button class="primary" name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
       <button{{if not $shared}} class="primary"{{end}} name="then" value="start">{{t "add.then_start"}}</button>
-      <button name="then" value="done">{{t "add.then_done"}}</button>
-      {{if not $shared}}<button name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
-      <button name="then" value="none">{{t "add.then_none"}}</button>
+      <div class="pair">
+        <button name="then" value="done">{{t "add.then_done"}}</button>
+        {{if not $shared}}<button name="then" value="backlog">{{t "add.then_backlog"}}</button>{{end}}
+      </div>
+      <button class="link" name="then" value="none">{{t "add.then_none"}}</button>
     </div>
   </form>
 </details>
-{{if $shared}}{{template "people_list" .Data.PeopleNames}}{{end}}
+{{if $shared}}{{template "people_list" $d.PeopleNames}}{{end}}
 {{end}}

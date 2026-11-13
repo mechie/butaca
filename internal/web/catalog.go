@@ -277,6 +277,12 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.afterAdd(w, r, added, then)
+}
+
+// afterAdd goes where an add form's button says: logging it started or
+// finished, or to the entry (also when it was already there).
+func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Added, then string) {
 	entry := s.entryURL(added.EntryID)
 	log := entry + "/log?status="
 	if added.Season != 0 {

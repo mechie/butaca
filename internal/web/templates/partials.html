@@ -1,15 +1,34 @@
-{{/* A library row's title line: links to the item, with its type, year,
-status and score. */}}
+{{/* A library row's head: its cover, its title linked to the item, and
+a meta line with type, year and status; its score, if any, trails. */}}
 {{define "row_head"}}
+{{template "thumb" .CoverPath}}
+<span class="row-main">
 <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
   {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
-  {{if .SeasonsTotal}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
+  {{if .SeasonProgress}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
+</span>
 </span>
 {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+{{end}}
+
+{{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
+where it's wider (desktop), or a frame with the title. Anything with
+CoverPath and Title. */}}
+{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="empty" aria-hidden="true"><span>{{.Title}}</span></span>{{end}}{{end}}
+
+{{/* A row's 2:3 cover thumbnail, or an empty frame. A cover path. */}}
+{{define "thumb"}}{{with .}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb"></span>{{end}}{{end}}
+
+{{/* A collection's row: a stack of its covers, its name and progress. */}}
+{{define "collection_row"}}
+<li class="row">
+  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" .}}{{end}}</span>{{end}}
+  <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></span>
+</li>
 {{end}}
 
 {{/* A backlog row's top, up and down buttons. Type is the type shown
@@ -18,20 +37,36 @@ status and score. */}}
 <form method="post" action="/entries/{{pid .ID}}/move">
   <input type="hidden" name="back" value="{{.Back}}">
   {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
-  <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if .First}} disabled{{end}}>⤒</button>
-  <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if .First}} disabled{{end}}>↑</button>
-  <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
+  <button name="move" value="top"{{if .First}} disabled{{end}}>{{t "backlog.top"}}</button>
+  <button name="move" value="up"{{if .First}} disabled{{end}}>{{t "backlog.up"}}</button>
+  <button name="move" value="down">{{t "backlog.down"}}</button>
 </form>
+{{end}}
+
+{{/* A page or a whole list with nothing in it: an icon, one sentence
+and, where there is one, the way on. dict: Icon, Text; URL and Action. */}}
+{{define "empty"}}
+<div class="empty">
+  <span class="empty-icon">{{icon .Icon}}</span>
+  <h2>{{.Text}}</h2>
+  {{with .URL}}<a class="button primary" href="{{.}}">{{$.Action}}</a>{{end}}
+</div>
+{{end}}
+
+{{/* A page named after one thing (a person, a collection): the link
+back to its list over its name. dict: URL, Label, Name. */}}
+{{define "named_heading"}}
+<div class="heading">
+  <a class="back" href="{{.URL}}">{{icon "back"}}<span>{{.Label}}</span></a>
+  <h1>{{.Name}}</h1>
+</div>
 {{end}}
 
 {{/* A list of library rows. */}}
 {{define "rows"}}
 <ul class="rows">
 {{range .}}
-  <li class="row">
-    {{template "row_head" .}}
-    {{if .FirstYear}}<span class="years">{{if eq .FirstYear .LastYear}}{{.FirstYear}}{{else}}{{.FirstYear}}–{{.LastYear}}{{end}}</span>{{end}}
-  </li>
+  <li class="row">{{template "row_head" .}}</li>
 {{end}}
 </ul>
 {{end}}
@@ -88,66 +123,108 @@ part. dict: N, Max, Track (optional), Class (optional, default fill) */}}
 {{- with .Track}}<rect class="track" width="{{scale . $.Max}}" height="10"/>{{end -}}
 <rect class="{{or .Class "fill"}}" width="{{scale .N .Max}}" height="10"/></svg>{{end}}
 
-{{/* Top companions with a type filter. dict: Base (the page's path), C
-(store.Companions), With (the type picked, or "") */}}
-{{define "stat_companions"}}
-<section id="companions">
-  <h2>{{t "stats.companions"}}</h2>
-  {{if .C.Types}}
-  <nav class="strip" aria-label="{{t "stats.companions_filter"}}">
-    {{template "tab" dict "URL" (printf "%s#companions" .Base) "Label" (t "stats.any_type") "Current" (not .With) "N" .C.All "Counted" true}}
-    {{range .C.Types}}{{template "tab" dict "URL" (printf "%s?with=%s#companions" $.Base .Type) "Label" (t (printf "stats.type.%s" .Type)) "Current" (eq .Type $.With) "N" .Count "Counted" true}}{{end}}
-  </nav>
-  {{end}}
-  {{with .C.People}}{{$max := (index . 0).Times}}
-  <ul class="bars companions">
-    {{range .}}
-    <li>
-      <div class="bar-head"><a href="/people/{{pid .PersonID}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
-      {{template "bar" (dict "N" .Times "Max" $max)}}
-    </li>
-    {{end}}
-  </ul>
-  {{else}}<p class="muted">{{t "stats.companions_empty"}}</p>{{end}}
-</section>
+{{/* Stats' kit: the shapes a stat takes. Numbers are in text colours;
+type colours only stand for types; every chart has its numbers in text. */}}
+
+{{/* The switch at the top of Stats: a year, with the others to pick
+from, or All time. A statsSwitch. */}}
+{{define "stats_switch"}}
+<div class="seg stats-switch">
+  <details class="menu sort-menu year-pick">
+    <summary{{if .Year}} class="on"{{end}}>{{.Shown}}{{icon "down"}}</summary>
+    <nav aria-label="{{t "stats.pick_year"}}">
+      {{range .Years}}<a href="/stats/{{.}}"{{if eq . $.Year}} aria-current="page"{{end}}>{{.}}</a>{{end}}
+    </nav>
+  </details>
+  <a href="/stats/all"{{if not .Year}} aria-current="page"{{end}}>{{t "stats.lifetime"}}</a>
+</div>
 {{end}}
 
-{{/* Board game plays: win rates, co-op and competitive apart, and the
-most played games. dict: G (store.BoardGames), Top (its first games) */}}
-{{define "stat_board_games"}}
-<ul class="tiles">
-  <li><strong>{{.G.Plays}}</strong><span>{{t "stats.tile.plays"}}</span></li>
-  {{with .G.Competitive}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_competitive" .Wins .Decided}}</span></li>{{end}}{{end}}
-  {{with .G.Coop}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_coop" .Wins .Decided}}</span></li>{{end}}{{end}}
-</ul>
-{{with .Top}}{{$max := (index . 0).Plays}}
-<h3>{{t "stats.most_played"}}</h3>
-<ul class="bars">
-  {{range .}}
+{{/* A big number, what it counts, and how it changed from the year
+before. dict: N, Label, Change, Abs (Change without its sign), Year
+(the year before; 0 to leave the change out) */}}
+{{define "stat_headline"}}
+<div class="headline">
+  <p><strong>{{.N}}</strong> {{.Label}}</p>
+  {{- if .Year}}
+  <span class="change{{if gt .Change 0}} more{{end}}">
+    {{- if gt .Change 0}}<span aria-hidden="true">↑</span> {{tn "stats.more_than" .Abs .Year}}
+    {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year}}
+    {{- else}}{{t "stats.same_as" .Year}}{{end -}}
+  </span>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* One tile of a ul.tiles: a number and what it is, a link when the
+titles behind it are a Library filter. dict: Value, Label, URL */}}
+{{define "stat_tile"}}<li>{{if .URL}}<a href="{{.URL}}">{{end}}<strong>{{.Value}}</strong><span>{{.Label}}</span>{{if .URL}}</a>{{end}}</li>{{end}}
+
+{{/* One row of ranked bars (a ul.bars): a label, linked when it stands
+for a set of titles, its number, the bar, and a meta line. dict: Label,
+URL, Value, Meta, and bar's N, Max, Track, Class */}}
+{{define "stat_bar"}}
+<li>
+  <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<span class="n">{{.Value}}</span></div>
+  {{template "bar" .}}
+  {{- with .Meta}}<p class="meta">{{.}}</p>{{end}}
+</li>
+{{end}}
+
+{{/* How scores spread over 1–10, in one neutral colour; each column
+leads to the titles with that score. dict: Columns, Label, Year (0 =
+ever) */}}
+{{define "stat_spread"}}{{$y := .Year}}
+<svg class="columns spread" viewBox="0 0 300 120" role="group" aria-label="{{.Label}}">
+  {{- range .Columns}}
+  {{- if .N}}
+  <a href="/library?score_min={{.Score}}&score_max={{.Score}}{{if $y}}&year_from={{$y}}&year_to={{$y}}{{end}}" aria-label="{{.Score}}: {{.N}}">
+    <rect class="hit" x="{{fixed .X}}" y="0" width="24" height="120"/>
+    <rect class="fill" x="{{fixed .X}}" y="{{fixed .Y}}" width="24" height="{{fixed .H}}"/>
+    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
+    <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle">{{.Score}}</text>
+  </a>
+  {{- else}}
+  <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>
+  {{- end}}
+  {{- end}}
+  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
+</svg>
+{{end}}
+
+{{/* A row of covers with a corner badge: the place in a ranking, else
+the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
+{{define "stat_covers"}}{{$ranks := .Ranks}}
+<ul class="covers">
+  {{- range .Top}}{{$top := .}}{{range .Rows}}{{$place := index $ranks .EntryID}}
   <li>
-    <div class="bar-head"><a href="/entries/{{pid .EntryID}}">{{.Title}}</a><span class="n">{{tn "year.plays" .Plays}}{{if .Decided}} · {{t "year.win_rate" (pct .Wins .Decided)}}{{end}}</span></div>
-    {{template "bar" (dict "N" .Plays "Max" $max)}}
+    <a href="/entries/{{pid .EntryID}}">
+      {{template "poster" .}}
+      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{.Score}}{{end}}</span>
+      {{if $top.Ranked}}<span class="corner" aria-hidden="true">{{t "rank.number" $place}}</span>
+      {{- else if .Score}}<span class="corner" aria-hidden="true">{{.Score}}</span>{{end}}
+    </a>
+    <span class="cover-type">{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
   </li>
-  {{end}}
-</ul>
-{{end}}
-{{end}}
-
-{{/* The most repeated items. A list of store.Repeated. */}}
-{{define "stat_repeated"}}
-<ul class="rows">
-  {{range .}}
-  <li class="row">
-    <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-    <span class="times">{{t "stats.times_x" .Times}}</span>
-    <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
-  </li>
-  {{end}}
+  {{- end}}{{end}}
 </ul>
 {{end}}
 
-{{/* A change from the year before: an int. */}}
-{{define "delta"}}{{if eq . 0}}<span class="same">{{t "stats.same"}}</span>{{else}}<span class="{{if gt . 0}}up{{else}}down{{end}}">{{t "stats.delta" .}}</span>{{end}}{{end}}
+{{/* How far along something is, and the action that gets it further.
+dict: Text, N, Max, URL, Action */}}
+{{define "stat_progress"}}
+<div class="progress">
+  <div class="bar-head"><span>{{.Text}}</span><span class="n">{{t "stats.pct" (pct .N .Max)}}</span></div>
+  {{template "bar" (dict "N" .N "Max" .Max "Track" .Max)}}
+  {{- if .URL}}
+  <p><a class="button small soft" href="{{.URL}}">{{.Action}}</a></p>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* A stat that needs more data first: what unlocks it, and where to
+get it, if anywhere. dict: Text, URL, Action */}}
+{{define "stat_not_enough"}}<p class="not-enough">{{.Text}}{{if .URL}} <a href="{{.URL}}">{{.Action}}</a>{{end}}</p>{{end}}
 
 {{/* One tab of a nav.strip, the one-row, sideways-scrolling switch
 between views of the same list (types, saved views, years, sorts).
@@ -188,3 +265,43 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+
+{{/* A person as a chip with their initial: a link to their page. dict:
+ID (a person; 0 for the user with Self), Name, and for board games Self,
+Winner, Score. */}}
+{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
+{{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
+
+{{/* What the library already has that looks like the search: rows
+   that open it. Page data with Local. */}}
+{{define "add_local"}}
+<section id="local">
+{{with .Local}}
+<h2 class="label">{{t "add.in_library"}}</h2>
+<ul class="rows">
+  {{range .}}
+  <li class="row">
+    {{template "thumb" .Work.CoverPath}}
+    <span class="row-main">
+      <a class="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+</section>
+{{end}}
+
+{{/* The by-hand form's caution: titles in the library like the one
+   typed. A list of entries. */}}
+{{define "add_similar"}}
+<div id="similar">
+{{with .}}
+<div class="warning similar">
+  <p class="warn-title">{{icon "info"}}{{t "add.similar"}}</p>
+  <ul>{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</li>{{end}}</ul>
+</div>
+{{end}}
+</div>
+{{end}}

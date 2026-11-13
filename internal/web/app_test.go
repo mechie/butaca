@@ -196,7 +196,7 @@ func TestCoreLoop(t *testing.T) {
 		t.Errorf("after finish: %s", loc)
 	}
 	home = c.get("/")
-	contains(t, "home after finishing", home, "Recently finished", "The Long Orbit", "Oct 2026")
+	contains(t, "home after finishing", home, "Recently finished", "The Long Orbit, Score 9")
 	lacks(t, "home after finishing", home, "/finish")
 
 	item := c.get(entry)
@@ -213,9 +213,9 @@ func TestCoreLoop(t *testing.T) {
 	}
 
 	// Library, year view and people.
-	contains(t, "library", c.get("/library?type=book&finished_from=2026"), "The Long Orbit", "1 item")
+	contains(t, "library", c.get("/library?type=book&finished_from=2026"), "The Long Orbit", "1 title")
 	lacks(t, "library filtered", c.get("/library?type=game"), "The Long Orbit")
-	contains(t, "year", c.get("/year/2026"), "The Long Orbit", "Book")
+	contains(t, "year", c.get("/library?year_from=2026&year_to=2026&sort=type"), "The Long Orbit", "Books")
 	people := c.get("/people")
 	contains(t, "people", people, "Sam", "Jordan", "Riley")
 	samURL := regexp.MustCompile(`/people/`+idRE).FindAllString(people, -1)
@@ -247,11 +247,9 @@ func TestEditAndTrash(t *testing.T) {
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
 
-	// Editing needs the explicit Edit step: no edit links on the plain page.
+	// Each pass has its own edit link; deleting is in the item's menu.
 	item := c.get(entry)
-	lacks(t, "item page", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
-	item = c.get(entry + "?edit=1")
-	contains(t, "item page in edit mode", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
+	contains(t, "item page", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
 
 	// Edit the pass; a finish before the start is refused with a message.
 	w := c.req(http.MethodPost, "/passes/"+c.id(1)+"/edit", form("status", "done", "started_y", "2025", "finished_y", "2024"))
@@ -272,7 +270,7 @@ func TestEditAndTrash(t *testing.T) {
 		t.Errorf("trashed entry: %d", w.Code)
 	}
 	trash := c.get("/trash")
-	contains(t, "trash", trash, "Northbound", "Item")
+	contains(t, "trash", trash, "Northbound", "Title")
 	id := strings.TrimPrefix(entry, "/entries/")
 	c.post("/trash/restore", form("kind", "entry", "id", id))
 	contains(t, "restored", c.get(entry), "Northbound", ">7<")
@@ -285,14 +283,14 @@ func TestEditAndTrash(t *testing.T) {
 	lacks(t, "trashed pass", trash, "2024-06-27")
 }
 
-func TestDuplicateWarning(t *testing.T) {
+func TestSimilarInLibrary(t *testing.T) {
 	c := newClient(t)
-	c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
-	w := c.req(http.MethodPost, "/add", form("type", "game", "title", "tidebreaker", "then", "backlog"))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "You already have") {
-		t.Fatalf("no duplicate warning: %d", w.Code)
-	}
-	c.post("/add", form("type", "game", "title", "tidebreaker", "then", "backlog", "confirm", "1"))
+	tide := c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
+	// Adding it by hand shows what's like it, and doesn't stand in the way.
+	contains(t, "add page", c.get("/add?type=game&q=tidebreaker"), "Similar in your library", `href="`+tide+`">Tidebreaker</a>`)
+	contains(t, "as it's typed", c.get("/add/local?type=game&q=tide"), "In your library", `href="`+tide+`">Tidebreaker</a>`)
+	lacks(t, "another type", c.get("/add/local?type=book&q=tide"), "Tidebreaker")
+	c.post("/add", form("type", "game", "title", "tidebreaker", "then", "backlog"))
 	contains(t, "backlog", c.get("/backlog?type=game"), "Tidebreaker", "tidebreaker")
 }
 
@@ -340,11 +338,8 @@ func TestBacklogPage(t *testing.T) {
 	lacks(t, "type strip", all, `href="/backlog?type=movie"`)
 	contains(t, "empty type", c.get("/backlog?type=movie"), `aria-current="page" href="/backlog?type=movie">Movies <span class="n">0</span>`)
 
-	// All types reorder too, on the backlog and on home's up next: up and
-	// down step over every row.
-	for _, page := range []string{all, c.get("/")} {
-		contains(t, "reorder all types", page, "data-reorder", book+`/move"`)
-	}
+	// All types reorder too: up and down step over every row.
+	contains(t, "reorder all types", all, "data-reorder", book+`/move"`)
 	if loc := c.post(book+"/move", form("move", "up", "back", "/")); loc != "/" {
 		t.Errorf("back to %s", loc)
 	}
@@ -366,9 +361,9 @@ func TestShowSeasons(t *testing.T) {
 		t.Fatal("first unwatched season not preselected")
 	}
 	c.post(entry+"/log", form("season", s1[1], "status", "done", "finished_y", "2024"))
-	contains(t, "after S1", c.get("/library?open_seasons=1"), "0 items")
+	contains(t, "after S1", c.get("/library?open_seasons=1"), "0 titles")
 	c.post(entry+"/seasons", form())
-	contains(t, "added season", c.get(entry), "Paper Moons S3", "1/3 seasons")
+	contains(t, "added season", c.get(entry), "Paper Moons S3", "1 of 3 done")
 }
 
 func TestPeoplePages(t *testing.T) {
@@ -398,16 +393,22 @@ func TestLocale(t *testing.T) {
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
-	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `href="/backlog">Pendents</a>`)
+	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `<span>Pendents</span>`)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
 	c.post(e+"/log", form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "12", "hours", "12,5"))
 	contains(t, "Catalan item", c.get(e), "acabat: 12 d&#39;oct. 2026", "12,5 h", "Acabat")
 	settings := c.get("/settings")
-	contains(t, "Catalan settings", settings, `<option value="">El mateix que el navegador</option>`, `<option value="ca">Català</option>`)
-	lacks(t, "Catalan settings", settings, "selected")
+	contains(t, "Catalan settings", settings, `value="" checked><span>Automàtic</span>`, `value="ca"><span>Català</span>`, `name="theme" value="" checked`)
+	lacks(t, "Catalan settings", settings, `<html lang="ca" data-theme`)
 	c.post("/settings", form("locale", "en"))
 	contains(t, "after choosing English", c.get("/"), `<html lang="en"`)
-	contains(t, "English settings", c.get("/settings"), `<option value="en" selected>English</option>`)
+	contains(t, "English settings", c.get("/settings"), `value="en" checked><span>English</span>`)
+	c.post("/settings", form("locale", "en", "theme", "dark"))
+	contains(t, "dark theme", c.get("/settings"), `<html lang="en" data-theme="dark"`, `name="theme" value="dark" checked`)
+	c.post("/settings", form("locale", "en"))
+	contains(t, "a form without a theme keeps it", c.get("/"), `data-theme="dark"`)
+	c.post("/settings", form("locale", "en", "theme", "sepia"))
+	lacks(t, "unknown theme follows the device", c.get("/"), `data-theme`)
 	c.post("/settings", form("locale", ""))
 	contains(t, "back to the browser's", c.get("/"), `<html lang="ca"`)
 	c.post("/settings", form("locale", "en"))
@@ -516,7 +517,7 @@ func TestTimeZone(t *testing.T) {
 	pass := regexp.MustCompile(`/passes/` + idRE + `/finish`).FindString(c.get("/"))
 	c.post(pass, form("score", "8"))
 	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
-	if loc := c.req(http.MethodGet, "/year", nil); !strings.Contains(loc.Body.String(), "<h1>2027</h1>") {
+	if loc := c.req(http.MethodGet, "/stats", nil); !strings.Contains(loc.Body.String(), `<a href="/stats/2027" aria-current="page">`) {
 		t.Error("year view defaults to the server's year")
 	}
 
@@ -542,14 +543,27 @@ func TestBoardGamePlays(t *testing.T) {
 	c := newClient(t)
 	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
 	item := c.get(e)
-	contains(t, "board game page", item, "Log a play", `name="date_y" value="2026"`, `name="date_d" value="24"`)
-	lacks(t, "board game page", item, "Log as finished")
-	c.post(e+"/plays", form("date_y", "2026", "date_m", "10", "date_d", "1", "outcome", "competitive", "played", "1", "won", "1", "my_score", "82", "players", "Sam"))
-	c.post(e+"/plays", form("date_y", "2026", "outcome", "competitive", "played", "1", "players", "Sam, Jordan", "winners", "Jordan"))
+	contains(t, "board game page", item, "Log a play", `name="date" value="2026-10-24"`)
+	lacks(t, "board game page", item, "Log as finished", `name="player"`)
+	c.post(e+"/plays", form("date", "2026-10-01", "outcome", "competitive", "played", "1", "won", "1", "my_score", "82", "players", "Sam"))
+	c.post(e+"/plays", form("date", "2026-10-02", "outcome", "competitive", "played", "1", "players", "Sam, Jordan", "others_won", "1"))
 	c.post(e+"/score", form("score", "7"))
 	item = c.get(e)
-	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", "(82)", "Jordan</a> 🏆", ">7<")
-	contains(t, "year", c.get("/year/2026"), "Harbor Lights", "2 plays · won 50%")
+	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", `<span class="muted">82</span>`, `Jordan<svg class="icon icon-trophy"`, ">7<")
+	// Who it was played with become rows, most played first; the latest
+	// play's players start included. A row's Won marks that player alone.
+	contains(t, "player rows", item, `name="player" value="Sam" checked`, `name="player" value="Jordan" checked`, `name="winner" value="Sam"`)
+	if strings.Index(item, `name="player" value="Sam"`) > strings.Index(item, `name="player" value="Jordan"`) {
+		t.Error("Jordan's row comes before Sam's, who played more")
+	}
+	c.post(e+"/plays", form("date", "2026-10-20", "outcome", "competitive", "played", "1", "player", "Sam", "winner", "Sam", "players", "Robin"))
+	item = c.get(e)
+	contains(t, "rows' play", item, `Sam<svg class="icon icon-trophy"`, `name="player" value="Robin" checked`, `name="player" value="Jordan">`)
+	lacks(t, "rows' play", item, `Robin<svg class="icon icon-trophy"`)
+	if w := c.req(http.MethodPost, e+"/plays", form("date", "2026-13-01", "outcome", "competitive")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("bad date: %d", w.Code)
+	}
+	contains(t, "year", c.get("/stats/2026"), "Harbor Lights", "3 plays", "won 33%")
 	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "draw")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("bad outcome: %d", w.Code)
 	}
@@ -562,7 +576,7 @@ func TestBoardGamePlays(t *testing.T) {
 	contains(t, "confirm", c.get(del), "Delete this play?")
 	c.post(del, form("back", e))
 	contains(t, "trash", c.get("/trash"), "Harbor Lights", "Play")
-	contains(t, "year after delete", c.get("/year/2026"), "1 play · won")
+	contains(t, "year after delete", c.get("/stats/2026"), "2 plays<")
 }
 
 func TestLiveEvent(t *testing.T) {
@@ -571,8 +585,8 @@ func TestLiveEvent(t *testing.T) {
 	contains(t, "log sheet", c.get(e+"/log?status=done"), `name="venue"`, `name="city"`, `name="performers"`)
 	c.post(e+"/log", form("status", "done", "finished_y", "2025", "finished_m", "5", "finished_d", "3", "venue", "Teatro Azul", "city", "Lisbon"))
 	contains(t, "item", c.get(e), "Teatro Azul", "Lisbon")
-	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 item")
-	contains(t, "other city", c.get("/library?city=Chicago"), "0 items")
+	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 title")
+	contains(t, "other city", c.get("/library?city=Chicago"), "0 titles")
 }
 
 func TestSavedViews(t *testing.T) {
@@ -585,17 +599,17 @@ func TestSavedViews(t *testing.T) {
 		t.Fatalf("saved to %s", loc)
 	}
 	page := c.get(loc)
-	contains(t, "current view", page, `aria-current="page" href="/library?status=backlog&amp;type=game">Game backlog</a>`, "Quiet Valley")
+	contains(t, "current view", page, `aria-current="page" href="/library?status=backlog&amp;type=game"><svg`, "Game backlog</a>", "Quiet Valley")
 	if strings.Contains(page, "The Long Orbit") {
 		t.Error("the view isn't filtered")
 	}
 	// The same filters in another order are the same view.
 	contains(t, "same view", c.get("/library?type=game&status=backlog&dir=desc"), `aria-current="page"`)
-	contains(t, "other page", c.get("/library"), `href="/library?status=backlog&amp;type=game">Game backlog</a>`)
+	contains(t, "other page", c.get("/library"), `href="/library?status=backlog&amp;type=game"><svg`)
 	// Saving under the same name replaces the query.
 	// A–Z is title's default order, so dir=asc isn't kept.
 	c.post("/views", form("name", "game backlog", "query", "type=book&sort=title&dir=asc"))
-	contains(t, "replaced", c.get("/library"), `href="/library?sort=title&amp;type=book">Game backlog</a>`)
+	contains(t, "replaced", c.get("/library"), `href="/library?sort=title&amp;type=book"><svg`)
 	page = c.get("/library?type=book&sort=title")
 	m := regexp.MustCompile(`href="(/views/` + idRE + `/delete)"`).FindStringSubmatch(page)
 	if m == nil {
@@ -675,5 +689,28 @@ func TestCollectionsPages(t *testing.T) {
 	contains(t, "trash", c.get("/trash"), "Orbit novels")
 	if w := c.as("robin@example.com").req(http.MethodGet, coll, nil); w.Code != http.StatusNotFound {
 		t.Errorf("other user: %d", w.Code)
+	}
+}
+
+func TestLibraryGroupsAndCounts(t *testing.T) {
+	c := newClient(t)
+	c.post("/add", form("type", "game", "title", "Copper Kite", "then", "backlog"))
+	c.post("/add", form("type", "book", "title", "Ash Garden", "then", "backlog"))
+	e := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "Brine Tower", "then", "start")), "/log?status=in_progress")
+	c.post(e+"/log", form("status", "in_progress"))
+
+	// Sort by type: a heading per type, in the types' order, with a count.
+	byType := c.get("/library?sort=type")
+	contains(t, "grouped", byType, `<h2 class="group">Books <span class="muted">· 2</span></h2>`, `<h2 class="group">Games <span class="muted">· 1</span></h2>`)
+	if strings.Index(byType, "Books") > strings.Index(byType, "Games") {
+		t.Error("books should come before games")
+	}
+	// Statuses: any of the ones picked, each a chip that removes it.
+	both := c.get("/library?status=backlog&status=in_progress&type=book")
+	contains(t, "two statuses", both, "Ash Garden", "Brine Tower", `href="/library?status=in_progress&amp;type=book"`)
+	lacks(t, "two statuses", both, "Copper Kite")
+	// The sheet's button counts as the filters change.
+	if got := c.get("/library?status=backlog&count=1"); got != "Show 2 titles" {
+		t.Errorf("count: %q", got)
 	}
 }

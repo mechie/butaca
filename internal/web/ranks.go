@@ -60,7 +60,7 @@ func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
 	for i, row := range ranked {
 		places[i] = place{row, i + 1}
 	}
-	s.render(w, r, http.StatusOK, "ranking", "year", "", map[string]any{
+	s.render(w, r, http.StatusOK, "ranking", "stats", "", map[string]any{
 		"Year": year, "Type": typ, "Ranked": places, "Others": others, "URL": rankingURL(year, typ),
 	})
 }

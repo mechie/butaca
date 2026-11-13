@@ -94,14 +94,27 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		data["Entry"] = e
 	} else {
 		data["Work"], data["Page"] = work, resultPage(work.Source, work.Type, work.ID, work.URL)
+		data["Thumb"] = s.thumbURL(work.Source, work.CoverURL)
 	}
 	names, err := s.store.PeopleNames(r.Context(), userID(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	data["PeopleNames"] = names
+	people, err := s.store.People(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	data["PeopleNames"], data["Recommenders"] = names, topRecommenders(people)
 	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
+}
+
+// topRecommenders are the people who recommend the most, to pick from.
+func topRecommenders(people []store.PersonSummary) []store.PersonSummary {
+	people = slices.DeleteFunc(people, func(p store.PersonSummary) bool { return p.Recommended == 0 })
+	slices.SortStableFunc(people, func(a, b store.PersonSummary) int { return b.Recommended - a.Recommended })
+	return people[:min(len(people), 6)]
 }
 
 // animeFor returns AniList and its entry for a TMDB show or film that is
@@ -159,8 +172,9 @@ func shareSearchURL(typ, title, link string) string {
 	return "/add?" + v.Encode()
 }
 
-// shareSave adds a provider work to the backlog with its recommendation,
-// in one step, and opens it.
+// shareSave adds a provider work with its recommendation, in one step:
+// to the backlog unless it's started or finished, then goes where the
+// button says.
 func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	typ, id := f.Get("type"), f.Get("id")
@@ -177,7 +191,8 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusBadGateway, "message", "add", "share.title", map[string]any{"Message": providerProblem(err)})
 		return
 	}
-	added, err := s.addFetched(r, src, typ, work, true)
+	then := f.Get("then")
+	added, err := s.addFetched(r, src, typ, work, then != afterStart && then != afterDone)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -186,16 +201,23 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	seeOther(w, r, s.entryURL(added.EntryID))
+	s.afterAdd(w, r, added, then)
 }
 
 // addRecommender records the share form's "Recommended by", if filled.
 func (s *server) addRecommender(r *http.Request, entryID int64) error {
 	f := r.PostForm
-	if len(store.SplitNames(f.Get("people"))) == 0 && strings.TrimSpace(f.Get("free_text")) == "" {
+	names := recommenders(f)
+	if len(store.SplitNames(names)) == 0 && strings.TrimSpace(f.Get("free_text")) == "" {
 		return nil
 	}
-	return s.store.AddRecommendation(r.Context(), userID(r), entryID, f.Get("people"), f.Get("free_text"), f.Get("note"), "")
+	return s.store.AddRecommendation(r.Context(), userID(r), entryID, names, f.Get("free_text"), f.Get("note"), "")
+}
+
+// recommenders are the names a recommendation form gives: the people
+// picked (person) and anyone typed in (people).
+func recommenders(f url.Values) string {
+	return strings.Join(append(slices.Clone(f["person"]), f.Get("people")), ", ")
 }
 
 // sharedExternalIDs is what a custom work added from a shared link keeps

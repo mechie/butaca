@@ -3,19 +3,21 @@ package web
 import (
 	"cmp"
 	"net/http"
-	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/mechie/butaca/internal/store"
 )
 
 // Thresholds below which a score stat says there aren't enough scores
-// yet instead of showing numbers that would mislead.
+// yet instead of showing numbers that would mislead, and how much of a
+// list a section shows.
 const (
 	minSpreadScores    = 10 // scored items for the score spread
 	minRecommendScored = 3  // scored picks for a recommender's average
-	statsListLimit     = 10 // rows in a top-N list
-	stalledLimit       = 20
+	statsListLimit     = 5  // people and games in a year's review
+	stalledShown       = 4  // stalled passes before "All N"
+	topPerType         = 1  // covers in a type's best of the year
 )
 
 // segment is one type's part of a year's stacked bar, in the bar's
@@ -94,23 +96,33 @@ func presentTypes(years []store.YearVolume) []string {
 	return out
 }
 
-// companionType reads the companions filter ("with"); "" is every type.
-func companionType(q url.Values) string {
-	if t := q.Get("with"); inList(t, store.WorkTypes) {
-		return t
-	}
-	return ""
+// statsSwitch is the switch at the top of Stats: a year (Year, 0 on All
+// time), with the years to pick from, newest first.
+type statsSwitch struct {
+	Year  int
+	Shown int // the year on the switch: Year, or this year on All time
+	Years []int
 }
 
-func (s *server) stats(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
-	with := companionType(r.URL.Query())
-	vol, err := s.store.Volume(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
+func newStatsSwitch(vol store.Volume, year, today int) statsSwitch {
+	sw := statsSwitch{Year: year, Shown: cmp.Or(year, today)}
+	for _, y := range vol.Years {
+		sw.Years = append(sw.Years, y.Year)
 	}
-	companions, err := s.store.Companions(ctx, u, with, 0, statsListLimit)
+	for _, y := range []int{today, sw.Shown} {
+		if !slices.Contains(sw.Years, y) {
+			sw.Years = append(sw.Years, y)
+		}
+	}
+	slices.SortFunc(sw.Years, func(a, b int) int { return cmp.Compare(b, a) })
+	return sw
+}
+
+// statsAll is Stats over all time: totals, each year by type, how
+// recommendations went, and what has stalled.
+func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	vol, err := s.store.Volume(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -120,38 +132,8 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	repeatYears, repeatAll, err := s.store.RepeatShares(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	repeated, err := s.store.MostRepeated(ctx, u, 0, statsListLimit)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	games, err := s.store.BoardGames(ctx, u, 0)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	coverage, err := s.store.ScoreCoverage(ctx, u, 0)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	spread, scored, err := s.store.ScoreSpread(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	backlog, err := s.store.BacklogCounts(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	stalledBefore := s.today(r).Year() - store.StalledYears
-	stalled, err := s.store.Stalled(ctx, u, stalledBefore)
+	today := s.today(r).Year()
+	stalled, err := s.store.Stalled(ctx, u, today-store.StalledYears)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -162,74 +144,47 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		recMax = max(recMax, rec.Recommended)
 		recAverages = recAverages || rec.Scored >= minRecommendScored
 	}
-	lifeMax := 0
-	for _, t := range vol.Lifetime {
-		lifeMax = max(lifeMax, t.Count)
-	}
-	backlogMax := 0
-	for _, t := range backlog {
-		backlogMax = max(backlogMax, t.Count)
-	}
-	playMax := 0
-	for _, y := range games.Years {
-		playMax = max(playMax, y.Plays)
-	}
-	gamesTop := games.Games
-	if len(gamesTop) > statsListLimit {
-		gamesTop = gamesTop[:statsListLimit]
-	}
 	stalledAll := len(stalled)
-	if len(stalled) > stalledLimit {
-		stalled = stalled[:stalledLimit]
+	if r.URL.Query().Get("stalled") != "all" && len(stalled) > stalledShown {
+		stalled = stalled[:stalledShown]
 	}
 	var firstYear, lastYear int
 	if n := len(vol.Years); n > 0 {
 		firstYear, lastYear = vol.Years[n-1].Year, vol.Years[0].Year
 	}
 
-	s.render(w, r, http.StatusOK, "stats", "more", "stats.title", map[string]any{
-		"Volume": vol, "YearBars": yearBars(vol.Years), "VolumeTypes": presentTypes(vol.Years), "LifetimeMax": lifeMax,
+	s.render(w, r, http.StatusOK, "stats_all", "stats", "stats.title", map[string]any{
+		"Switch": newStatsSwitch(vol, 0, today), "Today": today,
+		"Volume": vol, "YearBars": yearBars(vol.Years), "VolumeTypes": presentTypes(vol.Years),
 		"FirstYear": firstYear, "LastYear": lastYear,
-		"Companions": companions, "With": with,
 		"Recommenders": recs, "RecommendMax": recMax, "RecommendAverages": recAverages, "MinRecommendScored": minRecommendScored,
-		"RepeatYears": repeatYears, "RepeatAll": repeatAll, "Repeated": repeated,
-		"Games": games, "GamesTop": gamesTop, "PlayMax": playMax,
-		"Coverage": coverage, "Spread": spreadColumns(spread), "Scored": scored, "MinSpread": minSpreadScores,
-		"Backlog": backlog, "BacklogMax": backlogMax,
-		"Stalled": stalled, "StalledAll": stalledAll, "StalledBefore": stalledBefore,
+		"Stalled": stalled, "StalledAll": stalledAll,
 	})
 }
 
-// typeChange is a type's count in a year and the year before.
-type typeChange struct {
-	Type   string
-	N      int
-	Before int
-	Shows  int
-}
-
-// Delta is the change from the year before.
-func (c typeChange) Delta() int { return c.N - c.Before }
-
 // topItems is a type's best of a year: its ranking's top, else its best
-// scored items.
+// scored items; no rows when it has neither.
 type topItems struct {
 	Type   string
 	Ranked bool
 	Rows   []store.Row
 }
 
-const topPerType = 3
-
-// yearTop picks up to topPerType items per type from a year's rows
-// (sorted by type, best score first), using the year's ranking where the
-// type has one.
-func yearTop(rows []store.Row, ranks map[int64]int) []topItems {
+// yearTop picks up to topPerType items for each of types from a year's
+// rows (sorted by type, best score first), using the year's ranking
+// where the type has one.
+func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
+	groups := groupByType(rows)
 	var out []topItems
-	for _, g := range groupByType(rows) {
-		t := topItems{Type: g.Type}
+	for _, typ := range types {
+		t := topItems{Type: typ}
+		i := slices.IndexFunc(groups, func(g group) bool { return g.Type == typ })
+		if i < 0 {
+			out = append(out, t)
+			continue
+		}
 		var ranked []store.Row
-		for _, r := range g.Rows {
+		for _, r := range groups[i].Rows {
 			if _, ok := ranks[r.EntryID]; ok {
 				ranked = append(ranked, r)
 			}
@@ -238,7 +193,7 @@ func yearTop(rows []store.Row, ranks map[int64]int) []topItems {
 			sortByRank([]group{{Rows: ranked}}, ranks)
 			t.Ranked, t.Rows = true, ranked
 		} else {
-			for _, r := range g.Rows {
+			for _, r := range groups[i].Rows {
 				if r.Score != 0 {
 					t.Rows = append(t.Rows, r)
 				}
@@ -247,41 +202,35 @@ func yearTop(rows []store.Row, ranks map[int64]int) []topItems {
 		if len(t.Rows) > topPerType {
 			t.Rows = t.Rows[:topPerType]
 		}
-		if len(t.Rows) > 0 {
-			out = append(out, t)
-		}
+		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b topItems) int {
-		return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
-	})
 	return out
 }
 
+// statsYear is a year in review: /stats is this year's.
 func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	year, ok := pathYear(r)
-	if !ok {
-		s.notFound(w, r)
-		return
+	today := s.today(r).Year()
+	year := today
+	if r.PathValue("year") != "" {
+		y, ok := pathYear(r)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		year = y
 	}
-	with := companionType(r.URL.Query())
 	vol, err := s.store.Volume(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	this, before := vol.Year(year), vol.Year(year-1)
-	var changes []typeChange
-	for _, t := range store.WorkTypes {
-		c := typeChange{Type: t, N: this.Count(t), Before: before.Count(t)}
-		for _, tc := range this.Types {
-			if tc.Type == t {
-				c.Shows = tc.Shows
-			}
-		}
-		if c.N != 0 || c.Before != 0 {
-			changes = append(changes, c)
-		}
+	byType := slices.Clone(this.Types)
+	slices.SortStableFunc(byType, func(a, b store.TypeCount) int { return cmp.Compare(b.Count, a.Count) })
+	types := make([]string, len(byType))
+	for i, t := range byType {
+		types[i] = t.Type
 	}
 	rows, err := s.store.Year(ctx, u, year)
 	if err != nil {
@@ -293,7 +242,7 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	companions, err := s.store.Companions(ctx, u, with, year, statsListLimit)
+	companions, err := s.store.Companions(ctx, u, "", year, statsListLimit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -314,17 +263,17 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 			share = y
 		}
 	}
-	repeated, err := s.store.MostRepeated(ctx, u, year, statsListLimit)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	games, err := s.store.BoardGames(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	coverage, err := s.store.ScoreCoverage(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	spread, spreadN, err := s.store.ScoreSpread(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -338,20 +287,39 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	if len(gamesTop) > statsListLimit {
 		gamesTop = gamesTop[:statsListLimit]
 	}
-	years := []int{}
-	for _, y := range vol.Years {
-		years = append(years, y.Year)
+	maxType := 0
+	if len(byType) > 0 {
+		maxType = byType[0].Count
 	}
-	if !inInts(year, years) {
-		years = append(years, year)
+	top := yearTop(rows, ranks, types)
+	hasTop := slices.ContainsFunc(top, func(t topItems) bool { return len(t.Rows) > 0 })
+	delta, changeYear := this.Total-before.Total, 0
+	if before.Total > 0 {
+		changeYear = year - 1
 	}
-	s.render(w, r, http.StatusOK, "stats_year", "more", "", map[string]any{
-		"Year": year, "Years": years, "SoFar": year == s.today(r).Year(), "Total": this.Total, "TotalBefore": before.Total,
-		"TotalDelta": this.Total - before.Total, "PrevYear": year - 1,
-		"Changes": changes, "Top": yearTop(rows, ranks),
-		"Companions": companions, "With": with, "NewPeople": newPeople,
-		"Share": share, "Repeated": repeated,
+	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", map[string]any{
+		"Switch": newStatsSwitch(vol, year, today), "Year": year, "SoFar": year == today,
+		"Total": this.Total, "TotalDelta": delta, "DeltaAbs": max(delta, -delta), "ChangeYear": changeYear,
+		"ByType": byType, "MaxType": maxType, "Top": top, "HasTop": hasTop, "Ranks": ranks,
+		"Companions": companions.People, "NewPeople": newPeople,
+		"Share": share,
 		"Games": games, "GamesTop": gamesTop,
+		"Won": games.Competitive.Wins + games.Coop.Wins, "Decided": games.Competitive.Decided + games.Coop.Decided,
 		"Finished": finished, "Scored": scored,
+		"Spread": spreadColumns(spread), "SpreadN": spreadN, "MinSpread": minSpreadScores,
 	})
+}
+
+// yearMoved sends the old year pages to Stats, which took them over.
+func (s *server) yearMoved(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("year") == "" {
+		seeOther(w, r, "/stats")
+		return
+	}
+	year, ok := pathYear(r)
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	seeOther(w, r, "/stats/"+strconv.Itoa(year))
 }

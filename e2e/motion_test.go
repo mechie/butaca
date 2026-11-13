@@ -76,7 +76,7 @@ func TestMenuOverPage(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/")
 	s.tap(`details.menu summary`)
-	for _, p := range []string{"/stats", "/rate", "/people", "/collections", "/trash", "/settings"} {
+	for _, p := range []string{"/people", "/collections", "/trash", "/settings"} {
 		s.reach(`details.menu a[href="` + p + `"]`)
 	}
 }

@@ -32,9 +32,9 @@ func TestQuickRating(t *testing.T) {
 	log("book", "The Long Orbit", form("status", "dropped", "started_y", "2025"))
 	scored := log("book", "Orbit's End", form("status", "done", "finished_y", "2022", "score", "7"))
 
-	contains(t, "home", c.get("/"), "3 finished items have no score.", `href="/rate"`)
+	contains(t, "home", c.get("/"), "3 finished without a score", `href="/rate"`)
 	contains(t, "menu", c.get("/library"), `href="/rate"`)
-	contains(t, "year page", c.get("/year/2024"), `href="/rate?year=2024"`)
+	contains(t, "year in review", c.get("/stats/2024"), `href="/rate?year=2024"`)
 
 	// Newest first: the book given up in 2025.
 	page := c.get("/rate")
@@ -79,7 +79,7 @@ func TestQuickRating(t *testing.T) {
 
 	// Board games are scored on the entry.
 	game := c.post("/add", form("type", "board_game", "title", "Tidebreaker", "then", "none"))
-	c.post(game+"/plays", form("date_y", "2026", "date_m", "3", "outcome", "coop_win", "played", "1"))
+	c.post(game+"/plays", form("date", "2026-03", "outcome", "coop_win", "played", "1"))
 	page = c.get("/rate?type=board_game")
 	contains(t, "board game card", page, "Tidebreaker", "1 play", "last played Mar 2026")
 	c.post("/rate", form("card", cardKey(t, page), "score", "8", "type", "board_game"))

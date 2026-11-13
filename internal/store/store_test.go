@@ -113,11 +113,11 @@ func TestEntriesAndPasses(t *testing.T) {
 		t.Errorf("season added again: %+v", e.Seasons)
 	}
 
-	if dups := must[[]Entry](t)(s.Duplicates(ctx, u, "show", "paper moons")); len(dups) != 1 {
-		t.Errorf("duplicates %v", dups)
+	if dups := must[[]Entry](t)(s.Similar(ctx, u, "show", "paper moons", 3)); len(dups) != 1 {
+		t.Errorf("similar %v", dups)
 	}
-	if dups := must[[]Entry](t)(s.Duplicates(ctx, other, "show", "paper moons")); len(dups) != 0 {
-		t.Errorf("another user's duplicates %v", dups)
+	if dups := must[[]Entry](t)(s.Similar(ctx, other, "show", "paper moons", 3)); len(dups) != 0 {
+		t.Errorf("another user's similar %v", dups)
 	}
 
 	// Another user can't see or touch this entry.
@@ -169,18 +169,18 @@ func TestEntriesAndPasses(t *testing.T) {
 	}
 
 	// Quick finish with a score; ongoing is cleared.
-	check(t, s.FinishPass(ctx, u, p2, "2024-12", 7))
+	check(t, s.FinishPass(ctx, u, p2, Finish{Finished: "2024-12", Score: 7}))
 	p = must[Pass](t)(s.Pass(ctx, u, p2))
 	if p.Status != "done" || p.Finished != "2024-12" || p.Score != 7 || p.Ongoing {
 		t.Errorf("finished pass %+v", p)
 	}
 	// Finishing "this month" a pass started later in the month keeps it valid.
 	p3 := must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "in_progress", Started: "2026-10-20"}))
-	check(t, s.FinishPass(ctx, u, p3, "2026-10", 0))
+	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10" {
 		t.Errorf("finished %q", p.Finished)
 	}
-	check(t, s.FinishPass(ctx, u, p3, "2026-09", 0))
+	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-09"}))
 	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10-20" {
 		t.Errorf("finished before start became %q", p.Finished)
 	}
@@ -428,8 +428,12 @@ func TestLibraryFilters(t *testing.T) {
 		{"Q1 books finished 2023–2026 by score", Filter{Types: []string{"book"}, FinishedFrom: 2023, FinishedTo: 2026, Desc: true},
 			[]string{"The Long Orbit", "Salt and Static"}},
 		{"Q2 consumed in 2025", Filter{YearFrom: 2025, YearTo: 2025, Sort: "title"}, []string{"Iron Garden", "Tidebreaker"}},
-		{"Q3 game backlog", Filter{Types: []string{"game"}, Status: "backlog", Sort: "title"}, []string{"Quiet Valley", "Starfall Tactics"}},
-		{"Q4 in progress", Filter{Status: "in_progress", Sort: "title"}, []string{"Iron Garden", "Tidebreaker"}},
+		{"Q3 game backlog", Filter{Types: []string{"game"}, Statuses: []string{"backlog"}, Sort: "title"}, []string{"Quiet Valley", "Starfall Tactics"}},
+		{"Q4 in progress", Filter{Statuses: []string{"in_progress"}, Sort: "title"}, []string{"Iron Garden", "Tidebreaker"}},
+		{"any of two statuses", Filter{Types: []string{"game"}, Statuses: []string{"in_progress", "backlog"}, Sort: "title"},
+			[]string{"Quiet Valley", "Starfall Tactics", "Tidebreaker"}},
+		{"by type, best first in each", Filter{Sort: "type"}, []string{"Northbound", "Paper Moons", "A Quiet Engine",
+			"The Long Orbit", "Salt and Static", "Iron Garden", "Hollow Lanterns", "Quiet Valley", "Starfall Tactics", "Tidebreaker"}},
 		{"Q5 recommended by Sam", Filter{Recommender: id("Sam")}, []string{"Northbound"}},
 		{"Q6 with Sam in 2024", Filter{Companion: id("Sam"), YearFrom: 2024, YearTo: 2024, Types: []string{"movie", "show"}, Sort: "title"},
 			[]string{"Northbound", "Paper Moons"}},

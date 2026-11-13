@@ -1,0 +1,100 @@
+package web
+
+import (
+	"regexp"
+	"testing"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/store"
+)
+
+func TestSeasonsOf(t *testing.T) {
+	works := []store.Work{
+		{ID: 1, ReleaseDate: "2020"}, {ID: 2, ReleaseDate: "2022-03-01"}, {ID: 3, ReleaseDate: "2026"},
+		{ID: 4, ReleaseDate: "2027-01"}, {ID: 5, IsCustom: true},
+	}
+	// Newest first, as the store lists them.
+	passes := []store.Pass{
+		{ID: 16, SeasonID: 3, Status: "in_progress", Ongoing: true},
+		{ID: 15, SeasonID: 2, Status: "paused"},
+		{ID: 14, SeasonID: 1, Status: "done"},
+		{ID: 13, SeasonID: 1, Status: "dropped"},
+		{ID: 12, SeasonID: 1, Status: "done", Score: 8},
+		{ID: 11, SeasonID: 1, Status: "done", Score: 6, IsRepeat: true},
+		{ID: 10, Status: "done", Score: 9},
+	}
+	got := seasonsOf(works, passes, fuzzy.Date("2026-11-13"))
+	type row struct {
+		pass                int64
+		score, rewatches    int
+		watching, announced bool
+		removable           bool
+	}
+	want := []row{
+		{pass: 14, score: 8, rewatches: 3},
+		{pass: 15, watching: true},
+		{pass: 16},
+		{announced: true},
+		{removable: true},
+	}
+	for i, se := range got {
+		r := row{score: se.Score, rewatches: se.Rewatches, watching: se.Watching(), announced: se.Announced, removable: se.Removable}
+		if se.Pass != nil {
+			r.pass = se.Pass.ID
+		}
+		if r != want[i] {
+			t.Errorf("season %d: %+v, want %+v", i+1, r, want[i])
+		}
+	}
+	if again := watchAgain(got); len(again) != 1 || again[14] != 1 {
+		t.Errorf("watch again %v, want the first season's latest pass", again)
+	}
+}
+
+// A season's row ends in what fits where it stands: Log, a tick that
+// opens the done sheet, Rate, or its score.
+func TestSeasonRows(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
+	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
+	if len(seasons) != 2 {
+		t.Fatalf("%d seasons to log, want 2", len(seasons))
+	}
+	s1, s2 := seasons[0][1], seasons[1][1]
+
+	c.post(entry+"/log", form("season", s1, "status", "in_progress"))
+	item := c.get(entry)
+	tick := regexp.MustCompile(`<a class="icon-button season-done" href="/passes/(` + idRE + `)/finish\?back=[^"]+" data-sheet`).FindStringSubmatch(item)
+	if tick == nil {
+		t.Fatal("a season under way has no tick to the done sheet")
+	}
+	contains(t, "watching", item, `href="#pass-`+tick[1]+`"`, `id="pass-`+tick[1]+`"`, `/log?season=`+s2)
+	lacks(t, "watching", item, `/log?season=`+s1, "Rewatch")
+
+	c.post("/passes/"+tick[1]+"/finish", form("score", "0"))
+	item = c.get(entry)
+	contains(t, "done, no score", item, `<a class="rate-pill" href="/passes/`+tick[1]+`/edit"`, `/log?season=`+s1+`">Log another time`)
+	lacks(t, "done, no score", item, "season-done")
+
+	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2025", "score", "8"))
+	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2026"))
+	item = c.get(entry)
+	contains(t, "watched three times", item, "Rewatch ×2", `<span class="score" title="Score">8</span>`)
+	lacks(t, "watched three times", item, "rate-pill")
+}
+
+func TestBoardGameLatestPlays(t *testing.T) {
+	c := newClient(t)
+	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
+	for _, day := range []string{"01", "02", "03"} {
+		c.post(e+"/plays", form("date", "2026-10-"+day, "outcome", "coop_win", "played", "1"))
+	}
+	lacks(t, "three plays", c.get(e), "plays=all")
+	c.post(e+"/plays", form("date", "2026-10-04", "outcome", "coop_loss", "played", "1"))
+	item := c.get(e)
+	contains(t, "four plays", item, `href="`+e+`?plays=all#plays">All 4 plays`, "4 Oct 2026", "2 Oct 2026", "<strong>4</strong>", "75%")
+	lacks(t, "four plays", item, "1 Oct 2026")
+	all := c.get(e + "?plays=all")
+	contains(t, "all plays", all, "1 Oct 2026", "4 Oct 2026")
+	lacks(t, "all plays", all, "plays=all")
+}

@@ -18,6 +18,7 @@ var undoTables = map[string]bool{
 	"passes":          true,
 	"activity":        true,
 	"recommendations": true,
+	"plays":           true,
 	"entry_tags":      false,
 	"pass_people":     false,
 }
@@ -222,3 +223,36 @@ func linkKeys(state string, cols []string) linkRow {
 }
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// LastChange is the newest change in an entry's history, 0 when it has
+// none: taken before and after a tap, it brackets what the tap changed.
+func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, error) {
+	changes, err := s.History(ctx, userID, entryID)
+	if err != nil || len(changes) == 0 {
+		return 0, err
+	}
+	return changes[0].ID, nil
+}
+
+// UndoChanges reverses an entry's undoable changes from from to to, newest
+// first: everything one tap did, for its toast's Undo.
+func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
+	changes, err := s.History(ctx, userID, entryID)
+	if err != nil {
+		return err
+	}
+	undone := 0
+	for _, c := range changes {
+		if c.ID < from || c.ID > to || !c.Undoable {
+			continue
+		}
+		if err := s.UndoChange(ctx, userID, entryID, c.ID); err != nil {
+			return err
+		}
+		undone++
+	}
+	if undone == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

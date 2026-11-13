@@ -110,7 +110,7 @@ func TestEmptyAllowListRefusesEveryone(t *testing.T) {
 
 func TestIndexShowsIdentity(t *testing.T) {
 	h, _ := newTest(t, alex)
-	w := do(h, req{path: "/", hdr: map[string]string{
+	w := do(h, req{path: "/settings", hdr: map[string]string{
 		loginHeader: alex,
 		nameHeader:  "=?utf-8?q?Alex_Mart=C3=AD?=",
 	}})

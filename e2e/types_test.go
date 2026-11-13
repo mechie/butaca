@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -31,15 +32,102 @@ func TestShowSeasons(t *testing.T) {
 	s.tap(scoreChip(7))
 	s.tapToLoad(saveForm)
 
-	s.wantContains("header.item .meta", "1/2 seasons")
+	s.wantContains("#seasons .section-head", "1 of 2 done")
 	s.wantContains(seasons+`:nth-child(1) .meta`, "Done")
 	s.wantText(seasons+`:nth-child(1) .score`, "7")
 	s.wantText(seasons+`:nth-child(2) .meta`, "Not started")
-	if got := s.texts("article.pass p.meta strong"); len(got) != 1 {
-		t.Errorf("passes name seasons %q, want one", got)
+	if got := s.texts("article.pass .card-head"); len(got) != 1 || !strings.Contains(got[0], "· ") {
+		t.Errorf("passes %q, want one naming its season", got)
+	}
+	// A finished season's row leads to its pass, and offers no Log.
+	if n := s.count(seasons + `:nth-child(1) a.button[href*="/log?season="]`); n != 0 {
+		t.Errorf("the finished season still ends in Log (%d)", n)
+	}
+	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article.pass[id="`+target+`"]`) != 1 {
+		t.Errorf("the finished season's row points at %q, which is no pass card", target)
 	}
 	s.open("/library")
 	s.wantContains(row(id)+" .meta", "1/2 seasons")
+
+	// Start the second season: its row ends in a tick that opens the done
+	// sheet, where a score finishes it.
+	s.open("/entries/" + id)
+	s.tapToLoad(seasons + `:nth-child(2) a.button[href^="/entries/` + id + `/log?season="]`)
+	s.tap(`fieldset.chips label.chip:has(input[name=status][value=in_progress]) span`)
+	s.tapToLoad(saveForm)
+	s.tap(seasons + `:nth-child(2) a.season-done[href^="/passes/"][href*="/finish"]`)
+	s.tapToLoad(`.sheet button[name=score][value="9"]`)
+	if p := s.path(); p != "/entries/"+id {
+		t.Errorf("after the season's tick: %s, want the show's page", p)
+	}
+	s.wantContains("#seasons .section-head", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(2) .score`, "9")
+}
+
+func TestSplitWholeShowPass(t *testing.T) {
+	s := start(t)
+	s.addByHand("show", "Tidewater", "none", "")
+	id := s.entryID()
+	here := "/entries/" + id
+	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
+	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
+	seasons := `section:has(form[action$="/seasons"]) li.row`
+	seasonID := func(n int) string {
+		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a.button[href^="%s/log?season="]`, seasons, n, here), "href")
+		return strings.TrimPrefix(href, here+"/log?season=")
+	}
+	first, second := seasonID(1), seasonID(2)
+
+	// An old record: the whole show, watched once.
+	s.open(here + "/log?status=done")
+	s.set(`select[name=season]`, "")
+	s.tap(scoreChip(8))
+	s.tapToLoad(saveForm)
+	if got := s.text("#seasons .section-head"); strings.Contains(got, "of 2") {
+		t.Errorf("seasons head %q counts the seasons as not done", got)
+	}
+	s.wantContains(`a.whole-show .meta`, "Watched once")
+	s.wantText(`a.whole-show .score`, "8")
+	if n := s.count(`article.pass`); n != 1 {
+		t.Errorf("%d pass cards, want the whole-show pass once", n)
+	}
+
+	// Split it: it covered both seasons.
+	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
+	split := `form[action$="/split"]`
+	s.tapToLoad(split + ` button`)
+	if n := s.count(`[role=alert]`); n != 1 {
+		t.Errorf("splitting into no seasons: %d alerts, want 1", n)
+	}
+	s.takeProblems() // its 422
+	s.tap(split + ` input[name=season][value="` + first + `"]`)
+	s.tap(split + ` input[name=season][value="` + second + `"]`)
+	s.tapToLoad(split + ` button`)
+	if p := s.path(); p != here {
+		t.Errorf("after splitting: %s, want %s", p, here)
+	}
+	if n := s.count(`a.whole-show`); n != 0 {
+		t.Errorf("%d whole-show rows after splitting its only pass", n)
+	}
+	s.wantContains("#seasons .section-head", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(1) .score`, "8")
+	s.wantText(seasons+`:nth-child(2) .score`, "8")
+
+	// Undo puts the whole-show pass back; split it again.
+	s.tapToLoad(`[data-toast] form[action$="/undo"] button`)
+	if n := s.count(`a.whole-show`); n != 1 {
+		t.Errorf("%d whole-show rows after undoing the split, want 1", n)
+	}
+	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
+	s.tap(split + ` input[name=season][value="` + first + `"]`)
+	s.tapToLoad(split + ` button`)
+	s.wantContains("#seasons .section-head", "1 of 2 done")
+
+	// The whole-show pass waits in the Trash.
+	s.open("/trash")
+	if n := s.count(`a[href="` + here + `"]`); n == 0 {
+		t.Error("the whole-show pass isn't in the Trash")
+	}
 }
 
 func TestLiveEventDetails(t *testing.T) {
@@ -55,7 +143,7 @@ func TestLiveEventDetails(t *testing.T) {
 		return s.entryID()
 	}
 	first := event("Midnight Brass", "The Old Mill", "Riverton", "The Brass Owls")
-	if got, want := s.texts("article.pass p.details span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
+	if got, want := s.texts("article.pass p.facts span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
 		t.Errorf("event details: %q, want %q", got, want)
 	}
 
@@ -91,10 +179,18 @@ func TestYearView(t *testing.T) {
 	book := finished("book", "The Hollow Bell", "2024", "2")
 	game := finished("game", "Starlit Forge", "2024", "11")
 
+	// The old year page is the year in review, which leads to everything
+	// from that year in the Library, by type.
 	s.open("/year/2024")
-	s.wantText("main h1", "2024")
-	s.wantText(`nav.strip a[aria-current="page"]`, "2024")
-	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Book (1)", "Game (1)"}) {
+	if p := s.path(); p != "/stats/2024" {
+		t.Errorf("/year/2024 went to %s", p)
+	}
+	s.wantText(`.stats-switch summary`, "2024")
+	s.tapToLoad(`#by-type .section-head a`)
+	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
+		t.Errorf("everything from 2024 went to %s", p)
+	}
+	if got := s.texts("h2.group"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
 		t.Errorf("2024's groups: %q", got)
 	}
 	for _, id := range []string{book, game} {
@@ -106,15 +202,16 @@ func TestYearView(t *testing.T) {
 		t.Error("the 2023 movie shows in 2024")
 	}
 
-	// The year links lead to the other years.
-	s.tapToLoad(`nav.strip a[href="/year/2023"]`)
-	if p := s.path(); p != "/year/2023" {
-		t.Errorf("year link went to %s", p)
+	// The year picker leads to the other years, and a type's bar to its
+	// titles that year.
+	s.open("/stats/2024")
+	s.tap(`.stats-switch summary`)
+	s.tapToLoad(`.year-pick a[href="/stats/2023"]`)
+	s.wantText(`.stats-switch summary`, "2023")
+	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
+	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 {
+		t.Errorf("2023's movies on %s", s.path())
 	}
-	if got := s.texts("main section h2"); !slices.Equal(got, []string{"Movie (1)"}) {
-		t.Errorf("2023's groups: %q", got)
-	}
-	s.wantText(row(movie)+" .years", "2023")
 }
 
 // Fields that don't fit the types picked step aside: the library's

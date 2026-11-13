@@ -124,12 +124,14 @@ func (sd *seeder) shows() {
 		Overview: "The crew of an overnight ferry between two islands, and the passengers who never seem to get off.",
 		Seasons: []tmdbSeason{
 			{930011, "Season 1", sd.date(6, 120), 8}, {930012, "Season 2", sd.date(4, 100), 8}, {930013, "Season 3", sd.date(0, 45), 10},
+			{930014, "Season 4", sd.date(-1, 0), 8},
 		},
 	}.show(), false)
-	if len(fs) == 3 {
+	if len(fs) == 4 {
 		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(420), Finished: sd.day(400), Score: 8})
 		sd.pass(ferry, store.PassInput{SeasonID: fs[1], Status: "done", Started: sd.day(399), Finished: sd.day(375), Score: 9,
 			Companions: []string{"Alex"}})
+		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(200), Finished: sd.day(190), Score: 9})
 		sd.pass(ferry, store.PassInput{SeasonID: fs[2], Status: "in_progress", Ongoing: true, Started: sd.day(30), Progress: "E4"})
 	}
 	kitchen, ks := sd.catalog(tmdbWork{ID: 930002, Title: "The Borrowed Kitchen", Released: sd.date(3, 20), IMDb: "tt9300002",
@@ -145,6 +147,18 @@ func (sd *seeder) shows() {
 		Seasons:  []tmdbSeason{{930031, "Season 1", sd.date(2, 50), 10}},
 	}.show(), false)
 	sd.pass(dunes, store.PassInput{Status: "dropped", Started: sd.day(230), Notes: "Too slow for me."})
+	// Watched whole a few times, as old records have it, never by season:
+	// each pass can be split into the seasons it covered.
+	inn, _ := sd.catalog(tmdbWork{ID: 930005, Title: "The Tidewater Inn", Released: sd.date(9, 40), IMDb: "tt9300005", Status: "Ended",
+		Overview: "Three generations run a seaside inn that never quite turns a profit.",
+		Seasons: []tmdbSeason{
+			{930051, "Season 1", sd.date(9, 40), 10}, {930052, "Season 2", sd.date(8, 40), 10}, {930053, "Season 3", sd.date(7, 40), 8},
+		},
+	}.show(), false)
+	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365 * 6), Score: 7})
+	sd.pass(inn, store.PassInput{Status: "done", Started: sd.month(365*4 + 60), Finished: sd.month(365 * 4), Score: 8,
+		Companions: []string{"Alex"}, Notes: "Over the winter holidays."})
+	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365), Score: 9})
 
 	// An anime show, from AniList: added as one entry, then walked into
 	// its chain (three seasons and a film, in a shared collection), and
@@ -158,9 +172,11 @@ func (sd *seeder) shows() {
 		sd.do("adding a season", func() error { return sd.s.AddSeason(sd.ctx, sd.u, quiz) })
 	}
 	if ss := sd.seasons(quiz); len(ss) == 3 {
-		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640), Score: 6})
+		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640)})
 		sd.pass(quiz, store.PassInput{SeasonID: ss[1].ID, Status: "in_progress", Started: sd.day(60), Progress: "E3"})
 	}
+	// From before it had seasons: a whole-show pass on a custom show.
+	sd.pass(quiz, store.PassInput{Status: "dropped", Started: sd.year(900), Notes: "Caught a few episodes at a friend's."})
 }
 
 // courier is the demo's anime chain: three TV seasons and a film.
@@ -293,6 +309,11 @@ func (sd *seeder) books() {
 	sd.pass(companion, store.PassInput{Status: "in_progress", Started: sd.day(12), Format: "ebook"})
 	ox := sd.add("book", "Ox", "", 0, false)
 	sd.pass(ox, store.PassInput{Status: "in_progress", Started: sd.day(9)})
+	// Stalled: put down years ago, more of them than Stats lists at first.
+	for i, title := range []string{"The Long Thaw", "Notes from a Lighthouse", "Gravel and Glass", "The Quiet Engine", "Saltmarsh Letters"} {
+		e := sd.add("book", title, sd.released(8), 0, false)
+		sd.pass(e, store.PassInput{Status: "paused", Started: sd.year(365 * (3 + i)), Progress: "p. 80"})
+	}
 
 	sd.rank(y(0), "book", feathers, boat, copper)
 }
@@ -378,6 +399,8 @@ func (sd *seeder) boardGames() {
 	sd.play(harbour, store.PlayInput{Date: sd.day(90), Outcome: "competitive", Played: true, IWon: true, MyScore: 54, Others: []string{"Alex", "Sam"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
+	sd.play(harbour, store.PlayInput{Date: sd.day(150), Outcome: "competitive", Played: true, MyScore: 38, Others: []string{"Sam"}, Winners: []string{"Sam"}})
+	sd.play(harbour, store.PlayInput{Date: sd.day(210), Outcome: "competitive", Played: true, IWon: true, MyScore: 47, Others: []string{"Alex", "Riley"}, Notes: "First game with the long pier."})
 	sd.do("scoring a board game", func() error { return sd.s.SetEntryScore(sd.ctx, sd.u, harbour, 8) })
 	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
 		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",

@@ -27,10 +27,11 @@ const strictTapTargets = true
 const minTarget = 44
 
 // tourSkip are GET routes the tour doesn't visit: files rather than
-// pages, and OAuth's consent, which needs a registered client.
+// pages, OAuth's consent, which needs a registered client, and the old
+// year pages, which redirect to Stats.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb",
+	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.
@@ -40,6 +41,7 @@ var tourExtra = []string{
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
 	"/offline",                       // the service worker's fallback
 	"/steam",                         // linked from Settings only when Steam is configured
+	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
@@ -50,7 +52,7 @@ var tourEvery = []string{"/review/{id}"}
 // kind of entry page (internal/demo): each provider's, custom ones,
 // imported ones, and the states they can be in.
 var tourEntries = []string{
-	"Night Ferry", "The Borrowed Kitchen", "Starlight Courier", "Salt and Static", "Village Quiz Night",
+	"Night Ferry", "The Borrowed Kitchen", "The Tidewater Inn", "Starlight Courier", "Salt and Static", "Village Quiz Night",
 	"The Lighthouse Keeper", "Atlas of Rain", "Second Breakfast Club", "Midnight Tram",
 	"Letters from the Lowlands", "A Field Guide to Fog", "Ninety Lanterns",
 	"Starfall Saga, Vol. 1", "Ga to Rantan", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
@@ -69,7 +71,7 @@ type tourSetup struct {
 var tourSetups = []tourSetup{
 	{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en"},
 	{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"},
-	{name: "small-phone-en", width: 320, height: 640, mobile: true, locale: "en"},
+	{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"},
 	{name: "desktop-en", width: 1280, height: 800, locale: "en"},
 }
 
@@ -88,7 +90,7 @@ func TestTour(t *testing.T) {
 			s.emulate(setup)
 			if setup.locale != "en" {
 				s.open("/settings")
-				s.setToLoad("select[name=locale]", setup.locale)
+				s.tapToLoad("input[name=locale][value=" + setup.locale + "] + span")
 			}
 			pages := s.crawl(routes)
 			for _, p := range pages {

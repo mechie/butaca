@@ -28,16 +28,16 @@ func TestYearRanking(t *testing.T) {
 			list = list[:i]
 		}
 		var out []string
-		for _, m := range regexp.MustCompile(`#(\d)</span>\s*<a class="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
+		for _, m := range regexp.MustCompile(`#(\d)</span>\s*(?:<img[^>]*>|<span class="thumb"></span>)\s*<span class="row-main">\s*<a class="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
 			out = append(out, m[1]+" "+m[2])
 		}
 		return out
 	}
 
-	// The year page links each type's ranking; nothing is ranked yet.
-	year := c.get("/year/2024")
-	contains(t, "year page", year, `href="`+page+`"`)
-	lacks(t, "year page", year, "?sort=rank", `class="rank"`)
+	// The year in review links each type's ranking; nothing is ranked yet.
+	year := c.get("/stats/2024")
+	contains(t, "year in review", year, `href="`+page+`"`)
+	lacks(t, "year in review", year, ", #1")
 	b := c.get(page)
 	contains(t, "empty ranking", b, "Book ranking, 2024", "Nothing ranked yet", "Not ranked")
 
@@ -64,17 +64,11 @@ func TestYearRanking(t *testing.T) {
 	}
 	contains(t, "drag markup", c.get(page), "data-reorder", `data-move="`+page+"/"+ids["Amber Lines"]+`/move"`)
 
-	// The year page shows places and sorts by them on request; by score
-	// otherwise.
-	year = c.get("/year/2024")
-	contains(t, "year page", year, `<span class="rank">#1</span>`, `href="/year/2024?sort=rank"`)
-	pos := func(body, title string) int { return strings.Index(body, title+"</a>") }
-	if !(pos(year, "Brass Tide") < pos(year, "Cold Lantern") && pos(year, "Cold Lantern") < pos(year, "Amber Lines")) {
-		t.Error("the year page isn't sorted by score")
-	}
-	byRank := c.get("/year/2024?sort=rank")
-	if !(pos(byRank, "Amber Lines") < pos(byRank, "Brass Tide") && pos(byRank, "Brass Tide") < pos(byRank, "Cold Lantern")) {
-		t.Error("the year page isn't sorted by rank")
+	// The year in review's best is the ranking's first.
+	year = c.get("/stats/2024")
+	contains(t, "year in review", year, "Amber Lines, #1")
+	if strings.Contains(year, "Brass Tide, #2") {
+		t.Error("the year in review shows more than the type's first")
 	}
 
 	act("Brass Tide", "remove")

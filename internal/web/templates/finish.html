@@ -1,13 +1,42 @@
 {{define "content"}}
-{{$e := .Data.Entry}}{{$p := .Data.Pass}}
-<p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a>{{with $p.SeasonTitle}} · {{.}}{{end}}</p>
-{{with .Data.Notes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
-<form method="post" action="/passes/{{pid $p.ID}}/finish">
+{{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}
+<form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" aria-labelledby="done-title">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
-  <p>{{t "finish.pick_score"}}</p>
-  <div class="score-buttons">
-    {{range seq 1 10}}<button name="score" value="{{.}}">{{.}}</button>{{end}}
-    <button name="score" value="0" class="secondary none">{{t "finish.no_score"}}</button>
+  <div class="sheet-head">
+    {{template "thumb" $e.Work.CoverPath}}
+    <div>
+      <p class="meta">{{t "finish.title"}}</p>
+      <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{.}}{{end}}</h1>
+    </div>
   </div>
+  <div class="extras">
+    <label class="field-chip">{{icon "calendar"}}<span class="sr">{{t "finish.date"}}</span>
+      <input type="date" name="finished" value="{{.Today}}" required></label>
+    {{if eq $type "game"}}
+    <label class="field-chip">{{icon "clock"}}<span class="sr">{{t "finish.hours"}}</span>
+      <input name="hours" inputmode="decimal" size="4" placeholder="{{t "finish.hours"}}" value="{{with $p.Hours}}{{num .}}{{end}}" autocomplete="off"></label>
+    {{end}}
+    <label class="field-chip add">{{icon "people"}}<span class="sr">{{t "finish.with_label"}}</span>
+      <input name="with" list="people" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
+  </div>
+  {{if eq $type "game"}}{{$cur := $p.Completion}}
+  <fieldset class="chips">
+    <legend class="label">{{t "pass.completion"}}</legend>
+    {{range .Data.Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
+  </fieldset>
+  {{else if eq $type "book"}}{{$cur := $p.Format}}
+  <fieldset class="chips">
+    <legend class="label">{{t "pass.format"}}</legend>
+    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{if eq . "print" "ebook" "audio"}}{{t (printf "format.%s" .)}}{{else}}{{.}}{{end}}</span></label>{{end}}
+  </fieldset>
+  {{end}}
+  <fieldset>
+    <legend class="how">{{t "finish.pick_score"}}</legend>
+    <div class="score-buttons">
+      {{range seq 1 10}}<button name="score" value="{{.}}">{{.}}</button>{{end}}
+    </div>
+  </fieldset>
+  <button name="score" value="0" class="link">{{t "finish.no_score_long"}}</button>
 </form>
+{{template "people_list" .Data.PeopleNames}}
 {{end}}
