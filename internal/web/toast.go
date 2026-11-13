@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
-	"strconv"
 )
 
 // A toast says what a tap just did, with the way back. The handler sets
@@ -26,9 +25,9 @@ var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
 	if t.Entry != 0 {
-		v.Set("e", strconv.FormatInt(t.Entry, 10))
-		v.Set("f", strconv.FormatInt(t.From, 10))
-		v.Set("to", strconv.FormatInt(t.To, 10))
+		v.Set("e", s.IDs.Encode(t.Entry))
+		v.Set("f", s.IDs.Encode(t.From))
+		v.Set("to", s.IDs.Encode(t.To))
 	}
 	// #nosec G124 -- what the page says next, not a credential; TLS ends at the tailnet proxy
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v.Encode())),
@@ -37,7 +36,7 @@ func (s *server) setToast(w http.ResponseWriter, t toast) {
 
 // takeToast reads the toast left for this page and clears it. Only a
 // page load takes it: a page app.js fetches (a sheet, a redraw) leaves it.
-func takeToast(w http.ResponseWriter, r *http.Request) *toast {
+func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	c, err := r.Cookie(toastCookie)
 	if err != nil {
 		return nil
@@ -56,9 +55,9 @@ func takeToast(w http.ResponseWriter, r *http.Request) *toast {
 		return nil
 	}
 	t := &toast{Msg: v.Get("m"), Title: v.Get("t")}
-	t.Entry, _ = strconv.ParseInt(v.Get("e"), 10, 64)
-	t.From, _ = strconv.ParseInt(v.Get("f"), 10, 64)
-	t.To, _ = strconv.ParseInt(v.Get("to"), 10, 64)
+	t.Entry, _ = s.IDs.Decode(v.Get("e"))
+	t.From, _ = s.IDs.Decode(v.Get("f"))
+	t.To, _ = s.IDs.Decode(v.Get("to"))
 	return t
 }
 
