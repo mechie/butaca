@@ -707,7 +707,7 @@ var en = map[string]string{
 	"review.keep_custom":             "Keep as entered",
 	"review.keep_custom_hint":        "It stays as entered and won't be matched again.",
 	"review.wrong_type":              "Wrong type? Change it, and it's searched again.",
-	"review.move.about":              "This was added from TMDB, but it's anime, and anime come from AniList, where each season is its own entry. Pick its AniList entry to move it there; your history stays. For a show, Butaca then proposes which AniList season each of its seasons is.",
+	"review.move.about":              "Added from TMDB, but anime come from AniList. Pick its AniList entry to move it there; your history stays.",
 	"review.keep_tmdb":               "Keep it on TMDB",
 	"review.keep_tmdb_hint":          "It stays as it is and won't be suggested again.",
 	"review.notice.one":              "%d imported title needs a look.",
