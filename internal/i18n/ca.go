@@ -510,6 +510,7 @@ var ca = map[string]string{
 
 	"error.title":                   "Alguna cosa no va bé",
 	"error.required":                "No pot quedar buit.",
+	"error.activity_counted":        "Ja hi compta, aquell any.",
 	"error.collection_kind":         "Tria un tipus de col·lecció.",
 	"error.undo_changed":            "Ha tornat a canviar després. Desfés primer el canvi posterior.",
 	"error.type":                    "Tria un tipus.",
