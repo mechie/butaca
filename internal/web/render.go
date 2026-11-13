@@ -65,9 +65,13 @@ var funcStubs = template.FuncMap{
 	"fixed":     fixed,
 	"avg":       avg,
 	"pid":       func(int64) string { return "" },
+	"icon":      icon,
+	"list":      func(v ...string) []string { return v },
+	"add":       func(a, b int) int { return a + b },
 	"rateKey":   func(store.RateKey) string { return "" },
 	"thumb":     covers.Thumb,
 	"coverSize": func(string) *covers.Size { return nil },
+	"tint":      func(string) string { return "" },
 }
 
 func mustPages() map[string]*template.Template {
@@ -92,6 +96,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMa
 		"pid":       ids.Encode,
 		"rateKey":   func(k store.RateKey) string { return rateKey(ids, k) },
 		"coverSize": cs.Size,
+		"tint":      cs.Tint,
 		"t":         p.T,
 		"tn":        p.N,
 		"date":      p.Date,
@@ -173,10 +178,11 @@ type page struct {
 	Name    string
 	Lang    string
 	Version string
-	Assets  string     // cache-busting key for static files
-	Nav     string     // the active tab
-	Title   string     // already translated
-	Today   fuzzy.Date // the user's date, in their time zone
+	Assets  string        // cache-busting key for static files
+	Nav     string        // the active tab
+	Waiting store.Waiting // the More menu's badges
+	Title   string        // already translated
+	Today   fuzzy.Date    // the user's date, in their time zone
 	Year    int
 	// TZ is the time zone Today was computed in, for app.js to check on
 	// pages it may redraw (GETs); empty otherwise.
@@ -200,6 +206,13 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	p.Login = rc.identity.Login
 	p.Name = rc.identity.Name
 	p.Lang = rc.printer.Lang
+	if rc.user.ID != 0 {
+		w, err := s.store.Waiting(r.Context(), rc.user.ID)
+		if err != nil {
+			s.Log.Warn("waiting counts", "err", err)
+		}
+		p.Waiting = w
+	}
 	p.Version = s.Version
 	p.Assets = assetVersion
 	now := s.today(r)

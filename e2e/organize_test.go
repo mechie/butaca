@@ -50,8 +50,9 @@ func TestSavedViews(t *testing.T) {
 	if s.count(row(film)) != 1 || s.count(row(book)) != 0 {
 		t.Fatalf("filtering to movies on %s: movie %d, book %d rows", s.path(), s.count(row(film)), s.count(row(book)))
 	}
-	s.typeIn(`form.save-view input[name=name]`, "Films")
-	s.tapToLoad(`form.save-view button`)
+	s.tap(`details.save-view > summary`)
+	s.typeIn(`details.save-view input[name=name]`, "Films")
+	s.tapToLoad(`details.save-view button`)
 	const view = "/library?type=movie"
 	if p := s.path(); p != view {
 		t.Errorf("after saving: %s, want %s", p, view)
@@ -61,8 +62,8 @@ func TestSavedViews(t *testing.T) {
 	if got := s.attr(chip, "aria-current"); got != "page" {
 		t.Errorf("the saved view's chip isn't current: aria-current = %q", got)
 	}
-	if got := s.value(`form.save-view input[name=name]`); got != "Films" {
-		t.Errorf("the save form names the view %q, want Films", got)
+	if s.count(`details.save-view`) != 0 {
+		t.Error("a saved view offers to save it again")
 	}
 
 	// From the unfiltered library, the chip brings the view back.
@@ -79,7 +80,7 @@ func TestSavedViews(t *testing.T) {
 	}
 
 	// Deleting asks first; the Trash brings it back.
-	del := `form.save-view a.button[href^="/views/"][href$="/delete"]`
+	del := `.active a.chip[href^="/views/"][href$="/delete"]`
 	viewID := strings.Split(s.attr(del, "href"), "/")[2]
 	s.tapToLoad(del)
 	s.confirmDelete()

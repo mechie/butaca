@@ -18,10 +18,10 @@ func TestPrinter(t *testing.T) {
 	if got := p.T("no.such.id"); got != "[no.such.id]" {
 		t.Errorf("missing id: %q", got)
 	}
-	if got := p.N("library.count", 1); got != "1 item" {
+	if got := p.N("library.count", 1); got != "1 title" {
 		t.Errorf("N one: %q", got)
 	}
-	if got := p.N("library.count", 0); got != "0 items" {
+	if got := p.N("library.count", 0); got != "0 titles" {
 		t.Errorf("N zero: %q", got)
 	}
 	for d, want := range map[fuzzy.Date]string{"2019": "2019", "2019-03": "Mar 2019", "2019-03-04": "4 Mar 2019", "": ""} {
@@ -54,10 +54,10 @@ func TestCatalan(t *testing.T) {
 	if got := p.Number(62.5); got != "62,5" {
 		t.Errorf("Number %q", got)
 	}
-	if got := p.N("library.count", 1); got != "1 element" {
+	if got := p.N("library.count", 1); got != "1 títol" {
 		t.Errorf("N one: %q", got)
 	}
-	if got := p.N("library.count", 3); got != "3 elements" {
+	if got := p.N("library.count", 3); got != "3 títols" {
 		t.Errorf("N other: %q", got)
 	}
 }

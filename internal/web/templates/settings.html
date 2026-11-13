@@ -1,13 +1,22 @@
 {{define "content"}}
 <section>
-  <h2>{{t "settings.language"}}</h2>
-  <form method="post" action="/settings" class="stack" data-autosave>
-    <label>{{t "settings.language"}}
-      <select name="locale">
-        <option value="">{{t "settings.language_auto"}}</option>
+  <h2 class="label">{{t "settings.appearance"}}</h2>
+  <form method="post" action="/settings" class="group" data-autosave>
+    <fieldset class="seg-row">
+      <legend>{{t "settings.theme"}}</legend>
+      <span class="seg">
+        {{$th := .User.Theme}}
+        {{range $v := list "" "light" "dark"}}<label><input type="radio" name="theme" value="{{$v}}"{{if eq $v $th}} checked{{end}}><span>{{t (printf "settings.theme_%s" (or $v "system"))}}</span></label>{{end}}
+      </span>
+    </fieldset>
+    <fieldset class="seg-row">
+      <legend>{{t "settings.language"}}</legend>
+      <span class="seg">
         {{$cur := .User.Locale}}
-        {{range .Data.Locales}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{t (printf "locale.%s" .)}}</option>{{end}}
-      </select></label>
+        <label><input type="radio" name="locale" value=""{{if eq $cur ""}} checked{{end}}><span>{{t "settings.language_auto"}}</span></label>
+        {{range .Data.Locales}}<label><input type="radio" name="locale" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{t (printf "locale.%s" .)}}</span></label>{{end}}
+      </span>
+    </fieldset>
     <button class="primary" data-save>{{t "action.save"}}</button>
   </form>
 </section>
@@ -78,6 +87,7 @@
     <li class="muted">{{t "about.no_providers"}}</li>
     {{end}}
   </ul>
+  <p class="muted">{{t "footer.signed_in" .Login}}{{with .Name}} ({{.}}){{end}} · Butaca {{.Version}}</p>
   <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
 </section>
 {{end}}

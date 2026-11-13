@@ -8,6 +8,7 @@ import (
 	"embed"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"time"
 
@@ -27,6 +28,11 @@ var templateFS embed.FS
 
 //go:embed static
 var staticFS embed.FS
+
+func init() {
+	// Go's own table lacks it, and a distroless image has no mime.types.
+	mime.AddExtensionType(".woff2", "font/woff2")
+}
 
 // Config is what the web layer needs from the app.
 type Config struct {

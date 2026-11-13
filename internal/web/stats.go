@@ -187,7 +187,7 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		firstYear, lastYear = vol.Years[n-1].Year, vol.Years[0].Year
 	}
 
-	s.render(w, r, http.StatusOK, "stats", "more", "stats.title", map[string]any{
+	s.render(w, r, http.StatusOK, "stats", "stats", "stats.title", map[string]any{
 		"Volume": vol, "YearBars": yearBars(vol.Years), "VolumeTypes": presentTypes(vol.Years), "LifetimeMax": lifeMax,
 		"FirstYear": firstYear, "LastYear": lastYear,
 		"Companions": companions, "With": with,
@@ -345,7 +345,7 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	if !inInts(year, years) {
 		years = append(years, year)
 	}
-	s.render(w, r, http.StatusOK, "stats_year", "more", "", map[string]any{
+	s.render(w, r, http.StatusOK, "stats_year", "stats", "", map[string]any{
 		"Year": year, "Years": years, "SoFar": year == s.today(r).Year(), "Total": this.Total, "TotalBefore": before.Total,
 		"TotalDelta": this.Total - before.Total, "PrevYear": year - 1,
 		"Changes": changes, "Top": yearTop(rows, ranks),

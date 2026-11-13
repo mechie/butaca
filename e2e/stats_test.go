@@ -25,8 +25,7 @@ func TestStats(t *testing.T) {
 	s.tapToLoad(form + ` button.primary`)
 
 	s.open("/")
-	s.tap(`details.menu summary`)
-	s.tapToLoad(`details.menu a[href="/stats"]`)
+	s.tapToLoad(`nav.tabs a[href="/stats"]`)
 	companions := `#companions ul.bars a[href^="/people/"]`
 	if got := s.texts(companions); !slices.Equal(got, []string{"Jordan", "Sam"}) {
 		t.Errorf("companions: %q", got)

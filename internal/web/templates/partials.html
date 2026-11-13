@@ -1,6 +1,8 @@
-{{/* A library row's title line: links to the item, with its type, year,
-status and score. */}}
+{{/* A library row's head: its cover, its title linked to the item, and
+a meta line with type, year and status; its score, if any, trails. */}}
 {{define "row_head"}}
+{{template "thumb" .CoverPath}}
+<span class="row-main">
 <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
   {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
@@ -9,8 +11,17 @@ status and score. */}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
   {{if .SeasonsTotal}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
 </span>
+</span>
 {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
 {{end}}
+
+{{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
+where it's wider (desktop), or a frame with the title. Anything with
+CoverPath and Title. */}}
+{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="empty" aria-hidden="true"><span>{{.Title}}</span></span>{{end}}{{end}}
+
+{{/* A row's 2:3 cover thumbnail, or an empty frame. A cover path. */}}
+{{define "thumb"}}{{with .}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb"></span>{{end}}{{end}}
 
 {{/* A backlog row's top, up and down buttons. Type is the type shown
    ("" for all), whose rows up and down step over. */}}
@@ -28,10 +39,7 @@ status and score. */}}
 {{define "rows"}}
 <ul class="rows">
 {{range .}}
-  <li class="row">
-    {{template "row_head" .}}
-    {{if .FirstYear}}<span class="years">{{if eq .FirstYear .LastYear}}{{.FirstYear}}{{else}}{{.FirstYear}}–{{.LastYear}}{{end}}</span>{{end}}
-  </li>
+  <li class="row">{{template "row_head" .}}</li>
 {{end}}
 </ul>
 {{end}}

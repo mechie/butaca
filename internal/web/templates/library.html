@@ -1,26 +1,27 @@
 {{define "content"}}
-{{$f := .Form}}{{$types := index $f "type"}}
-{{with .Data.Views}}
-<nav class="strip" aria-label="{{t "views.title"}}">
-  {{range .}}{{template "tab" dict "URL" .URL "Label" .Name "Current" .Current}}{{end}}
-</nav>
-{{end}}
-<form method="get" action="/library" class="filters">
-  <div class="inline-form">
-    <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}">
-    <button>{{t "action.search"}}</button>
-  </div>
-  <details{{if .Data.Open}} open{{end}}>
-    <summary>{{t "library.filters"}}</summary>
-    <div class="stack">
+{{$f := .Form}}{{$types := index $f "type"}}{{$d := .Data}}
+<form method="get" action="/library" class="filters" id="library-form">
+  <label class="search">{{icon "search"}}
+    <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}" enterkeyhint="search"></label>
+  {{with $d.Views}}
+  <nav class="strip views" aria-label="{{t "views.title"}}">
+    {{range .}}<a{{if .Current}} aria-current="page"{{end}} href="{{.URL}}">{{icon "bookmark"}}{{.Name}}</a>{{end}}
+  </nav>
+  {{end}}
+  <div class="toolbar">
+  <details class="sheet-menu filters-sheet">
+    <summary class="tool{{if $d.Active}} on{{end}}">{{icon "filter"}}{{t "library.filters"}}{{with $d.Active}} <b class="count">{{len .}}</b>{{end}}</summary>
+    <div class="panel">
+    <span class="grab" aria-hidden="true"></span>
+    <h2 class="panel-title">{{t "library.filters"}}</h2>
+    <div class="panel-body stack">
       {{template "type_choice" dict "Types" .Data.Types "Input" "checkbox" "Checked" (index $f "type")}}
-      <label>{{t "pass.status"}}
-        <select name="status">
-          <option value="">{{t "library.any"}}</option>
-          {{$st := $f.Get "status"}}
-          {{range .Data.Statuses}}<option value="{{.}}"{{if eq . $st}} selected{{end}}>{{status .}}</option>{{end}}
-          <option value="backlog"{{if eq $st "backlog"}} selected{{end}}>{{t "badge.backlog"}}</option>
-        </select></label>
+      <fieldset class="chips">
+        <legend class="label">{{t "pass.status"}}</legend>
+        {{$picked := index $f "status"}}
+        {{range $d.Statuses}}<label class="chip"><input type="checkbox" name="status" value="{{.}}"{{if inList . $picked}} checked{{end}}><span class="status status-{{.}}">{{if eq . "backlog"}}{{t "badge.backlog"}}{{else}}{{status .}}{{end}}</span></label>{{end}}
+      </fieldset>
+      <div class="pair">
       <fieldset class="range">
         <legend>{{t "library.consumed_in"}}</legend>
         <input name="year_from" value="{{$f.Get "year_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
@@ -33,13 +34,15 @@
         –
         <input name="finished_to" value="{{$f.Get "finished_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
       </fieldset>
+      </div>
       <fieldset class="range">
         <legend>{{t "score.label"}}</legend>
         <input name="score_min" value="{{$f.Get "score_min"}}" inputmode="numeric" size="2" placeholder="1" aria-label="{{t "library.from"}}">
         –
         <input name="score_max" value="{{$f.Get "score_max"}}" inputmode="numeric" size="2" placeholder="10" aria-label="{{t "library.to"}}">
-        <label class="check"><input type="checkbox" name="unscored" value="1"{{if eq ($f.Get "unscored") "1"}} checked{{end}}> {{t "library.unscored"}}</label>
+        <label class="check switch">{{t "library.unscored"}}<input type="checkbox" role="switch" name="unscored" value="1"{{if eq ($f.Get "unscored") "1"}} checked{{end}}></label>
       </fieldset>
+      <div class="pair">
       <label>{{t "library.recommended_by"}}
         <select name="recommender">
           <option value="">{{t "library.anyone"}}</option>
@@ -52,6 +55,10 @@
           {{$comp := $f.Get "companion"}}
           {{range .Data.People}}<option value="{{pid .ID}}"{{if eq (pid .ID) $comp}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></label>
+      </div>
+      <details class="more-filters"{{if or ($f.Get "tag") ($f.Get "format") ($f.Get "platform") ($f.Get "hours_min") ($f.Get "completion") ($f.Get "city") ($f.Get "notes") ($f.Get "repeated") ($f.Get "open_seasons")}} open{{end}}>
+        <summary>{{t "library.more_filters"}}</summary>
+        <div class="stack">
       {{with .Data.Tags}}
       <label>{{t "tags.title"}}
         <select name="tag">
@@ -95,31 +102,53 @@
       <label class="check"><input type="checkbox" name="notes" value="1"{{if eq ($f.Get "notes") "1"}} checked{{end}}> {{t "library.has_notes"}}</label>
       <label class="check" data-types="{{forTypes "repeated"}}"{{if not (fits "repeated" $types)}} hidden{{end}}><input type="checkbox" name="repeated" value="1"{{if eq ($f.Get "repeated") "1"}} checked{{end}}> {{t "library.repeated"}}</label>
       <label class="check" data-types="{{forTypes "open_seasons"}}"{{if not (fits "open_seasons" $types)}} hidden{{end}}><input type="checkbox" name="open_seasons" value="1"{{if eq ($f.Get "open_seasons") "1"}} checked{{end}}> {{t "library.open_seasons"}}</label>
-      <label>{{t "library.sort"}}
-        <select name="sort">
-          {{$so := .Data.Filter.Sort}}
-          {{range .Data.Sorts}}<option value="{{.}}"{{if eq . $so}} selected{{end}}>{{t (printf "sort.%s" .)}}</option>{{end}}
-        </select></label>
-      <label>{{t "library.order"}}
-        <select name="dir">
-          <option value="desc"{{if .Data.Filter.Desc}} selected{{end}}>{{t "library.desc"}}</option>
-          <option value="asc"{{if not .Data.Filter.Desc}} selected{{end}}>{{t "library.asc"}}</option>
-        </select></label>
-      <div class="actions">
-        <button class="primary">{{t "action.apply"}}</button>
-        <a class="button" href="/library">{{t "action.clear"}}</a>
-      </div>
+        </div>
+      </details>
+    </div>
+    <div class="panel-foot">
+      <a class="button link" href="/library">{{t "action.clear"}}</a>
+      <button class="primary" data-count="/library">{{tn "library.show" $d.Count}}</button>
+    </div>
     </div>
   </details>
+  <details class="menu sort-menu">
+    <summary class="tool">{{icon "sort"}}{{t (printf "sort.%s" $d.Filter.Sort)}}{{if ne $d.Filter.Sort "type"}} {{if $d.Filter.Desc}}↓{{else}}↑{{end}}{{end}}</summary>
+    <nav aria-label="{{t "library.sort"}}">
+      {{range $d.Sorts}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t (printf "sort.%s" .Sort)}}{{if ne .Sort "type"}} {{if .Desc}}↓{{else}}↑{{end}}{{end}}</a>{{end}}
+    </nav>
+  </details>
+  <span class="muted total">{{tn "library.count" $d.Count}}</span>
+  </div>
+  {{with $d.Filter.Sort}}{{if ne . "score"}}<input type="hidden" name="sort" value="{{.}}">{{end}}{{end}}
+  {{with $f.Get "dir"}}<input type="hidden" name="dir" value="{{.}}">{{end}}
 </form>
-{{if .Data.Query}}
-<form method="post" action="/views" class="inline-form save-view">
-  <input type="hidden" name="query" value="{{.Data.Query}}">
-  <input name="name" value="{{with .Data.Current}}{{.Name}}{{end}}" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required autocomplete="off">
-  <button class="small">{{t "views.save"}}</button>
-  {{with .Data.Current}}<a class="button small" href="/views/{{pid .ID}}/delete">{{t "action.delete"}}</a>{{end}}
-</form>
+{{if or $d.Active $d.Query}}
+<div class="active">
+  {{range $d.Active}}<a class="chip removable" href="{{.Remove}}" aria-label="{{t "library.remove_filter" .Label}}">{{.Label}}{{icon "close"}}</a>{{end}}
+  {{if not $d.Current}}
+  <details class="save-view">
+    <summary class="chip add">{{icon "bookmark"}}{{t "views.save"}}</summary>
+    <form method="post" action="/views" class="inline-form">
+      <input type="hidden" name="query" value="{{$d.Query}}">
+      <input name="name" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required autocomplete="off">
+      <button class="small primary">{{t "action.save"}}</button>
+    </form>
+  </details>
+  {{else}}{{with $d.Current}}<a class="chip add" href="/views/{{pid .ID}}/delete">{{icon "trash"}}{{t "views.delete" .Name}}</a>{{end}}{{end}}
+</div>
 {{end}}
-<p class="muted">{{tn "library.count" (len .Data.Rows)}}</p>
-{{template "rows" .Data.Rows}}
+{{range $d.Groups}}{{$g := .}}
+{{with .Type}}<h2 class="group">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{len $g.Rows}}</span></h2>{{end}}
+<ul class="rows">
+  {{range $i, $r := .Rows}}
+  <li class="row">
+    {{if $d.Ranked}}<span class="rank">{{add $i 1}}</span>{{end}}
+    {{template "row_head" $r}}
+    {{if and (not $r.Score) (eq $r.Status "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
+  </li>
+  {{else}}
+  <li class="muted">{{t "library.none"}}</li>
+  {{end}}
+</ul>
+{{end}}
 {{end}}

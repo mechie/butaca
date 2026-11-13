@@ -385,11 +385,28 @@ func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// FinishPass marks a pass done on the given date, optionally with a
-// score (0 keeps the current one): the home screen's quick action.
-func (s *Store) FinishPass(ctx context.Context, userID, id int64, finished fuzzy.Date, score int) error {
-	if score < 0 || score > 10 {
+// Finish is what the done sheet saves with a pass: when it ended and,
+// optionally, a score and the details asked for there. Zero values leave
+// a field as it is; Companions, when set, are added to the pass's.
+type Finish struct {
+	Finished   fuzzy.Date
+	Score      int
+	Hours      float64
+	Completion string
+	Format     string
+	Companions []string
+}
+
+// FinishPass marks a pass done, as one change.
+func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) error {
+	if f.Score < 0 || f.Score > 10 {
 		return invalid("score", "error.score")
+	}
+	if f.Completion != "" && !oneOf(f.Completion, Completions) {
+		return invalid("completion", "error.completion")
+	}
+	if f.Hours < 0 {
+		return invalid("hours", "error.hours")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := passEntry(ctx, tx, userID, id); err != nil {
@@ -401,9 +418,23 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, finished fuzzy
 			finished = CASE WHEN started IS NOT NULL
 				AND substr(?1, 1, min(length(started), length(?1))) < substr(started, 1, min(length(started), length(?1)))
 				THEN started ELSE ?1 END,
-			score = coalesce(?2, score), updated_at = `+nowSQL+` WHERE id = ?3`,
-			string(finished), nullInt(score), id)
-		return err
+			score = coalesce(?2, score), hours = coalesce(?3, hours),
+			completion = coalesce(?4, completion), format = coalesce(?5, format),
+			updated_at = `+nowSQL+` WHERE id = ?6`,
+			string(f.Finished), nullInt(f.Score), nullFloat(f.Hours), nullString(f.Completion), nullString(f.Format), id)
+		if err != nil || len(f.Companions) == 0 {
+			return err
+		}
+		people, err := resolvePeople(ctx, tx, userID, f.Companions)
+		if err != nil {
+			return err
+		}
+		for _, person := range people {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO pass_people (pass_id, person_id) VALUES (?, ?)`, id, person); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

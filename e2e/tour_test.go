@@ -40,6 +40,7 @@ var tourExtra = []string{
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
 	"/offline",                       // the service worker's fallback
 	"/steam",                         // linked from Settings only when Steam is configured
+	"/year",                          // no longer in the tab bar; Stats takes it over
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
@@ -88,7 +89,7 @@ func TestTour(t *testing.T) {
 			s.emulate(setup)
 			if setup.locale != "en" {
 				s.open("/settings")
-				s.setToLoad("select[name=locale]", setup.locale)
+				s.tapToLoad("input[name=locale][value=" + setup.locale + "] + span")
 			}
 			pages := s.crawl(routes)
 			for _, p := range pages {
