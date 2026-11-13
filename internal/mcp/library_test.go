@@ -156,7 +156,7 @@ func TestEntry(t *testing.T) {
 	wantLines(t, got, "recommended by: a podcast episode",
 		"2\t\tdone\t2024\t2024\t7\t\tformat=audio\t", "3\t\tdone\t2026-01\t2026-02\t8\t\tformat=ebook\t")
 	wantLines(t, call(t, l, "entry", `{"id":4}`, false), "recommended by: Sam", "5\t\tdone\t2022\t2025\t8\t\tplatform=PC; completion=100%; hours=62.5\t")
-	wantLines(t, call(t, l, "entry", `{"id":10}`, false), "activity: 2024, 2025")
+	wantLines(t, call(t, l, "entry", `{"id":10}`, false), "also counted in: 2024, 2025")
 	wantLines(t, call(t, l, "entry", `{"id":11}`, false), "plays: 4 (2025-12-01-2026-03-01)")
 	wantLines(t, call(t, l, "entry", `{"id":1}`, false), "tags: comfort", "recommended by: Jordan")
 

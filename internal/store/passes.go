@@ -463,8 +463,13 @@ type Activity struct {
 	Note    string
 }
 
+// passYears are the years (as ?1's entry) that a pass starts or finishes
+// in, or a play is dated in: an activity row there adds nothing.
+const passYears = `SELECT year FROM v_entry_years WHERE entry_id = ?1 AND via IN ('started', 'finished', 'play')`
+
 // AddActivity records that the entry was consumed on date. With dedupe, an
-// existing row for the same date is enough ("still on it this year").
+// existing row for the same date is enough ("still on it this year"). A
+// year a pass already gives needs a note to be worth a row.
 func (s *Store) AddActivity(ctx context.Context, userID, entryID int64, date fuzzy.Date, note string, dedupe bool) error {
 	if date == "" {
 		return invalid("date", "error.required")
@@ -480,6 +485,19 @@ func (s *Store) AddActivity(ctx context.Context, userID, entryID int64, date fuz
 				return err
 			}
 		}
+		if note == "" {
+			var counted bool
+			if err := tx.QueryRowContext(ctx, `SELECT CAST(substr(?2, 1, 4) AS INTEGER) IN (`+passYears+`)`,
+				entryID, string(date)).Scan(&counted); err != nil {
+				return err
+			}
+			if counted && dedupe {
+				return nil
+			}
+			if counted {
+				return invalid("date", "error.activity_counted")
+			}
+		}
 		// Attach it to the latest unfinished pass, if any.
 		_, err := tx.ExecContext(ctx, `INSERT INTO activity (entry_id, pass_id, date, note) VALUES (?1,
 			(SELECT id FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL AND status IN ('in_progress', 'paused')
@@ -489,7 +507,10 @@ func (s *Store) AddActivity(ctx context.Context, userID, entryID int64, date fuz
 	})
 }
 
-// Activities returns an entry's live activity rows, newest first.
+// Activities returns what an entry's live activity rows add to its passes,
+// newest first: the dates in years no pass or play gives, and any with a
+// note, each once (an import writes a row per sighting, so most repeat a
+// pass's own year, and a show's repeat per season).
 func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activity, error) {
 	return queryList(ctx, s.DB, func(r scanner) (Activity, error) {
 		var a Activity
@@ -497,15 +518,20 @@ func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activi
 		err := r.Scan(&a.ID, &a.EntryID, &a.PassID, &date, &a.Note)
 		a.Date = fuzzy.Date(date)
 		return a, err
-	}, `SELECT a.id, a.entry_id, coalesce(a.pass_id, 0), a.date, coalesce(a.note, '')
+	}, `SELECT min(a.id), a.entry_id, coalesce(min(a.pass_id), 0), a.date, coalesce(a.note, '')
 		FROM activity a JOIN library_entries e ON e.id = a.entry_id
-		WHERE a.entry_id = ? AND e.user_id = ? AND a.deleted_at IS NULL ORDER BY a.date DESC, a.id DESC`, entryID, userID)
+		WHERE a.entry_id = ?1 AND e.user_id = ?2 AND a.deleted_at IS NULL
+		  AND (coalesce(a.note, '') <> '' OR a.year NOT IN (`+passYears+`))
+		GROUP BY a.date, coalesce(a.note, '') ORDER BY a.date DESC, min(a.id) DESC`, entryID, userID)
 }
 
-// TrashActivity moves an activity row to the Trash.
+// TrashActivity moves an activity row to the Trash, with the entry's other
+// rows for the same date and note, which Activities shows as one.
 func (s *Store) TrashActivity(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE activity SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
-		WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, id, userID))
+		WHERE deleted_at IS NULL AND (entry_id, date, coalesce(note, '')) IN (
+			SELECT entry_id, date, coalesce(note, '') FROM activity
+			WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?))`, id, userID))
 }
 
 // entryChildren are the rows EntryOf looks up, by kind: each table has an

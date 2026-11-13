@@ -37,7 +37,7 @@ task-shaped tools to Claude (see the README).
 | `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
-| `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. |
+| `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. Imports write one per sighting, so most repeat a year a pass starts or finishes in; the item page ("Also counted in") and MCP list only the rest. |
 | `recommendations` | recommendation of an entry | By a person (`person_id`) or something else (`free_text`). |
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
 | `tags`, `entry_tags` | tag; tag on an entry | |

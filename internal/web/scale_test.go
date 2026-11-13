@@ -129,7 +129,7 @@ func grow(t *testing.T, ctx context.Context, st *store.Store, userID int64) {
 		if err := st.AddTag(ctx, userID, id, fmt.Sprintf("bulk%d", i%5)); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.AddActivity(ctx, userID, id, year, "", false); err != nil {
+		if err := st.AddActivity(ctx, userID, id, year, "Bulk", false); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.AddRecommendation(ctx, userID, id, "Bulk Friend 1", "", "", year); err != nil {
