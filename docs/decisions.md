@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-13: Two icon marks, and illustrations coloured by class
+- **The icon is two marks**: a ticket with the armchair on it at 48px
+  and up (the PWA icons, maskable and monochrome, and the touch icon),
+  the armchair alone below that (`favicon.svg`), where the ticket's
+  detail turns to mush. Nothing picks between them at runtime.
+- **Illustrations are inline SVG that colours itself with classes**
+  (`templates/art.html`; the rules are under "Art" in `app.css`). The
+  CSP allows no inline styles, so `style` attributes and `<style>` in an
+  SVG are out, and an `<img>` couldn't follow the theme. Classes on
+  tokens let one drawing serve light and dark. They are decoration
+  (`aria-hidden`); the sentence beside them carries the meaning.
+- **A title without a cover is a blank ticket built in HTML and CSS**
+  (`.ph`), with its type's glyph, rather than an image per type. Its
+  notches are holes cut by a mask, so it sits on the page and on a card.
+- **A 500 is a page too**, which is what a failed template also ends
+  in; so `serverError` falls back to plain text when the error page
+  itself can't be drawn or the response has started.
+
 ### 2026-11-12: The Matinee redesign
 The UI moved to one small design system: colour tokens in `light-dark()`
 (`users.theme` forces light or dark, else the device decides), Figtree
