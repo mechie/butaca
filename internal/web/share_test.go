@@ -131,7 +131,7 @@ func TestShareRecognized(t *testing.T) {
 	ca := *alexC
 	ca.lang = "ca"
 	_, page = shareGet(&ca, url.Values{"url": {"https://www.themoviedb.org/movie/101-northbound"}})
-	contains(t, "Catalan share page", page, "<h1>Rumb al Nord</h1>", `<p class="muted">Northbound</p>`)
+	contains(t, "Catalan share page", page, "<h2>Rumb al Nord</h2>", `<p class="other-titles">Northbound</p>`)
 
 	// Saving adds it to the backlog with the recommendation, in one step.
 	entry := alexC.post("/share", form("source", "tmdb", "type", "movie", "id", "101", "then", "backlog",
@@ -152,13 +152,27 @@ func TestShareRecognized(t *testing.T) {
 	if loc != "" {
 		t.Fatalf("redirected to %s", loc)
 	}
-	contains(t, "already", page, "Already in your library", `href="`+entry+`"`, `action="`+entry+`/recommendations"`, `name="people"`)
+	contains(t, "already", page, "Already in your library", `href="`+entry+`"`, `action="`+entry+`/recommendations"`, `name="people"`,
+		`name="person" value="Jo"`, `name="person" value="Sam"`)
 	lacks(t, "already", page, `action="/share"`, `action="`+entry+`/backlog"`)
 	if src.resolves != 1 || src.fetches != fetches {
 		t.Errorf("%d resolves, %d new fetches", src.resolves, src.fetches-fetches)
 	}
 	if loc := alexC.post(entry+"/recommendations", form("free_text", "a podcast")); loc != entry {
 		t.Errorf("recommendation went to %s", loc)
+	}
+	// Recommenders picked as chips count with anyone typed in.
+	alexC.post(entry+"/recommendations", form("person", "Sam", "people", "Kit"))
+	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN people p ON p.id = r.person_id WHERE p.name IN ('Sam', 'Kit')`); n != 3 {
+		t.Errorf("%d recommendations by Sam or Kit, want 3", n)
+	}
+	// Started from a share: logged as started, not in the backlog.
+	started := alexC.post("/share", form("source", "tmdb", "type", "show", "id", "201", "then", "start", "person", "Jo"))
+	if !strings.HasSuffix(started, "status=in_progress") {
+		t.Errorf("started share went to %s", started)
+	}
+	if n := count(t, d, `SELECT count(*) FROM library_entries WHERE in_backlog = 1`); n != 1 {
+		t.Errorf("%d entries in the backlog after starting one", n)
 	}
 
 	// Other users: robin's share isn't in robin's library; robin's save
@@ -173,12 +187,12 @@ func TestShareRecognized(t *testing.T) {
 	if w := robin.req(http.MethodPost, entry+"/recommendations", form("people", "Sam")); w.Code != http.StatusNotFound {
 		t.Errorf("robin recommended on alex's entry: %d", w.Code)
 	}
-	if n := count(t, d, `SELECT count(*) FROM people`); n != 3 {
-		t.Errorf("%d people, want alex's Sam and Jo and robin's Sam", n)
+	if n := count(t, d, `SELECT count(*) FROM people`); n != 4 {
+		t.Errorf("%d people, want alex's Sam, Jo and Kit and robin's Sam", n)
 	}
 	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN users u ON u.id = e.user_id
-		WHERE u.auth_subject = ?`, alex); n != 3 {
-		t.Errorf("alex has %d recommendations, want 3", n)
+		WHERE u.auth_subject = ?`, alex); n != 6 {
+		t.Errorf("alex has %d recommendations, want 6", n)
 	}
 
 	// Bad saves are refused.

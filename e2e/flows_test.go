@@ -462,19 +462,46 @@ func TestBoardGamePlays(t *testing.T) {
 	s.wantContains("main", "No plays logged yet.")
 
 	form := `form[action="/entries/` + id + `/plays"]`
-	play := func(y, m, d, outcome string, won bool, players string) {
+	// toggle: player rows to tap; typed: anyone else; won: the Won
+	// toggles to tap (won is the user's own).
+	play := func(date, outcome string, toggle []string, typed string, won ...string) {
 		t.Helper()
 		s.tap(`details:has(` + form + `) summary`)
-		s.setDate(form, "date", y, m, d)
+		s.set(form+` input[name=date]`, date)
 		s.tap(form + ` label.chip:has(input[value=` + outcome + `]) span`)
-		if won {
-			s.tap(form + ` label.check:has(input[name=won])`)
+		for _, name := range toggle {
+			s.tap(form + ` label.who:has(input[name=player][value="` + name + `"])`)
 		}
-		s.typeIn(form+` input[name=players]`, players)
+		for _, w := range won {
+			s.tap(form + ` label.won:has(input[name=` + w + `])`)
+		}
+		if typed != "" {
+			s.typeIn(form+` input[name=players]`, typed)
+		}
 		s.tapToLoad(form + ` button.primary`)
 	}
-	play("2025", "5", "10", "competitive", true, "Alex, Sam")
-	play("2025", "6", "1", "coop_loss", false, "Sam")
+	play("2025-05-10", "competitive", nil, "Alex, Sam", "won")
+
+	// Who played last time come back as rows, already in; Won is only
+	// for competitive plays.
+	shownWon := func() int {
+		t.Helper()
+		return len(s.numbers(`[...document.querySelectorAll('` + form + ` label.won')].filter(l => l.offsetParent).map(() => 1)`))
+	}
+	s.tap(`details:has(` + form + `) summary`)
+	if got := s.count(form + ` input[name=player]:checked`); got != 2 {
+		t.Errorf("%d player rows start included, want Alex and Sam", got)
+	}
+	s.tap(form + ` label.chip:has(input[value=coop_loss]) span`)
+	if n := shownWon(); n != 0 {
+		t.Errorf("%d Won toggles shown for a co-op play", n)
+	}
+	s.tap(form + ` label.chip:has(input[value=competitive]) span`)
+	if n := shownWon(); n != 4 {
+		t.Errorf("%d Won toggles shown for a competitive play, want 4 (me, two rows, someone else)", n)
+	}
+	s.open("/entries/" + id)
+	play("2025-06-01", "coop_loss", []string{"Alex"}, "")
 
 	won := `article.play:has(.pill.good)`
 	s.wantContains(won+` .card-head`, "10 May 2025 · Competitive")
@@ -549,12 +576,13 @@ func TestTimeZoneFollowsDevice(t *testing.T) {
 	// A play's date defaults to today on the device.
 	s.addByHand("board_game", "Clockwork Tides", "none", "")
 	before := time.Now()
-	got := s.date(`form[action$="/plays"]`, "date")
+	got := s.value(`form[action$="/plays"] input[name=date]`)
 	after := time.Now()
-	if got != day(before.In(devLoc)) && got != day(after.In(devLoc)) {
-		t.Errorf("play date default %q, want today in %s (%q)", got, device, day(after.In(devLoc)))
+	today := after.In(devLoc).Format(time.DateOnly)
+	if got != before.In(devLoc).Format(time.DateOnly) && got != today {
+		t.Errorf("play date default %q, want today in %s (%q)", got, device, today)
 	}
-	if got == day(after.In(srvLoc)) {
+	if got == after.In(srvLoc).Format(time.DateOnly) {
 		t.Errorf("play date default %q is today in the server's zone", got)
 	}
 

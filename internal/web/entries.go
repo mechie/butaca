@@ -336,8 +336,6 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var plays []store.Play
-	playDefaults := url.Values{}
-	dateForm(playDefaults, "date", fuzzy.DayOf(s.today(r)))
 	if e.Work.Type == "board_game" {
 		if plays, err = s.store.Plays(ctx, u, id); err != nil {
 			s.fail(w, r, err)
@@ -375,7 +373,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Walking": walking, "PeopleNames": names, "Row": row,
-		"Plays": plays, "PlayStats": playStats, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Plays": plays, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
 }
@@ -409,6 +407,33 @@ func statsOf(plays []store.Play) playStats {
 		}
 	}
 	return st
+}
+
+// coPlayer is someone a board game was played with, offered as a row
+// of the play sheet; Last says they played the latest play.
+type coPlayer struct {
+	ID   int64
+	Name string
+	Last bool
+}
+
+// playersOf lists who a game was played with, most often first.
+func playersOf(plays []store.Play) []coPlayer {
+	times := map[int64]int{}
+	var out []coPlayer
+	for i, p := range plays {
+		for _, pl := range p.Players {
+			if pl.Self {
+				continue
+			}
+			if times[pl.PersonID] == 0 {
+				out = append(out, coPlayer{ID: pl.PersonID, Name: pl.Name, Last: i == 0})
+			}
+			times[pl.PersonID]++
+		}
+	}
+	slices.SortStableFunc(out, func(a, b coPlayer) int { return times[b.ID] - times[a.ID] })
+	return out
 }
 
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
@@ -1057,7 +1082,7 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	date, err := formDate(f, "date")
 	if err == nil {
-		err = s.store.AddRecommendation(r.Context(), userID(r), id, f.Get("people"), f.Get("free_text"), f.Get("note"), date)
+		err = s.store.AddRecommendation(r.Context(), userID(r), id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
 	}
 	if err != nil {
 		s.entryFormError(w, r, id, err)
@@ -1213,13 +1238,22 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	// Known players come as rows (player, winner), anyone else typed in
+	// players, with others_won for whether they won.
 	f := r.PostForm
-	date, err := formDate(f, "date")
-	if err == nil {
+	date, err := fuzzy.Parse(f.Get("date"))
+	if err != nil {
+		err = &store.ValidationError{Field: "date", Msg: "error.date"}
+	} else {
+		typed := store.SplitNames(f.Get("players"))
+		winners := slices.Clone(f["winner"])
+		if f.Get("others_won") == "1" {
+			winners = append(winners, typed...)
+		}
 		_, err = s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
 			Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
-			MyScore: formInt(f, "my_score"), Others: store.SplitNames(f.Get("players")),
-			Winners: store.SplitNames(f.Get("winners")), Notes: f.Get("notes"),
+			MyScore: formInt(f, "my_score"), Others: append(slices.Clone(f["player"]), typed...),
+			Winners: winners, Notes: f.Get("notes"),
 		})
 	}
 	if err != nil {

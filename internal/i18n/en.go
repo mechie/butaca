@@ -336,7 +336,7 @@ var en = map[string]string{
 	"share.in_library":          "Already in your library.",
 	"share.open":                "Open it",
 	"share.save_recommendation": "Save the recommendation",
-	"share.not_this":            "Not this one? Search instead",
+	"share.not_this":            "Not this one? Search",
 	"share.from":                "Shared:",
 	"share.pick":                "This one",
 
@@ -712,4 +712,12 @@ var en = map[string]string{
 	"review.keep_tmdb_hint":          "It stays as it is and won't be suggested again.",
 	"review.notice.one":              "%d imported title needs a look.",
 	"review.notice.other":            "%d imported titles need a look.",
+
+	// Plays and Share
+	"plays.how":          "How it went",
+	"plays.players":      "Players",
+	"plays.winner":       "Won",
+	"plays.someone_else": "Someone else",
+	"share.someone_else": "Someone else",
+	"share.more":         "Something else, or a note",
 }
