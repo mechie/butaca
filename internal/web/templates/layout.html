@@ -44,6 +44,14 @@
   {{- end}}
 </header>
 <main>
+{{with .Toast}}<div class="toast" role="status" data-toast>
+  <span>{{t .Msg .Title}}</span>
+  {{if .Entry}}<form method="post" action="/entries/{{pid .Entry}}/undo">
+    <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
+    <input type="hidden" name="back" value="{{$.URL.RequestURI}}">
+    <button class="link">{{t "history.undo"}}</button>
+  </form>{{end}}
+</div>{{end}}
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{template "content" .}}
 </main>

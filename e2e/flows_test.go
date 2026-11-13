@@ -155,6 +155,15 @@ func TestHomeQuickDone(t *testing.T) {
 		t.Error("still in progress on home")
 	}
 	s.wantText(`ul.covers a[href="/entries/`+id+`"] .corner`, "9")
+
+	// The toast's Undo puts it back in progress.
+	s.tapToLoad(`[data-toast] form[action="/entries/` + id + `/undo"] button`)
+	if s.count(tile) != 1 {
+		t.Error("Undo didn't put it back in progress")
+	}
+	if s.count(`[data-toast]`) != 0 {
+		t.Error("the toast came back after Undo")
+	}
 }
 
 func TestPauseThenFinish(t *testing.T) {
@@ -229,6 +238,14 @@ func TestBacklogOrder(t *testing.T) {
 	move(c, "top")
 	order(c, a, b)
 	move(b, "up")
+	order(c, b, a)
+	move(c, "down")
+	order(b, c, a)
+	// The toast's Undo puts the last move back, on the same page.
+	s.tapToLoad(`[data-toast] form[action="/entries/` + c + `/undo"] button`)
+	if p := s.path(); p != "/backlog?type=game" {
+		t.Errorf("after Undo: %s", p)
+	}
 	order(c, b, a)
 	move(c, "down")
 	order(b, c, a)

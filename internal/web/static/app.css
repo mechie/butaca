@@ -704,6 +704,8 @@ nav.tabs { view-transition-name: tabs; }
   .menu[open] ul, .arrived { animation-name: fade; }
   button.busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
+  .toast { animation-name: fade; }
+  main > .toast.float { transition-property: opacity; translate: none; }
 }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
 .actions form { display: inline; margin: 0; }
@@ -911,8 +913,15 @@ select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px
 .rate-pick .skip { width: 100%; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
 /* A confirmation, as the toast would show it (a notice without JS). */
 .toast { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); border-radius: 12px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow-2); font-weight: 600; animation: rise 0.18s ease-out; }
-.toast a { margin-left: auto; color: inherit; font-weight: 800; }
-.saved.toast { margin: 0 0 var(--s-3); }
+.toast a, .toast form { margin-left: auto; color: inherit; font-weight: 800; }
+.toast button.link { min-height: var(--tap); color: inherit; font-weight: 800; background: none; }
+main > .toast, .saved.toast { margin: 0 0 var(--s-3); }
+/* app.js floats a page's toast above the tab bar, then lets it go. */
+main > .toast.float {
+  position: fixed; z-index: 4; left: var(--s-4); right: var(--s-4); bottom: calc(76px + env(safe-area-inset-bottom) + var(--s-2));
+  max-width: 28rem; margin: 0 auto; transition: opacity 0.2s, translate 0.2s;
+}
+main > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
 
 /* Stats. Charts are inline SVG with presentation attributes and classes:
    the CSP allows no inline styles. Every chart has its numbers in text. */

@@ -540,7 +540,9 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		if !inList(typ, store.WorkTypes) {
 			typ = ""
 		}
-		err = s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		err = s.withUndo(w, r, id, "toast.moved", func() error {
+			return s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		})
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -976,7 +978,12 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Hours = hours
 	}
-	if err := s.store.FinishPass(ctx, u, id, in); err != nil {
+	ps, err := s.store.Pass(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.withUndo(w, r, ps.EntryID, "toast.done", func() error { return s.store.FinishPass(ctx, u, id, in) }); err != nil {
 		s.fail(w, r, err)
 		return
 	}
