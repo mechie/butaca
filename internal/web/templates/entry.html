@@ -186,7 +186,7 @@
   </div>
   {{if $row.SeasonProgress}}<p class="segments" aria-hidden="true">{{range .Data.Seasons}}<span{{with .Pass}} class="s-{{.Status}}"{{end}}></span>{{end}}</p>{{end}}
   {{if .Data.Walking}}<p class="meta" role="status" data-poll="seasons">{{t "seasons.walking"}} <a href="{{$here}}" data-fallback>{{t "action.reload"}}</a></p>{{end}}
-  {{with .Data.Whole}}{{template "whole_show" dict "Whole" . "Seasons" $.Data.Seasons}}{{end}}
+  {{with .Data.Whole}}{{template "whole_show" dict "Whole" .}}{{end}}
   <ul class="rows seasons">
     {{range $i, $s := .Data.Seasons}}
     <li class="row">
@@ -208,7 +208,7 @@
 {{end}}
 
 {{if ne $type "board_game"}}
-<section>
+<section id="watches">
   <div class="section-head">
     <h2>{{t (printf "passes.heading.%s" $type)}}</h2>
     {{if .Data.Passes}}<a href="{{$here}}/log?status=done">{{t "passes.log_another"}}</a>{{end}}
@@ -242,9 +242,14 @@
     {{end}}
     {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
     {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
-    {{if and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing)}}
     {{/* With one current pass the top Done is this; with several, each gets its own. */}}
-    <p class="actions"><a class="button small" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{t "action.done"}}</a></p>
+    {{$done := and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing)}}
+    {{$split := and (eq $type "show") (not .SeasonID) $.Data.Seasons}}
+    {{if or $done $split}}
+    <p class="actions">
+      {{if $done}}<a class="button small" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{t "action.done"}}</a>{{end}}
+      {{if $split}}<a class="button small" href="/passes/{{pid .ID}}/split">{{t "split.title"}}</a>{{end}}
+    </p>
     {{end}}
   </article>
   {{else}}
@@ -342,29 +347,12 @@
 {{/* A show's passes on the whole show rather than a season: one dashed
    row above the seasons that opens them, each with Split into seasons. */}}
 {{define "whole_show"}}{{$w := .Whole}}
-<details class="whole-show" id="whole-show">
-  <summary class="row">
-    <span class="rank num" aria-hidden="true">{{icon "collections"}}</span>
-    <span class="row-main">
-      <span class="title">{{t "pass.whole_show"}}</span>
-      <span class="meta">{{if $w.Watched}}{{tn "whole.watched" $w.Watched}}{{else}}{{status (index $w.Passes 0).Status}}{{end}}{{with $w.Years}} · {{range $i, $y := .}}{{if $i}}, {{end}}{{$y}}{{end}}{{end}}</span>
-    </span>
-    <span class="trail">{{with $w.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}<span class="open-mark">{{icon "down"}}</span></span>
-  </summary>
-  <div class="cards">
-  {{range $w.Passes}}
-  <article class="card pass">
-    <p class="card-head">
-      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{if and .Started .Finished}} · {{t "whole.span" (date .Started) (date .Finished)}}{{else if or .Started .Finished}} · {{date (or .Finished .Started)}}{{end}}</span>
-      {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
-      {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
-      <a class="icon-button" href="/passes/{{pid .ID}}/edit" aria-label="{{t "passes.edit"}}">{{icon "pencil"}}</a>
-    </p>
-    {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
-    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
-    {{if $.Seasons}}<p class="actions"><a class="button small" href="/passes/{{pid .ID}}/split">{{t "split.title"}}</a></p>{{end}}
-  </article>
-  {{end}}
-  </div>
-</details>
+<a class="row whole-show" href="#watches">
+  <span class="rank num" aria-hidden="true">{{icon "collections"}}</span>
+  <span class="row-main">
+    <span class="title">{{t "pass.whole_show"}}</span>
+    <span class="meta">{{if $w.Watched}}{{tn "whole.watched" $w.Watched}}{{else}}{{status (index $w.Passes 0).Status}}{{end}}{{with $w.Years}} · {{range $i, $y := .}}{{if $i}}, {{end}}{{$y}}{{end}}{{end}}</span>
+  </span>
+  <span class="trail">{{with $w.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}</span>
+</a>
 {{end}}

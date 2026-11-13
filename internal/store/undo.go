@@ -18,6 +18,7 @@ var undoTables = map[string]bool{
 	"passes":          true,
 	"activity":        true,
 	"recommendations": true,
+	"plays":           true,
 	"entry_tags":      false,
 	"pass_people":     false,
 }

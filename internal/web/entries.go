@@ -1250,10 +1250,13 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		if f.Get("others_won") == "1" {
 			winners = append(winners, typed...)
 		}
-		_, err = s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
-			Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
-			MyScore: formInt(f, "my_score"), Others: append(slices.Clone(f["player"]), typed...),
-			Winners: winners, Notes: f.Get("notes"),
+		err = s.withUndo(w, r, id, "toast.played", func() error {
+			_, err := s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
+				Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
+				MyScore: formInt(f, "my_score"), Others: append(slices.Clone(f["player"]), typed...),
+				Winners: winners, Notes: f.Get("notes"),
+			})
+			return err
 		})
 	}
 	if err != nil {

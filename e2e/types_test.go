@@ -65,12 +65,14 @@ func TestSplitWholeShowPass(t *testing.T) {
 	if got := s.text("#seasons .section-head"); strings.Contains(got, "of 2") {
 		t.Errorf("seasons head %q counts the seasons as not done", got)
 	}
-	s.tap(`details.whole-show > summary`)
-	s.wantContains(`details.whole-show > summary .meta`, "Watched once")
-	s.wantText(`details.whole-show > summary .score`, "8")
+	s.wantContains(`a.whole-show .meta`, "Watched once")
+	s.wantText(`a.whole-show .score`, "8")
+	if n := s.count(`article.pass`); n != 1 {
+		t.Errorf("%d pass cards, want the whole-show pass once", n)
+	}
 
 	// Split it: it covered both seasons.
-	s.tapToLoad(`details.whole-show a.button[href^="/passes/"][href$="/split"]`)
+	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
 	split := `form[action$="/split"]`
 	s.tapToLoad(split + ` button`)
 	if n := s.count(`[role=alert]`); n != 1 {
@@ -83,12 +85,22 @@ func TestSplitWholeShowPass(t *testing.T) {
 	if p := s.path(); p != here {
 		t.Errorf("after splitting: %s, want %s", p, here)
 	}
-	if n := s.count(`details.whole-show`); n != 0 {
+	if n := s.count(`a.whole-show`); n != 0 {
 		t.Errorf("%d whole-show rows after splitting its only pass", n)
 	}
 	s.wantContains("#seasons .section-head", "2 of 2 done")
 	s.wantText(seasons+`:nth-child(1) .score`, "8")
 	s.wantText(seasons+`:nth-child(2) .score`, "8")
+
+	// Undo puts the whole-show pass back; split it again.
+	s.tapToLoad(`[data-toast] form[action$="/undo"] button`)
+	if n := s.count(`a.whole-show`); n != 1 {
+		t.Errorf("%d whole-show rows after undoing the split, want 1", n)
+	}
+	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
+	s.tap(split + ` input[name=season][value="` + first + `"]`)
+	s.tapToLoad(split + ` button`)
+	s.wantContains("#seasons .section-head", "1 of 2 done")
 
 	// The whole-show pass waits in the Trash.
 	s.open("/trash")
