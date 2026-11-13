@@ -15,6 +15,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /offline", s.offline)
 
 	mux.HandleFunc("GET /add", s.addForm)
+	mux.HandleFunc("GET /add/local", s.addLocal)
 	mux.HandleFunc("POST /add", s.add)
 	mux.HandleFunc("POST /add/catalog", s.addCatalog)
 	mux.HandleFunc("GET /add/thumb", s.thumb)

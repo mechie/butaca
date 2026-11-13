@@ -206,6 +206,61 @@
     ev.preventDefault();
     tile.dataset.open = "";
   });
+  // Add: what the library has shows as the title is typed (no provider
+  // is asked until Enter or →), and so does what's like the title being
+  // added by hand.
+  if (window.fetch) {
+    var live = function (input, base, region, typeOf) {
+      var timer, seq = 0;
+      input.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          var q = input.value.trim();
+          var url = base + "?" + new URLSearchParams({ type: typeOf(), q: q.length >= 3 ? q : "" }).toString();
+          var mine = ++seq;
+          fetchPage(url).then(function (doc) {
+            if (mine === seq) redraw(doc, [region], false);
+          }).catch(function () {});
+        }, 250);
+      });
+    };
+    each(document.querySelectorAll("form[data-local]"), function (form) {
+      var picked = function () {
+        var r = form.querySelector("input[name=type]:checked");
+        return r ? r.value : "";
+      };
+      var q = form.querySelector("input[name=q]");
+      if (q) live(q, form.dataset.local, "local", picked);
+    });
+    each(document.querySelectorAll("input[data-similar]"), function (input) {
+      var form = input.form;
+      live(input, input.dataset.similar, "similar", function () {
+        var r = form.querySelector("input[name=type]:checked");
+        return r ? r.value : "";
+      });
+    });
+    // More results join the list instead of replacing it.
+    root.classList.add("more-js");
+    document.addEventListener("click", function (ev) {
+      var a = ev.target.closest && ev.target.closest("a[data-more]");
+      if (!a || ev.defaultPrevented) return;
+      ev.preventDefault();
+      busy(a, true);
+      fetchPage(a.href).then(function (doc) {
+        if (!redraw(doc, [a.dataset.more], true)) throw new Error("no region");
+        history.replaceState(null, "", a.href);
+      }).catch(function () {
+        location.assign(a.href);
+      });
+    });
+  }
+  // A link to a folded section opens it.
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-open]");
+    var d = a && document.getElementById(a.dataset.open);
+    if (!d) return;
+    d.open = true;
+  });
   // Escape shuts an open menu (More's sheet) and gives focus back to its button.
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;

@@ -41,6 +41,7 @@ var tourExtra = []string{
 	"/offline",                       // the service worker's fallback
 	"/steam",                         // linked from Settings only when Steam is configured
 	"/year",                          // no longer in the tab bar; Stats takes it over
+	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only

@@ -202,3 +202,37 @@ ID (a person; 0 for the user with Self), Name, and for board games Self,
 Winner, Score. */}}
 {{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
 {{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
+
+{{/* What the library already has that looks like the search: rows
+   that open it. Page data with Local. */}}
+{{define "add_local"}}
+<section id="local">
+{{with .Local}}
+<h2 class="label">{{t "add.in_library"}}</h2>
+<ul class="rows">
+  {{range .}}
+  <li class="row">
+    {{template "thumb" .Work.CoverPath}}
+    <span class="row-main">
+      <a class="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+</section>
+{{end}}
+
+{{/* The by-hand form's caution: titles in the library like the one
+   typed. A list of entries. */}}
+{{define "add_similar"}}
+<div id="similar">
+{{with .}}
+<div class="warning similar">
+  <p class="warn-title">{{icon "info"}}{{t "add.similar"}}</p>
+  <ul>{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</li>{{end}}</ul>
+</div>
+{{end}}
+</div>
+{{end}}

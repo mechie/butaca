@@ -151,14 +151,6 @@ func insertSeason(ctx context.Context, tx *sql.Tx, showID int64, n int, showTitl
 	return err
 }
 
-// Duplicates returns the user's live entries whose work has this type and
-// title (ignoring case), to warn before adding the same thing twice.
-func (s *Store) Duplicates(ctx context.Context, userID int64, typ, title string) ([]Entry, error) {
-	return queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
-		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = ? AND lower(w.title) = lower(?)`,
-		userID, typ, strings.TrimSpace(title))
-}
-
 // EntriesOfType returns the user's live entries of this type.
 func (s *Store) EntriesOfType(ctx context.Context, userID int64, typ string) ([]Entry, error) {
 	return queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`

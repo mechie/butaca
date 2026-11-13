@@ -113,11 +113,11 @@ func TestEntriesAndPasses(t *testing.T) {
 		t.Errorf("season added again: %+v", e.Seasons)
 	}
 
-	if dups := must[[]Entry](t)(s.Duplicates(ctx, u, "show", "paper moons")); len(dups) != 1 {
-		t.Errorf("duplicates %v", dups)
+	if dups := must[[]Entry](t)(s.Similar(ctx, u, "show", "paper moons", 3)); len(dups) != 1 {
+		t.Errorf("similar %v", dups)
 	}
-	if dups := must[[]Entry](t)(s.Duplicates(ctx, other, "show", "paper moons")); len(dups) != 0 {
-		t.Errorf("another user's duplicates %v", dups)
+	if dups := must[[]Entry](t)(s.Similar(ctx, other, "show", "paper moons", 3)); len(dups) != 0 {
+		t.Errorf("another user's similar %v", dups)
 	}
 
 	// Another user can't see or touch this entry.
