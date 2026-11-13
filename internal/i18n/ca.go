@@ -502,7 +502,6 @@ var ca = map[string]string{
 	"settings.theme_dark":    "Fosc",
 	"settings.data":          "Les teves dades",
 	"settings.about":         "Quant a",
-	"settings.sql_hint":      "Tot és en un sol fitxer SQLite; consulta docs/schema.md al repositori per saber com fer-hi consultes.",
 	"locale.en":              "English",
 	"locale.ca":              "Català",
 
@@ -636,14 +635,14 @@ var ca = map[string]string{
 	"rank.add":                   "Afegeix al rànquing",
 	"rank.remove":                "Treu",
 
-	"settings.export":      "Descarrega tot el que has apuntat, inclòs el que és a la paperera:",
 	"settings.export_json": "Un fitxer JSON",
 	"settings.export_csv":  "Fitxers CSV, un per taula (zip)",
 
 	"steam.settings":         "Steam",
 	"steam.disabled":         "La sincronització amb Steam està desactivada: el servidor necessita una clau de l'API web de Steam (STEAM_API_KEY).",
 	"steam.id_label":         "El teu identificador de Steam",
-	"steam.id_hint":          "El SteamID64 de 17 xifres, o l'enllaç steamcommunity.com/profiles/… del teu perfil. Els detalls de jocs del perfil han de ser públics. Llavors Butaca llegeix un cop al dia els jocs que tens i les hores jugades i els desa aquí. Deixa-ho buit per aturar-ho.",
+	"steam.id_hint":          "El teu SteamID64 (17 xifres) o l'enllaç del perfil",
+	"steam.id_hint_public":   "Els detalls dels jocs han de ser públics",
 	"steam.invalid_id":       "Això no és un SteamID64: 17 xifres que comencen per 7656, o un enllaç steamcommunity.com/profiles/….",
 	"steam.last_sync":        "Última sincronització: %s",
 	"steam.never_synced":     "Encara no s'ha sincronitzat",
