@@ -241,8 +241,8 @@ nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav),
 .tile-text span { display: block; margin-top: 2px; font-size: 0.6875rem; font-weight: 500; color: #ece4dc; }
 .tile:has(.tile-done) .tile-text span { display: flex; align-items: center; min-height: 30px; padding-right: 32px; }
 .tile-done { display: none; position: absolute; right: 0; bottom: 0; width: var(--tap); height: var(--tap); align-items: flex-end; justify-content: flex-end; padding: 0 6px 8px 0; }
-.tile-done span { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-fg); }
-.tile-done svg.icon { width: 16px; height: 16px; stroke-width: 3; }
+.tile-done span, .season-done span { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-fg); }
+.tile-done svg.icon, .season-done svg.icon { width: 16px; height: 16px; stroke-width: 3; }
 .tile[data-open] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile[data-open] :is(.reveal, .tile-done), .tile:focus-within :is(.reveal, .tile-done) { display: flex; animation: rise 0.16s ease-out; }
 .tile[data-open] .reveal, .tile:focus-within .reveal { display: block; }
@@ -438,7 +438,8 @@ details.info[open] > summary { position: absolute; margin-left: calc(100% - var(
 .tiles strong.name { font-size: 1.0625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 summary.button { list-style: none; }
 summary.button::-webkit-details-marker { display: none; }
-details.change-score[open] > form { margin: var(--s-2) 0; }
+.tags-row .change-score > summary { min-height: 28px; position: relative; }
+.tags-row .change-score > summary::after { content: ""; position: absolute; inset: -8px 0; }
 /* Seasons: a bar of how many are done, then a row each. */
 .segments { display: flex; gap: 3px; margin: 0 0 var(--s-3); }
 .segments span { flex: 1; height: 6px; border-radius: 3px; background: var(--surface); }
@@ -448,6 +449,15 @@ details.change-score[open] > form { margin: var(--s-2) 0; }
 .segments .s-dropped { background: var(--dropped); }
 .seasons .rank.num { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--surface); color: var(--fg); margin-right: var(--s-3); }
 .seasons .row { min-height: 56px; }
+.seasons a.row-main { color: inherit; text-decoration: none; }
+a.rate-pill { position: relative; text-decoration: none; }
+a.rate-pill::before { content: ""; position: absolute; inset: -8px 0; }
+.seasons .announced .rank.num { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); }
+.seasons .announced .title { color: var(--muted); }
+.row > .cover-stack { grid-column: 3; grid-row: 1; display: flex; width: 60px; margin-right: var(--s-3); }
+.cover-stack .thumb { width: 28px; box-shadow: 0 0 0 2px var(--card); }
+.cover-stack span.thumb { box-shadow: 0 0 0 2px var(--card), inset 0 0 0 1px var(--line); }
+.cover-stack .thumb + .thumb { margin-left: -12px; }
 .add-row { margin: var(--s-3) 0 0; }
 .add-row .chip.add { height: 32px; min-height: 0; padding: 0 var(--s-3); border-radius: 16px; font-weight: 600; }
 

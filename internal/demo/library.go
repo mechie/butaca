@@ -124,12 +124,14 @@ func (sd *seeder) shows() {
 		Overview: "The crew of an overnight ferry between two islands, and the passengers who never seem to get off.",
 		Seasons: []tmdbSeason{
 			{930011, "Season 1", sd.date(6, 120), 8}, {930012, "Season 2", sd.date(4, 100), 8}, {930013, "Season 3", sd.date(0, 45), 10},
+			{930014, "Season 4", sd.date(-1, 0), 8},
 		},
 	}.show(), false)
-	if len(fs) == 3 {
+	if len(fs) == 4 {
 		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(420), Finished: sd.day(400), Score: 8})
 		sd.pass(ferry, store.PassInput{SeasonID: fs[1], Status: "done", Started: sd.day(399), Finished: sd.day(375), Score: 9,
 			Companions: []string{"Alex"}})
+		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(200), Finished: sd.day(190), Score: 9})
 		sd.pass(ferry, store.PassInput{SeasonID: fs[2], Status: "in_progress", Ongoing: true, Started: sd.day(30), Progress: "E4"})
 	}
 	kitchen, ks := sd.catalog(tmdbWork{ID: 930002, Title: "The Borrowed Kitchen", Released: sd.date(3, 20), IMDb: "tt9300002",
@@ -170,7 +172,7 @@ func (sd *seeder) shows() {
 		sd.do("adding a season", func() error { return sd.s.AddSeason(sd.ctx, sd.u, quiz) })
 	}
 	if ss := sd.seasons(quiz); len(ss) == 3 {
-		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640), Score: 6})
+		sd.pass(quiz, store.PassInput{SeasonID: ss[0].ID, Status: "done", Started: sd.month(700), Finished: sd.month(640)})
 		sd.pass(quiz, store.PassInput{SeasonID: ss[1].ID, Status: "in_progress", Started: sd.day(60), Progress: "E3"})
 	}
 	// From before it had seasons: a whole-show pass on a custom show.
@@ -397,6 +399,8 @@ func (sd *seeder) boardGames() {
 	sd.play(harbour, store.PlayInput{Date: sd.day(90), Outcome: "competitive", Played: true, IWon: true, MyScore: 54, Others: []string{"Alex", "Sam"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(47), Outcome: "competitive", Played: true, MyScore: 41, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
+	sd.play(harbour, store.PlayInput{Date: sd.day(150), Outcome: "competitive", Played: true, MyScore: 38, Others: []string{"Sam"}, Winners: []string{"Sam"}})
+	sd.play(harbour, store.PlayInput{Date: sd.day(210), Outcome: "competitive", Played: true, IWon: true, MyScore: 47, Others: []string{"Alex", "Riley"}, Notes: "First game with the long pier."})
 	sd.do("scoring a board game", func() error { return sd.s.SetEntryScore(sd.ctx, sd.u, harbour, 8) })
 	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
 		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",

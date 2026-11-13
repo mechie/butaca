@@ -23,6 +23,14 @@ CoverPath and Title. */}}
 {{/* A row's 2:3 cover thumbnail, or an empty frame. A cover path. */}}
 {{define "thumb"}}{{with .}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb"></span>{{end}}{{end}}
 
+{{/* A collection's row: a stack of its covers, its name and progress. */}}
+{{define "collection_row"}}
+<li class="row">
+  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" .}}{{end}}</span>{{end}}
+  <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></span>
+</li>
+{{end}}
+
 {{/* A backlog row's top, up and down buttons. Type is the type shown
    ("" for all), whose rows up and down step over. */}}
 {{define "backlog_moves"}}
