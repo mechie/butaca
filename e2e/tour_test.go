@@ -71,7 +71,7 @@ type tourSetup struct {
 var tourSetups = []tourSetup{
 	{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en"},
 	{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"},
-	{name: "small-phone-en", width: 320, height: 640, mobile: true, locale: "en"},
+	{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"},
 	{name: "desktop-en", width: 1280, height: 800, locale: "en"},
 }
 

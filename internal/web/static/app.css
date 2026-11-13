@@ -248,6 +248,7 @@ nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav),
 /* A strip of small covers with a corner badge: a score, Rate, a status. */
 .covers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .covers a { position: relative; display: block; border-radius: var(--r-sm); overflow: hidden; text-decoration: none; }
+.posters a { text-decoration: none; color: inherit; }
 .corner {
   position: absolute; left: 4px; bottom: 4px; min-width: 22px; height: 22px; padding: 0 5px;
   display: flex; align-items: center; justify-content: center; border-radius: 6px;
@@ -582,6 +583,13 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .row > :is(.score, .trail), .row.trailing > :last-child { grid-column: 5; grid-row: 1; margin-left: var(--s-3); align-self: center; }
 .trail { display: flex; align-items: center; gap: var(--s-1); }
 .row-main { display: flex; flex-direction: column; justify-content: center; }
+/* On the narrowest phones a backlog row's Start and menu go under its
+   title, which would otherwise get a letter or two. */
+@media (max-width: 359px) {
+  ol.backlog .row > .row-main { grid-column: 4 / 6; }
+  ol.backlog .row > .thumb { grid-row: 1 / span 2; align-self: start; }
+  ol.backlog .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
+}
 .row-main > .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-main > .meta, .row > .meta { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb {
