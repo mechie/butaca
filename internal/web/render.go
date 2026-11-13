@@ -223,7 +223,7 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 		p.Waiting = w
 	}
 	if r.Method == http.MethodGet {
-		p.Toast = takeToast(w, r)
+		p.Toast = s.takeToast(w, r)
 	}
 	p.Version = s.Version
 	p.Assets = assetVersion
