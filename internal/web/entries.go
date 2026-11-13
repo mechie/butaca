@@ -372,7 +372,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Walking": walking, "PeopleNames": names, "Row": row,
+		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "PeopleNames": names, "Row": row,
 		"Plays": plays, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})

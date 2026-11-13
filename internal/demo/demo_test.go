@@ -171,6 +171,8 @@ var features = []struct{ name, query string }{
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
 	{"activity with a note", `SELECT count(*) FROM activity WHERE note IS NOT NULL AND deleted_at IS NULL`},
 	{"a season of a show finished and one not", `SELECT count(*) FROM v_library WHERE seasons_done > 0 AND seasons_done < seasons_total`},
+	{"a show with seasons watched whole, more than once", `SELECT count(*) FROM v_library l WHERE l.seasons_total > 0 AND l.seasons_done = 0
+		AND (SELECT count(*) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NULL AND p.status = 'done') > 1`},
 	// Board games.
 	{"a competitive play won", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE pp.is_self AND pp.is_winner`},
 	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,60 @@ func TestShowSeasons(t *testing.T) {
 	}
 	s.open("/library")
 	s.wantContains(row(id)+" .meta", "1/2 seasons")
+}
+
+func TestSplitWholeShowPass(t *testing.T) {
+	s := start(t)
+	s.addByHand("show", "Tidewater", "none", "")
+	id := s.entryID()
+	here := "/entries/" + id
+	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
+	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
+	seasons := `section:has(form[action$="/seasons"]) li.row`
+	seasonID := func(n int) string {
+		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a.button[href^="%s/log?season="]`, seasons, n, here), "href")
+		return strings.TrimPrefix(href, here+"/log?season=")
+	}
+	first, second := seasonID(1), seasonID(2)
+
+	// An old record: the whole show, watched once.
+	s.open(here + "/log?status=done")
+	s.set(`select[name=season]`, "")
+	s.tap(scoreChip(8))
+	s.tapToLoad(saveForm)
+	if got := s.text("#seasons .section-head"); strings.Contains(got, "of 2") {
+		t.Errorf("seasons head %q counts the seasons as not done", got)
+	}
+	s.tap(`details.whole-show > summary`)
+	s.wantContains(`details.whole-show > summary .meta`, "Watched once")
+	s.wantText(`details.whole-show > summary .score`, "8")
+
+	// Split it: it covered both seasons.
+	s.tapToLoad(`details.whole-show a.button[href^="/passes/"][href$="/split"]`)
+	split := `form[action$="/split"]`
+	s.tapToLoad(split + ` button`)
+	if n := s.count(`[role=alert]`); n != 1 {
+		t.Errorf("splitting into no seasons: %d alerts, want 1", n)
+	}
+	s.takeProblems() // its 422
+	s.tap(split + ` input[name=season][value="` + first + `"]`)
+	s.tap(split + ` input[name=season][value="` + second + `"]`)
+	s.tapToLoad(split + ` button`)
+	if p := s.path(); p != here {
+		t.Errorf("after splitting: %s, want %s", p, here)
+	}
+	if n := s.count(`details.whole-show`); n != 0 {
+		t.Errorf("%d whole-show rows after splitting its only pass", n)
+	}
+	s.wantContains("#seasons .section-head", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(1) .score`, "8")
+	s.wantText(seasons+`:nth-child(2) .score`, "8")
+
+	// The whole-show pass waits in the Trash.
+	s.open("/trash")
+	if n := s.count(`a[href="` + here + `"]`); n == 0 {
+		t.Error("the whole-show pass isn't in the Trash")
+	}
 }
 
 func TestLiveEventDetails(t *testing.T) {

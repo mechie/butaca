@@ -52,7 +52,7 @@ var tourEvery = []string{"/review/{id}"}
 // kind of entry page (internal/demo): each provider's, custom ones,
 // imported ones, and the states they can be in.
 var tourEntries = []string{
-	"Night Ferry", "The Borrowed Kitchen", "Starlight Courier", "Salt and Static", "Village Quiz Night",
+	"Night Ferry", "The Borrowed Kitchen", "The Tidewater Inn", "Starlight Courier", "Salt and Static", "Village Quiz Night",
 	"The Lighthouse Keeper", "Atlas of Rain", "Second Breakfast Club", "Midnight Tram",
 	"Letters from the Lowlands", "A Field Guide to Fog", "Ninety Lanterns",
 	"Starfall Saga, Vol. 1", "Ga to Rantan", "Orbit Gardener", "Lantern Market", "Field Notes Radio",

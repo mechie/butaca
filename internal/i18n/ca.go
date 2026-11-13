@@ -719,4 +719,14 @@ var ca = map[string]string{
 	"plays.someone_else": "Algú més",
 	"share.someone_else": "Algú més",
 	"share.more":         "Una altra cosa, o una nota",
+	// Whole-show passes
+	"whole.watched.one":   "Vista una vegada",
+	"whole.watched.other": "Vista %d vegades",
+	"whole.span":          "%s – %s",
+	"split.title":         "Divideix en temporades",
+	"split.which":         "Quines temporades va incloure aquesta vegada?",
+	"split.hint":          "Cada temporada que triïs tindrà la seva vegada, amb aquestes dates, puntuació, companyia i notes. Aquesta vegada de tota la sèrie va a la paperera, des d'on es pot recuperar.",
+	"split.save":          "Divideix",
+	"error.split_none":    "Tria almenys una temporada.",
+	"error.split_season":  "Aquesta vegada ja és d'una temporada.",
 }
