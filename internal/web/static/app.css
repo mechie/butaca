@@ -229,12 +229,15 @@ nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav),
 :is(.posters, .covers) .empty { display: flex; align-items: center; justify-content: center; padding: var(--s-2); overflow: hidden; border: 1px solid var(--line); border-radius: inherit; }
 :is(.posters, .covers) .empty span { color: var(--muted); font-size: 0.8125rem; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .covers .empty span { font-size: 0.6875rem; -webkit-line-clamp: 4; line-clamp: 4; }
+.covers a:has(.corner) .empty { padding-bottom: 30px; }
+.covers a:has(.corner) .empty span { -webkit-line-clamp: 3; line-clamp: 3; }
 .tile .reveal { display: none; position: absolute; inset: 0; pointer-events: none; border-radius: var(--r-md); overflow: hidden; }
 .tile .fade { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 62%; }
 .tile .fade stop:not([stop-color]) { stop-color: #2a2420; }
-.tile-text { position: absolute; left: 8px; right: 40px; bottom: 8px; color: #fff; line-height: 1.2; }
-.tile-text b { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.8125rem; font-weight: 700; overflow-wrap: anywhere; }
+.tile-text { position: absolute; left: 8px; right: 8px; bottom: 8px; color: #fff; line-height: 1.2; overflow-wrap: break-word; }
+.tile-text b { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.8125rem; font-weight: 700; }
 .tile-text span { display: block; margin-top: 2px; font-size: 0.6875rem; font-weight: 500; color: #ece4dc; }
+.tile:has(.tile-done) .tile-text span { display: flex; align-items: center; min-height: 30px; padding-right: 32px; }
 .tile-done { display: none; position: absolute; right: 0; bottom: 0; width: var(--tap); height: var(--tap); align-items: flex-end; justify-content: flex-end; padding: 0 6px 8px 0; }
 .tile-done span { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-fg); }
 .tile-done svg.icon { width: 16px; height: 16px; stroke-width: 3; }
@@ -268,8 +271,8 @@ label.search input:focus-visible { outline: none; }
 nav.strip.views { margin-bottom: 0; }
 nav.strip.views a { border-radius: 17px; background: transparent; font-weight: 600; font-size: 0.8125rem; }
 nav.strip.views svg.icon { width: 14px; height: 14px; }
-.toolbar { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
-.toolbar .total { flex: 1; text-align: right; font-size: 0.8125rem; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
+.toolbar .total { flex: 1; text-align: right; font-size: 0.8125rem; white-space: nowrap; }
 summary.tool {
   display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 14px; position: relative;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg);
@@ -592,6 +595,7 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
   ol.backlog .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
 }
 .row-main > .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ol.backlog .row-main > .title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: break-word; }
 .row-main > .meta, .row > .meta { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumb {
   display: block; width: var(--thumb-row); height: auto; aspect-ratio: 2 / 3; flex: none;
