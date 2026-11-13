@@ -38,12 +38,19 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	upNext, err := s.store.Backlog(ctx, u, typ, 5)
+	// On All, In progress shows two rows of covers and links to the rest;
+	// a type shows all of its own.
+	more := 0
+	if typ == "" && len(inProgress) > 6 {
+		more = len(inProgress)
+		inProgress = inProgress[:6]
+	}
+	upNext, err := s.store.Backlog(ctx, u, typ, 3)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.store.Recent(ctx, u, typ, 8)
+	recent, err := s.store.Recent(ctx, u, typ, 4)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -61,7 +68,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
 		"Type": typ, "Types": types,
-		"InProgress": inProgress, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
+		"InProgress": inProgress, "AllInProgress": more, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
 		"Unscored": unscored.Total, "RateURL": rateURL(rateFilter, "", ""),
 	})
 }
@@ -838,7 +845,8 @@ func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.entryURL(ps.EntryID))
 }
 
-// finishForm is the home screen's "done" action: pick a score (or none).
+// finishForm is the done sheet: when it ended, a few optional details
+// and a score. JavaScript shows it over the page it was opened from.
 func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
@@ -856,12 +864,18 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	notes := ps.Notes
-	if notes == "" {
-		notes = e.Notes
+	names, err := s.store.PeopleNames(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	s.render(w, r, http.StatusOK, "finish", "home", "finish.title", map[string]any{
-		"Pass": ps, "Entry": e, "Notes": notes, "Back": queryBack(r, ""),
+	var formats []string
+	if ps.Format != "" {
+		formats = []string{ps.Format}
+	}
+	s.render(w, r, http.StatusOK, "finish", "", "", map[string]any{
+		"Pass": ps, "Entry": e, "Back": queryBack(r, ""), "PeopleNames": names,
+		"Completions": store.Completions, "Formats": suggestions(defaultFormats["book"], formats),
 	})
 }
 
@@ -872,7 +886,28 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.FinishPass(ctx, u, id, fuzzy.MonthOf(s.today(r)), formInt(r.PostForm, "score")); err != nil {
+	f := r.PostForm
+	in := store.Finish{
+		Finished:   fuzzy.MonthOf(s.today(r)),
+		Score:      formInt(f, "score"),
+		Completion: f.Get("completion"),
+		Format:     strings.TrimSpace(f.Get("format")),
+		Companions: store.SplitNames(f.Get("with")),
+	}
+	if d, err := fuzzy.Parse(f.Get("finished")); err == nil && d != "" {
+		in.Finished = d
+	}
+	if h := strings.TrimSpace(f.Get("hours")); h != "" {
+		hours, err := i18n.ParseNumber(h)
+		if err != nil {
+			s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
+				"Message": "error.hours", "Back": r.URL.Path,
+			})
+			return
+		}
+		in.Hours = hours
+	}
+	if err := s.store.FinishPass(ctx, u, id, in); err != nil {
 		s.fail(w, r, err)
 		return
 	}

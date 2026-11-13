@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -62,7 +63,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	}
 	f := store.Filter{
 		Types:        q["type"],
-		Status:       q.Get("status"),
+		Statuses:     q["status"],
 		YearFrom:     formInt(q, "year_from"),
 		YearTo:       formInt(q, "year_to"),
 		FinishedFrom: formInt(q, "finished_from"),
@@ -161,6 +162,12 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The filter sheet's "Show N titles", as the filters change.
+	if q.Get("count") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(reqCtx(ctx).printer.N("library.show", len(rows)))) // #nosec G705 -- plain text from the catalog and a number
+		return
+	}
 	saved, err := s.store.SavedViews(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -200,19 +207,168 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// The filter panel starts open when any filter beyond the search box
-	// is set.
-	open := false
-	for k := range q {
-		if k != "q" && k != "sort" && k != "dir" {
-			open = true
+	active := s.activeFilters(r, q, people, tags)
+	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
+		"Groups": groupRows(rows, f.Sort == "type"), "Count": len(rows), "Ranked": f.Sort == "score" && f.Desc,
+		"Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
+		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Completions": store.Completions,
+		"Sorts": sortLinks(q, f), "Active": active, "Views": views, "Current": current, "Query": query,
+	}})
+}
+
+// libraryParams keeps the library's own parameters of q.
+func libraryParams(q url.Values) url.Values {
+	out := url.Values{}
+	for _, k := range viewParams {
+		if v, ok := q[k]; ok {
+			out[k] = v
 		}
 	}
-	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
-		"Rows": rows, "Filter": f, "Types": store.WorkTypes, "Statuses": store.Statuses, "People": people,
-		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Sorts": store.Sorts, "Open": open, "Completions": store.Completions,
-		"Views": views, "Current": current, "Query": query,
-	}})
+	return out
+}
+
+// rowGroup is a run of library rows: all of them, or one type's.
+type rowGroup struct {
+	Type string // "" when not grouped
+	Rows []store.Row
+}
+
+func groupRows(rows []store.Row, byType bool) []rowGroup {
+	if !byType {
+		return []rowGroup{{Rows: rows}}
+	}
+	var out []rowGroup
+	for _, r := range rows {
+		if len(out) == 0 || out[len(out)-1].Type != r.Type {
+			out = append(out, rowGroup{Type: r.Type})
+		}
+		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
+	}
+	return out
+}
+
+// sortLink is one choice of the library's Sort menu.
+type sortLink struct {
+	Sort    string
+	Desc    bool
+	URL     string
+	Current bool
+}
+
+// sortLinks offers each order in its natural direction, and the current
+// one flipped too.
+func sortLinks(q url.Values, f store.Filter) []sortLink {
+	q = libraryParams(q)
+	var out []sortLink
+	add := func(sort string, desc bool) {
+		v := maps.Clone(q)
+		v.Set("sort", sort)
+		v.Set("dir", map[bool]string{true: "desc", false: "asc"}[desc])
+		out = append(out, sortLink{Sort: sort, Desc: desc, URL: "/library?" + v.Encode(), Current: sort == f.Sort && desc == f.Desc})
+	}
+	for _, so := range store.Sorts {
+		natural := so != "title"
+		add(so, natural)
+		if so == f.Sort && f.Desc != natural && so != "type" {
+			add(so, !natural)
+		}
+	}
+	return out
+}
+
+// activeFilter is a filter in force, as a chip that removes it.
+type activeFilter struct {
+	Label  string
+	Remove string // the library without it
+}
+
+// activeFilters lists the filters q sets, each with its own removal.
+func (s *server) activeFilters(r *http.Request, q url.Values, people []store.PersonSummary, tags []store.Tag) []activeFilter {
+	p := reqCtx(r.Context()).printer
+	q = libraryParams(q)
+	var out []activeFilter
+	without := func(keys ...string) string {
+		v := maps.Clone(q)
+		for _, k := range keys {
+			v.Del(k)
+		}
+		return "/library?" + v.Encode()
+	}
+	withoutValue := func(key, val string) string {
+		v := maps.Clone(q)
+		v[key] = slices.DeleteFunc(slices.Clone(v[key]), func(x string) bool { return x == val })
+		return "/library?" + v.Encode()
+	}
+	f := s.libraryFilter(q)
+	for _, t := range q["type"] {
+		if inList(t, store.WorkTypes) {
+			out = append(out, activeFilter{p.T("type." + t), withoutValue("type", t)})
+		}
+	}
+	for _, st := range q["status"] {
+		switch {
+		case st == "backlog":
+			out = append(out, activeFilter{p.T("badge.backlog"), withoutValue("status", st)})
+		case inList(st, store.Statuses):
+			out = append(out, activeFilter{p.T("status." + st), withoutValue("status", st)})
+		}
+	}
+	span := func(label string, from, to int, keys ...string) {
+		if from == 0 && to == 0 {
+			return
+		}
+		var v string
+		switch {
+		case from == to || to == 0:
+			v = strconv.Itoa(from)
+			if to == 0 {
+				v += "–"
+			}
+		case from == 0:
+			v = "–" + strconv.Itoa(to)
+		default:
+			v = strconv.Itoa(from) + "–" + strconv.Itoa(to)
+		}
+		out = append(out, activeFilter{p.T(label) + " " + v, without(keys...)})
+	}
+	span("library.consumed_in", f.YearFrom, f.YearTo, "year_from", "year_to")
+	span("library.finished_in", f.FinishedFrom, f.FinishedTo, "finished_from", "finished_to")
+	span("score.label", f.ScoreMin, f.ScoreMax, "score_min", "score_max")
+	flag := func(on bool, label, key string) {
+		if on {
+			out = append(out, activeFilter{p.T(label), without(key)})
+		}
+	}
+	flag(f.Unscored, "library.unscored_chip", "unscored")
+	person := func(id int64, label, key string) {
+		for _, pe := range people {
+			if pe.ID == id && id != 0 {
+				out = append(out, activeFilter{p.T(label, pe.Name), without(key)})
+			}
+		}
+	}
+	person(f.Recommender, "library.chip_recommended", "recommender")
+	person(f.Companion, "library.chip_with", "companion")
+	for _, tg := range tags {
+		if tg.ID == f.TagID && f.TagID != 0 {
+			out = append(out, activeFilter{"#" + tg.Name, without("tag")})
+		}
+	}
+	for _, x := range []struct{ val, key string }{{f.Format, "format"}, {f.Platform, "platform"}, {f.City, "city"}} {
+		if x.val != "" {
+			out = append(out, activeFilter{x.val, without(x.key)})
+		}
+	}
+	if f.HoursMin > 0 {
+		out = append(out, activeFilter{p.T("library.chip_hours", p.Number(f.HoursMin)), without("hours_min")})
+	}
+	if f.Completion != "" && inList(f.Completion, store.Completions) {
+		out = append(out, activeFilter{p.T("completion." + f.Completion), without("completion")})
+	}
+	flag(f.HasNotes, "library.has_notes", "notes")
+	flag(f.Repeated, "library.repeated", "repeated")
+	flag(f.OpenSeasons, "library.open_seasons", "open_seasons")
+	return out
 }
 
 func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
@@ -373,7 +529,7 @@ func (s *server) year(w http.ResponseWriter, r *http.Request) {
 	for i, y := range years {
 		yearLinks[i] = yearTab{URL: link(y, typ, sort), Current: y == year, N: y}
 	}
-	s.render(w, r, http.StatusOK, "year", "year", "", map[string]any{
+	s.render(w, r, http.StatusOK, "year", "stats", "", map[string]any{
 		"Year": year, "Groups": shown, "Years": yearLinks, "Count": count, "Plays": plays,
 		"Ranks": ranks, "Sort": sort, "Types": types,
 		"ByScore": link(year, typ, "score"), "ByRank": link(year, typ, "rank"),
@@ -663,6 +819,12 @@ func (s *server) settingsSave(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SetLocale(r.Context(), userID(r), locale); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if r.PostForm.Has("theme") {
+		if err := s.store.SetTheme(r.Context(), userID(r), r.PostForm.Get("theme")); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	seeOther(w, r, "/settings")
 }

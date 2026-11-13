@@ -64,7 +64,7 @@ func TestHomeAndTabs(t *testing.T) {
 	}
 
 	// Every tab and menu page renders (through the service worker now).
-	for _, tab := range []string{"/library", "/add", "/backlog", "/year", "/"} {
+	for _, tab := range []string{"/library", "/add", "/backlog", "/stats", "/"} {
 		s.tapToLoad(`nav.tabs a[href="` + tab + `"]`)
 		if got := s.attr(`nav.tabs a[href="`+tab+`"]`, "aria-current"); got != "page" {
 			t.Errorf("tab %s: aria-current = %q", tab, got)
@@ -137,23 +137,24 @@ func TestHomeQuickDone(t *testing.T) {
 	s.tapToLoad(saveForm)
 	id := s.entryID()
 
+	// Home: a tap shows the cover's title and its done button, which
+	// opens the done sheet over home; a score saves it.
 	s.open("/")
-	card := `article.card:has(a.title[href="/entries/` + id + `"])`
-	s.wantContains(card, "In progress")
+	tile := `li.tile:has(a.art[href="/entries/` + id + `"])`
 	before := s.taps
-	s.tapToLoad(card + ` a.button.primary`) // Done
-	s.tapToLoad(`button[name=score][value="9"]`)
+	s.tap(tile + ` a.art`)
+	s.tap(tile + ` a.tile-done`)
+	s.tapToLoad(`.sheet button[name=score][value="9"]`)
 	if taps := s.taps - before; taps > 3 {
 		t.Errorf("marking done with a score took %d taps, want at most 3", taps)
 	}
 	if p := s.path(); p != "/" {
 		t.Errorf("after the score: %s, want back home", p)
 	}
-	if s.count(card) != 0 {
+	if s.count(tile) != 0 {
 		t.Error("still in progress on home")
 	}
-	s.wantText(row(id)+" .score", "9")
-	s.wantContains(row(id), "Done")
+	s.wantText(`ul.covers a[href="/entries/`+id+`"] .corner`, "9")
 }
 
 func TestPauseThenFinish(t *testing.T) {
@@ -163,13 +164,10 @@ func TestPauseThenFinish(t *testing.T) {
 	id := s.entryID()
 	here := "/entries/" + id
 
+	s.open(here)
+	s.tapToLoad(`form[action$="/status"]:has(input[name=status][value=paused]) button`)
 	s.open("/")
-	card := `article.card:has(a.title[href="` + here + `"])`
-	s.tapToLoad(card + ` form[action$="/status"]:has(input[name=status][value=paused]) button`)
-	if p := s.path(); p != "/" {
-		t.Errorf("after pausing: %s, want home", p)
-	}
-	if s.count(card) != 0 {
+	if s.count(`li.tile:has(a.art[href="`+here+`"])`) != 0 {
 		t.Error("a paused book is still in progress on home")
 	}
 
@@ -242,14 +240,6 @@ func TestBacklogOrder(t *testing.T) {
 	s.open("/")
 	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
 		t.Errorf("home's up next: %q, want %q", got, want)
-	}
-	// Home reorders it too, and stays home.
-	s.tapToLoad(`main section:nth-of-type(2) ` + row(a) + ` button[value=up]`)
-	if p := s.path(); p != "/" {
-		t.Errorf("after moving on home: %s", p)
-	}
-	if got, want := s.texts(`main section:nth-of-type(2) li.row a.title`), []string{names[b], names[a], names[c]}; !slices.Equal(got, want) {
-		t.Errorf("home's up next after a move: %q, want %q", got, want)
 	}
 }
 
@@ -568,10 +558,13 @@ func TestWorksWithoutJavaScript(t *testing.T) {
 	id := s.entryID()
 	s.wantContains("header.item .meta", "In progress")
 
+	// Without scripts a cover is a link to its page, and Done there is
+	// the finish page.
 	s.open("/")
-	card := `article.card:has(a.title[href="/entries/` + id + `"])`
-	s.tapToLoad(card + ` a.button.primary`)
+	s.tapToLoad(`li.tile a.art[href="/entries/` + id + `"]`)
+	s.tapToLoad(`a.button.primary[href*="/finish"]`)
 	s.tapToLoad(`button[name=score][value="7"]`)
+	s.open("/library")
 	s.wantText(row(id)+" .score", "7")
 
 	if v, ok := s.cookie("tz"); ok {

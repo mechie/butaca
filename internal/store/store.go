@@ -126,6 +126,7 @@ type User struct {
 	DisplayName string
 	Login       string
 	Locale      string // "" = from the browser
+	Theme       string // "light", "dark", or "" to follow the device
 }
 
 // EnsureUser returns the user with this login, creating it on first
@@ -136,11 +137,11 @@ func (s *Store) EnsureUser(ctx context.Context, login, name string) (User, error
 	}
 	var u User
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var locale sql.NullString
+		var locale, theme sql.NullString
 		err := tx.QueryRowContext(ctx,
-			`SELECT id, display_name, auth_subject, locale FROM users WHERE auth_subject = ?`, login).
-			Scan(&u.ID, &u.DisplayName, &u.Login, &locale)
-		u.Locale = locale.String
+			`SELECT id, display_name, auth_subject, locale, theme FROM users WHERE auth_subject = ?`, login).
+			Scan(&u.ID, &u.DisplayName, &u.Login, &locale, &theme)
+		u.Locale, u.Theme = locale.String, theme.String
 		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, auth_subject) VALUES (?, ?)`, name, login)
 			if err != nil {
@@ -166,6 +167,15 @@ func (s *Store) EnsureUser(ctx context.Context, login, name string) (User, error
 func (s *Store) SetLocale(ctx context.Context, userID int64, locale string) error {
 	return mustAffect(s.DB.ExecContext(ctx,
 		`UPDATE users SET locale = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(locale), userID))
+}
+
+// SetTheme stores the user's colour theme; "" follows the device.
+func (s *Store) SetTheme(ctx context.Context, userID int64, theme string) error {
+	if theme != "" && theme != "light" && theme != "dark" {
+		theme = ""
+	}
+	return mustAffect(s.DB.ExecContext(ctx,
+		`UPDATE users SET theme = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(theme), userID))
 }
 
 // scanner is a *sql.Row or *sql.Rows.

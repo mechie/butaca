@@ -97,7 +97,7 @@ func TestRewatchCountedOnStats(t *testing.T) {
 func TestCatalanInput(t *testing.T) {
 	s := start(t)
 	s.open("/settings")
-	s.setToLoad(`form[action="/settings"] select[name=locale]`, "ca")
+	s.tapToLoad(`form[action="/settings"] input[name=locale][value=ca] + span`)
 
 	s.addByHand("game", "Tidebound", "done", "2024")
 	s.typeIn(`input[name=hours]`, "12,5")

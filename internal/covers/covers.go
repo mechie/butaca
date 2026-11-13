@@ -108,6 +108,7 @@ type Store struct {
 	mu       sync.Mutex
 	clients  map[string]*provider.Client
 	sizes    sync.Map // cover name → *Size; a name never changes content
+	tints    sync.Map // cover name → Tint
 	slots    chan struct{}
 	slotHold time.Duration
 	// newClient builds a host's client; tests replace it.

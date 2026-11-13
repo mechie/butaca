@@ -71,7 +71,7 @@ func TestStats(t *testing.T) {
 		"Movies", "Books", "Board games", // headline counts
 		"top scores", "Northbound", // best of the year, by score: nothing ranked
 		"Sam", "Jordan", "New faces", // companions and new people
-		"No repeats this year.", "competitive wins (1 of 1)", "1 of 3 finished items scored", `href="/rate?year=2025"`)
+		"No repeats this year.", "competitive wins (1 of 1)", "1 of 3 finished titles scored", `href="/rate?year=2025"`)
 	review26 := c.get("/stats/2026?with=movie")
 	contains(t, "2026 review", review26, "1 of the 1 passes this year were repeats", "Northbound", `href="/stats/2026?with=movie#companions"`)
 	contains(t, "year page", c.get("/year/2025"), `href="/stats/2025"`)

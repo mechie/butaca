@@ -107,6 +107,25 @@
     form.addEventListener("change", sync);
     sync();
   });
+  // A filter sheet's button counts what it would show, as the filters
+  // change (data-count is the page that counts).
+  Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
+    var form = b.form, timer, seq = 0;
+    if (!form || !window.fetch) return;
+    form.addEventListener("change", function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var q = new URLSearchParams(new FormData(form));
+        q.set("count", "1");
+        var mine = ++seq;
+        fetch(b.dataset.count + "?" + q.toString(), { credentials: "same-origin" }).then(function (r) {
+          return r.ok ? r.text() : null;
+        }).then(function (text) {
+          if (text && mine === seq) b.textContent = text;
+        }).catch(function () {});
+      }, 200);
+    });
+  });
   // Settings save as they change; their Save buttons are for pages
   // without JavaScript. A field that doesn't pass its own check (a
   // SteamID's pattern) says so instead of being sent.
@@ -155,15 +174,118 @@
         back.parentNode.hidden = false;
       }
     } else if (!/^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) {
-      var h1 = document.querySelector("main h1");
+      var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
         url: location.pathname + location.search,
         label: (h1 ? h1.textContent : document.title).trim(),
       }));
     }
   } catch (e) {}
+  // A link marked data-sheet opens its page's form as a sheet over this
+  // one, so a quick task (done and a score) comes back to where it began.
+  // The form posts as it would on its own page.
+  if (window.fetch) {
+    document.addEventListener("click", function (ev) {
+      var a = ev.target.closest && ev.target.closest("a[data-sheet]");
+      if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+      ev.preventDefault();
+      sheet(a);
+    });
+  }
+  // Poster tiles: the first tap on a cover reveals its title and done
+  // button, the second opens it; a tap anywhere else hides it again.
+  document.addEventListener("click", function (ev) {
+    var open = document.querySelector(".tile[data-open]");
+    var art = ev.target.closest && ev.target.closest("[data-reveal] .tile > .art");
+    var tile = art && art.parentNode;
+    if (open && open !== tile && !(ev.target.closest && ev.target.closest(".tile[data-open]"))) {
+      delete open.dataset.open;
+    }
+    if (!tile || tile.dataset.open !== undefined || ev.defaultPrevented) return;
+    if (window.matchMedia && matchMedia("(hover: hover)").matches) return;
+    ev.preventDefault();
+    tile.dataset.open = "";
+  });
+  // Escape shuts an open menu (More's sheet) and gives focus back to its button.
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Escape") return;
+    each(document.querySelectorAll("details.menu[open]"), function (d) {
+      d.open = false;
+      d.querySelector("summary").focus();
+    });
+  });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js");
+  }
+
+  // sheet fetches a link's page and shows its main content in a bottom
+  // sheet: a scrim behind, focus kept inside, closed by its button, the
+  // scrim or Escape, with focus back on the link. Failing that, it goes
+  // to the page.
+  function sheet(a) {
+    var url = a.href;
+    root.classList.add("loading");
+    fetchPage(url).then(function (doc) {
+      root.classList.remove("loading");
+      var main = doc.querySelector("main");
+      if (!main) throw new Error("no main");
+      var scrim = document.createElement("div");
+      scrim.className = "scrim";
+      var box = document.createElement("section");
+      box.className = "sheet";
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      var head = main.querySelector("h1");
+      if (head && head.id) box.setAttribute("aria-labelledby", head.id);
+      var grab = document.createElement("span");
+      grab.className = "grab";
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "close";
+      close.setAttribute("aria-label", document.body.dataset.close || "Close");
+      close.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      var body = document.createElement("div");
+      body.className = "sheet-body";
+      each(main.childNodes, function (n) {
+        body.appendChild(document.adoptNode(n));
+      });
+      box.appendChild(grab);
+      box.appendChild(close);
+      box.appendChild(body);
+      document.body.appendChild(scrim);
+      document.body.appendChild(box);
+      root.classList.add("sheeted");
+      var shut = function () {
+        document.removeEventListener("keydown", keys, true);
+        root.classList.remove("sheeted");
+        scrim.remove();
+        box.remove();
+        a.focus();
+      };
+      var keys = function (ev) {
+        if (ev.key === "Escape") {
+          ev.stopPropagation();
+          shut();
+        } else if (ev.key === "Tab") {
+          var f = box.querySelectorAll("a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea");
+          var first = f[0], last = f[f.length - 1];
+          if (ev.shiftKey && document.activeElement === first) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && document.activeElement === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
+      };
+      document.addEventListener("keydown", keys, true);
+      scrim.addEventListener("click", shut);
+      close.addEventListener("click", shut);
+      var focus = box.querySelector("[autofocus]") || close;
+      focus.focus();
+    }).catch(function (err) {
+      if (err.message !== "moved") location.assign(url);
+    });
   }
 
   // still reports whether the user asked for less motion.

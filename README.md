@@ -464,6 +464,10 @@ schema and checks no row or exported value was lost.
 | `github.com/ncruces/go-sqlite3` | SQLite without CGO (Wasm build of SQLite translated to Go), so the binary is static and the image distroless. Chosen over `modernc.org/sqlite` for its smaller dependency tree and per-connection init hook; see `docs/research/infra.md`. |
 | `golang.org/x/image` | Shrinking covers (`internal/covers`): WebP decoding and Catmull-Rom scaling, which the standard library lacks. Pure Go, so decoding a provider's image can't corrupt memory the way a C image library can. |
 
+The UI's typeface, Figtree (SIL Open Font License, `internal/web/static/fonts/OFL.txt`),
+is served from `static/fonts/` as two variable woff2 subsets (Latin and
+Latin Extended, ~30 KB together): the CSP allows no other origin.
+
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
 
