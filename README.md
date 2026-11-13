@@ -8,7 +8,7 @@ What it does:
 
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
-  (drag to reorder); library filters and saved views; a year view; people
+  (drag to reorder); library filters and saved views; a year in review; people
   and aliases; collections; undo from an item's history; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and

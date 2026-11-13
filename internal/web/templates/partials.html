@@ -96,66 +96,108 @@ part. dict: N, Max, Track (optional), Class (optional, default fill) */}}
 {{- with .Track}}<rect class="track" width="{{scale . $.Max}}" height="10"/>{{end -}}
 <rect class="{{or .Class "fill"}}" width="{{scale .N .Max}}" height="10"/></svg>{{end}}
 
-{{/* Top companions with a type filter. dict: Base (the page's path), C
-(store.Companions), With (the type picked, or "") */}}
-{{define "stat_companions"}}
-<section id="companions">
-  <h2>{{t "stats.companions"}}</h2>
-  {{if .C.Types}}
-  <nav class="strip" aria-label="{{t "stats.companions_filter"}}">
-    {{template "tab" dict "URL" (printf "%s#companions" .Base) "Label" (t "stats.any_type") "Current" (not .With) "N" .C.All "Counted" true}}
-    {{range .C.Types}}{{template "tab" dict "URL" (printf "%s?with=%s#companions" $.Base .Type) "Label" (t (printf "stats.type.%s" .Type)) "Current" (eq .Type $.With) "N" .Count "Counted" true}}{{end}}
-  </nav>
-  {{end}}
-  {{with .C.People}}{{$max := (index . 0).Times}}
-  <ul class="bars companions">
-    {{range .}}
-    <li>
-      <div class="bar-head"><a href="/people/{{pid .PersonID}}">{{.Name}}</a><span class="n">{{tn "stats.times" .Times}}</span></div>
-      {{template "bar" (dict "N" .Times "Max" $max)}}
-    </li>
-    {{end}}
-  </ul>
-  {{else}}<p class="muted">{{t "stats.companions_empty"}}</p>{{end}}
-</section>
+{{/* Stats' kit: the shapes a stat takes. Numbers are in text colours;
+type colours only stand for types; every chart has its numbers in text. */}}
+
+{{/* The switch at the top of Stats: a year, with the others to pick
+from, or All time. A statsSwitch. */}}
+{{define "stats_switch"}}
+<div class="seg stats-switch">
+  <details class="menu sort-menu year-pick">
+    <summary{{if .Year}} class="on"{{end}}>{{.Shown}}{{icon "down"}}</summary>
+    <nav aria-label="{{t "stats.pick_year"}}">
+      {{range .Years}}<a href="/stats/{{.}}"{{if eq . $.Year}} aria-current="page"{{end}}>{{.}}</a>{{end}}
+    </nav>
+  </details>
+  <a href="/stats/all"{{if not .Year}} aria-current="page"{{end}}>{{t "stats.lifetime"}}</a>
+</div>
 {{end}}
 
-{{/* Board game plays: win rates, co-op and competitive apart, and the
-most played games. dict: G (store.BoardGames), Top (its first games) */}}
-{{define "stat_board_games"}}
-<ul class="tiles">
-  <li><strong>{{.G.Plays}}</strong><span>{{t "stats.tile.plays"}}</span></li>
-  {{with .G.Competitive}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_competitive" .Wins .Decided}}</span></li>{{end}}{{end}}
-  {{with .G.Coop}}{{if .Decided}}<li><strong>{{t "stats.pct" (pct .Wins .Decided)}}</strong><span>{{t "stats.won_coop" .Wins .Decided}}</span></li>{{end}}{{end}}
-</ul>
-{{with .Top}}{{$max := (index . 0).Plays}}
-<h3>{{t "stats.most_played"}}</h3>
-<ul class="bars">
-  {{range .}}
+{{/* A big number, what it counts, and how it changed from the year
+before. dict: N, Label, Change, Abs (Change without its sign), Year
+(the year before; 0 to leave the change out) */}}
+{{define "stat_headline"}}
+<div class="headline">
+  <p><strong>{{.N}}</strong> {{.Label}}</p>
+  {{- if .Year}}
+  <span class="change{{if gt .Change 0}} more{{end}}">
+    {{- if gt .Change 0}}<span aria-hidden="true">↑</span> {{tn "stats.more_than" .Abs .Year}}
+    {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year}}
+    {{- else}}{{t "stats.same_as" .Year}}{{end -}}
+  </span>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* One tile of a ul.tiles: a number and what it is, a link when the
+titles behind it are a Library filter. dict: Value, Label, URL */}}
+{{define "stat_tile"}}<li>{{if .URL}}<a href="{{.URL}}">{{end}}<strong>{{.Value}}</strong><span>{{.Label}}</span>{{if .URL}}</a>{{end}}</li>{{end}}
+
+{{/* One row of ranked bars (a ul.bars): a label, linked when it stands
+for a set of titles, its number, the bar, and a meta line. dict: Label,
+URL, Value, Meta, and bar's N, Max, Track, Class */}}
+{{define "stat_bar"}}
+<li>
+  <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<span class="n">{{.Value}}</span></div>
+  {{template "bar" .}}
+  {{- with .Meta}}<p class="meta">{{.}}</p>{{end}}
+</li>
+{{end}}
+
+{{/* How scores spread over 1–10, in one neutral colour; each column
+leads to the titles with that score. dict: Columns, Label, Year (0 =
+ever) */}}
+{{define "stat_spread"}}{{$y := .Year}}
+<svg class="columns spread" viewBox="0 0 300 120" role="group" aria-label="{{.Label}}">
+  {{- range .Columns}}
+  {{- if .N}}
+  <a href="/library?score_min={{.Score}}&score_max={{.Score}}{{if $y}}&year_from={{$y}}&year_to={{$y}}{{end}}" aria-label="{{.Score}}: {{.N}}">
+    <rect class="hit" x="{{fixed .X}}" y="0" width="24" height="120"/>
+    <rect class="fill" x="{{fixed .X}}" y="{{fixed .Y}}" width="24" height="{{fixed .H}}"/>
+    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
+    <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle">{{.Score}}</text>
+  </a>
+  {{- else}}
+  <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>
+  {{- end}}
+  {{- end}}
+  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
+</svg>
+{{end}}
+
+{{/* A row of covers with a corner badge: the place in a ranking, else
+the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
+{{define "stat_covers"}}{{$ranks := .Ranks}}
+<ul class="covers">
+  {{- range .Top}}{{$top := .}}{{range .Rows}}{{$place := index $ranks .EntryID}}
   <li>
-    <div class="bar-head"><a href="/entries/{{pid .EntryID}}">{{.Title}}</a><span class="n">{{tn "year.plays" .Plays}}{{if .Decided}} · {{t "year.win_rate" (pct .Wins .Decided)}}{{end}}</span></div>
-    {{template "bar" (dict "N" .Plays "Max" $max)}}
+    <a href="/entries/{{pid .EntryID}}">
+      {{template "poster" .}}
+      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{.Score}}{{end}}</span>
+      {{if $top.Ranked}}<span class="corner" aria-hidden="true">{{t "rank.number" $place}}</span>
+      {{- else if .Score}}<span class="corner" aria-hidden="true">{{.Score}}</span>{{end}}
+    </a>
+    <span class="cover-type">{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
   </li>
-  {{end}}
-</ul>
-{{end}}
-{{end}}
-
-{{/* The most repeated items. A list of store.Repeated. */}}
-{{define "stat_repeated"}}
-<ul class="rows">
-  {{range .}}
-  <li class="row">
-    <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-    <span class="times">{{t "stats.times_x" .Times}}</span>
-    <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
-  </li>
-  {{end}}
+  {{- end}}{{end}}
 </ul>
 {{end}}
 
-{{/* A change from the year before: an int. */}}
-{{define "delta"}}{{if eq . 0}}<span class="same">{{t "stats.same"}}</span>{{else}}<span class="{{if gt . 0}}up{{else}}down{{end}}">{{t "stats.delta" .}}</span>{{end}}{{end}}
+{{/* How far along something is, and the action that gets it further.
+dict: Text, N, Max, URL, Action */}}
+{{define "stat_progress"}}
+<div class="progress">
+  <div class="bar-head"><span>{{.Text}}</span><span class="n">{{t "stats.pct" (pct .N .Max)}}</span></div>
+  {{template "bar" (dict "N" .N "Max" .Max "Track" .Max)}}
+  {{- if .URL}}
+  <p><a class="button small soft" href="{{.URL}}">{{.Action}}</a></p>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* A stat that needs more data first: what unlocks it, and where to
+get it, if anywhere. dict: Text, URL, Action */}}
+{{define "stat_not_enough"}}<p class="not-enough">{{.Text}}{{if .URL}} <a href="{{.URL}}">{{.Action}}</a>{{end}}</p>{{end}}
 
 {{/* One tab of a nav.strip, the one-row, sideways-scrolling switch
 between views of the same list (types, saved views, years, sorts).

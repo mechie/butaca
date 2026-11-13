@@ -215,7 +215,7 @@ func TestCoreLoop(t *testing.T) {
 	// Library, year view and people.
 	contains(t, "library", c.get("/library?type=book&finished_from=2026"), "The Long Orbit", "1 title")
 	lacks(t, "library filtered", c.get("/library?type=game"), "The Long Orbit")
-	contains(t, "year", c.get("/year/2026"), "The Long Orbit", "Book")
+	contains(t, "year", c.get("/library?year_from=2026&year_to=2026&sort=type"), "The Long Orbit", "Books")
 	people := c.get("/people")
 	contains(t, "people", people, "Sam", "Jordan", "Riley")
 	samURL := regexp.MustCompile(`/people/`+idRE).FindAllString(people, -1)
@@ -517,7 +517,7 @@ func TestTimeZone(t *testing.T) {
 	pass := regexp.MustCompile(`/passes/` + idRE + `/finish`).FindString(c.get("/"))
 	c.post(pass, form("score", "8"))
 	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
-	if loc := c.req(http.MethodGet, "/year", nil); !strings.Contains(loc.Body.String(), "<h1>2027</h1>") {
+	if loc := c.req(http.MethodGet, "/stats", nil); !strings.Contains(loc.Body.String(), `<a href="/stats/2027" aria-current="page">`) {
 		t.Error("year view defaults to the server's year")
 	}
 
@@ -550,7 +550,7 @@ func TestBoardGamePlays(t *testing.T) {
 	c.post(e+"/score", form("score", "7"))
 	item = c.get(e)
 	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", `<span class="muted">82</span>`, `Jordan<svg class="icon icon-trophy"`, ">7<")
-	contains(t, "year", c.get("/year/2026"), "Harbor Lights", "2 plays · won 50%")
+	contains(t, "year", c.get("/stats/2026"), "Harbor Lights", "2 plays", "won 50%")
 	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "draw")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("bad outcome: %d", w.Code)
 	}
@@ -563,7 +563,7 @@ func TestBoardGamePlays(t *testing.T) {
 	contains(t, "confirm", c.get(del), "Delete this play?")
 	c.post(del, form("back", e))
 	contains(t, "trash", c.get("/trash"), "Harbor Lights", "Play")
-	contains(t, "year after delete", c.get("/year/2026"), "1 play · won")
+	contains(t, "year after delete", c.get("/stats/2026"), "1 play<")
 }
 
 func TestLiveEvent(t *testing.T) {

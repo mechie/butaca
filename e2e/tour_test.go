@@ -27,10 +27,11 @@ const strictTapTargets = true
 const minTarget = 44
 
 // tourSkip are GET routes the tour doesn't visit: files rather than
-// pages, and OAuth's consent, which needs a registered client.
+// pages, OAuth's consent, which needs a registered client, and the old
+// year pages, which redirect to Stats.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb",
+	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.
@@ -40,7 +41,6 @@ var tourExtra = []string{
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
 	"/offline",                       // the service worker's fallback
 	"/steam",                         // linked from Settings only when Steam is configured
-	"/year",                          // no longer in the tab bar; Stats takes it over
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
 }
 

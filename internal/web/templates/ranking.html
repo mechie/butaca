@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$y := .Data.Year}}{{$url := .Data.URL}}
-<p><a href="/year/{{$y}}?sort=rank">{{t "rank.back" $y}}</a></p>
+<p><a href="/stats/{{$y}}#best">{{t "rank.back" $y}}</a></p>
 <h1>{{t "rank.title" (typ .Data.Type) $y}}</h1>
 <ol class="rows ranking" data-reorder>
   {{range $i, $r := .Data.Ranked}}

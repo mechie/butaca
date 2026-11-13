@@ -9,15 +9,19 @@ import (
 
 func TestStatsEmpty(t *testing.T) {
 	c := newClient(t)
-	page := c.get("/stats")
-	contains(t, "empty stats", page, "Nothing logged yet.", "No companions logged here.", "No recommendations yet.",
-		"Nothing consumed more than once yet.", "No plays logged yet.", "Nothing finished yet.", "Not enough scores yet",
-		`href="/rate"`, "Nothing stalled.")
-	contains(t, "more menu", c.get("/"), `href="/stats"`)
-	contains(t, "empty review", c.get("/stats/2025"), "2025 in review", "Nothing logged in this year.")
-	for _, p := range []string{"/stats/999", "/stats/abc", "/stats/3000"} {
+	contains(t, "empty review", c.get("/stats"), "Nothing logged in this year.", `href="/stats/all"`)
+	contains(t, "empty all time", c.get("/stats/all"), "Nothing logged yet.", "No recommendations yet.", "Nothing stalled.")
+	contains(t, "tab bar", c.get("/"), `href="/stats"`)
+	contains(t, "empty past review", c.get("/stats/2025"), "Nothing logged in this year.", `<a href="/stats/2025" aria-current="page">`)
+	for _, p := range []string{"/stats/999", "/stats/abc", "/stats/3000", "/year/abc"} {
 		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+	// The old year pages are the year in review now.
+	for from, to := range map[string]string{"/year": "/stats", "/year/2025": "/stats/2025"} {
+		if w := c.req(http.MethodGet, from, nil); w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
+			t.Errorf("%s: %d to %q, want %s", from, w.Code, w.Header().Get("Location"), to)
 		}
 	}
 }
@@ -36,55 +40,67 @@ func TestStats(t *testing.T) {
 	c.post(waiting+"/recommendations", form("people", "Riley"))
 	stuck := c.post("/add", form("type", "game", "title", "Ember Road", "then", "none"))
 	c.post(stuck+"/log", form("status", "paused", "started_y", "2021"))
+	for _, title := range []string{"Night Tide", "Quiet Hours", "Low Orbit", "Paper Moons"} {
+		e := c.post("/add", form("type", "game", "title", title, "then", "none"))
+		c.post(e+"/log", form("status", "paused", "started_y", "2020"))
+	}
 
-	page := c.get("/stats")
-	contains(t, "stats", page,
+	all := c.get("/stats/all")
+	contains(t, "all time", all,
 		// Per year, each year linking to its review and each segment to the library.
 		`href="/stats/2025"`, `href="/library?type=movie&year_from=2025&year_to=2025"`, `class="t-board_game"`,
-		// Companions: Sam on two passes and a play; Jordan at two plays.
-		`href="/stats?with=board_game#companions"`, "Sam</a><span class=\"n\">3 times", "Jordan</a><span class=\"n\">2 times",
-		// Riley recommended two things; one consumed.
-		"2 recommended", "got to 1 of 2 (50%)",
-		// The second viewing of Northbound.
-		"of all passes were repeats (1 of 4)", "Northbound", "×2",
-		// Board games, co-op and competitive apart.
-		"competitive wins (1 of 1)", "co-op wins (0 of 1)", "2 plays · won 50%",
-		// Scores: the book and the board game have none; too few for a spread.
-		"2 of 2 scored", "0 of 1 scored", `href="/rate?type=book"`, `href="/rate?type=board_game"`, "Not enough scores yet",
-		// Nobody has 3 scored picks, so no averages yet.
-		"Averages show once 3",
-		// Backlog and stalled.
-		`href="/backlog?type=game"`, "Ember Road", "last touched 2021")
-	lacks(t, "stats", page, `href="/rate?type=movie"`, "average ")
-
-	// The companions filter: board games only, then movies.
-	bg := c.get("/stats?with=board_game")
-	contains(t, "board game companions", bg, `aria-current="page" href="/stats?with=board_game#companions">Board games <span class="n">2</span>`, "Jordan</a><span class=\"n\">2 times", "Sam</a><span class=\"n\">1 time<")
-	movies := c.get("/stats?with=movie")
-	contains(t, "movie companions", movies, "Sam</a><span class=\"n\">2 times")
-	lacks(t, "movie companions", movies, "Jordan</a>")
-	contains(t, "unknown filter", c.get("/stats?with=nonsense"), `aria-current="page" href="/stats#companions">`)
+		// Riley recommended two things; one consumed. Nobody has 3 scored
+		// picks, so no averages yet.
+		"2 recommended", "got to 1 of 2 (50%)", "Averages show once 3",
+		// Stalled: the oldest few, then all of them.
+		"Night Tide", "last touched 2020", `href="/stats/all?stalled=all#stalled"`, "All 5")
+	lacks(t, "all time", all, "average ", "Ember Road")
+	contains(t, "all stalled", c.get("/stats/all?stalled=all"), "Ember Road", "last touched 2021")
 
 	// The year in review.
 	review := c.get("/stats/2025")
-	contains(t, "review", review, "2025 in review", `href="/year/2025"`,
-		"Movies", "Books", "Board games", // headline counts
-		"top scores", "Northbound", // best of the year, by score: nothing ranked
-		"Sam", "Jordan", "New faces", // companions and new people
-		"No repeats this year.", "competitive wins (1 of 1)", "1 of 3 finished titles scored", `href="/rate?year=2025"`)
-	review26 := c.get("/stats/2026?with=movie")
-	contains(t, "2026 review", review26, "1 of the 1 passes this year were repeats", "Northbound", `href="/stats/2026?with=movie#companions"`)
-	contains(t, "year page", c.get("/year/2025"), `href="/stats/2025"`)
+	contains(t, "review", review,
+		`<a href="/stats/2025" aria-current="page">`, "<strong>3</strong> titles",
+		`href="/library?type=movie&amp;year_from=2025&amp;year_to=2025"`, "Movies", "Books", "Board games",
+		`href="/library?year_from=2025&year_to=2025&sort=type"`,
+		// The best of the year, by (current) score: nothing ranked.
+		"Northbound, Score 9", `href="/year/2025/rank/book"`,
+		// People: Sam on a pass and a play; Jordan at two plays, both new.
+		"Sam</a><span class=\"n\">2 times", "Jordan</a><span class=\"n\">2 times", "Movies 1 · Board games 1", "New this year",
+		// Scores: the book and the board game have none.
+		"1 of 3 finished titles scored", `href="/rate?year=2025"`, "Not enough scores yet",
+		// Board games in numbers.
+		"Won, 1 of 2", "Harbor Lights", "2 plays", "won 50%")
+	lacks(t, "review", review, "Salt Roads, Score", "more than", "fewer than", "Revisited")
+	if !regexp.MustCompile(`href="/library\?companion=` + idRE + `&year_from=2025&year_to=2025">Sam<`).MatchString(review) {
+		t.Error("a companion doesn't lead to the titles with them that year")
+	}
+	review26 := c.get("/stats/2026")
+	contains(t, "2026 review", review26, "2 fewer than 2025", "Revisited", "Northbound, Score 9")
+	contains(t, "this year's review", c.get("/stats"), "<strong>1</strong> title so far", "2 fewer than 2025")
 
 	// Ranking a book makes it the year's best, in ranking order.
 	c.post("/year/2025/rank/book/"+strings.TrimPrefix(book, "/entries/")+"/add", form())
-	contains(t, "review with a ranking", c.get("/stats/2025"), "your ranking", "Salt Roads")
+	contains(t, "review with a ranking", c.get("/stats/2025"), "Salt Roads, #1")
 
 	// Another user sees none of it.
-	robin := c.as("robin@example.com").get("/stats")
-	lacks(t, "other user's stats", robin, "Sam", "Northbound", "Harbor Lights", "Ember Road", "Riley")
-	contains(t, "other user's stats", robin, "Nothing logged yet.")
-	if n := len(regexp.MustCompile(`/people/`+idRE).FindAllString(c.as("robin@example.com").get("/stats/2025"), -1)); n != 0 {
+	robin := c.as("robin@example.com")
+	lacks(t, "other user's stats", robin.get("/stats/all"), "Sam", "Northbound", "Harbor Lights", "Ember Road", "Riley")
+	contains(t, "other user's stats", robin.get("/stats/all"), "Nothing logged yet.")
+	if n := len(regexp.MustCompile(`/people/`+idRE+`|companion=`).FindAllString(robin.get("/stats/2025"), -1)); n != 0 {
 		t.Errorf("other user's review links %d people", n)
 	}
+}
+
+// With enough scores, the year's spread shows, each score leading to
+// its titles in that year.
+func TestStatsSpread(t *testing.T) {
+	c := newClient(t)
+	for i := range minSpreadScores {
+		e := c.post("/add", form("type", "movie", "title", "Film "+string(rune('A'+i)), "then", "none"))
+		c.post(e+"/log", form("status", "done", "finished_y", "2025", "score", []string{"7", "8"}[i%2]))
+	}
+	review := c.get("/stats/2025")
+	contains(t, "spread", review, "How you score", `href="/library?score_min=7&score_max=7&year_from=2025&year_to=2025"`, `aria-label="8: 5"`)
+	lacks(t, "spread", review, "Not enough scores yet", `score_min=1&`, "/rate?year=2025")
 }
