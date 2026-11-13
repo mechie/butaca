@@ -123,7 +123,7 @@ func TestCollections(t *testing.T) {
 	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Series · 1 of 3 done")
 
 	s.tapToLoad(`a.title[href="` + here + `"]`)
-	s.wantText("main h1", "Lantern Cycle")
+	s.wantText("header.top h1", "Lantern Cycle")
 	s.wantText("main p.meta", "Series · 1 of 3 done")
 	order := func(want ...string) {
 		t.Helper()
@@ -151,7 +151,7 @@ func TestCollections(t *testing.T) {
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
 	s.set(`form[action="`+here+`/edit"] select[name=kind]`, "franchise")
 	s.tapToLoad(`form[action="` + here + `/edit"] button.primary`)
-	s.wantText("main h1", "Lantern Saga")
+	s.wantText("header.top h1", "Lantern Saga")
 	s.wantText("main p.meta", "Franchise · 1 of 2 done")
 
 	// The removed book no longer lists it; the others do.
@@ -182,7 +182,7 @@ func TestCollections(t *testing.T) {
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] button.primary`)
-	s.wantText("main h1", "Rainy Day Picks")
+	s.wantText("header.top h1", "Rainy Day Picks")
 	s.wantText("main p.meta", "Collection · 0 of 0 done")
 }
 
@@ -200,7 +200,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.open("/people")
 	s.typeIn(`form[action="/people"] input[name=name]`, "Sam")
 	s.tapToLoad(`form[action="/people"] button`)
-	s.wantText("header.item h1", "Sam")
+	s.wantText("header.top h1", "Sam")
 	sam := s.path()
 
 	// Fold Alexander into Alex.
@@ -210,7 +210,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}
-	s.wantText("header.item p.muted", "Aliases: Alexander")
+	s.wantText("main > p.muted", "Aliases: Alexander")
 	for _, id := range []string{first, second} {
 		if s.count(row(id)) != 1 {
 			t.Errorf("entry %s missing from Alex's page after the merge", id)

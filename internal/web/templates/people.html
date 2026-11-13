@@ -3,6 +3,7 @@
   <input name="name" required autocomplete="off" placeholder="{{t "people.name"}}" aria-label="{{t "people.name"}}">
   <button>{{t "people.add"}}</button>
 </form>
+{{if .Data.People}}
 <ul class="rows">
   {{range .Data.People}}
   <li class="row">
@@ -12,8 +13,8 @@
       {{tn "people.recommended" .Recommended}} · {{tn "people.together" .Together}}
     </span>
   </li>
-  {{else}}
-  <li class="muted">{{t "people.empty"}}</li>
   {{end}}
 </ul>
+{{else}}{{template "empty" dict "Icon" "people" "Text" (t "people.empty")}}
+{{end}}
 {{end}}

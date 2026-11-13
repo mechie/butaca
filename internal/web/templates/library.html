@@ -137,6 +137,7 @@
   {{else}}{{with $d.Current}}<a class="chip add" href="/views/{{pid .ID}}/delete">{{icon "trash"}}{{t "views.delete" .Name}}</a>{{end}}{{end}}
 </div>
 {{end}}
+{{if $d.Count}}
 {{range $d.Groups}}{{$g := .}}
 {{with .Type}}<h2 class="group">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{len $g.Rows}}</span></h2>{{end}}
 <ul class="rows">
@@ -146,9 +147,10 @@
     {{template "row_head" $r}}
     {{if and (not $r.Score) (eq $r.Status "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
   </li>
-  {{else}}
-  <li class="muted">{{t "library.none"}}</li>
   {{end}}
 </ul>
+{{end}}
+{{else if or $d.Active $d.Query}}{{template "empty" dict "Icon" "search" "Text" (t "library.none") "URL" "/library" "Action" (t "action.clear")}}
+{{else}}{{template "empty" dict "Icon" "library" "Text" (t "library.empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 {{end}}

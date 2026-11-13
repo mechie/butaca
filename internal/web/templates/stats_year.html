@@ -97,8 +97,7 @@
   {{- end}}
 </section>
 {{end}}
-{{else}}
-<p class="muted">{{t "year.empty"}}</p>
+{{else}}{{template "empty" dict "Icon" "stats" "Text" (t "year.empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 </div>
 {{end}}

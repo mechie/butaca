@@ -1,10 +1,9 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/people" "Label" (t "people.title") "Name" .Data.Person.Name}}{{end}}
+
 {{define "content"}}
 {{$p := .Data.Person}}{{$here := printf "/people/%s" (pid $p.ID)}}
-<header class="item">
-  <h1>{{$p.Name}}</h1>
-  {{with $p.Aliases}}<p class="muted">{{t "people.aliases"}}: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
-  {{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
-</header>
+{{with $p.Aliases}}<p class="muted">{{t "people.aliases"}}: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
+{{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
 <div class="actions">
   {{if .Data.Editing}}<a class="button" href="{{$here}}">{{t "action.done_editing"}}</a>
   {{else}}<a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}

@@ -354,7 +354,7 @@ func TestPeopleCompanionsAndAliases(t *testing.T) {
 	s.wantText("article.pass .people", "With Alex Sam")
 
 	s.tapToLoad(`article.pass .people a:first-of-type`)
-	s.wantText("header.item h1", "Alex")
+	s.wantText("header.top h1", "Alex")
 	alex := s.path()
 	s.wantText(`section:has(h2) `+row(first)+` a.title`, "Harbor Lights")
 
@@ -362,7 +362,7 @@ func TestPeopleCompanionsAndAliases(t *testing.T) {
 	s.tapToLoad(`a.button[href="` + alex + `?edit=1"]`)
 	s.typeIn(`input[name=aliases]`, "Al")
 	s.tapToLoad(`form[action="` + alex + `/edit"] button.primary`)
-	s.wantText("header.item p.muted", "Aliases: Al")
+	s.wantText("main > p.muted", "Aliases: Al")
 
 	s.addByHand("movie", "Night Ferry", "done", "")
 	s.typeIn(`input[name=companions]`, "Al")
