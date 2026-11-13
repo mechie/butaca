@@ -3,6 +3,30 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-12: The Matinee redesign
+The UI moved to one small design system: colour tokens in `light-dark()`
+(`users.theme` forces light or dark, else the device decides), Figtree
+self-hosted, rows/chips/segmented controls/bottom sheets shared by every
+page. What it changed beyond looks:
+- **Cover tints are computed, not stored.** `covers.Store.Tint` decodes
+  a title's thumbnail once and keeps the colour in memory (OKLab, dark
+  and low-chroma); no column, no backfill. The CSP forbids inline styles,
+  so per-title colours go in SVG attributes.
+- **Sheets are `<details>`** (the summary's `::before` is the scrim), so
+  menus, filters and Log a play work without JavaScript; the done sheet
+  is a page that app.js shows in a sheet (`a[data-sheet]`).
+- **A tap says what it did with a toast, and Undo goes through
+  `change_log`.** The handler notes the entry's last change before and
+  after, leaves the range in a short-lived cookie, and the next page
+  shows it once; Undo reverses that range (`POST /entries/{id}/undo`).
+  No new undo bookkeeping, and anything the history can undo, the toast
+  can.
+- **No edit mode and no duplicate confirm.** An item's page has a ⋯ menu
+  and per-card edit links instead of `?edit=1`; Add shows "Similar in
+  your library" as you type and never blocks.
+- **The noun is "titles"**, and screens don't explain themselves (no
+  captions describing how an element behaves).
+
 ### 2026-11-12: Stats takes over the year page
 The Stats tab opens on this year's review (`/stats`; other years at
 `/stats/{year}`, all time at `/stats/all`), and `/year` and

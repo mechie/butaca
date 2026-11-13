@@ -9,7 +9,8 @@ What it does:
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
   (drag to reorder); library filters and saved views; a year in review; people
-  and aliases; collections; undo from an item's history; a Trash.
+  and aliases; collections; undo from an item's history, or from the
+  toast after marking something done or moving it in the backlog; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
@@ -25,13 +26,15 @@ What it does:
   scores one card at a time (with games' completion and books' format);
   podcast history from AntennaPod; a Steam sync, with an inbox for
   picking which owned games to track and hours that follow Steam.
-- **Extras**: year rankings ("my #1 book of 2024"), stats and a page per
-  year, an Android share target (share a link into the backlog, with a
+- **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
+  review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
 - **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
   server, and an opt-in remote MCP endpoint for Claude on the phone.
 - **Languages**: English and Catalan (Settings → Language, or the
   browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
+- **Looks**: light and dark themes (Settings → Appearance, or the
+  device's), with each title's cover tinting its page.
 
 Not yet: Catalan descriptions, a CSV import.
 
