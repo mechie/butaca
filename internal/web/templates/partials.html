@@ -29,9 +29,9 @@ CoverPath and Title. */}}
 <form method="post" action="/entries/{{pid .ID}}/move">
   <input type="hidden" name="back" value="{{.Back}}">
   {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
-  <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if .First}} disabled{{end}}>⤒</button>
-  <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if .First}} disabled{{end}}>↑</button>
-  <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
+  <button name="move" value="top"{{if .First}} disabled{{end}}>{{t "backlog.top"}}</button>
+  <button name="move" value="up"{{if .First}} disabled{{end}}>{{t "backlog.up"}}</button>
+  <button name="move" value="down">{{t "backlog.down"}}</button>
 </form>
 {{end}}
 
@@ -196,3 +196,9 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+
+{{/* A person as a chip with their initial: a link to their page. dict:
+ID (a person; 0 for the user with Self), Name, and for board games Self,
+Winner, Score. */}}
+{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
+{{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}

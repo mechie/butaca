@@ -32,7 +32,7 @@ func TestShareTarget(t *testing.T) {
 	s.typeIn(addForm+` input[name=people]`, "Alex")
 	s.tapToLoad(addForm + ` button[name=then][value=backlog]`)
 	s.entryID()
-	s.wantContains("header.item .meta", "Backlog")
+	s.wantContains("header.item .tags-row", "Backlog")
 	s.wantContains("main", "Alex")
 
 	// A provider's link with that provider not configured: its type and

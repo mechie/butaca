@@ -307,6 +307,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	playStats := statsOf(plays)
 	var source *sourceLink
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
@@ -336,10 +337,41 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Walking": walking, "Editing": r.URL.Query().Get("edit") != "", "PeopleNames": names, "Row": row,
-		"Plays": plays, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Seasons": seasons, "Walking": walking, "PeopleNames": names, "Row": row,
+		"Plays": plays, "PlayStats": playStats, "Outcomes": store.Outcomes, "PlayDefaults": playDefaults, "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
+}
+
+// playStats sums up a board game's plays for the tiles over them.
+type playStats struct {
+	Plays, Won, Decided int
+	With                string // who it's most played with
+}
+
+func statsOf(plays []store.Play) playStats {
+	st := playStats{Plays: len(plays)}
+	times := map[string]int{}
+	for _, p := range plays {
+		if p.Outcome != "unfinished" {
+			st.Decided++
+			if p.Won() {
+				st.Won++
+			}
+		}
+		for _, pl := range p.Players {
+			if !pl.Self {
+				times[pl.Name]++
+			}
+		}
+	}
+	best := 0
+	for name, n := range times {
+		if n > best || n == best && name < st.With {
+			st.With, best = name, n
+		}
+	}
+	return st
 }
 
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {

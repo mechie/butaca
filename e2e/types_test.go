@@ -31,12 +31,12 @@ func TestShowSeasons(t *testing.T) {
 	s.tap(scoreChip(7))
 	s.tapToLoad(saveForm)
 
-	s.wantContains("header.item .meta", "1/2 seasons")
+	s.wantContains("#seasons .section-head", "1 of 2 done")
 	s.wantContains(seasons+`:nth-child(1) .meta`, "Done")
 	s.wantText(seasons+`:nth-child(1) .score`, "7")
 	s.wantText(seasons+`:nth-child(2) .meta`, "Not started")
-	if got := s.texts("article.pass p.meta strong"); len(got) != 1 {
-		t.Errorf("passes name seasons %q, want one", got)
+	if got := s.texts("article.pass .card-head"); len(got) != 1 || !strings.Contains(got[0], "· ") {
+		t.Errorf("passes %q, want one naming its season", got)
 	}
 	s.open("/library")
 	s.wantContains(row(id)+" .meta", "1/2 seasons")
@@ -55,7 +55,7 @@ func TestLiveEventDetails(t *testing.T) {
 		return s.entryID()
 	}
 	first := event("Midnight Brass", "The Old Mill", "Riverton", "The Brass Owls")
-	if got, want := s.texts("article.pass p.details span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
+	if got, want := s.texts("article.pass p.facts span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
 		t.Errorf("event details: %q, want %q", got, want)
 	}
 

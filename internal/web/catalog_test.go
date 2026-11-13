@@ -171,7 +171,7 @@ func TestCatalanTitles(t *testing.T) {
 
 	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/log?status=in_progress")
 	item := ca.get(entry)
-	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="muted">Northbound</p>`)
+	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="other-titles">Northbound</p>`)
 	contains(t, "English item", en.get(entry), "<h1>Northbound</h1>")
 	lacks(t, "English item", en.get(entry), "Rumb al Nord")
 	contains(t, "Catalan library", ca.get("/library"), "Rumb al Nord")

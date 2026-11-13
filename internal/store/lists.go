@@ -88,7 +88,7 @@ func scanRow(r scanner) (Row, error) {
 type Filter struct {
 	Types        []string
 	Statuses     []string // pass statuses or "backlog", any of them
-	YearFrom     int    // consumed in (v_entry_years)
+	YearFrom     int      // consumed in (v_entry_years)
 	YearTo       int
 	FinishedFrom int // a pass finished in
 	FinishedTo   int

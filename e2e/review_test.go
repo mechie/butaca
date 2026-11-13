@@ -177,5 +177,5 @@ func TestReviewQueue(t *testing.T) {
 	s.wantContains(`main a.title[href^="/entries/"]`, "Rumb al Nord")
 	s.tapToLoad(`main a.title[href^="/entries/"]`)
 	s.wantText("header.item h1", "Rumb al Nord")
-	s.wantText("header.item p.muted", "Northbound")
+	s.wantText("header.item p.other-titles", "Northbound")
 }

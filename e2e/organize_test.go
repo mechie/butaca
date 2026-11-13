@@ -100,6 +100,7 @@ func TestCollections(t *testing.T) {
 	collect := func(name string) {
 		t.Helper()
 		form := `form[action="/entries/` + s.entryID() + `/collections"]`
+		s.tap(`details:has(` + form + `) > summary`)
 		s.typeIn(form+` input[name=name]`, name)
 		s.tapToLoad(form + ` button`)
 	}
@@ -234,7 +235,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.typeIn(form+` input[name=people]`, "Sam")
 	s.typeIn(form+` input[name=note]`, "said it's short")
 	s.tapToLoad(form + ` button`)
-	if got := s.attr(`ul.plain a[href^="/people/"]`, "href"); got != sam {
+	if got := s.attr(`.people a.person[href^="/people/"]`, "href"); got != sam {
 		t.Errorf("recommendation links to %s, want %s", got, sam)
 	}
 	s.open(sam)
@@ -252,9 +253,10 @@ func TestTags(t *testing.T) {
 	tagged := s.logDone("movie", "Velvet Hours", 8, "")
 	other := s.logDone("movie", "Granite Bay", 6, "")
 	s.open("/entries/" + tagged)
+	s.tap(`details:has(form[action$="/tags"]) > summary`)
 	s.typeIn(`form[action$="/tags"] input[name=tag]`, "comfort")
 	s.tapToLoad(`form[action$="/tags"] button`)
-	tag := `p.tags a[href^="/library?tag="]`
+	tag := `.tags a[href^="/library?tag="]`
 	s.wantText(tag, "comfort")
 
 	// The tag links to the library filtered by it.
@@ -263,12 +265,8 @@ func TestTags(t *testing.T) {
 		t.Errorf("the tag's library on %s: tagged %d, other %d rows", s.path(), s.count(row(tagged)), s.count(row(other)))
 	}
 
-	// Removing it needs edit mode.
+	// Its chip removes it.
 	s.open("/entries/" + tagged)
-	if s.count(`form[action*="/tags/"][action$="/remove"]`) != 0 {
-		t.Error("tag removal offered outside edit mode")
-	}
-	s.open("/entries/" + tagged + "?edit=1")
 	s.tapToLoad(`form[action*="/tags/"][action$="/remove"] button`)
 	if s.count(tag) != 0 {
 		t.Error("the tag is still on the item")

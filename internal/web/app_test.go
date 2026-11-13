@@ -247,11 +247,9 @@ func TestEditAndTrash(t *testing.T) {
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
 
-	// Editing needs the explicit Edit step: no edit links on the plain page.
+	// Each pass has its own edit link; deleting is in the item's menu.
 	item := c.get(entry)
-	lacks(t, "item page", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
-	item = c.get(entry + "?edit=1")
-	contains(t, "item page in edit mode", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
+	contains(t, "item page", item, "/passes/"+c.id(1)+"/edit", entry+"/delete")
 
 	// Edit the pass; a finish before the start is refused with a message.
 	w := c.req(http.MethodPost, "/passes/"+c.id(1)+"/edit", form("status", "done", "started_y", "2025", "finished_y", "2024"))
@@ -365,7 +363,7 @@ func TestShowSeasons(t *testing.T) {
 	c.post(entry+"/log", form("season", s1[1], "status", "done", "finished_y", "2024"))
 	contains(t, "after S1", c.get("/library?open_seasons=1"), "0 titles")
 	c.post(entry+"/seasons", form())
-	contains(t, "added season", c.get(entry), "Paper Moons S3", "1/3 seasons")
+	contains(t, "added season", c.get(entry), "Paper Moons S3", "1 of 3 done")
 }
 
 func TestPeoplePages(t *testing.T) {
@@ -551,7 +549,7 @@ func TestBoardGamePlays(t *testing.T) {
 	c.post(e+"/plays", form("date_y", "2026", "outcome", "competitive", "played", "1", "players", "Sam, Jordan", "winners", "Jordan"))
 	c.post(e+"/score", form("score", "7"))
 	item = c.get(e)
-	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", "(82)", "Jordan</a> 🏆", ">7<")
+	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", `<span class="muted">82</span>`, `Jordan<svg class="icon icon-trophy"`, ">7<")
 	contains(t, "year", c.get("/year/2026"), "Harbor Lights", "2 plays · won 50%")
 	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "draw")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("bad outcome: %d", w.Code)
