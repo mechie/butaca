@@ -391,6 +391,9 @@ func TestEditDeleteRestore(t *testing.T) {
 	id := s.entryID()
 	here := "/entries/" + id
 	s.tap(`details.item-menu > summary`)
+	if h := s.numbers(`[...document.querySelectorAll("details.item-menu .pop a")].map(a => a.getBoundingClientRect().height)`); len(h) == 0 || slices.Min(h) < 44 {
+		s.t.Errorf("item menu links are %v px tall, want rows of at least 44", h)
+	}
 	s.tapToLoad(`details.item-menu a[href="` + here + `/edit"]`)
 	const renamed = "Glass Orchard (Extended)"
 	s.set(`input[name=title]`, renamed)
