@@ -76,14 +76,16 @@ func (p *Printer) lookup(id string) (string, bool) {
 	return m, ok
 }
 
-// T returns message id formatted with args. A missing ID renders as
-// "[id]" so it is easy to spot (and a test fails on it).
+// T returns message id formatted with args; a message with no verbs
+// (a plural form that spells its number out) is returned as it is. A
+// missing ID renders as "[id]" so it is easy to spot (and a test fails
+// on it).
 func (p *Printer) T(id string, args ...any) string {
 	m, ok := p.lookup(id)
 	if !ok {
 		return "[" + id + "]"
 	}
-	if len(args) == 0 {
+	if len(args) == 0 || !strings.Contains(m, "%") {
 		return m
 	}
 	return fmt.Sprintf(m, args...)

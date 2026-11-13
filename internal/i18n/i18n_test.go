@@ -24,6 +24,9 @@ func TestPrinter(t *testing.T) {
 	if got := p.N("library.count", 0); got != "0 titles" {
 		t.Errorf("N zero: %q", got)
 	}
+	if got := p.N("whole.watched", 1); got != "Watched once" {
+		t.Errorf("N one, spelt out: %q", got)
+	}
 	for d, want := range map[fuzzy.Date]string{"2019": "2019", "2019-03": "Mar 2019", "2019-03-04": "4 Mar 2019", "": ""} {
 		if got := p.Date(d); got != want {
 			t.Errorf("Date(%q) = %q, want %q", d, got, want)
