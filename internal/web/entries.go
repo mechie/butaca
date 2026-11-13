@@ -1133,7 +1133,7 @@ func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
 		"Message": "confirm.undo", "Label": pr.T("history.op."+c.Op) + " · " + pr.T("history.table."+c.Table),
 		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
-		"Button": "history.undo", "Note": "confirm.undo_note",
+		"Button": "history.undo",
 	})
 }
 

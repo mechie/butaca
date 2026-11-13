@@ -1,6 +1,5 @@
 {{define "content"}}
 {{$d := .Data}}
-<p class="muted">{{t "review.intro"}}</p>
 <div id="review-status"{{if index .Data.Counts "pending"}} data-poll="review-status review-list"{{end}}>
 {{if .Data.Asked}}<p class="notice" role="status">{{with .Data.Queued}}{{tn "review.queued" .}}{{else}}{{t "review.queued_none"}}{{end}}</p>{{end}}
 <ul class="plain review-counts">

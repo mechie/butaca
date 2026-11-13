@@ -270,7 +270,7 @@ func TestEditAndTrash(t *testing.T) {
 		t.Errorf("trashed entry: %d", w.Code)
 	}
 	trash := c.get("/trash")
-	contains(t, "trash", trash, "Northbound", "Item")
+	contains(t, "trash", trash, "Northbound", "Title")
 	id := strings.TrimPrefix(entry, "/entries/")
 	c.post("/trash/restore", form("kind", "entry", "id", id))
 	contains(t, "restored", c.get(entry), "Northbound", ">7<")
