@@ -10,7 +10,7 @@ var ca = map[string]string{
 	"nav.library": "Biblioteca",
 	"nav.add":     "Afegeix",
 	"nav.backlog": "Pendents",
-	"nav.stats":   "Estadístiques",
+	"nav.stats":   "Xifres",
 	"nav.main":    "Principal",
 	"nav.more":    "Més",
 

@@ -132,7 +132,7 @@ When in doubt, put it in `private/`.
   in the provider's own response shape) and a line to `features` in
   `demo_test.go`. Invented data only.
 - **Looking at the UI.** `make qa` screenshots every page on the demo
-  library (phone, dark Catalan, 320px, desktop) into `qa-shots/`, with
+  library (phone, dark Catalan, Catalan at 320px, desktop) into `qa-shots/`, with
   `report.txt`; read the images to review a UI change. `make demo` serves
   that library for poking by hand. Drive pages with chromedp as `e2e/`
   does: Playwright's injected styles (screenshot `style`, caret hiding)
