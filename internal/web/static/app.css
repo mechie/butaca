@@ -708,11 +708,14 @@ nav.tabs { view-transition-name: tabs; }
 @keyframes arrive { from { opacity: 0; transform: translateY(0.4rem); } }
 .redrawn { animation: redrawn 0.2s ease-out; }
 @keyframes redrawn { from { opacity: 0.5; } }
+/* Asked for less motion, things that slide in fade in instead. */
 @media (prefers-reduced-motion: reduce) {
-  .menu[open] ul, .arrived { animation-name: fade; }
+  @keyframes sheet { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; } }
+  @keyframes arrive { from { opacity: 0; } }
   button.busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
-  .toast { animation-name: fade; }
+  input[role=switch]::after { transition: none; }
   main > .toast.float { transition-property: opacity; translate: none; }
 }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
