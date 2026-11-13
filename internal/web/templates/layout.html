@@ -21,6 +21,7 @@
 </head>
 <body data-close="{{t "action.close"}}">
 <header class="top">
+  {{- block "top" .}}
   {{- if .Title}}<h1>{{.Title}}</h1>
   {{- else if eq .Nav "home"}}<a href="/" class="wordmark">butaca</a>
   {{- else}}<span></span>{{end}}
@@ -40,6 +41,7 @@
       <a href="/settings">{{icon "settings"}}<span>{{t "settings.title"}}</span></a>
     </nav>
   </details>
+  {{- end}}
 </header>
 <main>
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}

@@ -74,5 +74,6 @@
     <a class="button" href="/entries/{{pid $e.ID}}">{{t "action.cancel"}}</a>
   </div>
 </form>
+{{with .Data.Pass}}<p><a class="button link danger" href="/passes/{{pid .ID}}/delete">{{t "passes.delete"}}</a></p>{{end}}
 {{template "people_list" .Data.PeopleNames}}
 {{end}}

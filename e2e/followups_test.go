@@ -80,8 +80,8 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	s.wantText(revisited, "×2")
 
 	// Mark the first time as seen before: three times, at least.
-	// History lists the newest first; editing shows each pass's Edit.
-	s.open("/entries/" + id + "?edit=1")
+	// History lists the newest first, each pass with its Edit.
+	s.open("/entries/" + id)
 	s.open(s.attr(`article.pass:last-of-type a[href^="/passes/"][href$="/edit"]`, "href"))
 	if s.count(repeatBox) != 1 {
 		t.Fatal("the first pass offers no repeat box")
@@ -112,8 +112,8 @@ func TestCatalanInput(t *testing.T) {
 	}
 	s.setDate("main", "finished", "2025", "4", "")
 	s.tapToLoad(saveForm)
-	s.wantContains(passes+" .details", "12,5 h")
-	s.wantContains("header.item .meta .status", "Acabat")
+	s.wantContains(passes+" .facts", "12,5 h")
+	s.wantContains("header.item .tags-row .status", "Acabat")
 }
 
 // The core flows, with JavaScript off: from the backlog through pausing,
@@ -127,19 +127,20 @@ func TestCoreFlowsWithoutJavaScript(t *testing.T) {
 	s.open("/backlog")
 	s.tapToLoad(row(id) + ` a[href$="/log?status=in_progress"]`)
 	s.tapToLoad(saveForm)
-	s.wantText("header.item .meta .status", "In progress")
+	s.wantText("header.item .tags-row .status", "In progress")
 
 	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=paused]) button`)
 	if p := s.path(); p != here {
 		t.Errorf("after pausing: %s, want %s", p, here)
 	}
-	s.wantText("header.item .meta .status", "Paused")
+	s.wantText("header.item .tags-row .status", "Paused")
 	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=in_progress]) button`)
-	s.wantText("header.item .meta .status", "In progress")
+	s.wantText("header.item .tags-row .status", "In progress")
 	s.tapToLoad(topDone)
 	s.tapToLoad(`button[name=score][value="0"]`)
-	s.wantText("header.item .meta .status", "Done")
+	s.wantText("header.item .tags-row .status", "Done")
 
+	s.tap(`details:has(form[action="` + here + `/tags"]) > summary`)
 	s.typeIn(`form[action="`+here+`/tags"] input[name=tag]`, "cosy")
 	s.tapToLoad(`form[action="` + here + `/tags"] button`)
 	s.wantContains(".tags", "cosy")

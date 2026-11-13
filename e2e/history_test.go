@@ -12,14 +12,13 @@ func TestUndoFromHistory(t *testing.T) {
 	s.wantText("article.pass .score", "8")
 
 	// Change the pass's score, then undo that from the history.
-	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
 	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
 	s.tap(scoreChip(5))
 	s.tapToLoad(saveForm)
 	s.wantText("article.pass .score", "5")
 
-	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
-	s.tapToLoad(`a.button[href="` + history + `"]`)
+	s.tap(`details.item-menu > summary`)
+	s.tapToLoad(`details.item-menu a[href="` + history + `"]`)
 	changes := s.count(`ol.history > li`)
 	latest := `ol.history > li:first-child`
 	s.wantContains(latest+` dl.changes`, "score 8 5")
@@ -38,8 +37,8 @@ func TestUndoFromHistory(t *testing.T) {
 	s.wantText("article.pass .score", "8")
 
 	// Delete the pass (it asks first), then undo the delete.
-	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
-	s.tapToLoad(`article.pass a.danger[href^="/passes/"][href$="/delete"]`)
+	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
+	s.tapToLoad(`a.danger[href^="/passes/"][href$="/delete"]`)
 	s.wantContains("main form p", "Copper Sky")
 	s.tapToLoad(`main form button.danger`)
 	if n := s.count("article.pass"); n != 0 {
@@ -50,5 +49,5 @@ func TestUndoFromHistory(t *testing.T) {
 	s.tapToLoad(`main form button.danger`)
 	s.open(here)
 	s.wantText("article.pass .score", "8")
-	s.wantText("header.item .meta .status", "Done")
+	s.wantText("header.item .tags-row .status", "Done")
 }

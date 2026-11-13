@@ -139,7 +139,7 @@ func TestShareRecognized(t *testing.T) {
 	if !strings.HasPrefix(entry, "/entries/") {
 		t.Fatalf("saved to %s", entry)
 	}
-	contains(t, "item", alexC.get(entry), "Northbound", "Sam", "Jo", "at dinner", `class="badge">Backlog`)
+	contains(t, "item", alexC.get(entry), "Northbound", "Sam", "Jo", "at dinner", `class="pill">Backlog`)
 	if n := count(t, d, `SELECT count(*) FROM library_entries WHERE in_backlog = 1`); n != 1 {
 		t.Errorf("%d entries in the backlog", n)
 	}

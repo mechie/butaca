@@ -8,11 +8,26 @@
 <ol class="rows backlog" data-reorder>
   {{range $i, $r := .Data.Rows}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
-    {{template "row_head" $r}}
-    <div class="actions">
-      <a class="button small primary" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
-      {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}
-    </div>
+    <span class="rank">{{add $i 1}}</span>
+    {{template "thumb" $r.CoverPath}}
+    <span class="row-main">
+      <a class="title" href="/entries/{{pid $r.EntryID}}">{{$r.Title}}</a>
+      <span class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with $r.Recommenders}} · {{t "backlog.rec_by" .}}{{end}}</span>
+    </span>
+    <span class="trail">
+      <a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+      <details class="row-menu">
+        <summary aria-label="{{t "backlog.actions" $r.Title}}">{{icon "more"}}</summary>
+        <div class="pop">
+          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}
+          <hr>
+          <form method="post" action="/entries/{{pid $r.EntryID}}/backlog">
+            <input type="hidden" name="back" value="{{$back}}">
+            <button class="danger">{{t "backlog.remove"}}</button>
+          </form>
+        </div>
+      </details>
+    </span>
   </li>
   {{else}}
   <li class="muted">{{t "backlog.empty"}}</li>

@@ -4,7 +4,7 @@ import "testing"
 
 // Selectors for an item page's top actions (the div after the header).
 const (
-	topActions = `header.item + .actions`
+	topActions = `.main-actions`
 	startLink  = topActions + ` a.button.primary[href$="/log?status=in_progress"]`
 	logDone    = topActions + ` a.button[href$="/log?status=done"]`
 	topDone    = topActions + ` a.button.primary[href^="/passes/"][href*="/finish?back="]`
@@ -55,8 +55,8 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	if n := s.count(`article.pass a[href*="/finish"]`); n != 0 {
 		t.Errorf("history repeats the top Done (%d)", n)
 	}
-	s.tapToLoad(topDone)
-	s.tapToLoad(`button[name=score][value="8"]`)
+	s.tap(topDone)
+	s.tapToLoad(`.sheet button[name=score][value="8"]`)
 	if p := s.path(); p != here {
 		t.Errorf("after finishing: %s, want %s", p, here)
 	}
@@ -70,6 +70,7 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 func TestScoreGridFitsSmallScreens(t *testing.T) {
 	s := start(t, withViewport(320, 640))
 	s.addByHand("board_game", "Harbour Masters", "none", "")
+	s.tap(`details.change-score > summary`)
 	widths := s.numbers(`Array.from(document.querySelectorAll('.score-buttons button:not(.none)')).map(b => b.getBoundingClientRect().width)`)
 	if len(widths) != 10 {
 		t.Fatalf("%d score buttons, want 10", len(widths))
