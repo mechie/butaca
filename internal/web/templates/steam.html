@@ -31,6 +31,7 @@
   </li>
   {{end}}
 </ul>
+{{if not .Data.Steam.SteamID}}<p class="muted"><a href="/settings#steam">{{t "steam.setup"}}</a></p>{{end}}
 {{else if .Data.Steam.SteamID}}{{template "empty" dict "Icon" "inbox" "Text" (t "steam.empty")}}
 {{else}}{{template "empty" dict "Icon" "inbox" "Text" (t "steam.setup") "URL" "/settings#steam" "Action" (t "settings.title")}}
 {{end}}
