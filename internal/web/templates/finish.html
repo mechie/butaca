@@ -3,7 +3,7 @@
 <form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" aria-labelledby="done-title">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="sheet-head">
-    {{template "thumb" $e.Work.CoverPath}}
+    {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type}}
     <div>
       <p class="meta">{{t "finish.title"}}</p>
       <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{.}}{{end}}</h1>

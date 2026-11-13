@@ -43,7 +43,10 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	login := reqCtx(r.Context()).identity.Login
 	if !s.OAuth.HasAccess(login) {
-		s.render(w, r, http.StatusForbidden, "message", "", "oauth.title", map[string]any{"Message": "oauth.no_access"})
+		e := errorPage{Art: "error_403", Code: http.StatusForbidden, Title: "oauth.title", Text: "oauth.no_access", URL: "/", Action: "nav.home"}
+		if err := s.writeError(w, r, http.StatusForbidden, e); err != nil {
+			s.serverError(w, r, err)
+		}
 		return
 	}
 	if r.Method == http.MethodGet {

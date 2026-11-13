@@ -38,7 +38,7 @@
 <div id="search-results">
 {{if eq $d.Problem "add.no_results"}}
 <div class="empty">
-  <span class="empty-icon">{{icon "search"}}</span>
+  {{template "art_no_results"}}
   <h2>{{t "add.nothing" $d.Searched}}</h2>
   <a class="button primary" href="#by-hand-title" data-open="by-hand">{{t "add.by_hand"}}</a>
   <a class="button" href="/add?q={{$q}}{{with $shared}}&amp;shared={{.}}{{end}}">{{t "add.other_type"}}</a>

@@ -1,0 +1,13 @@
+{{define "heading"}}<span></span>{{end}}
+{{define "content"}}
+{{with .Data.Error}}
+<div class="empty error-page">
+  {{template "art" .Art}}
+  <div>
+    {{with .Code}}<p class="label">{{t "error.code" .}}</p>{{end}}
+    <h1>{{t .Text}}</h1>
+  </div>
+  <a class="button primary" href="{{.URL}}">{{t .Action}}</a>
+</div>
+{{end}}
+{{end}}

@@ -28,7 +28,10 @@
     {{end}}
   </ul>
   {{else}}
+  {{- if $type}}
   <p class="muted">{{t "home.nothing_in_progress"}} <a href="/add">{{t "home.add_something"}}</a></p>
+  {{- else}}{{template "empty" dict "Art" "in_progress" "Text" (t "home.nothing_in_progress") "URL" "/add" "Action" (t "home.add_something")}}
+  {{- end}}
   {{end}}
 </section>
 
@@ -41,7 +44,7 @@
   <ol class="rows">
     {{range .}}
     <li class="row">
-      {{template "thumb" .CoverPath}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}</span>

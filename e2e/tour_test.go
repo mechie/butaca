@@ -39,6 +39,8 @@ var tourExtra = []string{
 	"/add?type=movie&q=Lighthouse", // a search: the providers fail fast, see closedURL
 	"/share?text=Night%20Ferry",
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
+	"/library?q=zzzz",                // nothing matches: its illustration
+	"/backlog?type=live_event",       // an empty backlog: its illustration
 	"/offline",                       // the service worker's fallback
 	"/steam",                         // linked from Settings only when Steam is configured
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
@@ -96,12 +98,14 @@ func TestTour(t *testing.T) {
 			for _, p := range pages {
 				s.tourPage(setup, p, shots, &rep)
 			}
-			// A missing entry is a 404 page, not an error page.
+			// A missing entry is the 404 page, toured like any other.
 			res := step(s, "open a missing entry", chromedp.NavigateResponse(s.base+"/entries/999999"))
 			if res.Status != 404 {
 				t.Errorf("missing entry: HTTP %d, want 404", res.Status)
 			}
+			s.settle()
 			s.takeProblems() // the 404 itself
+			s.auditPage(setup, "/entries/999999", shots, &rep)
 		})
 	}
 	t.Cleanup(func() {
@@ -307,6 +311,12 @@ var tourScript = `(() => {
 func (s *session) tourPage(setup tourSetup, path, shots string, rep *report) {
 	s.t.Helper()
 	s.open(path)
+	s.auditPage(setup, path, shots, rep)
+}
+
+// auditPage checks the page that's open, as path, and screenshots it.
+func (s *session) auditPage(setup tourSetup, path, shots string, rep *report) {
+	s.t.Helper()
 	a := step(s, "audit "+path, chromedp.Evaluate[audit](tourScript))
 	where := setup.name + " " + path
 	if a.Overflow > 0 {

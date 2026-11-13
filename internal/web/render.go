@@ -66,6 +66,7 @@ var funcStubs = template.FuncMap{
 	"avg":      avg,
 	"pid":      func(int64) string { return "" },
 	"icon":     icon,
+	"typeIcon": typeIcon,
 	"list":     func(v ...string) []string { return v },
 	"add":      func(a, b int) int { return a + b },
 	"sub":      func(a, b int) int { return a - b },
@@ -83,7 +84,7 @@ var funcStubs = template.FuncMap{
 }
 
 func mustPages() map[string]*template.Template {
-	base := template.Must(template.New("").Funcs(funcStubs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html"))
+	base := template.Must(template.New("").Funcs(funcStubs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/art.html"))
 	names, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {
 		panic(err)
@@ -91,7 +92,7 @@ func mustPages() map[string]*template.Template {
 	out := map[string]*template.Template{}
 	for _, n := range names {
 		name := path.Base(n)
-		if name == "layout.html" || name == "partials.html" {
+		if name == "layout.html" || name == "partials.html" || name == "art.html" {
 			continue
 		}
 		out[strings.TrimSuffix(name, ".html")] = template.Must(template.Must(base.Clone()).ParseFS(templateFS, n))
@@ -210,6 +211,13 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 }
 
 func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, name string, p *page) {
+	if err := s.writePage(w, r, status, name, p); err != nil {
+		s.serverError(w, r, err)
+	}
+}
+
+// writePage writes a page, or nothing and why it couldn't.
+func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, name string, p *page) error {
 	rc := reqCtx(r.Context())
 	p.User = rc.user
 	p.Login = rc.identity.Login
@@ -245,27 +253,55 @@ func (s *server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	tmpl, ok := pages[name]
 	if !ok {
-		s.serverError(w, r, fmt.Errorf("no template %q", name))
-		return
+		return fmt.Errorf("no template %q", name)
 	}
 	t, err := tmpl.Clone()
 	if err != nil {
-		s.serverError(w, r, err)
-		return
+		return err
 	}
 	var buf bytes.Buffer
 	if err := t.Funcs(funcsFor(rc.printer, s.IDs, s.Covers)).ExecuteTemplate(&buf, "layout", p); err != nil {
-		s.serverError(w, r, fmt.Errorf("render %s: %w", name, err))
-		return
+		return fmt.Errorf("render %s: %w", name, err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
+	return nil
 }
 
+// errorPage is an error's page: its illustration, the status, one
+// sentence and the way on.
+type errorPage struct {
+	Art    string // an art_ template's name, less the prefix
+	Code   int    // the status to show; 0 for none
+	Title  string // message IDs
+	Text   string
+	URL    string
+	Action string
+}
+
+// writeError writes an error page, or nothing and why it couldn't.
+func (s *server) writeError(w http.ResponseWriter, r *http.Request, status int, e errorPage) error {
+	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: map[string]any{"Error": e}})
+}
+
+// serverError logs the cause and shows the 500 page, which offers the
+// same page again when asking twice is safe. Rendering a page is what
+// may have failed, so when this one fails too, or the response is
+// already under way, the answer is plain text.
 func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	e := errorPage{Art: "error_500", Code: http.StatusInternalServerError, Title: "error.server", Text: "error.server", URL: "/", Action: "nav.home"}
+	if again := r.URL.RequestURI(); r.Method == http.MethodGet && localPath(again) {
+		e.URL, e.Action = again, "action.retry"
+	}
+	started := false
+	if rec, ok := w.(*statusRecorder); ok {
+		started = rec.status != 0
+	}
+	if started || s.writeError(w, r, http.StatusInternalServerError, e) != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	}
 }
 
 // fail answers a handler's error: 404 for anything missing, 500 otherwise.
@@ -278,7 +314,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusNotFound, "message", "", "notfound.title", map[string]any{"Message": "notfound.body"})
+	e := errorPage{Art: "error_404", Code: http.StatusNotFound, Title: "notfound.title", Text: "notfound.body", URL: "/", Action: "nav.home"}
+	if err := s.writeError(w, r, http.StatusNotFound, e); err != nil {
+		s.serverError(w, r, err)
+	}
 }
 
 // formError re-renders a form with a validation error, or fails.
