@@ -611,11 +611,15 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	line("collections", joinFirst(colls))
 
-	acts, err := l.rows(ctx, `SELECT date FROM activity WHERE entry_id = ? AND deleted_at IS NULL ORDER BY date, id`, id)
+	acts, err := l.rows(ctx, `
+		SELECT DISTINCT date FROM activity
+		WHERE entry_id = ?1 AND deleted_at IS NULL AND (coalesce(note, '') <> '' OR year NOT IN (
+			SELECT year FROM v_entry_years WHERE entry_id = ?1 AND via IN ('started', 'finished', 'play')))
+		ORDER BY date`, id)
 	if err != nil {
 		return "", err
 	}
-	line("activity", joinFirst(acts))
+	line("also counted in", joinFirst(acts))
 
 	plays, err := l.rows(ctx, `SELECT count(*), min(date), max(date) FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, id)
 	if err != nil {

@@ -363,14 +363,20 @@ func (sd *seeder) games() {
 }
 
 func (sd *seeder) podcasts() {
-	// A podcast followed since last year, also counted in that year.
+	// A podcast followed for years, also counted in last year.
 	pod, _ := sd.catalog(podcastFeed{ID: 7700001, Title: "Field Notes Radio", Author: "Example Audio",
 		URL: "https://podcasts.example.com/field-notes/feed.xml", ITunes: 1770000001,
 		Description: "Naturalists record what they hear on a morning walk, and explain it."}.work(), false)
-	sd.pass(pod, store.PassInput{Status: "in_progress", Ongoing: true, Started: sd.month(400)})
+	sd.pass(pod, store.PassInput{Status: "in_progress", Ongoing: true, Started: sd.month(800)})
 	sd.do("adding an activity", func() error { return sd.s.AddActivity(sd.ctx, sd.u, pod, sd.year(365), "", false) })
 	sd.do("adding an activity", func() error {
 		return sd.s.AddActivity(sd.ctx, sd.u, pod, sd.month(35), "The owl episode", false)
+	})
+	// As an import leaves it: a sighting in the year the pass started, which the page doesn't repeat.
+	sd.do("adding an imported activity", func() error {
+		_, err := sd.s.DB.ExecContext(sd.ctx, `INSERT INTO activity (entry_id, pass_id, date, source_ref)
+			SELECT ?1, id, ?2, 'demo:sighting' FROM passes WHERE entry_id = ?1`, pod, string(sd.year(800)))
+		return err
 	})
 	sd.do("adding a recommendation", func() error {
 		return sd.s.AddRecommendation(sd.ctx, sd.u, pod, "", "A newsletter", "", sd.month(420))
