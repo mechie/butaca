@@ -106,7 +106,7 @@
   <summary class="by-hand-bar">{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
   <form method="post" action="/add" class="stack">
     {{/* The type picked above carries over, folded away; it can still be changed. */}}
-    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary>{{typ $type}} · {{t "action.change"}}</summary>{{end}}
+    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary class="button small">{{typ $type}} · {{t "action.change"}}</summary>{{end}}
     {{template "type_choice" dict "Types" $d.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
     {{if and $type (ne .Field "type")}}</details>{{end}}
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}

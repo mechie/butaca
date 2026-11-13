@@ -149,7 +149,7 @@
   </ul>
   {{end}}
   <details class="change-score">
-    <summary>{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
+    <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
     <form method="post" action="{{$here}}/score" class="score-buttons">
       {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
       <button name="score" value="0" class="none">{{t "score.none"}}</button>

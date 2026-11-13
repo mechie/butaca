@@ -429,7 +429,8 @@ details.info[open] > summary { position: absolute; margin-left: calc(100% - var(
 .hint { margin: 0 0 var(--s-2); color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tiles strong.name { font-size: 1.0625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-details.change-score > summary { font-size: 0.875rem; }
+summary.button { list-style: none; }
+summary.button::-webkit-details-marker { display: none; }
 details.change-score[open] > form { margin: var(--s-2) 0; }
 /* Seasons: a bar of how many are done, then a row each. */
 .segments { display: flex; gap: 3px; margin: 0 0 var(--s-3); }
@@ -511,7 +512,6 @@ html.more-js .pager [rel=prev] { display: none; }
 .similar ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; }
 .similar li { min-height: var(--tap); display: flex; align-items: center; gap: var(--s-2); }
 .similar li a { color: var(--fg); font-weight: 600; }
-details.type-pick > summary { font-weight: 600; }
 /* An empty state: an icon in a soft circle, one sentence, the way on. */
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--s-3); padding: var(--s-6) var(--s-2); }
 .empty h2 { margin: 0; font-size: 1.125rem; }
@@ -563,6 +563,7 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .row:has(.row-menu[open]) { z-index: 3; }
 .pop form { display: flex; flex-direction: column; margin: 0; }
 .pop button, .pop a { width: 100%; min-height: var(--tap); justify-content: flex-start; padding: 0 10px; border: 0; border-radius: 8px; font-weight: 500; text-decoration: none; color: var(--fg); }
+.pop a { display: flex; align-items: center; }
 .pop button.danger, .pop a.danger { color: var(--danger); }
 .pop button:not([disabled]):hover, .pop a:hover { background: var(--surface); }
 .pop hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line-strong); }
