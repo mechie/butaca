@@ -13,8 +13,9 @@
 {{- end}}
 <title>{{with .Title}}{{.}} · {{end}}Butaca</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/static/icon-192.png">
-<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{.Assets}}">
 <script src="/static/app.js?v={{.Assets}}" defer></script>

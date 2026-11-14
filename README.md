@@ -1,5 +1,7 @@
 # Butaca
 
+![Butaca](docs/banner.png)
+
 A self-hosted tracker for everything you watch, read, play and listen to.
 One Go binary with an embedded SQLite database, server-rendered HTML, meant
 to be installed on a phone as a PWA and reached over a tailnet only.
