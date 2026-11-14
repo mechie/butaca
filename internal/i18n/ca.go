@@ -503,6 +503,9 @@ var ca = map[string]string{
 	"locale.en":              "English",
 	"locale.ca":              "Català",
 
+	"error.code":     "Error %d",
+	"error.server":   "Alguna cosa ha anat malament",
+	"action.retry":   "Torna-ho a provar",
 	"notfound.title": "No s'ha trobat",
 	"notfound.body":  "Aquí no hi ha res, o s'ha eliminat.",
 	"offline.title":  "Sense connexió",

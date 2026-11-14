@@ -425,12 +425,26 @@ func TestNotFound(t *testing.T) {
 	}
 }
 
+// The illustrated empty states: Home with nothing under way (on All
+// only), an empty backlog, and a Library search that matches nothing.
+func TestEmptyStateArt(t *testing.T) {
+	c := newClient(t)
+	contains(t, "home", c.get("/"), `<svg class="art"`, "Nothing in progress.")
+	lacks(t, "home, one type", c.get("/?type=movie"), `<svg class="art"`)
+	contains(t, "backlog", c.get("/backlog"), `<svg class="art"`)
+	contains(t, "library search", c.get("/library?q=zzzz"), `<svg class="art"`)
+	contains(t, "404", c.req(http.MethodGet, "/nope", nil).Body.String(), `<svg class="art"`, "Error 404", `<a class="button primary" href="/">Home</a>`)
+}
+
 func TestPWA(t *testing.T) {
 	c := newClient(t)
-	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png")
-	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "`+assetVersion+`"`)
-	contains(t, "offline page", c.get("/offline"), "Offline")
-	for _, icon := range []string{"/static/icon-192.png", "/static/icon-512.png", "/static/icon-maskable-512.png", "/static/app.js"} {
+	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png",
+		`"purpose":"monochrome"`, `"src":"/static/icon-mono-512.png"`, `"theme_color":"#a8233a"`)
+	contains(t, "service worker", c.get("/sw.js"), `const CACHE = "butaca-" + "`+assetVersion+`"`, `"/static/favicon.svg"`)
+	contains(t, "offline page", c.get("/offline"), "Offline", `class="art"`, `<a class="button primary" href="/">Try again</a>`)
+	contains(t, "icon links", c.get("/"), `<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">`, `<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">`)
+	for _, icon := range []string{"/static/icon-192.png", "/static/icon-512.png", "/static/icon-maskable-512.png", "/static/icon-mono-512.png",
+		"/static/apple-touch-icon.png", "/static/favicon.svg", "/static/app.js"} {
 		if w := c.req(http.MethodGet, icon, nil); w.Code != http.StatusOK {
 			t.Errorf("%s: %d", icon, w.Code)
 		}

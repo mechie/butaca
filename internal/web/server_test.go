@@ -3,10 +3,13 @@ package web
 import (
 	"bytes"
 	"database/sql"
+	"errors"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -242,8 +245,8 @@ func TestSeeOtherStaysOnSite(t *testing.T) {
 	}
 }
 
-// A failure inside the app logs its cause and shows the browser only a
-// generic 500: no SQL, paths or other internals.
+// A failure inside the app logs its cause and shows the browser only the
+// 500 page: no SQL, paths or other internals.
 func TestServerErrorHidesCause(t *testing.T) {
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
@@ -260,10 +263,48 @@ func TestServerErrorHidesCause(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("with the database gone: %d", w.Code)
 	}
-	if body := w.Body.String(); body != "Internal Server Error\n" {
-		t.Errorf("500 body: %q", body)
-	}
+	contains(t, "500 page", w.Body.String(), `class="art"`, "Error 500", "Something went wrong", `<a class="button primary" href="/library">Try again</a>`)
+	lacks(t, "500 page", w.Body.String(), "database", "sql")
 	if !strings.Contains(logs.String(), "database is closed") {
 		t.Errorf("the log lacks the cause:\n%s", logs.String())
+	}
+	// Asking again is only offered where it's safe, and never off the site.
+	w = do(h, req{method: http.MethodPost, path: "/library", hdr: map[string]string{loginHeader: alex}})
+	contains(t, "after a POST", w.Body.String(), `<a class="button primary" href="/">Home</a>`)
+	w = httptest.NewRecorder()
+	s := &server{Config: Config{Log: slog.New(slog.DiscardHandler)}}
+	s.serverError(w, &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "//example.com/x"}}, errors.New("x"))
+	contains(t, "a path that reads as another site", w.Body.String(), `<a class="button primary" href="/">Home</a>`)
+}
+
+// When the error page itself can't be drawn, or the response is already
+// under way, a failure still gets a plain 500 rather than failing again.
+func TestServerErrorFallsBack(t *testing.T) {
+	c := newClient(t)
+	s := &server{Config: Config{Log: slog.New(slog.DiscardHandler)}}
+	plain := func(what string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if body := w.Body.String(); w.Code != http.StatusInternalServerError || !strings.HasSuffix(body, "Internal Server Error\n") || strings.Contains(body, "<html") {
+			t.Errorf("%s: %d %q", what, w.Code, body)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/library", nil)
+
+	started := httptest.NewRecorder()
+	rec := &statusRecorder{ResponseWriter: started}
+	rec.WriteHeader(http.StatusInternalServerError)
+	s.serverError(rec, r, errors.New("late"))
+	plain("a response under way", started)
+
+	good := pages["error"]
+	pages["error"] = template.Must(template.New("layout").Parse(`{{template "missing"}}`))
+	t.Cleanup(func() { pages["error"] = good })
+	w := httptest.NewRecorder()
+	s.serverError(w, r, errors.New("first"))
+	plain("a broken error page", w)
+	if w := c.req(http.MethodGet, "/nope", nil); w.Code != http.StatusInternalServerError {
+		t.Errorf("a 404 with a broken error page: %d", w.Code)
+	} else {
+		plain("a 404 with a broken error page", w)
 	}
 }

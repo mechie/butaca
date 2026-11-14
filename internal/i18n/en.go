@@ -621,6 +621,9 @@ var en = map[string]string{
 	"steam.ignore":           "Ignore",
 	"steam.unignore":         "Bring back",
 
+	"error.code":     "Error %d",
+	"error.server":   "Something went wrong",
+	"action.retry":   "Try again",
 	"notfound.title": "Not found",
 	"notfound.body":  "There is nothing here, or it was deleted.",
 	"offline.title":  "Offline",

@@ -150,7 +150,7 @@
   {{end}}
 </ul>
 {{end}}
-{{else if or $d.Active $d.Query}}{{template "empty" dict "Icon" "search" "Text" (t "library.none") "URL" "/library" "Action" (t "action.clear")}}
+{{else if or $d.Active $d.Query}}{{template "empty" dict "Art" "no_results" "Text" (t "library.none") "URL" "/library" "Action" (t "action.clear")}}
 {{else}}{{template "empty" dict "Icon" "library" "Text" (t "library.empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 {{end}}

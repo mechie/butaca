@@ -21,12 +21,13 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 		"start_url":        "/",
 		"scope":            "/",
 		"display":          "standalone",
-		"background_color": "#161618",
-		"theme_color":      "#8c1c2c",
+		"background_color": "#33302c",
+		"theme_color":      "#a8233a",
 		"icons": []map[string]string{
 			icon("/static/icon-192.png", "192x192", "any"),
 			icon("/static/icon-512.png", "512x512", "any"),
 			icon("/static/icon-maskable-512.png", "512x512", "maskable"),
+			icon("/static/icon-mono-512.png", "512x512", "monochrome"),
 		},
 		// Android's share sheet lists the installed app and opens
 		// /share with what was shared (see share.go). GET, so it's a
@@ -51,7 +52,7 @@ func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write([]byte(`"use strict";
 const CACHE = "butaca-" + ` + strconv.Quote(assetVersion) + `;
-const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/offline"];
+const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -78,5 +79,8 @@ self.addEventListener("fetch", (e) => {
 }
 
 func (s *server) offline(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "message", "", "offline.title", map[string]any{"Message": "offline.body"})
+	e := errorPage{Art: "offline", Title: "offline.title", Text: "offline.body", URL: "/", Action: "action.retry"}
+	if err := s.writeError(w, r, http.StatusOK, e); err != nil {
+		s.serverError(w, r, err)
+	}
 }

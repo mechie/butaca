@@ -1,7 +1,7 @@
 {{/* A library row's head: its cover, its title linked to the item, and
 a meta line with type, year and status; its score, if any, trails. */}}
 {{define "row_head"}}
-{{template "thumb" .CoverPath}}
+{{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
 <span class="row-main">
 <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
@@ -16,17 +16,21 @@ a meta line with type, year and status; its score, if any, trails. */}}
 {{end}}
 
 {{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
-where it's wider (desktop), or a frame with the title. Anything with
-CoverPath and Title. */}}
-{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="empty" aria-hidden="true"><span>{{.Title}}</span></span>{{end}}{{end}}
+where it's wider (desktop), or a blank ticket with the type's glyph
+and the title. Anything with CoverPath, Type and Title. */}}
+{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="ph c-{{.Type}}" aria-hidden="true">{{typeIcon .Type}}<span>{{.Title}}</span></span>{{end}}{{end}}
 
-{{/* A row's 2:3 cover thumbnail, or an empty frame. A cover path. */}}
-{{define "thumb"}}{{with .}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb"></span>{{end}}{{end}}
+{{/* A row's 2:3 cover thumbnail; without a cover, a blank ticket with
+the type's glyph and colour, or a plain frame when no type is given.
+dict: Cover, Type */}}
+{{define "thumb"}}{{if .Cover}}<img class="thumb" src="/covers/{{thumb .Cover}}" alt="" loading="lazy" width="40" height="60">
+{{- else if .Type}}<span class="thumb ph c-{{.Type}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>
+{{- else}}<span class="thumb"></span>{{end}}{{end}}
 
 {{/* A collection's row: a stack of its covers, its name and progress. */}}
 {{define "collection_row"}}
 <li class="row">
-  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" .}}{{end}}</span>{{end}}
+  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" dict "Cover" .}}{{end}}</span>{{end}}
   <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></span>
 </li>
 {{end}}
@@ -43,11 +47,12 @@ CoverPath and Title. */}}
 </form>
 {{end}}
 
-{{/* A page or a whole list with nothing in it: an icon, one sentence
-and, where there is one, the way on. dict: Icon, Text; URL and Action. */}}
+{{/* A page or a whole list with nothing in it: an illustration or an
+icon, one sentence and, where there is one, the way on. dict: Art (an
+art_ template's name, less the prefix) or Icon, Text; URL and Action. */}}
 {{define "empty"}}
 <div class="empty">
-  <span class="empty-icon">{{icon .Icon}}</span>
+  {{if .Art}}{{template "art" .Art}}{{else}}<span class="empty-icon">{{icon .Icon}}</span>{{end}}
   <h2>{{.Text}}</h2>
   {{with .URL}}<a class="button primary" href="{{.}}">{{$.Action}}</a>{{end}}
 </div>
@@ -141,10 +146,12 @@ from, or All time. A statsSwitch. */}}
 {{end}}
 
 {{/* A big number, what it counts, and how it changed from the year
-before. dict: N, Label, Change, Abs (Change without its sign), Year
-(the year before; 0 to leave the change out) */}}
+before, on a panel. dict: N, Label, Change, Abs (Change without its
+sign), Year (the year before; 0 to leave the change out), Art (draw the
+year's fanned tickets behind it) */}}
 {{define "stat_headline"}}
 <div class="headline">
+  {{if .Art}}{{template "art_year_header"}}{{end}}
   <p><strong>{{.N}}</strong> {{.Label}}</p>
   {{- if .Year}}
   <span class="change{{if gt .Change 0}} more{{end}}">
@@ -281,7 +288,7 @@ Winner, Score. */}}
 <ul class="rows">
   {{range .}}
   <li class="row">
-    {{template "thumb" .Work.CoverPath}}
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type}}
     <span class="row-main">
       <a class="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
       <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>
