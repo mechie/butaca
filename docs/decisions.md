@@ -3,6 +3,22 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-24: A saved form leaves the browser's history
+- Back from an item after Edit and Save used to reopen the form. app.js now
+  sends POST forms itself with a `Butaca-Go` header; `seeOther` answers it
+  with 204 and the next page in that header instead of a redirect. The
+  page then goes back to where the form was opened, if it's just behind
+  (the Navigation API; without it, the form's entry is replaced). A page
+  that posts to itself reloads in place.
+- `data-task="page"` marks a form that is its whole page (history skips it
+  from then on), `data-task` one that's done with once sent, `data-leave`
+  its Cancel, `data-gone` the page a deletion removes, and `data-native`
+  a form the browser must send itself (OAuth's consent, which leaves the
+  site). Any answer but a 204 with a page to go to is shown in place;
+  nothing is resent.
+- Pages are `no-store`, and one kept by the back/forward cache reloads if
+  something was saved since, so going back is never stale.
+
 ### 2026-11-13: Two icon marks, and illustrations coloured by class
 - **The icon is two marks**: a ticket with the armchair on it at 48px
   and up (the PWA icons, maskable and monochrome, and the touch icon),
@@ -1081,8 +1097,8 @@ buttons and a Skip link.
   until then ties sort by release date, then title.
 - The Keep import turns an item's `series` into a collection.
 - Shared collections filled from providers: AniList anime chains fill
-  them; TMDB collections and Hardcover series come later. The page shows
-  them read-only.
+  them; TMDB collections and Hardcover series come later. They're listed with
+  the user's own, and their page is read-only.
 
 ### 2026-10-27: The Keep import commits first, matches later
 The spec's order was match, review, commit. Instead `import keep -commit`

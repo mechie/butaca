@@ -101,6 +101,9 @@ When in doubt, put it in `private/`.
   with its by-hand link marked `data-fallback`). Skip a step that has
   nothing to decide rather than showing it. Links to other sites take
   `target="_blank" rel="noreferrer"` (the route sweep checks).
+- **Saved forms don't stay behind Back.** app.js sends POST forms; mark a
+  page that is one form `data-task="page"` and its Cancel `data-leave`
+  (decision "A saved form leaves the browser's history").
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
   the English message to `internal/i18n/en.go` and its Catalan
   translation to `ca.go` (tests fail on unknown IDs, on an ID missing
