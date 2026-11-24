@@ -190,10 +190,11 @@ func TestLogSheetErrorKeepsInput(t *testing.T) {
 	}
 }
 
-// Saving redirects, so going back and forward, or reloading, never sends
-// the form again.
+// Going back and forward, or reloading, never sends a saved form again:
+// the forms that led to the page aren't there to go back to.
 func TestBackAfterSavingDoesNotResubmit(t *testing.T) {
 	s := start(t)
+	s.open("/library")
 	s.addByHand("movie", "Midnight Tram", "done", "")
 	s.tapToLoad(saveForm)
 	id := s.entryID()
@@ -202,7 +203,7 @@ func TestBackAfterSavingDoesNotResubmit(t *testing.T) {
 	}
 	// history.back(), not NavigateBack: a page restored from the
 	// back/forward cache fires no load event to wait for.
-	s.history("back", "/entries/"+id+"/log")
+	s.history("back", "/library")
 	s.history("forward", "/entries/"+id)
 	step(s, "reload", chromedp.Reload())
 	if n := s.count(passes); n != 1 {

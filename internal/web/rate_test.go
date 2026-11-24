@@ -48,7 +48,7 @@ func TestQuickRating(t *testing.T) {
 	}
 	page = c.get(loc)
 	contains(t, "after scoring", page, "Scored The Long Orbit: 6.", "Northbound", "2 to go",
-		"the score was great", "With", "Sam", "finished 2024", "/passes/"+c.id(3)+"/edit")
+		"the score was great", "With", "Sam", "Watched 2024", "/passes/"+c.id(3)+"/edit")
 	contains(t, "item page", c.get("/entries/"+c.id(3)), ">6<")
 
 	// Skip moves on without a score; the end offers another round.

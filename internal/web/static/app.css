@@ -440,17 +440,23 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .avatar::before { content: attr(data-i); }
 .av-1 { background: #2f5a5a; } .av-2 { background: #6a5440; } .av-3 { background: #3b4f6e; } .av-4 { background: #5c4a5e; }
 .av-5 { background: #4f5a36; } .av-6 { background: #6a4545; } .av-7 { background: #44505a; } .av-self { background: var(--accent); color: var(--accent-fg); }
-.removable { display: inline-flex; align-items: center; gap: 2px; }
+.removable { display: inline-flex; align-items: center; gap: 6px; }
 .x { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; color: var(--muted); background: transparent; position: relative; }
 .x::before { content: ""; position: absolute; inset: -7px; }
 .x svg.icon { width: 12px; height: 12px; stroke-width: 2.6; }
 .tag .x { margin-right: -8px; }
 .tag form { display: inline-flex; margin: 0; }
 .tag > a { color: var(--fg); text-decoration: none; font-weight: 600; }
-details.add-inline { display: inline-block; }
+/* An item's sections: the same space above each heading and under it.
+   Controls in a heading keep their tap height without stretching it. */
+.item-section { margin-top: var(--s-7); }
+.item-section > :is(h2, .section-head, .heading-info) { margin-top: 0; margin-bottom: var(--s-3); }
+.item-section > .section-head a { margin-block: -9px; }
+.item-section > .heading-info > details:not([open]) > summary { margin-block: -11px; }
+details.add-inline { display: flow-root; width: fit-content; }
 details.add-inline > summary { list-style: none; padding: 0; margin: 0; }
-details.add-inline > summary.chip.add { height: 32px; margin: 0; }
-details.add-inline[open] { display: block; flex-basis: 100%; }
+details.add-inline > summary.chip.add { display: flex; width: fit-content; height: 34px; border-radius: 17px; margin: 0; }
+details.add-inline[open] { width: auto; flex-basis: 100%; }
 :is(.rows, .cards) + details.add-inline { margin-top: var(--s-3); }
 details.add-inline > form { margin-top: var(--s-3); }
 .heading-info { display: flex; align-items: center; gap: 2px; margin: var(--s-7) 0 var(--s-3); flex-wrap: wrap; }
@@ -486,7 +492,7 @@ a.rate-pill::before { content: ""; position: absolute; inset: -8px 0; }
 .cover-stack span.thumb { box-shadow: 0 0 0 2px var(--card), inset 0 0 0 1px var(--line); }
 .cover-stack .thumb + .thumb { margin-left: -12px; }
 .add-row { margin: var(--s-3) 0 0; }
-.add-row .chip.add { height: 32px; min-height: 0; padding: 0 var(--s-3); border-radius: 16px; font-weight: 600; }
+.add-row .chip.add { height: 34px; min-height: 0; margin: 0; padding: 0 var(--s-3); border-radius: 17px; font-weight: 600; }
 
 /* Settings: a label, then a card of rows. */
 section.settings { margin-top: var(--s-6); }
@@ -514,15 +520,22 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
   border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--muted);
 }
 .add-search .search:focus-within { border-color: var(--accent); }
-.add-search .search input { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; background: transparent; }
-.add-search .search input:focus-visible { outline: none; }
+.add-search .search > input { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; background: transparent; }
+.add-search .search > input:focus-visible { outline: none; }
 .add-search button.go { flex: none; width: var(--tap); height: var(--tap); min-height: 0; padding: 0; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-fg); }
-.source-pick { position: relative; flex: none; }
+.add-search button.go.busy svg.icon { display: none; }
+.add-search button.go.busy::after { width: 20px; height: 20px; margin: 0; }
+.source-pick { flex: none; }
 .source-pick > summary { display: flex; align-items: center; gap: 4px; height: var(--tap); padding: 0 6px; list-style: none; color: var(--fg); font-size: 0.8125rem; font-weight: 700; white-space: nowrap; }
 .source-pick > summary::-webkit-details-marker { display: none; }
-.source-pick > summary span + span::before { content: "+"; padding-right: 4px; color: var(--muted); }
+.source-pick .others { color: var(--muted); }
+.source-pick[open] > summary svg.icon { transform: rotate(180deg); }
 .source-pick svg.icon { width: 14px; height: 14px; }
-.source-pick .pop { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 12rem; padding: var(--s-2) var(--s-3); border: 0; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); color: var(--fg); }
+.source-pick .pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; min-width: 13rem; padding: 6px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); color: var(--fg); animation: rise 0.14s ease-out; }
+.source-pick legend { float: left; width: 100%; margin: 0; padding: var(--s-2) 10px var(--s-1); }
+.source-pick label.check { clear: both; padding: 0 10px; gap: 10px; border-radius: 8px; cursor: pointer; }
+.source-pick label.check:hover { background: var(--surface); }
+.source-pick label.check input { flex: none; margin: 0; }
 #local:not(:empty), #search-results:has(.results) { margin-top: var(--s-5); }
 h2.label { margin: 0 0 var(--s-2); }
 h2.label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -728,7 +741,7 @@ blockquote.notes { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border-
 ul.plain { list-style: none; padding: 0; }
 ul.plain li { padding: 0.35rem 0; }
 .tags { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.tag { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-md); padding: 0 var(--s-3); }
+.tag { display: inline-flex; align-items: center; gap: var(--s-1); min-height: 34px; border: 1px solid var(--line); background: var(--surface); border-radius: 17px; padding: 0 var(--s-3); }
 .tag form { display: inline; }
 
 /* Buttons: pills. Outline by default, primary for the one main action,
@@ -764,6 +777,9 @@ html.loading body::before {
 }
 [aria-busy="true"] { opacity: 0.5; pointer-events: none; transition: opacity 0.2s ease 0.15s; }
 html.polling [data-fallback] { display: none; }
+/* A picture being downloaded (app.js) fades in. */
+img.coming { opacity: 0; }
+img.came { animation: fade 0.2s ease-out; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes loading { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
