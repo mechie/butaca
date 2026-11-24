@@ -57,10 +57,11 @@ func scanCollection(r scanner) (Collection, error) {
 	return c, err
 }
 
-// Collections lists the user's collections by name.
+// Collections lists the collections the user can see (visibleCollection)
+// by name.
 func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, error) {
 	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
-		WHERE c.user_id = ?1 AND c.deleted_at IS NULL ORDER BY c.name COLLATE NOCASE, c.id`, userID)
+		WHERE `+visibleCollection+` AND c.deleted_at IS NULL ORDER BY c.name COLLATE NOCASE, c.id`, userID)
 }
 
 // visibleCollection says whether collection c is one user ?1 can see:
@@ -96,12 +97,12 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		var entryID sql.NullInt64
 		var status, typ, title sql.NullString
 		var release, score, ongoing sql.NullInt64
-		err := r.Scan(&it.WorkID, &it.Position, &entryID, &typ, &title, &release, &status, &ongoing, &score)
+		err := r.Scan(&it.WorkID, &it.Position, &entryID, &typ, &title, &release, &status, &ongoing, &score, &it.CoverPath)
 		it.EntryID, it.Type, it.Title = entryID.Int64, typ.String, title.String
 		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, int(score.Int64)
 		return it, err
 	}, `SELECT w.id, coalesce(cw.position, 0), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
-			l.status, l.ongoing, l.score
+			l.status, l.ongoing, l.score, CASE WHEN l.entry_id IS NULL THEN '' ELSE coalesce(w.cover_path, '') END
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?
 		WHERE cw.collection_id = ?
