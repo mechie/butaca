@@ -105,7 +105,19 @@ func TestApplyAnimeChain(t *testing.T) {
 	if len(items) != 2 || items[0].WorkID != a.WorkID || items[1].WorkID != res.Unfetched[20] {
 		t.Errorf("collection items %+v", items)
 	}
+	if all := must[[]Collection](t)(s.Collections(ctx, u)); len(all) != 1 || all[0].ID != cs[0].ID {
+		t.Errorf("all collections %+v, want the shared one", all)
+	}
+	// Covers show only on the user's own entries.
+	must[string](t)(s.SetCover(ctx, items[0].WorkID, "show.jpg"))
+	must[string](t)(s.SetCover(ctx, items[1].WorkID, "film.jpg"))
+	if _, items = must2c(t)(s.Collection(ctx, u, cs[0].ID)); items[0].CoverPath != "show.jpg" || items[1].CoverPath != "" {
+		t.Errorf("collection covers %q, %q", items[0].CoverPath, items[1].CoverPath)
+	}
 	// Someone with none of its works doesn't see it.
+	if all := must[[]Collection](t)(s.Collections(ctx, user(t, s, "robin@example.com"))); len(all) != 0 {
+		t.Errorf("shared collection listed for a user without its works: %+v", all)
+	}
 	if _, _, err := s.Collection(ctx, user(t, s, "robin@example.com"), cs[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("shared collection for a user without its works: %v", err)
 	}
