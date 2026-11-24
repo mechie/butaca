@@ -34,9 +34,7 @@
   </p>
   {{if or .Started .Finished}}
   <p class="dates">
-    {{if .Started}}{{t "pass.started_on" (date .Started)}}{{end}}
-    {{if and .Started .Finished}} · {{end}}
-    {{if .Finished}}{{t "pass.finished_on" (date .Finished)}}{{end}}
+    {{passDates .Type .Started .Finished}}
   </p>
   {{end}}
   {{if .Plays}}<p class="dates">{{tn "year.plays" .Plays}}{{with .Key.Date}} · {{t "rate.last_played" (date .)}}{{end}}</p>{{end}}
@@ -60,7 +58,7 @@
 </article>
 
 <div class="rate-pick">
-  <form method="post" action="/rate" id="rate-form">
+  <form method="post" action="/rate" id="rate-form" data-task>
     <input type="hidden" name="card" value="{{rateKey .Key}}">
     {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
     {{$score := .Score}}

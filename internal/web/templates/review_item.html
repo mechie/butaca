@@ -37,7 +37,7 @@
   {{else}}
   {{with .Picked}}<p>{{t "review.anime.picked" .}}</p>{{end}}
   <p class="muted">{{t "review.anime.hint"}}</p>
-  <form method="post" action="/review/{{pid $m.ID}}/seasons" class="stack">
+  <form method="post" action="/review/{{pid $m.ID}}/seasons" class="stack" data-task>
     <input type="hidden" name="seed" value="{{.Seed}}">
     {{range .Seasons}}{{$sel := .Selected}}
     <label><span>{{t "review.anime.list_season" .Number}}{{with .Title}}: {{.}}{{end}}
@@ -83,7 +83,7 @@
   {{$keep := "review.keep_custom"}}{{$hint := "review.keep_custom_hint"}}
   {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{$hint = "review.keep_tmdb_hint"}}{{end}}
   <h2>{{t $keep}}</h2>
-  <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack">
+  <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack" data-task>
     <p class="muted">{{t $hint}}</p>
     <button name="keep" value="1">{{t $keep}}</button>
   </form>
@@ -100,7 +100,7 @@
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
     {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
-    <form method="post" action="/review/{{pid $m.ID}}/pick" class="actions">
+    <form method="post" action="/review/{{pid $m.ID}}/pick" class="actions" data-task>
       <input type="hidden" name="source" value="{{.Source}}">
       <input type="hidden" name="work" value="{{.ID}}">
       <input type="hidden" name="score" value="{{.Score}}">

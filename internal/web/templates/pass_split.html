@@ -8,15 +8,13 @@
   </p>
   {{if or $p.Started $p.Finished}}
   <p class="dates">
-    {{if $p.Started}}{{t "pass.started_on" (date $p.Started)}}{{end}}
-    {{if and $p.Started $p.Finished}} · {{end}}
-    {{if $p.Finished}}{{t "pass.finished_on" (date $p.Finished)}}{{end}}
+    {{passDates $e.Work.Type $p.Started $p.Finished}}
   </p>
   {{end}}
   {{with $p.Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
   {{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
 </article>
-<form method="post" action="/passes/{{pid $p.ID}}/split" class="stack">
+<form method="post" action="/passes/{{pid $p.ID}}/split" class="stack" data-task="page">
   <fieldset class="split-seasons{{if eq .Field "season"}} invalid{{end}}">
     <legend>{{t "split.which"}}</legend>
     {{range $e.Seasons}}<label class="check"><input type="checkbox" name="season" value="{{pid .ID}}"> {{.Title}}</label>{{end}}
@@ -24,7 +22,7 @@
   <p class="muted">{{t "split.hint"}}</p>
   <div class="actions">
     <button class="primary">{{t "split.save"}}</button>
-    <a class="button" href="/entries/{{pid $e.ID}}#seasons">{{t "action.cancel"}}</a>
+    <a class="button" href="/entries/{{pid $e.ID}}#seasons" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
 {{end}}

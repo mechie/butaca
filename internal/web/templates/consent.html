@@ -7,7 +7,7 @@
   <li>{{t "oauth.consent_lifetime"}}</li>
 </ul>
 <p class="error">{{t "oauth.consent_warning"}}</p>
-<form method="post" action="/oauth/authorize" class="stack">
+<form method="post" action="/oauth/authorize" class="stack" data-native>
   {{range $name, $v := .Fields}}<input type="hidden" name="{{$name}}" value="{{index $v 0}}">
   {{end}}
   <button class="primary" name="decision" value="allow">{{t "oauth.allow"}}</button>

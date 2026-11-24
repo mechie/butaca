@@ -107,13 +107,8 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
 	found := s.search(r, typ, query, q["src"])
 	results := found.Results
-	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Problem": found.Problem,
-		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r), "Pictures": s.Covers != nil, "Picked": found.picked()}
-	if len(found.Sources) == 0 {
-		if srcs := s.sourcesFor(typ); len(srcs) > 0 {
-			data["Picked"] = map[string]bool{srcs[0].ID(): true}
-		}
-	}
+	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, found.picked()), "Problem": found.Problem,
+		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r), "Pictures": s.Covers != nil}
 	// A phone screen's worth of results at a time. Searches are cached,
 	// so another page costs no request.
 	pageNo := max(formInt(q, "page"), 1)
@@ -137,9 +132,6 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	}
 	if from+resultsPerPage < len(results) {
 		data["Next"] = pageURL(pageNo + 1)
-	}
-	if main := mainSource[typ]; main != "" && s.source(main) == nil {
-		data["Missing"] = main
 	}
 	data["Total"], data["From"], data["To"] = len(results), from+1, min(from+resultsPerPage, len(results))
 	var searched []string
@@ -200,7 +192,8 @@ const (
 func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	f := r.PostForm
-	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes, "Manual": true}}
+	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes, "Manual": true,
+		"Choices": s.searchChoices(f.Get("type"), nil)}}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "add", p)
@@ -559,8 +552,12 @@ func (s *server) entryURL(id int64) string { return "/entries/" + s.IDs.Encode(i
 
 // confirm renders a confirmation page whose button posts to the same URL.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
+	gone := ""
+	if r.URL.Path == back+"/delete" {
+		gone = back // the page itself goes
+	}
 	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
-		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back,
+		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back, "Gone": gone,
 	})
 }
 

@@ -116,6 +116,23 @@ func (p *Printer) Date(d fuzzy.Date) string {
 	return ""
 }
 
+// PassDates says when a pass on a work of type typ was: one date when
+// that's all there is (or both are the same), a range, or, with no end,
+// when it started.
+func (p *Printer) PassDates(typ string, started, finished fuzzy.Date) string {
+	if finished == "" {
+		if started == "" {
+			return ""
+		}
+		return p.T("pass.started_on", p.Date(started))
+	}
+	when := p.Date(finished)
+	if started != "" && started != finished {
+		when = p.T("pass.date_range", p.Date(started), when)
+	}
+	return p.T("pass.dates."+typ, when)
+}
+
 // MonthName returns the short name of month m (1–12).
 func (p *Printer) MonthName(m int) string { return p.T(fmt.Sprintf("month.%d", m)) }
 

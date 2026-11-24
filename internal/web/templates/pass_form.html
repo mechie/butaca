@@ -2,7 +2,7 @@
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}
 <p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
-<form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/log{{end}}" class="stack">
+<form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/log{{end}}" class="stack" data-task="page">
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
@@ -71,7 +71,7 @@
 
   <div class="actions">
     <button class="primary">{{t "action.save"}}</button>
-    <a class="button" href="/entries/{{pid $e.ID}}">{{t "action.cancel"}}</a>
+    <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
 {{with .Data.Pass}}<p><a class="button link danger" href="/passes/{{pid .ID}}/delete">{{t "passes.delete"}}</a></p>{{end}}

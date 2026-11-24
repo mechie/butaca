@@ -154,7 +154,7 @@
 
 {{if eq $type "board_game"}}{{$st := .Data.PlayStats}}
 {{if $st.Plays}}
-<section>
+<section class="item-section">
   <ul class="tiles three">
     <li><strong>{{$st.Plays}}</strong><span>{{t "stats.tile.plays"}}</span></li>
     {{if $st.Decided}}<li><strong>{{t "stats.pct" (pct $st.Won $st.Decided)}}</strong><span>{{t "plays.won_tile"}}</span></li>{{end}}
@@ -162,7 +162,7 @@
   </ul>
 </section>
 {{end}}
-<section id="plays">
+<section id="plays" class="item-section">
   <div class="section-head">
     <h2>{{t "plays.title"}}</h2>
     {{if gt $st.Plays (len .Data.Plays)}}<a href="{{$here}}?plays=all#plays">{{t "plays.all" $st.Plays}} ›</a>{{end}}
@@ -189,7 +189,7 @@
 {{end}}
 
 {{if eq $type "show"}}
-<section id="seasons">
+<section id="seasons" class="item-section">
   <div class="section-head">
     <h2>{{t "seasons.title"}}</h2>
     {{if $row.SeasonProgress}}<span class="muted">{{t "seasons.done_of" $row.SeasonsDone $row.SeasonsTotal}}</span>{{end}}
@@ -222,7 +222,7 @@
 {{end}}
 
 {{if ne $type "board_game"}}
-<section id="watches">
+<section id="watches" class="item-section">
   <div class="section-head">
     <h2>{{t (printf "passes.heading.%s" $type)}}</h2>
     {{if .Data.Passes}}<a href="{{$here}}/log?status=done">{{t "passes.log_another"}}</a>{{end}}
@@ -239,9 +239,7 @@
     </p>
     {{if or .Started .Finished}}
     <p class="dates">
-      {{if .Started}}{{t "pass.started_on" (date .Started)}}{{end}}
-      {{if and .Started .Finished}} · {{end}}
-      {{if .Finished}}{{t "pass.finished_on" (date .Finished)}}{{end}}
+      {{passDates $type .Started .Finished}}
     </p>
     {{end}}
     {{if or .Format .Platform .Completion .Hours .Progress .Venue .City .Performers}}
@@ -275,7 +273,7 @@
 </section>
 {{end}}
 
-<section>
+<section class="item-section">
   <h2>{{t "recommendations.title"}}</h2>
   <div class="people">
     {{range .Data.Recommendations}}
@@ -299,7 +297,7 @@
   </div>
 </section>
 
-<section>
+<section class="item-section">
   <h2>{{t "collections.title"}}</h2>
   {{with .Data.Collections}}
   <ul class="rows">
@@ -316,7 +314,7 @@
   </details>
 </section>
 
-<section>
+<section class="item-section">
   <h2>{{t "tags.title"}}</h2>
   <div class="tags">
     {{range .Data.Tags}}
@@ -333,7 +331,7 @@
   </div>
 </section>
 
-<section>
+<section class="item-section">
   <div class="heading-info">
     <h2>{{t "activity.title"}}</h2>
     <details class="info">

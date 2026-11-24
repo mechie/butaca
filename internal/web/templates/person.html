@@ -5,13 +5,13 @@
 {{with $p.Aliases}}<p class="muted">{{t "people.aliases"}}: {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}
 {{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
 <div class="actions">
-  {{if .Data.Editing}}<a class="button" href="{{$here}}">{{t "action.done_editing"}}</a>
+  {{if .Data.Editing}}<a class="button" href="{{$here}}" data-leave>{{t "action.done_editing"}}</a>
   {{else}}<a class="button" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
 </div>
 
 {{if .Data.Editing}}
 <section>
-  <form method="post" action="{{$here}}/edit" class="stack">
+  <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
     <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "people.name"}}
       <input name="name" value="{{.Form.Get "name"}}" required autocomplete="off"></label>
     <label><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>
