@@ -14,12 +14,12 @@
   </div>
 </article>
 <a class="notice" href="/entries/{{pid .ID}}" role="status">{{icon "check"}}<span>{{t "share.in_library"}} {{t "share.open"}}</span></a>
-<form method="post" action="/entries/{{pid .ID}}/recommendations" class="share-form">
+<form method="post" action="/entries/{{pid .ID}}/recommendations" class="share-form" data-task>
   {{template "share_recommenders" $}}
   <button class="primary">{{t "share.save_recommendation"}}</button>
 </form>
 {{if not .InBacklog}}
-<form method="post" action="/entries/{{pid .ID}}/backlog" class="share-form">
+<form method="post" action="/entries/{{pid .ID}}/backlog" class="share-form" data-task>
   <input type="hidden" name="on" value="1">
   <button>{{t "action.backlog_add"}}</button>
 </form>
@@ -38,7 +38,7 @@
   </div>
   {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
 </article>
-<form method="post" action="/share" class="share-form">
+<form method="post" action="/share" class="share-form" data-task>
   <input type="hidden" name="source" value="{{.Source}}">
   <input type="hidden" name="type" value="{{.Type}}">
   <input type="hidden" name="id" value="{{.ID}}">
