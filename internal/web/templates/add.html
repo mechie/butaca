@@ -12,20 +12,19 @@
   <div class="search">
     {{icon "search"}}
     <input type="search" name="q" value="{{$q}}" placeholder="{{t "add.search"}}" aria-label="{{t "add.search"}}" autocomplete="off" enterkeyhint="search"{{if not $q}} autofocus{{end}}>
-    {{with $d.Sources}}{{if gt (len .) 1}}
-    <details class="source-pick">
-      <summary>{{range $i, $src := .}}{{if index $d.Picked $src.ID}}<span>{{t (printf "provider.%s" $src.ID)}}</span>{{end}}{{end}}{{icon "down"}}</summary>
+    {{with $d.Choices}}
+    <details class="menu source-pick"{{if not .Several}} hidden{{end}}>
+      <summary>{{/* app.js keeps the label to what's ticked */}}<span class="first">{{with .First}}{{t (printf "provider.%s" .)}}{{end}}</span><span class="others"{{if not .Others}} hidden{{end}}>+{{.Others}}</span>{{icon "down"}}</summary>
       <fieldset class="pop">
         <legend class="label">{{t "add.source"}}</legend>
-        {{range .}}<label class="check"><input type="checkbox" name="src" value="{{.ID}}"{{if index $d.Picked .ID}} checked{{end}}> {{t (printf "provider.%s" .ID)}}</label>{{end}}
+        {{range .Sources}}<label class="check" data-for="{{.Types}}"{{if not .Fits}} hidden{{end}}><input type="checkbox" name="src" value="{{.ID}}"{{if .Checked}} checked{{end}}{{if not .Fits}} disabled{{end}}> <span>{{t (printf "provider.%s" .ID)}}</span></label>{{end}}
       </fieldset>
     </details>
-    {{end}}{{end}}
+    {{end}}
     <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
   </div>
+  {{with $d.Choices}}{{range .Missing}}<p class="muted" data-for="{{.Type}}"{{if ne .Type $type}} hidden{{end}}>{{t "add.source_missing" (t (printf "provider.%s" .Source))}}</p>{{end}}{{end}}
 </form>
-
-{{with $d.Missing}}<p class="muted">{{t "add.source_missing" (t (printf "provider.%s" .))}}</p>{{end}}
 
 {{template "add_local" $d}}
 
@@ -40,8 +39,6 @@
 <div class="empty">
   {{template "art_no_results"}}
   <h2>{{t "add.nothing" $d.Searched}}</h2>
-  <a class="button primary" href="#by-hand-title" data-open="by-hand">{{t "add.by_hand"}}</a>
-  <a class="button" href="/add?q={{$q}}{{with $shared}}&amp;shared={{.}}{{end}}">{{t "add.other_type"}}</a>
 </div>
 {{end}}
 {{with $d.Results}}
@@ -104,9 +101,9 @@
 
 <details id="by-hand"{{if or $d.Manual (and $d.Problem (ne $d.Problem "add.no_results")) (and $type (not $d.Sources))}} open{{end}}>
   <summary class="by-hand-bar">{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
-  <form method="post" action="/add" class="stack">
+  <form method="post" action="/add" class="stack" data-task>
     {{/* The type picked above carries over, folded away; it can still be changed. */}}
-    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary class="button small">{{typ $type}} · {{t "action.change"}}</summary>{{end}}
+    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary class="button small"><span><span data-type-name>{{typ $type}}</span> · {{t "action.change"}}</span></summary>{{end}}
     {{template "type_choice" dict "Types" $d.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
     {{if and $type (ne .Field "type")}}</details>{{end}}
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}

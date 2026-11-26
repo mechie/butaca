@@ -46,6 +46,61 @@ func (s *server) sourcesFor(typ string) []provider.Source {
 	return out
 }
 
+// searchChoices is what Add's provider menu offers: every source that can
+// search some type, of which only those that fit typ show. The whole list
+// is there for app.js to follow the type as it's picked.
+type searchChoices struct {
+	Sources []sourceChoice
+	First   string // the first one picked
+	Others  int    // how many more are
+	Several bool   // more than one fits
+	Missing []missingSource
+}
+
+type sourceChoice struct {
+	ID, Types     string // Types: space-separated
+	Fits, Checked bool
+}
+
+// missingSource is a type whose main source isn't set up.
+type missingSource struct{ Type, Source string }
+
+// searchChoices ticks the picked sources that fit typ, else the first.
+func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices {
+	var c searchChoices
+	fits, firstFit := 0, -1
+	for _, src := range s.Sources {
+		sc := sourceChoice{ID: src.ID(), Types: strings.Join(src.Types(), " "), Fits: inList(typ, src.Types())}
+		if sc.Fits {
+			fits++
+			if firstFit < 0 {
+				firstFit = len(c.Sources)
+			}
+			sc.Checked = picked[sc.ID]
+		}
+		c.Sources = append(c.Sources, sc)
+	}
+	c.Several = fits > 1
+	if firstFit >= 0 && !slices.ContainsFunc(c.Sources, func(sc sourceChoice) bool { return sc.Checked }) {
+		c.Sources[firstFit].Checked = true
+	}
+	for _, sc := range c.Sources {
+		switch {
+		case !sc.Checked:
+		case c.First == "":
+			c.First = sc.ID
+		default:
+			c.Others++
+		}
+	}
+	for _, t := range store.WorkTypes {
+		if main := mainSource[t]; main != "" && s.source(main) == nil {
+			c.Missing = append(c.Missing, missingSource{t, main})
+		}
+	}
+	return c
+}
+
 func (s *server) source(id string) provider.Source {
 	for _, src := range s.Sources {
 		if src.ID() == id {
@@ -269,7 +324,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		form := url.Values{"type": {typ}, "title": {f.Get("q")}}
 		s.renderPage(w, r, http.StatusBadGateway, "add", &page{Nav: "add", Title: "add.title", Form: form,
 			Error: reqCtx(r.Context()).printer.T(providerProblem(err)),
-			Data:  map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ)}})
+			Data:  map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, nil)}})
 		return
 	}
 	added, err := s.addFetched(r, src, typ, work, then == afterBacklog)

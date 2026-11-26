@@ -48,29 +48,30 @@ var pages = mustPages()
 // funcStubs lets templates parse; the real, locale-bound functions are
 // installed per request in render.
 var funcStubs = template.FuncMap{
-	"t":        func(string, ...any) string { return "" },
-	"tn":       func(string, int, ...any) string { return "" },
-	"date":     func(fuzzy.Date) string { return "" },
-	"num":      func(float64) string { return "" },
-	"month":    func(int) string { return "" },
-	"typ":      func(string) string { return "" },
-	"status":   func(string) string { return "" },
-	"seq":      seq,
-	"dict":     dict,
-	"inList":   inList,
-	"forTypes": forTypes,
-	"fits":     filterFits,
-	"pct":      pct,
-	"scale":    scale,
-	"fixed":    fixed,
-	"avg":      avg,
-	"pid":      func(int64) string { return "" },
-	"icon":     icon,
-	"typeIcon": typeIcon,
-	"list":     func(v ...string) []string { return v },
-	"add":      func(a, b int) int { return a + b },
-	"sub":      func(a, b int) int { return a - b },
-	"hue":      func(id int64) int64 { return id % 8 },
+	"t":         func(string, ...any) string { return "" },
+	"tn":        func(string, int, ...any) string { return "" },
+	"date":      func(fuzzy.Date) string { return "" },
+	"passDates": func(string, fuzzy.Date, fuzzy.Date) string { return "" },
+	"num":       func(float64) string { return "" },
+	"month":     func(int) string { return "" },
+	"typ":       func(string) string { return "" },
+	"status":    func(string) string { return "" },
+	"seq":       seq,
+	"dict":      dict,
+	"inList":    inList,
+	"forTypes":  forTypes,
+	"fits":      filterFits,
+	"pct":       pct,
+	"scale":     scale,
+	"fixed":     fixed,
+	"avg":       avg,
+	"pid":       func(int64) string { return "" },
+	"icon":      icon,
+	"typeIcon":  typeIcon,
+	"list":      func(v ...string) []string { return v },
+	"add":       func(a, b int) int { return a + b },
+	"sub":       func(a, b int) int { return a - b },
+	"hue":       func(id int64) int64 { return id % 8 },
 	"initial": func(name string) string {
 		for _, r := range name {
 			return strings.ToUpper(string(r))
@@ -109,6 +110,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMa
 		"t":         p.T,
 		"tn":        p.N,
 		"date":      p.Date,
+		"passDates": p.PassDates,
 		"num":       p.Number,
 		"month":     p.MonthName,
 		"typ":       func(t string) string { return p.T("type." + t) },
@@ -264,6 +266,8 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 		return fmt.Errorf("render %s: %w", name, err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Going back to a page must show what was changed since.
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
 	return nil
@@ -352,12 +356,22 @@ func queryBack(r *http.Request, def string) string {
 	return def
 }
 
+// goHeader marks a form app.js sent itself, and in the answer says which
+// page comes next: app.js goes there without leaving the form behind in
+// the browser's history.
+const goHeader = "Butaca-Go"
+
 // seeOther redirects to a page on this site, or else to the home page.
 // Every redirect but OAuth's goes through here, so a target built from a
 // request can't leave the site; gosec's G710 flags any that doesn't.
 func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 	if !localPath(to) {
 		to = "/"
+	}
+	if r.Method == http.MethodPost && r.Header.Get(goHeader) != "" {
+		w.Header().Set(goHeader, to)
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- localPath checked to
 }

@@ -6,8 +6,9 @@
 // Undo) above the tab bar, fits forms' fields to the types picked,
 // saves settings as they change, lets the rows of a backlog or a
 // year ranking be dragged (the buttons do the same without it), links
-// an item back to the list it was opened from, shows
-// that a form is working, redraws only the results of a search,
+// an item back to the list it was opened from, sends forms without
+// leaving them in the browser's history, shows
+// that a form is working, fades in covers as they download, redraws only the results of a search,
 // follows what's still under way (each has a link that does without it),
 // and slides folded sections open and shut (unless asked for less motion);
 // app.css crossfades from page to page.
@@ -42,7 +43,7 @@
   };
   // What the last tap did floats above the tab bar for a few seconds,
   // longer while a finger or the focus is on it (its Undo).
-  each(document.querySelectorAll("[data-toast]"), function (t) {
+  var float = function (t) {
     var timer;
     var later = function () {
       clearTimeout(timer);
@@ -57,7 +58,8 @@
     t.addEventListener("pointerleave", later);
     t.addEventListener("focusout", later);
     later();
-  });
+  };
+  each(document.querySelectorAll("[data-toast]"), float);
   // A form that loads a page shows it's working at once (its button
   // spins, a bar runs along the top), and a second tap doesn't send it
   // again. One with data-swap="id…" is a search that only redraws those
@@ -77,10 +79,51 @@
       return;
     }
     root.classList.add("loading");
+    if (form.method === "post" && form.dataset.native === undefined && window.fetch) {
+      ev.preventDefault();
+      post(form, ev.submitter);
+    }
   });
-  // Back to a page the browser kept as it was left: nothing is loading.
+  // A page that is one form (data-task="page") is only a step on the way:
+  // once it's saved or cancelled, going back skips it.
+  var nav = window.navigation;
+  if (nav && nav.currentEntry && nav.updateCurrentEntry) {
+    nav.updateCurrentEntry({ state: { task: !!document.querySelector('main form[data-task="page"]') } });
+  }
+  // Cancel goes back to where the form was opened from; so does an item's
+  // link back to its list, when that's the page just before.
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[data-leave], a[data-back]");
+    if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    if (back(new URL(a.href))) {
+      ev.preventDefault();
+    } else if (a.dataset.leave !== undefined) {
+      ev.preventDefault();
+      location.replace(a.href);
+    }
+  });
+  if (window.MutationObserver && window.performance && performance.setResourceTimingBufferSize && !still()) {
+    performance.setResourceTimingBufferSize(1000);
+    each(document.querySelectorAll("img"), fadeIn);
+    new MutationObserver(function (changes) {
+      changes.forEach(function (c) {
+        each(c.addedNodes, function (n) {
+          if (n.nodeType !== 1) return;
+          if (n.tagName === "IMG") fadeIn(n);
+          each(n.querySelectorAll("img"), fadeIn);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  // Back to a page the browser kept as it was left: nothing is loading,
+  // and if something was saved since, it's drawn again.
+  var drawn = Date.now();
   window.addEventListener("pageshow", function (ev) {
     if (!ev.persisted) return;
+    if (changedSince(drawn)) {
+      location.reload();
+      return;
+    }
     root.classList.remove("loading");
     each(document.querySelectorAll("form[data-sent]"), function (f) {
       delete f.dataset.sent;
@@ -92,8 +135,8 @@
   poll();
   // A strip that scrolls sideways shows its current tab: centre it.
   Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {
-    var nav = a.parentNode, r = a.getBoundingClientRect(), n = nav.getBoundingClientRect();
-    nav.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
+    var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
+    strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
   });
   // Fields that only fit some types (data-types) hide, and stop being
   // sent, while the form's picked types don't include any of them; the
@@ -184,13 +227,13 @@
   // isn't the item's own (its edits, passes, plays…), so working through
   // a list stays one tap per item, however many steps each one takes.
   try {
-    var back = document.querySelector("a[data-back]");
-    if (back) {
+    var link = document.querySelector("a[data-back]");
+    if (link) {
       var from = JSON.parse(sessionStorage.getItem("back") || "null");
       if (from) {
-        back.href = from.url;
-        back.querySelector("span").textContent = from.label;
-        back.parentNode.hidden = false;
+        link.href = from.url;
+        link.querySelector("span").textContent = from.label;
+        link.parentNode.hidden = false;
       }
     } else if (!/^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) {
       var h1 = document.querySelector("h1");
@@ -249,7 +292,12 @@
         return r ? r.value : "";
       };
       var q = form.querySelector("input[name=q]");
-      if (q) live(q, form.dataset.local, "local", picked);
+      if (!q) return;
+      live(q, form.dataset.local, "local", picked);
+      form.addEventListener("change", function (ev) {
+        if (ev.target.name === "type") retype(form, picked(), q);
+        if (ev.target.name === "src") nameSources(form);
+      });
     });
     each(document.querySelectorAll("input[data-similar]"), function (input) {
       var form = input.form;
@@ -273,12 +321,11 @@
       });
     });
   }
-  // A link to a folded section opens it.
+  // A tap anywhere else shuts Add's provider menu.
   document.addEventListener("click", function (ev) {
-    var a = ev.target.closest && ev.target.closest("a[data-open]");
-    var d = a && document.getElementById(a.dataset.open);
-    if (!d) return;
-    d.open = true;
+    each(document.querySelectorAll(".source-pick[open]"), function (d) {
+      if (!d.contains(ev.target)) d.open = false;
+    });
   });
   // Escape shuts an open menu (More's sheet) and gives focus back to its button.
   document.addEventListener("keydown", function (ev) {
@@ -360,6 +407,155 @@
     }).catch(function (err) {
       if (err.message !== "moved") location.assign(url);
     });
+  }
+
+  // post sends a form and goes where the server says, as posting it would,
+  // except that the browser's history doesn't grow: a page that posts to
+  // itself is drawn again where it was, and one whose form is done with
+  // (data-task) gives way to the page it led to. Any other answer (a
+  // field to fix, an error) is a page, shown in place.
+  function post(form, button) {
+    var task = form.dataset.task !== undefined && !form.closest(".sheet");
+    var data = new FormData(form);
+    if (button && button.name) data.append(button.name, button.value);
+    fetch(form.getAttribute("action"), {
+      method: "POST", body: new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+    }).then(function (r) {
+      try {
+        sessionStorage.setItem("changed", String(Date.now()));
+      } catch (e) {}
+      var to = r.headers.get("Butaca-Go");
+      if (to) {
+        go(new URL(to, location.href), task, form.dataset.gone);
+        return;
+      }
+      return r.text().then(function (page) {
+        document.open();
+        document.write(page);
+        document.close();
+      });
+    }).catch(function () {
+      delete form.dataset.sent;
+      busy(button, false);
+      root.classList.remove("loading");
+      var t = document.createElement("div");
+      t.className = "toast";
+      t.setAttribute("role", "alert");
+      t.textContent = document.body.dataset.offline;
+      document.querySelector("main").prepend(t);
+      float(t);
+    });
+  }
+
+  function go(to, task, gone) {
+    if (task && back(to, gone)) return;
+    if (!samePage(to, location)) {
+      location[task ? "replace" : "assign"](to.href);
+    } else if (task && !to.hash) {
+      location.replace(to.href);
+    } else {
+      if (to.hash) history.replaceState(history.state, "", to.href);
+      location.reload();
+    }
+  }
+
+  function samePage(a, b) {
+    return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
+  }
+
+  function changedSince(when) {
+    try {
+      return Number(sessionStorage.getItem("changed")) > when;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // back goes back to a page, if it's the one before this, not counting
+  // forms on the way. With gone, the page of something just deleted, it
+  // goes back past that too, to whatever came before. It reports whether
+  // it did.
+  function back(to, gone) {
+    if (!nav || !nav.currentEntry || !nav.traverseTo) return false;
+    var all = nav.entries();
+    for (var i = nav.currentEntry.index - 1, past = false; i >= 0; i--) {
+      var e = all[i], url = e.url && new URL(e.url), state = e.getState();
+      if (!url) return false;
+      var dead = gone && (url.pathname === gone || url.pathname.indexOf(gone + "/") === 0);
+      if (dead) past = true;
+      if (dead || !(past || samePage(url, to))) {
+        if (dead || (state && state.task)) continue;
+        return false;
+      }
+      var moved = nav.traverseTo(e.key);
+      moved.committed.catch(function () {});
+      moved.finished.catch(function () {});
+      return true;
+    }
+    return false;
+  }
+
+  // fadeIn shows a picture that has to be downloaded with a short fade;
+  // one the browser has kept just appears.
+  function fadeIn(img) {
+    if (img.complete || img.classList.contains("coming")) return;
+    img.classList.add("coming");
+    var show = function () {
+      img.classList.remove("coming");
+      var t = performance.getEntriesByName(img.currentSrc).pop();
+      if (t && t.transferSize > 0) img.classList.add("came");
+    };
+    img.addEventListener("load", show, { once: true });
+    img.addEventListener("error", show, { once: true });
+  }
+
+  // retype makes Add follow the type picked: the providers that have it,
+  // the library's matches, and the type of what's added by hand. Results
+  // for another type go; searching again takes another tap.
+  function retype(form, type, q) {
+    form.asked = (form.asked || 0) + 1; // a search under way is no longer wanted
+    each(form.querySelectorAll("[data-for]"), function (el) {
+      var fits = el.dataset.for.split(" ").indexOf(type) >= 0;
+      el.hidden = !fits;
+      each(el.querySelectorAll("input"), function (i) {
+        i.disabled = !fits;
+      });
+    });
+    var menu = form.querySelector(".source-pick");
+    if (menu) {
+      var boxes = menu.querySelectorAll("input:enabled");
+      menu.hidden = boxes.length < 2;
+      menu.open = false;
+      if (boxes.length && !menu.querySelector("input:enabled:checked")) boxes[0].checked = true;
+      nameSources(form);
+    }
+    each(["search-status", "search-results"], function (id) {
+      var r = document.getElementById(id);
+      if (r) r.textContent = "";
+    });
+    var shared = form.querySelector("input[name=shared]");
+    var at = new URLSearchParams({ type: type });
+    if (shared) at.set("shared", shared.value);
+    history.replaceState(history.state, "", "/add?" + at.toString());
+    q.dispatchEvent(new Event("input"));
+    var hand = document.querySelector('#by-hand input[name=type][value="' + type + '"]');
+    if (!hand) return;
+    hand.checked = true;
+    hand.dispatchEvent(new Event("change", { bubbles: true }));
+    var name = document.querySelector("#by-hand [data-type-name]");
+    if (name) name.textContent = hand.parentNode.textContent.trim();
+  }
+
+  // nameSources labels Add's provider menu: the first one ticked (none
+  // ticked searches the first there is), and how many more.
+  function nameSources(form) {
+    var menu = form.querySelector(".source-pick");
+    var on = menu.querySelectorAll("input:enabled:checked");
+    var first = on[0] || menu.querySelector("input:enabled");
+    var others = menu.querySelector(".others");
+    menu.querySelector(".first").textContent = first ? first.parentNode.textContent.trim() : "";
+    others.hidden = on.length < 2;
+    others.textContent = "+" + (on.length - 1);
   }
 
   // still reports whether the user asked for less motion.
@@ -456,7 +652,9 @@
       var r = document.getElementById(id);
       if (r) r.setAttribute("aria-busy", "true");
     });
+    var mine = form.asked = (form.asked || 0) + 1;
     fetchPage(url.href).then(function (doc) {
+      if (mine !== form.asked) return;
       if (!redraw(doc, ids, false)) throw new Error("no region");
       history.replaceState(null, "", url.href);
       poll();
@@ -588,6 +786,7 @@
         fetch(li.dataset.move, { method: "POST", body: body, credentials: "same-origin" })
           .then(function (r) {
             if (!r.ok) throw new Error(r.status);
+            sessionStorage.setItem("changed", String(Date.now()));
             rows().forEach(function (r, i) {
               r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
                 b.disabled = i === 0;

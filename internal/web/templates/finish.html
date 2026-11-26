@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}
-<form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" aria-labelledby="done-title">
+<form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" data-task="page" aria-labelledby="done-title">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="sheet-head">
     {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type}}

@@ -200,7 +200,7 @@ func TestCoreLoop(t *testing.T) {
 	lacks(t, "home after finishing", home, "/finish")
 
 	item := c.get(entry)
-	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "finished Oct 2026")
+	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "Read Oct 2026")
 
 	// The second user sees none of it.
 	robin := c.as("robin@example.com")
@@ -396,7 +396,7 @@ func TestLocale(t *testing.T) {
 	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `<span>Pendents</span>`)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
 	c.post(e+"/log", form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "12", "hours", "12,5"))
-	contains(t, "Catalan item", c.get(e), "acabat: 12 d&#39;oct. 2026", "12,5 h", "Acabat")
+	contains(t, "Catalan item", c.get(e), "Jugat: 12 d&#39;oct. 2026", "12,5 h", "Acabat")
 	settings := c.get("/settings")
 	contains(t, "Catalan settings", settings, `value="" checked><span>Automàtic</span>`, `value="ca"><span>Català</span>`, `name="theme" value="" checked`)
 	lacks(t, "Catalan settings", settings, `<html lang="ca" data-theme`)
@@ -530,7 +530,7 @@ func TestTimeZone(t *testing.T) {
 	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "12"))
 	pass := regexp.MustCompile(`/passes/` + idRE + `/finish`).FindString(c.get("/"))
 	c.post(pass, form("score", "8"))
-	contains(t, "finished in the phone's month", c.get(entry), "finished Jan 2027")
+	contains(t, "finished in the phone's month", c.get(entry), "Dec 2026 – Jan 2027")
 	if loc := c.req(http.MethodGet, "/stats", nil); !strings.Contains(loc.Body.String(), `<a href="/stats/2027" aria-current="page">`) {
 		t.Error("year view defaults to the server's year")
 	}

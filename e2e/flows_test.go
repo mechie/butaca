@@ -113,7 +113,7 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	s.wantText("header.item h1", title)
 	s.wantText("header.item .score", "8")
 	s.wantContains("header.item .meta", "Movie · 2019")
-	s.wantText("article.pass .dates", "finished Mar 2024")
+	s.wantText("article.pass .dates", "Watched Mar 2024")
 
 	s.tapToLoad(`nav.tabs a[href="/library"]`)
 	s.wantText(row(id)+" .score", "8")
@@ -438,7 +438,7 @@ func TestFuzzyDates(t *testing.T) {
 
 	s.wantText("header.item .meta", "Movie · 1999")
 	s.wantText("header.item .tags-row .status", "Done")
-	s.wantText("article.pass .dates", "Started 2020 · finished Jul 2021")
+	s.wantText("article.pass .dates", "Watched 2020 – Jul 2021")
 
 	// The edit form holds just the stored parts.
 	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
@@ -453,7 +453,7 @@ func TestFuzzyDates(t *testing.T) {
 	s.open(here + "/log?status=done")
 	s.setDate("main", "finished", "2022", "2", "5")
 	s.tapToLoad(saveForm)
-	if got := s.texts("article.pass .dates"); !slices.Contains(got, "finished 5 Feb 2022") {
+	if got := s.texts("article.pass .dates"); !slices.Contains(got, "Watched 5 Feb 2022") {
 		t.Errorf("passes' dates: %q, want one finished 5 Feb 2022", got)
 	}
 }
