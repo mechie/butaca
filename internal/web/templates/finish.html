@@ -17,7 +17,7 @@
       <input name="hours" inputmode="decimal" size="4" placeholder="{{t "finish.hours"}}" value="{{with $p.Hours}}{{num .}}{{end}}" autocomplete="off"></label>
     {{end}}
     <label class="field-chip add">{{icon "people"}}<span class="sr">{{t "finish.with_label"}}</span>
-      <input name="with" list="people" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
+      <input name="with" list="people" data-people="with" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
   </div>
   {{if eq $type "game"}}{{$cur := $p.Completion}}
   <fieldset class="chips">
@@ -38,5 +38,5 @@
   </fieldset>
   <button name="score" value="0" class="link">{{t "finish.no_score_long"}}</button>
 </form>
-{{template "people_list" .Data.PeopleNames}}
+{{template "people_list" .Data.People}}
 {{end}}
