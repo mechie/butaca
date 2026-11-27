@@ -219,13 +219,3 @@ func (s *Store) TrashPerson(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID))
 }
-
-// PeopleNames returns every live person's name and alias, for suggestions.
-func (s *Store) PeopleNames(ctx context.Context, userID int64) ([]string, error) {
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var n string
-		return n, r.Scan(&n)
-	}, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
-		UNION SELECT alias FROM person_aliases WHERE user_id = ?
-		ORDER BY 1 COLLATE NOCASE`, userID, userID)
-}

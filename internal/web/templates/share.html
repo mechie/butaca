@@ -52,7 +52,7 @@
 {{end}}
 
 <a class="notice not-this" href="{{.Data.Search}}"><span>{{t "share.not_this"}}</span></a>
-{{template "people_list" .Data.PeopleNames}}
+{{template "people_list" .Data.People}}
 {{end}}
 
 {{/* Who recommended it: the usual recommenders as chips to pick, anyone
@@ -63,7 +63,7 @@
   <div class="people">
     {{range .Data.Recommenders}}<label class="pick"><input type="checkbox" name="person" value="{{.Name}}"><span class="person"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}</span></label>{{end}}
     <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "share.someone_else"}}</span>
-      <input name="people" list="people" value="{{.Form.Get "people"}}" placeholder="{{t "share.someone_else"}}" autocomplete="off"></label>
+      <input name="people" list="people" data-people value="{{.Form.Get "people"}}" placeholder="{{t "share.someone_else"}}" autocomplete="off"></label>
   </div>
 </fieldset>
 <details class="share-more">

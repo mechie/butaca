@@ -152,12 +152,12 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
 		form.Set("shared", shared)
-		names, err := s.store.PeopleNames(r.Context(), userID(r))
+		names, err := s.store.PeopleChoices(r.Context(), userID(r))
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		data["PeopleNames"] = names
+		data["People"] = names
 	}
 	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
 }
@@ -281,7 +281,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	names, err := s.store.PeopleNames(ctx, u)
+	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -349,7 +349,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Again": watchAgain(seasons), "Whole": wholeShowOf(passes), "Walking": walking, "PeopleNames": names, "Row": row,
+		"Seasons": seasons, "Again": watchAgain(seasons), "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
 		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
@@ -676,7 +676,7 @@ func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
 // passPage is the data the log sheet needs.
 func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, error) {
 	ctx, u := r.Context(), userID(r)
-	names, err := s.store.PeopleNames(ctx, u)
+	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
 		return nil, err
 	}
@@ -695,7 +695,7 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 	return &page{Title: title, Data: map[string]any{
 		"Cities": cities,
 		"Entry":  e, "Statuses": store.Statuses, "Completions": store.Completions,
-		"PeopleNames": names, "Formats": suggestions(defaultFormats[e.Work.Type], formats),
+		"People": names, "Formats": suggestions(defaultFormats[e.Work.Type], formats),
 		"Platforms": platforms,
 	}}, nil
 }
@@ -1012,7 +1012,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	names, err := s.store.PeopleNames(ctx, u)
+	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1022,7 +1022,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		formats = []string{ps.Format}
 	}
 	s.render(w, r, http.StatusOK, "finish", "", "", map[string]any{
-		"Pass": ps, "Entry": e, "Back": queryBack(r, ""), "PeopleNames": names,
+		"Pass": ps, "Entry": e, "Back": queryBack(r, ""), "People": names,
 		"Completions": store.Completions, "Formats": suggestions(defaultFormats["book"], formats),
 	})
 }

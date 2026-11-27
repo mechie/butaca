@@ -90,7 +90,7 @@
         {{end}}
         <div class="player new">
           <label class="who">{{icon "plus"}}<span class="sr">{{t "plays.someone_else"}}</span>
-            <input name="players" list="people" autocomplete="off" placeholder="{{t "plays.someone_else"}}"></label>
+            <input name="players" list="people" data-people="played" autocomplete="off" placeholder="{{t "plays.someone_else"}}"></label>
           <label class="won"><input type="checkbox" name="others_won" value="1"><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{t "plays.someone_else"}}</span></span></label>
         </div>
       </fieldset>
@@ -287,7 +287,7 @@
       <summary class="chip add">{{t "action.add_plus"}}</summary>
       <form method="post" action="{{$here}}/recommendations" class="stack">
         <label>{{t "recommendations.people"}}
-          <input name="people" list="people" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+          <input name="people" list="people" data-people="recommended" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
         <label>{{t "recommendations.free_text"}}
           <input name="free_text" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
         <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
@@ -355,7 +355,7 @@
   </div>
 </section>
 
-{{template "people_list" .Data.PeopleNames}}
+{{template "people_list" .Data.People}}
 {{end}}
 
 {{/* A show's passes on the whole show rather than a season: one dashed

@@ -3,6 +3,20 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-27: People fields are chips
+- A field that names people (`data-people="role"`: `with`, `recommended`,
+  `played`) becomes a chip per person with JavaScript; without it, it's
+  the comma-separated field it always was, and with it the form still
+  sends that one field (app.js fills it from the chips on `formdata`), so
+  the server reads names one way.
+- The chips resolve names as `resolvePeople` does: an alias first (one
+  for several people makes a chip each), then a person, else someone new,
+  shown dashed with "new" before anything is saved.
+- The empty field offers the role's usual picks (`store.PeopleChoices`,
+  from the latest 100 records): a group alias once its people came along
+  together at least twice, then whoever else came most. Share's
+  recommender field offers none: its pick chips already are that list.
+
 ### 2026-11-24: A saved form leaves the browser's history
 - Back from an item after Edit and Save used to reopen the form. app.js now
   sends POST forms itself with a `Butaca-Go` header; `seeOther` answers it

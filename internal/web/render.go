@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -68,6 +69,7 @@ var funcStubs = template.FuncMap{
 	"pid":       func(int64) string { return "" },
 	"icon":      icon,
 	"typeIcon":  typeIcon,
+	"json":      jsonText,
 	"list":      func(v ...string) []string { return v },
 	"add":       func(a, b int) int { return a + b },
 	"sub":       func(a, b int) int { return a - b },
@@ -116,6 +118,12 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMa
 		"typ":       func(t string) string { return p.T("type." + t) },
 		"status":    func(s string) string { return p.T("status." + s) },
 	}
+}
+
+// jsonText writes v as JSON, for a data attribute app.js reads.
+func jsonText(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
 }
 
 // pct is part/whole as a whole percentage, 0 when whole is 0.
