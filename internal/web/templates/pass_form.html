@@ -26,10 +26,10 @@
   {{template "score_input" dict "Name" "score" "Value" ($f.Get "score")}}
 
   <label>{{t "pass.companions"}}
-    <input name="companions" list="people" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+    <input name="companions" list="people" data-people="with" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
   {{if not .Data.Pass}}
   <label><span>{{t "pass.recommender"}} <span class="muted">{{t "form.optional"}}</span></span>
-    <input name="recommender" list="people" value="{{$f.Get "recommender"}}" autocomplete="off"></label>
+    <input name="recommender" list="people" data-people="recommended" value="{{$f.Get "recommender"}}" autocomplete="off"></label>
   {{end}}
 
   {{if eq $type "game"}}
@@ -75,5 +75,5 @@
   </div>
 </form>
 {{with .Data.Pass}}<p><a class="button link danger" href="/passes/{{pid .ID}}/delete">{{t "passes.delete"}}</a></p>{{end}}
-{{template "people_list" .Data.PeopleNames}}
+{{template "people_list" .Data.People}}
 {{end}}

@@ -800,12 +800,18 @@ nav.tabs { view-transition-name: tabs; }
 .arrived { animation: arrive 0.3s ease-out; }
 @keyframes arrive { from { opacity: 0; transform: translateY(0.4rem); } }
 .redrawn { animation: redrawn 0.2s ease-out; }
+.person-chip { animation: pop-in 0.16s ease-out; }
+.person-chip.again { animation: again 0.4s ease-out; }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.7); } }
+@keyframes again { 50% { transform: scale(1.12); } }
 @keyframes redrawn { from { opacity: 0.5; } }
 /* Asked for less motion, things that slide in fade in instead. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes sheet { from { opacity: 0; } }
   @keyframes rise { from { opacity: 0; } }
   @keyframes arrive { from { opacity: 0; } }
+  @keyframes pop-in { from { opacity: 0; } }
+  @keyframes again { 50% { opacity: 0.5; } }
   button.busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
   input[role=switch]::after { transition: none; }
@@ -836,6 +842,47 @@ fieldset.date input[name$="_d"] { width: 4rem; }
 fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }
+/* A field that names people, with JavaScript (app.js): a chip per
+   person, held in the field or, for a small field in a row, just before
+   it; a dashed chip is someone new. Suggestions drop down below. */
+.people-anchor { position: relative; }
+.people-box {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 48px; padding: 1px 6px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); cursor: text;
+}
+.people-box:focus-within { border-color: var(--accent); }
+.people-box input { flex: 1 1 7rem; min-width: 7rem; min-height: var(--tap); padding: 0 6px; border: 0; background: transparent; }
+.people-box input:focus, .people-box input:focus-visible { outline: none; }
+.people-chips { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.people-chips:empty { display: none; }
+.people-box .people-chips { display: contents; }
+.chip.person-chip { margin: 3px 0; padding-right: 0; cursor: default; }
+.chip.person-chip .x { width: 32px; height: 32px; color: inherit; }
+.chip.person-chip.new { background: transparent; outline: 1.5px dashed var(--accent); outline-offset: -1.5px; color: var(--accent); }
+.chip.person-chip .badge { border-color: currentColor; color: inherit; text-transform: uppercase; letter-spacing: 0.04em; }
+.people-pop {
+  position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); min-width: 15rem; padding: var(--s-1);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-2);
+  font-size: 0.9375rem; font-weight: 400;
+}
+.people-pop [role=option] {
+  display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); padding: 0 var(--s-3);
+  border-radius: var(--r-sm); color: var(--fg); cursor: pointer;
+}
+.people-pop .people-name { flex: 1; font-weight: 600; }
+.people-pop [role=option] .muted { font-size: 0.8125rem; }
+.people-pop [aria-selected=true] { background: var(--accent-soft); }
+.people-pop .make { color: var(--accent); font-weight: 600; }
+.people-pop [role=option] + .make { border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
+.people-pop .make svg.icon { flex: none; width: 16px; height: 16px; }
+.people-pop.usual { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--s-2) var(--s-3) var(--s-3); }
+.people-pop.usual[hidden] { display: none; }
+.people-pop.usual .label { flex-basis: 100%; margin: 0; }
+.people-pop.usual [role=option] {
+  min-height: 36px; padding: 0 var(--s-3); border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
+}
+.people-pop.usual .people-name { flex: none; }
+.people-pop.usual [aria-selected=true] { border-color: var(--accent); }
 .inline-form input { flex: 1; min-width: 0; }
 .invalid input, .invalid select, .invalid textarea, fieldset.invalid { outline: 2px solid var(--danger); outline-offset: 2px; }
 .error { color: var(--danger); font-weight: 600; }
