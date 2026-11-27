@@ -96,7 +96,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		data["Work"], data["Page"] = work, resultPage(work.Source, work.Type, work.ID, work.URL)
 		data["Thumb"] = s.thumbURL(work.Source, work.CoverURL)
 	}
-	names, err := s.store.PeopleNames(r.Context(), userID(r))
+	names, err := s.store.PeopleChoices(r.Context(), userID(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -106,7 +106,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	data["PeopleNames"], data["Recommenders"] = names, topRecommenders(people)
+	data["People"], data["Recommenders"] = names, topRecommenders(people)
 	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
 }
 

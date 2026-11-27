@@ -104,9 +104,17 @@ dict: Name, Label, Form, Page */}}
 </fieldset>
 {{end}}
 
-{{/* Datalist of people's names and aliases, for companion fields. */}}
+{{/* Names and aliases for fields that name people (store.PeopleChoices).
+   Without JavaScript the browser suggests one name at a time; app.js
+   turns each field marked data-people="role" into chips, with whom each
+   alias names and the role's usual picks. */}}
 {{define "people_list"}}
-<datalist id="people">{{range .}}<option value="{{.}}">{{end}}</datalist>
+<datalist id="people" data-usual="{{json .Usual}}" data-add="{{t "people.add_new" "{}"}}" data-new="{{t "people.new"}}"
+  data-remove="{{t "people.remove" "{}"}}" data-placeholder="{{t "people.add_someone"}}"
+  data-heading-with="{{t "people.usual.with"}}" data-heading-recommended="{{t "people.usual.recommended"}}" data-heading-played="{{t "people.usual.played"}}">
+{{range .Names}}<option value="{{.}}">{{end}}
+{{range .Aliases}}<option value="{{.Alias}}" data-people="{{json .People}}">{{end}}
+</datalist>
 {{end}}
 
 {{/* "Recommended by" fields, as on the item page. dict: Form */}}
@@ -114,7 +122,7 @@ dict: Name, Label, Form, Page */}}
 <fieldset class="stack">
   <legend>{{t "recommendations.title"}} <span class="muted">{{t "form.optional"}}</span></legend>
   <label>{{t "recommendations.people"}}
-    <input name="people" list="people" value="{{.Form.Get "people"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+    <input name="people" list="people" data-people="recommended" value="{{.Form.Get "people"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
   <label>{{t "recommendations.free_text"}}
     <input name="free_text" value="{{.Form.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
   <label>{{t "form.note"}} <input name="note" value="{{.Form.Get "note"}}" autocomplete="off"></label>

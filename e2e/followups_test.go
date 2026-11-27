@@ -179,8 +179,9 @@ func TestLogSheetErrorKeepsInput(t *testing.T) {
 	if s.count(`fieldset.scores input[value="8"]:checked`) != 1 {
 		t.Error("the score was lost")
 	}
-	if v := s.value(`input[name=companions]`); v != "Alex" {
-		t.Errorf("companions %q", v)
+	// Alex comes back as a chip, still someone new.
+	if n := s.count(`label:has(input[name=companions]) .person-chip.new`); n != 1 {
+		t.Errorf("%d new companions after the error, want Alex", n)
 	}
 	if v := s.value(`textarea[name=notes]`); v != "Better the second time." {
 		t.Errorf("notes %q", v)
