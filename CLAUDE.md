@@ -50,7 +50,8 @@ The UI is the "Matinee" design (decided in `private/design/visual-design.md`):
 tokens in `light-dark()` at the top of `app.css` (`users.theme` picks
 light or dark), a few shared components (rows, chips, segmented
 controls, `<details>` bottom sheets that work without JavaScript, the
-toast with Undo in `internal/web/toast.go`), cover tints computed
+toast with Undo in `internal/web/toast.go`, people fields as chips:
+`data-people` with the `people_list` datalist), cover tints computed
 from thumbnails (`internal/covers/tint.go`), and illustrations for empty
 states and error pages (`templates/art.html`: inline SVG coloured by
 classes, never `style`; decision "Two icon marks"). New pages use those
