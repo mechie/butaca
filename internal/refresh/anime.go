@@ -37,10 +37,13 @@ func (r *Refresher) QueueAnimeMoves(ctx context.Context, delay time.Duration) er
 	return r.Queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, r.now().Add(delay))
 }
 
-// AfterAdd queues what a newly added provider work needs next: an anime
-// show's other seasons, an anime's links to TMDB and IMDb, and a check
-// that a TMDB show or film isn't anime.
+// AfterAdd queues what a newly added provider work needs next: its
+// series' other entries, an anime show's other seasons, an anime's links
+// to TMDB and IMDb, and a check that a TMDB show or film isn't anime.
 func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int64) error {
+	if err := r.queueSeries(ctx, source, workID); err != nil {
+		return err
+	}
 	if typ != "show" && typ != "movie" {
 		return nil
 	}
