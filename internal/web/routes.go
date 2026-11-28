@@ -119,7 +119,10 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	mux.HandleFunc("POST /oauth/authorize", s.authorize)
 
-	mux.HandleFunc("GET /steam", s.steamInbox)
+	mux.HandleFunc("GET /steam", s.steamRedirect)
+	mux.HandleFunc("GET /inbox", s.inbox)
+	mux.HandleFunc("POST /inbox/{id}/backlog", s.inboxBacklog)
+	mux.HandleFunc("POST /inbox/{id}/skip", s.inboxSkip)
 	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
 	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
 

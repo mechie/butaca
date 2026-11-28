@@ -881,7 +881,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s"},
 	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny"},
 
-	{pattern: "GET /steam"},
+	{pattern: "GET /steam", want: http.StatusSeeOther},
+	{pattern: "GET /inbox"},
+	{pattern: "POST /inbox/{id}/backlog", ids: anyEntry},
+	{pattern: "POST /inbox/{id}/skip", ids: anyEntry},
 	{pattern: "POST /steam/{app}/track", ids: steamApp, form: "then=start"},
 	{pattern: "POST /steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
 
