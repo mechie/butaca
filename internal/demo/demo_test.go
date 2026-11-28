@@ -156,6 +156,9 @@ var features = []struct{ name, query string }{
 	{"an entry between a series' books", `SELECT count(*) FROM collection_works WHERE number LIKE '%.%'`},
 	{"a series entry announced, undated", `SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id
 		WHERE cw.number IS NOT NULL AND w.release_date IS NULL`},
+	{"news in a series: an entry out since", `SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id
+		WHERE cw.number = '2.5' AND w.release_date > date('now', '-60 days')`},
+	{"a series the user stopped following", `SELECT count(*) FROM series_follows WHERE muted_at IS NOT NULL`},
 	{"a series entry still to come", `SELECT count(*) FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
 		JOIN works w ON w.id = cw.work_id WHERE c.external_ids ->> '$.tmdb_collection' IS NOT NULL AND w.release_date > date('now')`},
 	// Passes.

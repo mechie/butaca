@@ -6,8 +6,8 @@ owner, dataset or server are recorded privately, not here.
 ### 2026-11-28: Series fill shared collections
 A book's Hardcover series and a film's TMDB collection (their IDs on
 works since M2) become shared collections, as AniList chains already did
-(`store.ApplySeries`, `internal/refresh/series.go`). Their new entries
-are what series news in the inbox will be built on.
+(`store.ApplySeries`, `internal/refresh/series.go`), and their new
+entries are news in the inbox (`store.NewInSeries`).
 - **Hardcover's listing needs filtering**: a series holds every
   edition-level book (Discworld: 282 rows for 41 novels). Kept: the
   most-read book at each position, among those with readers, less a
@@ -30,6 +30,17 @@ are what series news in the inbox will be built on.
 - **IGDB collections are left out**: they mix in ports, remasters and DLC.
 - **Your own collections aren't linked to shared ones**: a Keep import's
   series and the shared one coexist, and duplicates are deleted by hand.
+- **News, like new seasons**: a series is followed once the user has
+  finished one of its works. Its news are the entries after the last one
+  they have, in series order, that came out after the later of their
+  last finish in it and their last Skip (out: counted on the badge), and
+  the next one still to come, unless the catalog knew of it at that
+  Skip (one only: Hardcover lists placeholders years ahead). Entries out
+  when they last read in the series were their choice. One row per
+  series: Start, Already done (both to the log sheet), Backlog, Skip,
+  Stop following (`series_follows`; the series' page follows it again).
+  Skip and Stop following have no Undo: the toast's Undo reverses an
+  entry's changes, and these change none.
 - **Shown by where they come from**: a shared collection's row and page
   name its provider in place of its kind (always a series), the page
   links to it there, and numbered entries show their number in place of
@@ -37,7 +48,8 @@ are what series news in the inbox will be built on.
 
 ### 2026-11-28: The inbox
 `/inbox` is where news from outside Butaca waits: Steam games played but
-not tracked, and new seasons of shows the user had finished. It replaced
+not tracked, new seasons of shows the user had finished, and new entries
+in series they read (see "Series fill shared collections"). It replaced
 the Steam inbox (`/steam` redirects); the import review queue and quick
 rating stay apart in the More menu, being chores, not news.
 - **New seasons are derived** (`store.NewSeasons`), like Steam's

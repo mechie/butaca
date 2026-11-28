@@ -281,13 +281,19 @@ func (sd *seeder) walk(showID int64) {
 func (sd *seeder) books() {
 	y := sd.yearsAgo
 	fog, _ := sd.catalog(hardcoverBook{ID: 970001, Title: "A Field Guide to Fog", Slug: "a-field-guide-to-fog",
-		Released: fmt.Sprintf("%d-03-14", y(5)), Authors: []string{"Imogen Vale"},
+		Released: fmt.Sprintf("%d-03-14", y(5)), Authors: []string{"Imogen Vale"}, Series: "Field Guides", SeriesID: 975002, Position: 1,
 		Description: "Where fog comes from, why it lingers in some valleys and not others, and how to walk through it " +
 			"without getting lost: a naturalist's year of mornings, with maps, recipes for a flask of soup, and " +
 			"a chapter on the foghorns of the north coast and the people who kept them sounding.",
 	}.work(), false)
 	sd.pass(fog, store.PassInput{Status: "done", Started: sd.day(660), Finished: sd.day(620), Score: 8, Format: "print"})
 	sd.tag(fog, "nonfiction")
+	// A series with a new entry out, which the user stopped following.
+	sd.series("hardcover", 975002, hardcoverSeries{ID: 975002, Name: "Field Guides", Slug: "field-guides", Books: []seriesBook{
+		{ID: 970001, Title: "A Field Guide to Fog", Position: 1, Released: fmt.Sprintf("%d-03-14", y(5)), Readers: 310},
+		{ID: 970025, Title: "A Field Guide to Frost", Position: 2, Released: sd.date(0, 60), Readers: 44},
+	}}.series)
+	sd.unfollow("Field Guides")
 
 	// A series on Hardcover, also a collection of the user's.
 	daughter, _ := sd.catalog(hardcoverBook{ID: 970002, Title: "The Cartographer's Daughter", Slug: "the-cartographers-daughter",
@@ -304,13 +310,15 @@ func (sd *seeder) books() {
 	sd.pass(copper, store.PassInput{Status: "done", Started: sd.day(200), Finished: sd.day(180), Score: 7, Format: "ebook"})
 	sd.collect("The Mapmakers", "series", daughter, copper)
 	// The same series as Hardcover lists it, shared: a translation, a split
-	// edition, a novella between the books and a sequel announced.
+	// edition, novellas between the books (one out since the user read
+	// the second book: news) and a sequel announced.
 	sd.series("hardcover", 975001, hardcoverSeries{ID: 975001, Name: "The Mapmakers", Slug: "the-mapmakers", Books: []seriesBook{
 		{ID: 970002, Title: "The Cartographer's Daughter", Position: 1, Released: fmt.Sprintf("%d-09-01", y(10)), Readers: 812},
 		{ID: 970020, Title: "La filla del cartògraf", Position: 1, Released: fmt.Sprintf("%d-02-10", y(9))},
 		{ID: 970021, Title: "The Surveyor's Apprentice", Position: 1.5, Released: fmt.Sprintf("%d-11-03", y(9)), Readers: 96},
 		{ID: 970003, Title: "Under the Copper Sky", Position: 2, Released: fmt.Sprintf("%d-05-20", y(8)), Readers: 540},
 		{ID: 970022, Title: "Under the Copper Sky, Part 1 of 2", Position: 2.1, Released: fmt.Sprintf("%d-05-20", y(8)), Readers: 14},
+		{ID: 970024, Title: "Notes from the Margin", Position: 2.5, Released: sd.date(0, 30), Readers: 41},
 		{ID: 970023, Title: "The Unmapped Coast", Position: 3, Readers: 230},
 	}}.series)
 

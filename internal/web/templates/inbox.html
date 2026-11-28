@@ -12,7 +12,7 @@
 </nav>
 {{end}}
 {{end}}
-{{if or $d.Out $d.Coming $d.Games}}
+{{if or $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing}}
 {{with $d.Out}}
 <section>
   <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2></div>
@@ -28,6 +28,31 @@
         <a class="button small primary" href="/entries/{{pid .EntryID}}/log?status=in_progress&amp;season={{pid .Next.ID}}">{{t "inbox.start" (t "inbox.season" .Next.Number)}}</a>
         <a class="button small" href="/entries/{{pid .EntryID}}/log?status=done&amp;season={{pid .Next.ID}}">{{t "inbox.watched"}}</a>
         {{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{with $d.Series}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.new_in_series"}}</h2></div>
+  <ul class="rows">
+    {{range .}}{{$e := .Next}}
+    <li class="row">
+      {{template "thumb" dict "Type" $e.Type}}
+      <span class="row-main">
+        <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
+        <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{t "inbox.series_out" (date $e.Release)}}{{with .More}} · {{tn "inbox.series_more" .}}{{end}} · {{.Name}}</span>
+      </span>
+      <div class="actions">
+        <form method="post" action="/inbox/series/{{pid $e.WorkID}}/track">
+          <input type="hidden" name="show" value="{{$d.Filter}}">
+          <button class="small primary" name="then" value="start">{{t "inbox.series_start"}}</button>
+          <button class="small" name="then" value="done">{{t "inbox.series_done"}}</button>
+          <button class="small" name="then" value="backlog">{{t "inbox.backlog"}}</button>
+        </form>
+        {{template "series_actions" dict "Collection" .CollectionID "Show" $d.Filter}}
       </div>
     </li>
     {{end}}
@@ -66,11 +91,11 @@
   </ul>
 </section>
 {{end}}
-{{with $d.Coming}}
+{{if or $d.Coming $d.SeriesComing}}
 <section>
   <div class="section-head"><h2>{{t "inbox.coming"}}</h2></div>
   <ul class="rows">
-    {{range .}}{{$s := .Next}}
+    {{range $d.Coming}}{{$s := .Next}}
     <li class="row">
       {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
       <span class="row-main">
@@ -78,6 +103,22 @@
         <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "inbox.season" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "inbox.season" $s.Number)}}{{end}}</span>
       </span>
       <div class="actions">{{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}</div>
+    </li>
+    {{end}}
+    {{range $d.SeriesComing}}{{$e := .Next}}
+    <li class="row">
+      {{template "thumb" dict "Type" $e.Type}}
+      <span class="row-main">
+        <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
+        <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}} · {{.Name}}</span>
+      </span>
+      <div class="actions">
+        <form method="post" action="/inbox/series/{{pid $e.WorkID}}/track">
+          <input type="hidden" name="show" value="{{$d.Filter}}">
+          <button class="small" name="then" value="backlog">{{t "inbox.backlog"}}</button>
+        </form>
+        {{template "series_actions" dict "Collection" .CollectionID "Show" $d.Filter}}
+      </div>
     </li>
     {{end}}
   </ul>
@@ -96,5 +137,17 @@
 <form method="post" action="/inbox/{{pid .Entry}}/skip">
   <input type="hidden" name="show" value="{{.Show}}">
   <button class="small">{{t "inbox.skip"}}</button>
+</form>
+{{end}}
+
+{{/* A series' Skip and Stop following in the inbox. dict: Collection, Show */}}
+{{define "series_actions"}}
+<form method="post" action="/inbox/series/{{pid .Collection}}/skip">
+  <input type="hidden" name="show" value="{{.Show}}">
+  <button class="small">{{t "inbox.skip"}}</button>
+</form>
+<form method="post" action="/inbox/series/{{pid .Collection}}/unfollow">
+  <input type="hidden" name="show" value="{{.Show}}">
+  <button class="small">{{t "inbox.unfollow"}}</button>
 </form>
 {{end}}
