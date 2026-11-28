@@ -160,6 +160,29 @@ func (sd *seeder) shows() {
 		Companions: []string{"Alex"}, Notes: "Over the winter holidays."})
 	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365), Score: 9})
 
+	// Finished, then new seasons came (the inbox): one out since and one
+	// announced for next year, and a show with only an announced season,
+	// no date yet.
+	radio, rs := sd.catalog(tmdbWork{ID: 930006, Title: "Saltmarsh Radio", Released: sd.date(4, 10), IMDb: "tt9300006",
+		Status: "Returning Series", Catalan: "Ràdio Maresma",
+		Overview: "A pirate radio station broadcasts from a houseboat, one storm at a time.",
+		Seasons: []tmdbSeason{
+			{930061, "Season 1", sd.date(4, 10), 8}, {930062, "Season 2", sd.date(3, 0), 8}, {930063, "Season 3", sd.date(0, 20), 8},
+			{930064, "Season 4", sd.date(-1, 0), 8},
+		},
+	}.show(), false)
+	if len(rs) == 4 {
+		sd.pass(radio, store.PassInput{SeasonID: rs[0], Status: "done", Started: sd.day(560), Finished: sd.day(540), Score: 8})
+		sd.pass(radio, store.PassInput{SeasonID: rs[1], Status: "done", Started: sd.day(530), Finished: sd.day(500), Score: 8})
+	}
+	lamps, ls := sd.catalog(tmdbWork{ID: 930007, Title: "The Lamplighters", Released: sd.date(1, 60), IMDb: "tt9300007",
+		Status: "Returning Series", Overview: "The last gas-lamp lighters of an old city, one street at a time.",
+		Seasons: []tmdbSeason{{930071, "Season 1", sd.date(1, 60), 6}, {930072, "Season 2", "", 6}},
+	}.show(), false)
+	if len(ls) == 2 {
+		sd.pass(lamps, store.PassInput{SeasonID: ls[0], Status: "done", Started: sd.day(300), Finished: sd.day(280), Score: 7})
+	}
+
 	// An anime show, from AniList: added as one entry, then walked into
 	// its chain (three seasons and a film, in a shared collection), and
 	// linked to TMDB and IMDb through Wikidata.

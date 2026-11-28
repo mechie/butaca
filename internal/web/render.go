@@ -234,7 +234,7 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	p.Name = rc.identity.Name
 	p.Lang = rc.printer.Lang
 	if rc.user.ID != 0 {
-		w, err := s.store.Waiting(r.Context(), rc.user.ID)
+		w, err := s.store.Waiting(r.Context(), rc.user.ID, fuzzy.DayOf(s.today(r)))
 		if err != nil {
 			s.Log.Warn("waiting counts", "err", err)
 		}

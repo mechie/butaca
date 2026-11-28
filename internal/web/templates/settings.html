@@ -43,7 +43,7 @@
   <p class="muted">{{t "steam.disabled"}}</p>
   {{end}}
   {{if or .SteamID .Summary.Tracked (index .Summary.Counts "played") (index .Summary.Counts "unplayed") (index .Summary.Counts "ignored")}}
-  <a class="setting-link" href="/steam">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
+  <a class="setting-link" href="/inbox?show=played">{{tn "steam.inbox_link" (index .Summary.Counts "played")}}</a>
   {{end}}
   {{end}}
   </div>
