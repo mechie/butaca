@@ -112,9 +112,9 @@ func TestSteamSettings(t *testing.T) {
 		t.Errorf("%d syncs after saving the ID", owned.calls)
 	}
 	page = c.get("/settings")
-	contains(t, "settings after a sync", page, `href="/steam"`, "2 played games to sort")
+	contains(t, "settings after a sync", page, `href="/inbox?show=played"`, "2 played games to sort")
 
-	if to := c.post("/settings/steam/sync", form("back", "/steam")); to != "/steam" {
+	if to := c.post("/settings/steam/sync", form("back", "/inbox")); to != "/inbox" {
 		t.Errorf("Sync now went to %q", to)
 	}
 	runJobs(t, r)
@@ -133,7 +133,9 @@ func TestSteamDisabled(t *testing.T) {
 	if w := c.req(http.MethodPost, "/settings/steam", form("steam_id", "76561190000000001")); w.Code != http.StatusNotFound {
 		t.Errorf("saving without a key: %d", w.Code)
 	}
-	contains(t, "empty inbox", c.get("/steam"), `href="/settings#steam"`)
+	page = c.get("/inbox?show=played")
+	contains(t, "inbox without Steam", page, "New seasons of shows")
+	lacks(t, "inbox without Steam", page, `href="/inbox?show=played"`)
 }
 
 func TestSteamInbox(t *testing.T) {
@@ -141,15 +143,18 @@ func TestSteamInbox(t *testing.T) {
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
 
-	page := c.get("/steam")
+	if to := c.req(http.MethodGet, "/steam?show=ignored", nil).Header().Get("Location"); to != "/inbox?show=ignored" {
+		t.Errorf("the old Steam inbox went to %q", to)
+	}
+	page := c.get("/inbox?show=played")
 	contains(t, "inbox", page, "Lantern Drift", "Moss Circuit", "12.6 h", `action="/steam/10/track"`, `action="/steam/20/ignore"`)
 	lacks(t, "inbox", page, "Paper Harbor")
 	if strings.Index(page, "Lantern Drift") > strings.Index(page, "Moss Circuit") {
 		t.Error("not most recently played first")
 	}
-	contains(t, "never played", c.get("/steam?show=unplayed"), "Paper Harbor")
+	contains(t, "never played", c.get("/inbox?show=unplayed"), "Paper Harbor")
 	// Another user sees none of it and can't act on it.
-	lacks(t, "robin's inbox", robin.get("/steam"), "Lantern Drift")
+	lacks(t, "robin's inbox", robin.get("/inbox"), "Lantern Drift")
 	if w := robin.req(http.MethodPost, "/steam/10/ignore", form("ignore", "1")); w.Code != http.StatusNotFound {
 		t.Errorf("robin ignoring alex's game: %d", w.Code)
 	}
@@ -166,26 +171,26 @@ func TestSteamInbox(t *testing.T) {
 	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" list="platforms" value="PC"`)
 	entry := strings.TrimSuffix(to, "/log?hours=12.6&platform=PC&status=in_progress")
 	contains(t, "entry", c.get(entry), "Lantern Drift")
-	lacks(t, "inbox after tracking", c.get("/steam"), "Lantern Drift")
+	lacks(t, "inbox after tracking", c.get("/inbox"), "Lantern Drift")
 	// Tracking again just goes to the entry's log sheet.
 	if again := c.post("/steam/10/track", form("then", "start")); !strings.HasPrefix(again, entry+"/log") {
 		t.Errorf("tracking again went to %q", again)
 	}
 
 	// Unmatched, to the backlog: a custom game, and back to the inbox.
-	if to := c.post("/steam/30/track", form("then", "backlog", "show", "unplayed")); to != "/steam?show=unplayed" {
+	if to := c.post("/steam/30/track", form("then", "backlog", "show", "unplayed")); to != "/inbox?show=unplayed" {
 		t.Errorf("backlog went to %q", to)
 	}
 	contains(t, "backlog", c.get("/backlog"), "Paper Harbor")
 
 	// Ignore and bring back.
-	if to := c.post("/steam/20/ignore", form("ignore", "1", "show", "played")); to != "/steam" {
+	if to := c.post("/steam/20/ignore", form("ignore", "1", "show", "played")); to != "/inbox?show=played" {
 		t.Errorf("ignore went to %q", to)
 	}
-	lacks(t, "inbox after ignoring", c.get("/steam"), "Moss Circuit")
-	contains(t, "ignored", c.get("/steam?show=ignored"), "Moss Circuit", `name="ignore" value="0"`)
+	lacks(t, "inbox after ignoring", c.get("/inbox"), "Moss Circuit")
+	contains(t, "ignored", c.get("/inbox?show=ignored"), "Moss Circuit", `name="ignore" value="0"`)
 	c.post("/steam/20/ignore", form("ignore", "0", "show", "ignored"))
-	contains(t, "inbox after bringing back", c.get("/steam"), "Moss Circuit")
+	contains(t, "inbox after bringing back", c.get("/inbox"), "Moss Circuit")
 
 	if w := c.req(http.MethodPost, "/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("bad then: %d", w.Code)

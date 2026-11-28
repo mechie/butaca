@@ -1,0 +1,100 @@
+{{define "content"}}
+{{$d := .Data}}
+{{if $d.HasSteam}}
+<nav class="strip" aria-label="{{t "inbox.filter"}}">
+  {{template "tab" dict "URL" "/inbox" "Label" (t "inbox.filter.all") "Current" (eq $d.Filter "all")}}
+  {{template "tab" dict "URL" "/inbox?show=seasons" "Label" (t "inbox.filter.seasons") "Current" (eq $d.Filter "seasons")}}
+  {{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (or (eq $d.Filter "played") (eq $d.Filter "unplayed") (eq $d.Filter "ignored"))}}
+</nav>
+{{if eq $d.Filter "played" "unplayed" "ignored"}}
+<nav class="strip" aria-label="{{t "steam.filter"}}">
+  {{range (index $d "SteamFilters")}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" (index $d.Steam.Summary.Counts .) "Counted" true}}{{end}}
+</nav>
+{{end}}
+{{end}}
+{{if or $d.Out $d.Coming $d.Games}}
+{{with $d.Out}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2></div>
+  <ul class="rows">
+    {{range .}}
+    <li class="row">
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      <span class="row-main">
+        <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "inbox.season" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "inbox.season" .Next.Number) (t "inbox.season" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
+      </span>
+      <div class="actions">
+        <a class="button small primary" href="/entries/{{pid .EntryID}}/log?status=in_progress&amp;season={{pid .Next.ID}}">{{t "inbox.start" (t "inbox.season" .Next.Number)}}</a>
+        <a class="button small" href="/entries/{{pid .EntryID}}/log?status=done&amp;season={{pid .Next.ID}}">{{t "inbox.watched"}}</a>
+        {{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{if $d.Games}}
+<section>
+  <div class="section-head"><h2>{{if eq $d.Filter "unplayed"}}{{t "steam.filter.unplayed"}}{{else if eq $d.Filter "ignored"}}{{t "steam.filter.ignored"}}{{else}}{{t "inbox.steam"}}{{end}}</h2></div>
+  <ul class="rows">
+    {{range $d.Games}}
+    <li class="row">
+      <span class="title">{{.Name}}</span>
+      <span class="meta">{{if .Minutes}}{{t "pass.hours" (num .Hours)}} · {{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
+      <div class="actions">
+        {{if .Ignored}}
+        <form method="post" action="/steam/{{.AppID}}/ignore">
+          <input type="hidden" name="show" value="{{$d.Filter}}">
+          <button class="small" name="ignore" value="0">{{t "steam.unignore"}}</button>
+        </form>
+        {{else}}
+        <form method="post" action="/steam/{{.AppID}}/track">
+          <input type="hidden" name="show" value="{{$d.Filter}}">
+          <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
+          <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+          <button class="small" name="then" value="backlog">{{t "steam.track_backlog"}}</button>
+        </form>
+        <form method="post" action="/steam/{{.AppID}}/ignore">
+          <input type="hidden" name="show" value="{{$d.Filter}}">
+          <button class="small" name="ignore" value="1">{{t "steam.ignore"}}</button>
+        </form>
+        {{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{with $d.Coming}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.coming"}}</h2></div>
+  <ul class="rows">
+    {{range .}}{{$s := .Next}}
+    <li class="row">
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      <span class="row-main">
+        <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "inbox.season" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "inbox.season" $s.Number)}}{{end}}</span>
+      </span>
+      <div class="actions">{{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}</div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{else}}{{template "empty" dict "Icon" "inbox" "Text" (t (or (and (eq $d.Filter "played" "unplayed" "ignored") "steam.empty") "inbox.empty"))}}
+{{end}}
+{{end}}
+
+{{/* A show's Backlog and Skip in the inbox. dict: Entry, Show */}}
+{{define "inbox_actions"}}
+<form method="post" action="/inbox/{{pid .Entry}}/backlog">
+  <input type="hidden" name="show" value="{{.Show}}">
+  <button class="small">{{t "inbox.backlog"}}</button>
+</form>
+<form method="post" action="/inbox/{{pid .Entry}}/skip">
+  <input type="hidden" name="show" value="{{.Show}}">
+  <button class="small">{{t "inbox.skip"}}</button>
+</form>
+{{end}}

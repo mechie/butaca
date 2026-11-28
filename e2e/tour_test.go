@@ -31,7 +31,7 @@ const minTarget = 44
 // year pages, which redirect to Stats.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}",
+	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}", "/steam",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.
@@ -42,7 +42,6 @@ var tourExtra = []string{
 	"/library?q=zzzz",                // nothing matches: its illustration
 	"/backlog?type=live_event",       // an empty backlog: its illustration
 	"/offline",                       // the service worker's fallback
-	"/steam",                         // linked from Settings only when Steam is configured
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
 }
 

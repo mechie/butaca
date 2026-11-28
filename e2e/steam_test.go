@@ -40,7 +40,7 @@ func TestSteamInbox(t *testing.T) {
 	track := `form[action="/steam/101/track"]`
 	deadline := time.Now().Add(stepTimeout)
 	for {
-		s.open("/steam")
+		s.open("/inbox?show=played")
 		if s.count(track) > 0 {
 			break
 		}
@@ -63,25 +63,25 @@ func TestSteamInbox(t *testing.T) {
 	s.tapToLoad(`main form button.primary`)
 	s.entryID()
 	s.wantText("header.item h1", "Lantern Drift")
-	s.open("/steam")
+	s.open("/inbox?show=played")
 	if s.count(track) != 0 {
 		t.Error("a tracked game is still in the inbox")
 	}
 
 	// Ignore, then bring back.
 	s.tapToLoad(`form[action="/steam/102/ignore"] button[name=ignore][value="1"]`)
-	if p := s.path(); p != "/steam" {
+	if p := s.path(); p != "/inbox?show=played" {
 		t.Errorf("after ignoring: %s", p)
 	}
 	if s.count(`form[action="/steam/102/track"]`) != 0 {
 		t.Error("an ignored game is still in the inbox")
 	}
-	s.tapToLoad(`nav.strip a[href="/steam?show=ignored"]`)
+	s.tapToLoad(`nav.strip a[href="/inbox?show=ignored"]`)
 	s.tapToLoad(`form[action="/steam/102/ignore"] button[name=ignore][value="0"]`)
-	if p := s.path(); p != "/steam?show=ignored" {
+	if p := s.path(); p != "/inbox?show=ignored" {
 		t.Errorf("after bringing back: %s", p)
 	}
-	s.open("/steam")
+	s.open("/inbox")
 	if s.count(`form[action="/steam/102/track"]`) != 1 {
 		t.Error("the game didn't come back")
 	}

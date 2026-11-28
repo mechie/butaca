@@ -103,57 +103,6 @@ type steamRow struct {
 	Played fuzzy.Date // last played, in the user's zone
 }
 
-var steamFilters = []string{store.SteamPlayed, store.SteamUnplayed, store.SteamIgnored}
-
-func steamFilter(v string) string {
-	if inList(v, steamFilters) {
-		return v
-	}
-	return store.SteamPlayed
-}
-
-func steamInboxURL(filter string) string {
-	if filter == store.SteamPlayed {
-		return "/steam"
-	}
-	return "/steam?show=" + url.QueryEscape(filter)
-}
-
-// steamInbox lists the Steam games the user hasn't tracked yet.
-func (s *server) steamInbox(w http.ResponseWriter, r *http.Request) {
-	s.renderSteamInbox(w, r, http.StatusOK, "")
-}
-
-func (s *server) renderSteamInbox(w http.ResponseWriter, r *http.Request, status int, problem string) {
-	ctx, u := r.Context(), userID(r)
-	filter := steamFilter(r.URL.Query().Get("show"))
-	if r.Method == http.MethodPost {
-		filter = steamFilter(r.PostForm.Get("show"))
-	}
-	games, err := s.store.SteamInbox(ctx, u, filter)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	st, err := s.steamSettings(ctx, r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	rows := make([]steamRow, len(games))
-	for i, g := range games {
-		rows[i] = steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)}
-	}
-	p := &page{Nav: "", Title: "steam.title", Data: map[string]any{
-		"Filter": filter, "Filters": steamFilters, "Games": rows, "Steam": st,
-		"Back": steamInboxURL(filter), "IGDB": s.source("igdb") != nil,
-	}}
-	if problem != "" {
-		p.Error = reqCtx(ctx).printer.T(problem)
-	}
-	s.renderPage(w, r, status, "steam", p)
-}
-
 // steamTrack adds a Steam game to the library: the IGDB game when there
 // is one, else a custom game that remembers the app. Starting or
 // finishing it goes on to the log sheet with the hours filled in; the
@@ -180,7 +129,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 			work, err := src.Fetch(fctx, "game", strconv.FormatInt(g.IGDBID, 10))
 			if err != nil {
 				s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
-				s.renderSteamInbox(w, r, http.StatusBadGateway, providerProblem(err))
+				s.renderInbox(w, r, http.StatusBadGateway, providerProblem(err))
 				return
 			}
 			if work.ExternalIDs["steam"] == nil {
@@ -208,7 +157,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	switch then {
 	case afterBacklog:
-		redirect(w, r, steamInboxURL(steamFilter(r.PostForm.Get("show"))))
+		redirect(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 	default:
 		status := "in_progress"
 		if then == afterDone {
@@ -233,5 +182,5 @@ func (s *server) steamIgnore(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, steamInboxURL(steamFilter(r.PostForm.Get("show"))))
+	redirect(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 }
