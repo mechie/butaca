@@ -303,6 +303,16 @@ func (sd *seeder) books() {
 	}.work(), false)
 	sd.pass(copper, store.PassInput{Status: "done", Started: sd.day(200), Finished: sd.day(180), Score: 7, Format: "ebook"})
 	sd.collect("The Mapmakers", "series", daughter, copper)
+	// The same series as Hardcover lists it, shared: a translation, a split
+	// edition, a novella between the books and a sequel announced.
+	sd.series("hardcover", 975001, hardcoverSeries{ID: 975001, Name: "The Mapmakers", Slug: "the-mapmakers", Books: []seriesBook{
+		{ID: 970002, Title: "The Cartographer's Daughter", Position: 1, Released: fmt.Sprintf("%d-09-01", y(10)), Readers: 812},
+		{ID: 970020, Title: "La filla del cartògraf", Position: 1, Released: fmt.Sprintf("%d-02-10", y(9))},
+		{ID: 970021, Title: "The Surveyor's Apprentice", Position: 1.5, Released: fmt.Sprintf("%d-11-03", y(9)), Readers: 96},
+		{ID: 970003, Title: "Under the Copper Sky", Position: 2, Released: fmt.Sprintf("%d-05-20", y(8)), Readers: 540},
+		{ID: 970022, Title: "Under the Copper Sky, Part 1 of 2", Position: 2.1, Released: fmt.Sprintf("%d-05-20", y(8)), Readers: 14},
+		{ID: 970023, Title: "The Unmapped Coast", Position: 3, Readers: 230},
+	}}.series)
 
 	// Open Library works: no description.
 	lanterns, _ := sd.catalog(openLibraryBook{Key: "OL9800001W", Title: "Ninety Lanterns", Author: "June Okafor", Year: y(9), Cover: 9800001,
@@ -460,6 +470,13 @@ func (sd *seeder) backlog() {
 	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),
 		Collection: 920001, CollectionOf: "The Glass Orchard Collection",
 		Overview: "The apprentice, now a master, finds the orchard has stopped growing."}.movie(), true)
+	// Its TMDB collection, shared, with a third film still to come.
+	sd.series("tmdb", 920001, tmdbCollection{ID: 920001, Name: "The Glass Orchard Collection", Parts: []tmdbWork{
+		{ID: 910090, Title: "The Glass Orchard: Last Harvest", Released: sd.date(-1, 0),
+			Overview: "The orchard's last season, and the workshop's."},
+		{ID: 910005, Title: "The Glass Orchard", Released: sd.date(5, 60)},
+		{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3)},
+	}}.series)
 	sd.catalog(bggGame{ID: 8800003, Name: "Harbour Masters: Storm Season", Year: sd.yearsAgo(1), Players: [2]int{2, 5}, Minutes: 75,
 		Designer: "Lena Hart", Expansion: true, Description: "Storms, insurance, and a sixth player.",
 		Escaped: "Storms, insurance, and a sixth player."}.work(), true)

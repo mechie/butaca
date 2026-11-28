@@ -103,6 +103,9 @@ links, no API use. Beyond that:
   fetched), each a fetch: ~1,000 requests a day at most, spread out.
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
   `/configuration`. Use `w500` for covers.
+- `/collection/<id>` lists a collection's films (`parts`, unordered, each
+  with `release_date`, announced ones included); `language=ca-ES` gives
+  Catalan names. One request.
 - `/find/<imdb id>?external_source=imdb_id` maps an IMDb ID to a movie,
   show, or an episode's or season's `show_id` (one request).
   [Image basics](https://developer.themoviedb.org/docs/image-basics)
@@ -171,6 +174,17 @@ docs.hardcover.app itself blocks non-browser clients.
   book.
 - Status codes: 401 expired/invalid token, 403 scope/capacity, 408 timeout,
   429 throttled, 503 retry.
+- Series: `series(where: {id: {_eq: $id}}) { name slug book_series(order_by:
+  {position: asc_nulls_last}) { position book { … users_count } } }` is
+  one request for a whole series (Discworld: 282 rows, ~150 KB). Each row
+  is an edition-level book: translations (0 `users_count`, translators as
+  co-authors) and box sets share the real book's position; split editions
+  sit at x.1, x.2; novellas at x.5; companions have no position; announced
+  books have `release_date: null`. `primary_books_count` counts the main
+  entries. `compilation` and `book_category_id` are unreliable (New Spring
+  is flagged a compilation). How Butaca filters it: decision "Series fill
+  shared collections". A book's `book_series` marks the series it's
+  `featured` in.
 - Terms: API is "heavily in flux"; don't use it to train public/commercial
   LLMs; no commercial use of user-owned data; images are user-uploaded (DMCA
   policy needed only for public sites). Send a descriptive User-Agent.

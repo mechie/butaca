@@ -150,7 +150,14 @@ var features = []struct{ name, query string }{
 	{"an Apple Podcasts link", `SELECT count(*) FROM works WHERE external_ids ->> '$.itunes' IS NOT NULL`},
 	{"links found through Wikidata", `SELECT count(*) FROM works WHERE links ->> '$.imdb' IS NOT NULL AND links_at IS NOT NULL`},
 	{"an anime show walked into its chain", `SELECT count(*) FROM works WHERE metadata ->> '$.anilist_chain' IS NOT NULL`},
-	{"a shared collection (anime show and film)", `SELECT count(*) FROM collections WHERE user_id IS NULL`},
+	{"a shared collection (anime show and film)", `SELECT count(*) FROM collections WHERE user_id IS NULL AND external_ids ->> '$.anilist' IS NOT NULL`},
+	{"a shared Hardcover series", `SELECT count(*) FROM collections WHERE user_id IS NULL AND external_ids ->> '$.hardcover_series' IS NOT NULL AND synced_at IS NOT NULL`},
+	{"a shared TMDB collection", `SELECT count(*) FROM collections WHERE user_id IS NULL AND external_ids ->> '$.tmdb_collection' IS NOT NULL`},
+	{"an entry between a series' books", `SELECT count(*) FROM collection_works WHERE number LIKE '%.%'`},
+	{"a series entry announced, undated", `SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id
+		WHERE cw.number IS NOT NULL AND w.release_date IS NULL`},
+	{"a series entry still to come", `SELECT count(*) FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		JOIN works w ON w.id = cw.work_id WHERE c.external_ids ->> '$.tmdb_collection' IS NOT NULL AND w.release_date > date('now')`},
 	// Passes.
 	{"a pass in progress", `SELECT count(*) FROM v_passes WHERE status = 'in_progress' AND NOT ongoing`},
 	{"an ongoing pass", `SELECT count(*) FROM v_passes WHERE ongoing`},
