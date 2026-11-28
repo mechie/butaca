@@ -761,10 +761,12 @@ const (
 		json_extract(proposal, '$.seasons[0].work_id') AS s1, json_extract(proposal, '$.seasons[0].anilist') AS anilist1,
 		json_extract(proposal, '$.seasons[1].work_id') AS s2, json_extract(proposal, '$.seasons[1].anilist') AS anilist2
 		FROM matches WHERE user_id = ?1 AND status = 'review' AND proposal IS NOT NULL ORDER BY id LIMIT 1`
-	grant    = `SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY id LIMIT 1`
-	ranked   = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
-	steamApp = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
-	cover    = `SELECT cover_path AS name FROM works w JOIN library_entries e ON e.work_id = w.id WHERE e.user_id = ?1 AND w.created_by = ?1 AND w.cover_path IS NOT NULL ORDER BY w.id LIMIT 1`
+	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY id LIMIT 1`
+	ranked       = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
+	steamApp     = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
+	providerFilm = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+		AND w.type = 'movie' AND w.is_custom = 0 AND w.external_ids ->> '$.tmdb' IS NOT 101 ORDER BY e.id LIMIT 1`
+	cover = `SELECT cover_path AS name FROM works w JOIN library_entries e ON e.work_id = w.id WHERE e.user_id = ?1 AND w.created_by = ?1 AND w.cover_path IS NOT NULL ORDER BY w.id LIMIT 1`
 )
 
 // sweepRoutes is every route the app registers, in routes.go's order.
@@ -800,6 +802,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026"},
 	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep"},
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
+	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
+	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
 	{pattern: "GET /entries/{id}/history", ids: anyEntry},
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},

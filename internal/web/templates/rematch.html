@@ -1,0 +1,74 @@
+{{define "content"}}
+{{$e := .Data.Entry}}{{$d := .Data}}{{$here := printf "/entries/%s" (pid $e.ID)}}
+<p class="lead"><a href="{{$here}}">{{$e.Work.Shown}}</a></p>
+<p class="muted">{{t "rematch.about"}}{{with $d.Source}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}</p>
+
+{{with $d.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
+
+{{if $d.Sources}}
+<section id="search">
+  <form method="get" action="{{$here}}/match#search" class="stack" data-swap="search-status search-results">
+    {{template "source_choice" dict "Sources" $d.Sources "Picked" $d.Picked}}
+    <div class="inline-form">
+      <input type="search" name="q" value="{{$d.Query}}" aria-label="{{t "work.title"}}" autocomplete="off" enterkeyhint="search">
+      <button class="primary">{{t "action.search"}}</button>
+    </div>
+  </form>
+  <div id="search-status">
+  {{with $d.SearchProblem}}<p class="muted" role="status">{{t .}}</p>{{end}}
+  {{template "source_failed" $d.Failed}}
+  {{template "source_pending" $d}}
+  </div>
+  <div id="search-results">
+  {{with $d.Results}}
+  <ul class="rows results{{if gt (len .) 3}} many{{end}}" data-append>
+    {{range .}}{{$current := eq $d.Current (printf "%s:%s" .Source .ID)}}
+    <li class="result" data-key="{{.Source}}:{{.ID}}">
+      <details class="sheet-menu">
+        <summary class="row">
+          {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+          <span class="row-main">
+            <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
+            <span class="meta">{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
+          </span>
+          {{if $current}}<span class="trail pill">{{t "rematch.current"}}</span>{{else if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}
+        </summary>
+        <div class="panel">
+          <span class="grab" aria-hidden="true"></span>
+          <div class="panel-body preview">
+            <div class="sheet-head">
+              {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{end}}
+              <div>
+                <h2>{{.Title}}</h2>
+                <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
+              </div>
+            </div>
+            {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+            {{if $current}}<p class="notice">{{t "rematch.is_current"}}</p>
+            {{else}}
+            {{if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}
+            <form method="post" action="{{$here}}/match" class="stack" data-task>
+              <input type="hidden" name="source" value="{{.Source}}">
+              <input type="hidden" name="work" value="{{.ID}}">
+              <button class="primary">{{t "rematch.pick"}}</button>
+            </form>
+            {{end}}
+          </div>
+        </div>
+      </details>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  </div>
+</section>
+{{end}}
+
+<section class="item-section">
+  <h2 class="label">{{t "rematch.by_link"}}</h2>
+  <form method="post" action="{{$here}}/match" class="inline-form" data-task>
+    <input type="url" name="link" value="{{$d.Link}}" required aria-label="{{t "rematch.link"}}" placeholder="https://" autocomplete="off" inputmode="url">
+    <button>{{t "rematch.use_link"}}</button>
+  </form>
+</section>
+{{end}}

@@ -24,7 +24,8 @@ Quick-rating mode (`/rate`) backfills scores for that history (and games'
 completion, books' format).
 Matching those works to providers is in (`-match`, `internal/match`, the
 `/review` queue; merges in `internal/store/merge.go`); anime works go to
-AniList, with seasons mapped onto the chain (`internal/match/anime.go`). Of M4, board
+AniList, with seasons mapped onto the chain (`internal/match/anime.go`). A wrong
+match is fixed from the entry (`/entries/{id}/match`, `store.RematchEntry`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Wikidata links AniList anime to TMDB and IMDb (`works.links`,
 `internal/provider/wikidata`; decision "Wikidata links anime to TMDB",

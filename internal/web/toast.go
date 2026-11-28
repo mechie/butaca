@@ -20,7 +20,7 @@ type toast struct {
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split"}
+var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
