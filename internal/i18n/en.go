@@ -31,7 +31,7 @@ var en = map[string]string{
 	"action.change":         "Change",
 	"action.resume":         "Resume",
 	"action.start_again":    "Start again",
-	"action.log_another":    "Log another time",
+	"action.log_another":    "Log another",
 	"action.reload":         "Reload",
 	"action.restore":        "Restore",
 	"action.save":           "Save",

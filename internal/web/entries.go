@@ -349,7 +349,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Again": watchAgain(seasons), "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
+		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
 		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
 	})
@@ -414,16 +414,23 @@ func seasonsOf(works []store.Work, passes []store.Pass, today fuzzy.Date) []seas
 	return seasons
 }
 
-// watchAgain maps the latest pass of each season already watched to its
-// season: where that pass's card offers logging another watch.
-func watchAgain(seasons []season) map[int64]int64 {
-	again := map[int64]int64{}
+// nextSeason is the season the log sheet starts on: the first one out
+// and not started, unless the show has only ever been watched whole
+// (0, the whole show).
+func nextSeason(seasons []season, passes []store.Pass) int64 {
+	whole := len(passes) > 0
+	for _, p := range passes {
+		whole = whole && p.SeasonID == 0
+	}
+	if whole {
+		return 0
+	}
 	for _, se := range seasons {
-		if se.Pass != nil && se.Pass.Status == "done" {
-			again[se.Pass.ID] = se.ID
+		if se.Pass == nil && !se.Announced {
+			return se.ID
 		}
 	}
-	return again
+	return 0
 }
 
 // playStats sums up a board game's plays for the tiles over them.
@@ -760,21 +767,13 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 	if season := r.URL.Query().Get("season"); season != "" {
 		f.Set("season", season)
 	} else if len(e.Seasons) > 0 {
-		// The first season without a pass.
 		passes, err := s.store.Passes(r.Context(), userID(r), id)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		for _, sw := range e.Seasons {
-			seen := false
-			for _, p := range passes {
-				seen = seen || p.SeasonID == sw.ID
-			}
-			if !seen {
-				f.Set("season", s.IDs.Encode(sw.ID))
-				break
-			}
+		if next := nextSeason(seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), passes); next != 0 {
+			f.Set("season", s.IDs.Encode(next))
 		}
 	}
 	p.Form = f

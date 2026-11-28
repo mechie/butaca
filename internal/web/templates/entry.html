@@ -226,7 +226,7 @@
 <section id="watches" class="item-section">
   <div class="section-head">
     <h2>{{t (printf "passes.heading.%s" $type)}}</h2>
-    {{if .Data.Passes}}<a href="{{$here}}/log?status=done">{{t "passes.log_another"}}</a>{{end}}
+    {{if $active}}<a href="{{$here}}/log?status=done">{{t "passes.log_another"}}</a>{{end}}
   </div>
   <div class="cards">
   {{range .Data.Passes}}
@@ -255,14 +255,13 @@
     {{end}}
     {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
     {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
-    {{/* With one current pass the top Done is this; with several, each gets its own. */}}
-    {{$done := and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing)}}
+    {{/* With one current pass the top Done is this; with several, each gets
+       its own, on its season's row when it has one. */}}
+    {{$done := and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing) (not .SeasonID)}}
     {{$split := and (eq $type "show") (not .SeasonID) $.Data.Seasons}}
-    {{$again := index $.Data.Again .ID}}
-    {{if or $done $split $again}}
+    {{if or $done $split}}
     <p class="actions">
       {{if $done}}<a class="button small" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{t "action.done"}}</a>{{end}}
-      {{with $again}}<a class="button small" href="{{$here}}/log?season={{pid .}}">{{t "action.log_another"}}</a>{{end}}
       {{if $split}}<a class="button small" href="/passes/{{pid .ID}}/split">{{t "split.title"}}</a>{{end}}
     </p>
     {{end}}
