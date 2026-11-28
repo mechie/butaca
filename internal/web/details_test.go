@@ -46,8 +46,19 @@ func TestSeasonsOf(t *testing.T) {
 			t.Errorf("season %d: %+v, want %+v", i+1, r, want[i])
 		}
 	}
-	if again := watchAgain(got); len(again) != 1 || again[14] != 1 {
-		t.Errorf("watch again %v, want the first season's latest pass", again)
+	// Season 4 is next without a pass, but isn't out yet.
+	if next := nextSeason(got, passes); next != 5 {
+		t.Errorf("next season %d, want 5", next)
+	}
+	if next := nextSeason(got[:4], passes); next != 0 {
+		t.Errorf("next season with every one out started: %d, want the whole show", next)
+	}
+	whole := []store.Pass{{ID: 10, Status: "done"}}
+	if next := nextSeason(seasonsOf(works, whole, fuzzy.Date("2026-11-13")), whole); next != 0 {
+		t.Errorf("next season after whole-show watches: %d, want the whole show", next)
+	}
+	if next := nextSeason(seasonsOf(works, nil, fuzzy.Date("2026-11-13")), nil); next != 1 {
+		t.Errorf("next season, never watched: %d, want 1", next)
 	}
 }
 
@@ -73,14 +84,33 @@ func TestSeasonRows(t *testing.T) {
 
 	c.post("/passes/"+tick[1]+"/finish", form("score", "0"))
 	item = c.get(entry)
-	contains(t, "done, no score", item, `<a class="rate-pill" href="/passes/`+tick[1]+`/edit"`, `/log?season=`+s1+`">Log another time`)
-	lacks(t, "done, no score", item, "season-done")
+	contains(t, "done, no score", item, `<a class="rate-pill" href="/passes/`+tick[1]+`/edit"`)
+	lacks(t, "done, no score", item, "season-done", `/log?season=`+s1)
 
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2025", "score", "8"))
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2026"))
 	item = c.get(entry)
 	contains(t, "watched three times", item, "Rewatch ×2", `<span class="score" title="Score">8</span>`)
 	lacks(t, "watched three times", item, "rate-pill")
+}
+
+// With two seasons under way, each is finished from its row; the cards
+// don't repeat it.
+func TestTwoSeasonsUnderWay(t *testing.T) {
+	c := newClient(t)
+	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
+	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
+	if len(seasons) != 2 {
+		t.Fatalf("%d seasons to log, want 2", len(seasons))
+	}
+	for _, se := range seasons {
+		c.post(entry+"/log", form("season", se[1], "status", "in_progress"))
+	}
+	item := c.get(entry)
+	if n := len(regexp.MustCompile(`class="icon-button season-done"`).FindAllString(item, -1)); n != 2 {
+		t.Errorf("%d ticks, want 2", n)
+	}
+	lacks(t, "two under way", item, `<a class="button small" href="/passes/`)
 }
 
 func TestBoardGameLatestPlays(t *testing.T) {

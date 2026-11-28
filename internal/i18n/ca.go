@@ -32,7 +32,7 @@ var ca = map[string]string{
 	"action.change":         "Canvia",
 	"action.resume":         "Reprèn",
 	"action.start_again":    "Torna a començar",
-	"action.log_another":    "Apunta una altra vegada",
+	"action.log_another":    "Apunta'n un altre",
 	"action.restore":        "Recupera",
 	"action.save":           "Desa",
 	"action.search":         "Cerca",

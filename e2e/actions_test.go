@@ -7,6 +7,7 @@ const (
 	topActions = `.main-actions`
 	startLink  = topActions + ` a.button.primary[href$="/log?status=in_progress"]`
 	logDone    = topActions + ` a.button[href$="/log?status=done"]`
+	logPast    = `#watches .section-head a[href$="/log?status=done"]`
 	topDone    = topActions + ` a.button.primary[href^="/passes/"][href*="/finish?back="]`
 	repeatBox  = `input[type=checkbox][name=is_repeat]`
 	previous   = `p.previous-pass`
@@ -34,9 +35,9 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 		t.Fatalf("after logging: %s, want %s", p, here)
 	}
 
-	// Finished: start again or log another time; the sheet names the last time.
-	if s.count(startLink) != 1 || s.count(logDone) != 1 {
-		t.Errorf("finished: start %d, log another %d; want 1, 1", s.count(startLink), s.count(logDone))
+	// Finished: start again or log another; the sheet names the last time.
+	if s.count(startLink) != 1 || s.count(logDone) != 1 || s.count(logPast) != 0 {
+		t.Errorf("finished: start %d, log another %d, in history %d; want 1, 1, 0", s.count(startLink), s.count(logDone), s.count(logPast))
 	}
 	s.tapToLoad(startLink)
 	if s.count(repeatBox) != 0 || s.count(previous) != 1 {
@@ -45,9 +46,10 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	s.tapToLoad(saveForm)
 
 	// In progress: finish (or pause) the current pass; nothing to start
-	// and no backlog.
-	if s.count(topDone) != 1 || s.count(startLink) != 0 || s.count(logDone) != 0 {
-		t.Errorf("in progress: done %d, start %d, log %d; want 1, 0, 0", s.count(topDone), s.count(startLink), s.count(logDone))
+	// and no backlog. Logging a past time moves to the history.
+	if s.count(topDone) != 1 || s.count(startLink) != 0 || s.count(logDone) != 0 || s.count(logPast) != 1 {
+		t.Errorf("in progress: done %d, start %d, log %d, in history %d; want 1, 0, 0, 1",
+			s.count(topDone), s.count(startLink), s.count(logDone), s.count(logPast))
 	}
 	if n := s.count(topActions + ` form[action$="/backlog"]`); n != 0 {
 		t.Errorf("in progress, still offers the backlog (%d)", n)
