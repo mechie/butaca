@@ -282,19 +282,23 @@ func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Ti
 		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format(tsLayout))
 }
 
-// AiringTMDBShows returns the TMDB shows still in production (new
-// seasons may come) whose snapshot is older than cutoff, stalest first.
-func (s *Store) AiringTMDBShows(ctx context.Context, cutoff time.Time) ([]WorkRef, error) {
+// TMDBShowsToRefresh returns the TMDB shows due a fetch for new seasons,
+// stalest first: those still in production whose snapshot is older than
+// airing, and ended ones in someone's library older than ended (a
+// cancelled show can be revived).
+func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
 		var w WorkRef
 		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works
+	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works w
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL
-		AND (metadata ->> '$.in_production' = 1
-			OR metadata ->> '$.status' IN ('Returning Series', 'In Production', 'Planned', 'Pilot'))
-		AND (metadata_at IS NULL OR metadata_at < ?)
-		ORDER BY metadata_at, id`, cutoff.UTC().Format(tsLayout))
+		AND CASE WHEN metadata ->> '$.in_production' = 1
+				OR metadata ->> '$.status' IN ('Returning Series', 'In Production', 'Planned', 'Pilot')
+			THEN metadata_at IS NULL OR metadata_at < ?
+			ELSE (metadata_at IS NULL OR metadata_at < ?) AND EXISTS (SELECT 1 FROM library_entries e
+				WHERE e.work_id = w.id AND e.deleted_at IS NULL) END
+		ORDER BY metadata_at, id`, airing.UTC().Format(tsLayout), ended.UTC().Format(tsLayout))
 }
 
 // Work returns a work's provider reference.
