@@ -1,0 +1,153 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/sharelink"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// Fix match: an entry on the wrong provider work (a duplicate record, a
+// namesake) is moved onto the right one, picked from a search or named
+// by a pasted link. Only this user's entry moves (store.RematchEntry).
+
+func (s *server) rematchForm(w http.ResponseWriter, r *http.Request) {
+	s.renderRematch(w, r, http.StatusOK, "")
+}
+
+func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int, problem string) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if e.Work.IsCustom || e.Work.ParentID != 0 {
+		s.notFound(w, r)
+		return
+	}
+	typ := e.Work.Type
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	data := map[string]any{"Entry": e, "Query": query, "Problem": problem, "Link": r.PostForm.Get("link")}
+	if l, ok := sourceFor(e.Work); ok {
+		data["Source"] = l
+	}
+	if query == "" {
+		data["Query"] = e.Work.Title
+	}
+	sources := s.sourcesFor(typ)
+	data["Sources"] = sources
+	if query != "" && len(sources) > 0 {
+		res := s.search(r, typ, query, q["src"])
+		for i := range res.Results {
+			c := &res.Results[i]
+			if c.EntryID == e.ID {
+				c.EntryID = 0
+				data["Current"] = c.Source + ":" + c.ID
+			}
+		}
+		data["Results"], data["Searched"], data["Failed"], data["Picked"] = res.Results, true, res.Failed, res.picked()
+		data["Pending"], data["Again"], data["SearchProblem"] = res.Pending, searchAgainURL(r), res.Problem
+	} else if len(sources) > 0 {
+		data["Picked"] = map[string]bool{s.matchedSource(e.Work, sources): true}
+	}
+	s.render(w, r, code, "rematch", "", "rematch.title", data)
+}
+
+// matchedSource is the source the work came from, if it can be searched,
+// else the type's first: the one a fresh search starts on.
+func (s *server) matchedSource(w store.Work, sources []provider.Source) string {
+	for _, src := range sources {
+		if _, ok := w.ExternalIDs[src.ID()]; ok {
+			return src.ID()
+		}
+	}
+	return sources[0].ID()
+}
+
+// rematch moves the entry onto the provider work picked (source and work)
+// or named by a pasted link.
+func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	ctx, u := r.Context(), userID(r)
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if e.Work.IsCustom {
+		s.notFound(w, r)
+		return
+	}
+	typ := e.Work.Type
+	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	defer cancel()
+	f := r.PostForm
+	src, workID := s.source(f.Get("source")), f.Get("work")
+	if link := strings.TrimSpace(f.Get("link")); link != "" {
+		var linkType string
+		src, linkType, workID = s.resolveLink(ctx, sharelink.Parse(sharelink.Find(link, "")))
+		if src == nil || linkType != typ {
+			s.renderRematch(w, r, http.StatusUnprocessableEntity, "rematch.link_unknown")
+			return
+		}
+	}
+	if src == nil || workID == "" || !inList(typ, src.Types()) {
+		s.notFound(w, r)
+		return
+	}
+	work, err := src.Fetch(ctx, typ, workID)
+	if err != nil {
+		s.Log.Warn("rematch: provider fetch failed", "provider", src.ID(), "err", err)
+		s.renderRematch(w, r, http.StatusBadGateway, providerProblem(err))
+		return
+	}
+	before, err := s.store.LastChange(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	res, err := s.store.RematchEntry(ctx, u, id, store.CatalogFrom(typ, src.ID(), work))
+	switch {
+	case errors.Is(err, store.ErrSeasonMissing):
+		s.renderRematch(w, r, http.StatusConflict, "rematch.season_missing")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	if res.Created && s.Refresh != nil {
+		if err := s.Refresh.AfterAdd(ctx, src.ID(), typ, res.WorkID); err != nil {
+			s.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
+		}
+	}
+	if res.NeedsCover {
+		s.fetchCovers(ctx, store.Added{WorkID: res.WorkID}, work)
+	}
+	if !res.Same && !res.Merged {
+		after, err := s.store.LastChange(ctx, u, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		t := toast{Msg: "toast.rematched", Title: work.Title}
+		if after > before {
+			t.Entry, t.From, t.To = id, before+1, after
+		}
+		s.setToast(w, t)
+	}
+	seeOther(w, r, s.entryURL(res.EntryID))
+}

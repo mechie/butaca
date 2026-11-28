@@ -40,6 +40,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /entries/{id}/recommendations", s.entryRecommend)
 	mux.HandleFunc("POST /entries/{id}/tags", s.entryTag)
 	mux.HandleFunc("POST /entries/{id}/tags/{tag}/remove", s.entryUntag)
+	mux.HandleFunc("GET /entries/{id}/match", s.rematchForm)
+	mux.HandleFunc("POST /entries/{id}/match", s.rematch)
 	mux.HandleFunc("GET /entries/{id}/history", s.entryHistory)
 	mux.HandleFunc("GET /entries/{id}/history/{change}/undo", s.undoConfirm)
 	mux.HandleFunc("POST /entries/{id}/history/{change}/undo", s.undo)
