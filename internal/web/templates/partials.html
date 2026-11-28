@@ -5,7 +5,7 @@ a meta line with type, year and status; its score, if any, trails. */}}
 <span class="row-main">
 <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
-  {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
+  {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}{{with .ReleaseYear}} · {{.}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
@@ -28,10 +28,14 @@ dict: Cover, Type */}}
 {{- else}}<span class="thumb"></span>{{end}}{{end}}
 
 {{/* A collection's row: a stack of its covers, its name and progress. */}}
+{{/* A collection's kind, or the provider a shared one (always a series)
+   comes from, and the user's progress through it. */}}
+{{define "collection_meta"}}{{with .Source}}{{t (printf "provider.%s" .)}}{{else}}{{t (printf "collection.kind.%s" .Kind)}}{{end}} · {{t "collections.progress" .Done .Total}}{{end}}
+
 {{define "collection_row"}}
 <li class="row">
   {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" dict "Cover" .}}{{end}}</span>{{end}}
-  <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{t (printf "collection.kind.%s" .Kind)}} · {{t "collections.progress" .Done .Total}}</span></span>
+  <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{template "collection_meta" .}}</span></span>
 </li>
 {{end}}
 

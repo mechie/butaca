@@ -46,8 +46,9 @@ var tourExtra = []string{
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
-// the first: each of the demo's review items is a different case.
-var tourEvery = []string{"/review/{id}"}
+// the first: each of the demo's review items is a different case, and so
+// is each collection (the user's own, or shared from a provider).
+var tourEvery = []string{"/review/{id}", "/collections/{id}"}
 
 // tourEntries are demo titles whose entry pages the tour visits, one per
 // kind of entry page (internal/demo): each provider's, custom ones,

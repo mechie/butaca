@@ -30,6 +30,10 @@ are what series news in the inbox will be built on.
 - **IGDB collections are left out**: they mix in ports, remasters and DLC.
 - **Your own collections aren't linked to shared ones**: a Keep import's
   series and the shared one coexist, and duplicates are deleted by hand.
+- **Shown by where they come from**: a shared collection's row and page
+  name its provider in place of its kind (always a series), the page
+  links to it there, and numbered entries show their number in place of
+  their type (a series' entries share one): "No. 2.5 · 2021".
 
 ### 2026-11-28: The inbox
 `/inbox` is where news from outside Butaca waits: Steam games played but

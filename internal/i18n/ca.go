@@ -355,6 +355,7 @@ var ca = map[string]string{
 	"collections.remove":         "Treu",
 	"collections.no_works":       "Encara és buida. Afegeix-hi títols des de les seves pàgines.",
 	"collections.not_in_library": "no és a la teva biblioteca",
+	"collections.number":         "Núm. %s",
 	"collection.kind.series":     "Saga",
 	"collection.kind.franchise":  "Franquícia",
 	"collection.kind.creator":    "Autor",

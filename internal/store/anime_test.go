@@ -98,7 +98,7 @@ func TestApplyAnimeChain(t *testing.T) {
 	}
 	// The film is a movie work, with the show in a shared collection.
 	cs := must[[]Collection](t)(s.WorkCollections(ctx, u, a.WorkID))
-	if len(cs) != 1 || !cs[0].Shared || cs[0].Name != "Title 10" || cs[0].Total != 2 {
+	if len(cs) != 1 || !cs[0].Shared || cs[0].Name != "Title 10" || cs[0].Total != 2 || cs[0].Source != "anilist" || cs[0].SourceID != "10" {
 		t.Fatalf("collections %+v", cs)
 	}
 	_, items := must2c(t)(s.Collection(ctx, u, cs[0].ID))

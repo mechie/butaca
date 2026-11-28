@@ -369,6 +369,7 @@ var en = map[string]string{
 	"collections.remove":         "Remove",
 	"collections.no_works":       "Nothing in it yet. Add titles from their pages.",
 	"collections.not_in_library": "not in your library",
+	"collections.number":         "No. %s",
 	"collection.kind.series":     "Series",
 	"collection.kind.franchise":  "Franchise",
 	"collection.kind.creator":    "Creator",
