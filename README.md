@@ -21,7 +21,8 @@ What it does:
   keeps anime and airing shows' seasons up to date. Wikidata links anime
   to TMDB, so a TMDB link or search hit for an anime finds the AniList
   show, and an anime added or matched from TMDB is moved to AniList
-  (or reviewed when its seasons don't line up).
+  (or reviewed when its seasons don't line up). A wrong match is fixed
+  from the item's menu, by search or a pasted link.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers

@@ -3,6 +3,26 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-28: A wrong match is fixed from the entry
+Providers hold duplicate records (Hardcover editions with no data) and
+namesakes, so an accepted match or an add can land on the wrong work.
+"Fix match" in an entry's menu (`/entries/{id}/match`) searches the
+type's providers or takes a pasted link (resolved as Share resolves it),
+and `store.RematchEntry` moves the entry onto the picked work.
+- **Only the user's entry moves.** Provider works are shared, so the old
+  one stays as it is, with any other user's entries and the shared
+  collections; the user's own collections follow the entry. Nothing is
+  merged into the old work: it was a different record, not the same one.
+- **Seasons by number**: a show's passes go to the new show's seasons of
+  the same number; a pass on a season the new work lacks refuses the
+  move.
+- **Undo** is the toast's, from the entry's history: its work and seasons
+  go back (its collections stay on the new work). Onto a work the user already has, the two entries merge as a
+  match merge does, and there's no Undo.
+- **An imported entry's match** records the new pick as the user's
+  (`decided_by`, `source_id`, `into_work_id`). Custom works aren't offered
+  it: they're matched through the review queue.
+
 ### 2026-11-27: People fields are chips
 - A field that names people (`data-people="role"`: `with`, `recommended`,
   `played`) becomes a chip per person with JavaScript; without it, it's
