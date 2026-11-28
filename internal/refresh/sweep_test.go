@@ -64,6 +64,31 @@ func TestSweepAiringShows(t *testing.T) {
 	}
 }
 
+// Ended shows in someone's library are fetched again monthly: a cancelled
+// show can come back.
+func TestSweepEndedShows(t *testing.T) {
+	r, _, d, now := setup(t, &fakeTMDB{})
+	stale := addShow(t, r.Store, d, 211, 40)
+	fresh := addShow(t, r.Store, d, 212, 20)
+	unwatched := addShow(t, r.Store, d, 213, 40)
+	if _, err := d.Exec(`UPDATE works SET metadata = '{"in_production":false,"status":"Ended"}' WHERE parent_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, unwatched.EntryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := queryJobs(d, KindRefresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[workKey(stale.WorkID)] != now.UTC().Format("2006-01-02T15:04:05Z") {
+		t.Errorf("queued %v, want only work %d (not %d, too fresh, or %d, in no library)", got, stale.WorkID, fresh.WorkID, unwatched.WorkID)
+	}
+}
+
 func TestSweepBackfillsTitles(t *testing.T) {
 	src := &fakeTMDB{}
 	r, st, d, now := setup(t, src)

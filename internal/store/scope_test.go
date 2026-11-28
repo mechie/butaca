@@ -23,7 +23,7 @@ var unscoped = map[string]string{
 	"QueueAnimeMoves":            "background: TMDB anime works to move to AniList, matched per user afterwards",
 	"SetCover":                   "a provider work's cover file, once downloaded: the work ID is the store's (from a catalog add or the background retry), never a request's",
 	"ProviderWorks":              "the background refresh's list of shared provider works",
-	"AiringTMDBShows":            "the background refresh's list of shared TMDB shows",
+	"TMDBShowsToRefresh":         "the background refresh's list of shared TMDB shows",
 	"Work":                       "a shared provider work, for the background refresh",
 	"RefreshWork":                "rewrites a shared provider work's data, from the background refresh",
 	"DropProviderData":           "drops a shared work's provider data when the provider no longer has it",

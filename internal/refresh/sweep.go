@@ -12,7 +12,8 @@ import (
 // forces: anime shows are walked again (weekly while something in them
 // airs or is announced, monthly otherwise, so a sequel announced years
 // later turns up), and TMDB shows still in production are re-fetched
-// weekly for new seasons. Films, books and games don't change enough to
+// weekly for new seasons, ended ones in someone's library monthly (a
+// cancelled show can come back). Films, books and games don't change enough to
 // spend requests on. TMDB works added before titles in other languages
 // were fetched, and Open Library works before descriptions were, get an
 // ordinary refresh too, a bounded number a day, until none are left
@@ -26,6 +27,7 @@ const (
 	animeOpenEvery = 7 * 24 * time.Hour  // something airing, announced or unknown
 	animeAllEvery  = 30 * 24 * time.Hour // everything else
 	airingEvery    = 7 * 24 * time.Hour  // TMDB shows in production
+	endedEvery     = 30 * 24 * time.Hour // ended TMDB shows in a library
 )
 
 // sweepEvery spaces a source's sweep jobs: AniList walks take a few
@@ -58,7 +60,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		}
 	}
 	if src := r.source("tmdb"); src != nil && r.available(src) {
-		shows, err := r.Store.AiringTMDBShows(ctx, now.Add(-airingEvery))
+		shows, err := r.Store.TMDBShowsToRefresh(ctx, now.Add(-airingEvery), now.Add(-endedEvery))
 		if err != nil {
 			return err
 		}
