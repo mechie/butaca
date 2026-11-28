@@ -14,9 +14,11 @@ package demo
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -113,6 +115,22 @@ func (sd *seeder) catalog(cw catalogWork, backlog bool) (int64, []int64) {
 	}
 	sd.entries[cw.Title] = a.EntryID
 	return a.EntryID, a.Seasons
+}
+
+// series stores a provider series as the background sync would.
+func (sd *seeder) series(source string, id int64, read func() (*provider.Series, error)) {
+	if sd.err != nil {
+		return
+	}
+	sr, err := read()
+	if err != nil {
+		sd.err = err
+		return
+	}
+	sd.do("reading a series", func() error {
+		_, err := sd.s.ApplySeries(sd.ctx, source, strconv.FormatInt(id, 10), sr)
+		return err
+	})
 }
 
 func (sd *seeder) pass(entryID int64, in store.PassInput) int64 {
