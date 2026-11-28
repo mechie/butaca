@@ -65,7 +65,8 @@ func TestApplySeries(t *testing.T) {
 		t.Errorf("unfetched %v, want %v", res.Unfetched, want)
 	}
 	c, items := must2c(t)(s.Collection(ctx, u, res.CollectionID))
-	if !c.Shared || c.Name != "Orbit Cycle" || c.Kind != "series" || len(items) != 4 || items[1].EntryID != a.EntryID {
+	if !c.Shared || c.Name != "Orbit Cycle" || c.Kind != "series" || len(items) != 4 || items[1].EntryID != a.EntryID ||
+		c.Source != "hardcover" || c.SourceID != "77" || c.Slug != "orbit-cycle" || items[0].SeriesNumber != "0.5" {
 		t.Errorf("collection %+v %+v", c, items)
 	}
 	if _, _, err := s.Collection(ctx, other, res.CollectionID); err != ErrNotFound {

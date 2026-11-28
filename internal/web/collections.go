@@ -47,6 +47,7 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "collection", "more", "", map[string]any{
 		"Collection": c, "Items": items, "Kinds": store.CollectionKinds, "Editing": r.URL.Query().Get("edit") != "",
+		"SourceURL": seriesURL(c),
 	})
 }
 
