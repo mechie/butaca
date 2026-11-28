@@ -226,6 +226,11 @@ var features = []struct{ name, query string }{
 	{"an anime match with its seasons proposed", `SELECT count(*) FROM matches WHERE proposal ->> '$.chain' IS NOT NULL`},
 	{"an anime TMDB work to move to AniList", `SELECT count(*) FROM matches WHERE status = 'review' AND hints ->> '$.from_tmdb' = 1`},
 	{"an entry merged into another", `SELECT count(*) FROM library_entries WHERE merged_into IS NOT NULL`},
+	{"a finished show with a new season out (the inbox)", `SELECT count(*) FROM v_library l JOIN works s ON s.parent_id = l.work_id
+		WHERE l.type = 'show' AND l.status = 'done' AND s.release_date <= date('now') AND s.release_date > l.last_finished
+			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id)`},
+	{"a finished show with a season announced, no date yet", `SELECT count(*) FROM v_library l JOIN works s ON s.parent_id = l.work_id
+		WHERE l.type = 'show' AND l.status = 'done' AND s.release_date IS NULL AND s.is_custom = 0`},
 	{"a Steam ID", `SELECT count(*) FROM users WHERE steam_id IS NOT NULL`},
 	{"a Steam game tracked", `SELECT count(*) FROM steam_games g WHERE EXISTS (SELECT 1 FROM works w WHERE CAST(w.external_ids ->> '$.steam' AS TEXT) = CAST(g.app_id AS TEXT))`},
 	{"a Steam game in the inbox", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010`},

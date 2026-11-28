@@ -18,7 +18,7 @@ What it does:
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
   Podcast Index, BoardGameGeek (board games). A slow background sweep
-  keeps anime and airing shows' seasons up to date. Wikidata links anime
+  keeps anime and TV shows' seasons up to date. Wikidata links anime
   to TMDB, so a TMDB link or search hit for an anime finds the AniList
   show, and an anime added or matched from TMDB is moved to AniList
   (or reviewed when its seasons don't line up). A wrong match is fixed
@@ -30,6 +30,8 @@ What it does:
   scores one card at a time (with games' completion and books' format);
   podcast history from AntennaPod; a Steam sync, with an inbox for
   picking which owned games to track and hours that follow Steam.
+- **Inbox**: new seasons of shows you'd finished, and Steam games you
+  played but don't track yet, to start, log, put on the backlog or skip.
 - **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
   review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
