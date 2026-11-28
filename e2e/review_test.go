@@ -26,6 +26,11 @@ func fakeTMDB(t *testing.T) *httptest.Server {
 			{"id":202,"name":"Paper Moons","first_air_date":"1998-09-01","overview":"A puppet show."}]}`,
 		"/search/tv?Iron Garden": `{"results":[]}`,
 		"/movie/101":             `{"id":101,"title":"Northbound","release_date":"2024-03-08"}`,
+		// A namesake, for fixing a match (rematch_test.go).
+		"/search/movie?ferry": `{"results":[{"id":102,"title":"Northbound Ferry","release_date":"2019-06-01"},
+			{"id":101,"title":"Northbound","release_date":"2024-03-08"}]}`,
+		"/movie/102":       `{"id":102,"title":"Northbound Ferry","release_date":"2019-06-01"}`,
+		"/movie/102 ca-ES": `{"id":102,"title":"Northbound Ferry","release_date":"2019-06-01"}`,
 		"/tv/201": `{"id":201,"name":"Paper Moons","first_air_date":"2022-04-01","seasons":[
 			{"id":3001,"season_number":1,"name":"Season 1","air_date":"2022-04-01"},
 			{"id":3002,"season_number":2,"name":"Season 2","air_date":"2024-05-10"}]}`,
