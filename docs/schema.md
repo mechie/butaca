@@ -42,7 +42,7 @@ task-shaped tools to Claude (see the README).
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
-| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared (e.g. an anime show with its films, keyed by `external_ids.anilist`). |
+| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared, filled from a provider and keyed by `external_ids`: an anime show with its films (`anilist`), a Hardcover series (`hardcover_series`, with `hardcover_slug`), a TMDB collection (`tmdb_collection`). `synced_at`: when a series was last read from its provider (not audited). `collection_works.number`: the provider's number for an entry ("2", "2.5": a novella between books), NULL in a user's own. |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. |

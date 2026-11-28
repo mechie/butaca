@@ -69,6 +69,7 @@ func (r *Refresher) Handlers() map[string]jobs.Handler {
 		KindCover:   r.cover,
 		KindWalk:    r.walk,
 		KindLinks:   r.links,
+		KindSeries:  r.syncSeries,
 	}
 }
 

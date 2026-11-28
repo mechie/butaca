@@ -31,6 +31,9 @@ var unscoped = map[string]string{
 	"UnrecordedOpenLibraryWorks": "the background description fetch's list of shared Open Library works",
 	"AnimeWorksToLink":           "the background Wikidata linking's list of shared AniList works",
 	"SetLinks":                   "a shared work's links elsewhere, from the background Wikidata linking",
+	"ApplySeries":                "a shared collection from a provider series and its shared works, from the background series sync",
+	"SeriesToSync":               "the background series sync's list of provider series",
+	"UnsyncedSeries":             "a shared work's provider series, for the background sync after an add",
 }
 
 // TestStoreMethodsTakeUserID checks CLAUDE.md's rule that every store
