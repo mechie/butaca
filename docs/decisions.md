@@ -3,6 +3,35 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-28: The inbox
+`/inbox` is where news from outside Butaca waits: Steam games played but
+not tracked, and new seasons of shows the user had finished. It replaced
+the Steam inbox (`/steam` redirects); the import review queue and quick
+rating stay apart in the More menu, being chores, not news.
+- **New seasons are derived** (`store.NewSeasons`), like Steam's
+  "tracked": a show counts when its latest pass is done, none is in
+  progress or paused, and it isn't on the backlog. Its news are the
+  provider seasons (not ones added by hand) after the last season with a
+  pass that came out after the show was last finished (a done pass with
+  no date counts from when it was logged). Seasons already out when the
+  user stopped watching were their choice: without this, an imported
+  history would fill the inbox with every show left on purpose.
+- **Out or coming**: seasons aired by today count on the menu's badge;
+  announced ones (no date, or a later one) are listed under Coming,
+  uncounted. One row per show.
+- **Actions**: Start (the log sheet on the first new season), Watched
+  (logged as done), Backlog (the backlog flag, which takes it out), Skip.
+  Skip sets `library_entries.news_seen_at`: seasons out before then, and
+  announced ones the catalog knew of by then, stop being news; a later
+  season brings the show back. Backlog and Skip have the toast's Undo.
+- **Ended shows are refreshed too**: the sweep fetches ended TMDB shows
+  that are in someone's library monthly, since a cancelled show can come
+  back (see "The refresh sweep").
+- **No push notifications**: Web Push would need a service worker
+  subscription, VAPID keys and payload encryption, and would send each
+  item through a browser vendor's push service, off the tailnet. A few
+  new seasons a month don't call for it.
+
 ### 2026-11-28: A wrong match is fixed from the entry
 Providers hold duplicate records (Hardcover editions with no data) and
 namesakes, so an accepted match or an add can land on the wrong work.
@@ -712,9 +741,10 @@ slice of each provider's budget to keep long-lived works current
 - **What**: anime shows are walked again (weekly while something in the
   chain is open, monthly otherwise, so a sequel announced years later
   turns up); TMDB shows still in production (`in_production`, or a status
-  like Returning Series) are re-fetched weekly for new seasons. Films,
-  books and games don't change enough to spend requests on; ended TMDB
-  shows only get the age-cap refresh.
+  like Returning Series) are re-fetched weekly for new seasons, and ended
+  ones in someone's library monthly (a cancelled show can come back; the
+  inbox lists its new seasons). Films, books and games don't change
+  enough to spend requests on.
 - **How much**: one job per interval per source, spread over the day
   (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
   most 288, plus at most 200 works still lacking Catalan titles; Open
@@ -1001,8 +1031,9 @@ document or a zip of CSV files (format in `docs/schema.md`).
   `external_ids`. So games added from the add page, or matched later by
   the review queue, leave the inbox by themselves; trashing the entry
   brings the game back.
-- **The inbox** lists untracked games from the latest sync: played (most
-  recent first), never played, ignored. Track adds the IGDB game (shared
+- **The inbox** (now part of `/inbox`, see "The inbox") lists untracked
+  games from the latest sync: played (most recent first), never played,
+  ignored. Track adds the IGDB game (shared
   catalog, cover) or, without a match, a custom game whose
   `external_ids.steam` keeps the link; "Playing"/"Finished" go on to the
   log sheet with Steam's hours filled in, "Backlog" stays in the inbox.
