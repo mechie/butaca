@@ -24,8 +24,10 @@ type Collection struct {
 	// "tmdb", "anilist"; "" for the user's own), SourceID its ID there,
 	// and Slug its page's slug where the ID alone can't make one.
 	Source, SourceID, Slug string
-	Total                  int // works in it
-	Done                   int // of them, ones the user has finished
+	// Muted: a shared series whose news the user stopped following.
+	Muted bool
+	Total int // works in it
+	Done  int // of them, ones the user has finished
 	// Covers are up to three of its works' cover files, for the stack on
 	// its row: the user's own entries' (the ones CoverVisible lets them
 	// see) first, "" for a work without one.
@@ -43,6 +45,7 @@ type CollectionItem struct {
 // collectionSelect lists collections with the user's progress and
 // covers; ?1 is the user.
 const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.user_id IS NULL, c.external_ids,
+	EXISTS (SELECT 1 FROM series_follows f WHERE f.user_id = ?1 AND f.collection_id = c.id AND f.muted_at IS NOT NULL),
 	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
 	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
 		WHERE cw.collection_id = c.id AND l.status = 'done'),
@@ -57,7 +60,7 @@ func scanCollection(r scanner) (Collection, error) {
 	var c Collection
 	var covers sql.NullString
 	var ids string
-	err := r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &ids, &c.Total, &c.Done, &covers)
+	err := r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &ids, &c.Muted, &c.Total, &c.Done, &covers)
 	if covers.Valid {
 		c.Covers = strings.Split(covers.String, "\x1f")
 	}
@@ -66,6 +69,10 @@ func scanCollection(r scanner) (Collection, error) {
 	}
 	return c, err
 }
+
+// Series says whether it's a shared provider series, whose news the
+// inbox shows (an AniList chain's news are seasons).
+func (c Collection) Series() bool { return c.Source == "hardcover" || c.Source == "tmdb" }
 
 // collectionSource reads which provider a shared collection's
 // external_ids key it by.

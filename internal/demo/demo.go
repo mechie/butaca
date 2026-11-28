@@ -133,6 +133,18 @@ func (sd *seeder) series(source string, id int64, read func() (*provider.Series,
 	})
 }
 
+// unfollow stops following a shared series' news, found by name.
+func (sd *seeder) unfollow(name string) {
+	sd.do("unfollowing a series", func() error {
+		var id int64
+		err := sd.s.DB.QueryRowContext(sd.ctx, `SELECT id FROM collections WHERE user_id IS NULL AND name = ?`, name).Scan(&id)
+		if err != nil {
+			return err
+		}
+		return sd.s.FollowSeries(sd.ctx, sd.u, id, false)
+	})
+}
+
 func (sd *seeder) pass(entryID int64, in store.PassInput) int64 {
 	if sd.err != nil {
 		return 0

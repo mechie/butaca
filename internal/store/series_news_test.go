@@ -1,0 +1,96 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider"
+)
+
+func TestNewInSeries(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "a@example.com")
+	other := user(t, s, "b@example.com")
+	today := fuzzy.DayOf(time.Now())
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false))
+	must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{Status: "done", Finished: "2024-03"}))
+
+	series := &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+		member("510", "0.5", "A Short Way Round", "2018-06-01"), // before the last one read
+		member("501", "1", "The Long Orbit", "2019-09-10"),
+		member("511", "1.5", "Between Stations", "2025-01-10"), // out since
+		member("502", "2", "Wide Orbit", "2023-03-02"),         // out before it was read
+		member("503", "3", "Last Orbit", ""),                   // announced
+		member("504", "4", "Untitled Orbit #4", ""),            // announced, later
+	}}
+	res := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", series))
+	works := map[string]int64{}
+	for _, l := range seriesLinks(t, s, res.CollectionID) {
+		works[l.Number] = l.Work
+	}
+	news := func(user int64) []SeriesNews {
+		return must[[]SeriesNews](t)(s.NewInSeries(ctx, user, today))
+	}
+	ns := news(u)
+	if len(ns) != 1 || ns[0].Name != "Orbit Cycle" || len(ns[0].Out) != 1 || ns[0].Out[0].WorkID != works["1.5"] ||
+		ns[0].Out[0].Number != "1.5" || ns[0].Coming == nil || ns[0].Coming.WorkID != works["3"] {
+		t.Fatalf("news %+v", ns)
+	}
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
+		t.Errorf("waiting %+v", w)
+	}
+	if ns := news(other); len(ns) != 0 {
+		t.Errorf("another user's news %+v", ns)
+	}
+	if err := s.SkipSeriesNews(ctx, other, res.CollectionID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user skips: %v", err)
+	}
+	if _, err := s.TrackSeriesEntry(ctx, other, works["1.5"], true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user tracks: %v", err)
+	}
+
+	// Skipped: nothing until something newer comes.
+	check(t, s.SkipSeriesNews(ctx, u, res.CollectionID))
+	if ns := news(u); len(ns) != 0 {
+		t.Errorf("after skipping %+v", ns)
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE series_follows SET news_seen_at = '2026-01-01T00:00:00Z'`)
+	check(t, err)
+	_, err = s.DB.ExecContext(ctx, `UPDATE works SET created_at = '2025-06-01T00:00:00Z' WHERE id IN (?, ?)`, works["3"], works["4"])
+	check(t, err)
+	series.Members = append(series.Members, member("505", "3.5", "A Late Story", ""))
+	res = must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", series))
+	if ns := news(u); len(ns) != 1 || len(ns[0].Out) != 0 || ns[0].Coming == nil || ns[0].Coming.Title != "A Late Story" {
+		t.Errorf("a new announcement after skipping %+v", ns)
+	}
+
+	// Stopped following, then following again.
+	check(t, s.FollowSeries(ctx, u, res.CollectionID, false))
+	if ns := news(u); len(ns) != 0 {
+		t.Errorf("not following %+v", ns)
+	}
+	check(t, s.FollowSeries(ctx, u, res.CollectionID, true))
+	if ns := news(u); len(ns) != 1 {
+		t.Errorf("following again %+v", ns)
+	}
+
+	// Backlogged: the next ones count from it.
+	late := news(u)[0].Coming.WorkID
+	e := must[int64](t)(s.TrackSeriesEntry(ctx, u, late, true))
+	if again := must[int64](t)(s.TrackSeriesEntry(ctx, u, late, false)); again != e {
+		t.Errorf("tracked twice: %d, %d", e, again)
+	}
+	if got := must[Entry](t)(s.Entry(ctx, u, e)); !got.InBacklog {
+		t.Errorf("not on the backlog: %+v", got)
+	}
+	if ns := news(u); len(ns) != 0 {
+		t.Errorf("after backlogging the last one %+v", ns)
+	}
+	if _, err := s.TrackSeriesEntry(ctx, u, a.WorkID+1000, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a work in no series: %v", err)
+	}
+}

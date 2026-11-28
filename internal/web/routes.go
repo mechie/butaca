@@ -88,6 +88,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /collections/{id}/edit", s.collectionEdit)
 	mux.HandleFunc("GET /collections/{id}/delete", s.collectionDeleteConfirm)
 	mux.HandleFunc("POST /collections/{id}/delete", s.collectionDelete)
+	mux.HandleFunc("POST /collections/{id}/follow", s.collectionFollow)
 	mux.HandleFunc("POST /collections/{id}/works/{work}/move", s.collectionMove)
 	mux.HandleFunc("POST /collections/{id}/works/{work}/remove", s.collectionRemove)
 	mux.HandleFunc("POST /entries/{id}/collections", s.entryCollect)
@@ -123,6 +124,9 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /inbox", s.inbox)
 	mux.HandleFunc("POST /inbox/{id}/backlog", s.inboxBacklog)
 	mux.HandleFunc("POST /inbox/{id}/skip", s.inboxSkip)
+	mux.HandleFunc("POST /inbox/series/{id}/track", s.inboxSeriesTrack)
+	mux.HandleFunc("POST /inbox/series/{id}/skip", s.inboxSeriesSkip)
+	mux.HandleFunc("POST /inbox/series/{id}/unfollow", s.inboxSeriesUnfollow)
 	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
 	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
 

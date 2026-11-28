@@ -29,6 +29,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/oauth"
@@ -99,6 +100,27 @@ type sweepFixture struct {
 
 func sweepNow() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
 
+// sweepSeries gives a user a shared series of their own: a book they
+// finished, and the next one out since.
+func sweepSeries(ctx context.Context, st *store.Store, userID int64, n int) error {
+	book, series := strconv.Itoa(979100+n), strconv.Itoa(979200+n)
+	a, err := st.AddFromCatalog(ctx, userID, store.CatalogWork{Type: "book", Title: "Sweep Saga " + strconv.Itoa(n), Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 979100 + n, "hardcover_series": 979200 + n}}, false)
+	if err != nil {
+		return err
+	}
+	if _, err := st.AddPass(ctx, userID, a.EntryID, store.PassInput{Status: "done", Finished: "2025-01"}); err != nil {
+		return err
+	}
+	m := func(id, num, rel string) provider.SeriesMember {
+		return provider.SeriesMember{Number: num, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book",
+			Title: "Sweep Saga " + num, ReleaseDate: fuzzy.Date(rel)}}
+	}
+	_, err = st.ApplySeries(ctx, "hardcover", series, &provider.Series{Name: "Sweep Saga " + strconv.Itoa(n),
+		Members: []provider.SeriesMember{m(book, "1", "2024-01-01"), m(strconv.Itoa(979300+n), "2", "2026-06-01")}})
+	return err
+}
+
 func loadSweepFixture(t *testing.T) *sweepFixture {
 	t.Helper()
 	f, err := newSweepFixture(t.Context(), t.TempDir())
@@ -123,7 +145,7 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 		return nil, err
 	}
 	st := &store.Store{DB: d}
-	for _, login := range []string{sweepVictim, sweepAttacker} {
+	for i, login := range []string{sweepVictim, sweepAttacker} {
 		u, err := st.EnsureUser(ctx, login, "")
 		if err != nil {
 			return nil, err
@@ -134,6 +156,10 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 			return nil, fmt.Errorf("seeding %s: %w", login, err)
 		}
 		if err := sweepCover(ctx, d, f.coversDir, u.ID); err != nil {
+			return nil, err
+		}
+		// The demo's series are shared by both; one only this user reads.
+		if err := sweepSeries(ctx, st, u.ID, i); err != nil {
 			return nil, err
 		}
 		// A remote MCP connection, for Settings.
@@ -744,13 +770,21 @@ const (
 			AND EXISTS (SELECT 1 FROM works s WHERE s.parent_id = w.id AND s.deleted_at IS NULL) ORDER BY p.id LIMIT 1`
 	wholeSplit = `SELECT p.id, s.id AS season FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL
 		WHERE e.user_id = ?1 AND s.created_by = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL ORDER BY p.id, s.sort_index LIMIT 1`
-	anyPlay     = `SELECT p.id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`
-	anyAct      = `SELECT a.id FROM activity a JOIN library_entries e ON e.id = a.entry_id WHERE e.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id LIMIT 1`
-	anyRec      = `SELECT r.id FROM recommendations r JOIN library_entries e ON e.id = r.entry_id WHERE e.user_id = ?1 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1`
-	entryTag    = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
-	entryEdit   = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update' ORDER BY c.id LIMIT 1`
-	anyView     = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
-	anyColl     = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	anyPlay   = `SELECT p.id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`
+	anyAct    = `SELECT a.id FROM activity a JOIN library_entries e ON e.id = a.entry_id WHERE e.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id LIMIT 1`
+	anyRec    = `SELECT r.id FROM recommendations r JOIN library_entries e ON e.id = r.entry_id WHERE e.user_id = ?1 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1`
+	entryTag  = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
+	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update' ORDER BY c.id LIMIT 1`
+	anyView   = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	anyColl   = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A shared series only the user reads (sweepSeries), and its next entry.
+	ownSeries = `SELECT c.id FROM collections c WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %'
+		AND EXISTS (SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id WHERE cw.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY c.id LIMIT 1`
+	seriesNext = `SELECT cw.work_id AS id FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
+		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY 1 LIMIT 1`
 	collWork    = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
 	twoPeople   = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	anyPerson   = `SELECT id FROM people WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
@@ -850,6 +884,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom"},
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/delete", ids: anyColl},
+	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},
 	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
 	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
 	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep"},
@@ -885,6 +920,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /inbox"},
 	{pattern: "POST /inbox/{id}/backlog", ids: anyEntry},
 	{pattern: "POST /inbox/{id}/skip", ids: anyEntry},
+	{pattern: "POST /inbox/series/{id}/track", ids: seriesNext, form: "then=backlog"},
+	{pattern: "POST /inbox/series/{id}/skip", ids: ownSeries},
+	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
 	{pattern: "POST /steam/{app}/track", ids: steamApp, form: "then=start"},
 	{pattern: "POST /steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
 

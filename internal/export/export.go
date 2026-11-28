@@ -87,6 +87,7 @@ var tables = []table{
 	{"collection_works", "t.collection_id IN my_collections"},
 	{"saved_views", "t.user_id = ?1"},
 	{"year_ranks", "t.user_id = ?1"},
+	{"series_follows", "t.user_id = ?1"},
 	// The Steam mirror: re-fetchable, but which games were ignored is the
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},

@@ -26,6 +26,12 @@
   {{end}}
 </ol>
 {{with .Data.SourceURL}}<p><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" $c.Source))}}</a></p>{{end}}
+{{if $c.Series}}
+<form method="post" action="{{$here}}/follow" class="stack">
+  <p class="muted">{{if $c.Muted}}{{t "collections.muted"}}{{else}}{{t "collections.following"}}{{end}}</p>
+  <div class="actions"><button class="small" name="follow" value="{{if $c.Muted}}1{{else}}0{{end}}">{{if $c.Muted}}{{t "collections.follow"}}{{else}}{{t "inbox.unfollow"}}{{end}}</button></div>
+</form>
+{{end}}
 {{if not $c.Shared}}
 {{if $editing}}
 <h2>{{t "action.edit"}}</h2>

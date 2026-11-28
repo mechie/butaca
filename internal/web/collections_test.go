@@ -3,12 +3,16 @@ package web
 import (
 	"bytes"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -59,4 +63,78 @@ func TestSharedSeries(t *testing.T) {
 	own := regexp.MustCompile(`href="(/collections/` + idRE + `)">Orbit books`).FindStringSubmatch(list)[1]
 	contains(t, "own page", c.get(own), "Book")
 	lacks(t, "own page", c.get(own), "View on", "No. 1")
+}
+
+// A followed series' news: out first, then announced; Backlog adds the
+// entry, Skip and Stop following take the series away, its page follows
+// it again.
+func TestInboxSeries(t *testing.T) {
+	ctx := t.Context()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(id int, title string, series int) int64 {
+		a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "book", Title: title, Source: "hardcover",
+			ExternalIDs: map[string]any{"hardcover": id, "hardcover_series": series}}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddPass(ctx, u.ID, a.EntryID, store.PassInput{Status: "done", Finished: "2025-01"}); err != nil {
+			t.Fatal(err)
+		}
+		return a.EntryID
+	}
+	add(501, "The Long Orbit", 77)
+	add(601, "Salt Roads", 88)
+	m := func(id, n, title, rel string) provider.SeriesMember {
+		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title, ReleaseDate: fuzzy.Date(rel)}}
+	}
+	orbit, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+		m("501", "1", "The Long Orbit", "2024-01-01"), m("511", "1.5", "Between Stations", "2026-02-01"), m("502", "2", "Wide Orbit", "2026-05-01"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt, err := st.ApplySeries(ctx, "hardcover", "88", &provider.Series{Name: "Salt Roads", Members: []provider.SeriesMember{
+		m("601", "1", "Salt Roads", "2023-01-01"), m("602", "2", "Salt Seas", ""),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := testIDs(t, d)
+	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Version: "test",
+		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
+	c := &client{t: t, h: h, login: alex, ids: ids}
+
+	page := c.get("/inbox")
+	contains(t, "inbox", page, "New in series", "Between Stations", "No. 1.5 · out ", "1 more · Orbit Cycle",
+		"Salt Seas", "No. 2 · announced · Salt Roads", `action="/inbox/series/`+c.id(orbit.CollectionID)+`/skip"`)
+	if strings.Index(page, "Between Stations") > strings.Index(page, "Salt Seas") {
+		t.Error("announced before out")
+	}
+	next := regexp.MustCompile(`action="(/inbox/series/` + idRE + `/track)"`).FindStringSubmatch(page)[1]
+	c.post(next, form("then", "backlog"))
+	contains(t, "after backlogging", c.get("/inbox"), "Wide Orbit")
+	contains(t, "backlog", c.get("/backlog"), "Between Stations")
+
+	c.post("/inbox/series/"+c.id(orbit.CollectionID)+"/skip", form())
+	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())
+	contains(t, "emptied", c.get("/inbox"), "Nothing new")
+	coll := "/collections/" + c.id(salt.CollectionID)
+	contains(t, "unfollowed page", c.get(coll), "You stopped following", `name="follow" value="1"`)
+	c.post(coll+"/follow", form("follow", "1"))
+	contains(t, "followed again", c.get("/inbox"), "Salt Seas")
+	if w := c.req(http.MethodPost, "/inbox/series/"+c.id(salt.CollectionID+100)+"/skip", url.Values{}); w.Code != http.StatusNotFound {
+		t.Errorf("a missing series: %d", w.Code)
+	}
 }
