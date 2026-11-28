@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// ErrSeasonMissing refuses a rematch that would leave a pass on a season
+// the new work doesn't have.
+var ErrSeasonMissing = errors.New("the new work lacks a season passes are on")
+
+// Rematched says what RematchEntry did.
+type Rematched struct {
+	EntryID    int64 // the entry now: the same one, or the one it merged into
+	WorkID     int64
+	Created    bool // the work is new to the catalog
+	Merged     bool // the user already had the new work: the entries merged
+	Same       bool // the entry was already on that work: nothing changed
+	NeedsCover bool
+}
+
+// RematchEntry moves the user's entry off the provider work it was
+// matched to and onto w, for a match that was wrong. Only the user's own
+// data moves: the old work stays in the catalog as it is (others may
+// have it), and so do shared collections. A show's passes go to the new
+// work's seasons by number. An entry the user already has for w takes
+// this one in, as merges do. An imported entry's match records the new
+// pick as the user's.
+func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w CatalogWork) (Rematched, error) {
+	var res Rematched
+	if err := w.complete(); err != nil {
+		return res, err
+	}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var old int64
+		var typ string
+		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e
+			JOIN works w ON w.id = e.work_id AND w.is_custom = 0 AND w.parent_id IS NULL
+			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&old, &typ)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if w.Type != typ {
+			return fmt.Errorf("entry %d: a %s can't become a %s", entryID, typ, w.Type)
+		}
+		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil {
+			return err
+		}
+		res.EntryID = entryID
+		if res.WorkID == old {
+			res.Same = true
+			return nil
+		}
+		for _, se := range w.Seasons {
+			if _, err := ensureSeason(ctx, tx, res.WorkID, se); err != nil {
+				return err
+			}
+		}
+		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID); err != nil {
+			return err
+		}
+		var other int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
+			userID, res.WorkID).Scan(&other)
+		switch {
+		case err == nil:
+			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
+				return err
+			}
+			res.EntryID, res.Merged = other, true
+		case errors.Is(err, sql.ErrNoRows):
+			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+				res.WorkID, entryID); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+		for _, q := range []string{
+			`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+				SELECT collection_id, :to, position FROM collection_works
+				WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
+			`DELETE FROM collection_works WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
+			`UPDATE matches SET source = :source, source_id = :source_id, decided_by = 'user', into_work_id = :to, updated_at = ` + nowSQL + `
+				WHERE user_id = :user AND status = 'accepted' AND coalesce(into_work_id, work_id) = :from`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, sql.Named("to", res.WorkID), sql.Named("from", old), sql.Named("user", userID),
+				sql.Named("source", w.Source), sql.Named("source_id", w.sourceID())); err != nil {
+				return err
+			}
+		}
+		var cover sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT cover_path FROM works WHERE id = ?`, res.WorkID).Scan(&cover); err != nil {
+			return err
+		}
+		res.NeedsCover = cover.String == ""
+		return nil
+	})
+	return res, err
+}
+
+// moveSeasonPasses points the entry's passes on seasons of show from at
+// the seasons of show to with the same numbers.
+func moveSeasonPasses(ctx context.Context, tx *sql.Tx, entryID, from, to int64) error {
+	type move struct{ from, to sql.NullInt64 }
+	moves, err := queryList(ctx, tx, func(r scanner) (move, error) {
+		var m move
+		return m, r.Scan(&m.from, &m.to)
+	}, `SELECT DISTINCT p.season_work_id, (SELECT n.id FROM works n WHERE n.parent_id = ?3 AND n.sort_index = s.sort_index AND n.deleted_at IS NULL ORDER BY n.id LIMIT 1)
+		FROM passes p JOIN works s ON s.id = p.season_work_id AND s.parent_id = ?2
+		WHERE p.entry_id = ?1`, entryID, from, to)
+	if err != nil {
+		return err
+	}
+	for _, m := range moves {
+		if !m.to.Valid {
+			return ErrSeasonMissing
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE entry_id = ? AND season_work_id = ?`,
+			m.to.Int64, entryID, m.from.Int64); err != nil {
+			return err
+		}
+	}
+	return nil
+}

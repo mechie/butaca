@@ -32,28 +32,12 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		// Picked on the add page in share mode.
 		l.Source, l.Kind, l.Ref, l.Type = src, sharelink.KindID, q.Get("id"), q.Get("type")
 	}
-	src := s.source(l.Source)
-	if !l.Recognized() || src == nil || (l.Type != "" && !inList(l.Type, src.Types())) {
-		s.shareFallback(w, r, l, title)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
-	typ, id := l.Type, l.Ref
-	if l.Kind != sharelink.KindID {
-		res, ok := src.(provider.Resolver)
-		if !ok {
-			s.shareFallback(w, r, l, title)
-			return
-		}
-		var err error
-		if typ, id, err = res.Resolve(ctx, l.Kind, l.Ref); err != nil || !inList(typ, src.Types()) {
-			if err != nil {
-				s.Log.Warn("share: resolving link failed", "provider", src.ID(), "kind", l.Kind, "err", err)
-			}
-			s.shareFallback(w, r, l, title)
-			return
-		}
+	src, typ, id := s.resolveLink(ctx, l)
+	if src == nil {
+		s.shareFallback(w, r, l, title)
+		return
 	}
 	// Already in the library: no need to ask the provider.
 	entryID, err := s.store.CatalogEntry(r.Context(), userID(r), typ, src.ID(), id)
@@ -108,6 +92,32 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 	}
 	data["People"], data["Recommenders"] = names, topRecommenders(people)
 	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
+}
+
+// resolveLink names the provider work a link is: its source, type and
+// ID, asking the provider when the link names it some other way (a
+// slug). src is nil when no configured source knows it.
+func (s *server) resolveLink(ctx context.Context, l sharelink.Link) (src provider.Source, typ, id string) {
+	src = s.source(l.Source)
+	if !l.Recognized() || src == nil || (l.Type != "" && !inList(l.Type, src.Types())) {
+		return nil, "", ""
+	}
+	if l.Kind == sharelink.KindID {
+		return src, l.Type, l.Ref
+	}
+	res, ok := src.(provider.Resolver)
+	if !ok {
+		return nil, "", ""
+	}
+	typ, id, err := res.Resolve(ctx, l.Kind, l.Ref)
+	if err != nil {
+		s.Log.Warn("resolving link failed", "provider", src.ID(), "kind", l.Kind, "err", err)
+		return nil, "", ""
+	}
+	if !inList(typ, src.Types()) {
+		return nil, "", ""
+	}
+	return src, typ, id
 }
 
 // topRecommenders are the people who recommend the most, to pick from.

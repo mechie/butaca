@@ -5,6 +5,7 @@
   <summary aria-label="{{t "entry.menu"}}">{{icon "more"}}</summary>
   <div class="pop">
     <a href="{{$here}}/edit">{{t "entry.edit"}}</a>
+    {{if not $e.Work.IsCustom}}<a href="{{$here}}/match">{{t "entry.fix_match"}}</a>{{end}}
     {{if and $active $active.Ongoing}}<a href="/passes/{{pid $active.ID}}/finish?back={{$here}}" data-sheet>{{t "entry.it_ended"}}</a>{{end}}
     {{if or $e.InBacklog (not $active)}}
     <form method="post" action="{{$here}}/backlog">

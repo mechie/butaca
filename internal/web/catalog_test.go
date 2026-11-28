@@ -38,6 +38,8 @@ var fakeWorks = map[string]provider.Work{
 			{Number: 2, Title: "Season 2", ReleaseDate: "2024-05-10", ExternalIDs: map[string]any{"tmdb": 3002}},
 		},
 		Raw: []byte(`{"id":201,"overview":"Two sisters run a lighthouse."}`), Titles: map[string]string{"ca": "Llunes de Paper"}},
+	"102": {Candidate: provider.Candidate{Source: "tmdb", ID: "102", Type: "movie", Title: "Northbound Ferry", ReleaseDate: "2019-06-01"},
+		ExternalIDs: map[string]any{"tmdb": 102}, Raw: []byte(`{"id":102}`)},
 	"101": {Candidate: provider.Candidate{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound", ReleaseDate: "2024-03-08"},
 		ExternalIDs: map[string]any{"tmdb": 101}, Raw: []byte(`{"id":101,"overview":"A ferry crew heads north.\n\nOn the way they meet a stowaway, a storm and an old rival.\n\nhttps://example.com/a-very-long-link-with-no-breaks-at-all-from-start-to-finish"}`), Titles: map[string]string{"ca": "Rumb al Nord"}},
 }

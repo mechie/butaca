@@ -81,49 +81,13 @@ type Added struct {
 // work is reused (and seasons missing from it are added).
 func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork, backlog bool) (Added, error) {
 	var a Added
-	if !oneOf(w.Type, WorkTypes) || w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
-		return a, fmt.Errorf("catalog work incomplete: %+v", w)
-	}
-	ids, err := json.Marshal(w.ExternalIDs)
-	if err != nil {
+	if err := w.complete(); err != nil {
 		return a, err
 	}
-	titles, err := w.titlesJSON()
-	if err != nil {
-		return a, err
-	}
-	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
-	err = s.tx(ctx, func(tx *sql.Tx) error {
-		// Custom works stay per add, even with a provider ID kept (a
-		// BoardGameGeek link added by hand).
-		err := tx.QueryRowContext(ctx, `SELECT id FROM works
-			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
-			ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
-		if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
-			// Maybe a later season of a show already here.
-			err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
-				WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
-				ORDER BY p.id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&a.WorkID)
-		}
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			a.Created = true
-			res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, titles, is_custom)
-				VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, ?, 0)`,
-				w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata), titles)
-			if err != nil {
-				return err
-			}
-			if a.WorkID, err = res.LastInsertId(); err != nil {
-				return err
-			}
-		case err != nil:
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		if a.WorkID, a.Created, err = catalogWork(ctx, tx, w); err != nil {
 			return err
-		case titles != nil:
-			// Already in the catalog: fill titles it never had.
-			if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, a.WorkID); err != nil {
-				return err
-			}
 		}
 		for _, se := range w.Seasons {
 			id, err := ensureSeason(ctx, tx, a.WorkID, se)
@@ -134,7 +98,7 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 		}
 		if seasonKeyed[w.Source] && w.Type == "show" {
 			err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id = ? AND deleted_at IS NULL AND CAST(external_ids ->> ? AS TEXT) = ?
-				ORDER BY id LIMIT 1`, a.WorkID, "$."+w.Source, srcID).Scan(&a.Season)
+				ORDER BY id LIMIT 1`, a.WorkID, "$."+w.Source, w.sourceID()).Scan(&a.Season)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
@@ -165,6 +129,56 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 		return err
 	})
 	return a, err
+}
+
+func (w CatalogWork) complete() error {
+	if !oneOf(w.Type, WorkTypes) || w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
+		return fmt.Errorf("catalog work incomplete: %+v", w)
+	}
+	return nil
+}
+
+func (w CatalogWork) sourceID() string { return fmt.Sprint(w.ExternalIDs[w.Source]) }
+
+// catalogWork finds the live provider work w is, or adds it (created).
+// Custom works stay per add, even with a provider ID kept (a
+// BoardGameGeek link added by hand). Seasons are left to the caller.
+func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, created bool, err error) {
+	ids, err := json.Marshal(w.ExternalIDs)
+	if err != nil {
+		return 0, false, err
+	}
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return 0, false, err
+	}
+	srcID := w.sourceID()
+	err = tx.QueryRowContext(ctx, `SELECT id FROM works
+		WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
+		ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
+		// Maybe a later season of a show already here.
+		err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
+			WHERE p.type = ? AND p.deleted_at IS NULL AND p.is_custom = 0 AND s.deleted_at IS NULL AND CAST(s.external_ids ->> ? AS TEXT) = ?
+			ORDER BY p.id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&id)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, metadata_at, titles, is_custom)
+			VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END, ?, 0)`,
+			w.Type, w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), nullJSON(w.Metadata), titles)
+		if err != nil {
+			return 0, false, err
+		}
+		id, err = res.LastInsertId()
+		return id, true, err
+	case err != nil:
+		return 0, false, err
+	case titles != nil:
+		// Already in the catalog: fill titles it never had.
+		_, err = tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, id)
+	}
+	return id, false, err
 }
 
 // ensureSeason returns the show's season with this number, creating it.
