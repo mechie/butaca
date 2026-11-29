@@ -108,10 +108,10 @@ func TestApplyAnimeChain(t *testing.T) {
 	if all := must[[]Collection](t)(s.Collections(ctx, u)); len(all) != 1 || all[0].ID != cs[0].ID {
 		t.Errorf("all collections %+v, want the shared one", all)
 	}
-	// Covers show only on the user's own entries.
+	// A shared collection shows its works' covers, in the library or not.
 	must[string](t)(s.SetCover(ctx, items[0].WorkID, "show.jpg"))
 	must[string](t)(s.SetCover(ctx, items[1].WorkID, "film.jpg"))
-	if _, items = must2c(t)(s.Collection(ctx, u, cs[0].ID)); items[0].CoverPath != "show.jpg" || items[1].CoverPath != "" {
+	if _, items = must2c(t)(s.Collection(ctx, u, cs[0].ID)); items[0].CoverPath != "show.jpg" || items[1].CoverPath != "film.jpg" {
 		t.Errorf("collection covers %q, %q", items[0].CoverPath, items[1].CoverPath)
 	}
 	// Someone with none of its works doesn't see it.

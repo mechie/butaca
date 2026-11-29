@@ -40,6 +40,17 @@ func TestNewInSeries(t *testing.T) {
 		ns[0].Out[0].Number != "1.5" || ns[0].Coming == nil || ns[0].Coming.WorkID != works["3"] {
 		t.Fatalf("news %+v", ns)
 	}
+	// Its covers show to whoever can see the series, not to others.
+	must[string](t)(s.SetCover(ctx, works["1.5"], "between.jpg"))
+	if !must[bool](t)(s.CoverVisible(ctx, u, "between.jpg")) || must[bool](t)(s.CoverVisible(ctx, other, "between.jpg")) {
+		t.Error("cover visibility of a series entry")
+	}
+	if ns := news(u); ns[0].Out[0].Cover != "between.jpg" {
+		t.Errorf("news cover %q", ns[0].Out[0].Cover)
+	}
+	if _, items := must2c(t)(s.Collection(ctx, u, res.CollectionID)); items[2].CoverPath != "between.jpg" {
+		t.Errorf("collection item cover %+v", items[2])
+	}
 	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
 		t.Errorf("waiting %+v", w)
 	}

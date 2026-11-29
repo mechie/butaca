@@ -25,6 +25,7 @@ type SeriesEntry struct {
 	Title   string
 	Number  string // the provider's ("2.5"); "" for a TMDB collection's films
 	Release fuzzy.Date
+	Cover   string // its cover file, "" if none
 }
 
 // seriesCollection is the SQL test that collection c is a shared one
@@ -54,7 +55,7 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 		var c candidate
 		var rel, fin string
 		err := r.Scan(&c.collection, &c.name, &fin, &c.skipped, &c.entry.WorkID, &c.entry.Type, &c.entry.Title,
-			&c.entry.Number, &rel, &c.known)
+			&c.entry.Number, &rel, &c.known, &c.entry.Cover)
 		c.entry.Release, c.since = fuzzy.Date(rel), fuzzy.Date(fin)
 		if len(c.skipped) >= 10 {
 			if seen := fuzzy.Date(c.skipped[:10]); c.since == "" || c.since.Before(seen) {
@@ -73,7 +74,7 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 		LEFT JOIN series_follows f ON f.user_id = ?1 AND f.collection_id = c.id
 		WHERE `+seriesCollection+` AND f.muted_at IS NULL)
 		SELECT fo.id, fo.name, fo.finished, fo.skipped, w.id, w.type, `+shownTitle(ctx, "w")+`,
-			coalesce(cw.number, ''), coalesce(w.release_date, ''), w.created_at
+			coalesce(cw.number, ''), coalesce(w.release_date, ''), w.created_at, coalesce(w.cover_path, '')
 		FROM followed fo
 		JOIN collection_works cw ON cw.collection_id = fo.id AND cw.position > fo.last_had
 		JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL

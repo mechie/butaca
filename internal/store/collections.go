@@ -29,8 +29,8 @@ type Collection struct {
 	Total int // works in it
 	Done  int // of them, ones the user has finished
 	// Covers are up to three of its works' cover files, for the stack on
-	// its row: the user's own entries' (the ones CoverVisible lets them
-	// see) first, "" for a work without one.
+	// its row (the ones CoverVisible lets them see: of a shared
+	// collection, any), those with a cover first, "" for a work without one.
 	Covers []string
 }
 
@@ -49,7 +49,7 @@ const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.
 	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
 	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
 		WHERE cw.collection_id = c.id AND l.status = 'done'),
-	(SELECT group_concat(cover, char(31)) FROM (SELECT CASE WHEN e.work_id IS NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
+	(SELECT group_concat(cover, char(31)) FROM (SELECT CASE WHEN e.work_id IS NULL AND c.user_id IS NOT NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		LEFT JOIN (SELECT work_id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL) e ON e.work_id = w.id
 		WHERE cw.collection_id = c.id
@@ -147,11 +147,11 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, int(score.Int64)
 		return it, err
 	}, `SELECT w.id, coalesce(cw.position, 0), coalesce(cw.number, ''), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
-			l.status, l.ongoing, l.score, CASE WHEN l.entry_id IS NULL THEN '' ELSE coalesce(w.cover_path, '') END
+			l.status, l.ongoing, l.score, CASE WHEN l.entry_id IS NULL AND NOT ?3 THEN '' ELSE coalesce(w.cover_path, '') END
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
-		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?
-		WHERE cw.collection_id = ?
-		ORDER BY `+collectionOrder(ctx), userID, id)
+		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?1
+		WHERE cw.collection_id = ?2
+		ORDER BY `+collectionOrder(ctx), userID, id, c.Shared)
 	return c, items, err
 }
 

@@ -41,12 +41,8 @@ func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time, cove
 // covers gives the works in demoCovers their stand-ins.
 func (sd *seeder) covers(dir string) {
 	for title, shape := range demoCovers {
-		id, ok := sd.entries[title]
-		if !ok && sd.err == nil {
-			sd.err = fmt.Errorf("a stand-in cover for %q, which isn't in the library", title)
-		}
 		sd.do("cover for "+title, func() error {
-			e, err := sd.s.Entry(sd.ctx, sd.u, id)
+			work, err := sd.coverWork(title)
 			if err != nil {
 				return err
 			}
@@ -54,10 +50,26 @@ func (sd *seeder) covers(dir string) {
 			if err != nil {
 				return err
 			}
-			_, err = sd.s.SetCover(sd.ctx, e.Work.ID, name)
+			_, err = sd.s.SetCover(sd.ctx, work, name)
 			return err
 		})
 	}
+}
+
+// coverWork is the work a stand-in cover goes on: an entry's, else a
+// series entry's that isn't in the library.
+func (sd *seeder) coverWork(title string) (int64, error) {
+	if id, ok := sd.entries[title]; ok {
+		e, err := sd.s.Entry(sd.ctx, sd.u, id)
+		return e.Work.ID, err
+	}
+	var work int64
+	err := sd.s.DB.QueryRowContext(sd.ctx, `SELECT w.id FROM works w JOIN collection_works cw ON cw.work_id = w.id
+		WHERE w.title = ? AND cw.number IS NOT NULL LIMIT 1`, title).Scan(&work)
+	if err != nil {
+		return 0, fmt.Errorf("a stand-in cover for %q, which is in neither the library nor a series: %w", title, err)
+	}
+	return work, nil
 }
 
 // seeder keeps the first error and skips every call after it, so run

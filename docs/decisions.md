@@ -517,7 +517,8 @@ user's data to another. Each place is closed separately:
   a later user doesn't see provider refreshes of a work that started as
   someone's import.
 - **Covers are served only to users with an entry on their work** (or
-  its show): every page with a cover shows one of the viewer's entries.
+  its show), or who can see a shared collection holding it (they're
+  shown its works anyway): every page with a cover shows one of those.
   Files get random names (`crypto/rand.Text`, a hard link so a taken
   name is drawn again, and a unique index on `works.cover_path`), so the
   URL says nothing about the work or how many came before; a replaced
