@@ -47,6 +47,7 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "collection", "more", "", map[string]any{
 		"Collection": c, "Items": items, "Kinds": store.CollectionKinds, "Editing": r.URL.Query().Get("edit") != "",
+		"SourceURL": seriesURL(c),
 	})
 }
 
@@ -139,4 +140,18 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seeOther(w, r, s.entryURL(id))
+}
+
+// collectionFollow follows a shared series again, or stops following it.
+func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.FollowSeries(r.Context(), userID(r), id, r.PostForm.Get("follow") == "1"); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	seeOther(w, r, s.collectionURL(id))
 }

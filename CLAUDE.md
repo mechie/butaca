@@ -33,11 +33,12 @@ which also records the other second sources researched and rejected),
 and anime that end up TMDB works are moved to AniList
 (`internal/match/anime_move.go`).
 Collections are in (by hand
-and from the Keep import; shared ones from AniList anime chains, TMDB and
-Hardcover ones later). The Steam
+and from the Keep import; shared ones from AniList anime chains, Hardcover
+series and TMDB collections: `store.ApplySeries`, `internal/refresh/series.go`). The Steam
 import is in (daily sync, hours onto first playthroughs), its untracked
 games waiting in the inbox (`/inbox`, `internal/web/inbox.go`) with new
-seasons of shows you'd finished (`store.NewSeasons`), and so is
+seasons of shows you'd finished (`store.NewSeasons`) and new entries in
+series you read (`store.NewInSeries`), and so is
 the full export (`butaca export`, Settings; its CSV import isn't built).
 BoardGameGeek (`internal/provider/bgg`) completes M4. Of M6, year rankings, the Android share target
 (`/share`, `internal/sharelink`), the AntennaPod import of podcast history

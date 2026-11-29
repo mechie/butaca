@@ -129,3 +129,20 @@ func TestDescriptionWithoutSource(t *testing.T) {
 		t.Error("no description from the snapshot of a provider that isn't configured")
 	}
 }
+
+func TestSeriesURL(t *testing.T) {
+	for _, tc := range []struct {
+		c    store.Collection
+		want string
+	}{
+		{store.Collection{Source: "hardcover", SourceID: "77", Slug: "orbit-cycle"}, "https://hardcover.app/series/orbit-cycle"},
+		{store.Collection{Source: "hardcover", SourceID: "77"}, ""},
+		{store.Collection{Source: "tmdb", SourceID: "920"}, "https://www.themoviedb.org/collection/920"},
+		{store.Collection{Source: "anilist", SourceID: "10"}, "https://anilist.co/anime/10"},
+		{store.Collection{Name: "Mine"}, ""},
+	} {
+		if got := seriesURL(tc.c); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}

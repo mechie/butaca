@@ -13,8 +13,10 @@ import (
 // airs or is announced, monthly otherwise, so a sequel announced years
 // later turns up), and TMDB shows still in production are re-fetched
 // weekly for new seasons, ended ones in someone's library monthly (a
-// cancelled show can come back). Films, books and games don't change enough to
-// spend requests on. TMDB works added before titles in other languages
+// cancelled show can come back). Series (Hardcover's, TMDB collections)
+// of works in someone's library are read again weekly while an entry is
+// undated or to come, monthly otherwise (series.go). Films, books and games
+// themselves don't change enough to spend requests on. TMDB works added before titles in other languages
 // were fetched, and Open Library works before descriptions were, get an
 // ordinary refresh too, a bounded number a day, until none are left
 // (titlesBackfill, "openlibrary").
@@ -39,6 +41,9 @@ var sweepEvery = map[string]time.Duration{
 	titlesBackfill: 24 * time.Hour / 200, // ≤ 200 refreshes a day
 	// Open Library works with no record yet: 2 requests each.
 	"openlibrary": 24 * time.Hour / 100, // ≤ 100 refreshes a day
+	// Series: 1 request each, plus a fetch of each new entry (series.go).
+	seriesSlice("hardcover"): 10 * time.Minute, // ≤ 144 a day
+	seriesSlice("tmdb"):      30 * time.Minute, // ≤ 48 a day
 }
 
 // titlesBackfill names the backfill's slice of the TMDB budget.
@@ -52,8 +57,8 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = r.spread(ctx, "anilist", shows, func(w store.WorkRef) (string, any) {
-			return KindWalk, walkJob{WorkID: w.ID, Fresh: true}
+		err = spread(ctx, r, "anilist", shows, func(w store.WorkRef) (string, string, any) {
+			return KindWalk, workKey(w.ID), walkJob{WorkID: w.ID, Fresh: true}
 		})
 		if err != nil {
 			return err
@@ -64,8 +69,8 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = r.spread(ctx, "tmdb", shows, func(w store.WorkRef) (string, any) {
-			return KindRefresh, refreshJob{w.ID, "tmdb"}
+		err = spread(ctx, r, "tmdb", shows, func(w store.WorkRef) (string, string, any) {
+			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "tmdb"}
 		})
 		if err != nil {
 			return err
@@ -74,20 +79,23 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = r.spread(ctx, titlesBackfill, untitled, func(w store.WorkRef) (string, any) {
-			return KindRefresh, refreshJob{w.ID, "tmdb"}
+		err = spread(ctx, r, titlesBackfill, untitled, func(w store.WorkRef) (string, string, any) {
+			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "tmdb"}
 		})
 		if err != nil {
 			return err
 		}
+	}
+	if err := r.sweepSeries(ctx); err != nil {
+		return err
 	}
 	if src := r.source("openlibrary"); src != nil && r.available(src) {
 		works, err := r.Store.UnrecordedOpenLibraryWorks(ctx, int(24*time.Hour/sweepEvery["openlibrary"]))
 		if err != nil {
 			return err
 		}
-		err = r.spread(ctx, "openlibrary", works, func(w store.WorkRef) (string, any) {
-			return KindRefresh, refreshJob{w.ID, "openlibrary"}
+		err = spread(ctx, r, "openlibrary", works, func(w store.WorkRef) (string, string, any) {
+			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "openlibrary"}
 		})
 		if err != nil {
 			return err
@@ -96,20 +104,20 @@ func (r *Refresher) sweep(ctx context.Context) error {
 	return nil
 }
 
-// spread queues jobs for the first works that fit in a day of source's
-// slice, one per interval from now.
-func (r *Refresher) spread(ctx context.Context, source string, works []store.WorkRef, job func(store.WorkRef) (string, any)) error {
-	every := sweepEvery[source]
-	works = works[:min(len(works), int(24*time.Hour/every))]
+// spread queues jobs for the first items that fit in a day of a slice
+// of sweepEvery, one per interval from now.
+func spread[T any](ctx context.Context, r *Refresher, slice string, items []T, job func(T) (kind, key string, payload any)) error {
+	every := sweepEvery[slice]
+	items = items[:min(len(items), int(24*time.Hour/every))]
 	now := r.now()
-	for i, w := range works {
-		kind, payload := job(w)
-		if err := r.Queue.Enqueue(ctx, kind, workKey(w.ID), payload, now.Add(time.Duration(i)*every)); err != nil {
+	for i, it := range items {
+		kind, key, payload := job(it)
+		if err := r.Queue.Enqueue(ctx, kind, key, payload, now.Add(time.Duration(i)*every)); err != nil {
 			return err
 		}
 	}
-	if len(works) > 0 {
-		r.Log.Info("refresh: sweep queued", "source", source, "works", len(works))
+	if len(items) > 0 {
+		r.Log.Info("refresh: sweep queued", "slice", slice, "jobs", len(items))
 	}
 	return nil
 }

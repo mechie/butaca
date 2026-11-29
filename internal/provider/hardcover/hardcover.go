@@ -189,11 +189,13 @@ const bookQuery = `query ($id: Int!) {
     id title subtitle release_date release_year pages slug description
     image { url }
     contributions { author { name } contribution }
-    book_series { position series { id name } }
+    book_series { featured series { id name } }
   }
 }`
 
-// Fetch returns one book with its authors and series.
+// Fetch returns one book with its authors and series. A book in several
+// series (Discworld and its City Watch) is kept in the one Hardcover
+// features for it.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	n, err := strconv.Atoi(id)
 	if typ != "book" || err != nil {
@@ -217,13 +219,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 				} `json:"author"`
 				Contribution *string `json:"contribution"`
 			} `json:"contributions"`
-			BookSeries []struct {
-				Position *float64 `json:"position"`
-				Series   struct {
-					ID   int    `json:"id"`
-					Name string `json:"name"`
-				} `json:"series"`
-			} `json:"book_series"`
+			BookSeries []bookSeries `json:"book_series"`
 		} `json:"books"`
 	}
 	raw, err := s.query(ctx, bookQuery, map[string]any{"id": n}, fetchTTL, &resp)
@@ -245,11 +241,12 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 	if b.Slug != "" {
 		ids["hardcover_slug"] = b.Slug
 	}
+	slices.SortStableFunc(b.BookSeries, func(x, y bookSeries) int { return boolInt(y.Featured) - boolInt(x.Featured) })
 	for _, bs := range b.BookSeries {
 		series = append(series, bs.Series.Name)
-		if _, ok := ids["hardcover_series"]; !ok {
-			ids["hardcover_series"] = bs.Series.ID
-		}
+	}
+	if len(b.BookSeries) > 0 {
+		ids["hardcover_series"] = b.BookSeries[0].Series.ID
 	}
 	title := b.Title
 	w := &provider.Work{
@@ -265,6 +262,21 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		w.CoverURL = b.Image.URL
 	}
 	return w, nil
+}
+
+type bookSeries struct {
+	Featured bool `json:"featured"`
+	Series   struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	} `json:"series"`
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Describe returns the description in a stored Fetch.

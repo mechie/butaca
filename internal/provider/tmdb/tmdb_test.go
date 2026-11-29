@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -30,6 +31,7 @@ func fake(t *testing.T) *Source {
 		"/find/tt0000101":     "find_tt0000101.json",
 		"/find/tt0000301":     "find_tt0000301.json",
 		"/find/tt0000999":     "find_tt0000999.json",
+		"/collection/920":     "collection_920.json",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
@@ -174,5 +176,24 @@ func TestResolve(t *testing.T) {
 		if _, _, err := s.Resolve(t.Context(), bad[0], bad[1]); err == nil || errors.Is(err, provider.ErrNotFound) {
 			t.Errorf("%v accepted: %v", bad, err)
 		}
+	}
+}
+
+func TestSeries(t *testing.T) {
+	s := fake(t)
+	sr, err := s.Series(t.Context(), "920")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range sr.Members {
+		got = append(got, m.ID+" "+string(m.ReleaseDate))
+	}
+	if sr.Name != "The Long Orbit Collection" || strings.Join(got, ",") != "101 2021-09-15,103 2024-02-01,104 " ||
+		sr.Members[0].Type != "movie" || sr.Members[0].CoverURL == "" {
+		t.Errorf("%+v: %v", sr, got)
+	}
+	if _, err := s.Series(t.Context(), "921"); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("missing: %v", err)
 	}
 }

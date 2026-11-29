@@ -35,3 +35,36 @@ func TestInboxNewSeasons(t *testing.T) {
 		t.Error("a show whose new season was started is still in the inbox")
 	}
 }
+
+// A new entry in a series the user read waits in the inbox; marked as
+// already done, the log sheet saves it and it leaves. Stopping following
+// a series takes the rest of it away.
+func TestInboxSeries(t *testing.T) {
+	s := start(t, seeded)
+	s.open("/inbox")
+	track := `form[action^="/inbox/series/"][action$="/track"]`
+	row := `li.row:has(` + track + ` button[value="done"])`
+	if s.count(row) != 1 {
+		t.Fatalf("%d series with an entry out, want 1", s.count(row))
+	}
+	action := s.attr(row+` `+track, "action")
+	s.tapToLoad(row + ` button[value="done"]`)
+	s.tapToLoad(saveForm)
+	s.open("/inbox")
+	if s.count(`form[action="`+action+`"]`) != 0 {
+		t.Error("a series entry logged as done is still in the inbox")
+	}
+
+	coming := `li.row:has(form[action$="/unfollow"])`
+	n := s.count(coming)
+	if n == 0 {
+		t.Fatal("no announced series entries")
+	}
+	s.tapToLoad(coming + ` form[action$="/unfollow"] button`)
+	if p := s.path(); p != "/inbox" {
+		t.Errorf("after unfollowing: %s", p)
+	}
+	if got := s.count(coming); got != n-1 {
+		t.Errorf("%d series after unfollowing one of %d", got, n)
+	}
+}

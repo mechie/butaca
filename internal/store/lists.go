@@ -38,6 +38,9 @@ type Row struct {
 	// For the home screen's quick actions: the latest pass.
 	PassID    int64
 	CoverPath string
+	// SeriesNumber is a collection entry's number in its provider series
+	// ("2.5"), on a shared collection's page.
+	SeriesNumber string
 }
 
 // localTitle is the SQL for the work's title (alias: works or v_library)

@@ -63,6 +63,21 @@ func sourceFor(w store.Work) (sourceLink, bool) {
 	return sourceLink{}, false
 }
 
+// seriesURL is a shared collection's page at the provider it comes
+// from, or "" (the user's own, or a Hardcover series without its slug).
+func seriesURL(c store.Collection) string {
+	id := url.PathEscape(c.SourceID)
+	switch {
+	case c.Source == "hardcover" && c.Slug != "":
+		return "https://hardcover.app/series/" + url.PathEscape(c.Slug)
+	case c.Source == "tmdb" && id != "":
+		return "https://www.themoviedb.org/collection/" + id
+	case c.Source == "anilist" && id != "":
+		return "https://anilist.co/anime/" + id
+	}
+	return ""
+}
+
 // maxAlsoOn caps the "Also on" links: a short line, not a directory.
 const maxAlsoOn = 4
 

@@ -1,0 +1,12 @@
+{"data":{"series":[{"name":"Orbit Cycle","slug":"orbit-cycle","book_series":[
+ {"position":0.5,"book":{"id":510,"title":"A Short Way Round","slug":"a-short-way-round","release_date":"2018-06-01","release_year":2018,"users_count":40,"image":null}},
+ {"position":1,"book":{"id":511,"title":"La llarga òrbita","slug":"la-llarga-orbita","release_date":"2019-09-10","release_year":2019,"users_count":0,"image":null}},
+ {"position":1,"book":{"id":501,"title":"The Long Orbit","slug":"the-long-orbit","release_date":"2019-09-10","release_year":2019,"users_count":900,"image":{"url":"https://assets.hardcover.app/book_mappings/1/orbit.jpeg"}}},
+ {"position":1,"book":{"id":512,"title":"Orbit Cycle Box Set","slug":"orbit-cycle-box-set","release_date":"2022-01-01","release_year":2022,"users_count":12,"image":null}},
+ {"position":1.1,"book":{"id":513,"title":"The Long Orbit, Part 1 of 2","slug":"the-long-orbit-part-1","release_date":"2019-09-10","release_year":2019,"users_count":8,"image":null}},
+ {"position":2,"book":{"id":502,"title":" Wide Orbit ","slug":"wide-orbit","release_date":"2021-03-02","release_year":2021,"users_count":400,"image":null}},
+ {"position":2.5,"book":{"id":514,"title":"Between Stations","slug":"between-stations","release_date":null,"release_year":2022,"users_count":30,"image":null}},
+ {"position":3,"book":{"id":503,"title":"Last Orbit","slug":"last-orbit","release_date":null,"release_year":null,"users_count":75,"image":null}},
+ {"position":40,"book":{"id":515,"title":"Die lange Umlaufbahn","slug":"die-lange-umlaufbahn","release_date":"2020-01-01","release_year":2020,"users_count":0,"image":null}},
+ {"position":null,"book":{"id":516,"title":"The Orbit Cycle Companion","slug":"companion","release_date":"2023-01-01","release_year":2023,"users_count":20,"image":null}}
+]}]}}

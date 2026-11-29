@@ -34,6 +34,7 @@ var auditOwners = map[string]string{
 	"collection_works": "(SELECT user_id FROM collections WHERE id = X.collection_id)",
 	"saved_views":      "X.user_id",
 	"year_ranks":       "X.user_id",
+	"series_follows":   "X.user_id",
 }
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
@@ -68,6 +69,7 @@ var auditSkipColumns = map[string]bool{
 	"titles":      true,
 	"links":       true, // IDs at other sites, from Wikidata (CC0)
 	"links_at":    true,
+	"synced_at":   true, // collections: when a shared one was last read from its provider
 }
 
 // jsonColumns hold JSON and are logged as JSON rather than as strings.
