@@ -2,14 +2,14 @@
 
 {{define "content"}}
 {{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
-<p class="meta">{{t (printf "collection.kind.%s" $c.Kind)}} · {{t "collections.progress" $c.Done $c.Total}}</p>
+<p class="meta">{{template "collection_meta" $c}}</p>
 {{with $c.Notes}}<p>{{.}}</p>{{end}}
 <ol class="rows">
   {{range $i, $it := .Data.Items}}
   <li class="row">
     {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}
-    {{template "thumb" dict "Type" $it.Type}}
-    <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{typ $it.Type}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span></span>
+    {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type}}
+    <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{with $it.SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ $it.Type}}{{end}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span></span>
     {{end}}
     {{if and $editing (not $c.Shared)}}
     <div class="actions">
@@ -25,6 +25,13 @@
   <li class="muted">{{t "collections.no_works"}}</li>
   {{end}}
 </ol>
+{{with .Data.SourceURL}}<p><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" $c.Source))}}</a></p>{{end}}
+{{if $c.Series}}
+<form method="post" action="{{$here}}/follow" class="stack">
+  <p class="muted">{{if $c.Muted}}{{t "collections.muted"}}{{else}}{{t "collections.following"}}{{end}}</p>
+  <div class="actions"><button class="small" name="follow" value="{{if $c.Muted}}1{{else}}0{{end}}">{{if $c.Muted}}{{t "collections.follow"}}{{else}}{{t "inbox.unfollow"}}{{end}}</button></div>
+</form>
+{{end}}
 {{if not $c.Shared}}
 {{if $editing}}
 <h2>{{t "action.edit"}}</h2>

@@ -174,10 +174,13 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 		return id, true, err
 	case err != nil:
 		return 0, false, err
-	case titles != nil:
-		// Already in the catalog: fill titles it never had.
-		_, err = tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, id)
 	}
+	// Already in the catalog: fill what it never had (a series entry
+	// added before anyone fetched it has no snapshot).
+	_, err = tx.ExecContext(ctx, `UPDATE works SET titles = coalesce(titles, ?),
+		metadata = coalesce(metadata, ?), metadata_at = CASE WHEN metadata IS NULL AND ? IS NOT NULL THEN `+nowSQL+` ELSE metadata_at END
+		WHERE id = ? AND (titles IS NULL AND ? IS NOT NULL OR metadata IS NULL AND ? IS NOT NULL)`,
+		titles, nullJSON(w.Metadata), nullJSON(w.Metadata), id, titles, nullJSON(w.Metadata))
 	return id, false, err
 }
 
@@ -232,13 +235,17 @@ func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string
 }
 
 // CoverVisible says whether the user may see a cover: it belongs to the
-// work (or a season of the work) of one of their live entries. Every page
-// that shows a cover shows one of those.
+// work (or a season of the work) of one of their live entries, or to a
+// work in a shared collection they can see (visibleCollection), whose
+// works they're shown anyway. Every page that shows a cover shows one of
+// those.
 func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bool, error) {
 	var ok bool
 	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works w
-		JOIN library_entries e ON e.work_id = coalesce(w.parent_id, w.id)
-		WHERE w.cover_path = ? AND w.deleted_at IS NULL AND e.user_id = ? AND e.deleted_at IS NULL)`, file, userID).Scan(&ok)
+		WHERE w.cover_path = ?2 AND w.deleted_at IS NULL AND (
+			EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = coalesce(w.parent_id, w.id) AND e.user_id = ?1 AND e.deleted_at IS NULL)
+			OR EXISTS (SELECT 1 FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+				WHERE cw.work_id = w.id AND c.user_id IS NULL AND c.deleted_at IS NULL AND `+visibleCollection+`)))`, userID, file).Scan(&ok)
 	return ok, err
 }
 

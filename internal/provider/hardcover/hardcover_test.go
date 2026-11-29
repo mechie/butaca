@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,10 @@ func fake(t *testing.T, rateLimit string) (*Source, *[]time.Duration) {
 		switch {
 		case strings.Contains(req.Query, "search("):
 			file = "search.json"
+		case strings.Contains(req.Query, "series(where") && req.Variables["id"] == 77.0:
+			file = "series_77.json"
+		case strings.Contains(req.Query, "series(where"):
+			file = "series_missing.json"
 		case strings.Contains(req.Query, "slug: {_eq: $slug}") && req.Variables["slug"] == "the-long-orbit":
 			file = "slug_501.json"
 		case strings.Contains(req.Query, "books(") && req.Variables["id"] == 501.0:
@@ -97,6 +102,34 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "book", "x"); err == nil {
 		t.Error("bad id accepted")
+	}
+}
+
+func TestSeries(t *testing.T) {
+	s, _ := fake(t, "")
+	sr, err := s.Series(t.Context(), "77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range sr.Members {
+		got = append(got, m.Number+" "+m.ID+" "+m.Title+" "+string(m.ReleaseDate))
+	}
+	want := []string{
+		"0.5 510 A Short Way Round 2018-06-01",
+		"1 501 The Long Orbit 2019-09-10",
+		"2 502 Wide Orbit 2021-03-02",
+		"2.5 514 Between Stations 2022",
+		"3 503 Last Orbit ",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("members:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if sr.Name != "Orbit Cycle" || sr.Slug != "orbit-cycle" || sr.Members[1].CoverURL == "" || sr.Members[1].URL != "https://hardcover.app/books/the-long-orbit" {
+		t.Errorf("%+v", sr)
+	}
+	if _, err := s.Series(t.Context(), "9"); err != provider.ErrNotFound {
+		t.Errorf("missing: %v", err)
 	}
 }
 

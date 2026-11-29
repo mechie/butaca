@@ -9,6 +9,8 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/hardcover"
+	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -178,6 +180,64 @@ func (b hardcoverBook) work() catalogWork {
 		ExternalIDs: ids,
 	}
 	return catalog("book", "hardcover", w, map[string]any{"books": []any{book}}, b.Description)
+}
+
+// hardcoverSeries is a Hardcover series, from its series(where: {id})
+// query: every edition-level book in it, translations and split editions
+// too, which SeriesFrom leaves out.
+type hardcoverSeries struct {
+	ID    int
+	Name  string
+	Slug  string
+	Books []seriesBook
+}
+
+type seriesBook struct {
+	ID       int
+	Title    string
+	Position float64
+	Released string // YYYY-MM-DD, or "" for announced
+	Readers  int    // users_count: 0 for a translation nobody logged
+}
+
+func (h hardcoverSeries) series() (*provider.Series, error) {
+	var rows []map[string]any
+	for _, b := range h.Books {
+		var rel, year any
+		if b.Released != "" {
+			rel = b.Released
+			year, _ = strconv.Atoi(b.Released[:4])
+		}
+		rows = append(rows, map[string]any{"position": b.Position, "book": map[string]any{
+			"id": b.ID, "title": b.Title, "slug": fmt.Sprintf("demo-%d", b.ID), "release_date": rel, "release_year": year,
+			"users_count": b.Readers, "image": map[string]any{"url": fmt.Sprintf("https://assets.hardcover.app/edition/%d/demo.jpg", b.ID)},
+		}})
+	}
+	raw, err := json.Marshal(map[string]any{"series": []any{map[string]any{"name": h.Name, "slug": h.Slug, "book_series": rows}}})
+	if err != nil {
+		return nil, err
+	}
+	return hardcover.SeriesFrom(raw)
+}
+
+// tmdbCollection is a TMDB /collection/{id}: its films.
+type tmdbCollection struct {
+	ID    int64
+	Name  string
+	Parts []tmdbWork // ID, Title, Released, Overview
+}
+
+func (c tmdbCollection) series() (*provider.Series, error) {
+	var parts []map[string]any
+	for _, p := range c.Parts {
+		parts = append(parts, map[string]any{"id": p.ID, "title": p.Title, "original_title": p.Title, "release_date": p.Released,
+			"overview": p.Overview, "poster_path": fmt.Sprintf("/demo%d.jpg", p.ID), "media_type": "movie"})
+	}
+	raw, err := json.Marshal(map[string]any{"id": c.ID, "name": c.Name, "parts": parts})
+	if err != nil {
+		return nil, err
+	}
+	return tmdb.CollectionFrom(raw)
 }
 
 // openLibraryBook is an Open Library work: a search for its key, and

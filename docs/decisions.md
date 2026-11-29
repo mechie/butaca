@@ -3,9 +3,53 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-11-28: Series fill shared collections
+A book's Hardcover series and a film's TMDB collection (their IDs on
+works since M2) become shared collections, as AniList chains already did
+(`store.ApplySeries`, `internal/refresh/series.go`), and their new
+entries are news in the inbox (`store.NewInSeries`).
+- **Hardcover's listing needs filtering**: a series holds every
+  edition-level book (Discworld: 282 rows for 41 novels). Kept: the
+  most-read book at each position, among those with readers, less a
+  fractional one whose title starts with the whole-numbered book's (split
+  editions, "Part 1 of 2"). Translations, box sets and junk positions
+  drop out; novellas and stories between books (2.5) stay, with their
+  number in `collection_works.number`. Hardcover's `compilation` flag and
+  categories are user-entered and wrong too often to use. Checked against
+  five real series: each comes out at Hardcover's own count of main
+  entries plus the real in-betweens.
+- **One series per book**: the one Hardcover features for it (Discworld,
+  not its City Watch subseries).
+- **When**: after an add, then in the sweep while a work of the series is
+  in someone's library: weekly while an entry is undated or to come,
+  monthly otherwise (Hardcover every 10 min, at most 144 a day; TMDB every
+  30 min, at most 48). New entries become provider works, fetched 10 s
+  apart for their covers and descriptions; entries already in the catalog
+  take the series' release date, which is how an announced book's date
+  arrives (books aren't refreshed otherwise).
+- **IGDB collections are left out**: they mix in ports, remasters and DLC.
+- **Your own collections aren't linked to shared ones**: a Keep import's
+  series and the shared one coexist, and duplicates are deleted by hand.
+- **News, like new seasons**: a series is followed once the user has
+  finished one of its works. Its news are the entries after the last one
+  they have, in series order, that came out after the later of their
+  last finish in it and their last Skip (out: counted on the badge), and
+  the next one still to come, unless the catalog knew of it at that
+  Skip (one only: Hardcover lists placeholders years ahead). Entries out
+  when they last read in the series were their choice. One row per
+  series: Start, Already done (both to the log sheet), Backlog, Skip,
+  Stop following (`series_follows`; the series' page follows it again).
+  Skip and Stop following have no Undo: the toast's Undo reverses an
+  entry's changes, and these change none.
+- **Shown by where they come from**: a shared collection's row and page
+  name its provider in place of its kind (always a series), the page
+  links to it there, and numbered entries show their number in place of
+  their type (a series' entries share one): "No. 2.5 · 2021".
+
 ### 2026-11-28: The inbox
 `/inbox` is where news from outside Butaca waits: Steam games played but
-not tracked, and new seasons of shows the user had finished. It replaced
+not tracked, new seasons of shows the user had finished, and new entries
+in series they read (see "Series fill shared collections"). It replaced
 the Steam inbox (`/steam` redirects); the import review queue and quick
 rating stay apart in the More menu, being chores, not news.
 - **New seasons are derived** (`store.NewSeasons`), like Steam's
@@ -473,7 +517,8 @@ user's data to another. Each place is closed separately:
   a later user doesn't see provider refreshes of a work that started as
   someone's import.
 - **Covers are served only to users with an entry on their work** (or
-  its show): every page with a cover shows one of the viewer's entries.
+  its show), or who can see a shared collection holding it (they're
+  shown its works anyway): every page with a cover shows one of those.
   Files get random names (`crypto/rand.Text`, a hard link so a taken
   name is drawn again, and a unique index on `works.cover_path`), so the
   URL says nothing about the work or how many came before; a replaced
@@ -743,7 +788,8 @@ slice of each provider's budget to keep long-lived works current
   turns up); TMDB shows still in production (`in_production`, or a status
   like Returning Series) are re-fetched weekly for new seasons, and ended
   ones in someone's library monthly (a cancelled show can come back; the
-  inbox lists its new seasons). Films, books and games don't change
+  inbox lists its new seasons); series are read again (see "Series fill
+  shared collections"). Films, books and games themselves don't change
   enough to spend requests on.
 - **How much**: one job per interval per source, spread over the day
   (AniList every 20 min, at most 72 walks a day; TMDB every 5 min, at
@@ -1161,9 +1207,10 @@ buttons and a Skip link.
   gaps and ties (an import's series numbers) sort out on the first move;
   until then ties sort by release date, then title.
 - The Keep import turns an item's `series` into a collection.
-- Shared collections filled from providers: AniList anime chains fill
-  them; TMDB collections and Hardcover series come later. They're listed with
-  the user's own, and their page is read-only.
+- Shared collections filled from providers: AniList anime chains,
+  Hardcover series and TMDB collections (see "Series fill shared
+  collections"). They're listed with the user's own, and their page is
+  read-only.
 
 ### 2026-10-27: The Keep import commits first, matches later
 The spec's order was match, review, commit. Instead `import keep -commit`
