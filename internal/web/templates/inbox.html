@@ -40,7 +40,7 @@
   <ul class="rows">
     {{range .}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{t "inbox.series_out" (date $e.Release)}}{{with .More}} · {{tn "inbox.series_more" .}}{{end}} · {{.Name}}</span>
@@ -107,7 +107,7 @@
     {{end}}
     {{range $d.SeriesComing}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}} · {{.Name}}</span>
