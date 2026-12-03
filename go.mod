@@ -3,7 +3,7 @@ module github.com/mechie/butaca
 go 1.27.4
 
 require (
-	github.com/ncruces/go-sqlite3 v0.38.0
+	github.com/ncruces/go-sqlite3 v0.38.1
 	golang.org/x/image v0.48.0
 )
 
