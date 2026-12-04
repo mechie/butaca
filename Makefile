@@ -33,8 +33,8 @@ RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
 # The app module: what CI's test job runs.
 check: lint test vuln
 
-# Fuzzing: every Fuzz* test in turn, for FUZZTIME each (nightly in
-# .github/workflows/security.yml). make test already runs their seeds and
+# Fuzzing: every Fuzz* test in turn, for FUZZTIME each (weekly in
+# .github/workflows/fuzz.yml). make test already runs their seeds and
 # every failing input saved under a package's testdata/fuzz/; commit those.
 FUZZTIME ?= 1m
 fuzz:

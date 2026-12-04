@@ -37,7 +37,7 @@ or reads beyond the read-only tools.
   can't be added without a line there.
 - Remote MCP's OAuth flow is tested end to end (`internal/remote`), and
   its endpoints, the MCP message handler and the parsers of outside
-  input are fuzzed nightly (`make fuzz`, `.github/workflows/security.yml`).
+  input are fuzzed weekly (`make fuzz`, `.github/workflows/fuzz.yml`).
 
 ## How dependencies are watched
 
