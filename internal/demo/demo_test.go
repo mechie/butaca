@@ -252,12 +252,17 @@ var features = []struct{ name, query string }{
 
 func TestSeedFeatures(t *testing.T) {
 	s, u := newStore(t)
-	if err := Seed(t.Context(), s, u, time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC), ""); err != nil {
+	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	if err := Seed(t.Context(), s, u, now, ""); err != nil {
 		t.Fatal(err)
 	}
+	// The library is seeded at a fixed date, so a query's 'now' is that
+	// date rather than the clock's: dates relative to it don't go stale.
+	today := "'" + now.Format(time.DateOnly) + "'"
 	for _, f := range features {
 		var n int
-		if err := s.DB.QueryRowContext(t.Context(), f.query).Scan(&n); err != nil {
+		query := strings.ReplaceAll(f.query, "'now'", today)
+		if err := s.DB.QueryRowContext(t.Context(), query).Scan(&n); err != nil {
 			t.Errorf("%s: %v", f.name, err)
 			continue
 		}
