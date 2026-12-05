@@ -246,6 +246,7 @@ var features = []struct{ name, query string }{
 	{"a Steam game tracked", `SELECT count(*) FROM steam_games g WHERE EXISTS (SELECT 1 FROM works w WHERE CAST(w.external_ids ->> '$.steam' AS TEXT) = CAST(g.app_id AS TEXT))`},
 	{"a Steam game in the inbox", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010`},
 	{"a Steam game never played", `SELECT count(*) FROM steam_games WHERE minutes = 0 AND igdb_id IS NOT NULL AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
+	{"more played Steam games in the inbox than All previews", `SELECT count(*) > 3 FROM steam_games WHERE minutes > 0 AND ignored_at IS NULL AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
 	{"a Steam game ignored", `SELECT count(*) FROM steam_games WHERE ignored_at IS NOT NULL`},
 	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},

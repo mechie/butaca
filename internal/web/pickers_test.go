@@ -49,6 +49,9 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 	lacks(t, "books", books, `data-types="movie show book comic podcast live_event other" hidden`)
 	contains(t, "platform ignored for books", c.get("/library?type=book&platform=Switch"), "The Long Orbit")
 	contains(t, "score ignored when unscored", c.get("/library?unscored=1&score_min=9"), "The Long Orbit")
+	if all, junk := c.get("/library?count=1"), c.get("/library?count=1&score_min=-13&score_max=abc&year_from=0"); junk != all {
+		t.Errorf("out-of-range filters count %q, want them ignored (%q)", junk, all)
+	}
 
 	// Seasons are asked of shows only.
 	contains(t, "add a movie", c.get("/add?type=movie"), `data-types="show" hidden>`)

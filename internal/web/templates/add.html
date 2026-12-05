@@ -42,13 +42,13 @@
 </div>
 {{end}}
 {{with $d.Results}}
-<h2 class="label">{{t "add.on_source" $d.Searched}} <span class="muted">· {{t "add.range" $d.From $d.To $d.Total}}</span></h2>
+<h2 class="label">{{t "add.on_source" $d.Searched}} <span class="muted" data-joined="· {{t "add.range" 1 $d.To $d.Total}}">· {{t "add.range" $d.From $d.To $d.Total}}</span></h2>
 <ul class="rows results{{if gt (len .) 3}} many{{end}}" data-append>
   {{range .}}
   <li class="result" data-key="{{.Source}}:{{.ID}}">
     <details class="sheet-menu">
       <summary class="row">
-        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
         <span class="row-main">
           <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
           {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
@@ -59,7 +59,7 @@
         <span class="grab" aria-hidden="true"></span>
         <div class="panel-body preview">
           <div class="sheet-head">
-            {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{end}}
+            {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
             <div>
               <h2>{{.Title}}</h2>
               <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
@@ -100,12 +100,13 @@
 </div>
 
 <details id="by-hand"{{if or $d.Manual (and $d.Problem (ne $d.Problem "add.no_results")) (and $type (not $d.Sources))}} open{{end}}>
-  <summary class="by-hand-bar">{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
+  <summary class="by-hand-bar"><span>{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</span>{{icon "down"}}</summary>
   <form method="post" action="/add" class="stack" data-task>
-    {{/* The type picked above carries over, folded away; it can still be changed. */}}
-    {{if and $type (ne .Field "type")}}<details class="type-pick"><summary class="button small"><span><span data-type-name>{{typ $type}}</span> · {{t "action.change"}}</span></summary>{{end}}
+    {{/* With JavaScript the type is the one picked at the top of the
+       page (app.js keeps them together, and hides this while one is). */}}
+    <div data-type-hand{{if eq .Field "type"}} data-invalid{{end}}>
     {{template "type_choice" dict "Types" $d.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
-    {{if and $type (ne .Field "type")}}</details>{{end}}
+    </div>
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
       <input id="by-hand-title" name="title" value="{{.Form.Get "title"}}" required autocomplete="off" data-similar="/add/local"></label>
     {{template "add_similar" $d.Similar}}

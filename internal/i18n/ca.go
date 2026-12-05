@@ -126,6 +126,7 @@ var ca = map[string]string{
 	"home.unscored.one":        "%d acabat sense puntuació",
 	"home.unscored.other":      "%d acabats sense puntuació",
 	"home.rate":                "Puntua",
+	"home.review":              "Revisa",
 
 	"add.title":               "Afegeix",
 	"add.type":                "Tipus",
@@ -202,6 +203,9 @@ var ca = map[string]string{
 	"passes.title":              "Historial",
 	"action.add_plus":           "+ Afegeix",
 	"activity.add_chip":         "+ Any",
+	"recommendations.add_chip":  "+ Recomanat per",
+	"activity.add_tray":         "+ També comptat a",
+	"entry.add_more":            "Afegeix a aquest títol",
 	"activity.remove":           "Treu %s",
 	"activity.what":             "Què vol dir",
 	"collections.add_chip":      "+ Col·lecció",
@@ -683,6 +687,7 @@ var ca = map[string]string{
 	"inbox.filter":            "Mostra",
 	"inbox.filter.all":        "Tot",
 	"inbox.filter.seasons":    "Novetats",
+	"inbox.filter.coming":     "Properament",
 	"inbox.filter.steam":      "Steam",
 	"inbox.new_seasons":       "Temporades noves",
 	"inbox.steam":             "De Steam",
@@ -781,8 +786,8 @@ var ca = map[string]string{
 	"review.move.about":              "Es va afegir des de TMDB, però l'anime ve d'AniList. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté.",
 	"review.keep_tmdb":               "Deixa-la a TMDB",
 	"review.keep_tmdb_hint":          "Es queda com està i no es tornarà a proposar.",
-	"review.notice.one":              "Cal revisar %d títol importat.",
-	"review.notice.other":            "Cal revisar %d títols importats.",
+	"review.notice.one":              "Cal revisar %d títol importat",
+	"review.notice.other":            "Cal revisar %d títols importats",
 
 	// Plays and Share
 	"plays.how":          "Com ha anat",

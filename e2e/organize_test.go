@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +46,26 @@ func TestSavedViews(t *testing.T) {
 	// Filter the library to movies and save that as a view.
 	s.open("/library")
 	s.tap(`form.filters details summary`)
+	s.wantText(`form.filters button.primary`, "Show 2 titles")
 	s.tap(`form.filters label.chip:has(input[name=type][value=movie]) span`)
+	s.eventually("the filter sheet to count one title", func(context.Context) bool {
+		return s.text(`form.filters button.primary`) == "Show 1 title"
+	})
+	// A typed filter counts as it's typed, before the field is left.
+	s.typeIn(`form.filters input[name=score_min]`, "9")
+	s.eventually("the filter sheet to count no titles", func(context.Context) bool {
+		return s.text(`form.filters button.primary`) == "Show 0 titles"
+	})
+	s.set(`form.filters input[name=score_min]`, "")
+	// So does Unscored only, on and off again.
+	s.tap(`form.filters input[name=unscored]`)
+	s.eventually("Unscored only to count no titles", func(context.Context) bool {
+		return s.text(`form.filters button.primary`) == "Show 0 titles"
+	})
+	s.tap(`form.filters input[name=unscored]`)
+	s.eventually("the count back after Unscored only", func(context.Context) bool {
+		return s.text(`form.filters button.primary`) == "Show 1 title"
+	})
 	s.tapToLoad(`form.filters button.primary`)
 	if s.count(row(film)) != 1 || s.count(row(book)) != 0 {
 		t.Fatalf("filtering to movies on %s: movie %d, book %d rows", s.path(), s.count(row(film)), s.count(row(book)))

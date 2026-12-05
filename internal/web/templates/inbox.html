@@ -1,25 +1,26 @@
 {{define "content"}}
-{{$d := .Data}}
-{{if $d.HasSteam}}
+{{$d := .Data}}{{$c := $d.Counts}}{{$all := $d.All}}
+{{if or $d.HasSteam (index $c "seasons") (index $c "coming")}}
 <nav class="strip" aria-label="{{t "inbox.filter"}}">
   {{template "tab" dict "URL" "/inbox" "Label" (t "inbox.filter.all") "Current" (eq $d.Filter "all")}}
-  {{template "tab" dict "URL" "/inbox?show=seasons" "Label" (t "inbox.filter.seasons") "Current" (eq $d.Filter "seasons")}}
-  {{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (or (eq $d.Filter "played") (eq $d.Filter "unplayed") (eq $d.Filter "ignored"))}}
+  {{template "tab" dict "URL" "/inbox?show=seasons" "Label" (t "inbox.filter.seasons") "Current" (eq $d.Filter "seasons") "N" (index $c "seasons") "Counted" true}}
+  {{if $d.HasSteam}}{{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (eq $d.Filter "played" "unplayed" "ignored") "N" (index $c "steam") "Counted" true}}{{end}}
+  {{template "tab" dict "URL" "/inbox?show=coming" "Label" (t "inbox.filter.coming") "Current" (eq $d.Filter "coming") "N" (index $c "coming") "Counted" true}}
 </nav>
 {{if eq $d.Filter "played" "unplayed" "ignored"}}
 <nav class="strip" aria-label="{{t "steam.filter"}}">
-  {{range (index $d "SteamFilters")}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" (index $d.Steam.Summary.Counts .) "Counted" true}}{{end}}
+  {{range $d.SteamFilters}}{{template "tab" dict "URL" (printf "/inbox?show=%s" .) "Label" (t (printf "steam.filter.%s" .)) "Current" (eq . $d.Filter) "N" (index $d.Steam.Summary.Counts .) "Counted" true}}{{end}}
 </nav>
 {{end}}
 {{end}}
 {{if or $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing}}
 {{with $d.Out}}
 <section>
-  <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2></div>
+  <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2>{{template "inbox_more" dict "N" (index $all "Out") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
   <ul class="rows">
     {{range .}}
     <li class="row">
-      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "inbox.season" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "inbox.season" .Next.Number) (t "inbox.season" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
@@ -36,11 +37,11 @@
 {{end}}
 {{with $d.Series}}
 <section>
-  <div class="section-head"><h2>{{t "inbox.new_in_series"}}</h2></div>
+  <div class="section-head"><h2>{{t "inbox.new_in_series"}}</h2>{{template "inbox_more" dict "N" (index $all "Series") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
   <ul class="rows">
     {{range .}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{t "inbox.series_out" (date $e.Release)}}{{with .More}} · {{tn "inbox.series_more" .}}{{end}} · {{.Name}}</span>
@@ -61,7 +62,7 @@
 {{end}}
 {{if $d.Games}}
 <section>
-  <div class="section-head"><h2>{{if eq $d.Filter "unplayed"}}{{t "steam.filter.unplayed"}}{{else if eq $d.Filter "ignored"}}{{t "steam.filter.ignored"}}{{else}}{{t "inbox.steam"}}{{end}}</h2></div>
+  <div class="section-head"><h2>{{if eq $d.Filter "unplayed"}}{{t "steam.filter.unplayed"}}{{else if eq $d.Filter "ignored"}}{{t "steam.filter.ignored"}}{{else}}{{t "inbox.steam"}}{{end}}</h2>{{if eq $d.Filter "all"}}{{template "inbox_more" dict "N" (index $c "steam") "Shown" (len $d.Games) "URL" "/inbox?show=played"}}{{end}}</div>
   <ul class="rows">
     {{range $d.Games}}
     <li class="row">
@@ -93,11 +94,11 @@
 {{end}}
 {{if or $d.Coming $d.SeriesComing}}
 <section>
-  <div class="section-head"><h2>{{t "inbox.coming"}}</h2></div>
+  <div class="section-head"><h2>{{t "inbox.coming"}}</h2>{{template "inbox_more" dict "N" (index $all "Coming") "Shown" (add (len $d.Coming) (len $d.SeriesComing)) "URL" "/inbox?show=coming"}}</div>
   <ul class="rows">
     {{range $d.Coming}}{{$s := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "inbox.season" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "inbox.season" $s.Number)}}{{end}}</span>
@@ -107,7 +108,7 @@
     {{end}}
     {{range $d.SeriesComing}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}} · {{.Name}}</span>
@@ -151,3 +152,6 @@
   <button class="small">{{t "inbox.unfollow"}}</button>
 </form>
 {{end}}
+
+{{/* Under All, a section's way to the rest of it. dict: N, Shown, URL */}}
+{{define "inbox_more"}}{{if gt .N .Shown}}<a href="{{.URL}}">{{t "home.see_all" .N}}</a>{{end}}{{end}}

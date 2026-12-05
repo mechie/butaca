@@ -1,6 +1,6 @@
 {{define "content"}}
 <h1 class="visually-hidden">{{t "nav.home"}}</h1>
-{{with .Data.ToReview}}<a class="notice" href="/review">{{icon "search"}}<span>{{tn "review.notice" .}}</span></a>{{end}}
+{{with .Data.ToReview}}<div class="nudge">{{icon "link"}}<span>{{tn "review.notice" .}}</span><a class="button small primary" href="/review">{{t "home.review"}}</a></div>{{end}}
 {{$type := .Data.Type}}
 {{if gt (len .Data.Types) 1}}
 <nav class="strip" aria-label="{{t "add.type"}}">
@@ -44,7 +44,7 @@
   <ol class="rows">
     {{range .}}
     <li class="row">
-      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}</span>
@@ -72,7 +72,7 @@
     <a class="button small primary" href="{{$.Data.RateURL}}">{{t "home.rate"}}</a>
   </div>
   {{end}}
-  <ul class="covers">
+  <ul class="covers recent">
     {{range .}}
     <li>
       <a href="/entries/{{pid .EntryID}}">
