@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -519,7 +520,8 @@ func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 		return nil, err
 	}
 	// Average score of what they recommended, over scored entries.
-	var sum, n int
+	var sum float64
+	var n int
 	for _, row := range rec {
 		if row.Score != 0 {
 			sum += row.Score
@@ -528,7 +530,7 @@ func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 	}
 	var avg float64
 	if n > 0 {
-		avg = float64(sum) / float64(n)
+		avg = math.Round(10*sum/float64(n)) / 10
 	}
 	f := url.Values{}
 	f.Set("name", p.Name)

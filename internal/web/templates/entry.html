@@ -53,7 +53,7 @@
             </form>
           </div>
         </details>
-        {{else}}{{with $row.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}{{end}}
+        {{else}}{{with $row.Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}{{end}}
       </div>
     </div>
   </header>

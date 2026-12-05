@@ -3,6 +3,25 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-05: Scores are means: of a show's seasons, and of a year's passes
+An entry's score was its most recent scored pass, so a season given up
+on decided a whole show, and a year's ranking showed a score given in
+another year (migration 0022).
+- **An item is the work, or a show's season** (or a whole-show pass);
+  it is scored by its latest scored pass (`v_item_score`). An entry's
+  score is the mean of its items', to one decimal (`v_current_score`).
+  For anything without seasons that is the latest pass, as before.
+- **A year scores an entry by that year's passes** (`v_year_score`): the
+  mean, per item, of its scored passes that count in the year
+  (`v_entry_years`), then the mean over items. A rewatch in another
+  year leaves the year alone. No scored pass in the year: no score
+  there, rather than one from another year.
+- Used where a list is a year's: the rankings, the review's best of,
+  its score spread (per item, rounded) and MCP's `year_summary`.
+  Library, even filtered to a year, shows the entry's score.
+- Board games keep the one score on the entry. A score is shown with a
+  decimal only when it has one ("7.5", "7,5" in Catalan).
+
 ### 2026-12-05: Wide screens get a rail; the inbox previews its sections
 - **From 60rem the bottom bar is a rail** down the left: Add first, the
   four places, then More's places with their counts (one template,
@@ -993,7 +1012,8 @@ A ranking orders some of what a user consumed in a year, per work type
 - Drag reuses the backlog's code (each row carries its `data-move` URL);
   top/up/down buttons without JavaScript. New items go to the bottom.
 - The year in review's "Best of" shows a type's ranking, with places
-  ("#1"), where it has one, and its top scores otherwise.
+  ("#1"), where it has one, and its top scores otherwise (the year's
+  scores: decision "Scores are means").
 
 ### 2026-10-28: Matching anime
 Shows and films whose Keep line the extraction marked `anime` are
