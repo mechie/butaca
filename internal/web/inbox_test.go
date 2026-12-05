@@ -71,6 +71,12 @@ func TestInboxNewSeasons(t *testing.T) {
 		`href="/entries/`+c.id(radio)+`/start?season=`+c.id(rs[2])+`"`,
 		`action="/inbox/`+c.id(radio)+`/skip"`, `action="/inbox/`+c.id(lamps)+`/backlog"`)
 	lacks(t, "inbox without Steam", page, `href="/inbox?show=played"`)
+	// Each kind has a tab of its own: aired on New, announced on Upcoming.
+	contains(t, "tabs", page, `href="/inbox?show=seasons">New <span class="n">1</span>`, `href="/inbox?show=coming">Upcoming <span class="n">1</span>`)
+	contains(t, "new tab", c.get("/inbox?show=seasons"), "Saltmarsh Radio")
+	lacks(t, "new tab", c.get("/inbox?show=seasons"), "The Lamplighters")
+	contains(t, "upcoming tab", c.get("/inbox?show=coming"), "The Lamplighters")
+	lacks(t, "upcoming tab", c.get("/inbox?show=coming"), "Saltmarsh Radio")
 	if strings.Index(page, "Saltmarsh Radio") > strings.Index(page, "The Lamplighters") {
 		t.Error("announced seasons before aired ones")
 	}
@@ -91,4 +97,14 @@ func TestInboxNewSeasons(t *testing.T) {
 	c.post("/inbox/"+c.id(lamps)+"/backlog", form("show", "all"))
 	contains(t, "backlog", c.get("/backlog"), "The Lamplighters")
 	contains(t, "empty inbox", c.get("/inbox"), "Nothing new.")
+}
+
+func TestHead(t *testing.T) {
+	rows := []int{1, 2, 3, 4, 5}
+	if got := head(rows, inboxPreview); len(got) != inboxPreview {
+		t.Errorf("head of 5: %v", got)
+	}
+	if got := head(rows[:2], inboxPreview); len(got) != 2 {
+		t.Errorf("head of 2: %v", got)
+	}
 }

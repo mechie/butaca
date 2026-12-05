@@ -3,6 +3,38 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-05: Wide screens get a rail; the inbox previews its sections
+- **From 60rem the bottom bar is a rail** down the left: Add first, the
+  four places, then More's places with their counts (one template,
+  `more_links`, draws both), so the header's ⋯ goes. The page is a
+  52rem column beside it, poster grids take six across, and sheets open
+  as dialogs in the middle (Material's navigation drawer for expanded
+  widths). Home's Recently finished takes six there (four on a phone),
+  so it lines up with In progress.
+- **Chip strips stay one line; a mouse gets arrows.** At each end a
+  strip can scroll to, app.js puts a ‹ or › button, shown when the device
+  reports a mouse or one moves (headless Chrome and touch laptops report
+  none). Wrapping to a second line was tried and dropped: it reads as two
+  rows of options.
+- **Cover rows of any length balance** (Best of): CSS counts the items
+  (`:has(> li:last-child:nth-child(n))`) and picks three or four columns
+  on a phone, four to six on a wide screen, so six is 3 + 3 rather than
+  4 + 2.
+- **The inbox's All shows three rows a section** with "See all N ›" to
+  the section's tab; New, Upcoming and Steam tabs carry counts. Upcoming
+  (announced or dated seasons and series entries) left New's tab.
+- **Coverless tickets take their type's colour**, in one of five shades
+  (hue ±14°, lighter, darker) picked by a hash of the title, so a row of
+  them doesn't read as one block. Relative colour syntax; without it,
+  the type's own tint.
+- **An entry's empty sections fold** into one row of dashed chips at the
+  end; a section with something in it keeps its heading.
+- **A chip that can be removed holds its ×** at its own end (Tags already
+  did; recommenders had it outside): the name still opens the person.
+- **Add by hand grows into a card** around its form, its title centred
+  where the bar's was and a chevron that turns, so the title reads as
+  the way to fold it again.
+
 ### 2026-12-04: The log sheet starts on today, and Start asks less
 - **A pass's dates each have a Today switch.** On, it fills the picker
   under it with today and greys it out in place (CSS alone; app.js also

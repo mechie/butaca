@@ -50,7 +50,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.store.Recent(ctx, u, typ, 4)
+	recent, err := s.store.Recent(ctx, u, typ, 6)
 	if err != nil {
 		s.fail(w, r, err)
 		return

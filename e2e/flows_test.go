@@ -30,9 +30,13 @@ func row(id string) string { return fmt.Sprintf(`li.row:has(a.title[href="/entri
 func (s *session) addByHand(typ, title, then, release string) {
 	s.t.Helper()
 	s.open("/add")
-	// With no type picked yet, the by-hand form waits behind its summary.
+	// The type is picked at the top; the by-hand form waits behind its
+	// summary, and asks for the type again only without JavaScript.
+	s.tap(`.type-strip label:has(input[value=` + typ + `]) span`)
 	s.tap(`details:has(> ` + addForm + `) > summary`)
-	s.tap(addForm + ` label.chip:has(input[value=` + typ + `]) span`)
+	if s.count(addForm+` [data-type-hand]:not([hidden])`) == 1 {
+		s.tap(addForm + ` label.chip:has(input[value=` + typ + `]) span`)
+	}
 	s.typeIn(addForm+` input[name=title]`, title)
 	if release != "" {
 		s.typeIn(addForm+` input[name=release_y]`, release)

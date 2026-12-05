@@ -8,7 +8,7 @@
   {{range $i, $it := .Data.Items}}
   <li class="row">
     {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}
-    {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type}}
+    {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
     <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{with $it.SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ $it.Type}}{{end}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span></span>
     {{end}}
     {{if and $editing (not $c.Shared)}}

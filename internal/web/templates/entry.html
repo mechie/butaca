@@ -30,7 +30,7 @@
     <rect width="1" height="1" fill="url(#hero-tint)"/><rect class="wash" width="1" height="1"/>
   </svg>
   <header class="item">
-    {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}<span class="cover empty"></span>{{end}}
+    {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}{{template "ph" dict "Class" "cover" "Type" $e.Work.Type "Title" $e.Work.Shown}}{{end}}
     <div>
       <h1>{{$e.Work.Shown}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
@@ -275,64 +275,50 @@
 </section>
 {{end}}
 
+{{/* Sections with something in them show it; empty ones fold into one
+   row of chips at the end, each opening its form there. */}}
+{{$recs := .Data.Recommendations}}{{$cols := .Data.Collections}}{{$tags := .Data.Tags}}{{$act := .Data.Activity}}
+{{$f := dict "Here" $here "Page" .}}
+{{with $recs}}
 <section class="item-section">
   <h2>{{t "recommendations.title"}}</h2>
   <div class="people">
-    {{range .Data.Recommendations}}
+    {{range .}}
     <span class="removable">
-      {{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
+      <span class="person-x">{{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
+        <a class="x" href="/recommendations/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "recommendations.remove" (or .PersonName .FreeText)}}">{{icon "close"}}</a></span>
       {{if or .Date .Note}}<span class="muted">{{with .Date}}{{date .}}{{end}}{{if and .Date .Note}} · {{end}}{{.Note}}</span>{{end}}
-      <a class="x" href="/recommendations/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "recommendations.remove" (or .PersonName .FreeText)}}">{{icon "close"}}</a>
     </span>
     {{end}}
-    <details class="add-inline">
-      <summary class="chip add">{{t "action.add_plus"}}</summary>
-      <form method="post" action="{{$here}}/recommendations" class="stack">
-        <label>{{t "recommendations.people"}}
-          <input name="people" list="people" data-people="recommended" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
-        <label>{{t "recommendations.free_text"}}
-          <input name="free_text" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
-        <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
-        <button class="primary">{{t "action.add"}}</button>
-      </form>
-    </details>
+    {{template "add_recommendation" (dict "Label" (t "action.add_plus") "F" $f)}}
   </div>
 </section>
+{{end}}
 
+{{with $cols}}
 <section class="item-section">
   <h2>{{t "collections.title"}}</h2>
-  {{with .Data.Collections}}
   <ul class="rows">
     {{range .}}{{template "collection_row" .}}{{end}}
   </ul>
-  {{end}}
-  <details class="add-inline">
-    <summary class="chip add">{{t "collections.add_chip"}}</summary>
-    <form method="post" action="{{$here}}/collections" class="inline-form">
-      <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required>
-      <datalist id="my-collections">{{range .Data.MyCollections}}<option value="{{.Name}}">{{end}}</datalist>
-      <button class="small primary">{{t "action.add"}}</button>
-    </form>
-  </details>
+  {{template "add_collection" $f}}
 </section>
+{{end}}
 
+{{with $tags}}
 <section class="item-section">
   <h2>{{t "tags.title"}}</h2>
   <div class="tags">
-    {{range .Data.Tags}}
+    {{range .}}
     <span class="tag"><a href="/library?tag={{pid .ID}}">{{.Name}}</a>
       <form method="post" action="{{$here}}/tags/{{pid .ID}}/remove"><button class="x" aria-label="{{t "tags.remove"}}">{{icon "close"}}</button></form></span>
     {{end}}
-    <details class="add-inline">
-      <summary class="chip add">{{t "tags.add_chip"}}</summary>
-      <form method="post" action="{{$here}}/tags" class="inline-form">
-        <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}">
-        <button class="small primary">{{t "action.add"}}</button>
-      </form>
-    </details>
+    {{template "add_tag" $f}}
   </div>
 </section>
+{{end}}
 
+{{with $act}}
 <section class="item-section">
   <div class="heading-info">
     <h2>{{t "activity.title"}}</h2>
@@ -342,20 +328,24 @@
     </details>
   </div>
   <div class="tags">
-    {{range .Data.Activity}}
+    {{range .}}
     <span class="tag">{{date .Date}}{{with .Note}} <span class="muted">· {{.}}</span>{{end}}
       <a class="x" href="/activity/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "activity.remove" (date .Date)}}">{{icon "close"}}</a></span>
     {{end}}
-    <details class="add-inline">
-      <summary class="chip add">{{t "activity.add_chip"}}</summary>
-      <form method="post" action="{{$here}}/activity" class="stack">
-        {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" .Form "Page" .}}
-        <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
-        <button class="primary">{{t "action.add"}}</button>
-      </form>
-    </details>
+    {{template "add_activity" (dict "Label" (t "activity.add_chip") "F" $f)}}
   </div>
 </section>
+{{end}}
+
+{{if not (and $recs $cols $tags $act)}}
+<section class="item-section add-tray">
+  <h2 class="visually-hidden">{{t "entry.add_more"}}</h2>
+  {{if not $recs}}{{template "add_recommendation" (dict "Label" (t "recommendations.add_chip") "F" $f)}}{{end}}
+  {{if not $cols}}{{template "add_collection" $f}}{{end}}
+  {{if not $tags}}{{template "add_tag" $f}}{{end}}
+  {{if not $act}}{{template "add_activity" (dict "Label" (t "activity.add_tray") "F" $f "Hint" true)}}{{end}}
+</section>
+{{end}}
 
 {{template "people_list" .Data.People}}
 {{end}}
@@ -371,4 +361,53 @@
   </span>
   <span class="trail">{{with $w.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}</span>
 </a>
+{{end}}
+
+{{/* The forms that add to an entry's sections, each behind a dashed
+   chip. dict F: Here (the entry's URL), Page */}}
+{{define "add_recommendation"}}
+<details class="add-inline">
+  <summary class="chip add">{{.Label}}</summary>
+  <form method="post" action="{{.F.Here}}/recommendations" class="stack">
+    <label>{{t "recommendations.people"}}
+      <input name="people" list="people" data-people="recommended" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+    <label>{{t "recommendations.free_text"}}
+      <input name="free_text" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
+    <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
+    <button class="primary">{{t "action.add"}}</button>
+  </form>
+</details>
+{{end}}
+
+{{define "add_collection"}}
+<details class="add-inline">
+  <summary class="chip add">{{t "collections.add_chip"}}</summary>
+  <form method="post" action="{{.Here}}/collections" class="inline-form">
+    <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required>
+    <datalist id="my-collections">{{range .Page.Data.MyCollections}}<option value="{{.Name}}">{{end}}</datalist>
+    <button class="small primary">{{t "action.add"}}</button>
+  </form>
+</details>
+{{end}}
+
+{{define "add_tag"}}
+<details class="add-inline">
+  <summary class="chip add">{{t "tags.add_chip"}}</summary>
+  <form method="post" action="{{.Here}}/tags" class="inline-form">
+    <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}">
+    <button class="small primary">{{t "action.add"}}</button>
+  </form>
+</details>
+{{end}}
+
+{{define "add_activity"}}
+<details class="add-inline">
+  <summary class="chip add">{{.Label}}</summary>
+  <form method="post" action="{{.F.Here}}/activity" class="stack">
+    {{if .Hint}}<p class="hint">{{t "activity.hint"}}</p>{{end}}
+    {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" .F.Page.Form "Page" .F.Page}}
+    <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
+    <button class="primary">{{t "action.add"}}</button>
+  </form>
+</details>
 {{end}}
