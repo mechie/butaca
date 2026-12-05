@@ -28,11 +28,15 @@ type Collection struct {
 	Muted bool
 	Total int // works in it
 	Done  int // of them, ones the user has finished
-	// Covers are up to three of its works' cover files, for the stack on
-	// its row (the ones CoverVisible lets them see: of a shared
-	// collection, any), those with a cover first, "" for a work without one.
-	Covers []string
+	// Covers are up to three of its works, for the stack on its row:
+	// those with a cover first, in the collection's order. Of the user's
+	// own collection, a work not in their library shows no cover.
+	Covers []CollectionCover
 }
+
+// CollectionCover is a work on a collection's row: its cover file ("" for
+// none), and its type and title for the placeholder.
+type CollectionCover struct{ Path, Type, Title string }
 
 // CollectionItem is a work in a collection, with the user's entry for it
 // if there is one.
@@ -49,7 +53,7 @@ const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.
 	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
 	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
 		WHERE cw.collection_id = c.id AND l.status = 'done'),
-	(SELECT group_concat(cover, char(31)) FROM (SELECT CASE WHEN e.work_id IS NULL AND c.user_id IS NOT NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
+	(SELECT group_concat(type || char(30) || title || char(30) || cover, char(31)) FROM (SELECT w.type, w.title, CASE WHEN e.work_id IS NULL AND c.user_id IS NOT NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		LEFT JOIN (SELECT work_id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL) e ON e.work_id = w.id
 		WHERE cw.collection_id = c.id
@@ -62,7 +66,12 @@ func scanCollection(r scanner) (Collection, error) {
 	var ids string
 	err := r.Scan(&c.ID, &c.Name, &c.Kind, &c.Notes, &c.Shared, &ids, &c.Muted, &c.Total, &c.Done, &covers)
 	if covers.Valid {
-		c.Covers = strings.Split(covers.String, "\x1f")
+		for cover := range strings.SplitSeq(covers.String, "\x1f") {
+			f := strings.SplitN(cover, "\x1e", 3)
+			if len(f) == 3 {
+				c.Covers = append(c.Covers, CollectionCover{Type: f[0], Title: f[1], Path: f[2]})
+			}
+		}
 	}
 	if err == nil && c.Shared {
 		c.Source, c.SourceID, c.Slug = collectionSource(ids)
