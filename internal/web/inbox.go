@@ -9,10 +9,17 @@ import (
 )
 
 // The inbox's filters: everything, what's new in shows and series (the
-// value predates series), or Steam games (played, never played, ignored).
-const inboxAll, inboxSeasons = "all", "seasons"
+// value predates series), what's announced or dated in them, or Steam
+// games (played, never played, ignored).
+const inboxAll, inboxSeasons, inboxComing = "all", "seasons", "coming"
 
-var inboxFilters = []string{inboxAll, inboxSeasons, store.SteamPlayed, store.SteamUnplayed, store.SteamIgnored}
+var steamFilters = []string{store.SteamPlayed, store.SteamUnplayed, store.SteamIgnored}
+
+var inboxFilters = append([]string{inboxAll, inboxSeasons, inboxComing}, steamFilters...)
+
+// inboxPreview is how many rows each section shows under All; the rest
+// are a tap away on the section's own tab.
+const inboxPreview = 3
 
 func inboxFilter(v string) string {
 	if inList(v, inboxFilters) {
@@ -67,41 +74,38 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	hasSteam := st.SteamID != ""
-	if !hasSteam && filter != inboxSeasons {
+	if !hasSteam && inList(filter, steamFilters) {
 		filter = inboxAll
 	}
+	today := fuzzy.DayOf(s.today(r))
+	shows, err := s.store.NewSeasons(ctx, u, today)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var out, coming []newSeasonsRow
-	if filter == inboxAll || filter == inboxSeasons {
-		shows, err := s.store.NewSeasons(ctx, u, fuzzy.DayOf(s.today(r)))
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, n := range shows {
-			if len(n.Out) > 0 {
-				out = append(out, newSeasonsRow{NewSeasons: n, Next: n.Out[0], Last: n.Out[len(n.Out)-1]})
-			} else {
-				coming = append(coming, newSeasonsRow{NewSeasons: n, Next: n.Coming[0]})
-			}
+	for _, n := range shows {
+		if len(n.Out) > 0 {
+			out = append(out, newSeasonsRow{NewSeasons: n, Next: n.Out[0], Last: n.Out[len(n.Out)-1]})
+		} else {
+			coming = append(coming, newSeasonsRow{NewSeasons: n, Next: n.Coming[0]})
 		}
 	}
+	news, err := s.store.NewInSeries(ctx, u, today)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var series, seriesComing []seriesRow
-	if filter == inboxAll || filter == inboxSeasons {
-		news, err := s.store.NewInSeries(ctx, u, fuzzy.DayOf(s.today(r)))
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		for _, n := range news {
-			if len(n.Out) > 0 {
-				series = append(series, seriesRow{SeriesNews: n, Next: n.Out[0], More: len(n.Out) - 1})
-			} else {
-				seriesComing = append(seriesComing, seriesRow{SeriesNews: n, Next: *n.Coming})
-			}
+	for _, n := range news {
+		if len(n.Out) > 0 {
+			series = append(series, seriesRow{SeriesNews: n, Next: n.Out[0], More: len(n.Out) - 1})
+		} else {
+			seriesComing = append(seriesComing, seriesRow{SeriesNews: n, Next: *n.Coming})
 		}
 	}
 	var games []steamRow
-	if hasSteam && filter != inboxSeasons {
+	if hasSteam && (filter == inboxAll || inList(filter, steamFilters)) {
 		steamFilter := filter
 		if filter == inboxAll {
 			steamFilter = store.SteamPlayed
@@ -115,10 +119,29 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 			games = append(games, steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)})
 		}
 	}
+	counts := map[string]int{
+		inboxSeasons: len(out) + len(series),
+		inboxComing:  len(coming) + len(seriesComing),
+		"steam":      st.Summary.Counts[store.SteamPlayed],
+	}
+	// Each tab shows its own; All shows the start of each section.
+	all := map[string]int{"Out": len(out), "Series": len(series), "Games": len(games), "Coming": len(coming) + len(seriesComing)}
+	switch {
+	case filter == inboxAll:
+		out, series, games = head(out, inboxPreview), head(series, inboxPreview), head(games, inboxPreview)
+		coming = head(coming, inboxPreview)
+		seriesComing = head(seriesComing, inboxPreview-len(coming))
+	case filter == inboxSeasons:
+		coming, seriesComing = nil, nil
+	case filter == inboxComing:
+		out, series = nil, nil
+	default:
+		out, series, coming, seriesComing = nil, nil, nil, nil
+	}
 	p := &page{Title: "inbox.title", Data: map[string]any{
 		"Filter": filter, "Out": out, "Coming": coming, "Games": games, "Series": series, "SeriesComing": seriesComing,
-		"HasSteam": hasSteam, "Steam": st, "Back": inboxURL(filter),
-		"IGDB": s.source("igdb") != nil, "SteamFilters": inboxFilters[2:],
+		"HasSteam": hasSteam, "Steam": st, "Back": inboxURL(filter), "Counts": counts, "All": all,
+		"IGDB": s.source("igdb") != nil, "SteamFilters": steamFilters,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(ctx).printer.T(problem)
@@ -216,4 +239,12 @@ func (s *server) seriesChange(w http.ResponseWriter, r *http.Request, msg string
 	}
 	s.setToast(w, toast{Msg: msg, Title: c.Name})
 	seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
+}
+
+// head is the first n of rows, or all of them when there are fewer.
+func head[T any](rows []T, n int) []T {
+	if len(rows) > n {
+		return rows[:n]
+	}
+	return rows
 }
