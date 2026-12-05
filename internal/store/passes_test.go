@@ -63,6 +63,20 @@ func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
 	if p := must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: s2, Status: "done", Finished: "2026", IsRepeat: true})); !isRepeat(p) {
 		t.Error("season 2's first pass lost its mark")
 	}
+	// A whole-show pass came before every season's later passes, but a
+	// season's pass doesn't make the next whole-show one a repeat.
+	whole := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Salt Lines", Seasons: 2}))
+	ws := must[Entry](t)(s.Entry(ctx, u, whole)).Seasons
+	before := must[int64](t)(s.AddPass(ctx, u, whole, PassInput{Status: "done", Finished: "2021"}))
+	if prev, ok, _ := s.PreviousPass(ctx, u, whole, ws[1].ID, 0, ""); !ok || prev.ID != before {
+		t.Errorf("before season 2 after watching the whole show: %+v %v", prev, ok)
+	}
+	if p := must[int64](t)(s.AddPass(ctx, u, whole, PassInput{SeasonID: ws[0].ID, Status: "done", Finished: "2025", IsRepeat: true})); isRepeat(p) {
+		t.Error("a season pass after a whole-show pass kept a redundant mark")
+	}
+	if _, ok, _ := s.PreviousPass(ctx, u, whole, ws[0].ID, before, "2021"); ok {
+		t.Error("the whole-show pass has a previous one from a later season pass")
+	}
 
 	// Other users' entries don't exist.
 	if _, _, err := s.PreviousPass(ctx, other, movie, 0, 0, ""); err != ErrNotFound {

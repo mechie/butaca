@@ -831,6 +831,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},
 	{pattern: "GET /entries/{id}/log", ids: anyEntry},
 	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8"},
+	{pattern: "GET /entries/{id}/start", ids: gameEntry},
+	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again"},
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},
 	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again"},
 	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026"},

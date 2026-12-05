@@ -473,6 +473,8 @@ func (sd *seeder) backlog() {
 		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(), true)
 	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
 	sd.add("comic", "There's No Way I'm Inheriting the Lighthouse! Unless..., Vol. 2", sd.released(1), 0, true)
+	// An event still to go to: logged on its date, never started.
+	sd.add("live_event", "Lanterns on the Water", sd.day(-20), 0, true)
 	sd.catalog(tmdbWork{ID: 910021, Title: "Ferryman's Song", Released: sd.date(4, 33), IMDb: "tt9100021",
 		Overview: "A river ferryman's last crossing."}.movie(), true)
 	sd.catalog(tmdbWork{ID: 910022, Title: "Return to the Glass Orchard", Released: sd.date(0, 3),

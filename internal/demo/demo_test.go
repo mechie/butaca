@@ -179,6 +179,7 @@ var features = []struct{ name, query string }{
 	{"an endless game", `SELECT count(*) FROM v_passes WHERE completion = 'endless'`},
 	{"a game over 50 hours", `SELECT count(*) FROM v_passes WHERE hours > 50`},
 	{"companions", `SELECT count(*) FROM pass_people`},
+	{"a live event still to go to", `SELECT count(*) FROM v_library WHERE type = 'live_event' AND in_backlog AND pass_count = 0`},
 	{"live events in two cities", `SELECT count(DISTINCT details ->> '$.city') - 1 FROM v_passes WHERE details ->> '$.city' IS NOT NULL`},
 	{"activity with a note", `SELECT count(*) FROM activity WHERE note IS NOT NULL AND deleted_at IS NULL`},
 	{"activity in a year its pass already gives", `SELECT count(*) FROM activity a JOIN passes p ON p.id = a.pass_id

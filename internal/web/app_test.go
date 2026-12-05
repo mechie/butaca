@@ -175,10 +175,10 @@ func TestCoreLoop(t *testing.T) {
 
 	// Add a book and start it: the log sheet defaults to this month.
 	loc := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start"))
-	if !strings.HasSuffix(loc, "/log?status=in_progress") {
+	if !strings.HasSuffix(loc, "/start") {
 		t.Fatalf("after add: %s", loc)
 	}
-	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
+	entry := strings.TrimSuffix(loc, "/start")
 	sheet := c.get(loc)
 	contains(t, "log sheet", sheet, `name="started_y" value="2026"`, `<option value="10" selected>Oct</option>`, "Format", `value="print"`)
 	lacks(t, "book log sheet", sheet, `name="platform"`)
@@ -520,12 +520,12 @@ func TestTimeZone(t *testing.T) {
 		Now: func() time.Time { return now }})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 
-	entry := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
-	server := c.get(entry + "/log?status=in_progress")
+	entry := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/start")
+	server := c.get(entry + "/start")
 	contains(t, "server zone", server, `name="started_y" value="2026"`, `<option value="12" selected>`, `data-tz="UTC"`)
 
 	c.tz = "Pacific/Kiritimati"
-	phone := c.get(entry + "/log?status=in_progress")
+	phone := c.get(entry + "/start")
 	contains(t, "phone zone", phone, `name="started_y" value="2027"`, `<option value="1" selected>`, `data-tz="Pacific/Kiritimati"`)
 	c.post(entry+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "12"))
 	pass := regexp.MustCompile(`/passes/` + idRE + `/finish`).FindString(c.get("/"))
@@ -593,10 +593,40 @@ func TestBoardGamePlays(t *testing.T) {
 	contains(t, "year after delete", c.get("/stats/2026"), "2 plays<")
 }
 
+// Starting asks only what's known at the start. A date's Today switch
+// fills its picker, and what the picker sends is what's saved.
+func TestStartSheet(t *testing.T) {
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Copper Kite", "then", "start")), "/start")
+	sheet := c.get(e + "/start")
+	contains(t, "start sheet", sheet, `action="`+e+`/start"`, `name="started_today" value="1" data-today="2026-10-24" checked`,
+		`name="started_d" value="24"`, `name="platform"`, `name="is_repeat"`, `name="recommender"`)
+	lacks(t, "start sheet", sheet, `name="finished_today"`, `name="score"`, `name="completion"`, `name="hours"`,
+		`name="progress"`, `name="ongoing"`, `type="radio" name="status"`)
+
+	// A sheet left open overnight still saves the day it shows.
+	c.post(e+"/start", form("status", "done", "started_today", "1", "started_y", "2026", "started_m", "10", "started_d", "23"))
+	edit := c.get("/passes/" + c.id(1) + "/edit")
+	contains(t, "started as shown", edit, `value="in_progress" required checked`, `name="started_y" value="2026"`, `name="started_d" value="23"`,
+		`name="finished_today" value="1" data-today="2026-10-24">`)
+	lacks(t, "started as shown", edit, `name="started_today" value="1" data-today="2026-10-24" checked`)
+
+	// Logging one finished: the finish is today, the start is asked.
+	done := c.get(e + "/log?status=done")
+	contains(t, "log sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`, `name="score"`, `name="completion"`)
+	lacks(t, "log sheet", done, `name="started_today" value="1" data-today="2026-10-24" checked`)
+}
+
 func TestLiveEvent(t *testing.T) {
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/log?status=done")
-	contains(t, "log sheet", c.get(e+"/log?status=done"), `name="venue"`, `name="city"`, `name="performers"`)
+	// Never started: logged on one date, with no status to pick.
+	sheet := c.get(e + "/start")
+	contains(t, "log sheet", sheet, `name="venue"`, `name="city"`, `name="performers"`, `action="`+e+`/log"`,
+		`<input type="hidden" name="status" value="done">`, `name="finished_today" value="1"`, "Date")
+	lacks(t, "log sheet", sheet, `name="started_today"`, `type="radio" name="status"`, `name="recommender"`, `name="is_repeat"`)
+	contains(t, "item", c.get(e), `href="`+e+`/log?status=done"`)
+	lacks(t, "item", c.get(e), `href="`+e+`/start"`)
 	c.post(e+"/log", form("status", "done", "finished_y", "2025", "finished_m", "5", "finished_d", "3", "venue", "Teatro Azul", "city", "Lisbon"))
 	contains(t, "item", c.get(e), "Teatro Azul", "Lisbon")
 	contains(t, "library by city", c.get("/library?city=Lisbon"), "The Glass Opera", "1 title")
@@ -710,7 +740,7 @@ func TestLibraryGroupsAndCounts(t *testing.T) {
 	c := newClient(t)
 	c.post("/add", form("type", "game", "title", "Copper Kite", "then", "backlog"))
 	c.post("/add", form("type", "book", "title", "Ash Garden", "then", "backlog"))
-	e := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "Brine Tower", "then", "start")), "/log?status=in_progress")
+	e := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "Brine Tower", "then", "start")), "/start")
 	c.post(e+"/log", form("status", "in_progress"))
 
 	// Sort by type: a heading per type, in the types' order, with a count.

@@ -49,6 +49,11 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 		if key == "" {
 			key = fuzzy.Date(finished.String)
 		}
+		// Gone before its seasons are copied from it, so that it isn't the
+		// pass they repeat.
+		if _, err := tx.ExecContext(ctx, `UPDATE passes SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id); err != nil {
+			return err
+		}
 		for _, sid := range seasons {
 			if err := checkSeason(ctx, tx, workID, sid); err != nil {
 				return err
@@ -80,8 +85,7 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE passes SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id)
-		return err
+		return nil
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound

@@ -49,7 +49,8 @@
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}</span>
       </span>
-      <a class="button small trail" href="/entries/{{pid .EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+      {{if eq .Type "live_event"}}<a class="button small trail" href="/entries/{{pid .EntryID}}/log?status=done">{{t "action.log_it"}}</a>
+      {{else}}<a class="button small trail" href="/entries/{{pid .EntryID}}/start">{{t "action.start"}}</a>{{end}}
     </li>
     {{end}}
   </ol>

@@ -171,6 +171,22 @@
     form.addEventListener("change", sync);
     sync();
   });
+  // A pass's date with Today on fills its greyed picker with today and
+  // keeps it out of reach; what the picker shows is still what's sent.
+  Array.prototype.forEach.call(document.querySelectorAll("input[role=switch][data-today]"), function (sw) {
+    var picker = sw.closest("fieldset.date-field").querySelector("fieldset.date");
+    var sync = function () {
+      if (sw.checked) {
+        var d = sw.dataset.today.split("-");
+        Array.prototype.forEach.call(picker.querySelectorAll("input, select"), function (i, n) {
+          i.value = String(Number(d[n]));
+        });
+      }
+      picker.inert = sw.checked;
+    };
+    sw.addEventListener("change", sync);
+    sync();
+  });
   // A filter sheet's button counts what it would show, as the filters
   // change (data-count is the page that counts).
   Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
