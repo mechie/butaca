@@ -116,7 +116,9 @@ func TestSearchAndAdd(t *testing.T) {
 		t.Errorf("TMDB logo: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
 	lacks(t, "item", item, "Specials")
-	contains(t, "search again", alexC.get("/add?type=show&q=paper"), "In your library", entry)
+	searched := alexC.get("/add?type=show&q=paper")
+	contains(t, "search again", searched, "In your library", entry)
+	lacks(t, "search again", searched, `data-key="tmdb:201"`)
 
 	// Adding it again goes to the existing entry.
 	if again := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start")); again != entry {

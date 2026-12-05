@@ -106,7 +106,19 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
 	found := s.search(r, typ, query, q["src"])
+	local, err := s.store.Similar(r.Context(), userID(r), typ, query, 8)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	shared := sharelink.Find(q.Get("shared"), "")
 	results := found.Results
+	if shared == "" {
+		// What's already listed under "In your library" isn't repeated.
+		results = slices.DeleteFunc(slices.Clone(results), func(res result) bool {
+			return slices.ContainsFunc(local, func(e store.Entry) bool { return e.ID == res.EntryID })
+		})
+	}
 	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, found.picked()), "Problem": found.Problem,
 		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r), "Pictures": s.Covers != nil}
 	// A phone screen's worth of results at a time. Searches are cached,
@@ -119,8 +131,8 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		for _, src := range found.Sources {
 			v.Add("src", src.ID())
 		}
-		if sh := sharelink.Find(q.Get("shared"), ""); sh != "" {
-			v.Set("shared", sh)
+		if shared != "" {
+			v.Set("shared", shared)
 		}
 		if n > 1 {
 			v.Set("page", strconv.Itoa(n))
@@ -139,18 +151,10 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		searched = append(searched, reqCtx(r.Context()).printer.T("provider."+src.ID()))
 	}
 	data["Searched"] = strings.Join(searched, ", ")
-	local, err := s.store.Similar(r.Context(), userID(r), typ, query, 8)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	data["Local"] = local
-	if len(local) > 3 {
-		local = local[:3]
-	}
-	data["Similar"] = local
+	data["Similar"] = local[:min(len(local), 3)]
 	// Share mode (see share.go): keep the link and ask who recommended it.
-	if shared := sharelink.Find(q.Get("shared"), ""); shared != "" {
+	if shared != "" {
 		form.Set("shared", shared)
 		names, err := s.store.PeopleChoices(r.Context(), userID(r))
 		if err != nil {
