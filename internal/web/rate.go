@@ -13,7 +13,7 @@ import (
 
 // rateFilter reads quick-rating mode's filters from a query string or
 // form. "Unscored only" is on unless the last unscored value is 0 (the
-// rescore link's, kept by the filter form as a hidden field).
+// rescore link's, or the filter form's hidden field with its chip off).
 func (s *server) rateFilter(v url.Values) store.RateFilter {
 	f := store.RateFilter{Type: v.Get("type"), Year: formInt(v, "year"), Unscored: true}
 	if !inList(f.Type, store.WorkTypes) {
@@ -108,12 +108,10 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 	}
 	// Going over what already has a score is for when scores need
 	// another look; it's offered where the unscored ones run out.
-	other := f
-	other.Unscored = !f.Unscored
 	if f.Unscored {
+		other := f
+		other.Unscored = false
 		data["Rescore"] = rateURL(other, "", "")
-	} else {
-		data["UnscoredOnly"] = rateURL(other, "", "")
 	}
 	// A book's format chips: the usual ones, and whatever was typed.
 	if c := queue.Card; c != nil && c.Asks() == "format" {

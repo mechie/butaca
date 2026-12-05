@@ -597,6 +597,8 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .source-pick label.check:hover { background: var(--surface); }
 .source-pick label.check input { flex: none; margin: 0; }
 #local:not(:empty), #search-results:has(.results) { margin-top: var(--s-5); }
+.review-more { margin-top: var(--s-5); }
+.review-more > .stack { gap: var(--s-3); margin-top: var(--s-3); }
 h2.label { margin: 0 0 var(--s-2); }
 h2.label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .results { overflow: visible; }
@@ -1118,6 +1120,7 @@ details.description[open] .more, details.description:not([open]) .less { display
 .rate-filters label { flex-direction: row; }
 select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px 0 var(--s-3); border-radius: var(--r-md); font-size: 0.875rem; font-weight: 600; }
 .rate-filters label { padding: 4px 0; }
+.rate-filters .chip span { min-height: var(--tap); font-weight: 600; }
 .to-go { display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--s-3); font-size: 0.8125rem; }
 .to-go svg.bar { height: 6px; border-radius: 3px; }
 .done-fill { fill: var(--done); }
