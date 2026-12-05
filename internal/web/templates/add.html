@@ -100,7 +100,7 @@
 </div>
 
 <details id="by-hand"{{if or $d.Manual (and $d.Problem (ne $d.Problem "add.no_results")) (and $type (not $d.Sources))}} open{{end}}>
-  <summary class="by-hand-bar">{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</summary>
+  <summary class="by-hand-bar"><span>{{if $d.Sources}}{{t "add.by_hand_instead"}}{{else}}{{t "add.by_hand"}}{{end}}</span>{{icon "down"}}</summary>
   <form method="post" action="/add" class="stack" data-task>
     {{/* With JavaScript the type is the one picked at the top of the
        page (app.js keeps them together, and hides this while one is). */}}

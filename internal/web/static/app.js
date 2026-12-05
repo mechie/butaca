@@ -140,6 +140,42 @@
     var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
     strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
   });
+  // With a mouse, which can't swipe, a strip that scrolls sideways gets an
+  // arrow at each end it can scroll to (CSS shows them only for a mouse:
+  // one the device reports, or one seen moving). They're for the pointer
+  // alone: a keyboard tabs through the chips.
+  window.addEventListener("pointermove", function mouse(ev) {
+    if (ev.pointerType !== "mouse") return;
+    root.classList.add("mouse");
+    window.removeEventListener("pointermove", mouse);
+  }, { passive: true });
+  each(document.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
+    var wrap = document.createElement("div");
+    wrap.className = "strip-wrap";
+    strip.parentNode.insertBefore(wrap, strip);
+    wrap.appendChild(strip);
+    var arrow = function (dir) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "strip-arrow " + dir;
+      b.tabIndex = -1;
+      b.setAttribute("aria-hidden", "true");
+      b.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="' + (dir === "prev" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg>';
+      b.addEventListener("click", function () {
+        strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
+      });
+      wrap.appendChild(b);
+    };
+    arrow("prev");
+    arrow("next");
+    var ends = function () {
+      wrap.classList.toggle("can-prev", strip.scrollLeft > 2);
+      wrap.classList.toggle("can-next", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
+    };
+    strip.addEventListener("scroll", ends, { passive: true });
+    window.addEventListener("resize", ends);
+    ends();
+  });
   // Fields that only fit some types (data-types) hide, and stop being
   // sent, while the form's picked types don't include any of them; the
   // library's "Unscored only" turns its score range off.

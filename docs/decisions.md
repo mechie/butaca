@@ -9,8 +9,17 @@ owner, dataset or server are recorded privately, not here.
   `more_links`, draws both), so the header's ⋯ goes. The page is a
   52rem column beside it, poster grids take six across, and sheets open
   as dialogs in the middle (Material's navigation drawer for expanded
-  widths). Chip strips wrap there and wherever the pointer is a mouse,
-  which can't swipe to what's past the edge.
+  widths). Home's Recently finished takes six there (four on a phone),
+  so it lines up with In progress.
+- **Chip strips stay one line; a mouse gets arrows.** At each end a
+  strip can scroll to, app.js puts a ‹ or › button, shown when the device
+  reports a mouse or one moves (headless Chrome and touch laptops report
+  none). Wrapping to a second line was tried and dropped: it reads as two
+  rows of options.
+- **Cover rows of any length balance** (Best of): CSS counts the items
+  (`:has(> li:last-child:nth-child(n))`) and picks three or four columns
+  on a phone, four to six on a wide screen, so six is 3 + 3 rather than
+  4 + 2.
 - **The inbox's All shows three rows a section** with "See all N ›" to
   the section's tab; New, Upcoming and Steam tabs carry counts. Upcoming
   (announced or dated seasons and series entries) left New's tab.
@@ -20,6 +29,11 @@ owner, dataset or server are recorded privately, not here.
   the type's own tint.
 - **An entry's empty sections fold** into one row of dashed chips at the
   end; a section with something in it keeps its heading.
+- **A chip that can be removed holds its ×** at its own end (Tags already
+  did; recommenders had it outside): the name still opens the person.
+- **Add by hand grows into a card** around its form, its title centred
+  where the bar's was and a chevron that turns, so the title reads as
+  the way to fold it again.
 
 ### 2026-12-04: The log sheet starts on today, and Start asks less
 - **A pass's dates each have a Today switch.** On, it fills the picker

@@ -235,7 +235,7 @@ ever) */}}
 {{/* A row of covers with a corner badge: the place in a ranking, else
 the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
 {{define "stat_covers"}}{{$ranks := .Ranks}}
-<ul class="covers">
+<ul class="covers balanced">
   {{- range .Top}}{{$top := .}}{{range .Rows}}{{$place := index $ranks .EntryID}}
   <li>
     <a href="/entries/{{pid .EntryID}}">
