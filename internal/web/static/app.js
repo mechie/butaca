@@ -196,6 +196,11 @@
     var recount = function (ev) {
       if (panel && !panel.contains(ev.target)) return;
       clearTimeout(timer);
+      // A field that doesn't hold what it should says so; it's not counted.
+      var bad = Array.prototype.some.call(form.querySelectorAll("input:enabled"), function (i) {
+        return !i.validity.valid;
+      });
+      if (bad) return;
       timer = setTimeout(function () {
         var q = new URLSearchParams(new FormData(form));
         q.set("count", "1");

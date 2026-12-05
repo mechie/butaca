@@ -4,8 +4,8 @@
 <nav class="strip" aria-label="{{t "inbox.filter"}}">
   {{template "tab" dict "URL" "/inbox" "Label" (t "inbox.filter.all") "Current" (eq $d.Filter "all")}}
   {{template "tab" dict "URL" "/inbox?show=seasons" "Label" (t "inbox.filter.seasons") "Current" (eq $d.Filter "seasons") "N" (index $c "seasons") "Counted" true}}
-  {{template "tab" dict "URL" "/inbox?show=coming" "Label" (t "inbox.filter.coming") "Current" (eq $d.Filter "coming") "N" (index $c "coming") "Counted" true}}
   {{if $d.HasSteam}}{{template "tab" dict "URL" "/inbox?show=played" "Label" (t "inbox.filter.steam") "Current" (eq $d.Filter "played" "unplayed" "ignored") "N" (index $c "steam") "Counted" true}}{{end}}
+  {{template "tab" dict "URL" "/inbox?show=coming" "Label" (t "inbox.filter.coming") "Current" (eq $d.Filter "coming") "N" (index $c "coming") "Counted" true}}
 </nav>
 {{if eq $d.Filter "played" "unplayed" "ignored"}}
 <nav class="strip" aria-label="{{t "steam.filter"}}">

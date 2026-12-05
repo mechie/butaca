@@ -29,7 +29,7 @@
 {{with .Data.Work}}
 <article class="card match">
   <div class="sheet-head">
-    {{with $.Data.Thumb}}<img class="thumb" src="{{.}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+    {{with $.Data.Thumb}}<img class="thumb" src="{{.}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" (.TitleIn $.Lang)}}{{end}}
     <div>
       <h2>{{.TitleIn $.Lang}}</h2>
       {{with (.OtherTitlesIn $.Lang)}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}

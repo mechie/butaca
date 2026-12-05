@@ -24,22 +24,22 @@
       <div class="pair">
       <fieldset class="range">
         <legend>{{t "library.consumed_in"}}</legend>
-        <input name="year_from" value="{{$f.Get "year_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
+        <input name="year_from" value="{{$f.Get "year_from"}}" type="number" min="1" max="9999" step="1" inputmode="numeric" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
         –
-        <input name="year_to" value="{{$f.Get "year_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
+        <input name="year_to" value="{{$f.Get "year_to"}}" type="number" min="1" max="9999" step="1" inputmode="numeric" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
       </fieldset>
       <fieldset class="range" data-types="{{forTypes "finished"}}"{{if not (fits "finished" $types)}} hidden{{end}}>
         <legend>{{t "library.finished_in"}}</legend>
-        <input name="finished_from" value="{{$f.Get "finished_from"}}" inputmode="numeric" size="4" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
+        <input name="finished_from" value="{{$f.Get "finished_from"}}" type="number" min="1" max="9999" step="1" inputmode="numeric" placeholder="{{t "library.from"}}" aria-label="{{t "library.from"}}">
         –
-        <input name="finished_to" value="{{$f.Get "finished_to"}}" inputmode="numeric" size="4" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
+        <input name="finished_to" value="{{$f.Get "finished_to"}}" type="number" min="1" max="9999" step="1" inputmode="numeric" placeholder="{{t "library.to"}}" aria-label="{{t "library.to"}}">
       </fieldset>
       </div>
       <fieldset class="range">
         <legend>{{t "score.label"}}</legend>
-        <input name="score_min" value="{{$f.Get "score_min"}}" inputmode="numeric" size="2" placeholder="1" aria-label="{{t "library.from"}}">
+        <input name="score_min" value="{{$f.Get "score_min"}}" type="number" min="1" max="10" step="1" inputmode="numeric" placeholder="1" aria-label="{{t "library.from"}}">
         –
-        <input name="score_max" value="{{$f.Get "score_max"}}" inputmode="numeric" size="2" placeholder="10" aria-label="{{t "library.to"}}">
+        <input name="score_max" value="{{$f.Get "score_max"}}" type="number" min="1" max="10" step="1" inputmode="numeric" placeholder="10" aria-label="{{t "library.to"}}">
         <label class="check switch">{{t "library.unscored"}}<input type="checkbox" role="switch" name="unscored" value="1"{{if eq ($f.Get "unscored") "1"}} checked{{end}}></label>
       </fieldset>
       <div class="pair">
@@ -84,7 +84,7 @@
         </select></label>
       {{end}}
       <label data-types="{{forTypes "hours_min"}}"{{if not (fits "hours_min" $types)}} hidden{{end}}>{{t "library.hours_min"}}
-        <input name="hours_min" value="{{$f.Get "hours_min"}}" inputmode="decimal" autocomplete="off"></label>
+        <input name="hours_min" value="{{$f.Get "hours_min"}}" inputmode="decimal" pattern="[0-9]+([.,][0-9]+)?" autocomplete="off"></label>
       <label data-types="{{forTypes "completion"}}"{{if not (fits "completion" $types)}} hidden{{end}}>{{t "pass.completion"}}
         <select name="completion">
           <option value="">{{t "library.any"}}</option>

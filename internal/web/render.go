@@ -413,6 +413,15 @@ func formInt(v url.Values, name string) int {
 	return n
 }
 
+// formIntIn is formInt for a field with a range: outside it, or not a
+// number, is 0 (no filter).
+func formIntIn(v url.Values, name string, lo, hi int) int {
+	if n := formInt(v, name); n >= lo && n <= hi {
+		return n
+	}
+	return 0
+}
+
 // formID decodes a row's opaque ID from a form or query field; missing or
 // invalid is 0.
 func (s *server) formID(v url.Values, name string) int64 {
