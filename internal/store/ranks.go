@@ -60,14 +60,15 @@ func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int6
 }
 
 // YearRanking returns what the user consumed in year of type typ: the
-// ranked entries in order, then the others, best scored first.
+// ranked entries in order, then the others, best scored in that year
+// first.
 func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ string) (ranked, others []Row, err error) {
 	if !oneOf(typ, WorkTypes) {
 		return nil, nil, ErrNotFound
 	}
-	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
+	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
 		WHERE l.user_id = ? AND l.type = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, userID, typ, year)
+		ORDER BY ys.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, year, userID, typ, year)
 	if err != nil {
 		return nil, nil, err
 	}

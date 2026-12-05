@@ -21,7 +21,7 @@ type Row struct {
 	ReleaseYear  int
 	Status       string // "" = no passes
 	Ongoing      bool
-	Score        int
+	Score        float64 // 0 = none; a year's lists hold the score in that year
 	InBacklog    bool
 	PassCount    int
 	Repeated     bool
@@ -70,8 +70,17 @@ func byTitle(ctx context.Context, alias string) string {
 }
 
 func rowColumns(ctx context.Context) string {
+	return scoredColumns(ctx, "l.score")
+}
+
+// yearRows is the FROM clause of rows scored as in one year (the first
+// argument): v_library l with v_year_score ys.
+const yearRows = ` FROM v_library l LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?`
+
+// scoredColumns is rowColumns with the score taken from score.
+func scoredColumns(ctx context.Context, score string) string {
 	return `l.entry_id, l.type, ` + shownTitle(ctx, "l") + `, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
-	coalesce(l.score, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
+	coalesce(` + score + `, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
@@ -312,11 +321,12 @@ func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int
 	return queryList(ctx, s.DB, scanRow, q, args...)
 }
 
-// Year returns everything consumed in year, by type, best scored first.
+// Year returns everything consumed in year, by type, best scored in that
+// year first.
 func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error) {
-	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
+	return queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.type, l.score DESC NULLS LAST, `+byTitle(ctx, "l"), userID, year)
+		ORDER BY l.type, ys.score DESC NULLS LAST, `+byTitle(ctx, "l"), year, userID, year)
 }
 
 // Years returns the years that have anything in them, newest first.

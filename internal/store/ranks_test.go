@@ -146,3 +146,58 @@ func TestYearRanking(t *testing.T) {
 		t.Errorf("the ranking changed: %q", r)
 	}
 }
+
+// A year's lists score an entry by its passes in that year, a show by the
+// mean of its seasons; elsewhere a show is the mean of its seasons' latest
+// scores.
+func TestYearScores(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Glass Precinct", Seasons: 3}))
+	seasons := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
+	watch := func(season int, status string, year fuzzy.Date, score int) {
+		must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: seasons[season].ID, Status: status, Finished: year, Score: score}))
+	}
+	watch(0, "done", "2019", 8)
+	watch(1, "done", "2019", 7)
+	watch(0, "done", "2026", 7)
+	watch(1, "done", "2026", 6)
+	watch(2, "dropped", "2026", 2)
+	movie := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbor Noir"}))
+	must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "done", Finished: "2019", Score: 6}))
+	must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "done", Finished: "2026", Score: 5}))
+
+	score := func(rows []Row, id int64) float64 {
+		for _, r := range rows {
+			if r.EntryID == id {
+				return r.Score
+			}
+		}
+		t.Fatalf("entry %d missing", id)
+		return 0
+	}
+	for year, want := range map[int][2]float64{2019: {7.5, 6}, 2026: {5, 5}} {
+		rows := must[[]Row](t)(s.Year(ctx, u, year))
+		if got := [2]float64{score(rows, show), score(rows, movie)}; got != want {
+			t.Errorf("%d: show, movie %v, want %v", year, got, want)
+		}
+		_, others, err := s.YearRanking(ctx, u, year, "show")
+		check(t, err)
+		if got := score(others, show); got != want[0] {
+			t.Errorf("%d ranking: show %v, want %v", year, got, want[0])
+		}
+	}
+	// Seasons' latest scores 7, 6 and 2.
+	if got := must[Row](t)(s.Row(ctx, u, show)).Score; got != 5 {
+		t.Errorf("show's score %v, want 5", got)
+	}
+	if got := must[Row](t)(s.Row(ctx, u, movie)).Score; got != 5 {
+		t.Errorf("movie's score %v, want 5", got)
+	}
+	counts, _, err := s.ScoreSpread(ctx, u, 2019)
+	check(t, err)
+	if counts != [10]int{5: 1, 6: 1, 7: 1} {
+		t.Errorf("2019 spread %v", counts)
+	}
+}

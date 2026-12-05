@@ -63,8 +63,8 @@ func TestStats(t *testing.T) {
 		`<a href="/stats/2025" aria-current="page">`, "<strong>3</strong> titles",
 		`href="/library?type=movie&amp;year_from=2025&amp;year_to=2025"`, "Movies", "Books", "Board games",
 		`href="/library?year_from=2025&year_to=2025&sort=type"`,
-		// The best of the year, by (current) score: nothing ranked.
-		"Northbound, Score 9", `href="/year/2025/rank/book"`,
+		// The best of the year, by the year's score (not 2026's 9): nothing ranked.
+		"Northbound, Score 8", `href="/year/2025/rank/book"`,
 		// People: Sam on a pass and a play; Jordan at two plays, both new.
 		"Sam</a><span class=\"n\">2 times", "Jordan</a><span class=\"n\">2 times", "Movies 1 · Board games 1", "New this year",
 		// Scores: the book and the board game have none.

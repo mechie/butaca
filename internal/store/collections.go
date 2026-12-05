@@ -150,10 +150,11 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		var it CollectionItem
 		var entryID sql.NullInt64
 		var status, typ, title sql.NullString
-		var release, score, ongoing sql.NullInt64
+		var release, ongoing sql.NullInt64
+		var score sql.NullFloat64
 		err := r.Scan(&it.WorkID, &it.Position, &it.SeriesNumber, &entryID, &typ, &title, &release, &status, &ongoing, &score, &it.CoverPath)
 		it.EntryID, it.Type, it.Title = entryID.Int64, typ.String, title.String
-		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, int(score.Int64)
+		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, score.Float64
 		return it, err
 	}, `SELECT w.id, coalesce(cw.position, 0), coalesce(cw.number, ''), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
 			l.status, l.ongoing, l.score, CASE WHEN l.entry_id IS NULL AND NOT ?3 THEN '' ELSE coalesce(w.cover_path, '') END
