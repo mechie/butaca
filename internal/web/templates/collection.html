@@ -1,8 +1,14 @@
-{{define "heading"}}{{template "named_heading" dict "URL" "/collections" "Label" (t "collections.title") "Name" .Data.Collection.Name}}{{end}}
+{{define "heading"}}{{$c := .Data.Collection}}
+<div class="heading">
+  <a class="back" href="/collections">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
+  <div class="named">{{with $c.Covers}}{{template "hand" .}}{{end}}
+    <div><h1>{{$c.Name}}</h1><p class="meta">{{template "collection_meta" $c}}</p></div>
+  </div>
+</div>
+{{end}}
 
 {{define "content"}}
 {{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
-<p class="meta">{{template "collection_meta" $c}}</p>
 {{with $c.Notes}}<p>{{.}}</p>{{end}}
 <ol class="rows">
   {{range $i, $it := .Data.Items}}

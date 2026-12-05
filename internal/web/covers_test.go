@@ -123,3 +123,76 @@ func TestCoverSizeOnEntry(t *testing.T) {
 		t.Error("entry page without the cover's size")
 	}
 }
+
+// A collection's hand casts its front cover's tint, or its type's colour
+// when the front is a ticket.
+func TestCollectionHandTint(t *testing.T) {
+	ctx := t.Context()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
+	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	st := &store.Store{DB: d}
+	u, err := st.EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(collection, title string) int64 {
+		e, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "book", Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := st.CollectionByName(ctx, u.ID, collection, "series")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AddToCollection(ctx, u.ID, c, e, 0); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	covered := add("Orbit trilogy", "The Long Orbit")
+	add("Orbit trilogy", "Orbit's End")
+	add("Tide Charts", "Low Water")
+
+	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 16, 24))
+	for i := range img.Pix {
+		img.Pix[i] = 0xff
+	}
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{name, covers.Thumb(name)} {
+		if err := os.WriteFile(filepath.Join(cs.Dir, f), buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err := st.Entry(ctx, u.ID, covered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetCover(ctx, e.Work.ID, name); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	body := c.get("/collections")
+	tint := cs.Tint(name)
+	if tint == "" {
+		t.Fatal("the test cover has no tint")
+	}
+	if !strings.Contains(body, `<svg class="cast c-book" color="`+tint+`"`) {
+		t.Errorf("the covered hand doesn't cast its tint %s", tint)
+	}
+	if !strings.Contains(body, `<svg class="cast c-book" viewBox`) {
+		t.Error("the ticket's hand casts a colour of its own")
+	}
+}

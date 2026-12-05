@@ -382,4 +382,13 @@ func TestSeedCovers(t *testing.T) {
 	if covered != len(demoCovers) {
 		t.Errorf("%d works have stand-ins, want %d", covered, len(demoCovers))
 	}
+	var mixed int
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM collections c WHERE
+		EXISTS (SELECT 1 FROM collection_works cw JOIN works w ON w.id = cw.work_id WHERE cw.collection_id = c.id AND w.cover_path IS NOT NULL)
+		AND EXISTS (SELECT 1 FROM collection_works cw JOIN works w ON w.id = cw.work_id WHERE cw.collection_id = c.id AND w.cover_path IS NULL)`).Scan(&mixed); err != nil {
+		t.Fatal(err)
+	}
+	if mixed == 0 {
+		t.Error("no collection's hand has a ticket behind its covers")
+	}
 }
