@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"image/gif"
 	"image/jpeg"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -22,6 +24,38 @@ func FuzzShrink(f *testing.F) {
 	gif.Encode(&g, solid(5, 5, color.NRGBA{0, 0, 200, 255}), nil)
 	f.Add(g.Bytes())
 	f.Add([]byte("GIF89a"))
+	f.Add(withOrientation(j.Bytes(), 6, "MM"))
+	f.Add(withOrientation(j.Bytes(), 3, "II"))
+	var gray bytes.Buffer
+	jpeg.Encode(&gray, image.NewGray(image.Rect(0, 0, 9, 7)), nil)
+	f.Add(gray.Bytes())
+	pal := color.Palette{color.Black, color.White, color.NRGBA{200, 0, 0, 128}}
+	for _, img := range []image.Image{
+		solid(1700, 40, color.NRGBA{10, 200, 30, 255}), // long enough to be reduced before scaling
+		solid(6, 6, color.NRGBA{10, 20, 30, 0}),
+		image.NewGray16(image.Rect(0, 0, 7, 9)),
+		image.NewRGBA64(image.Rect(0, 0, 9, 7)),
+		image.NewPaletted(image.Rect(0, 0, 8, 8), pal),
+	} {
+		f.Add(encodePNG(img))
+	}
+	var frame bytes.Buffer
+	gif.EncodeAll(&frame, &gif.GIF{
+		Image:  []*image.Paletted{image.NewPaletted(image.Rect(10, 20, 30, 25), pal)},
+		Delay:  []int{0},
+		Config: image.Config{ColorModel: pal, Width: 40, Height: 40},
+	})
+	f.Add(frame.Bytes())
+	// Formats Go can't write (progressive and CMYK JPEG, interlaced PNG,
+	// WebP), from Go's own test images.
+	seeds, _ := filepath.Glob("testdata/seeds/*.*")
+	for _, path := range seeds {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(b)
+	}
 	f.Fuzz(func(t *testing.T, body []byte) {
 		cover, thumb, err := Shrink(body)
 		if err != nil {
