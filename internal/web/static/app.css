@@ -349,7 +349,7 @@ details.more-filters > summary::after { content: ""; margin-left: auto; width: 8
 details.more-filters[open] > summary { margin-bottom: var(--s-4); }
 /* A switch: a checkbox drawn as a track and knob. */
 label.switch { margin-left: auto; font-size: 0.875rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--fg); }
-input[role=switch] {
+input[type=checkbox][role=switch] {
   appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border: 0;
   border-radius: 13px; background: var(--line-strong); cursor: pointer; transition: background-color 0.16s;
 }
