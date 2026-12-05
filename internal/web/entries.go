@@ -1090,6 +1090,10 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	if d, err := fuzzy.Parse(f.Get("finished")); err == nil && d != "" {
 		in.Finished = d
 	}
+	if f.Has("notes") {
+		notes := f.Get("notes")
+		in.Notes = &notes
+	}
 	if h := strings.TrimSpace(f.Get("hours")); h != "" {
 		hours, err := i18n.ParseNumber(h)
 		if err != nil {
