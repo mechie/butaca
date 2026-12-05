@@ -24,8 +24,13 @@ and the title. Anything with CoverPath, Type and Title. */}}
 the type's glyph and colour, or a plain frame when no type is given.
 dict: Cover, Type, Title (picks the ticket's shade) */}}
 {{define "thumb"}}{{if .Cover}}<img class="thumb" src="/covers/{{thumb .Cover}}" alt="" loading="lazy" width="40" height="60">
-{{- else if .Type}}<span class="thumb ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>
+{{- else if .Type}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}
 {{- else}}<span class="thumb"></span>{{end}}{{end}}
+
+{{/* A cover that isn't there: a blank ticket with the type's glyph and
+a dot in its colour. dict: Class (the cover's own: thumb, cover…), Type,
+Title (picks the shade) */}}
+{{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
 
 {{/* A collection's row: a stack of its covers, its name and progress. */}}
 {{/* A collection's kind, or the provider a shared one (always a series)

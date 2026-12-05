@@ -48,7 +48,7 @@
   <li class="result" data-key="{{.Source}}:{{.ID}}">
     <details class="sheet-menu">
       <summary class="row">
-        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}<span class="thumb"></span>{{end}}
+        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
         <span class="row-main">
           <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
           {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
@@ -59,7 +59,7 @@
         <span class="grab" aria-hidden="true"></span>
         <div class="panel-body preview">
           <div class="sheet-head">
-            {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{end}}
+            {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
             <div>
               <h2>{{.Title}}</h2>
               <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
