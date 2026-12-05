@@ -204,6 +204,9 @@ var features = []struct{ name, query string }{
 	{"a co-op loss", `SELECT count(*) FROM plays WHERE outcome = 'coop_loss'`},
 	{"an unfinished play", `SELECT count(*) FROM plays WHERE outcome = 'unfinished'`},
 	{"a board game score", `SELECT count(*) FROM library_entries WHERE score IS NOT NULL`},
+	{"a score with a decimal (a show's seasons scored apart)", `SELECT count(*) FROM v_library WHERE score <> CAST(score AS INTEGER)`},
+	{"a year's score unlike the entry's (rewatched another year)", `SELECT count(*) FROM v_year_score y JOIN v_library l ON l.entry_id = y.entry_id
+		WHERE y.score <> l.score`},
 	// Around the entries.
 	{"a backlog of several types", `SELECT count(DISTINCT type) - 3 FROM v_library WHERE in_backlog`},
 	{"tags", `SELECT count(*) FROM entry_tags`},

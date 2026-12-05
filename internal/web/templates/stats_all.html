@@ -47,7 +47,7 @@
         <span class="n">{{tn "stats.recommended" .Recommended}}</span>
       </div>
       {{template "bar" (dict "N" .Consumed "Max" $d.RecommendMax "Track" .Recommended)}}
-      <p class="meta">{{t "stats.got_to" .Consumed .Recommended (pct .Consumed .Recommended)}}{{if ge .Scored $d.MinRecommendScored}} · {{t "stats.average" (num (avg .ScoreSum .Scored)) .Scored}}{{end}}</p>
+      <p class="meta">{{t "stats.got_to" .Consumed .Recommended (pct .Consumed .Recommended)}}{{if ge .Scored $d.MinRecommendScored}} · {{t "stats.average" (num .Average) .Scored}}{{end}}</p>
     </li>
     {{- end}}
   </ul>

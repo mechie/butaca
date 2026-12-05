@@ -66,7 +66,6 @@ var funcStubs = template.FuncMap{
 	"pct":       pct,
 	"scale":     scale,
 	"fixed":     fixed,
-	"avg":       avg,
 	"pid":       func(int64) string { return "" },
 	"icon":      icon,
 	"typeIcon":  typeIcon,
@@ -149,14 +148,6 @@ func scale(n, most int) string {
 // most, whatever the locale.
 func fixed(f float64) string {
 	return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64)
-}
-
-// avg is sum/n to one decimal, 0 when n is 0.
-func avg(sum, n int) float64 {
-	if n == 0 {
-		return 0
-	}
-	return math.Round(10*float64(sum)/float64(n)) / 10
 }
 
 func seq(from, to int) []int {

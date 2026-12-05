@@ -178,7 +178,7 @@ func (sd *seeder) shows() {
 	}.show(), false)
 	if len(rs) == 4 {
 		sd.pass(radio, store.PassInput{SeasonID: rs[0], Status: "done", Started: sd.day(560), Finished: sd.day(540), Score: 8})
-		sd.pass(radio, store.PassInput{SeasonID: rs[1], Status: "done", Started: sd.day(530), Finished: sd.day(500), Score: 8})
+		sd.pass(radio, store.PassInput{SeasonID: rs[1], Status: "done", Started: sd.day(530), Finished: sd.day(500), Score: 7})
 	}
 	lamps, ls := sd.catalog(tmdbWork{ID: 930007, Title: "The Lamplighters", Released: sd.date(1, 60), IMDb: "tt9300007",
 		Status: "Returning Series", Overview: "The last gas-lamp lighters of an old city, one street at a time.",

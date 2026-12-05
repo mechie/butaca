@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 )
 
@@ -273,15 +274,16 @@ type Recommender struct {
 	Recommended int // entries
 	Consumed    int // of those, with a pass or a play
 	Scored      int // of those, with a score
-	ScoreSum    int
+	ScoreSum    float64
 }
 
-// Average is the mean score of the scored entries they recommended.
+// Average is the mean score of the scored entries they recommended, to
+// one decimal.
 func (r Recommender) Average() float64 {
 	if r.Scored == 0 {
 		return 0
 	}
-	return float64(r.ScoreSum) / float64(r.Scored)
+	return math.Round(10*r.ScoreSum/float64(r.Scored)) / 10
 }
 
 // Recommenders returns everyone who recommended something, most
@@ -539,40 +541,33 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	return rows, nil
 }
 
-// ScoreSpread counts the user's current scores: Counts[n-1] items scored
-// n. An item is a work or a show's season, scored by its latest scored
-// pass; board games by their entry's score. A year (0 = ever) keeps the
-// items touched in it.
+// ScoreSpread counts the user's scores: Counts[n-1] items scored n. An
+// item is a work or a show's season, scored by its latest scored pass;
+// board games by their entry's score. In a year (0 = ever), an item is
+// scored by the mean of its scored passes in that year, rounded, as the
+// year's lists score entries (v_year_score).
 func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts [10]int, total int, err error) {
-	passYear, gameYear := "", ""
-	args := []any{userID}
+	items := `SELECT i.score FROM v_item_score i JOIN library_entries e ON e.id = i.entry_id
+		WHERE e.user_id = ?1 AND e.score IS NULL`
+	games, args := ``, []any{userID}
 	if year != 0 {
-		passYear = ` AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)`
 		args = append(args, year)
-	}
-	args = append(args, userID)
-	if year != 0 {
-		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`
-		args = append(args, year)
+		items = `SELECT round(avg(p.score)) AS score FROM v_passes p
+		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)
+		GROUP BY p.entry_id, p.season_work_id`
+		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
 	}
 	type bin struct{ score, n int }
 	bins, err := queryList(ctx, s.DB, func(r scanner) (bin, error) {
 		var b bin
 		return b, r.Scan(&b.score, &b.n)
-	}, `SELECT score, count(*) FROM (
-		SELECT (SELECT q.score FROM passes q
-			WHERE q.entry_id = p.entry_id AND q.season_work_id IS p.season_work_id
-			  AND q.deleted_at IS NULL AND q.score IS NOT NULL
-			ORDER BY q.finished DESC NULLS LAST, q.started DESC NULLS LAST, q.created_at DESC, q.id DESC
-			LIMIT 1) AS score
-		FROM v_passes p JOIN works w ON w.id = p.work_id
-		WHERE p.user_id = ? AND w.type <> 'board_game'`+passYear+`
-		GROUP BY p.entry_id, p.season_work_id
+	}, `SELECT CAST(score AS INTEGER), count(*) FROM (
+		`+items+`
 		UNION ALL
 		SELECT e.score FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
-		WHERE e.user_id = ? AND e.deleted_at IS NULL`+gameYear+`
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL`+games+`
 	) WHERE score BETWEEN 1 AND 10
-	GROUP BY score`, args...)
+	GROUP BY 1`, args...)
 	for _, b := range bins {
 		counts[b.score-1] = b.n
 		total += b.n

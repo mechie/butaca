@@ -73,8 +73,15 @@ entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
   the same year: use `DISTINCT entry_id, year`.
 - `v_latest_pass(entry_id, pass_id, status, ongoing)`: the entry's latest
   pass (by finish date, else start date, then creation).
+- `v_item_score(entry_id, season_work_id, score)`: each item's score: an
+  item is the work or a show's season (`season_work_id` NULL: the work,
+  or a whole-show pass), scored by its most recent scored pass.
 - `v_current_score(entry_id, score)`: the score shown for an entry. The
-  board-game score, else the most recent scored pass's.
+  board-game score, else the mean of its items' scores, to one decimal.
+- `v_year_score(entry_id, year, score)`: an entry's score in a year. The
+  board-game score, else the mean over items of each item's scored passes
+  that count in the year (`v_entry_years`), to one decimal. Only scored
+  entry-years have a row.
 - `v_library`: one row per live entry with `type`, `title`,
   `original_title`, `titles` (the work's other languages), `status` (the
   latest pass's; a show is `done` when every season has a done pass; NULL
@@ -100,14 +107,15 @@ ORDER BY l.score DESC NULLS LAST, l.title
 LIMIT 10
 ```
 
-### 2. Everything consumed in 2025, by type
+### 2. Everything consumed in 2025, by type, with 2025's scores
 
 ```sql
-SELECT l.title, l.type, l.status, l.score
+SELECT l.title, l.type, l.status, ys.score
 FROM v_library l
+LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = 2025
 WHERE l.user_id = 1
   AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = 2025)
-ORDER BY l.type, l.score DESC NULLS LAST, l.title
+ORDER BY l.type, ys.score DESC NULLS LAST, l.title
 ```
 
 ### 3. The game backlog in priority order
