@@ -192,8 +192,8 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 	})
 }
 
-// PreviousPass is the latest live pass of the same entry and season that
-// comes before another, in the order the stats use (started, else
+// PreviousPass is the latest live pass of the same entry and season (or
+// of the whole show, for a season's pass) that comes before another, in the order the stats use (started, else
 // finished, then ID). Date is its finish, else its start; "" when it has
 // neither.
 type PreviousPass struct {
@@ -212,10 +212,10 @@ func previousPass(ctx context.Context, q interface {
 }, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
 	var d sql.NullString
 	err = q.QueryRowContext(ctx, `SELECT id, coalesce(finished, started) FROM v_passes
-		WHERE entry_id = ? AND season_work_id IS ? AND id != ?
-		  AND (coalesce(started, finished, ''), id) < (?, ?)
+		WHERE entry_id = ?1 AND (season_work_id IS ?2 OR (?2 IS NOT NULL AND season_work_id IS NULL)) AND id != ?3
+		  AND (coalesce(started, finished, ''), id) < (?4, ?3)
 		ORDER BY coalesce(started, finished, '') DESC, id DESC LIMIT 1`,
-		entryID, nullID(seasonID), passID, string(date), passID).Scan(&prev.ID, &d)
+		entryID, nullID(seasonID), passID, string(date)).Scan(&prev.ID, &d)
 	if errors.Is(err, sql.ErrNoRows) {
 		return prev, false, nil
 	}

@@ -1500,7 +1500,9 @@ more than once" counts it. It only means something on the first recorded
 pass of a work or season: saving a pass with an earlier one clears it,
 and the log sheet shows "A rewatch · last watched <date>" there instead
 of the checkbox, which invited marking every rewatch and counting it
-twice (2026-10-31).
+twice (2026-10-31) A whole-show pass is an earlier time for each of the
+show's seasons, but a season's pass isn't one for a whole-show pass
+(2026-12-04).
 
 ### 2026-10-23: Aliases can name groups
 Shorthand like "parents" or a friend-group code means several people, and
