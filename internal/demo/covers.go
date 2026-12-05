@@ -45,7 +45,7 @@ var demoCovers = map[string]coverShape{
 	"The Lighthouse Keeper": tmdbPoster, "Paper Moons": tmdbPoster, "A Quiet Orbit": tmdbPoster,
 	"Borrowed Summers": tmdbPoster, "The Glass Orchard": tmdbPoster, "Midnight Tram": tmdbPoster,
 	"Atlas of Rain": tmdbPoster, "The Last Projectionist": tmdbPoster, "Velvet Tide": tmdbPoster,
-	"Concrete Gardens": tmdbShort, "The Unfinished Map": tmdbPoster, "Ferryman's Song": tmdbPoster,
+	"Concrete Gardens": tmdbShort, "Kettle Weather": tmdbPoster, "The Unfinished Map": tmdbPoster, "Ferryman's Song": tmdbPoster,
 	"Return to the Glass Orchard": tmdbShort, "The Long Way Round": tmdbPoster, "Lantern Festival": tmdbPoster,
 	"Small Hours": squarish, // a custom work with a cover the user uploaded… or found
 	"Night Ferry": tmdbPoster, "The Borrowed Kitchen": tmdbPoster, "Dunes of Ash": tmdbShort, "The Tidewater Inn": tmdbPoster,
