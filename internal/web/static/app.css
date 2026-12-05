@@ -465,6 +465,9 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .item-section > :is(h2, .section-head, .heading-info) { margin-top: 0; margin-bottom: var(--s-3); }
 .item-section > .section-head a { margin-block: -9px; }
 .item-section > .heading-info > details:not([open]) > summary { margin-block: -11px; }
+/* An entry's empty sections, as one row of chips that open their forms. */
+.add-tray { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.add-tray .hint { margin: 0; }
 details.add-inline { display: flow-root; width: fit-content; }
 details.add-inline > summary { list-style: none; padding: 0; margin: 0; }
 details.add-inline > summary.chip.add { display: flex; width: fit-content; height: 34px; border-radius: 17px; margin: 0; }
