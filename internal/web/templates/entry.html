@@ -285,9 +285,9 @@
   <div class="people">
     {{range .}}
     <span class="removable">
-      {{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
+      <span class="person-x">{{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
+        <a class="x" href="/recommendations/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "recommendations.remove" (or .PersonName .FreeText)}}">{{icon "close"}}</a></span>
       {{if or .Date .Note}}<span class="muted">{{with .Date}}{{date .}}{{end}}{{if and .Date .Note}} · {{end}}{{.Note}}</span>{{end}}
-      <a class="x" href="/recommendations/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "recommendations.remove" (or .PersonName .FreeText)}}">{{icon "close"}}</a>
     </span>
     {{end}}
     {{template "add_recommendation" (dict "Label" (t "action.add_plus") "F" $f)}}

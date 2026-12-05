@@ -304,6 +304,12 @@ nav.tabs .side { display: none; }
   background: rgb(28 25 22 / 0.88); color: #f3eee8; font-size: 0.75rem; font-weight: 800;
 }
 .corner.rate { background: var(--accent); color: var(--accent-fg); font-size: 0.6875rem; }
+/* Home's last finished fill one row: six wide, four on a phone. */
+@media (max-width: 59.99rem) { .covers.recent > li:nth-child(n+5) { display: none; } }
+/* A cover row of any length (Best of) in even rows: on a phone three or
+   four across (6 is 3 + 3, 7 is 4 + 3), on a wide screen four to six. */
+.covers.balanced:has(> li:last-child:nth-child(-n+3)),
+.covers.balanced:has(> li:last-child:is(:nth-child(5), :nth-child(6), :nth-child(9))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .corner.status { font-size: 0.6875rem; font-weight: 600; color: #f3eee8; }
 
 /* Library: search, saved views, a toolbar, the filters in force. */
@@ -462,6 +468,13 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .av-1 { background: #2f5a5a; } .av-2 { background: #6a5440; } .av-3 { background: #3b4f6e; } .av-4 { background: #5c4a5e; }
 .av-5 { background: #4f5a36; } .av-6 { background: #6a4545; } .av-7 { background: #44505a; } .av-self { background: var(--accent); color: var(--accent-fg); }
 .removable { display: inline-flex; align-items: center; gap: 6px; }
+/* A person chip that can be taken off: the name opens them, the end
+   with the x removes them. */
+.person-x { display: inline-flex; align-items: center; height: 34px; border-radius: 17px; background: var(--surface); border: 1px solid var(--line); }
+.person-x > .person { height: 32px; border: 0; background: none; padding-right: var(--s-1); }
+.person-x > .x { width: 32px; height: 32px; margin-right: 1px; }
+.person-x > .x::before { inset: -6px -6px -6px 0; }
+.person-x > a.person::before { inset: -6px 0; }
 .x { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; color: var(--muted); background: transparent; position: relative; }
 .x::before { content: ""; position: absolute; inset: -7px; }
 .x svg.icon { width: 12px; height: 12px; stroke-width: 2.6; }
@@ -578,15 +591,22 @@ h2.label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .preview form .pair button { width: 100%; padding: 0 var(--s-2); }
 .pager { justify-content: center; }
 html.more-js .pager [rel=prev] { display: none; }
-/* Adding by hand: a bar that stays above the tab bar until it's opened. */
-#by-hand { margin-top: var(--s-6); }
-#by-hand:not([open]) > summary.by-hand-bar {
-  position: sticky; bottom: calc(var(--bar) + var(--s-2)); z-index: 2;
-  display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: var(--r-pill);
-  background: var(--nav); border: 1px solid var(--line-strong); color: var(--fg); box-shadow: var(--shadow-2); list-style: none;
+/* Adding by hand: a bar that stays above the tab bar until it's opened,
+   then grows into a card around the form, its title where it was. */
+#by-hand { margin-top: var(--s-6); border-radius: var(--r-pill); }
+#by-hand > summary.by-hand-bar {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 48px; border-radius: var(--r-pill);
+  color: var(--fg); list-style: none;
 }
 #by-hand > summary.by-hand-bar::-webkit-details-marker { display: none; }
-#by-hand[open] > summary.by-hand-bar { font-size: 1.125rem; color: var(--fg); margin-bottom: var(--s-3); list-style: none; }
+#by-hand > summary.by-hand-bar svg.icon { width: 18px; height: 18px; color: var(--muted); transition: transform 0.16s ease-out; }
+#by-hand[open] > summary.by-hand-bar svg.icon { transform: rotate(180deg); }
+#by-hand:not([open]) > summary.by-hand-bar {
+  position: sticky; bottom: calc(var(--bar) + var(--s-2)); z-index: 2;
+  background: var(--nav); border: 1px solid var(--line-strong); box-shadow: var(--shadow-2);
+}
+#by-hand[open] { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow-1); }
+#by-hand[open] > form { padding: var(--s-1) var(--s-4) var(--s-4); }
 .similar { padding: var(--s-3); }
 .similar .warn-title { display: flex; align-items: center; gap: var(--s-2); margin: 0; color: var(--warn-fg); font-weight: 700; }
 .similar .warn-title svg.icon { width: 18px; height: 18px; }
@@ -1304,9 +1324,23 @@ a.notice.not-this { margin-top: var(--s-6); }
   .sheet-body, .panel-foot { padding-bottom: var(--s-4); }
   /* More covers to a row. */
   .posters, .covers { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .covers.balanced:has(> li:last-child:is(:nth-child(-n+4), :nth-child(7), :nth-child(8))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .covers.balanced:has(> li:last-child:is(:nth-child(5), :nth-child(9), :nth-child(10))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .covers.balanced:has(> li:last-child:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
-/* With a mouse, or room to spare, a strip that would scroll sideways
-   wraps instead: a mouse has no swipe to reach what's past the edge. */
-@media (min-width: 60rem), (hover: hover) and (pointer: fine) {
-  nav.strip, .chips.type-strip { flex-wrap: wrap; overflow-x: visible; animation: none; mask-image: none; }
+/* A strip's arrows (app.js), for a mouse (one the device reports, or one
+   that moved): at each end it can scroll to. */
+.strip-wrap { position: relative; }
+.strip-arrow {
+  display: none; position: absolute; z-index: 1; top: 50%; translate: 0 -50%; width: 36px; height: 36px; min-height: 0; padding: 0;
+  align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); border-color: var(--line-strong);
+  color: var(--fg); box-shadow: var(--shadow-2);
+}
+.strip-arrow.prev { left: calc(-1 * var(--s-2)); }
+.strip-arrow.next { right: calc(-1 * var(--s-2)); }
+.strip-arrow svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
+.strip-arrow:hover { background: var(--raised); }
+html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .strip-arrow.next) { display: flex; }
+@media (hover: hover) and (pointer: fine) {
+  .strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .strip-arrow.next { display: flex; }
 }
