@@ -185,6 +185,13 @@ func TestEntriesAndPasses(t *testing.T) {
 	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10-20" {
 		t.Errorf("finished before start became %q", p.Finished)
 	}
+	// Notes are replaced when given, and kept when not.
+	note := "  Slow start, great ending "
+	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10", Notes: &note}))
+	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
+	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Notes != "Slow start, great ending" {
+		t.Errorf("notes %q", p.Notes)
+	}
 
 	check(t, s.TrashPass(ctx, u, p3))
 	if _, err := s.Pass(ctx, u, p3); !errors.Is(err, ErrNotFound) {

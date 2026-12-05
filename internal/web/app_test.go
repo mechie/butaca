@@ -191,8 +191,8 @@ func TestCoreLoop(t *testing.T) {
 	// Done + score from home: two taps.
 	passURL := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(home)
 	finish := c.get(passURL)
-	contains(t, "finish page", finish, "How was it?", `name="score" value="9"`)
-	if loc := c.post(passURL, form("score", "9")); loc != "/" {
+	contains(t, "finish page", finish, "How was it?", `name="score" value="9"`, `name="notes"`)
+	if loc := c.post(passURL, form("score", "9", "notes", "Loved the ending")); loc != "/" {
 		t.Errorf("after finish: %s", loc)
 	}
 	home = c.get("/")
@@ -200,7 +200,7 @@ func TestCoreLoop(t *testing.T) {
 	lacks(t, "home after finishing", home, "/finish")
 
 	item := c.get(entry)
-	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "Read Oct 2026")
+	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "Read Oct 2026", "Loved the ending")
 
 	// The second user sees none of it.
 	robin := c.as("robin@example.com")
