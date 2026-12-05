@@ -11,10 +11,10 @@
       <option value="">{{t "rate.any_year"}}</option>
       {{range $d.Years}}<option value="{{.}}"{{if eq . $f.Year}} selected{{end}}>{{.}}</option>{{end}}
     </select></label>
-  {{if not $f.Unscored}}<input type="hidden" name="unscored" value="0">{{end}}
+  <input type="hidden" name="unscored" value="0">
+  <label class="chip"><input type="checkbox" name="unscored" value="1"{{if $f.Unscored}} checked{{end}}><span>{{t "rate.unscored_only"}}</span></label>
   <button class="small" data-save>{{t "action.apply"}}</button>
 </form>
-{{if not $f.Unscored}}<p><a href="{{$d.UnscoredOnly}}">{{t "rate.unscored_only"}}</a></p>{{end}}
 
 {{with $d.Saved}}
 <p class="saved toast" role="status" data-toast>{{t "rate.saved" .Title .Score}}
