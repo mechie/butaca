@@ -192,7 +192,9 @@
   Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
     var form = b.form, timer, seq = 0;
     if (!form || !window.fetch) return;
-    form.addEventListener("change", function () {
+    var panel = b.closest(".panel");
+    var recount = function (ev) {
+      if (panel && !panel.contains(ev.target)) return;
       clearTimeout(timer);
       timer = setTimeout(function () {
         var q = new URLSearchParams(new FormData(form));
@@ -203,8 +205,11 @@
         }).then(function (text) {
           if (text && mine === seq) b.textContent = text;
         }).catch(function () {});
-      }, 200);
-    });
+      }, 250);
+    };
+    // Typed fields (years, scores) count as they're typed, not on leaving.
+    form.addEventListener("change", recount);
+    form.addEventListener("input", recount);
   });
   // Settings save as they change; their Save buttons are for pages
   // without JavaScript. A field that doesn't pass its own check (a
