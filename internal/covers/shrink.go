@@ -66,6 +66,9 @@ func Shrink(body []byte) (cover, thumb []byte, err error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrImage, err)
 	}
+	if img.Bounds().Empty() {
+		return nil, nil, fmt.Errorf("%w: no pixels in %v", ErrImage, img.Bounds())
+	}
 	if f >= 2 {
 		img = reduce(img, f)
 		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
