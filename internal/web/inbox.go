@@ -172,11 +172,7 @@ func (s *server) inboxSeriesTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if then != afterBacklog {
-		status := "in_progress"
-		if then == afterDone {
-			status = "done"
-		}
-		seeOther(w, r, s.entryURL(entryID)+"/log?"+url.Values{"status": {status}}.Encode())
+		seeOther(w, r, s.sheetURL(entryID, then, nil))
 		return
 	}
 	e, err := s.store.Entry(ctx, u, entryID)

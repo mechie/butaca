@@ -839,6 +839,12 @@ fieldset.date, fieldset.range { display: flex; gap: var(--s-2); align-items: cen
 fieldset.date label { flex-direction: row; }
 fieldset.date input[name$="_y"] { width: 5.5rem; }
 fieldset.date input[name$="_d"] { width: 4rem; }
+/* A pass's date and its Today switch: while it's on, the date is today's
+   and the picker under it is out of reach. */
+fieldset.date-field > legend { float: left; margin: 0; line-height: var(--tap); }
+fieldset.date-field > label.switch { float: right; flex-direction: row; align-items: center; gap: var(--s-2); min-height: var(--tap); }
+fieldset.date-field > fieldset.date { clear: both; transition: opacity 0.16s; }
+fieldset.date-field:has(> label [role=switch]:checked) > fieldset.date { opacity: 0.45; pointer-events: none; }
 fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }

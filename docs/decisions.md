@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-04: The log sheet starts on today, and Start asks less
+- **A pass's dates each have a Today switch.** On, it fills the picker
+  under it with today and greys it out in place (CSS alone; app.js also
+  makes it inert), so turning it off moves nothing on the page. The
+  server never reads the switch: what the picker shows is what's saved,
+  even for a sheet left open past midnight. It starts on for the date the
+  sheet was opened for (the start, or the finish when logging one done)
+  and off when editing. This replaces "today's month" as the default:
+  the done sheet and plays already default to the day.
+- **Start is its own sheet** (`/entries/{id}/start`): season, the start,
+  people, platform or format, hours only when they're known (Steam),
+  "seen before" and notes. A status, the finish, score, completion and
+  progress wait for the done sheet or the pass's edit; logging a pass
+  directly or editing one shows everything.
+- **Live events are never started**: their title page, Backlog and Home
+  offer "Log it", a sheet with one date and no status, ongoing, "seen
+  before" or recommender. A Start link to one opens that sheet.
+
 ### 2026-11-28: Series fill shared collections
 A book's Hardcover series and a film's TMDB collection (their IDs on
 works since M2) become shared collections, as AniList chains already did
@@ -1368,8 +1386,8 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   JavaScript. GET pages carry the zone they were drawn in (`data-tz`), and
   app.js redraws a page once when the zone just changed, e.g. after a
   flight. The server validates the zone with `time.LoadLocation`.
-- **Quick "done" sets the finish to this month**, the log sheet's default
-  precision, and keeps any score already given. A finish that would fall
+- **Quick "done" sets the finish to today** (the done sheet's date; this
+  month if none is sent), and keeps any score already given. A finish that would fall
   before the start falls back to the start date.
 - **Each custom add creates its own work.** Works are only shared once
   they come from a provider (M2); a duplicate title gets a warning.
@@ -1500,7 +1518,7 @@ more than once" counts it. It only means something on the first recorded
 pass of a work or season: saving a pass with an earlier one clears it,
 and the log sheet shows "A rewatch · last watched <date>" there instead
 of the checkbox, which invited marking every rewatch and counting it
-twice (2026-10-31) A whole-show pass is an earlier time for each of the
+twice (2026-10-31). A whole-show pass is an earlier time for each of the
 show's seasons, but a season's pass isn't one for a whole-show pass
 (2026-12-04).
 

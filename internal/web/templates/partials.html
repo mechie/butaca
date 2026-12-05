@@ -85,6 +85,23 @@ dict: Name, Label, Form, Page */}}
 {{define "date_input"}}
 <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
   <legend>{{t .Label}}</legend>
+  {{template "date_fields" .}}
+</fieldset>
+{{end}}
+
+{{/* A pass's date, with a Today switch that stands for today's date
+while it's on. dict: Name, Label, Form, Page */}}
+{{define "pass_date"}}
+<fieldset class="date-field">
+  <legend>{{t .Label}}</legend>
+  <label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="1" data-today="{{.Page.Today}}"{{if eq (.Form.Get (printf "%s_today" .Name)) "1"}} checked{{end}}></label>
+  <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
+    {{template "date_fields" .}}
+  </fieldset>
+</fieldset>
+{{end}}
+
+{{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
     <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
   <label><span class="sr">{{t "date.month"}}</span>
@@ -95,7 +112,6 @@ dict: Name, Label, Form, Page */}}
     </select></label>
   <label><span class="sr">{{t "date.day"}}</span>
     <input name="{{.Name}}_d" value="{{.Form.Get (printf "%s_d" .Name)}}" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" size="2" placeholder="{{t "date.day"}}"></label>
-</fieldset>
 {{end}}
 
 {{/* Score radio buttons 1–10 plus "none". dict: Name, Value */}}

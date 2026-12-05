@@ -217,15 +217,29 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	entry := s.entryURL(id)
-	switch then {
-	case afterStart:
-		seeOther(w, r, entry+"/log?status=in_progress")
-	case afterDone:
-		seeOther(w, r, entry+"/log?status=done")
-	default:
-		seeOther(w, r, entry)
+	if then == afterStart || then == afterDone {
+		seeOther(w, r, s.sheetURL(id, then, nil))
+		return
 	}
+	seeOther(w, r, s.entryURL(id))
+}
+
+// sheetURL is the sheet that then (afterStart or afterDone) opens on an
+// entry: starting a pass, or logging one finished. q carries what's
+// already known, such as a season or Steam's hours.
+func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
+	if q == nil {
+		q = url.Values{}
+	}
+	sheet := "/start"
+	if then == afterDone {
+		sheet = "/log"
+		q.Set("status", "done")
+	}
+	if len(q) == 0 {
+		return s.entryURL(entryID) + sheet
+	}
+	return s.entryURL(entryID) + sheet + "?" + q.Encode()
 }
 
 // addLocal is what Add finds in the library while a title is typed, as
@@ -707,6 +721,19 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 	}}, nil
 }
 
+// logPage is the page of the sheet that logs a new pass, or starts one.
+func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, error) {
+	title := "log.title"
+	if start {
+		title = "action.start"
+	}
+	p, err := s.passPage(r, e, title)
+	if err == nil {
+		p.Data["Start"] = start
+	}
+	return p, err
+}
+
 // defaultFormats are offered on the log sheet before the user has typed
 // any; they are stored as typed.
 var defaultFormats = map[string][]string{
@@ -727,7 +754,13 @@ func suggestions(defaults, used []string) []string {
 	return out
 }
 
-func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
+func (s *server) logForm(w http.ResponseWriter, r *http.Request)   { s.logSheet(w, r, false) }
+func (s *server) startForm(w http.ResponseWriter, r *http.Request) { s.logSheet(w, r, true) }
+
+// logSheet is the sheet that logs a new pass, or just the part of it
+// that starting one needs. A live event is never started: it's logged,
+// on one date.
+func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
@@ -738,16 +771,21 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p, err := s.passPage(r, e, "log.title")
+	live := e.Work.Type == "live_event"
+	start = start && !live
+	p, err := s.logPage(r, e, start)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// Defaults: this month, as a start or a finish depending on why the
-	// sheet was opened.
+	// Defaults: today, as a start or a finish depending on why the sheet
+	// was opened.
 	f := url.Values{}
 	status := r.URL.Query().Get("status")
-	if !inList(status, store.Statuses) {
+	switch {
+	case live:
+		status = "done"
+	case start || !inList(status, store.Statuses):
 		status = "in_progress"
 	}
 	f.Set("status", status)
@@ -758,12 +796,12 @@ func (s *server) logForm(w http.ResponseWriter, r *http.Request) {
 	if p := strings.TrimSpace(r.URL.Query().Get("platform")); p != "" && len(p) <= 40 {
 		f.Set("platform", p)
 	}
-	month := fuzzy.MonthOf(s.today(r))
+	date := "started"
 	if status == "done" || status == "dropped" {
-		dateForm(f, "finished", month)
-	} else {
-		dateForm(f, "started", month)
+		date = "finished"
 	}
+	f.Set(date+"_today", "1")
+	dateForm(f, date, fuzzy.DayOf(s.today(r)))
 	if season := r.URL.Query().Get("season"); season != "" {
 		f.Set("season", season)
 	} else if len(e.Seasons) > 0 {
@@ -795,7 +833,8 @@ func (s *server) previousPass(r *http.Request, p *page, entryID, seasonID, passI
 	return err
 }
 
-// passInput reads the log sheet.
+// passInput reads the log sheet. A date's Today switch only fills and
+// greys its picker: what the picker shows is what's saved.
 func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	started, err := formDate(f, "started")
 	if err != nil {
@@ -821,7 +860,10 @@ func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	}, nil
 }
 
-func (s *server) log(w http.ResponseWriter, r *http.Request) {
+func (s *server) log(w http.ResponseWriter, r *http.Request)   { s.logPass(w, r, false) }
+func (s *server) start(w http.ResponseWriter, r *http.Request) { s.logPass(w, r, true) }
+
+func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
@@ -833,10 +875,14 @@ func (s *server) log(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p, err := s.passPage(r, e, "log.title")
+	start = start && e.Work.Type != "live_event"
+	p, err := s.logPage(r, e, start)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if start {
+		r.PostForm.Set("status", "in_progress")
 	}
 	in, err := s.passInput(r.PostForm)
 	if err == nil {

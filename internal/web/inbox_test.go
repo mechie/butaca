@@ -68,7 +68,7 @@ func TestInboxNewSeasons(t *testing.T) {
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "Saltmarsh Radio", "S3 aired", "The Lamplighters", "S2 announced",
-		`href="/entries/`+c.id(radio)+`/log?status=in_progress&amp;season=`+c.id(rs[2])+`"`,
+		`href="/entries/`+c.id(radio)+`/start?season=`+c.id(rs[2])+`"`,
 		`action="/inbox/`+c.id(radio)+`/skip"`, `action="/inbox/`+c.id(lamps)+`/backlog"`)
 	lacks(t, "inbox without Steam", page, `href="/inbox?show=played"`)
 	if strings.Index(page, "Saltmarsh Radio") > strings.Index(page, "The Lamplighters") {

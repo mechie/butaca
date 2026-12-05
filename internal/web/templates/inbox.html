@@ -25,7 +25,7 @@
         <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "inbox.season" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "inbox.season" .Next.Number) (t "inbox.season" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
       </span>
       <div class="actions">
-        <a class="button small primary" href="/entries/{{pid .EntryID}}/log?status=in_progress&amp;season={{pid .Next.ID}}">{{t "inbox.start" (t "inbox.season" .Next.Number)}}</a>
+        <a class="button small primary" href="/entries/{{pid .EntryID}}/start?season={{pid .Next.ID}}">{{t "inbox.start" (t "inbox.season" .Next.Number)}}</a>
         <a class="button small" href="/entries/{{pid .EntryID}}/log?status=done&amp;season={{pid .Next.ID}}">{{t "inbox.watched"}}</a>
         {{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}
       </div>
