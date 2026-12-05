@@ -579,9 +579,16 @@ func (s *session) setToLoad(sel, value string) {
 }
 
 // setDate fills the fuzzy date input name inside the element scope;
-// empty parts are cleared.
+// empty parts are cleared. A pass's date has its Today switch turned off
+// first, as typing a date by hand needs.
 func (s *session) setDate(scope, name, y, m, d string) {
 	s.t.Helper()
+	args, _ := json.Marshal([]string{fmt.Sprintf("%s input[name=%s_today]", scope, name)})
+	step(s, "turn off "+name+"'s Today", chromedp.Evaluate[bool](`(([sel]) => {
+		const sw = document.querySelector(sel);
+		if (sw && sw.checked) sw.click();
+		return true;
+	})(`+string(args)+`)`))
 	s.set(fmt.Sprintf("%s input[name=%s_y]", scope, name), y)
 	s.set(fmt.Sprintf("%s select[name=%s_m]", scope, name), m)
 	s.set(fmt.Sprintf("%s input[name=%s_d]", scope, name), d)

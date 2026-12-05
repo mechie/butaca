@@ -159,15 +159,11 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	case afterBacklog:
 		redirect(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 	default:
-		status := "in_progress"
-		if then == afterDone {
-			status = "done"
-		}
-		q := url.Values{"status": {status}, "platform": {store.SteamPlatform}}
+		q := url.Values{"platform": {store.SteamPlatform}}
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
 		}
-		seeOther(w, r, s.entryURL(entryID)+"/log?"+q.Encode())
+		seeOther(w, r, s.sheetURL(entryID, then, q))
 	}
 }
 

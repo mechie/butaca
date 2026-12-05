@@ -131,8 +131,8 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 func TestHomeQuickDone(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Saltwater Static", "start", "")
-	if got := s.value(`input[name=status]:checked`); got != "in_progress" {
-		t.Errorf("log sheet status = %q, want in_progress", got)
+	if got := s.value(`input[type=hidden][name=status]`); got != "in_progress" {
+		t.Errorf("start sheet status = %q, want in_progress", got)
 	}
 	s.tapToLoad(saveForm)
 	id := s.entryID()
@@ -187,7 +187,7 @@ func TestPauseThenFinish(t *testing.T) {
 	if s.count(`form[action$="/status"]:has(input[name=status][value=in_progress]) button`) != 1 {
 		t.Error("a paused item offers no resume")
 	}
-	if n := s.count(`a[href$="/log?status=in_progress"]`); n != 0 {
+	if n := s.count(`a[href$="/start"]`); n != 0 {
 		t.Errorf("a paused item offers starting another pass (%d)", n)
 	}
 	s.tap(`.main-actions a.button[href^="/passes/"][href*="/finish?back="]`)
@@ -597,14 +597,13 @@ func TestTimeZoneFollowsDevice(t *testing.T) {
 		t.Errorf("play date default %q is today in the server's zone", got)
 	}
 
-	// The log sheet's finish defaults to this month on the device.
+	// The log sheet's finish defaults to today on the device.
 	s.addByHand("movie", "Dateline Drift", "done", "")
 	before = time.Now()
-	month := s.date("main", "finished")
+	finished := s.date("main", "finished")
 	after = time.Now()
-	want := func(t time.Time) [3]string { d := day(t.In(devLoc)); d[2] = ""; return d }
-	if month != want(before) && month != want(after) {
-		t.Errorf("log sheet finished default %q, want this month in %s (%q)", month, device, want(after))
+	if finished != day(before.In(devLoc)) && finished != day(after.In(devLoc)) {
+		t.Errorf("log sheet finished default %q, want today in %s (%q)", finished, device, day(after.In(devLoc)))
 	}
 }
 

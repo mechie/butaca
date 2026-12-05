@@ -124,11 +124,13 @@
       <button>{{t "action.pause"}}</button>
     </form>
     {{end}}
-  {{end}}{{else if .Data.Finished}}
-    <a class="button primary grow" href="{{$here}}/log?status=in_progress">{{t "action.start_again"}}</a>
+  {{end}}{{else if eq $type "live_event"}}
+    <a class="button primary grow" href="{{$here}}/log?status=done">{{icon "check"}}{{if .Data.Finished}}{{t "action.log_another"}}{{else}}{{t "action.log_it"}}{{end}}</a>
+  {{else if .Data.Finished}}
+    <a class="button primary grow" href="{{$here}}/start">{{t "action.start_again"}}</a>
     <a class="button" href="{{$here}}/log?status=done">{{t "action.log_another"}}</a>
   {{else}}
-    <a class="button primary grow" href="{{$here}}/log?status=in_progress">{{t "add.then_start"}}</a>
+    <a class="button primary grow" href="{{$here}}/start">{{t "add.then_start"}}</a>
     <a class="button" href="{{$here}}/log?status=done">{{t "add.then_done"}}</a>
   {{end}}
   </div>

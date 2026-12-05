@@ -16,7 +16,8 @@
       <span class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with $r.Recommenders}} · {{t "backlog.rec_by" .}}{{end}}</span>
     </span>
     <span class="trail">
-      <a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=in_progress">{{t "action.start"}}</a>
+      {{if eq $r.Type "live_event"}}<a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=done">{{t "action.log_it"}}</a>
+      {{else}}<a class="button small" href="/entries/{{pid $r.EntryID}}/start">{{t "action.start"}}</a>{{end}}
       <details class="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Title}}">{{icon "more"}}</summary>
         <div class="pop">
