@@ -2,9 +2,13 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/chromedp/chromedp"
 )
 
 // slowTMDB answers a movie search once release is closed.
@@ -50,5 +54,30 @@ func TestSlowSearchWithoutJS(t *testing.T) {
 	s.tapToLoad("[data-fallback] a")
 	if s.count(`[data-key="tmdb:101"]`) != 1 {
 		t.Errorf("no result after checking again")
+	}
+}
+
+// TestMoreResultsJoin: More results adds the next page under the first,
+// and the heading above them counts both pages.
+func TestMoreResultsJoin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var results []string
+		for i := 1; i <= 8; i++ {
+			results = append(results, fmt.Sprintf(`{"id":%d,"title":"Harbour %d","release_date":"2020-01-01"}`, 200+i, i))
+		}
+		_, _ = fmt.Fprintf(w, `{"page":1,"total_pages":1,"total_results":8,"results":[%s]}`, strings.Join(results, ","))
+	}))
+	t.Cleanup(srv.Close)
+	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+srv.URL))
+	s.open("/add?type=movie&q=harbour&src=tmdb")
+	const heading = "#search-results > h2"
+	s.wantContains(heading, "1–5 of 8")
+	s.tap(`a[data-more]`)
+	s.eventually("the second page", func(context.Context) bool { return s.count("#search-results [data-key]") == 8 })
+	s.wantContains(heading, "1–8 of 8")
+	if !step(s, "heading above the list", chromedp.Evaluate[bool](
+		`document.querySelector("#search-results > :first-child").matches("h2")`)) {
+		t.Error("the heading moved under the results")
 	}
 }

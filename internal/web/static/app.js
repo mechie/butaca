@@ -317,6 +317,9 @@
       var q = form.querySelector("input[name=q]");
       if (!q) return;
       live(q, form.dataset.local, "local", picked);
+      // Adding by hand takes the type picked here rather than asking again.
+      var ask = document.querySelector("#by-hand [data-type-hand]:not([data-invalid])");
+      if (ask && picked()) ask.hidden = true;
       form.addEventListener("change", function (ev) {
         if (ev.target.name === "type") retype(form, picked(), q);
         if (ev.target.name === "src") nameSources(form);
@@ -566,8 +569,8 @@
     if (!hand) return;
     hand.checked = true;
     hand.dispatchEvent(new Event("change", { bubbles: true }));
-    var name = document.querySelector("#by-hand [data-type-name]");
-    if (name) name.textContent = hand.parentNode.textContent.trim();
+    var ask = document.querySelector("#by-hand [data-type-hand]");
+    if (ask) ask.hidden = true;
   }
 
   // nameSources labels Add's provider menu: the first one ticked (none
@@ -635,7 +638,9 @@
   // page's, reporting whether both have them all. With add, a region's
   // list marked data-append keeps its rows (keyed by data-key) and gains
   // the new ones at the end, so nothing moves under a thumb about to tap;
-  // the rest of the region is redrawn after it.
+  // the rest of the region is redrawn around it, what's above the list
+  // staying above, and text marked data-joined reading as it should for
+  // the pages joined together.
   function redraw(doc, ids, add) {
     return ids.every(function (id) {
       var here = document.getElementById(id), there = doc.getElementById(id);
@@ -658,8 +663,16 @@
       each(here.children, function (c) {
         if (c !== list) c.remove();
       });
+      var above = true;
       each(there.children, function (c) {
-        if (c !== more) here.appendChild(document.adoptNode(c));
+        if (c === more) {
+          above = false;
+          return;
+        }
+        each(c.querySelectorAll("[data-joined]"), function (j) {
+          j.textContent = j.dataset.joined;
+        });
+        here.insertBefore(document.adoptNode(c), above ? list : null);
       });
       return true;
     });
