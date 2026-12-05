@@ -338,22 +338,16 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 // afterAdd goes where an add form's button says: logging it started or
 // finished, or to the entry (also when it was already there).
 func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Added, then string) {
-	entry := s.entryURL(added.EntryID)
-	log := entry + "/log?status="
+	if added.Existed || (then != afterStart && then != afterDone) {
+		seeOther(w, r, s.entryURL(added.EntryID))
+		return
+	}
+	q := url.Values{}
 	if added.Season != 0 {
 		// Picked by one of the show's seasons: log that one.
-		log = entry + "/log?season=" + s.IDs.Encode(added.Season) + "&status="
+		q.Set("season", s.IDs.Encode(added.Season))
 	}
-	switch {
-	case added.Existed:
-		seeOther(w, r, entry)
-	case then == afterStart:
-		seeOther(w, r, log+"in_progress")
-	case then == afterDone:
-		seeOther(w, r, log+"done")
-	default:
-		seeOther(w, r, entry)
-	}
+	seeOther(w, r, s.sheetURL(added.EntryID, then, q))
 }
 
 // addFetched adds a fetched provider work to the user's library, then

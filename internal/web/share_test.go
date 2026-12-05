@@ -168,7 +168,7 @@ func TestShareRecognized(t *testing.T) {
 	}
 	// Started from a share: logged as started, not in the backlog.
 	started := alexC.post("/share", form("source", "tmdb", "type", "show", "id", "201", "then", "start", "person", "Jo"))
-	if !strings.HasSuffix(started, "status=in_progress") {
+	if !strings.HasSuffix(started, "/start") {
 		t.Errorf("started share went to %s", started)
 	}
 	if n := count(t, d, `SELECT count(*) FROM library_entries WHERE in_backlog = 1`); n != 1 {

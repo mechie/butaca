@@ -13,7 +13,7 @@ import (
 // Home and the year page show one type at a time, from a strip of tabs.
 func TestTypeStrips(t *testing.T) {
 	c := newClient(t)
-	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/start")
 	c.post(book+"/log", form("status", "in_progress", "started_y", "2026"))
 	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
 	movie := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "done")), "/log?status=done")
@@ -40,7 +40,7 @@ func TestTypeStrips(t *testing.T) {
 // picked; "Unscored only" overrides the score range.
 func TestLibraryFiltersFitTypes(t *testing.T) {
 	c := newClient(t)
-	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/log?status=in_progress")
+	book := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "start")), "/start")
 	c.post(book+"/log", form("status", "in_progress", "started_y", "2026", "format", "audio"))
 
 	contains(t, "all types", c.get("/library"), `data-types="game">`)

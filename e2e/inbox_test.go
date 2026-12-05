@@ -8,7 +8,7 @@ import "testing"
 func TestInboxNewSeasons(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/inbox")
-	row := `li.row:has(a.button.primary[href*="/log?status=in_progress&season="])`
+	row := `li.row:has(a.button.primary[href*="/start?season="])`
 	if s.count(row) != 1 {
 		t.Fatalf("%d shows with a new season out, want 1", s.count(row))
 	}

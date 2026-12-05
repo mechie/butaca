@@ -5,7 +5,7 @@ import "testing"
 // Selectors for an item page's top actions (the div after the header).
 const (
 	topActions = `.main-actions`
-	startLink  = topActions + ` a.button.primary[href$="/log?status=in_progress"]`
+	startLink  = topActions + ` a.button.primary[href$="/start"]`
 	logDone    = topActions + ` a.button[href$="/log?status=done"]`
 	logPast    = `#watches .section-head a[href$="/log?status=done"]`
 	topDone    = topActions + ` a.button.primary[href^="/passes/"][href*="/finish?back="]`
@@ -42,6 +42,23 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	s.tapToLoad(startLink)
 	if s.count(repeatBox) != 0 || s.count(previous) != 1 {
 		t.Errorf("second log: repeat box %d, previous %d; want 0, 1", s.count(repeatBox), s.count(previous))
+	}
+	// Starting asks for no finish or score, and its date is today until
+	// Today is turned off; turned back on, the picker shows today again.
+	if n := s.count(`main input[name=finished_y], main input[name=score]`); n != 0 {
+		t.Errorf("the start sheet asks for a finish or score (%d)", n)
+	}
+	today := s.date("main", "started")
+	if s.count(`main fieldset.date[inert]`) != 1 {
+		t.Error("with Today on, the picker can still be reached")
+	}
+	s.setDate("main", "started", "2020", "3", "")
+	if s.count(`main fieldset.date[inert]`) != 0 {
+		t.Error("with Today off, the picker can't be reached")
+	}
+	s.tap(`main label.switch`)
+	if got := s.date("main", "started"); got != today {
+		t.Errorf("Today back on: picker shows %v, want %v", got, today)
 	}
 	s.tapToLoad(saveForm)
 

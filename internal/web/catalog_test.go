@@ -102,10 +102,10 @@ func TestSearchAndAdd(t *testing.T) {
 	contains(t, "no results", alexC.get("/add?type=movie&q=zzz"), "No results on")
 
 	loc := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start"))
-	if !strings.HasSuffix(loc, "/log?status=in_progress") {
+	if !strings.HasSuffix(loc, "/start") {
 		t.Fatalf("after add: %s", loc)
 	}
-	entry := strings.TrimSuffix(loc, "/log?status=in_progress")
+	entry := strings.TrimSuffix(loc, "/start")
 	item := alexC.get(entry)
 	contains(t, "item", item, "Paper Moons", "Lunas de Papel", "Season 1", "Season 2", "1 Apr 2022",
 		`href="https://www.themoviedb.org/tv/201"`, "View on TMDB", `<p class="description">Two sisters run a lighthouse.</p>`)
@@ -171,7 +171,7 @@ func TestCatalanTitles(t *testing.T) {
 		t.Errorf("searched in %v, want %v", src.langs, want)
 	}
 
-	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/log?status=in_progress")
+	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/start")
 	item := ca.get(entry)
 	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="other-titles">Northbound</p>`)
 	contains(t, "English item", en.get(entry), "<h1>Northbound</h1>")

@@ -129,7 +129,7 @@ func TestCoreFlowsWithoutJavaScript(t *testing.T) {
 	here := "/entries/" + id
 
 	s.open("/backlog")
-	s.tapToLoad(row(id) + ` a[href$="/log?status=in_progress"]`)
+	s.tapToLoad(row(id) + ` a[href$="/start"]`)
 	s.tapToLoad(saveForm)
 	s.wantText("header.item .tags-row .status", "In progress")
 

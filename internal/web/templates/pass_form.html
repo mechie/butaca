@@ -1,8 +1,8 @@
 {{define "content"}}
-{{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}
+{{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
 <p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
-<form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/log{{end}}" class="stack" data-task="page">
+<form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
@@ -12,6 +12,9 @@
     </select></label>
   {{end}}
 
+  {{if or $start $live}}
+  <input type="hidden" name="status" value="{{$f.Get "status"}}">
+  {{else}}
   <fieldset class="chips{{if eq .Field "status"}} invalid{{end}}">
     <legend>{{t "pass.status"}}</legend>
     {{$st := $f.Get "status"}}
@@ -19,15 +22,21 @@
   </fieldset>
   <label class="check"><input type="checkbox" name="ongoing" value="1"{{if eq ($f.Get "ongoing") "1"}} checked{{end}}>
     <span>{{t "pass.ongoing"}} <span class="muted">{{t "pass.ongoing_hint"}}</span></span></label>
+  {{end}}
 
-  {{template "date_input" dict "Name" "started" "Label" "pass.started" "Form" $f "Page" .}}
-  {{template "date_input" dict "Name" "finished" "Label" "pass.finished" "Form" $f "Page" .}}
+  {{if $live}}
+  {{range $k := list "started_y" "started_m" "started_d"}}{{with $f.Get $k}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
+  {{template "pass_date" dict "Name" "finished" "Label" "pass.date" "Form" $f "Page" .}}
+  {{else}}
+  {{template "pass_date" dict "Name" "started" "Label" "pass.started" "Form" $f "Page" .}}
+  {{if not $start}}{{template "pass_date" dict "Name" "finished" "Label" "pass.finished" "Form" $f "Page" .}}{{end}}
+  {{end}}
 
-  {{template "score_input" dict "Name" "score" "Value" ($f.Get "score")}}
+  {{if not $start}}{{template "score_input" dict "Name" "score" "Value" ($f.Get "score")}}{{end}}
 
   <label>{{t "pass.companions"}}
     <input name="companions" list="people" data-people="with" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
-  {{if not .Data.Pass}}
+  {{if not (or .Data.Pass $live)}}
   <label><span>{{t "pass.recommender"}} <span class="muted">{{t "form.optional"}}</span></span>
     <input name="recommender" list="people" data-people="recommended" value="{{$f.Get "recommender"}}" autocomplete="off"></label>
   {{end}}
@@ -36,20 +45,24 @@
   <label>{{t "pass.platform"}}
     <input name="platform" list="platforms" value="{{$f.Get "platform"}}" autocomplete="off"></label>
   <datalist id="platforms">{{range .Data.Platforms}}<option value="{{.}}">{{end}}</datalist>
+  {{if not $start}}
   <label{{if eq .Field "completion"}} class="invalid"{{end}}>{{t "pass.completion"}}
     <select name="completion">
       <option value="">—</option>
       {{$c := $f.Get "completion"}}
       {{range .Data.Completions}}<option value="{{.}}"{{if eq . $c}} selected{{end}}>{{t (printf "completion.%s" .)}}</option>{{end}}
     </select></label>
+  {{end}}
+  {{if or (not $start) ($f.Get "hours")}}
   <label{{if eq .Field "hours"}} class="invalid"{{end}}>{{t "pass.hours_label"}}
     <input name="hours" value="{{$f.Get "hours"}}" inputmode="decimal" autocomplete="off"></label>
+  {{end}}
   {{else if ne $type "board_game"}}
   <label>{{t "pass.format"}}
     <input name="format" list="formats" value="{{$f.Get "format"}}" autocomplete="off"></label>
   <datalist id="formats">{{range .Data.Formats}}<option value="{{.}}">{{end}}</datalist>
   {{end}}
-  {{if eq $type "live_event"}}
+  {{if $live}}
   <label>{{t "pass.venue"}}
     <input name="venue" value="{{$f.Get "venue"}}" autocomplete="off"></label>
   <label>{{t "pass.city"}}
@@ -58,19 +71,19 @@
   <label>{{t "pass.performers"}}
     <input name="performers" value="{{$f.Get "performers"}}" autocomplete="off"></label>
   {{end}}
-  {{if or (eq $type "book") (eq $type "comic") (eq $type "show") (eq $type "podcast") (eq $type "game")}}
+  {{if and (not $start) (or (eq $type "book") (eq $type "comic") (eq $type "show") (eq $type "podcast") (eq $type "game"))}}
   <label><span>{{t "pass.progress"}} <span class="muted">{{t "pass.progress_hint"}}</span></span>
     <input name="progress" value="{{$f.Get "progress"}}" autocomplete="off"></label>
   {{end}}
 
-  {{if not .Data.Previous}}
+  {{if not (or .Data.Previous $live)}}
   <label class="check"><input type="checkbox" name="is_repeat" value="1"{{if eq ($f.Get "is_repeat") "1"}} checked{{end}}> {{t "pass.is_repeat"}}</label>
   {{end}}
   <label>{{t "pass.notes"}}
     <textarea name="notes" rows="4">{{$f.Get "notes"}}</textarea></label>
 
   <div class="actions">
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
     <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
