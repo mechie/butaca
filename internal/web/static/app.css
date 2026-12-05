@@ -272,7 +272,8 @@ nav.tabs .side { display: none; }
 .ph > span { align-self: center; padding: 0 var(--s-2); color: var(--fg); font-size: 0.6875rem; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ph > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 .tile:has(.ph) { background: none; box-shadow: none; }
-.covers a:has(.corner) .ph > span { padding: 0 var(--s-1) 0 32px; text-align: left; }
+/* A title without a cover keeps to one line, clear of the badge. */
+.covers a:has(.corner) .ph > span { -webkit-line-clamp: 1; line-clamp: 1; margin-bottom: 16px; }
 .thumb.ph { --notch: 3px; display: grid; border-radius: var(--r-xs); }
 .thumb.ph::after { margin-top: -0.5px; border-top-width: 1px; }
 .tile .reveal { display: none; position: absolute; inset: 0; pointer-events: none; border-radius: var(--r-md); overflow: hidden; }
@@ -294,23 +295,30 @@ nav.tabs .side { display: none; }
   .tile:hover .tile-done { display: flex; animation: rise 0.16s ease-out; }
   .tile:hover .ph span { visibility: hidden; }
 }
-/* A strip of small covers with a corner badge: a score, Rate, a status. */
-.covers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.covers a { position: relative; display: block; border-radius: var(--r-sm); overflow: hidden; text-decoration: none; }
+/* A strip of small covers with a badge on each one's bottom edge: a
+   score, a place, Rate, a status. Half on the cover and half on the
+   page, ringed in the page's colour, it reads on any art. */
+.covers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4) 10px; }
+.covers a { position: relative; display: block; text-decoration: none; }
 .posters a { text-decoration: none; color: inherit; }
+.covers a > :is(img, .ph) { border-radius: var(--r-sm); }
+.covers a:has(.corner) { margin-bottom: 15px; }
+.covers a:has(.corner) + .cover-type { text-align: center; }
 .corner {
-  position: absolute; left: 4px; bottom: 4px; min-width: 22px; height: 22px; padding: 0 5px;
-  display: flex; align-items: center; justify-content: center; border-radius: 6px;
-  background: rgb(28 25 22 / 0.88); color: #f3eee8; font-size: 0.75rem; font-weight: 800;
+  position: absolute; left: 50%; bottom: -15px; transform: translateX(-50%);
+  min-width: 30px; max-width: calc(100% - var(--s-1)); height: 30px; padding: 0 7px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; border-radius: var(--r-pill);
+  background: var(--fg); color: var(--bg); box-shadow: 0 0 0 3px var(--bg);
+  font-size: 0.875rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.corner.rate { background: var(--accent); color: var(--accent-fg); font-size: 0.6875rem; }
+.corner.rate { display: block; line-height: 30px; text-align: center; background: var(--accent); color: var(--accent-fg); font-size: 0.75rem; }
+.corner.status { display: block; line-height: 30px; text-align: center; color: var(--bg); font-size: 0.75rem; font-weight: 600; }
 /* Home's last finished fill one row: six wide, four on a phone. */
 @media (max-width: 59.99rem) { .covers.recent > li:nth-child(n+5) { display: none; } }
 /* A cover row of any length (Best of) in even rows: on a phone three or
    four across (6 is 3 + 3, 7 is 4 + 3), on a wide screen four to six. */
 .covers.balanced:has(> li:last-child:nth-child(-n+3)),
 .covers.balanced:has(> li:last-child:is(:nth-child(5), :nth-child(6), :nth-child(9))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.corner.status { font-size: 0.6875rem; font-weight: 600; color: #f3eee8; }
 
 /* Library: search, saved views, a toolbar, the filters in force. */
 label.search {
