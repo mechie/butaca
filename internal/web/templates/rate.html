@@ -14,7 +14,7 @@
   {{if not $f.Unscored}}<input type="hidden" name="unscored" value="0">{{end}}
   <button class="small" data-save>{{t "action.apply"}}</button>
 </form>
-{{if not $f.Unscored}}<p class="muted">{{t "rate.rescoring"}} <a href="{{$d.UnscoredOnly}}">{{t "rate.unscored_only"}}</a></p>{{end}}
+{{if not $f.Unscored}}<p><a href="{{$d.UnscoredOnly}}">{{t "rate.unscored_only"}}</a></p>{{end}}
 
 {{with $d.Saved}}
 <p class="saved toast" role="status" data-toast>{{t "rate.saved" .Title .Score}}
