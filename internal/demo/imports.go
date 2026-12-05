@@ -255,6 +255,7 @@ func (sd *seeder) steam() {
 		{AppID: 3910012, Name: "Fog Lamp"},
 		{AppID: 3910013, Name: "Benchmark Utility", Minutes: 3, LastPlayed: ago(800)},
 		{AppID: 3910014, Name: "Pebble Kingdoms", Minutes: 1500, LastPlayed: ago(60)},
+		{AppID: 3910015, Name: "Kite Season", Minutes: 240, LastPlayed: ago(200)},
 	}
 	sd.do("syncing Steam", func() error { return s.SaveSteamGames(ctx, u, games, sd.now) })
 	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910010, 3910012, 3910013, 3910014}

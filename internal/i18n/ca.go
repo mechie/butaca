@@ -683,6 +683,7 @@ var ca = map[string]string{
 	"inbox.filter":            "Mostra",
 	"inbox.filter.all":        "Tot",
 	"inbox.filter.seasons":    "Novetats",
+	"inbox.filter.coming":     "Properament",
 	"inbox.filter.steam":      "Steam",
 	"inbox.new_seasons":       "Temporades noves",
 	"inbox.steam":             "De Steam",
