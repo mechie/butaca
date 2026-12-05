@@ -42,7 +42,8 @@ func TestCollections(t *testing.T) {
 	}
 	work := func(entry int64) int64 { return must[Entry](t)(s.Entry(ctx, u, entry)).Work.ID }
 	must[string](t)(s.SetCover(ctx, work(three), "end.jpg"))
-	if in := must[[]Collection](t)(s.WorkCollections(ctx, u, work(two))); !slices.Equal(in[0].Covers, []string{"end.jpg", "", ""}) {
+	if in := must[[]Collection](t)(s.WorkCollections(ctx, u, work(two))); !slices.Equal(in[0].Covers, []CollectionCover{
+		{"end.jpg", "book", "Orbit's End"}, {"", "book", "The Long Orbit"}, {"", "book", "The Short Orbit"}}) {
 		t.Errorf("covers %q, want the one there is, then a blank for each of the other two", in[0].Covers)
 	}
 	check(t, s.MoveInCollection(ctx, u, c, work(two), true))

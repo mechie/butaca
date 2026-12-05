@@ -525,8 +525,9 @@ a.rate-pill::before { content: ""; position: absolute; inset: -8px 0; }
 .seasons .announced .rank.num { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); }
 .seasons .announced .title { color: var(--muted); }
 .row > .cover-stack { grid-column: 3; grid-row: 1; display: flex; width: 60px; margin-right: var(--s-3); }
-.cover-stack .thumb { width: 28px; box-shadow: 0 0 0 2px var(--card); }
-.cover-stack span.thumb { box-shadow: 0 0 0 2px var(--card), inset 0 0 0 1px var(--line); }
+.cover-stack .thumb { position: relative; width: 28px; box-shadow: 0 0 0 2px var(--card); }
+.cover-stack .thumb:nth-child(1) { z-index: 2; }
+.cover-stack .thumb:nth-child(2) { z-index: 1; }
 .cover-stack .thumb + .thumb { margin-left: -12px; }
 .add-row { margin: var(--s-3) 0 0; }
 .add-row .chip.add { height: 34px; min-height: 0; margin: 0; padding: 0 var(--s-3); border-radius: 17px; font-weight: 600; }

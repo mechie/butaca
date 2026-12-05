@@ -39,7 +39,7 @@ Title (picks the shade) */}}
 
 {{define "collection_row"}}
 <li class="row">
-  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" dict "Cover" .}}{{end}}</span>{{end}}
+  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" dict "Cover" .Path "Type" .Type "Title" .Title}}{{end}}</span>{{end}}
   <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{template "collection_meta" .}}</span></span>
 </li>
 {{end}}
