@@ -395,6 +395,7 @@ type Finish struct {
 	Completion string
 	Format     string
 	Companions []string
+	Notes      *string
 }
 
 // FinishPass marks a pass done, as one change.
@@ -414,14 +415,20 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) erro
 		}
 		// Keep finished from landing before started (a pass started
 		// later this month, say): fall back to the start date.
+		var notes any
+		if f.Notes != nil {
+			notes = nullString(*f.Notes)
+		}
 		_, err := tx.ExecContext(ctx, `UPDATE passes SET status = 'done', ongoing = 0,
 			finished = CASE WHEN started IS NOT NULL
 				AND substr(?1, 1, min(length(started), length(?1))) < substr(started, 1, min(length(started), length(?1)))
 				THEN started ELSE ?1 END,
 			score = coalesce(?2, score), hours = coalesce(?3, hours),
 			completion = coalesce(?4, completion), format = coalesce(?5, format),
-			updated_at = `+nowSQL+` WHERE id = ?6`,
-			string(f.Finished), nullInt(f.Score), nullFloat(f.Hours), nullString(f.Completion), nullString(f.Format), id)
+			notes = CASE WHEN ?6 THEN ?7 ELSE notes END,
+			updated_at = `+nowSQL+` WHERE id = ?8`,
+			string(f.Finished), nullInt(f.Score), nullFloat(f.Hours), nullString(f.Completion), nullString(f.Format),
+			f.Notes != nil, notes, id)
 		if err != nil || len(f.Companions) == 0 {
 			return err
 		}

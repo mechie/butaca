@@ -16,7 +16,9 @@ owner, dataset or server are recorded privately, not here.
   people, platform or format, hours only when they're known (Steam),
   "seen before" and notes. A status, the finish, score, completion and
   progress wait for the done sheet or the pass's edit; logging a pass
-  directly or editing one shows everything.
+  directly or editing one shows everything. The done sheet has the
+  pass's notes too, filled in and editable, above the score: finishing
+  is when most notes get written.
 - **Live events are never started**: their title page, Backlog and Home
   offer "Log it", a sheet with one date and no status, ongoing, "seen
   before" or recommender. A Start link to one opens that sheet.

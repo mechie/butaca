@@ -30,6 +30,8 @@
     {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{if eq . "print" "ebook" "audio"}}{{t (printf "format.%s" .)}}{{else}}{{.}}{{end}}</span></label>{{end}}
   </fieldset>
   {{end}}
+  <label><span class="label">{{t "pass.notes"}}</span>
+    <textarea name="notes" rows="3">{{$p.Notes}}</textarea></label>
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">
