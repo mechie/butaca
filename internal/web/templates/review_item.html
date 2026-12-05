@@ -80,11 +80,10 @@
 {{end}}
 
 <section>
-  {{$keep := "review.keep_custom"}}{{$hint := "review.keep_custom_hint"}}
-  {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{$hint = "review.keep_tmdb_hint"}}{{end}}
+  {{$keep := "review.keep_custom"}}
+  {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{end}}
   <h2>{{t $keep}}</h2>
   <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack" data-task>
-    <p class="muted">{{t $hint}}</p>
     <button name="keep" value="1">{{t $keep}}</button>
   </form>
 </section>

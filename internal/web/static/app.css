@@ -495,25 +495,16 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 /* An item's sections: the same space above each heading and under it.
    Controls in a heading keep their tap height without stretching it. */
 .item-section { margin-top: var(--s-7); }
-.item-section > :is(h2, .section-head, .heading-info) { margin-top: 0; margin-bottom: var(--s-3); }
+.item-section > :is(h2, .section-head) { margin-top: 0; margin-bottom: var(--s-3); }
 .item-section > .section-head a { margin-block: -9px; }
-.item-section > .heading-info > details:not([open]) > summary { margin-block: -11px; }
 /* An entry's empty sections, as one row of chips that open their forms. */
 .add-tray { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.add-tray .hint { margin: 0; }
 details.add-inline { display: flow-root; width: fit-content; }
 details.add-inline > summary { list-style: none; padding: 0; margin: 0; }
 details.add-inline > summary.chip.add { display: flex; width: fit-content; height: 34px; border-radius: 17px; margin: 0; }
 details.add-inline[open] { width: auto; flex-basis: 100%; }
 :is(.rows, .cards) + details.add-inline { margin-top: var(--s-3); }
 details.add-inline > form { margin-top: var(--s-3); }
-.heading-info { display: flex; align-items: center; gap: 2px; margin: var(--s-7) 0 var(--s-3); flex-wrap: wrap; }
-.heading-info h2 { margin: 0; }
-details.info > summary { list-style: none; width: var(--tap); height: var(--tap); padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-details.info > summary::-webkit-details-marker { display: none; }
-details.info svg.icon { width: 18px; height: 18px; }
-details.info[open] { flex-basis: 100%; order: 3; }
-details.info[open] > summary { position: absolute; margin-left: calc(100% - var(--tap)); visibility: hidden; }
 .hint { margin: 0 0 var(--s-2); color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tiles strong.name { font-size: 1.0625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

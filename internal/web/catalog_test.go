@@ -133,7 +133,7 @@ func TestSearchAndAdd(t *testing.T) {
 	if shows != 1 || seasons != 2 {
 		t.Errorf("%d shows and %d seasons in the catalog, want 1 and 2", shows, seasons)
 	}
-	contains(t, "edit shared work", alexC.get(entry+"/edit"), "details come from a provider")
+	contains(t, "edit shared work", alexC.get(entry+"/edit"), "Details come from a provider")
 
 	// Provider errors leave adding by hand open.
 	src.err = provider.ErrUnavailable

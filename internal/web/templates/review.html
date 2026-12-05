@@ -14,7 +14,6 @@
 {{else if and .Data.CanMatch $failed}}
 <form method="post" action="/review/match" class="stack">
   <button>{{t "review.retry_failed"}}</button>
-  <p class="muted">{{tn "review.retry_failed_hint" $failed}}</p>
 </form>
 {{end}}
 </div>

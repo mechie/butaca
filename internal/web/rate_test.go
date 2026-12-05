@@ -32,7 +32,7 @@ func TestQuickRating(t *testing.T) {
 	log("book", "The Long Orbit", form("status", "dropped", "started_y", "2025"))
 	scored := log("book", "Orbit's End", form("status", "done", "finished_y", "2022", "score", "7"))
 
-	contains(t, "home", c.get("/"), "3 finished without a score", `href="/rate"`)
+	contains(t, "home", c.get("/"), "3 unscored", `href="/rate"`)
 	contains(t, "menu", c.get("/library"), `href="/rate"`)
 	contains(t, "year in review", c.get("/stats/2024"), `href="/rate?year=2024"`)
 
