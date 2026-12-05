@@ -68,7 +68,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	}
 
 	// A form on the page itself draws it again in place.
-	s.tap(`section:has([action="` + here + `/tags"]) summary`)
+	s.tap(`details:has(form[action="` + here + `/tags"]) > summary`)
 	s.typeIn(`input[name=tag]`, "cosy")
 	s.tapToLoad(`form[action="` + here + `/tags"] button`)
 	s.wantPlace("tagged", here, home+1)
