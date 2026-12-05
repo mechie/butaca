@@ -739,6 +739,7 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .row > .rank { grid-column: 2; grid-row: 1 / span 2; margin-right: var(--s-2); }
 .row > .thumb { grid-column: 3; grid-row: 1; margin-right: var(--s-3); }
 .results .row > .thumb { grid-row: 1 / span 4; align-self: start; }
+.results .row.trailing > :last-child { grid-row: 1 / span 4; }
 .row > :is(.score, .trail), .row.trailing > :last-child { grid-column: 5; grid-row: 1; margin-left: var(--s-3); align-self: center; }
 .trail { display: flex; align-items: center; gap: var(--s-1); }
 .row-main { display: flex; flex-direction: column; justify-content: center; }
