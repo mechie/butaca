@@ -32,18 +32,7 @@
     <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
     <nav aria-label="{{t "nav.more"}}">
       <span class="grab" aria-hidden="true"></span>
-      {{- with .Waiting.Review}}
-      <a href="/review" class="waiting">{{icon "link"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
-      {{- with .Waiting.Inbox}}
-      <a href="/inbox" class="waiting">{{icon "inbox"}}<span>{{t "inbox.title"}}</span><b class="count">{{.}}</b></a>{{end}}
-      {{- with .Waiting.Unscored}}
-      <a href="/rate" class="waiting">{{icon "star"}}<span>{{t "rate.title"}}</span><b class="count">{{.}}</b></a>{{end}}
-      {{- if not .Waiting.Inbox}}
-      <a href="/inbox"{{if .Waiting.Any}} class="split"{{end}}>{{icon "inbox"}}<span>{{t "inbox.title"}}</span></a>{{end}}
-      <a href="/people"{{if and .Waiting.Any .Waiting.Inbox}} class="split"{{end}}>{{icon "people"}}<span>{{t "people.title"}}</span></a>
-      <a href="/collections">{{icon "collections"}}<span>{{t "collections.title"}}</span></a>
-      <a href="/trash" class="split">{{icon "trash"}}<span>{{t "trash.title"}}</span></a>
-      <a href="/settings">{{icon "settings"}}<span>{{t "settings.title"}}</span></a>
+      {{- template "more_links" .}}
     </nav>
   </details>
   {{- end}}
@@ -61,12 +50,31 @@
 {{template "content" .}}
 </main>
 <nav class="tabs" aria-label="{{t "nav.main"}}">
+  <span class="wordmark side" aria-hidden="true">butaca</span>
   <a href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{icon "home"}}<span>{{t "nav.home"}}</span></a>
   <a href="/library"{{if eq .Nav "library"}} aria-current="page"{{end}}>{{icon "library"}}<span>{{t "nav.library"}}</span></a>
-  <a href="/add" class="add" aria-label="{{t "nav.add"}}"{{if eq .Nav "add"}} aria-current="page"{{end}}>{{icon "plus"}}</a>
+  <a href="/add" class="add" aria-label="{{t "nav.add"}}"{{if eq .Nav "add"}} aria-current="page"{{end}}>{{icon "plus"}}<span class="side">{{t "nav.add"}}</span></a>
   <a href="/backlog"{{if eq .Nav "backlog"}} aria-current="page"{{end}}>{{icon "backlog"}}<span>{{t "nav.backlog"}}</span></a>
   <a href="/stats"{{if eq .Nav "stats"}} aria-current="page"{{end}}>{{icon "stats"}}<span>{{t "nav.stats"}}</span></a>
+  {{/* Wide screens have room for the More menu's places in the rail. */}}
+  <div class="side more-links">{{template "more_links" .}}</div>
 </nav>
 </body>
 </html>
 {{end}}
+
+{{/* The places in More: what's waiting first, with counts, then the rest. */}}
+{{define "more_links"}}
+      {{- with .Waiting.Review}}
+      <a href="/review"{{if eq $.URL.Path "/review"}} aria-current="page"{{end}} class="waiting">{{icon "link"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      {{- with .Waiting.Inbox}}
+      <a href="/inbox"{{if eq $.URL.Path "/inbox"}} aria-current="page"{{end}} class="waiting">{{icon "inbox"}}<span>{{t "inbox.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      {{- with .Waiting.Unscored}}
+      <a href="/rate"{{if eq $.URL.Path "/rate"}} aria-current="page"{{end}} class="waiting">{{icon "star"}}<span>{{t "rate.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      {{- if not .Waiting.Inbox}}
+      <a href="/inbox"{{if eq $.URL.Path "/inbox"}} aria-current="page"{{end}}{{if .Waiting.Any}} class="split"{{end}}>{{icon "inbox"}}<span>{{t "inbox.title"}}</span></a>{{end}}
+      <a href="/people"{{if eq $.URL.Path "/people"}} aria-current="page"{{end}}{{if and .Waiting.Any .Waiting.Inbox}} class="split"{{end}}>{{icon "people"}}<span>{{t "people.title"}}</span></a>
+      <a href="/collections"{{if eq $.URL.Path "/collections"}} aria-current="page"{{end}}>{{icon "collections"}}<span>{{t "collections.title"}}</span></a>
+      <a href="/trash"{{if eq $.URL.Path "/trash"}} aria-current="page"{{end}} class="split">{{icon "trash"}}<span>{{t "trash.title"}}</span></a>
+      <a href="/settings"{{if eq $.URL.Path "/settings"}} aria-current="page"{{end}}>{{icon "settings"}}<span>{{t "settings.title"}}</span></a>
+{{- end}}
