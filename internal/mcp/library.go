@@ -215,8 +215,8 @@ func (l *Library) Tools() []Tool {
 		{
 			Name:  "year_summary",
 			Title: "A year in review",
-			Description: "What was consumed in a year: counts, status and average score per type, then each entry with its status, score, " +
-				"finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked).",
+			Description: "What was consumed in a year: counts, status and average score per type, then each entry with its status, its score in that year " +
+				"(the mean of that year's scored passes, per season for shows), finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked).",
 			InputSchema: object(map[string]any{
 				"year": map[string]any{"type": "integer"},
 				"type": typeProp,
@@ -718,12 +718,13 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
 		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
 		  WHERE r.user_id = ?2 AND r.year = ?1 AND r.entry_id IN (SELECT entry_id FROM y))
-		SELECT l.type, rk.pos, l.entry_id, `+l.title()+`, l.status, l.ongoing, l.score,
+		SELECT l.type, rk.pos, l.entry_id, `+l.title()+`, l.status, l.ongoing, ys.score,
 		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1),
 		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1)
 		FROM v_library l LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
+		LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?1
 		WHERE l.user_id = ?2 AND l.entry_id IN (SELECT entry_id FROM y) AND (?3 = '' OR l.type = ?3)
-		ORDER BY l.type, rk.pos NULLS LAST, l.score DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`,
+		ORDER BY l.type, rk.pos NULLS LAST, ys.score DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`,
 		a.Year, l.User.ID, a.Type)
 	if err != nil {
 		return "", err
@@ -735,7 +736,8 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		typ      string
 		rows     [][]string
 		statuses map[string]int
-		sum, n   int
+		sum      float64
+		n        int
 	}
 	var groups []*group
 	for _, r := range rows {
@@ -744,7 +746,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		}
 		g := groups[len(groups)-1]
 		g.statuses[status(r[4], "")]++
-		if s, err := strconv.Atoi(r[6]); err == nil {
+		if s, err := strconv.ParseFloat(r[6], 64); err == nil {
 			g.sum += s
 			g.n++
 		}
@@ -766,7 +768,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		}
 		b.WriteString(")")
 		if g.n > 0 {
-			fmt.Fprintf(&b, ", average score %.1f of %d scored", float64(g.sum)/float64(g.n), g.n)
+			fmt.Fprintf(&b, ", average score %.1f of %d scored", g.sum/float64(g.n), g.n)
 		}
 		b.WriteString("\n")
 	}
@@ -862,10 +864,10 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 	if err != nil {
 		return err
 	}
-	sum, n := 0, 0
+	sum, n := 0.0, 0
 	out := make([][]string, len(recs))
 	for i, r := range recs {
-		if s, err := strconv.Atoi(r[5]); err == nil {
+		if s, err := strconv.ParseFloat(r[5], 64); err == nil {
 			sum += s
 			n++
 		}
@@ -873,7 +875,7 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 	}
 	fmt.Fprintf(b, "recommended: %d", len(recs))
 	if n > 0 {
-		fmt.Fprintf(b, ", average score %.1f of %d scored", float64(sum)/float64(n), n)
+		fmt.Fprintf(b, ", average score %.1f of %d scored", sum/float64(n), n)
 	}
 	b.WriteString("\n")
 	if len(out) > 0 {

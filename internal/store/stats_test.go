@@ -205,8 +205,8 @@ func TestScoreStats(t *testing.T) {
 	if n != 10 || counts != [10]int{0, 0, 0, 0, 1, 1, 2, 3, 2, 1} {
 		t.Errorf("spread %v (%d)", counts, n)
 	}
-	if _, n, _ := s.ScoreSpread(ctx, 1, 2023); n != 2 {
-		t.Errorf("2023: %d scores", n)
+	if _, n, err := s.ScoreSpread(ctx, 1, 2023); err != nil || n != 2 {
+		t.Errorf("2023: %d scores, %v", n, err)
 	}
 	if _, n, _ := s.ScoreSpread(ctx, 2, 0); n != 1 {
 		t.Errorf("other user: %d scores", n)

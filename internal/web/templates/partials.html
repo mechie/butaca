@@ -12,7 +12,7 @@ a meta line with type, year and status; its score, if any, trails. */}}
   {{if .SeasonProgress}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
 </span>
 </span>
-{{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+{{with .Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
 {{end}}
 
 {{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
@@ -246,9 +246,9 @@ the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
   <li>
     <a href="/entries/{{pid .EntryID}}">
       {{template "poster" .}}
-      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{.Score}}{{end}}</span>
+      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{num .Score}}{{end}}</span>
       {{if $top.Ranked}}<span class="corner" aria-hidden="true">{{t "rank.number" $place}}</span>
-      {{- else if .Score}}<span class="corner" aria-hidden="true">{{.Score}}</span>{{end}}
+      {{- else if .Score}}<span class="corner" aria-hidden="true">{{num .Score}}</span>{{end}}
     </a>
     <span class="cover-type">{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
   </li>

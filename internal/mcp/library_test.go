@@ -175,11 +175,11 @@ func TestYearSummary(t *testing.T) {
 
 	got := call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false)
 	// The Long Orbit is ranked in 2024 but isn't in that year: not shown,
-	// and it takes no place.
+	// and it takes no place. Salt and Static has 2024's score, not 2026's.
 	want := "2024: 2 entries.\n" +
-		"book: 2 (done 1, dropped 1), average score 6.5 of 2 scored\n" +
+		"book: 2 (done 1, dropped 1), average score 6.0 of 2 scored\n" +
 		"\nbook:\nrank\tentry\ttitle\tstatus\tscore\tfinished\n" +
-		"1\t2\tSalt and Static\tdone\t8\t2024\n" +
+		"1\t2\tSalt and Static\tdone\t7\t2024\n" +
 		"2\t19\tLanterns at Sea\tdropped\t5\t\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
