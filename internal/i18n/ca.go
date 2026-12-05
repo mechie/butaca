@@ -154,7 +154,6 @@ var ca = map[string]string{
 	"add.on_source":           "A %s",
 	"add.range":               "%d–%d de %d",
 	"add.in_library_pill":     "Ja el tens",
-	"add.already_have":        "Ja és a la teva biblioteca · obre'l",
 	"add.similar":             "Semblants a la teva biblioteca",
 
 	"provider.tmdb":           "TMDB",

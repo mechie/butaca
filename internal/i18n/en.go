@@ -158,7 +158,6 @@ var en = map[string]string{
 	"add.on_source":           "On %s",
 	"add.range":               "%d–%d of %d",
 	"add.in_library_pill":     "In library",
-	"add.already_have":        "Already in your library · open it",
 	"add.similar":             "Similar in your library",
 
 	"provider.tmdb":           "TMDB",
