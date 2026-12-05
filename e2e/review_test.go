@@ -107,7 +107,7 @@ func TestReviewQueue(t *testing.T) {
 		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "Matched: 1")
 	})
 	s.open("/")
-	s.tapToLoad(`main a.notice[href="/review"]`)
+	s.tapToLoad(`main .nudge a[href="/review"]`)
 
 	// Paper Moons: pick the 2022 show of the two candidates.
 	links := step(s, "review links", chromedp.Evaluate[[][]string](

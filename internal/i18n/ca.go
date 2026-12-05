@@ -126,6 +126,7 @@ var ca = map[string]string{
 	"home.unscored.one":        "%d acabat sense puntuació",
 	"home.unscored.other":      "%d acabats sense puntuació",
 	"home.rate":                "Puntua",
+	"home.review":              "Revisa",
 
 	"add.title":               "Afegeix",
 	"add.type":                "Tipus",
@@ -782,8 +783,8 @@ var ca = map[string]string{
 	"review.move.about":              "Es va afegir des de TMDB, però l'anime ve d'AniList. Tria'n l'entrada d'AniList per moure-la-hi; el teu historial es manté.",
 	"review.keep_tmdb":               "Deixa-la a TMDB",
 	"review.keep_tmdb_hint":          "Es queda com està i no es tornarà a proposar.",
-	"review.notice.one":              "Cal revisar %d títol importat.",
-	"review.notice.other":            "Cal revisar %d títols importats.",
+	"review.notice.one":              "Cal revisar %d títol importat",
+	"review.notice.other":            "Cal revisar %d títols importats",
 
 	// Plays and Share
 	"plays.how":          "Com ha anat",

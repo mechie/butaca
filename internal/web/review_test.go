@@ -110,7 +110,7 @@ func TestReviewQueue(t *testing.T) {
 	// Northbound matched on its own and Paper Moons by a pick; Iron
 	// Garden found nothing; the books and the board game have no provider
 	// here.
-	contains(t, "home", alexC.get("/"), `href="/review"`, "4 imported titles need a look.")
+	contains(t, "home", alexC.get("/"), `href="/review"`, "4 imported titles need a look")
 	lacks(t, "robin's home", robin.get("/"), "need a look")
 	list := alexC.get("/review")
 	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>4</strong>",

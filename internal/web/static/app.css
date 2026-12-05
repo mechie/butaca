@@ -50,6 +50,8 @@
   --c-live_event: light-dark(#6250d6, #9085e9);
   --c-board_game: light-dark(#e34948, #e66767);
   --c-other: light-dark(#8a8178, #8f877f);
+  /* How much of its type's colour a ticket without a cover takes. */
+  --ph-mix: 26%;
   /* The illustrations' own colours (templates/art.html). */
   --art-shade: light-dark(#861a2d, #d4566c);
   --art-paper: light-dark(#fffdf9, #f6f1e9);
@@ -237,28 +239,38 @@ nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav),
 .tile .art { display: block; border-radius: var(--r-md); overflow: hidden; }
 .tile .art::before { content: none; }
 .posters img, .covers img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; background: var(--card); }
-/* A title without a cover: a blank upright ticket, its type's glyph
-   over the perforation and, under it, the title (a tile) or a dot in
-   the type's colour (a row's thumb). The notches are holes cut by a
-   mask, so the ticket sits on the page and on a card alike; without
-   mask support it has none. */
+/* A title without a cover: an upright ticket tinted with its type's
+   colour (in one of five shades picked by the title, so neighbours look
+   apart), its type's glyph over the perforation and, under it, the
+   title (a tile) or a dot in the type's colour (a row's thumb). The
+   notches are holes cut by a mask, so the ticket sits on the page and
+   on a card alike; without mask support it has none. */
 .ph {
   --notch: 7px;
+  --tone: var(--c, var(--c-other));
   position: relative; display: grid; grid-template-rows: 18fr 7fr; justify-items: center; align-items: center;
   width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: inherit;
-  background: var(--card); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted);
+  background: color-mix(in oklab, var(--tone) var(--ph-mix), var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 40%, var(--card));
+  color: color-mix(in oklab, var(--tone) 70%, var(--fg));
   -webkit-mask: radial-gradient(circle at 0 72%, transparent var(--notch), #000 calc(var(--notch) + 0.5px)), radial-gradient(circle at 100% 72%, transparent var(--notch), #000 calc(var(--notch) + 0.5px));
   -webkit-mask-composite: source-in;
   mask: radial-gradient(circle at 0 72%, transparent var(--notch), #000 calc(var(--notch) + 0.5px)), radial-gradient(circle at 100% 72%, transparent var(--notch), #000 calc(var(--notch) + 0.5px));
   mask-composite: intersect;
 }
-.ph::after { content: ""; position: absolute; top: 72%; left: 14%; right: 14%; margin-top: -1px; border-top: 2px dotted var(--line-strong); }
+.ph::after { content: ""; position: absolute; top: 72%; left: 14%; right: 14%; margin-top: -1px; border-top: 2px dotted color-mix(in oklab, var(--tone) 45%, var(--card)); }
+@supports (color: oklch(from red l c h)) {
+  .ph.v1 { --tone: oklch(from var(--c, var(--c-other)) l c calc(h + 14)); }
+  .ph.v2 { --tone: oklch(from var(--c, var(--c-other)) l c calc(h - 14)); }
+  .ph.v3 { --tone: oklch(from var(--c, var(--c-other)) calc(l + 0.1) calc(c * 0.8) h); }
+  .ph.v4 { --tone: oklch(from var(--c, var(--c-other)) calc(l - 0.12) c h); }
+}
 .ph > svg.icon { width: 40%; height: auto; stroke-width: 1.6; }
 .ph > span { align-self: center; padding: 0 var(--s-2); color: var(--fg); font-size: 0.6875rem; font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ph > i { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--c-other)); }
+.ph > i { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 .tile:has(.ph) { background: none; box-shadow: none; }
 .covers a:has(.corner) .ph > span { padding: 0 var(--s-1) 0 32px; text-align: left; }
-.thumb.ph { --notch: 3px; display: grid; border-radius: var(--r-xs); background: var(--card); }
+.thumb.ph { --notch: 3px; display: grid; border-radius: var(--r-xs); }
 .thumb.ph::after { margin-top: -0.5px; border-top-width: 1px; }
 .tile .reveal { display: none; position: absolute; inset: 0; pointer-events: none; border-radius: var(--r-md); overflow: hidden; }
 .tile .fade { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 62%; }
@@ -686,7 +698,7 @@ ol.backlog .row-main > .title { display: -webkit-box; -webkit-line-clamp: 2; lin
   display: block; width: var(--thumb-row); height: auto; aspect-ratio: 2 / 3; flex: none;
   border-radius: var(--r-xs); background: var(--surface); object-fit: cover;
 }
-span.thumb { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+span.thumb:not(.ph) { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .card, .pass { padding: 14px var(--s-4); }
 .card { display: block; background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-1); margin-bottom: var(--s-3); }
 .pass { border-bottom: 1px solid var(--line); }

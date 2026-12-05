@@ -1,7 +1,7 @@
 {{/* A library row's head: its cover, its title linked to the item, and
 a meta line with type, year and status; its score, if any, trails. */}}
 {{define "row_head"}}
-{{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+{{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
 <span class="row-main">
 <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta">
@@ -18,13 +18,13 @@ a meta line with type, year and status; its score, if any, trails. */}}
 {{/* A 2:3 cover for a tile: the thumbnail where it's small, the cover
 where it's wider (desktop), or a blank ticket with the type's glyph
 and the title. Anything with CoverPath, Type and Title. */}}
-{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="ph c-{{.Type}}" aria-hidden="true">{{typeIcon .Type}}<span>{{.Title}}</span></span>{{end}}{{end}}
+{{define "poster"}}{{with .CoverPath}}<img src="/covers/{{thumb .}}" srcset="/covers/{{thumb .}} 160w, /covers/{{.}} 400w" sizes="(min-width: 600px) 12rem, 34vw" alt="" loading="lazy" width="160" height="240">{{else}}<span class="ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<span>{{.Title}}</span></span>{{end}}{{end}}
 
 {{/* A row's 2:3 cover thumbnail; without a cover, a blank ticket with
 the type's glyph and colour, or a plain frame when no type is given.
-dict: Cover, Type */}}
+dict: Cover, Type, Title (picks the ticket's shade) */}}
 {{define "thumb"}}{{if .Cover}}<img class="thumb" src="/covers/{{thumb .Cover}}" alt="" loading="lazy" width="40" height="60">
-{{- else if .Type}}<span class="thumb ph c-{{.Type}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>
+{{- else if .Type}}<span class="thumb ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>
 {{- else}}<span class="thumb"></span>{{end}}{{end}}
 
 {{/* A collection's row: a stack of its covers, its name and progress. */}}
@@ -316,7 +316,7 @@ Winner, Score. */}}
 <ul class="rows">
   {{range .}}
   <li class="row">
-    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type}}
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
     <span class="row-main">
       <a class="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
       <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>

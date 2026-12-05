@@ -130,6 +130,7 @@ var en = map[string]string{
 	"home.unscored.one":        "%d finished without a score",
 	"home.unscored.other":      "%d finished without a score",
 	"home.rate":                "Rate",
+	"home.review":              "Review",
 
 	"add.title":               "Add",
 	"add.type":                "Type",
@@ -783,8 +784,8 @@ var en = map[string]string{
 	"review.move.about":              "Added from TMDB, but anime come from AniList. Pick its AniList entry to move it there; your history stays.",
 	"review.keep_tmdb":               "Keep it on TMDB",
 	"review.keep_tmdb_hint":          "It stays as it is and won't be suggested again.",
-	"review.notice.one":              "%d imported title needs a look.",
-	"review.notice.other":            "%d imported titles need a look.",
+	"review.notice.one":              "%d imported title needs a look",
+	"review.notice.other":            "%d imported titles need a look",
 
 	// Plays and Share
 	"plays.how":          "How it went",

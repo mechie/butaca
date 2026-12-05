@@ -10,7 +10,7 @@
   {{range $i, $r := .Data.Rows}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
     <span class="rank">{{add $i 1}}</span>
-    {{template "thumb" dict "Cover" $r.CoverPath "Type" $r.Type}}
+    {{template "thumb" dict "Cover" $r.CoverPath "Type" $r.Type "Title" $r.Title}}
     <span class="row-main">
       <a class="title" href="/entries/{{pid $r.EntryID}}">{{$r.Title}}</a>
       <span class="meta">{{typ $r.Type}}{{with $r.ReleaseYear}} · {{.}}{{end}}{{with $r.Recommenders}} · {{t "backlog.rec_by" .}}{{end}}</span>

@@ -33,7 +33,7 @@
     <nav aria-label="{{t "nav.more"}}">
       <span class="grab" aria-hidden="true"></span>
       {{- with .Waiting.Review}}
-      <a href="/review" class="waiting">{{icon "search"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
+      <a href="/review" class="waiting">{{icon "link"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
       {{- with .Waiting.Inbox}}
       <a href="/inbox" class="waiting">{{icon "inbox"}}<span>{{t "inbox.title"}}</span><b class="count">{{.}}</b></a>{{end}}
       {{- with .Waiting.Unscored}}
