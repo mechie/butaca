@@ -104,8 +104,13 @@ func (sd *seeder) movies() {
 	// Given up on.
 	sd.catalog(tmdbWork{ID: 910011, Title: "Concrete Gardens", Released: sd.date(1, 15), IMDb: "tt9100011",
 		Overview: "An architect's last building, told by the people who live in it."}.movie(), false)
-	sd.pass(sd.entries["Concrete Gardens"], store.PassInput{Status: "dropped", Started: sd.day(80), Progress: "45 min",
+	sd.pass(sd.entries["Concrete Gardens"], store.PassInput{Status: "dropped", Started: sd.day(35), Progress: "45 min",
 		Notes: "Not in the mood."})
+	// Finished lately and not scored yet: home's Recently finished shows
+	// Rate on its cover, beside a score and the one given up.
+	kettle, _ := sd.catalog(tmdbWork{ID: 910023, Title: "Kettle Weather", Released: sd.date(0, 120), IMDb: "tt9100023",
+		Overview: "Two neighbours who have never spoken share a radiator through one long winter."}.movie(), false)
+	sd.done(kettle, 20, 0)
 
 	// An anime film picked from TMDB: the daily job offers to move it to
 	// AniList (imports.go, matches).
