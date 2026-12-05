@@ -16,13 +16,13 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 :root {
   --bg: light-dark(#f6f1e9, #33302c);
-  --surface: light-dark(#fffdf9, #3d3934);
-  --card: light-dark(#fffdf9, #423d38);
-  --raised: light-dark(#ffffff, #4a443e);
+  --surface: light-dark(#fffdf9, #403b36);
+  --card: light-dark(#fffdf9, #47423c);
+  --raised: light-dark(#ffffff, #4f4943);
   --sheet: light-dark(#fffdf9, #3a3632);
   --nav: light-dark(#fffdf9, #2b2825);
-  --line: light-dark(#ddd3c6, #4e4842);
-  --line-strong: light-dark(#cfc3b4, #5e5750);
+  --line: light-dark(#ddd3c6, #57514a);
+  --line-strong: light-dark(#cfc3b4, #665e56);
   --fg: light-dark(#1f1a16, #f3eee8);
   --muted: light-dark(#5c5148, #c9bfb5);
   --accent: light-dark(#a8233a, #f0788c);
@@ -37,7 +37,7 @@
   --warn-soft: light-dark(#fbf0d9, #4a3d2c);
   --warn-line: light-dark(#e2c48a, #7a6334);
   --warn-fg: light-dark(#6e4f12, #f6dfa8);
-  --danger: light-dark(#a3202f, #ff9aa4);
+  --danger: light-dark(#a3202f, #ffa1aa);
   --scrim: light-dark(rgb(31 26 22 / 0.45), rgb(15 13 11 / 0.62));
   /* One colour per work type in charts, in a fixed order checked for
      colour-blind contrast between neighbours; "other" is grey. */
@@ -55,7 +55,7 @@
   /* The illustrations' own colours (templates/art.html). */
   --art-shade: light-dark(#861a2d, #d4566c);
   --art-paper: light-dark(#fffdf9, #f6f1e9);
-  --art-floor: light-dark(#eadfd0, #3d3934);
+  --art-floor: light-dark(#eadfd0, #403b36);
   --art-gold: light-dark(#b88a2a, #e3bf6a);
   --art-chair: light-dark(#e4d8c6, #f6f1e9);
   --art-chair-shade: light-dark(#cfc3b4, #e4d8c6);
@@ -64,7 +64,7 @@
   /* Two shadows, built from colours so light-dark() can pick them. */
   --hl: light-dark(transparent, rgb(255 255 255 / 0.05));
   --sh-a: light-dark(rgb(60 40 20 / 0.08), transparent);
-  --sh-b: light-dark(transparent, rgb(0 0 0 / 0.22));
+  --sh-b: light-dark(transparent, rgb(0 0 0 / 0.3));
   --sh-c: light-dark(rgb(60 40 20 / 0.06), transparent);
   --shadow-1: inset 0 1px 0 var(--hl), 0 1px 2px var(--sh-a), 0 2px 8px var(--sh-b), 0 4px 14px var(--sh-c);
   --shadow-2: 0 6px 20px light-dark(rgb(60 40 20 / 0.18), rgb(0 0 0 / 0.35));
@@ -72,6 +72,8 @@
   --r-xs: 5px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-sheet: 20px; --r-pill: 999px;
   --radius: var(--r-md);
   --tap: 44px;
+  /* The bottom bar's height; wide screens have a rail instead. */
+  --bar: calc(76px + env(safe-area-inset-bottom));
   --icon: 22px;
   --thumb-row: 40px;
   --font-sans: Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -83,7 +85,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0 auto;
   max-width: 40rem;
-  padding: 0 var(--s-4) calc(76px + var(--s-6) + env(safe-area-inset-bottom));
+  padding: 0 var(--s-4) calc(var(--bar) + var(--s-6));
   font-family: var(--font-sans);
   font-size: 0.9375rem;
   line-height: 1.45;
@@ -200,7 +202,7 @@ form.done > button.link { align-self: center; }
 nav.tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
   display: flex; justify-content: space-around; align-items: center;
-  height: calc(76px + env(safe-area-inset-bottom)); padding: 0 var(--s-1) calc(var(--s-2) + env(safe-area-inset-bottom));
+  height: var(--bar); padding: 0 var(--s-1) calc(var(--s-2) + env(safe-area-inset-bottom));
   background: var(--nav); border-top: 1px solid var(--line);
 }
 nav.tabs a {
@@ -216,6 +218,7 @@ nav.tabs a.add svg.icon {
   background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-2);
 }
 nav.tabs a.add[aria-current="page"] svg.icon { box-shadow: 0 0 0 3px var(--nav), 0 0 0 5px var(--accent); }
+nav.tabs .side { display: none; }
 
 /* A section's heading with its "See all ›" link. */
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: var(--s-7) calc(-1 * var(--s-2)) var(--s-3) 0; }
@@ -572,7 +575,7 @@ html.more-js .pager [rel=prev] { display: none; }
 /* Adding by hand: a bar that stays above the tab bar until it's opened. */
 #by-hand { margin-top: var(--s-6); }
 #by-hand:not([open]) > summary.by-hand-bar {
-  position: sticky; bottom: calc(76px + env(safe-area-inset-bottom) + var(--s-2)); z-index: 2;
+  position: sticky; bottom: calc(var(--bar) + var(--s-2)); z-index: 2;
   display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: var(--r-pill);
   background: var(--nav); border: 1px solid var(--line-strong); color: var(--fg); box-shadow: var(--shadow-2); list-style: none;
 }
@@ -1078,7 +1081,7 @@ select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px
 .rate-card .rate-ask { grid-column: 1 / -1; margin-top: var(--s-3); }
 .rate-card > blockquote.notes, .rate-card > .people { grid-column: 1 / -1; }
 .rate-pick {
-  position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 1;
+  position: sticky; bottom: var(--bar); z-index: 1;
   background: var(--bg); padding: var(--s-2) 0; display: flex; flex-direction: column; gap: var(--s-2);
 }
 .rate-pick form { display: flex; flex-direction: column; gap: var(--s-2); }
@@ -1090,7 +1093,7 @@ select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px
 main > .toast, .saved.toast { margin: 0 0 var(--s-3); }
 /* app.js floats a page's toast above the tab bar, then lets it go. */
 main > .toast.float {
-  position: fixed; z-index: 4; left: var(--s-4); right: var(--s-4); bottom: calc(76px + env(safe-area-inset-bottom) + var(--s-2));
+  position: fixed; z-index: 4; left: var(--s-4); right: var(--s-4); bottom: calc(var(--bar) + var(--s-2));
   max-width: 28rem; margin: 0 auto; transition: opacity 0.2s, translate 0.2s;
 }
 main > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
@@ -1250,3 +1253,54 @@ a.notice.not-this { margin-top: var(--s-6); }
 .whole-show .rank.num svg.icon { width: 18px; height: 18px; }
 .split-source { border-bottom: 0; }
 .split-seasons { display: flex; flex-direction: column; gap: var(--s-1); }
+
+/* Wide screens: the bar becomes a rail down the left with every place
+   (More's too), the page a wider column beside it, and sheets open as
+   dialogs in the middle. */
+@media (min-width: 60rem) {
+  :root { --bar: 0px; --rail: 15rem; }
+  body { max-width: none; margin: 0; padding: 0 var(--s-7) var(--s-7) calc(var(--rail) + var(--s-7)); }
+  header.top, main { max-width: 52rem; margin-left: auto; margin-right: auto; }
+  header.top .more, header.top > .wordmark { display: none; }
+  nav.tabs {
+    right: auto; top: 0; width: var(--rail); height: auto; overflow-y: auto;
+    flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 2px;
+    padding: var(--s-5) var(--s-3); border-top: 0; border-right: 1px solid var(--line);
+  }
+  nav.tabs .side { display: flex; }
+  nav.tabs a {
+    flex: none; max-width: none; min-height: var(--tap); flex-direction: row; justify-content: flex-start; gap: var(--s-3);
+    padding: 0 var(--s-3); border-radius: var(--r-md); color: var(--fg); font-size: 0.9375rem; font-weight: 600;
+  }
+  nav.tabs a > span { flex: 1; }
+  nav.tabs a:hover { background: var(--surface); }
+  nav.tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 700; }
+  nav.tabs .wordmark { order: -2; display: block; margin: 0 0 var(--s-5); padding: 0 var(--s-3); }
+  nav.tabs .wordmark::before { content: none; }
+  nav.tabs a.add {
+    order: -1; width: auto; min-height: 48px; margin-bottom: var(--s-4); justify-content: center;
+    border-radius: var(--r-pill); background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-2);
+  }
+  nav.tabs a.add > span { flex: none; }
+  nav.tabs a.add svg.icon, nav.tabs a.add[aria-current="page"] svg.icon { width: 20px; height: 20px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  nav.tabs a.add:hover { background: var(--accent); filter: brightness(1.08); }
+  nav.tabs a.add[aria-current="page"] { box-shadow: 0 0 0 3px var(--nav), 0 0 0 5px var(--accent); }
+  nav.tabs .more-links { flex-direction: column; gap: 2px; margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+  nav.tabs .more-links a.split { margin-top: var(--s-4); }
+  nav.tabs .more-links a.waiting svg.icon { color: var(--accent); }
+  nav.tabs .more-links .count { min-width: 22px; height: 22px; font-size: 0.75rem; }
+  main > .toast.float { left: calc(var(--rail) + var(--s-4)); }
+  /* Sheets as dialogs, in the middle of the screen. */
+  .sheet, .sheet-menu[open] > .panel {
+    inset: 0; margin: auto; height: fit-content; max-width: 34rem; max-height: 85dvh; border-radius: var(--r-sheet);
+  }
+  .sheet .grab, .sheet-menu .grab { display: none; }
+  .sheet-body, .panel-foot { padding-bottom: var(--s-4); }
+  /* More covers to a row. */
+  .posters, .covers { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+/* With a mouse, or room to spare, a strip that would scroll sideways
+   wraps instead: a mouse has no swipe to reach what's past the edge. */
+@media (min-width: 60rem), (hover: hover) and (pointer: fine) {
+  nav.strip, .chips.type-strip { flex-wrap: wrap; overflow-x: visible; animation: none; mask-image: none; }
+}

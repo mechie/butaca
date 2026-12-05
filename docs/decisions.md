@@ -3,6 +3,24 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-05: Wide screens get a rail; the inbox previews its sections
+- **From 60rem the bottom bar is a rail** down the left: Add first, the
+  four places, then More's places with their counts (one template,
+  `more_links`, draws both), so the header's ⋯ goes. The page is a
+  52rem column beside it, poster grids take six across, and sheets open
+  as dialogs in the middle (Material's navigation drawer for expanded
+  widths). Chip strips wrap there and wherever the pointer is a mouse,
+  which can't swipe to what's past the edge.
+- **The inbox's All shows three rows a section** with "See all N ›" to
+  the section's tab; New, Upcoming and Steam tabs carry counts. Upcoming
+  (announced or dated seasons and series entries) left New's tab.
+- **Coverless tickets take their type's colour**, in one of five shades
+  (hue ±14°, lighter, darker) picked by a hash of the title, so a row of
+  them doesn't read as one block. Relative colour syntax; without it,
+  the type's own tint.
+- **An entry's empty sections fold** into one row of dashed chips at the
+  end; a section with something in it keeps its heading.
+
 ### 2026-12-04: The log sheet starts on today, and Start asks less
 - **A pass's dates each have a Today switch.** On, it fills the picker
   under it with today and greys it out in place (CSS alone; app.js also
