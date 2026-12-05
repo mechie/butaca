@@ -1,0 +1,12 @@
+These images are copied from the Go project's test data, under its
+BSD-style licence (https://go.dev/LICENSE; Copyright 2009 The Go Authors):
+
+  progressive.jpeg        go/src/image/testdata/video-001.q50.420.progressive.jpeg
+  progressive-gray.jpeg   go/src/image/testdata/video-005.gray.q50.progressive.jpeg
+  cmyk.jpeg               go/src/image/testdata/video-001.cmyk.jpeg
+  restart-markers.jpeg    go/src/image/testdata/video-001.restart2.jpeg
+  interlaced.gif          go/src/image/testdata/video-001.interlaced.gif
+  interlaced.png          go/src/image/png/testdata/gray-gradient.interlaced.png
+  lossy.webp              golang.org/x/image/testdata/blue-purple-pink.lossy.webp
+  lossy-alpha.webp        golang.org/x/image/testdata/yellow_rose.lossy-with-alpha.webp
+  lossless.webp           golang.org/x/image/testdata/blue-purple-pink.lossless.webp
