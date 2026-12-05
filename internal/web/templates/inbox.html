@@ -20,7 +20,7 @@
   <ul class="rows">
     {{range .}}
     <li class="row">
-      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "inbox.season" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "inbox.season" .Next.Number) (t "inbox.season" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
@@ -41,7 +41,7 @@
   <ul class="rows">
     {{range .}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{t "inbox.series_out" (date $e.Release)}}{{with .More}} · {{tn "inbox.series_more" .}}{{end}} · {{.Name}}</span>
@@ -98,7 +98,7 @@
   <ul class="rows">
     {{range $d.Coming}}{{$s := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" .CoverPath "Type" .Type}}
+      {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "inbox.season" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "inbox.season" $s.Number)}}{{end}}</span>
@@ -108,7 +108,7 @@
     {{end}}
     {{range $d.SeriesComing}}{{$e := .Next}}
     <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type}}
+      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
       <span class="row-main">
         <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
         <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}} · {{.Name}}</span>

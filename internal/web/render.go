@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"io/fs"
 	"math"
@@ -74,6 +75,7 @@ var funcStubs = template.FuncMap{
 	"add":       func(a, b int) int { return a + b },
 	"sub":       func(a, b int) int { return a - b },
 	"hue":       func(id int64) int64 { return id % 8 },
+	"shade":     shade,
 	"initial": func(name string) string {
 		for _, r := range name {
 			return strings.ToUpper(string(r))
@@ -527,4 +529,12 @@ func (s *server) today(r *http.Request) time.Time {
 		return now.In(loc)
 	}
 	return now
+}
+
+// shade picks one of a ticket's five shades for a title, the same one
+// each time, so titles without covers side by side look apart.
+func shade(title string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(title))
+	return h.Sum32() % 5
 }

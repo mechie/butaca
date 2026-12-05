@@ -4,7 +4,7 @@
 {{with .Data.Entry}}
 <article class="card match">
   <div class="sheet-head">
-    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type}}
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
     <div>
       <h2>{{.Work.Shown}}</h2>
       {{with .Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
