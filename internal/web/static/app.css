@@ -311,8 +311,11 @@ nav.tabs .side { display: none; }
   background: var(--fg); color: var(--bg); box-shadow: 0 0 0 3px var(--bg);
   font-size: 0.875rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.corner.rate { display: block; line-height: 30px; text-align: center; background: var(--accent); color: var(--accent-fg); font-size: 0.75rem; }
-.corner.status { display: block; line-height: 30px; text-align: center; color: var(--bg); font-size: 0.75rem; font-weight: 600; }
+/* A word (Rate, a status) may run into the gap beside its cover. */
+.corner:is(.rate, .status) { display: block; max-width: calc(100% + var(--s-2)); padding: 0 6px; line-height: 30px; text-align: center; font-size: 0.6875rem; }
+.corner.rate { background: var(--accent); color: var(--accent-fg); }
+.corner.status { color: var(--bg); font-weight: 600; }
+.corner.status::before { display: none; }
 /* Home's last finished fill one row: six wide, four on a phone. */
 @media (max-width: 59.99rem) { .covers.recent > li:nth-child(n+5) { display: none; } }
 /* A cover row of any length (Best of) in even rows: on a phone three or

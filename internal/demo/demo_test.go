@@ -167,6 +167,9 @@ var features = []struct{ name, query string }{
 	{"a paused pass", `SELECT count(*) FROM v_passes WHERE status = 'paused'`},
 	{"more stalled passes than Stats lists at first", `SELECT count(*) >= 5 FROM v_passes WHERE status = 'paused' AND CAST(substr(started, 1, 4) AS INT) <= (SELECT max(CAST(substr(started, 1, 4) AS INT)) FROM v_passes) - 3`},
 	{"a pass given up", `SELECT count(*) FROM v_passes WHERE status = 'dropped'`},
+	{"home's last four finished hold a score, Rate and a pass given up", `SELECT count(DISTINCT CASE WHEN status = 'dropped' THEN 'status'
+		WHEN score IS NULL THEN 'rate' ELSE 'score' END) = 3 FROM (SELECT status, score FROM v_passes WHERE status IN ('done', 'dropped')
+		ORDER BY coalesce(finished, started) DESC LIMIT 4)`},
 	{"an unscored finished pass (for /rate)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND score IS NULL`},
 	{"a flagged rewatch", `SELECT count(*) FROM v_passes WHERE is_repeat`},
 	{"a recorded rewatch", `SELECT count(*) FROM v_library WHERE repeated AND pass_count > 1`},
