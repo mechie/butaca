@@ -524,11 +524,31 @@ a.rate-pill { position: relative; text-decoration: none; }
 a.rate-pill::before { content: ""; position: absolute; inset: -8px 0; }
 .seasons .announced .rank.num { background: transparent; border: 1px dashed var(--line-strong); color: var(--muted); }
 .seasons .announced .title { color: var(--muted); }
-.row > .cover-stack { grid-column: 3; grid-row: 1; display: flex; width: 60px; margin-right: var(--s-3); }
-.cover-stack .thumb { position: relative; width: 28px; box-shadow: 0 0 0 2px var(--card); }
-.cover-stack .thumb:nth-child(1) { z-index: 2; }
-.cover-stack .thumb:nth-child(2) { z-index: 1; }
-.cover-stack .thumb + .thumb { margin-left: -12px; }
+/* A collection's hand: its first work in front, the next two fanned
+   behind it, all sized from the card's width (--w). The front casts a
+   blurred shadow sideways onto them, in its cover's tint (the SVG's
+   color attribute) or its type's colour. */
+.hand { --w: 28px; position: relative; flex: none; width: calc(var(--w) * 2.5); height: calc(var(--w) * 1.9); }
+.row > .hand { grid-column: 3; grid-row: 1; margin-right: var(--s-3); }
+.hand > :is(.thumb, .cast) { position: absolute; left: 50%; bottom: 0; width: var(--w); margin-left: calc(var(--w) / -2); transform-origin: 50% 150%; }
+.hand > .thumb { box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+.hand > :nth-child(2) { z-index: 2; }
+.hand > .cast {
+  z-index: 1; width: calc(var(--w) + 5px); height: calc(var(--w) * 1.5); margin-left: calc(var(--w) / -2 - 2.5px); bottom: -1.5px;
+  overflow: visible; filter: blur(2px); opacity: 0.6;
+}
+.cast:not([color]) { color: var(--c); }
+.cast rect { fill: color-mix(in oklab, currentColor 55%, light-dark(#3a2a1a, #000)); }
+.hand.n3 > :nth-child(3) { transform: translateX(calc(var(--w) * -0.32)) rotate(-18deg); }
+.hand.n3 > :nth-child(4) { transform: translateX(calc(var(--w) * 0.32)) rotate(18deg); }
+.hand.n2 > :nth-child(2) { transform: translateX(calc(var(--w) * 0.2)) rotate(9deg); }
+.hand.n2 > .cast { transform: translateX(calc(var(--w) * 0.2 - 3px)) rotate(9deg); }
+.hand.n2 > :nth-child(3) { transform: translateX(calc(var(--w) * -0.2)) rotate(-11deg); }
+/* A collection's page: its hand, larger, left of its name. */
+.heading .named { display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-2); }
+/* Its outer cards swing past its box: room for them. */
+.heading .named .hand { --w: 44px; margin: 0 0 calc(var(--w) * 0.3) calc(var(--w) * 0.25); }
+.heading .named .meta { margin: var(--s-1) 0 0; }
 .add-row { margin: var(--s-3) 0 0; }
 .add-row .chip.add { height: 34px; min-height: 0; margin: 0; padding: 0 var(--s-3); border-radius: 17px; font-weight: 600; }
 

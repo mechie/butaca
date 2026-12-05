@@ -32,14 +32,20 @@ a dot in its colour. dict: Class (the cover's own: thumb, cover…), Type,
 Title (picks the shade) */}}
 {{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
 
-{{/* A collection's row: a stack of its covers, its name and progress. */}}
 {{/* A collection's kind, or the provider a shared one (always a series)
    comes from, and the user's progress through it. */}}
 {{define "collection_meta"}}{{with .Source}}{{t (printf "provider.%s" .)}}{{else}}{{t (printf "collection.kind.%s" .Kind)}}{{end}} · {{t "collections.progress" .Done .Total}}{{end}}
 
+{{/* A collection's works fanned like a hand of cards, the first in front
+   casting a shadow in its cover's tint (its type's colour without one). */}}
+{{define "hand"}}<span class="hand n{{len .}}" aria-hidden="true">
+{{- with index . 0}}<svg class="cast c-{{.Type}}"{{with tint .Path}} color="{{.}}"{{end}} viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false"><rect width="1" height="1" rx="0.1"/></svg>{{end}}
+{{- range .}}{{template "thumb" dict "Cover" .Path "Type" .Type "Title" .Title}}{{end}}</span>{{end}}
+
+{{/* A collection's row: its hand, its name and progress. */}}
 {{define "collection_row"}}
 <li class="row">
-  {{with .Covers}}<span class="cover-stack" aria-hidden="true">{{range .}}{{template "thumb" dict "Cover" .Path "Type" .Type "Title" .Title}}{{end}}</span>{{end}}
+  {{with .Covers}}{{template "hand" .}}{{end}}
   <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{template "collection_meta" .}}</span></span>
 </li>
 {{end}}

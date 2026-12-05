@@ -144,7 +144,7 @@ func TestCollections(t *testing.T) {
 
 	s.tapToLoad(`a.title[href="` + here + `"]`)
 	s.wantText("header.top h1", "Lantern Cycle")
-	s.wantText("main p.meta", "Series · 1 of 3 done")
+	s.wantText("header.top p.meta", "Series · 1 of 3 done")
 	order := func(want ...string) {
 		t.Helper()
 		if got := s.texts(`main ol.rows li.row a.title`); !slices.Equal(got, want) {
@@ -165,14 +165,14 @@ func TestCollections(t *testing.T) {
 	order("The Lantern Road", "The Last Lamp", "The Ember Gate")
 	s.tapToLoad(`li.row:has(a.title[href="/entries/` + first + `"]) form[action$="/remove"] button`)
 	order("The Last Lamp", "The Ember Gate")
-	s.wantText("main p.meta", "Series · 1 of 2 done")
+	s.wantText("header.top p.meta", "Series · 1 of 2 done")
 
 	// Rename and change the kind.
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
 	s.set(`form[action="`+here+`/edit"] select[name=kind]`, "franchise")
 	s.tapToLoad(`form[action="` + here + `/edit"] button.primary`)
 	s.wantText("header.top h1", "Lantern Saga")
-	s.wantText("main p.meta", "Franchise · 1 of 2 done")
+	s.wantText("header.top p.meta", "Franchise · 1 of 2 done")
 
 	// The removed book no longer lists it; the others do.
 	s.open("/entries/" + first)
@@ -203,7 +203,7 @@ func TestCollections(t *testing.T) {
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] button.primary`)
 	s.wantText("header.top h1", "Rainy Day Picks")
-	s.wantText("main p.meta", "Collection · 0 of 0 done")
+	s.wantText("header.top p.meta", "Collection · 0 of 0 done")
 }
 
 func TestPeopleMergeAndRecommendations(t *testing.T) {
