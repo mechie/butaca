@@ -176,7 +176,7 @@ var ca = map[string]string{
 	"provider.failed":         "La cerca no ha funcionat. Afegeix-ho a mà o torna-ho a provar més tard.",
 	"provider.parked":         "aturat després d'errors repetits",
 
-	"about.data_sources": "Les metadades i les portades provenen de:",
+	"about.data_sources": "Metadades i portades via:",
 	"about.no_providers": "No hi ha cap proveïdor configurat: tot s'afegeix a mà.",
 	"about.tmdb":         "Aquest producte utilitza l'API de TMDB, però TMDB no l'avala ni el certifica.",
 
@@ -365,7 +365,6 @@ var ca = map[string]string{
 	"collections.no_works":       "Encara és buida. Afegeix-hi títols des de les seves pàgines.",
 	"collections.not_in_library": "no és a la teva biblioteca",
 	"collections.number":         "Núm. %s",
-	"collections.following":      "Les novetats apareixen a la safata.",
 	"collections.muted":          "Has deixat de seguir-ne les novetats.",
 	"collections.follow":         "Torna a seguir-la",
 	"collection.kind.series":     "Saga",
@@ -457,7 +456,7 @@ var ca = map[string]string{
 	"people.recommended.other":      "%d recomanacions",
 	"people.together.one":           "%d en companyia",
 	"people.together.other":         "%d en companyia",
-	"people.recommended_heading":    "El que t'ha recomanat",
+	"people.recommended_heading":    "Recomanacions",
 	"people.together_heading":       "En companyia",
 	"people.average":                "Puntuació mitjana %s en %d puntuats",
 	"people.none":                   "Encara res.",
@@ -466,7 +465,6 @@ var ca = map[string]string{
 	"people.merge_button":           "Fusiona",
 	"people.delete":                 "Elimina aquesta persona",
 	"confirm.title":                 "Ho confirmes?",
-	"confirm.trash_note":            "Va a la paperera, des d'on es pot recuperar.",
 	"confirm.delete_entry":          "Elimina",
 	"confirm.delete_pass":           "Elimina aquesta vegada de",
 	"confirm.delete_activity":       "Vols eliminar aquesta data?",
@@ -652,8 +650,8 @@ var ca = map[string]string{
 	"rank.add":                   "Afegeix al rànquing",
 	"rank.remove":                "Treu",
 
-	"settings.export_json": "Un fitxer JSON",
-	"settings.export_csv":  "Fitxers CSV, un per taula (zip)",
+	"settings.export_json": "JSON",
+	"settings.export_csv":  "CSV (zip)",
 
 	"steam.settings":         "Steam",
 	"steam.disabled":         "La sincronització amb Steam està desactivada: el servidor necessita una clau de l'API web de Steam (STEAM_API_KEY).",
