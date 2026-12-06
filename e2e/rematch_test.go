@@ -24,7 +24,8 @@ func TestFixMatch(t *testing.T) {
 	if v := s.value(`input[name=q]`); v != "Northbound" {
 		t.Errorf("the search starts with %q", v)
 	}
-	// Searching redraws only the results; the current work has no pick.
+	// Searching redraws only the results; the current work, which has no
+	// cover, offers only to get one.
 	step(s, "mark the page", chromedp.Evaluate[bool](`window.kept = true`))
 	s.set(`input[name=q]`, "ferry")
 	s.tap(`form[data-swap] button.primary`)
@@ -34,8 +35,8 @@ func TestFixMatch(t *testing.T) {
 	if !step(s, "check the page", chromedp.Evaluate[bool](`window.kept === true`)) {
 		t.Error("searching loaded the whole page")
 	}
-	if n := s.count(`[data-key="tmdb:101"] form`); n != 0 {
-		t.Error("the current work can be picked")
+	if n := s.count(`[data-key="tmdb:101"] form input[name=work][value="101"]`); n != 1 {
+		t.Errorf("the current work has %d forms to get its cover", n)
 	}
 	s.wantText(`[data-key="tmdb:101"] .trail`, "Matched now")
 
