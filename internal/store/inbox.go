@@ -15,10 +15,11 @@ type NewSeasons struct {
 }
 
 type NewSeason struct {
-	ID      int64
-	Number  int
-	Title   string
-	Release fuzzy.Date
+	ID         int64
+	Number     int
+	Title      string
+	Release    fuzzy.Date
+	unreleased bool
 }
 
 // NewSeasons lists the user's shows with new seasons: those with seasons
@@ -40,7 +41,7 @@ func (s *Store) NewSeasons(ctx context.Context, userID int64, today fuzzy.Date) 
 	cands, err := queryList(ctx, s.DB, func(r scanner) (candidate, error) {
 		var c candidate
 		var rel, fin string
-		row, err := scanRow(extraScan{r, []any{&c.season.ID, &c.season.Number, &c.season.Title, &rel, &fin, &c.skipped, &c.known}})
+		row, err := scanRow(extraScan{r, []any{&c.season.ID, &c.season.Number, &c.season.Title, &rel, &c.season.unreleased, &fin, &c.skipped, &c.known}})
 		c.row, c.season.Release, c.since = row, fuzzy.Date(rel), fuzzy.Date(fin)
 		if len(c.skipped) >= 10 {
 			if seen := fuzzy.Date(c.skipped[:10]); c.since == "" || c.since.Before(seen) {
@@ -48,7 +49,7 @@ func (s *Store) NewSeasons(ctx context.Context, userID int64, today fuzzy.Date) 
 			}
 		}
 		return c, err
-	}, `SELECT `+rowColumns(ctx)+`, se.id, se.sort_index, `+shownTitle(ctx, "se")+`, coalesce(se.release_date, ''),
+	}, `SELECT `+rowColumns(ctx)+`, se.id, se.sort_index, `+shownTitle(ctx, "se")+`, coalesce(se.release_date, ''), `+unreleasedSQL("se")+`,
 			coalesce(l.last_finished, (SELECT substr(max(p.created_at), 1, 10) FROM v_passes p
 				WHERE p.entry_id = l.entry_id AND p.status = 'done'), ''),
 			coalesce(e.news_seen_at, ''), se.created_at
@@ -65,7 +66,7 @@ func (s *Store) NewSeasons(ctx context.Context, userID int64, today fuzzy.Date) 
 	}
 	var out []NewSeasons
 	for _, c := range cands {
-		aired := c.season.Release != "" && !today.Before(c.season.Release)
+		aired := !c.season.unreleased && c.season.Release != "" && !today.Before(c.season.Release)
 		if aired && !c.since.Before(c.season.Release) || !aired && c.skipped != "" && c.known <= c.skipped {
 			continue
 		}
