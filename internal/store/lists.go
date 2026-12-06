@@ -390,6 +390,15 @@ func (s *Store) Formats(ctx context.Context, userID int64) ([]string, error) {
 	return s.distinctPassField(ctx, userID, "format")
 }
 
+// FormatsOf is the formats typed on passes of one type of work.
+func (s *Store) FormatsOf(ctx context.Context, userID int64, typ string) ([]string, error) {
+	return queryList(ctx, s.DB, func(r scanner) (string, error) {
+		var v string
+		return v, r.Scan(&v)
+	}, `SELECT DISTINCT p.format FROM v_passes p JOIN works w ON w.id = p.work_id
+		WHERE p.user_id = ? AND w.type = ? AND p.format IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID, typ)
+}
+
 func (s *Store) Platforms(ctx context.Context, userID int64) ([]string, error) {
 	return s.distinctPassField(ctx, userID, "platform")
 }

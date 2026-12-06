@@ -39,7 +39,7 @@
   {{end}}
   {{if .Plays}}<p class="dates">{{tn "year.plays" .Plays}}{{with .Key.Date}} · {{t "rate.last_played" (date .)}}{{end}}</p>{{end}}
   {{$format := and (ne $asks "format") .Format}}
-  {{if or $format .Platform}}<p class="details">{{with $format}}<span>{{.}}</span>{{end}}{{with .Platform}}<span>{{.}}</span>{{end}}</p>{{end}}
+  {{if or $format .Platform}}<p class="details">{{with $format}}<span>{{format .}}</span>{{end}}{{with .Platform}}<span>{{.}}</span>{{end}}</p>{{end}}
   {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</p>{{end}}
   {{with .PassNotes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
   {{if and .EntryNotes (ne .EntryNotes .PassNotes)}}<blockquote class="notes">{{.EntryNotes}}</blockquote>{{end}}
@@ -52,7 +52,7 @@
   {{else if eq $asks "format"}}{{$cur := .Format}}
   <fieldset class="chips rate-ask">
     <legend>{{t "pass.format"}}</legend>
-    {{range $d.Formats}}<label class="chip"><input type="radio" form="rate-form" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{if eq . "print" "ebook" "audio"}}{{t (printf "format.%s" .)}}{{else}}{{.}}{{end}}</span></label>{{end}}
+    {{range $d.Formats}}<label class="chip"><input type="radio" form="rate-form" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
   </fieldset>
   {{end}}
 </article>

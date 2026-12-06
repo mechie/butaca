@@ -104,6 +104,7 @@ func TestCatalanInput(t *testing.T) {
 	s.tapToLoad(`form[action="/settings"] input[name=locale][value=ca] + span`)
 
 	s.addByHand("game", "Tidebound", "done", "2024")
+	s.extra("hours")
 	s.typeIn(`input[name=hours]`, "12,5")
 	s.setDate("main", "started", "2025", "3", "")
 	s.setDate("main", "finished", "2025", "2", "")

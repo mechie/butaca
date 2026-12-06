@@ -72,7 +72,7 @@
         <select name="format">
           <option value="">{{t "library.any"}}</option>
           {{$fm := $f.Get "format"}}
-          {{range .}}<option{{if eq . $fm}} selected{{end}}>{{.}}</option>{{end}}
+          {{range .}}<option value="{{.}}"{{if eq . $fm}} selected{{end}}>{{format .}}</option>{{end}}
         </select></label>
       {{end}}
       {{with .Data.Platforms}}

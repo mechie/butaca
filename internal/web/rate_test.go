@@ -134,7 +134,7 @@ func TestQuickRatingAsks(t *testing.T) {
 	page = skip(t, c, page, "format", "audio")
 	contains(t, "after skipping the book", page, "Northbound")
 	lacks(t, "after skipping the book", page, "Scored")
-	contains(t, "book", c.get(book), "audio")
+	contains(t, "book", c.get(book), "Audio")
 	lacks(t, "book", c.get(book), "kindle")
 
 	// A movie asks nothing more, and takes nothing more.
