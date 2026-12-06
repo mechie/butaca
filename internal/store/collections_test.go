@@ -40,6 +40,10 @@ func TestCollections(t *testing.T) {
 	if coll.Name != "Orbit trilogy" || coll.Total != 3 || coll.Done != 1 {
 		t.Errorf("collection %+v", coll)
 	}
+	must[int64](t)(s.AddPass(ctx, u, one, PassInput{Status: "in_progress", Started: "2026"}))
+	if coll, _, _ := s.Collection(ctx, u, c); coll.Done != 1 {
+		t.Errorf("rereading a finished book: %d done, want 1", coll.Done)
+	}
 	work := func(entry int64) int64 { return must[Entry](t)(s.Entry(ctx, u, entry)).Work.ID }
 	must[string](t)(s.SetCover(ctx, work(three), "end.jpg"))
 	if in := must[[]Collection](t)(s.WorkCollections(ctx, u, work(two))); !slices.Equal(in[0].Covers, []CollectionCover{

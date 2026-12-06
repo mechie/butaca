@@ -69,7 +69,7 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 			(SELECT max(coalesce(l.last_finished, (SELECT substr(max(p.created_at), 1, 10) FROM v_passes p
 					WHERE p.entry_id = l.entry_id AND p.status = 'done'))) FROM collection_works cw
 				JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
-				WHERE cw.collection_id = c.id AND l.status = 'done') AS finished
+				WHERE cw.collection_id = c.id AND l.finished) AS finished
 		FROM collections c
 		LEFT JOIN series_follows f ON f.user_id = ?1 AND f.collection_id = c.id
 		WHERE `+seriesCollection+` AND f.muted_at IS NULL)

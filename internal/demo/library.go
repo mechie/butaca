@@ -187,6 +187,15 @@ func (sd *seeder) shows() {
 	if len(ls) == 2 {
 		sd.pass(lamps, store.PassInput{SeasonID: ls[0], Status: "done", Started: sd.day(300), Finished: sd.day(280), Score: 7})
 	}
+	// Every season watched, and now rewatched: in progress, not done.
+	orchard, os := sd.catalog(tmdbWork{ID: 930008, Title: "The Night Orchard", Released: sd.date(5, 200), IMDb: "tt9300008",
+		Status: "Ended", Overview: "A small town wakes to find its orchard has grown a door.",
+		Seasons: []tmdbSeason{{930081, "Season 1", sd.date(5, 200), 12}},
+	}.show(), false)
+	if len(os) == 1 {
+		sd.pass(orchard, store.PassInput{SeasonID: os[0], Status: "done", Started: sd.month(1500), Finished: sd.month(1470), Score: 8})
+		sd.pass(orchard, store.PassInput{SeasonID: os[0], Status: "in_progress", Started: sd.day(2), Progress: "E2"})
+	}
 
 	// An anime show, from AniList: added as one entry, then walked into
 	// its chain (four seasons, the last announced, and a film, in a shared collection), and
