@@ -364,7 +364,21 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var refreshFrom string
+	var fetched fuzzy.Date
+	if src := s.refreshSource(e.Work); src != nil {
+		refreshFrom = src.ID()
+		at, err := s.store.EntryFetched(ctx, u, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !at.IsZero() {
+			fetched = fuzzy.DayOf(at)
+		}
+	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+		"RefreshFrom": refreshFrom, "Fetched": fetched,
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
@@ -534,7 +548,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(e.Score))
 	}
 	dateForm(f, "release", e.Work.ReleaseDate)
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes}})
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}})
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -550,8 +564,20 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes}}
+	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}}
 	release, err := formDate(f, "release")
+	if err != nil {
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	var img imageChange
+	if e.Work.IsCustom && s.Covers != nil {
+		if img, err = imageForm(r); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	cover, err := s.saveImage(img, covers.SaveFramed)
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
 		return
@@ -561,8 +587,18 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"),
 	})
 	if err != nil {
+		s.dropImage(cover)
 		s.formError(w, r, err, "entry_edit", p)
 		return
+	}
+	if !img.none() {
+		old, err := s.store.SetCustomCover(ctx, u, id, cover)
+		if err != nil {
+			s.dropImage(cover)
+			s.fail(w, r, err)
+			return
+		}
+		s.dropImage(old)
 	}
 	if requeued != nil && s.Matcher != nil {
 		// A failure leaves it pending: the review page's button queues it.

@@ -62,6 +62,12 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 	return r.Queue.Enqueue(ctx, KindWalk, workKey(workID), walkJob{WorkID: workID}, time.Time{})
 }
 
+// Rewalk walks an anime show's chain again now, past the cache: the
+// user asked for its latest seasons.
+func (r *Refresher) Rewalk(ctx context.Context, workID int64) error {
+	return r.Queue.EnqueueNow(ctx, KindWalk, workKey(workID), walkJob{WorkID: workID, Fresh: true})
+}
+
 // Walking reports whether a work's season walk is still to run.
 func (r *Refresher) Walking(ctx context.Context, workID int64) (bool, error) {
 	return r.Queue.Pending(ctx, KindWalk, workKey(workID))

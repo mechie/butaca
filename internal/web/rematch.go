@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -107,6 +108,11 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	}
 	if src == nil || workID == "" || !inList(typ, src.Types()) {
 		s.notFound(w, r)
+		return
+	}
+	if cur, ok := e.Work.ExternalIDs[src.ID()]; ok && fmt.Sprint(cur) == workID && s.refreshSource(e.Work) == src {
+		// The same work again: what's wanted is its latest data.
+		s.refresh(w, r, e, src)
 		return
 	}
 	work, err := src.Fetch(ctx, typ, workID)

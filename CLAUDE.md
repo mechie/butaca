@@ -25,7 +25,9 @@ completion, books' format).
 Matching those works to providers is in (`-match`, `internal/match`, the
 `/review` queue; merges in `internal/store/merge.go`); anime works go to
 AniList, with seasons mapped onto the chain (`internal/match/anime.go`). A wrong
-match is fixed from the entry (`/entries/{id}/match`, `store.RematchEntry`). Of M4, board
+match is fixed from the entry (`/entries/{id}/match`, `store.RematchEntry`),
+and a title is refreshed from its source on demand (`internal/web/refresh.go`;
+a refresh keeps what the source stops sending: `store.keepMerge`). Of M4, board
 game plays, live event details, ComicVine and Podcast Index are in; all
 twelve acceptance questions have a UI path. Wikidata links AniList anime to TMDB and IMDb (`works.links`,
 `internal/provider/wikidata`; decision "Wikidata links anime to TMDB",
@@ -56,7 +58,10 @@ tokens in `light-dark()` at the top of `app.css` (`users.theme` picks
 light or dark), a few shared components (rows, chips, segmented
 controls, `<details>` bottom sheets that work without JavaScript, the
 toast with Undo in `internal/web/toast.go`, people fields as chips:
-`data-people` with the `people_list` datalist, the header's back link
+`data-people` with the `people_list` datalist, avatars (`avatar`, a
+person's photo or initial), the image field for a custom title's cover
+or a person's photo (`image_field`, `internal/web/images.go`, framed by
+app.js), the header's back link
 on every page below another (`named_heading`), a list's add button
 beside its title (`block "action"`), optional fields as + chips that
 open into them (`details.extra`)), cover tints computed

@@ -320,11 +320,49 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
 
-{{/* A person as a chip with their initial: a link to their page. dict:
+{{/* The image field (images.go): a custom work's cover or a person's
+photo, the same field for both. With none, the picture is the button
+that picks one; with one, it opens a menu to replace or remove it.
+app.js frames a picked image (framer) and shows it in place. dict:
+Shape ("poster" or "circle"), Noun ("cover" or "photo"), File (the one
+there is, "" for none), Invalid, and to draw it without one: for a
+poster Type and Title, for a circle ID and Name. */}}
+{{define "image_field"}}{{$n := .Noun}}
+<fieldset class="image-field {{.Shape}}{{if .Invalid}} invalid{{end}}" data-image-field="{{.Shape}}"
+  data-title="{{t (printf "frame.%s" $n)}}" data-done="{{t (printf "frame.done_%s" $n)}}" data-whole="{{t "frame.whole"}}"
+  data-cancel="{{t "action.cancel"}}" data-zoom="{{t "frame.zoom"}}" data-error="{{t "error.image"}}"
+  data-removed="{{t "image.removed"}}" data-keep="{{t "image.keep"}}">
+  <legend>{{t (printf "image.%s" $n)}}</legend>
+  {{if .File}}
+  <details class="menu image-menu">
+    <summary aria-label="{{t (printf "image.change_%s" $n)}}"><span class="image-now">
+      {{- if eq .Shape "circle"}}<img src="/photos/{{.File}}" alt="">{{else}}<img src="/covers/{{.File}}" alt="">{{end -}}
+    </span><span class="badge">{{icon "pencil"}}</span></summary>
+    <div class="pop">
+      <label class="pick"><span>{{t "image.replace"}}</span><input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+      <hr>
+      <label class="remove danger"><input type="checkbox" name="image_remove" value="1"><span>{{t "image.remove"}}</span></label>
+    </div>
+  </details>
+  {{else}}
+  <label class="image-pick" aria-label="{{t (printf "image.add_%s" $n)}}"><span class="image-now">
+    {{- if eq .Shape "circle"}}{{template "avatar" dict "ID" .ID "Name" .Name}}{{else}}{{template "ph" dict "Class" "" "Type" .Type "Title" .Title}}{{end -}}
+  </span><span class="badge">{{icon "plus"}}</span><input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+  {{end}}
+  <input type="hidden" name="image_frame" value="">
+</fieldset>
+{{end}}
+
+{{/* A person's avatar: their photo, else their initial on a colour of
+their own. dict: ID, Name, and Class (big). */}}
+{{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}} av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true">
+{{- with photo .ID}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}</span>{{end}}
+
+{{/* A person as a chip with their avatar: a link to their page. dict:
 ID (a person; 0 for the user with Self), Name, and for board games Self,
 Winner, Score. */}}
 {{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
-{{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}"><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
+{{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
 
 {{/* What the library already has that looks like the search: rows
    that open it. Page data with Local. */}}

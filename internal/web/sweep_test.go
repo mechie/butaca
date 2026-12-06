@@ -216,6 +216,14 @@ func sweepCover(ctx context.Context, d *sql.DB, dir string, userID int64) error 
 	}
 	_, err = d.ExecContext(ctx, `UPDATE works SET cover_path = ?1 WHERE id = (
 		SELECT min(w.id) FROM works w JOIN library_entries e ON e.work_id = w.id WHERE e.user_id = ?2 AND w.created_by = ?2)`, name, userID)
+	if err != nil {
+		return err
+	}
+	// And their first person a photo.
+	if name, err = covers.SavePhoto(dir, buf.Bytes(), nil); err != nil {
+		return err
+	}
+	_, err = d.ExecContext(ctx, `UPDATE people SET photo_path = ?1 WHERE id = (SELECT min(id) FROM people WHERE user_id = ?2 AND deleted_at IS NULL)`, name, userID)
 	return err
 }
 
@@ -800,6 +808,7 @@ const (
 	steamApp     = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
 	providerFilm = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL
 		AND w.type = 'movie' AND w.is_custom = 0 AND w.external_ids ->> '$.tmdb' IS NOT 101 ORDER BY e.id LIMIT 1`
+	photo = `SELECT photo_path AS name FROM people WHERE user_id = ?1 AND photo_path IS NOT NULL ORDER BY id LIMIT 1`
 	cover = `SELECT cover_path AS name FROM works w JOIN library_entries e ON e.work_id = w.id WHERE e.user_id = ?1 AND w.created_by = ?1 AND w.cover_path IS NOT NULL ORDER BY w.id LIMIT 1`
 )
 
@@ -816,6 +825,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
 	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
 	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
+	{pattern: "GET /photos/{name}", ids: photo, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
 	{pattern: "GET /share", form: "text=https://www.themoviedb.org/movie/101"},
 	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101"},
 
@@ -840,6 +850,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
 	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
+	{pattern: "POST /entries/{id}/refresh", ids: providerFilm},
 	{pattern: "GET /entries/{id}/history", ids: anyEntry},
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},

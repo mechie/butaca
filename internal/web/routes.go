@@ -20,6 +20,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /add/catalog", s.addCatalog)
 	mux.HandleFunc("GET /add/thumb", s.thumb)
 	mux.HandleFunc("GET /covers/{name}", s.cover)
+	mux.HandleFunc("GET /photos/{name}", s.photo)
 	mux.HandleFunc("GET /share", s.share)
 	mux.HandleFunc("POST /share", s.shareSave)
 
@@ -44,6 +45,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /entries/{id}/tags/{tag}/remove", s.entryUntag)
 	mux.HandleFunc("GET /entries/{id}/match", s.rematchForm)
 	mux.HandleFunc("POST /entries/{id}/match", s.rematch)
+	mux.HandleFunc("POST /entries/{id}/refresh", s.refreshEntry)
 	mux.HandleFunc("GET /entries/{id}/history", s.entryHistory)
 	mux.HandleFunc("GET /entries/{id}/history/{change}/undo", s.undoConfirm)
 	mux.HandleFunc("POST /entries/{id}/history/{change}/undo", s.undo)
