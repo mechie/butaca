@@ -495,25 +495,16 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 /* An item's sections: the same space above each heading and under it.
    Controls in a heading keep their tap height without stretching it. */
 .item-section { margin-top: var(--s-7); }
-.item-section > :is(h2, .section-head, .heading-info) { margin-top: 0; margin-bottom: var(--s-3); }
+.item-section > :is(h2, .section-head) { margin-top: 0; margin-bottom: var(--s-3); }
 .item-section > .section-head a { margin-block: -9px; }
-.item-section > .heading-info > details:not([open]) > summary { margin-block: -11px; }
 /* An entry's empty sections, as one row of chips that open their forms. */
 .add-tray { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.add-tray .hint { margin: 0; }
 details.add-inline { display: flow-root; width: fit-content; }
 details.add-inline > summary { list-style: none; padding: 0; margin: 0; }
 details.add-inline > summary.chip.add { display: flex; width: fit-content; height: 34px; border-radius: 17px; margin: 0; }
 details.add-inline[open] { width: auto; flex-basis: 100%; }
 :is(.rows, .cards) + details.add-inline { margin-top: var(--s-3); }
 details.add-inline > form { margin-top: var(--s-3); }
-.heading-info { display: flex; align-items: center; gap: 2px; margin: var(--s-7) 0 var(--s-3); flex-wrap: wrap; }
-.heading-info h2 { margin: 0; }
-details.info > summary { list-style: none; width: var(--tap); height: var(--tap); padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-details.info > summary::-webkit-details-marker { display: none; }
-details.info svg.icon { width: 18px; height: 18px; }
-details.info[open] { flex-basis: 100%; order: 3; }
-details.info[open] > summary { position: absolute; margin-left: calc(100% - var(--tap)); visibility: hidden; }
 .hint { margin: 0 0 var(--s-2); color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tiles strong.name { font-size: 1.0625rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -606,12 +597,15 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .source-pick label.check:hover { background: var(--surface); }
 .source-pick label.check input { flex: none; margin: 0; }
 #local:not(:empty), #search-results:has(.results) { margin-top: var(--s-5); }
+.review-more { margin-top: var(--s-5); }
+.review-more > .stack { gap: var(--s-3); margin-top: var(--s-3); }
 h2.label { margin: 0 0 var(--s-2); }
 h2.label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .results { overflow: visible; }
 .results > .result { border-bottom: 1px solid var(--line); }
 .results > .result:last-child { border-bottom: 0; }
-.result summary.row { list-style: none; border: 0; cursor: pointer; }
+.result .row { border: 0; }
+.result summary.row { list-style: none; cursor: pointer; }
 .result summary.row::-webkit-details-marker { display: none; }
 .result .row-main .title { white-space: normal; }
 .result .overview { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 0.8125rem; color: var(--muted); }
@@ -745,6 +739,7 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .row > .rank { grid-column: 2; grid-row: 1 / span 2; margin-right: var(--s-2); }
 .row > .thumb { grid-column: 3; grid-row: 1; margin-right: var(--s-3); }
 .results .row > .thumb { grid-row: 1 / span 4; align-self: start; }
+.results .row.trailing > :last-child { grid-row: 1 / span 4; }
 .row > :is(.score, .trail), .row.trailing > :last-child { grid-column: 5; grid-row: 1; margin-left: var(--s-3); align-self: center; }
 .trail { display: flex; align-items: center; gap: var(--s-1); }
 .row-main { display: flex; flex-direction: column; justify-content: center; }
@@ -1126,6 +1121,7 @@ details.description[open] .more, details.description:not([open]) .less { display
 .rate-filters label { flex-direction: row; }
 select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px 0 var(--s-3); border-radius: var(--r-md); font-size: 0.875rem; font-weight: 600; }
 .rate-filters label { padding: 4px 0; }
+.rate-filters .chip span { min-height: var(--tap); font-weight: 600; }
 .to-go { display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--s-3); font-size: 0.8125rem; }
 .to-go svg.bar { height: 6px; border-radius: 3px; }
 .done-fill { fill: var(--done); }

@@ -46,15 +46,11 @@
 <ul class="rows results{{if gt (len .) 3}} many{{end}}" data-append>
   {{range .}}
   <li class="result" data-key="{{.Source}}:{{.ID}}">
+    {{if and .EntryID (not $shared)}}
+    <div class="row">{{template "result_row" dict "R" . "Href" (printf "/entries/%s" (pid .EntryID))}}</div>
+    {{else}}
     <details class="sheet-menu">
-      <summary class="row">
-        {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
-        <span class="row-main">
-          <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
-          {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
-        </span>
-        {{if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}
-      </summary>
+      <summary class="row">{{template "result_row" dict "R" .}}</summary>
       <div class="panel">
         <span class="grab" aria-hidden="true"></span>
         <div class="panel-body preview">
@@ -66,11 +62,10 @@
             </div>
           </div>
           {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-          {{if .EntryID}}<p class="notice"><a href="/entries/{{pid .EntryID}}">{{t "add.already_have"}}</a></p>
-          {{else}}{{with .Likely}}<p class="notice"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}{{end}}
+          {{if not .EntryID}}{{with .Likely}}<p class="notice"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}{{end}}
           {{if $shared}}
           <a class="button primary" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{t "share.pick"}}</a>
-          {{else if not .EntryID}}
+          {{else}}
           <form method="post" action="/add/catalog" class="stack">
             <input type="hidden" name="source" value="{{.Source}}">
             <input type="hidden" name="id" value="{{.ID}}">
@@ -87,6 +82,7 @@
         </div>
       </div>
     </details>
+    {{end}}
   </li>
   {{end}}
 </ul>
@@ -130,3 +126,12 @@
 </details>
 {{if $shared}}{{template "people_list" $d.People}}{{end}}
 {{end}}
+
+{{define "result_row"}}{{with .R}}
+{{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
+<span class="row-main">
+  {{if $.Href}}<a class="title" href="{{$.Href}}">{{else}}<span class="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
+  {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
+</span>
+{{if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}
+{{end}}{{end}}

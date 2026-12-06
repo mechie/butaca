@@ -221,7 +221,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	path := "/review/" + alexC.id(ms[0].ID)
 	page := alexC.get(path)
-	contains(t, "move", page, "anime come from AniList", "Keep it on TMDB", "Search again")
+	contains(t, "move", page, "anime come from AniList", "Keep it on TMDB")
 	lacks(t, "move", page, `name="src"`, "Keep as entered") // AniList only
 	ca := *alexC
 	ca.lang = "ca"

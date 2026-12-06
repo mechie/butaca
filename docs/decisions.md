@@ -1105,8 +1105,8 @@ The Keep import's custom works are matched to providers afterwards
 - **The review page** (`/review`, linked from Settings and from home when
   something waits) shows one work at a time: the Keep hints, the
   candidates with their scores, a search with the matcher's sources for
-  the type (prefilled with the title), and "keep as entered", which stops
-  it being matched again. Candidates show no covers: the CSP keeps
+  the type (prefilled with the title), "change type", and "keep as
+  entered", which stops it being matched again. Candidates show no covers: the CSP keeps
   third-party images off pages, and covers are only downloaded for
   works added.
 
@@ -1254,8 +1254,8 @@ buttons and a Skip link.
   back until "Start over".
 - **Filters**: work type and a year (by pass, through `v_entry_years`, so
   a pass counts in the same years as on the year page); unscored only,
-  unless `unscored=0` (the "go through the scored ones too" link, kept by
-  the filter form).
+  unless `unscored=0` (the filter form's Unscored chip turned off, or the
+  "include scored" link where the unscored ones run out).
 - A score is written with `SetPassScore` (or `SetEntryScore`), so the
   change log, history and undo see it like any edit. The next page names
   what was just scored with a link to change it, for mis-taps.

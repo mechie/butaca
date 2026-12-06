@@ -1,7 +1,6 @@
 {{define "content"}}
 <form method="post" action="{{.Data.Action}}" class="stack" data-task="page"{{with .Data.Gone}} data-gone="{{.}}"{{end}}>
   <p>{{t .Data.Message}}{{with .Data.Label}} <strong>{{.}}</strong>{{end}}</p>
-  <p class="muted">{{t (or .Data.Note "confirm.trash_note")}}</p>
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="actions">
     <button class="danger">{{t (or .Data.Button "action.delete")}}</button>

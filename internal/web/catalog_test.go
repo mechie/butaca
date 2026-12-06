@@ -116,7 +116,9 @@ func TestSearchAndAdd(t *testing.T) {
 		t.Errorf("TMDB logo: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
 	lacks(t, "item", item, "Specials")
-	contains(t, "search again", alexC.get("/add?type=show&q=paper"), "In your library", entry)
+	searched := alexC.get("/add?type=show&q=paper")
+	contains(t, "search again", searched, "In your library", entry)
+	lacks(t, "search again", searched, `data-key="tmdb:201"`)
 
 	// Adding it again goes to the existing entry.
 	if again := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start")); again != entry {
@@ -133,7 +135,7 @@ func TestSearchAndAdd(t *testing.T) {
 	if shows != 1 || seasons != 2 {
 		t.Errorf("%d shows and %d seasons in the catalog, want 1 and 2", shows, seasons)
 	}
-	contains(t, "edit shared work", alexC.get(entry+"/edit"), "details come from a provider")
+	contains(t, "edit shared work", alexC.get(entry+"/edit"), "Details come from a provider")
 
 	// Provider errors leave adding by hand open.
 	src.err = provider.ErrUnavailable

@@ -32,7 +32,7 @@ func TestQuickRating(t *testing.T) {
 	log("book", "The Long Orbit", form("status", "dropped", "started_y", "2025"))
 	scored := log("book", "Orbit's End", form("status", "done", "finished_y", "2022", "score", "7"))
 
-	contains(t, "home", c.get("/"), "3 finished without a score", `href="/rate"`)
+	contains(t, "home", c.get("/"), "3 unscored", `href="/rate"`)
 	contains(t, "menu", c.get("/library"), `href="/rate"`)
 	contains(t, "year in review", c.get("/stats/2024"), `href="/rate?year=2024"`)
 
@@ -70,12 +70,11 @@ func TestQuickRating(t *testing.T) {
 	contains(t, "filtered, done", c.get(loc), "Everything here has a score.")
 
 	// Where the unscored ones run out, a link goes over the scored ones
-	// too, with their score picked; the filter form keeps that, and a
-	// link goes back.
+	// too, with their score picked; the filter form keeps that, with its
+	// Unscored chip off.
 	contains(t, "rescore link", c.get("/rate?type=book"), "Everything here has a score.", `href="/rate?type=book&amp;unscored=0"`)
 	page = c.get("/rate?type=book&unscored=0")
-	contains(t, "all books", page, "The Long Orbit", `value="6" aria-pressed="true"`, `name="unscored" value="0"`, `href="/rate?type=book"`)
-	lacks(t, "no checkbox", page, `type="checkbox"`)
+	contains(t, "all books", page, "The Long Orbit", `value="6" aria-pressed="true"`, `name="unscored" value="0"`, `name="unscored" value="1"><span>`)
 
 	// Board games are scored on the entry.
 	game := c.post("/add", form("type", "board_game", "title", "Tidebreaker", "then", "none"))
@@ -120,7 +119,10 @@ func TestQuickRatingAsks(t *testing.T) {
 	page := c.get("/rate")
 	contains(t, "game card", page, "Lantern Keep", `form="rate-form" name="completion" value="beaten"`,
 		`name="completion" value="100%"`, `name="completion" value="endless"`, ">Endless<", `id="rate-form"`)
-	lacks(t, "game card", page, `name="format"`, "checked><span>")
+	lacks(t, "game card", page, `name="format"`)
+	if regexp.MustCompile(`name="completion" value="[^"]*" checked`).MatchString(page) {
+		t.Error("game card has a completion picked")
+	}
 	c.post("/rate", form("card", cardKey(t, page), "score", "9", "completion", "100%"))
 	contains(t, "game", c.get(game), ">9<", "100%")
 
