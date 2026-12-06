@@ -1,0 +1,13 @@
+{{define "content"}}
+<form method="post" action="/collections" class="stack" data-task="page" aria-labelledby="new-title">
+  <div class="sheet-head"><h1 id="new-title">{{t "collections.new"}}</h1></div>
+  <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.name"}}
+    <input name="name" value="{{.Form.Get "name"}}" required autocomplete="off" autofocus></label>
+  <label>{{t "collections.kind"}}
+    <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . ($.Form.Get "kind")}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
+  <div class="actions">
+    <button class="primary">{{t "action.add"}}</button>
+    <a class="button" href="/collections" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}

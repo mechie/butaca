@@ -28,6 +28,7 @@
   {{- else if eq .Nav "home"}}<a href="/" class="wordmark">butaca</a>
   {{- else}}<span></span>{{end}}
   {{- end}}
+  {{- block "action" .}}{{end}}
   <details class="menu more">
     <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
     <nav aria-label="{{t "nav.more"}}">
