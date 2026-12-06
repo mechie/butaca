@@ -1,6 +1,10 @@
 package e2e
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/chromedp/chromedp"
+)
 
 // A show finished before its new season aired waits in the inbox:
 // skipped, it leaves (and Undo brings it back); started, the log sheet
@@ -66,5 +70,41 @@ func TestInboxSeries(t *testing.T) {
 	}
 	if got := s.count(coming); got != n-1 {
 		t.Errorf("%d series after unfollowing one of %d", got, n)
+	}
+}
+
+// A shared series' entry the user hasn't added opens Add's sheet from its
+// row; adding it to the backlog stays on the series, with a toast, and the
+// row becomes the entry's.
+func TestAddFromCollection(t *testing.T) {
+	s := start(t, seeded)
+	s.open("/collections")
+	links := step(s, "collection links", chromedp.Evaluate[[]string](
+		`[...document.querySelectorAll('a.title[href^="/collections/"]')].map(a => a.getAttribute("href"))`))
+	sheet := `li.result:has(.overview) details.sheet-menu`
+	for _, l := range links {
+		s.open(l)
+		if s.count(sheet) > 0 {
+			break
+		}
+	}
+	if s.count(sheet) == 0 {
+		t.Fatal("no collection with an entry to add that has a description")
+	}
+	here := s.path()
+	n := s.count(`form[action$="/track"]`)
+	s.tap(sheet + ` > summary`)
+	s.settle()
+	s.shot("collection-add-sheet")
+	s.wantContains(sheet+`[open] .panel h2`, s.text(sheet+` > summary .title`))
+	s.tapToLoad(sheet + ` button[value="backlog"]`)
+	if p := s.path(); p != here {
+		t.Errorf("after adding to the backlog: %s", p)
+	}
+	if s.count(`[data-toast]`) != 1 {
+		t.Error("no toast after adding")
+	}
+	if got := s.count(`form[action$="/track"]`); got != n-1 {
+		t.Errorf("%d addable entries after adding one of %d", got, n)
 	}
 }

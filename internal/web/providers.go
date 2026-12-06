@@ -243,18 +243,24 @@ var describers = []struct {
 // source's. "" when none has one.
 func (s *server) describe(r *http.Request, e store.Entry) (string, error) {
 	raw, err := s.store.EntryMetadata(r.Context(), userID(r), e.ID)
-	if err != nil || raw == nil {
-		return "", err
+	return describeWork(e.Work, raw), err
+}
+
+// describeWork reads the work's description from its snapshot (raw);
+// "" when there is none.
+func describeWork(w store.Work, raw json.RawMessage) string {
+	if raw == nil {
+		return ""
 	}
 	for _, d := range describers {
-		if e.Work.ExternalIDs[d.source] == nil {
+		if w.ExternalIDs[d.source] == nil {
 			continue
 		}
 		if text := d.describe(raw); text != "" {
-			return text, nil
+			return text
 		}
 	}
-	return "", nil
+	return ""
 }
 
 // longText reports whether a description may run past the three lines a

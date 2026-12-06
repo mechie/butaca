@@ -36,7 +36,9 @@ and anime that end up TMDB works are moved to AniList
 (`internal/match/anime_move.go`).
 Collections are in (by hand
 and from the Keep import; shared ones from AniList anime chains, Hardcover
-series and TMDB collections: `store.ApplySeries`, `internal/refresh/series.go`). The Steam
+series and TMDB collections: `store.ApplySeries`, `internal/refresh/series.go`;
+their works not in the library are added from the page through Add's
+sheet, `add_panel`). The Steam
 import is in (daily sync, hours onto first playthroughs), its untracked
 games waiting in the inbox (`/inbox`, `internal/web/inbox.go`) with new
 seasons of shows you'd finished (`store.NewSeasons`) and new entries in
