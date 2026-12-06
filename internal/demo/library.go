@@ -182,14 +182,14 @@ func (sd *seeder) shows() {
 	}
 	lamps, ls := sd.catalog(tmdbWork{ID: 930007, Title: "The Lamplighters", Released: sd.date(1, 60), IMDb: "tt9300007",
 		Status: "Returning Series", Overview: "The last gas-lamp lighters of an old city, one street at a time.",
-		Seasons: []tmdbSeason{{930071, "Season 1", sd.date(1, 60), 6}, {930072, "Season 2", "", 6}},
+		Seasons: []tmdbSeason{{930071, "Season 1", sd.date(1, 60), 6}, {930072, "Season 2", "", 0}},
 	}.show(), false)
 	if len(ls) == 2 {
 		sd.pass(lamps, store.PassInput{SeasonID: ls[0], Status: "done", Started: sd.day(300), Finished: sd.day(280), Score: 7})
 	}
 
 	// An anime show, from AniList: added as one entry, then walked into
-	// its chain (three seasons and a film, in a shared collection), and
+	// its chain (four seasons, the last announced, and a film, in a shared collection), and
 	// linked to TMDB and IMDb through Wikidata.
 	sd.anime()
 
@@ -207,7 +207,8 @@ func (sd *seeder) shows() {
 	sd.pass(quiz, store.PassInput{Status: "dropped", Started: sd.year(900), Notes: "Caught a few episodes at a friend's."})
 }
 
-// courier is the demo's anime chain: three TV seasons and a film.
+// courier is the demo's anime chain: four TV seasons (the last announced,
+// with no date yet) and a film.
 var courier = []aniListMedia{
 	{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
 		Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
@@ -221,6 +222,8 @@ var courier = []aniListMedia{
 		Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
 		Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
 		Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
+	{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
+		Native: "星明かりの配達人 最終章 第2クール", Studio: "Studio Example"},
 }
 
 func (sd *seeder) anime() {
@@ -243,9 +246,9 @@ func (sd *seeder) anime() {
 	}
 	sd.walk(e.Work.ID)
 	ss := sd.seasons(show)
-	if len(ss) != 3 {
+	if len(ss) != 4 {
 		if sd.err == nil {
-			sd.err = fmt.Errorf("anime chain: %d seasons, want 3", len(ss))
+			sd.err = fmt.Errorf("anime chain: %d seasons, want 4", len(ss))
 		}
 		return
 	}

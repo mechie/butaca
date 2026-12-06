@@ -200,6 +200,11 @@ var features = []struct{ name, query string }{
 	{"a season under way that isn't still coming out", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'in_progress' AND NOT ongoing AND deleted_at IS NULL`},
 	{"a season finished without a score", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'done' AND score IS NULL AND deleted_at IS NULL`},
 	{"a season announced, not out yet", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND release_date > '2026-10-31' AND deleted_at IS NULL`},
+	{"a TMDB season announced with no air date or episodes", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.seasons') j
+		WHERE j.value ->> 'season_number' > 0 AND j.value ->> 'air_date' = '' AND j.value ->> 'episode_count' = 0`},
+	{"an AniList season not yet released, undated", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.anilist_chain.Seasons') j
+		JOIN works se ON se.parent_id = sh.id AND se.external_ids ->> '$.anilist' = j.value ->> 'id'
+		WHERE j.value ->> 'status' = 'NOT_YET_RELEASED' AND se.release_date IS NULL`},
 	// Board games.
 	{"a board game with more plays than its page lists at first", `SELECT count(*) FROM (SELECT 1 FROM plays WHERE deleted_at IS NULL GROUP BY entry_id HAVING count(*) > 3)`}, {"a competitive play won", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE pp.is_self AND pp.is_winner`},
 	{"a competitive play lost", `SELECT count(*) FROM plays p JOIN play_players pp ON pp.play_id = p.id WHERE p.outcome = 'competitive' AND pp.is_self AND NOT pp.is_winner`},
