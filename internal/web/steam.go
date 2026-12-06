@@ -105,8 +105,8 @@ type steamRow struct {
 
 // steamTrack adds a Steam game to the library: the IGDB game when there
 // is one, else a custom game that remembers the app. Starting or
-// finishing it goes on to the log sheet with the hours filled in; the
-// backlog keeps the user in the inbox.
+// finishing it goes on to the log sheet with the hours filled in, and a
+// finish on the day last played; the backlog keeps the user in the inbox.
 func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	app, ok := pathInt(r, "app")
 	then := r.PostForm.Get("then")
@@ -162,6 +162,11 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 		q := url.Values{"platform": {store.SteamPlatform}}
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
 			q.Set("hours", strconv.FormatFloat(h, 'f', -1, 64))
+		}
+		if then == afterDone {
+			if d := s.localDay(r, g.LastPlayed); d != "" {
+				q.Set("date", string(d))
+			}
 		}
 		seeOther(w, r, s.sheetURL(entryID, then, q))
 	}

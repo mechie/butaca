@@ -782,8 +782,9 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 		s.fail(w, r, err)
 		return
 	}
-	// Defaults: today, as a start or a finish depending on why the sheet
-	// was opened.
+	// Defaults: today (or a date known elsewhere, such as the Steam
+	// inbox's last played), as a start or a finish depending on why the
+	// sheet was opened.
 	f := url.Values{}
 	status := r.URL.Query().Get("status")
 	switch {
@@ -804,8 +805,15 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	if status == "done" || status == "dropped" {
 		date = "finished"
 	}
-	f.Set(date+"_today", "1")
-	dateForm(f, date, fuzzy.DayOf(s.today(r)))
+	today := fuzzy.DayOf(s.today(r))
+	d, err := fuzzy.Parse(r.URL.Query().Get("date"))
+	if err != nil || d == "" || today.Before(d) {
+		d = today
+	}
+	if d == today {
+		f.Set(date+"_today", "1")
+	}
+	dateForm(f, date, d)
 	if season := r.URL.Query().Get("season"); season != "" {
 		f.Set("season", season)
 	} else if len(e.Seasons) > 0 {

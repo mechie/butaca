@@ -192,6 +192,11 @@ func TestSteamInbox(t *testing.T) {
 	c.post("/steam/20/ignore", form("ignore", "0", "show", "ignored"))
 	contains(t, "inbox after bringing back", c.get("/inbox"), "Moss Circuit")
 
+	// Finishing defaults to the day last played, not today.
+	done := c.get(c.post("/steam/20/track", form("then", "done")))
+	contains(t, "finish sheet", done, `name="finished_y" value="2026"`, `name="finished_d" value="18"`)
+	lacks(t, "finish sheet", done, `name="finished_today" value="1" data-today="2026-10-24" checked`)
+
 	if w := c.req(http.MethodPost, "/steam/20/track", form("then", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("bad then: %d", w.Code)
 	}
