@@ -35,7 +35,7 @@ func TestSplitPass(t *testing.T) {
 		t.Errorf("another show's season: %v", err)
 	}
 
-	entry := must[int64](t)(s.SplitPass(ctx, u, whole, []int64{ss[0].ID, ss[1].ID, ss[0].ID}))
+	entry := must[int64](t)(s.SplitPass(ctx, u, whole, []int64{ss[1].ID, ss[0].ID, ss[1].ID}))
 	if entry != show {
 		t.Errorf("entry %d, want %d", entry, show)
 	}
@@ -54,6 +54,9 @@ func TestSplitPass(t *testing.T) {
 	}
 	if len(split) != 2 {
 		t.Fatalf("split into %d passes, want 2", len(split))
+	}
+	if split[0].SeasonID != ss[1].ID {
+		t.Errorf("season %d's pass lists first, want season 2's: added out of season order", split[0].SeasonIndex)
 	}
 	for _, p := range split {
 		if p.Status != "done" || p.Started != "2021-01" || p.Score != 8 || p.Notes != "Over the winter." || p.Hours != 15 || p.Progress != "" {
