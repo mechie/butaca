@@ -705,7 +705,7 @@ func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, 
 	if err != nil {
 		return nil, err
 	}
-	formats, err := s.store.Formats(ctx, u)
+	formats, err := s.store.FormatsOf(ctx, u, e.Work.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -746,6 +746,17 @@ var defaultFormats = map[string][]string{
 	"movie":      {"cinema", "streaming", "tv", "disc"},
 	"show":       {"streaming", "tv", "disc"},
 	"live_event": {"theatre", "concert", "festival"},
+}
+
+// knownFormat says whether f is one of defaultFormats, which have names
+// in the catalogs (format.*); others show as typed.
+func knownFormat(f string) bool {
+	for _, fs := range defaultFormats {
+		if inList(f, fs) {
+			return true
+		}
+	}
+	return false
 }
 
 func suggestions(defaults, used []string) []string {
@@ -857,11 +868,20 @@ func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	return store.PassInput{
 		SeasonID: s.formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
 		Started: started, Finished: finished, Score: formInt(f, "score"), Notes: f.Get("notes"),
-		Format: f.Get("format"), Platform: f.Get("platform"), Completion: f.Get("completion"),
+		Format: formFormat(f), Platform: f.Get("platform"), Completion: f.Get("completion"),
 		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
 		Venue: f.Get("venue"), City: f.Get("city"), Performers: f.Get("performers"),
 		Companions: store.SplitNames(f.Get("companions")),
 	}, nil
+}
+
+// formFormat is the format picked from the chips, or a new one typed
+// beside them.
+func formFormat(f url.Values) string {
+	if v := strings.TrimSpace(f.Get("format_new")); v != "" {
+		return v
+	}
+	return f.Get("format")
 }
 
 func (s *server) log(w http.ResponseWriter, r *http.Request)   { s.logPass(w, r, false) }

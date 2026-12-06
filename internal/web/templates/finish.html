@@ -27,7 +27,7 @@
   {{else if eq $type "book"}}{{$cur := $p.Format}}
   <fieldset class="chips">
     <legend class="label">{{t "pass.format"}}</legend>
-    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{if eq . "print" "ebook" "audio"}}{{t (printf "format.%s" .)}}{{else}}{{.}}{{end}}</span></label>{{end}}
+    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
   </fieldset>
   {{end}}
   <label><span class="label">{{t "pass.notes"}}</span>

@@ -136,8 +136,11 @@ func TestLiveEventDetails(t *testing.T) {
 		t.Helper()
 		s.addByHand("live_event", title, "done", "")
 		s.setDate("main", "finished", "2025", "4", "12")
+		s.extra("venue")
 		s.typeIn(`input[name=venue]`, venue)
+		s.extra("city")
 		s.typeIn(`input[name=city]`, city)
+		s.extra("performers")
 		s.typeIn(`input[name=performers]`, performers)
 		s.tapToLoad(saveForm)
 		return s.entryID()
@@ -152,6 +155,7 @@ func TestLiveEventDetails(t *testing.T) {
 	if s.count(`datalist#cities option[value="Riverton"]`) != 1 {
 		t.Error("the city field doesn't suggest Riverton")
 	}
+	s.extra("city")
 	s.typeIn(`input[name=city]`, "Lakeport")
 	s.tapToLoad(saveForm)
 	second := s.entryID()

@@ -247,7 +247,7 @@
     {{end}}
     {{if or .Format .Platform .Completion .Hours .Progress .Venue .City .Performers}}
     <p class="facts">
-      {{with .Format}}<span>{{.}}</span>{{end}}
+      {{with .Format}}<span>{{format .}}</span>{{end}}
       {{with .Platform}}<span>{{.}}</span>{{end}}
       {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
       {{with .Hours}}<span>{{t "pass.hours" (num .)}}</span>{{end}}

@@ -200,7 +200,7 @@ func TestCoreLoop(t *testing.T) {
 	lacks(t, "home after finishing", home, "/finish")
 
 	item := c.get(entry)
-	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "audio", "Read Oct 2026", "Loved the ending")
+	contains(t, "item page", item, "The Long Orbit", "Done", ">9<", "Sam", "Jordan", "Riley", "Audio", "Read Oct 2026", "Loved the ending")
 
 	// The second user sees none of it.
 	robin := c.as("robin@example.com")

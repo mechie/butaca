@@ -202,6 +202,11 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .field-chip input[name=hours] { width: 4.5rem; }
 .field-chip input[name=with] { width: 8rem; }
 .field-chip.add { outline-style: dashed; outline-color: var(--line-strong); background: transparent; }
+/* A pass's optional details: a + chip each, opening into the field. */
+.extra > summary { display: inline-flex; list-style: none; padding: 0 14px 0 10px; cursor: pointer; }
+.extra > summary::-webkit-details-marker { display: none; }
+.extra[open] { order: -1; flex-basis: 100%; }
+.extra[open] > summary { display: none; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
 form.done > button.link { align-self: center; }
 

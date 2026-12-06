@@ -168,7 +168,7 @@ func TestSteamInbox(t *testing.T) {
 		t.Fatalf("track went to %q", to)
 	}
 	sheet := c.get(to)
-	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" list="platforms" value="PC"`)
+	contains(t, "log sheet", sheet, `name="hours" value="12.6"`, `name="platform" value="PC" list="platforms"`)
 	entry := strings.TrimSuffix(to, "/start?hours=12.6&platform=PC")
 	contains(t, "entry", c.get(entry), "Lantern Drift")
 	lacks(t, "inbox after tracking", c.get("/inbox"), "Lantern Drift")
