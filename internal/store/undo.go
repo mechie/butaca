@@ -243,7 +243,7 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 	if err != nil {
 		return err
 	}
-	changes = slices.DeleteFunc(changes, func(c Change) bool { return c.ID < from || c.ID > to || !c.Undoable })
+	changes = slices.DeleteFunc(changes, func(c Change) bool { return c.ID < from || c.ID > to || !c.inRange })
 	if len(changes) == 0 {
 		return ErrNotFound
 	}
