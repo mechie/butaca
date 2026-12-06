@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/mechie/butaca/internal/store"
 )
@@ -308,18 +307,4 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		"Finished": finished, "Scored": scored,
 		"Spread": spreadColumns(spread), "SpreadN": spreadN, "MinSpread": minSpreadScores,
 	})
-}
-
-// yearMoved sends the old year pages to Stats, which took them over.
-func (s *server) yearMoved(w http.ResponseWriter, r *http.Request) {
-	if r.PathValue("year") == "" {
-		seeOther(w, r, "/stats")
-		return
-	}
-	year, ok := pathYear(r)
-	if !ok {
-		s.notFound(w, r)
-		return
-	}
-	seeOther(w, r, "/stats/"+strconv.Itoa(year))
 }

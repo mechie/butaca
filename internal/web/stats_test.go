@@ -13,15 +13,9 @@ func TestStatsEmpty(t *testing.T) {
 	contains(t, "empty all time", c.get("/stats/all"), "Nothing logged yet.", "No recommendations yet.", "Nothing stalled.")
 	contains(t, "tab bar", c.get("/"), `href="/stats"`)
 	contains(t, "empty past review", c.get("/stats/2025"), "Nothing logged in this year.", `<a href="/stats/2025" aria-current="page">`)
-	for _, p := range []string{"/stats/999", "/stats/abc", "/stats/3000", "/year/abc"} {
+	for _, p := range []string{"/stats/999", "/stats/abc", "/stats/3000", "/year", "/year/2025"} {
 		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
-		}
-	}
-	// The old year pages are the year in review now.
-	for from, to := range map[string]string{"/year": "/stats", "/year/2025": "/stats/2025"} {
-		if w := c.req(http.MethodGet, from, nil); w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
-			t.Errorf("%s: %d to %q, want %s", from, w.Code, w.Header().Get("Location"), to)
 		}
 	}
 }
