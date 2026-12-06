@@ -366,7 +366,7 @@ func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, err
 
 // RefreshWork stores newly fetched provider data for a work: titles
 // (other languages' too, when w has them), release date, IDs (merged),
-// the snapshot, and any new seasons. What the provider sent empty or
+// the snapshot, new seasons and its seasons' dates. What the provider sent empty or
 // left out keeps the stored value (keepMerge), down to each language's
 // title and each field of the snapshot. Seasons that went away are kept:
 // passes may point at them.
@@ -401,7 +401,17 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 			return err
 		}
 		for _, se := range w.Seasons {
-			if _, err := ensureSeason(ctx, tx, workID, se); err != nil {
+			id, err := ensureSeason(ctx, tx, workID, se)
+			if err != nil {
+				return err
+			}
+			srcID, ok := se.ExternalIDs[w.Source]
+			if !ok || se.ReleaseDate == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET release_date = ?1, updated_at = `+nowSQL+`
+				WHERE id = ?2 AND is_custom = 0 AND CAST(external_ids ->> ?3 AS TEXT) = ?4 AND release_date IS NOT ?1`,
+				string(se.ReleaseDate), id, "$."+w.Source, fmt.Sprint(srcID)); err != nil {
 				return err
 			}
 		}

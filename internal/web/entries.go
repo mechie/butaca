@@ -435,7 +435,7 @@ func seasonsOf(works []store.Work, passes []store.Pass, today fuzzy.Date) []seas
 			watches++
 		}
 		se.Rewatches = max(watches-1, 0)
-		se.Announced = se.Pass == nil && today.Before(w.ReleaseDate)
+		se.Announced = se.Pass == nil && (w.Unreleased || today.Before(w.ReleaseDate))
 		seasons = append(seasons, se)
 	}
 	if n := len(seasons); n > 0 {

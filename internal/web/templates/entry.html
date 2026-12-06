@@ -209,7 +209,7 @@
       <span class="rank num">{{add $i 1}}</span>
       {{if $s.Pass}}<a class="row-main" href="#pass-{{pid $s.Pass.ID}}">{{else}}<span class="row-main">{{end}}
         <span class="title">{{$s.Title}}</span>
-        <span class="meta">{{if $s.Announced}}{{t "seasons.announced"}} · {{date $s.ReleaseDate}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
+        <span class="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
       {{if $s.Pass}}</a>{{else}}</span>{{end}}
       <span class="trail">
         {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" $s.Title}}"><span>{{icon "check"}}</span></a>
