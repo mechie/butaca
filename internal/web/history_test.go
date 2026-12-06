@@ -55,8 +55,7 @@ func TestHistoryInWords(t *testing.T) {
 			continue
 		}
 		for c := range cols {
-			if c == "id" || strings.HasSuffix(c, "_id") || c == "merged_into" || c == "created_by" ||
-				c == "created_at" || c == "added_at" || c == "updated_at" {
+			if c == "id" || c == "created_at" || c == "added_at" || c == "updated_at" {
 				continue // not logged as a change (store's diff)
 			}
 			kind, ok := fields[c]
@@ -66,9 +65,11 @@ func TestHistoryInWords(t *testing.T) {
 			}
 			switch kind {
 			case fieldHidden:
-			case fieldFlag:
+			case fieldFlag, fieldStamp:
 				need("history.flag." + table + "." + c + ".on")
 				need("history.flag." + table + "." + c + ".off")
+			case fieldMove:
+				need("history." + table + "." + c)
 			case fieldDetails:
 				for _, k := range passDetails {
 					need("history.field." + table + "." + c + "." + k)
