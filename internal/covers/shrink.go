@@ -29,7 +29,7 @@ const (
 	// maxPixels bounds the time an image can take, maxDecodedBytes the
 	// memory (decision "Cover decoding fits the container's memory").
 	maxPixels       = 40_000_000
-	maxDecodedBytes = 48 << 20
+	maxDecodedBytes = 44 << 20
 	// reduceTo is the longest side at which scaling starts; see reduce.
 	reduceTo = 800
 )

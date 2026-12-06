@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/ncruces/go-sqlite3 v0.38.2
 	golang.org/x/image v0.48.0
+	golang.org/x/sync v0.25.0
 )
 
 require (
