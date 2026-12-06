@@ -265,7 +265,7 @@ First login: start with `BUTACA_ALLOWED_LOGINS` empty or a guess, open the
 URL from a tailnet device, and copy the login from the `refused login not
 in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
 
-To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.0.1 --build-arg VERSION=0.0.1 .`
+To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.1.0 --build-arg VERSION=0.1.0 .`
 
 ### Letting other people in
 
@@ -310,9 +310,9 @@ users too) and allow shared users only the app's port:
    into `butaca/serve-mcp/serve.json`.
 3. Add the `BUTACA_MCP_*` and `BUTACA_APP_URL` settings, the
    `butaca-mcp-sock` mount and the `butaca-mcp-ts` service from
-   [`compose.example.yml`](compose.example.yml). Use an image built from
-   this version or later: it creates `/run/butaca-mcp` owned by Butaca's
-   user, which the new volume inherits.
+   [`compose.example.yml`](compose.example.yml). Use 0.1.0 or later: it
+   creates `/run/butaca-mcp` owned by Butaca's user, which the new volume
+   inherits.
 4. `docker compose up -d butaca butaca-mcp-ts`. Check from outside the
    tailnet: `curl https://<mcp node>.<tailnet>.ts.net/.well-known/oauth-protected-resource`
    answers JSON and `curl https://<mcp node>.<tailnet>.ts.net/` 404s. Then
@@ -365,9 +365,12 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Last done 2026-10-24 on Docker Desktop (WSL2), following the steps above;
-`restore` refused to run while the app was up. Repeat it after changes to
-the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
+Last done 2026-12-06 on a live Docker Desktop (WSL2) deployment, behind
+its Tailscale sidecar: stop, `docker compose run --rm --no-deps butaca
+snapshot` (with the app stopped, nothing written afterwards is lost),
+`restore` that file, start. Every table's row count and the export
+(apart from `exported_at`) matched the database it replaced. Repeat it
+after changes to the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
 the same steps on the demo library with every test run (the nightly
 job's snapshot, a later change, a lost cover, `restore`) and checks the
 export, every table's rows, the covers and old URLs come back exactly;

@@ -10,6 +10,9 @@ this repo.
 
 ## Where things stand
 
+v0.1.0 is the first release in daily use: the owner's history is
+imported and Butaca is their only library, so changes to the schema or to
+imported data must keep it intact (`TestUpgrades`, the restore drill).
 The spec's milestones M0–M4 are built, and most of M5 and M6: `README.md`
 lists what the app does and which package holds what. Not built yet:
 Catalan descriptions (titles are: `works.titles`, decision "Catalan
