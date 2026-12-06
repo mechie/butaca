@@ -7,17 +7,24 @@
   {{range $i, $r := .Data.Ranked}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="{{$url}}/{{pid $r.EntryID}}/move">
     <span class="rank">{{t "rank.number" $r.N}}</span>
-    {{template "row_head" $r.Row}}
-    <div class="actions">
-      <form method="post" action="{{$url}}/{{pid $r.EntryID}}/move">
-        <button class="small" name="move" value="top" aria-label="{{t "backlog.top"}}"{{if eq $i 0}} disabled{{end}}>⤒</button>
-        <button class="small" name="move" value="up" aria-label="{{t "backlog.up"}}"{{if eq $i 0}} disabled{{end}}>↑</button>
-        <button class="small" name="move" value="down" aria-label="{{t "backlog.down"}}">↓</button>
-      </form>
-      <form method="post" action="{{$url}}/{{pid $r.EntryID}}/remove">
-        <button class="small secondary">{{t "rank.remove"}}</button>
-      </form>
-    </div>
+    {{template "row_lead" $r.Row}}
+    <span class="trail">
+      {{with $r.Row.Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+      <details class="row-menu">
+        <summary aria-label="{{t "backlog.actions" $r.Row.Title}}">{{icon "more"}}</summary>
+        <div class="pop">
+          <form method="post" action="{{$url}}/{{pid $r.EntryID}}/move">
+            <button name="move" value="top"{{if eq $i 0}} disabled{{end}}>{{t "backlog.top"}}</button>
+            <button name="move" value="up"{{if eq $i 0}} disabled{{end}}>{{t "backlog.up"}}</button>
+            <button name="move" value="down">{{t "backlog.down"}}</button>
+          </form>
+          <hr>
+          <form method="post" action="{{$url}}/{{pid $r.EntryID}}/remove">
+            <button class="danger">{{t "rank.remove"}}</button>
+          </form>
+        </div>
+      </details>
+    </span>
   </li>
   {{else}}
   <li class="muted">{{t "rank.empty"}}</li>
@@ -28,12 +35,13 @@
 <ul class="rows unranked">
   {{range .}}
   <li class="row">
-    {{template "row_head" .}}
-    <div class="actions">
+    {{template "row_lead" .}}
+    <span class="trail">
+      {{with .Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
       <form method="post" action="{{$url}}/{{pid .EntryID}}/add">
-        <button class="small">{{t "rank.add"}}</button>
+        <button class="icon-button" aria-label="{{t "rank.add_title" .Title}}">{{icon "plus"}}</button>
       </form>
-    </div>
+    </span>
   </li>
   {{end}}
 </ul>

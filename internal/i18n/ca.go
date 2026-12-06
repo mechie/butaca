@@ -641,8 +641,8 @@ var ca = map[string]string{
 	"rank.number":                "#%d",
 	"rank.empty":                 "Encara no hi ha res classificat: afegeix-hi títols de la llista de sota.",
 	"rank.others":                "Sense classificar",
-	"rank.add":                   "Afegeix al rànquing",
-	"rank.remove":                "Treu",
+	"rank.add_title":             "Afegeix %s al rànquing",
+	"rank.remove":                "Treu del rànquing",
 
 	"settings.export_json": "JSON",
 	"settings.export_csv":  "CSV (zip)",
