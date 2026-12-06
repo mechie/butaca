@@ -19,7 +19,6 @@
   {{end}}
   {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
   {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
-  {{if and .Data.Open $m.EntryID (not $m.Hints.FromTMDB)}}<p class="muted"><a href="/entries/{{pid $m.EntryID}}/edit">{{t "review.wrong_type"}}</a></p>{{end}}
   {{if $m.Hints.FromTMDB}}<p class="muted">{{t "review.move.about"}}</p>
   {{else if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
 </section>
@@ -60,9 +59,8 @@
   {{if not .Data.Candidates}}<p class="muted">{{t "review.no_candidates"}}</p>{{end}}
 </section>
 
-{{if .Data.Sources}}
-<section id="search">
-  <h2>{{t "review.search_again"}}</h2>
+<section id="search" class="review-more">
+  {{if .Data.Sources}}
   <form method="get" action="/review/{{pid $m.ID}}#search" class="stack" data-swap="search-status search-results">
     {{template "source_choice" dict "Sources" .Data.Sources "Picked" .Data.Picked}}
     <div class="inline-form">
@@ -76,17 +74,15 @@
   {{template "source_pending" .Data}}
   </div>
   <div id="search-results">{{if .Data.Searched}}{{template "review_candidates" dict "Items" .Data.Results "Match" $m}}{{end}}</div>
-</section>
-{{end}}
-
-<section>
-  {{$keep := "review.keep_custom"}}{{$hint := "review.keep_custom_hint"}}
-  {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{$hint = "review.keep_tmdb_hint"}}{{end}}
-  <h2>{{t $keep}}</h2>
-  <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack" data-task>
-    <p class="muted">{{t $hint}}</p>
-    <button name="keep" value="1">{{t $keep}}</button>
-  </form>
+  {{end}}
+  <div class="stack">
+    {{if and $m.EntryID (not $m.Hints.FromTMDB)}}<a class="button" href="/entries/{{pid $m.EntryID}}/edit">{{t "review.change_type"}}</a>{{end}}
+    {{$keep := "review.keep_custom"}}
+    {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{end}}
+    <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack" data-task>
+      <button name="keep" value="1">{{t $keep}}</button>
+    </form>
+  </div>
 </section>
 {{end}}
 {{end}}
@@ -95,12 +91,12 @@
 {{$m := .Match}}
 <ul class="rows results" data-append>
   {{range .Items}}
-  <li class="row" data-key="{{.Source}}:{{.ID}}">
+  <li class="row trailing" data-key="{{.Source}}:{{.ID}}">
     <span class="title">{{or .LocalTitle .Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
     {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
-    <form method="post" action="/review/{{pid $m.ID}}/pick" class="actions" data-task>
+    <form method="post" action="/review/{{pid $m.ID}}/pick" data-task>
       <input type="hidden" name="source" value="{{.Source}}">
       <input type="hidden" name="work" value="{{.ID}}">
       <input type="hidden" name="score" value="{{.Score}}">

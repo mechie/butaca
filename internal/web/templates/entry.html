@@ -320,13 +320,7 @@
 
 {{with $act}}
 <section class="item-section">
-  <div class="heading-info">
-    <h2>{{t "activity.title"}}</h2>
-    <details class="info">
-      <summary aria-label="{{t "activity.what"}}">{{icon "info"}}</summary>
-      <p class="hint">{{t "activity.hint"}}</p>
-    </details>
-  </div>
+  <h2>{{t "activity.title"}}</h2>
   <div class="tags">
     {{range .}}
     <span class="tag">{{date .Date}}{{with .Note}} <span class="muted">· {{.}}</span>{{end}}
@@ -343,7 +337,7 @@
   {{if not $recs}}{{template "add_recommendation" (dict "Label" (t "recommendations.add_chip") "F" $f)}}{{end}}
   {{if not $cols}}{{template "add_collection" $f}}{{end}}
   {{if not $tags}}{{template "add_tag" $f}}{{end}}
-  {{if not $act}}{{template "add_activity" (dict "Label" (t "activity.add_tray") "F" $f "Hint" true)}}{{end}}
+  {{if not $act}}{{template "add_activity" (dict "Label" (t "activity.add_tray") "F" $f)}}{{end}}
 </section>
 {{end}}
 
@@ -404,7 +398,6 @@
 <details class="add-inline">
   <summary class="chip add">{{.Label}}</summary>
   <form method="post" action="{{.F.Here}}/activity" class="stack">
-    {{if .Hint}}<p class="hint">{{t "activity.hint"}}</p>{{end}}
     {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" .F.Page.Form "Page" .F.Page}}
     <label>{{t "form.note"}} <input name="note" autocomplete="off"></label>
     <button class="primary">{{t "action.add"}}</button>
