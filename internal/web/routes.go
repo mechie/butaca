@@ -86,6 +86,7 @@ func (s *server) routes(mux router) {
 
 	mux.HandleFunc("GET /collections", s.collections)
 	mux.HandleFunc("POST /collections", s.collectionAdd)
+	mux.HandleFunc("GET /collections/new", s.collectionNew)
 	mux.HandleFunc("GET /collections/{id}", s.collection)
 	mux.HandleFunc("POST /collections/{id}/edit", s.collectionEdit)
 	mux.HandleFunc("GET /collections/{id}/delete", s.collectionDeleteConfirm)
@@ -97,6 +98,7 @@ func (s *server) routes(mux router) {
 
 	mux.HandleFunc("GET /people", s.people)
 	mux.HandleFunc("POST /people", s.personAdd)
+	mux.HandleFunc("GET /people/new", s.personNew)
 	mux.HandleFunc("GET /people/{id}", s.person)
 	mux.HandleFunc("POST /people/{id}/edit", s.personEdit)
 	mux.HandleFunc("POST /people/{id}/merge", s.personMerge)

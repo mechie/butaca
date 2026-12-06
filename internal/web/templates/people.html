@@ -1,12 +1,11 @@
+{{define "action"}}<a class="button small header-action" href="/people/new" data-sheet>{{icon "plus"}}<span>{{t "people.new_person"}}</span></a>{{end}}
+
 {{define "content"}}
-<form method="post" action="/people" class="inline-form">
-  <input name="name" required autocomplete="off" placeholder="{{t "people.name"}}" aria-label="{{t "people.name"}}">
-  <button>{{t "people.add"}}</button>
-</form>
 {{if .Data.People}}
 <ul class="rows">
   {{range .Data.People}}
   <li class="row">
+    <span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>
     <a class="title" href="/people/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">
       {{with .Aliases}}{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}
@@ -15,6 +14,6 @@
   </li>
   {{end}}
 </ul>
-{{else}}{{template "empty" dict "Icon" "people" "Text" (t "people.empty")}}
+{{else}}{{template "empty" dict "Icon" "people" "Text" (t "people.empty") "URL" "/people/new" "Action" (t "people.new_person")}}
 {{end}}
 {{end}}

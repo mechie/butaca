@@ -58,6 +58,7 @@ var funcStubs = template.FuncMap{
 	"month":     func(int) string { return "" },
 	"typ":       func(string) string { return "" },
 	"status":    func(string) string { return "" },
+	"format":    func(string) string { return "" },
 	"seq":       seq,
 	"dict":      dict,
 	"inList":    inList,
@@ -118,6 +119,12 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMa
 		"month":     p.MonthName,
 		"typ":       func(t string) string { return p.T("type." + t) },
 		"status":    func(s string) string { return p.T("status." + s) },
+		"format": func(f string) string {
+			if knownFormat(f) {
+				return p.T("format." + f)
+			}
+			return f
+		},
 	}
 }
 

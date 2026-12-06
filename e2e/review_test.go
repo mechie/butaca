@@ -104,7 +104,7 @@ func TestReviewQueue(t *testing.T) {
 	s.wantContains("main p.notice", "waiting to be matched")
 	items := `main ul.rows a.title[href^="/review/"]`
 	s.eventually("the shows to wait for review", func(context.Context) bool {
-		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "Matched: 1")
+		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "1 matched")
 	})
 	s.open("/")
 	s.tapToLoad(`main .nudge a[href="/review"]`)

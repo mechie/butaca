@@ -1,9 +1,9 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/review" "Label" (t "review.title") "Name" .Data.Match.Title}}{{end}}
+
 {{define "content"}}
 {{$d := .Data}}{{$m := .Data.Match}}
-<p><a href="/review">{{t "review.back"}}</a></p>
 <section class="review-work">
-  <h2>{{$m.Title}} <span class="muted">({{typ $m.Type}})</span></h2>
-  {{if $m.EntryID}}<p><a href="/entries/{{pid $m.EntryID}}">{{t "review.open_entry"}}</a></p>{{end}}
+  <p class="muted">{{typ $m.Type}}{{if $m.EntryID}} · <a href="/entries/{{pid $m.EntryID}}">{{t "review.open_entry"}}</a>{{end}}</p>
   {{if ne $m.Status "review"}}<p class="muted" role="status">{{t (printf "review.status.%s" $m.Status)}}</p>{{end}}
   {{with $m.Hints}}
   <h3>{{t "review.hints"}}</h3>

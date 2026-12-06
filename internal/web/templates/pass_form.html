@@ -1,6 +1,7 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
-<p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{with $e.Seasons}}
@@ -36,45 +37,43 @@
 
   <label>{{t "pass.companions"}}
     <input name="companions" list="people" data-people="with" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
-  {{if not (or .Data.Pass $live)}}
-  <label><span>{{t "pass.recommender"}} <span class="muted">{{t "form.optional"}}</span></span>
-    <input name="recommender" list="people" data-people="recommended" value="{{$f.Get "recommender"}}" autocomplete="off"></label>
+
+  {{if eq $type "game"}}{{if not $start}}{{$c := $f.Get "completion"}}
+  <fieldset class="chips">
+    <legend class="label">{{t "pass.completion"}}</legend>
+    {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
+    {{range .Data.Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
+  </fieldset>
+  {{end}}
+  {{else if ne $type "board_game"}}{{$cur := $f.Get "format"}}
+  <fieldset class="chips formats{{if eq .Field "format"}} invalid{{end}}">
+    <legend class="label">{{t "pass.format"}}</legend>
+    {{if $cur}}<label class="chip"><input type="radio" name="format" value=""><span>{{t "format.none"}}</span></label>{{end}}
+    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
+    <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "pass.format_new"}}</span>
+      <input name="format_new" value="{{$f.Get "format_new"}}" size="8" placeholder="{{t "format.other"}}" autocomplete="off"></label>
+  </fieldset>
   {{end}}
 
+  <div class="extras">
+  {{if not (or .Data.Pass $live)}}
+  {{template "pass_extra" dict "Name" "recommender" "Label" "pass.recommender" "Form" $f "List" "people" "People" "recommended"}}
+  {{end}}
   {{if eq $type "game"}}
-  <label>{{t "pass.platform"}}
-    <input name="platform" list="platforms" value="{{$f.Get "platform"}}" autocomplete="off"></label>
-  <datalist id="platforms">{{range .Data.Platforms}}<option value="{{.}}">{{end}}</datalist>
-  {{if not $start}}
-  <label{{if eq .Field "completion"}} class="invalid"{{end}}>{{t "pass.completion"}}
-    <select name="completion">
-      <option value="">—</option>
-      {{$c := $f.Get "completion"}}
-      {{range .Data.Completions}}<option value="{{.}}"{{if eq . $c}} selected{{end}}>{{t (printf "completion.%s" .)}}</option>{{end}}
-    </select></label>
-  {{end}}
-  {{if or (not $start) ($f.Get "hours")}}
-  <label{{if eq .Field "hours"}} class="invalid"{{end}}>{{t "pass.hours_label"}}
-    <input name="hours" value="{{$f.Get "hours"}}" inputmode="decimal" autocomplete="off"></label>
-  {{end}}
-  {{else if ne $type "board_game"}}
-  <label>{{t "pass.format"}}
-    <input name="format" list="formats" value="{{$f.Get "format"}}" autocomplete="off"></label>
-  <datalist id="formats">{{range .Data.Formats}}<option value="{{.}}">{{end}}</datalist>
+  {{template "pass_extra" dict "Name" "platform" "Label" "pass.platform" "Form" $f "List" "platforms"}}
+  {{if or (not $start) ($f.Get "hours")}}{{template "pass_extra" dict "Name" "hours" "Label" "pass.hours_label" "Form" $f "Invalid" (eq .Field "hours") "Decimal" true}}{{end}}
   {{end}}
   {{if $live}}
-  <label>{{t "pass.venue"}}
-    <input name="venue" value="{{$f.Get "venue"}}" autocomplete="off"></label>
-  <label>{{t "pass.city"}}
-    <input name="city" list="cities" value="{{$f.Get "city"}}" autocomplete="off"></label>
-  <datalist id="cities">{{range .Data.Cities}}<option value="{{.}}">{{end}}</datalist>
-  <label>{{t "pass.performers"}}
-    <input name="performers" value="{{$f.Get "performers"}}" autocomplete="off"></label>
+  {{template "pass_extra" dict "Name" "venue" "Label" "pass.venue" "Form" $f}}
+  {{template "pass_extra" dict "Name" "city" "Label" "pass.city" "Form" $f "List" "cities"}}
+  {{template "pass_extra" dict "Name" "performers" "Label" "pass.performers" "Form" $f}}
   {{end}}
   {{if and (not $start) (or (eq $type "book") (eq $type "comic") (eq $type "show") (eq $type "podcast") (eq $type "game"))}}
-  <label><span>{{t "pass.progress"}} <span class="muted">{{t "pass.progress_hint"}}</span></span>
-    <input name="progress" value="{{$f.Get "progress"}}" autocomplete="off"></label>
+  {{template "pass_extra" dict "Name" "progress" "Label" "pass.progress" "Hint" "pass.progress_hint" "Form" $f}}
   {{end}}
+  </div>
+  {{if eq $type "game"}}<datalist id="platforms">{{range .Data.Platforms}}<option value="{{.}}">{{end}}</datalist>{{end}}
+  {{if $live}}<datalist id="cities">{{range .Data.Cities}}<option value="{{.}}">{{end}}</datalist>{{end}}
 
   {{if not (or .Data.Previous $live)}}
   <label class="check"><input type="checkbox" name="is_repeat" value="1"{{if eq ($f.Get "is_repeat") "1"}} checked{{end}}> {{t "pass.is_repeat"}}</label>
@@ -89,4 +88,15 @@
 </form>
 {{with .Data.Pass}}<p><a class="button link danger" href="/passes/{{pid .ID}}/delete">{{t "passes.delete"}}</a></p>{{end}}
 {{template "people_list" .Data.People}}
+{{end}}
+
+{{/* An optional detail of a pass: a + chip that opens into its field,
+open from the start when it has a value. dict: Name, Label, Form; Hint,
+List (a datalist's id), People (data-people), Invalid, Decimal. */}}
+{{define "pass_extra"}}{{$v := .Form.Get .Name}}
+<details class="extra"{{if or $v .Invalid}} open{{end}}>
+  <summary class="field-chip add">{{icon "plus"}}{{t .Label}}</summary>
+  <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}</span>
+    <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Decimal}} inputmode="decimal"{{end}} autocomplete="off"></label>
+</details>
 {{end}}

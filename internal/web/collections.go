@@ -14,21 +14,18 @@ func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", map[string]any{
-		"Collections": cs, "Kinds": store.CollectionKinds,
-	})
+	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", map[string]any{"Collections": cs})
+}
+
+func (s *server) collectionNew(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "collection_new", "more", "", map[string]any{"Kinds": store.CollectionKinds})
 }
 
 func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.CollectionByName(r.Context(), userID(r), r.PostFormValue("name"), r.PostFormValue("kind"))
 	if err != nil {
-		cs, cerr := s.store.Collections(r.Context(), userID(r))
-		if cerr != nil {
-			s.fail(w, r, cerr)
-			return
-		}
-		s.formError(w, r, err, "collections", &page{Nav: "more", Title: "collections.title",
-			Data: map[string]any{"Collections": cs, "Kinds": store.CollectionKinds}})
+		s.formError(w, r, err, "collection_new", &page{Nav: "more",
+			Data: map[string]any{"Kinds": store.CollectionKinds}})
 		return
 	}
 	seeOther(w, r, s.collectionURL(id))

@@ -882,6 +882,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /collections"},
 	{pattern: "POST /collections", form: "name=Sweep&kind=custom"},
+	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
 	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom"},
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
@@ -893,6 +894,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /people"},
 	{pattern: "POST /people", form: "name=Quinn"},
+	{pattern: "GET /people/new"},
 	{pattern: "GET /people/{id}", ids: anyPerson},
 	{pattern: "POST /people/{id}/edit", ids: anyPerson, form: "name=Renamed"},
 	{pattern: "POST /people/{id}/merge", ids: twoPeople, form: "from={from}"},

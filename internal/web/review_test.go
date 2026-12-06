@@ -113,7 +113,7 @@ func TestReviewQueue(t *testing.T) {
 	contains(t, "home", alexC.get("/"), `href="/review"`, "4 imported titles need a look")
 	lacks(t, "robin's home", robin.get("/"), "need a look")
 	list := alexC.get("/review")
-	contains(t, "review list", list, "Matched: <strong>2</strong>", "To review: <strong>4</strong>",
+	contains(t, "review list", list, "<span>2 matched</span>", "<strong>4</strong><span>To review</span>",
 		"Iron Garden", "The Long Orbit", "No candidates found.")
 	// Everything was queued already: no button that would do nothing.
 	lacks(t, "review list", list, ">Northbound<", `action="/review/match"`)
@@ -171,7 +171,7 @@ func TestReviewQueue(t *testing.T) {
 			t.Errorf("after keeping %d: %s, want %s", id, next, want)
 		}
 	}
-	contains(t, "done", alexC.get("/review"), "Nothing to review.", "Kept as entered: <strong>3</strong>")
+	contains(t, "done", alexC.get("/review"), "Nothing to review.", "<span>3 kept as entered</span>")
 	lacks(t, "home", alexC.get("/"), "need a look")
 	// Matching again finds nothing new.
 	if loc := alexC.post("/review/match", form()); loc != "/review?queued=0" {

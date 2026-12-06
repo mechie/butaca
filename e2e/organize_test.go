@@ -199,6 +199,7 @@ func TestCollections(t *testing.T) {
 	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Franchise · 1 of 2 done")
 
 	// A collection made from its own page starts empty.
+	s.tap(`a.header-action[href="/collections/new"]`)
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] button.primary`)
@@ -218,6 +219,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 
 	// Someone added from the people page.
 	s.open("/people")
+	s.tap(`a.header-action[href="/people/new"]`)
 	s.typeIn(`form[action="/people"] input[name=name]`, "Sam")
 	s.tapToLoad(`form[action="/people"] button`)
 	s.wantText("header.top h1", "Sam")
@@ -230,7 +232,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}
-	s.wantText("main > p.muted", "Aliases: Alexander")
+	s.wantContains("header.top p.meta", "Also Alexander")
 	for _, id := range []string{first, second} {
 		if s.count(row(id)) != 1 {
 			t.Errorf("entry %s missing from Alex's page after the merge", id)

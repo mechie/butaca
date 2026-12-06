@@ -198,7 +198,13 @@ func (s *session) crawl(routes []string) []string {
 			if here, _, _ := strings.Cut(u, "?"); path == here && strings.Contains(query, "edit=") {
 				queue = append(queue, p)
 			}
+			// A literal route (/people/new) wins over a pattern (/people/{id}),
+			// as in the app's mux.
+			literal := slices.Contains(routes, path)
 			for i, re := range res {
+				if literal && routes[i] != path {
+					continue
+				}
 				if _, ok := chosen[routes[i]]; (!ok || slices.Contains(tourEvery, routes[i]) && query == "") && re.MatchString(path) {
 					chosen[routes[i]] = p
 					add(p)
