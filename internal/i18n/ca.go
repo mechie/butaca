@@ -497,7 +497,7 @@ var ca = map[string]string{
 
 	"history.title":                               "Historial de canvis",
 	"history.undo":                                "Desfés",
-	"history.empty":                               "Encara no ha canviat res.",
+	"history.empty":                               "Buit",
 	"history.today":                               "Avui",
 	"history.yesterday":                           "Ahir",
 	"history.set":                                 "%s: %s",
@@ -514,7 +514,7 @@ var ca = map[string]string{
 	"history.works.restore":                       "Dades recuperades",
 	"history.works.purge":                         "Dades esborrades definitivament",
 	"history.passes.insert.in_progress":           "Començat",
-	"history.passes.insert.paused":                "Apuntat, en pausa",
+	"history.passes.insert.paused":                "Pausat",
 	"history.passes.insert.done":                  "Acabat",
 	"history.passes.insert.dropped":               "Abandonat",
 	"history.passes.update":                       "Canviada una vegada",
