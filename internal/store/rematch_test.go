@@ -53,8 +53,12 @@ func TestRematchEntry(t *testing.T) {
 	if cs := must[[]Collection](t)(s.WorkCollections(ctx, robin, wrong.WorkID)); len(cs) != 1 || cs[0].Name != "To lend" {
 		t.Errorf("robin's collections %+v", cs)
 	}
-	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.Created {
+	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.Created || !again.NeedsCover {
 		t.Errorf("rematched to the same work %+v", again)
+	}
+	must[string](t)(s.SetCover(ctx, res.WorkID, "cover.jpg"))
+	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.NeedsCover {
+		t.Errorf("rematched to the same work, which has a cover %+v", again)
 	}
 
 	// Undo puts it back.
