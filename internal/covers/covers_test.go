@@ -1,6 +1,7 @@
 package covers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image/color"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +81,9 @@ func TestDownload(t *testing.T) {
 	if again, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb"); err != nil || again == name {
 		t.Errorf("second download %q %v, first %q", again, err, name)
 	}
+	if _, err := s.Download(ctx, "http://image.tmdb.org/t/p/w500/ok.png", "tmdb"); err != nil {
+		t.Errorf("plain http, fetched over https: %v", err)
+	}
 	for _, f := range []string{name, Thumb(name)} {
 		if _, format := decodeFile(t, filepath.Join(s.Dir, f)); format != "jpeg" {
 			t.Errorf("%s: %s, want a JPEG", f, format)
@@ -86,7 +91,6 @@ func TestDownload(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"https://evil.example/x.png",
-		"http://image.tmdb.org/t/p/w500/ok.png",
 		"https://image.tmdb.org.evil.example/ok.png",
 		"https://archive.org/ok.png",
 		"file:///etc/passwd",
@@ -222,8 +226,8 @@ func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
 	if !errors.Is(err, ErrHost) {
 		t.Errorf("loopback artwork: %v", err)
 	}
-	if _, err := s.Download(t.Context(), "http://example.com/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
-		t.Errorf("plain http: %v", err)
+	if _, err := s.Download(t.Context(), strings.Replace(srv.URL, "https:", "http:", 1)+"/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
+		t.Errorf("loopback artwork over plain http: %v", err)
 	}
 }
 
@@ -283,6 +287,53 @@ func TestSlots(t *testing.T) {
 	}
 	if len(s.slots) != 0 {
 		t.Errorf("%d slots still taken", len(s.slots))
+	}
+}
+
+// Bodies in memory share maxBytes, so a big cover waits for room and leaves
+// none while it's there; one of unknown size counts as maxBytes, and one
+// over it isn't read.
+func TestBodyBudget(t *testing.T) {
+	big := append(bytes.Clone(png), make([]byte, provider.MaxBodyBytes)...)
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/small.png":
+			w.Write(png)
+		case "/big.png":
+			w.Header().Set("Content-Length", strconv.Itoa(len(big)))
+			w.Write(big)
+		case "/unknown.png":
+			w.Write(png)
+			w.(http.Flusher).Flush()
+		case "/huge.png":
+			w.Header().Set("Content-Length", strconv.Itoa(maxBytes+1))
+		}
+	})
+	taken := int64(maxBytes - provider.MaxBodyBytes)
+	if err := s.bodies.Acquire(t.Context(), taken); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/big.png", "/unknown.png"} {
+		impatient, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		if _, err := s.Preview(impatient, "https://image.tmdb.org"+path, "tmdb"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s with no room: %v", path, err)
+		}
+		cancel()
+	}
+	if _, err := s.Preview(t.Context(), "https://image.tmdb.org/small.png", "tmdb"); err != nil {
+		t.Errorf("small: %v", err)
+	}
+	s.bodies.Release(taken)
+	for _, path := range []string{"/big.png", "/unknown.png"} {
+		if _, err := s.Preview(t.Context(), "https://image.tmdb.org"+path, "tmdb"); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	if _, err := s.Preview(t.Context(), "https://image.tmdb.org/huge.png", "tmdb"); !errors.Is(err, ErrImage) {
+		t.Errorf("over maxBytes: %v", err)
+	}
+	if !s.bodies.TryAcquire(maxBytes) || len(s.slots) != 0 {
+		t.Errorf("budget or slots still held: %d slots", len(s.slots))
 	}
 }
 

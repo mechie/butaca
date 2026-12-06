@@ -355,7 +355,7 @@ container with that limit, synthetic images under every old cap got it
 OOM-killed, the survey's 30-megapixel JPEG shape included (measurements in
 `docs/research/covers.md`). Podcast feeds can point at any host, so the
 image is untrusted input.
-- **A decoded-memory budget of 48 MiB**, worked out from the header before
+- **A decoded-memory budget of 44 MiB**, worked out from the header before
   decoding (`covers.decodedBytes`): colour model for PNG, plus whether it's
   interlaced; sampling, progressive and RGB or CMYK storage for JPEG, which
   takes its own walk of the markers because `image.DecodeConfig` reports
@@ -565,9 +565,13 @@ cover and a 48 px thumbnail. Now each download is shrunk to two JPEGs:
 - **No upgrade path**: covers saved before this (any format, named by
   work ID or not) aren't converted or served. Existing deployments start
   over from an empty data folder.
+- **Bodies in memory share 20 MiB** (`covers.maxBytes`), so a cover may be
+  that big (podcast art can be a 3000 px PNG of over 15 MB) but is then
+  the only one held; one of unknown size counts as the whole budget.
+  Bodies plus decoding stay within the 64 MiB the first budget allowed
+  (two 8 MB bodies and 48 MiB); the measured worst case went down.
 - **A download that isn't a usable image** (too big, not an image, too
-  much to decode) fails for good rather than being retried. The byte cap is
-  the provider client's 8 MB read limit, not a cover rule.
+  much to decode) fails for good rather than being retried.
 - **Pages give a cover's width and height** on its `<img>` (with
   `height: auto` in CSS), so text doesn't jump when it loads. They're
   read from the file's header and kept in memory per name, which never
@@ -1364,7 +1368,8 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   cache keys are built before it's added. Item pages link back to the
   volume on ComicVine, as its terms require.
 - **Podcast artwork can be on any host.** Covers from Podcast Index
-  (`covers.OpenSources`) may come from any https host, but only through a
+  (`covers.OpenSources`) may come from any host, always fetched over https
+  (an `http://` URL is tried as `https://`), but only through a
   dialer that refuses loopback, private, link-local and CGNAT/tailnet
   addresses after DNS resolution, so a feed can't point the server at the
   tailnet or the LAN. Every other source keeps the host allowlist.
