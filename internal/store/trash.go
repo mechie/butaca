@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -113,12 +114,17 @@ type Change struct {
 	// Undoable: a change of a kind UndoChange can reverse (it may still
 	// refuse, if the row has changed again since).
 	Undoable bool
+	// inRange: undoable with the rest of its operation (a rematch's or a
+	// merge's toast), though not on its own.
+	inRange bool
 }
 
 // FieldChange is one field's value before and after a change, as JSON
-// text ("" when absent).
+// text ("" when absent). A reference column's values are the names of
+// the rows it pointed to (moves).
 type FieldChange struct {
 	Field, Before, After string
+	ref                  [2]string // a reference's row IDs, before and after
 }
 
 // historyChildren are the tables whose rows hang off an entry by their
@@ -146,15 +152,20 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (Change, error) {
-		var c Change
+	type logged struct {
+		Change
+		before, after string
+	}
+	rows, err := queryList(ctx, s.DB, func(r scanner) (logged, error) {
+		var l logged
 		var before, after sql.NullString
-		if err := r.Scan(&c.ID, &c.At, &c.Table, &c.Op, &before, &after, &c.Label); err != nil {
-			return c, err
+		if err := r.Scan(&l.ID, &l.At, &l.Table, &l.Op, &before, &after, &l.Label); err != nil {
+			return l, err
 		}
-		c.Fields = diff(before.String, after.String)
-		c.Undoable = undoable(c.Table, c.Op)
-		return c, nil
+		l.before, l.after = before.String, after.String
+		l.Fields = diff(l.before, l.after)
+		l.Undoable = undoable(l.Table, l.Op)
+		return l, nil
 	}, `WITH my_passes AS (SELECT id FROM passes WHERE entry_id = ?2)
 		SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,
 			coalesce(CASE c.table_name
@@ -175,13 +186,101 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 					WHERE e.table_name = 'library_entries' AND e.row_id = ?2
 						AND (e.op = 'insert' OR e.before ->> 'work_id' IS NOT e.after ->> 'work_id')))))
 		ORDER BY c.id DESC`, userID, entryID, workID)
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Change, len(rows))
+	for i, l := range rows {
+		c := l.Change
+		c.inRange = c.Undoable
+		if c.Op == "update" {
+			moves, err := s.moves(ctx, userID, l.before, l.after)
+			if err != nil {
+				return nil, err
+			}
+			for _, m := range moves {
+				own, err := s.seasonOf(ctx, workID, m)
+				if err != nil {
+					return nil, err
+				}
+				c.Undoable = c.Undoable && own
+			}
+			c.Fields = append(c.Fields, moves...)
+		}
+		out[i] = c
+	}
+	return out, nil
+}
+
+// moves lists the rows an update moved another between (a rematch's work,
+// a merge's entry or person, a pass's season), named rather than by ID.
+func (s *Store) moves(ctx context.Context, userID int64, before, after string) ([]FieldChange, error) {
+	var b, a map[string]json.RawMessage
+	json.Unmarshal([]byte(before), &b)
+	json.Unmarshal([]byte(after), &a)
+	var out []FieldChange
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		if k == "id" || !isRowRef(k) || string(b[k]) == string(a[k]) {
+			continue
+		}
+		f := FieldChange{Field: k}
+		var err error
+		if f.Before, err = s.refName(ctx, userID, k, show(b[k])); err != nil {
+			return nil, err
+		}
+		if f.After, err = s.refName(ctx, userID, k, show(a[k])); err != nil {
+			return nil, err
+		}
+		f.ref = [2]string{show(b[k]), show(a[k])}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// refName names the row a reference column points to, or "".
+func (s *Store) refName(ctx context.Context, userID int64, col, id string) (string, error) {
+	var q string
+	args := []any{id}
+	switch col {
+	case "work_id", "season_work_id":
+		q = `SELECT title FROM works WHERE id = ?`
+	case "entry_id":
+		q = `SELECT w.title FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ? AND e.user_id = ?`
+		args = append(args, userID)
+	case "person_id":
+		q = `SELECT name FROM people WHERE id = ? AND user_id = ?`
+		args = append(args, userID)
+	}
+	if q == "" || id == "" {
+		return "", nil
+	}
+	var name sql.NullString
+	err := s.DB.QueryRowContext(ctx, q, args...).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name.String, err
+}
+
+// seasonOf says whether undoing move m keeps the row within work: a pass
+// going back to another season of the show (or to the whole show). A
+// rematch or a merge moves more than one row, so undoing one of its moves
+// alone would leave the rest behind; it's undone the way it was done.
+func (s *Store) seasonOf(ctx context.Context, workID int64, m FieldChange) (bool, error) {
+	if m.Field != "season_work_id" {
+		return false, nil
+	}
+	var ok bool
+	err := s.DB.QueryRowContext(ctx, `SELECT nullif(?1, '') IS NULL OR EXISTS (SELECT 1 FROM works WHERE id = ?1 AND parent_id = ?2)`,
+		m.ref[0], workID).Scan(&ok)
+	return ok, err
 }
 
 // diff lists the fields that differ between two JSON objects (an insert
 // has only after, a delete only before), skipping ids: a row ID shown
-// would be a raw integer (internal/pid), and the change's Label already
-// names who or what a link row links.
+// would be a raw integer (internal/pid), the change's Label already
+// names who or what a link row links, and moves names what an update
+// moved.
 func diff(before, after string) []FieldChange {
 	var b, a map[string]json.RawMessage
 	json.Unmarshal([]byte(before), &b)
