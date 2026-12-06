@@ -1348,7 +1348,8 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   cache keys are built before it's added. Item pages link back to the
   volume on ComicVine, as its terms require.
 - **Podcast artwork can be on any host.** Covers from Podcast Index
-  (`covers.OpenSources`) may come from any https host, but only through a
+  (`covers.OpenSources`) may come from any host, always fetched over https
+  (an `http://` URL is tried as `https://`), but only through a
   dialer that refuses loopback, private, link-local and CGNAT/tailnet
   addresses after DNS resolution, so a feed can't point the server at the
   tailnet or the LAN. Every other source keeps the host allowlist.
