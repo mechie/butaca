@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"maps"
 	"os"
 	"slices"
 	"testing"
@@ -117,6 +119,35 @@ func TestImportKeep(t *testing.T) {
 	// After a rollback, importing again starts fresh.
 	if rep := must[KeepReport](t)(s.ImportKeep(ctx, u, plan, aliases, false)); rep.NewWorks != 6 {
 		t.Errorf("re-import %+v", rep)
+	}
+}
+
+func TestImportKeepRepeatOnlyWithoutEarlierPass(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	// Lists mark the latest rewatch, and the plan isn't in date order.
+	plan := keep.Plan{Works: []keep.PlanWork{{Key: "show:harbor lights", Type: "show", Title: "Harbor Lights", Seasons: 2,
+		Passes: []keep.PlanPass{
+			{Season: 1, Status: "done", Repeat: true, Finished: "2025", Ref: "keep:2025:a"},
+			{Season: 1, Status: "done", Repeat: true, Finished: "2021", Ref: "keep:2021:a"},
+			{Season: 1, Status: "done", Finished: "2022", Ref: "keep:2022:a"},
+			{Season: 2, Status: "done", Repeat: true, Finished: "2025", Ref: "keep:2025:b"},
+		}}}}
+	must[KeepReport](t)(s.ImportKeep(ctx, u, plan, nil, false))
+	got := map[string]bool{}
+	rows := must[*sql.Rows](t)(s.DB.QueryContext(ctx, `SELECT source_ref, is_repeat FROM passes`))
+	defer rows.Close()
+	for rows.Next() {
+		var ref string
+		var repeat bool
+		check(t, rows.Scan(&ref, &repeat))
+		got[ref] = repeat
+	}
+	check(t, rows.Err())
+	want := map[string]bool{"keep:2021:a#1": true, "keep:2022:a#1": false, "keep:2025:a#1": false, "keep:2025:b#2": true}
+	if !maps.Equal(got, want) {
+		t.Errorf("is_repeat %v, want %v", got, want)
 	}
 }
 

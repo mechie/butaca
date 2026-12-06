@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/rank"
 )
@@ -220,7 +221,11 @@ func (im *keepImport) work(w keep.PlanWork) (isNew bool, err error) {
 	} else if err != nil {
 		return false, err
 	}
-	for _, p := range w.Passes {
+	// Earliest first, so that a pass marked as a repeat can see the ones
+	// before it.
+	passes := slices.Clone(w.Passes)
+	slices.SortStableFunc(passes, func(a, b keep.PlanPass) int { return cmp.Compare(planKey(a), planKey(b)) })
+	for _, p := range passes {
 		if err := im.pass(entryID, workID, p); err != nil {
 			return false, err
 		}
@@ -276,6 +281,11 @@ func (im *keepImport) create(w keep.PlanWork, ref string) (entryID, workID int64
 	return entryID, workID, err
 }
 
+// planKey places a planned pass as PassInput.Key places a logged one.
+func planKey(p keep.PlanPass) fuzzy.Date {
+	return fuzzy.Date(cmp.Or(p.Started, p.Finished))
+}
+
 func (im *keepImport) pass(entryID, workID int64, p keep.PlanPass) error {
 	im.rep.Passes++
 	suffix := passSuffix(p)
@@ -285,15 +295,21 @@ func (im *keepImport) pass(entryID, workID int64, p keep.PlanPass) error {
 		entryID, ref).Scan(&passID)
 	if errors.Is(err, sql.ErrNoRows) {
 		im.rep.NewPasses++
-		var season any
+		var season int64
 		if p.Season > 0 {
-			var id int64
 			err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL`,
-				workID, p.Season).Scan(&id)
+				workID, p.Season).Scan(&season)
 			if err != nil {
 				return fmt.Errorf("season %d: %w", p.Season, err)
 			}
-			season = id
+		}
+		repeat := p.Repeat
+		if repeat {
+			_, earlier, err := previousPass(im.ctx, im.tx, entryID, season, newPassID, planKey(p))
+			if err != nil {
+				return err
+			}
+			repeat = !earlier
 		}
 		var hours any
 		if p.Hours > 0 {
@@ -302,9 +318,9 @@ func (im *keepImport) pass(entryID, workID int64, p keep.PlanPass) error {
 		passID, err = im.exec(`INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished, notes,
 				format, platform, completion, hours, progress, is_repeat, source_ref, source_order)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			entryID, season, p.Status, boolInt(p.Ongoing), nullString(p.Started), nullString(p.Finished), nullString(p.Notes),
+			entryID, nullID(season), p.Status, boolInt(p.Ongoing), nullString(p.Started), nullString(p.Finished), nullString(p.Notes),
 			nullString(p.Format), nullString(p.Platform), nullString(p.Completion), hours, nullString(p.Progress),
-			boolInt(p.Repeat), ref, p.Order)
+			boolInt(repeat), ref, p.Order)
 		if err != nil {
 			return err
 		}

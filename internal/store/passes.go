@@ -30,7 +30,7 @@ type Pass struct {
 	Completion  string
 	Hours       float64 // 0 = none
 	Progress    string
-	IsRepeat    bool
+	IsRepeat    bool   // marked, and no earlier pass recorded: see unloggedRepeat
 	Venue       string // live events
 	City        string
 	Performers  string
@@ -251,6 +251,15 @@ func (in *PassInput) Key() fuzzy.Date {
 	return in.Finished
 }
 
+// unloggedRepeat says whether pass p stands for an earlier time that
+// isn't recorded: marked is_repeat, with no pass before it that
+// previousPass would find. A mark after a recorded pass adds nothing,
+// whatever saved it (decision "passes.is_repeat").
+const unloggedRepeat = `(p.is_repeat = 1 AND NOT EXISTS (SELECT 1 FROM v_passes q
+		WHERE q.entry_id = p.entry_id AND q.id != p.id
+		  AND (q.season_work_id IS p.season_work_id OR (p.season_work_id IS NOT NULL AND q.season_work_id IS NULL))
+		  AND (coalesce(q.started, q.finished, ''), q.id) < (coalesce(p.started, p.finished, ''), p.id)))`
+
 // dropRedundantRepeat clears IsRepeat when an earlier pass is recorded:
 // the flag means "an earlier time that isn't logged", and that earlier
 // pass already makes this one a repeat (decision "passes.is_repeat").
@@ -316,7 +325,7 @@ func containsID(ids []int64, id int64) bool {
 const passSelect = `SELECT p.id, p.entry_id, coalesce(p.season_work_id, 0), coalesce(s.title, ''), coalesce(s.sort_index, 0),
 	p.status, p.ongoing, coalesce(p.started, ''), coalesce(p.finished, ''), coalesce(p.score, 0), coalesce(p.notes, ''),
 	coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), coalesce(p.hours, 0),
-	coalesce(p.progress, ''), p.is_repeat, p.created_at, coalesce(p.deleted_at, ''),
+	coalesce(p.progress, ''), ` + unloggedRepeat + `, p.created_at, coalesce(p.deleted_at, ''),
 	coalesce(p.details ->> 'venue', ''), coalesce(p.details ->> 'city', ''), coalesce(p.details ->> 'performers', '')
 	FROM passes p JOIN library_entries e ON e.id = p.entry_id LEFT JOIN works s ON s.id = p.season_work_id`
 
