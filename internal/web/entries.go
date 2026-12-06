@@ -864,6 +864,8 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	dateForm(f, date, d)
 	if season := r.URL.Query().Get("season"); season != "" {
 		f.Set("season", season)
+	} else if len(e.Seasons) == 1 {
+		f.Set("season", s.IDs.Encode(e.Seasons[0].ID))
 	} else if len(e.Seasons) > 0 {
 		passes, err := s.store.Passes(r.Context(), userID(r), id)
 		if err != nil {
