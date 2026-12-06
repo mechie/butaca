@@ -81,6 +81,9 @@ func TestDownload(t *testing.T) {
 	if again, err := s.Download(ctx, "https://image.tmdb.org/t/p/w500/ok.png", "tmdb"); err != nil || again == name {
 		t.Errorf("second download %q %v, first %q", again, err, name)
 	}
+	if _, err := s.Download(ctx, "http://image.tmdb.org/t/p/w500/ok.png", "tmdb"); err != nil {
+		t.Errorf("plain http, fetched over https: %v", err)
+	}
 	for _, f := range []string{name, Thumb(name)} {
 		if _, format := decodeFile(t, filepath.Join(s.Dir, f)); format != "jpeg" {
 			t.Errorf("%s: %s, want a JPEG", f, format)
@@ -88,7 +91,6 @@ func TestDownload(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"https://evil.example/x.png",
-		"http://image.tmdb.org/t/p/w500/ok.png",
 		"https://image.tmdb.org.evil.example/ok.png",
 		"https://archive.org/ok.png",
 		"file:///etc/passwd",
@@ -224,8 +226,8 @@ func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
 	if !errors.Is(err, ErrHost) {
 		t.Errorf("loopback artwork: %v", err)
 	}
-	if _, err := s.Download(t.Context(), "http://example.com/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
-		t.Errorf("plain http: %v", err)
+	if _, err := s.Download(t.Context(), strings.Replace(srv.URL, "https:", "http:", 1)+"/art.png", "podcastindex"); !errors.Is(err, ErrHost) {
+		t.Errorf("loopback artwork over plain http: %v", err)
 	}
 }
 

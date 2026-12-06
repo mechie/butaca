@@ -233,6 +233,9 @@ func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, 
 	var held int64
 	done = func() { s.bodies.Release(held) }
 	u, err := url.Parse(rawURL)
+	if err == nil && u.Scheme == "http" {
+		u.Scheme = "https"
+	}
 	open := OpenSources[source]
 	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
 		return nil, done, fmt.Errorf("%w: %q", ErrHost, rawURL)
