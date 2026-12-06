@@ -30,6 +30,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/oauth"
@@ -634,6 +635,14 @@ func TestRouteSweep(t *testing.T) {
 
 	read := f.app(t)
 	missing := f.ids.Encode(1) // no row has ID 1 once IDs are moved
+	robin := f.users[sweepAttacker]
+	if l := unsaid(t, read.d, robin, 0); len(l) > 0 {
+		t.Errorf("the demo library's history has changes it doesn't put into words: %v", l)
+	}
+	var lastChange int64
+	if err := read.d.QueryRowContext(t.Context(), `SELECT max(id) FROM change_log`).Scan(&lastChange); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range sweepRoutes {
 		if !slices.Contains(registered, r.pattern) || r.pattern == "/" {
 			continue
@@ -671,6 +680,9 @@ func TestRouteSweep(t *testing.T) {
 				if c := changed(f.digest, d); len(c) > 0 {
 					t.Errorf("GET changed %v", c)
 				}
+			}
+			if l := unsaid(t, a.d, robin, lastChange); len(l) > 0 {
+				t.Errorf("the history doesn't put its changes into words: %v", l)
 			}
 			if l := f.leaked(w); len(l) > 0 && r.leaks == "" {
 				t.Errorf("row IDs as integers: %v", l)
@@ -730,6 +742,50 @@ func TestRouteSweep(t *testing.T) {
 	}
 }
 
+// unsaid lists the changes to the user's own rows after change since
+// that their entries' histories tell by the bare headline ("Changed"),
+// which Undo would reverse on trust. A catalog refresh's are left out:
+// most of what it changes isn't the history's to show.
+func unsaid(t *testing.T, d *sql.DB, userID, since int64) []string {
+	t.Helper()
+	st := &store.Store{DB: d}
+	entries, err := st.DB.QueryContext(t.Context(), `SELECT id FROM library_entries WHERE user_id = ?`, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for entries.Next() {
+		var id int64
+		if err := entries.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	entries.Close()
+	p := i18n.For(i18n.Default)
+	var out []string
+	for _, id := range ids {
+		changes, err := st.History(t.Context(), userID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range changes {
+			if c.ID <= since || c.Op != "update" || c.Table == "works" {
+				continue
+			}
+			l := describeChange(p, c)
+			if len(l.Details) == 0 && l.Text == describeChange(p, store.Change{Table: c.Table, Op: c.Op, Label: c.Label}).Text {
+				var fields []string
+				for _, f := range c.Fields {
+					fields = append(fields, f.Field)
+				}
+				out = append(out, fmt.Sprintf("%s %v", c.Table, fields))
+			}
+		}
+	}
+	return out
+}
+
 var offsiteRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^"]*"[^>]*>`)
 
 // sameTabOffsite returns the links to other sites that don't open in a
@@ -778,9 +834,10 @@ const (
 	anyAct    = `SELECT a.id FROM activity a JOIN library_entries e ON e.id = a.entry_id WHERE e.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id LIMIT 1`
 	anyRec    = `SELECT r.id FROM recommendations r JOIN library_entries e ON e.id = r.entry_id WHERE e.user_id = ?1 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1`
 	entryTag  = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
-	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update' ORDER BY c.id LIMIT 1`
-	anyView   = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
-	anyColl   = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update'
+		AND c.before ->> 'work_id' = c.after ->> 'work_id' ORDER BY c.id LIMIT 1`
+	anyView = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	anyColl = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	// A shared series only the user reads (sweepSeries), and its next entry.
 	ownSeries = `SELECT c.id FROM collections c WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %'
 		AND EXISTS (SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id WHERE cw.collection_id = c.id AND e.user_id = ?1)

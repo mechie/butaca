@@ -48,47 +48,53 @@ const (
 	fieldCompletion
 	fieldOutcome
 	fieldDetails // a JSON object of passDetails
+	fieldReorder // a position in a list: history.field.<table>.<col> when it moves within it
+	fieldStamp   // when something was last done: history.flag.<table>.<col>.on when done, .off when cleared
+	fieldMove    // a row moved to another (store's moves): the headline is history.<table>.<col>
 )
 
 // historyFields says how each column of the tables in an entry's history
 // reads (store.HistoryTables); a shown one is labelled by
-// history.field.<table>.<col>. Row IDs and when a row was made aren't
+// history.field.<table>.<col>. A row's own ID and when it was made aren't
 // logged as changes (store's diff). TestHistoryInWords fails on a
-// column missing here.
+// column missing here, and the route sweep on a change that reads as
+// nothing but its headline.
 var historyFields = map[string]map[string]fieldKind{
 	"library_entries": {
 		"in_backlog": fieldFlag, "score": fieldScore, "notes": fieldText,
-		"backlog_rank": fieldHidden, "source_ref": fieldHidden, "source_order": fieldHidden,
-		"deleted_at": fieldHidden, "news_seen_at": fieldHidden,
+		"backlog_rank": fieldReorder, "news_seen_at": fieldStamp, "work_id": fieldMove,
+		"source_ref": fieldHidden, "source_order": fieldHidden, "deleted_at": fieldHidden,
+		"user_id": fieldHidden, "merged_into": fieldHidden,
 	},
 	"works": {
 		"type": fieldType, "title": fieldText, "original_title": fieldText, "release_date": fieldDate,
 		"cover_path": fieldFlag, "is_custom": fieldFlag,
 		"sort_index": fieldHidden, "external_ids": fieldHidden, "metadata": fieldHidden, "metadata_at": fieldHidden,
 		"titles": fieldHidden, "links": fieldHidden, "links_at": fieldHidden, "deleted_at": fieldHidden,
+		"parent_id": fieldHidden, "merged_into": fieldHidden, "created_by": fieldHidden,
 	},
 	"passes": {
 		"status": fieldStatus, "ongoing": fieldFlag, "started": fieldDate, "finished": fieldDate,
 		"score": fieldScore, "notes": fieldText, "format": fieldFormat, "platform": fieldText,
 		"completion": fieldCompletion, "hours": fieldNumber, "progress": fieldText,
-		"details": fieldDetails, "is_repeat": fieldFlag,
+		"details": fieldDetails, "is_repeat": fieldFlag, "season_work_id": fieldText, "entry_id": fieldMove,
 		"source_ref": fieldHidden, "source_order": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"activity": {
-		"date": fieldDate, "note": fieldText,
+		"date": fieldDate, "note": fieldText, "entry_id": fieldMove, "pass_id": fieldMove,
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"recommendations": {
-		"date": fieldDate, "note": fieldText,
+		"date": fieldDate, "note": fieldText, "entry_id": fieldMove, "person_id": fieldMove,
 		"free_text":  fieldHidden, // the headline's who, when it isn't a person
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
 	"plays": {
-		"date": fieldDate, "outcome": fieldOutcome, "notes": fieldText,
+		"date": fieldDate, "outcome": fieldOutcome, "notes": fieldText, "entry_id": fieldMove,
 		"source_ref": fieldHidden, "deleted_at": fieldHidden,
 	},
-	"entry_tags":  {},
-	"pass_people": {},
+	"entry_tags":  {"entry_id": fieldHidden, "tag_id": fieldHidden},
+	"pass_people": {"pass_id": fieldHidden, "person_id": fieldHidden},
 }
 
 // passDetails are the keys of passes.details, each labelled by
@@ -144,7 +150,14 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 	if who == "" && c.Table == "recommendations" {
 		who = field(c, "free_text").After + field(c, "free_text").Before
 	}
-	l := historyLine{Text: p.T(id, who)}
+	args := []any{who}
+	for _, f := range c.Fields {
+		if historyFields[c.Table][f.Field] == fieldMove {
+			id, args = "history."+c.Table+"."+f.Field, []any{f.Before, f.After, who}
+			break
+		}
+	}
+	l := historyLine{Text: p.T(id, args...)}
 	if c.Undoable {
 		l.Undo = c.ID
 	}
@@ -165,7 +178,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 
 // fieldOrder is the order a change's details read in, as on its form;
 // the rest (flags, mostly) follow.
-var fieldOrder = []string{"status", "type", "title", "original_title", "release_date", "started", "finished", "date",
+var fieldOrder = []string{"season_work_id", "status", "type", "title", "original_title", "release_date", "started", "finished", "date",
 	"score", "format", "completion", "platform", "hours", "progress", "details", "outcome", "note", "notes"}
 
 func fieldRank(name string) int {
@@ -187,8 +200,21 @@ func flagOn(v string) bool { return v != "" && v != "0" }
 
 func describeField(p *i18n.Printer, table string, kind fieldKind, f store.FieldChange) []string {
 	switch kind {
-	case fieldHidden:
+	case fieldHidden, fieldMove:
 		return nil
+	case fieldReorder:
+		if f.Before == "" || f.After == "" {
+			return nil // joined or left the list: in_backlog says so
+		}
+		return []string{p.T("history.field." + table + "." + f.Field)}
+	case fieldStamp:
+		switch {
+		case f.After == f.Before:
+			return nil
+		case f.After == "":
+			return []string{p.T("history.flag." + table + "." + f.Field + ".off")}
+		}
+		return []string{p.T("history.flag." + table + "." + f.Field + ".on")}
 	case fieldFlag:
 		if flagOn(f.After) == flagOn(f.Before) {
 			return nil
