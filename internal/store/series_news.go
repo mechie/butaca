@@ -183,12 +183,19 @@ func seriesVisible(ctx context.Context, tx *sql.Tx, userID, collectionID int64) 
 // library (on the backlog if asked), or finds the one they have. It
 // returns the entry.
 func (s *Store) TrackSeriesEntry(ctx context.Context, userID, workID int64, backlog bool) (int64, error) {
+	return s.trackWork(ctx, userID, workID, backlog, seriesCollection)
+}
+
+// trackWork adds a provider work to the user's library (on the backlog
+// if asked), or finds the entry they have, when a collection the user can
+// see that passes where (SQL on c; ?1 is the user, then args) holds it.
+func (s *Store) trackWork(ctx context.Context, userID, workID int64, backlog bool, where string, args ...any) (int64, error) {
 	var entryID int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var ok bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
 			JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL AND w.is_custom = 0
-			WHERE cw.work_id = ?2 AND `+seriesCollection+` AND `+visibleCollection+`)`, userID, workID).Scan(&ok); err != nil {
+			WHERE cw.work_id = ?2 AND `+where+` AND `+visibleCollection+`)`, append([]any{userID, workID}, args...)...).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
