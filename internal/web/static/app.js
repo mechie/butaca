@@ -8,7 +8,7 @@
 // year ranking be dragged (the buttons do the same without it), links
 // an item back to the list it was opened from, sends forms without
 // leaving them in the browser's history, turns fields that name people
-// into chips, shows
+// into chips, asks for one of a form's fields when it needs one, shows
 // that a form is working, fades in covers as they download, redraws only the results of a search,
 // follows what's still under way (each has a link that does without it),
 // and slides folded sections open and shut (unless asked for less motion);
@@ -61,6 +61,27 @@
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);
+  // A form that needs one of some fields (data-needs="a b") says so on
+  // the first of them instead of being sent. People chips only reach the
+  // form's data, so that's what is checked.
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target;
+    if (!form.dataset.needs) return;
+    var names = form.dataset.needs.split(" ");
+    var data = new FormData(form);
+    if (names.some(function (n) { return String(data.get(n) || "").trim(); })) return;
+    ev.preventDefault();
+    var first = form.elements[names[0]];
+    var clear = function () {
+      first.setCustomValidity("");
+      form.removeEventListener("input", clear);
+      form.removeEventListener("click", clear, true);
+    };
+    first.setCustomValidity(form.dataset.needsMsg);
+    first.reportValidity();
+    form.addEventListener("input", clear);
+    form.addEventListener("click", clear, true);
+  }, true);
   // A form that loads a page shows it's working at once (its button
   // spins, a bar runs along the top), and a second tap doesn't send it
   // again. One with data-swap="id…" is a search that only redraws those

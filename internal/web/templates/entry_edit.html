@@ -7,7 +7,7 @@
   {{if not $e.Work.IsCustom}}<p class="muted">{{t "entry.shared_work"}}</p>{{end}}
   {{if $images}}{{template "image_field" dict "Shape" "poster" "Noun" "cover" "File" $e.Work.CoverPath "Invalid" (eq .Field "image") "Type" $e.Work.Type "Title" $e.Work.Shown}}{{end}}
   <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
-    <input name="title" value="{{.Form.Get "title"}}" required autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
+    <input name="title" value="{{.Form.Get "title"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
   <label>{{t "work.original_title"}}
     <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"{{if not $e.Work.IsCustom}} readonly{{end}}></label>
   {{if $e.Work.IsCustom}}

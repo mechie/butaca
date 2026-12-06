@@ -122,7 +122,7 @@ while it's on. dict: Name, Label, Form, Page */}}
 
 {{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
-    <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
+    <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" title="{{t "error.date"}}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
   <label><span class="sr">{{t "date.month"}}</span>
     <select name="{{.Name}}_m">
       <option value="">{{t "date.no_month"}}</option>
@@ -130,7 +130,7 @@ while it's on. dict: Name, Label, Form, Page */}}
       {{range seq 1 12}}<option value="{{.}}"{{if eq (printf "%d" .) $m}} selected{{end}}>{{month .}}</option>{{end}}
     </select></label>
   <label><span class="sr">{{t "date.day"}}</span>
-    <input name="{{.Name}}_d" value="{{.Form.Get (printf "%s_d" .Name)}}" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" size="2" placeholder="{{t "date.day"}}"></label>
+    <input name="{{.Name}}_d" value="{{.Form.Get (printf "%s_d" .Name)}}" inputmode="numeric" pattern="0?[1-9]|[12][0-9]|3[01]" title="{{t "error.date"}}" maxlength="2" size="2" placeholder="{{t "date.day"}}"></label>
 {{end}}
 
 {{/* Score radio buttons 1–10 plus "none". dict: Name, Value */}}

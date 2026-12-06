@@ -62,7 +62,7 @@
   {{end}}
   {{if eq $type "game"}}
   {{template "pass_extra" dict "Name" "platform" "Label" "pass.platform" "Form" $f "List" "platforms"}}
-  {{if or (not $start) ($f.Get "hours")}}{{template "pass_extra" dict "Name" "hours" "Label" "pass.hours_label" "Form" $f "Invalid" (eq .Field "hours") "Decimal" true}}{{end}}
+  {{if or (not $start) ($f.Get "hours")}}{{template "pass_extra" dict "Name" "hours" "Label" "pass.hours_label" "Form" $f "Invalid" (eq .Field "hours") "Hours" true}}{{end}}
   {{end}}
   {{if $live}}
   {{template "pass_extra" dict "Name" "venue" "Label" "pass.venue" "Form" $f}}
@@ -93,11 +93,11 @@
 
 {{/* An optional detail of a pass: a + chip that opens into its field,
 open from the start when it has a value. dict: Name, Label, Form; Hint,
-List (a datalist's id), People (data-people), Invalid, Decimal. */}}
+List (a datalist's id), People (data-people), Invalid, Hours. */}}
 {{define "pass_extra"}}{{$v := .Form.Get .Name}}
 <details class="extra"{{if or $v .Invalid}} open{{end}}>
   <summary class="field-chip add">{{icon "plus"}}{{t .Label}}</summary>
   <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}</span>
-    <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Decimal}} inputmode="decimal"{{end}} autocomplete="off"></label>
+    <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Hours}} inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}"{{end}} autocomplete="off"></label>
 </details>
 {{end}}
