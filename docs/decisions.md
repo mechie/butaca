@@ -3,6 +3,37 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-05: Refresh on demand; covers and photos uploaded
+- **A refresh keeps what the provider stops sending.** The details menu's
+  "Refresh from <source>" fetches past the response cache (within ten
+  minutes of the last fetch the cached response answers, which spares
+  the provider a double tap). `store.RefreshWork`, used by the
+  background refresh too, keeps a stored value wherever the fresh
+  response is empty or silent: each snapshot field, recursively
+  (`keepMerge`), the original title, the date and each language's
+  title. A description a source deliberately dropped therefore stays;
+  Edit or Fix match handles that. A new cover replaces the old one only
+  once it has downloaded and differs (`covers.Store.Same`); a failed
+  fetch changes nothing and says so. Anime shows walk their AniList
+  chain again instead (`Refresher.Rewalk`). Fix match on the work the
+  entry already has is a refresh.
+- **One image field for a custom title's cover and a person's photo**
+  (`image_field`, `images.go`): the picture is the button; with an image,
+  it opens Replace and Remove, and Remove waits for Save with a "Keep it".
+  Picked alternatives: buttons beside the picture, a drop panel, a + chip,
+  actions over the picture, a Settings row (mock "image field
+  variations"). Provider titles keep their provider's cover.
+- **Framing happens in the browser, cutting on the server.** app.js
+  frames a photo in a circle, and a cover that isn't about 2:3 in a 2:3
+  box, on a canvas (no blob: URLs, so the CSP stays as it is) and sends
+  the original with `image_frame`, fractions of the image as shown; Go
+  cuts and shrinks it with the decoding limits downloads have
+  (`covers.ShrinkFramed`, `ShrinkPhoto`). Without JavaScript a photo is
+  the centre square. A photo is one 320px JPEG, kept with the covers
+  (so backups take it) and served at `/photos/` to its user only;
+  originals aren't kept, so a photo is changed by picking it again.
+  Forms with an image are multipart, up to 21 MB.
+
 ### 2026-12-05: Scores are means: of a show's seasons, and of a year's passes
 An entry's score was its most recent scored pass, so a season given up
 on decided a whole show, and a year's ranking showed a score given in
