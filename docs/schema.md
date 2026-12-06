@@ -39,7 +39,7 @@ task-shaped tools to Claude (see the README).
 | `pass_people` | companion on a pass | → `people`. |
 | `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. Imports write one per sighting, so most repeat a year a pass starts or finishes in; the item page ("Also counted in") and MCP list only the rest. |
 | `recommendations` | recommendation of an entry | By a person (`person_id`) or something else (`free_text`). |
-| `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. |
+| `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. `photo_path` names their photo in the covers folder. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
 | `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared, filled from a provider and keyed by `external_ids`: an anime show with its films (`anilist`), a Hardcover series (`hardcover_series`, with `hardcover_slug`), a TMDB collection (`tmdb_collection`). `synced_at`: when a series was last read from its provider (not audited). `collection_works.number`: the provider's number for an entry ("2", "2.5": a novella between books), NULL in a user's own. |

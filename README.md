@@ -11,7 +11,7 @@ What it does:
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
   (drag to reorder); library filters and saved views; a year in review; people
-  and aliases; collections; undo from an item's history, or from the
+  and aliases, with photos framed in the browser; collections; undo from an item's history, or from the
   toast after marking something done, moving it in the backlog, logging a
   play or splitting a whole-show pass into seasons; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
@@ -22,7 +22,9 @@ What it does:
   to TMDB, so a TMDB link or search hit for an anime finds the AniList
   show, and an anime added or matched from TMDB is moved to AniList
   (or reviewed when its seasons don't line up). A wrong match is fixed
-  from the item's menu, by search or a pasted link.
+  from the item's menu, by search or a pasted link; the same menu
+  refreshes a title from its source, keeping what the source no longer
+  sends. Titles added by hand take an uploaded cover.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
 - **Imports**: the Google Keep history (below), matched to providers
@@ -158,8 +160,9 @@ cloud. The app itself is never public. Design and threat model:
 ## Configuration
 
 Environment variables; secrets (provider keys) go in an env file outside
-the repo. Covers are downloaded into `covers/` inside `BUTACA_DATA_DIR`,
-shrunk to a 400 px wide JPEG and a 160×240 thumbnail.
+the repo. Covers are downloaded (or uploaded) into `covers/` inside
+`BUTACA_DATA_DIR`, shrunk to a 400 px wide JPEG and a 160×240 thumbnail;
+people's photos go there too, as 320 px squares.
 
 | Variable | Default | |
 | --- | --- | --- |
