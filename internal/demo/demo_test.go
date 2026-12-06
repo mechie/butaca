@@ -236,6 +236,11 @@ var features = []struct{ name, query string }{
 	{"this year's ranking", `SELECT count(*) FROM year_ranks WHERE year = 2026`},
 	{"saved views", `SELECT count(*) - 1 FROM saved_views`},
 	{"an edit to undo", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update' AND json_extract(after, '$.notes') IS NOT NULL`},
+	{"a backlog move in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update'
+		AND before ->> 'backlog_rank' IS NOT after ->> 'backlog_rank' AND before ->> 'in_backlog' = after ->> 'in_backlog'`},
+	{"news marked seen in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND after ->> 'news_seen_at' IS NOT NULL`},
+	{"a rematch in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update'
+		AND before ->> 'work_id' IS NOT after ->> 'work_id'`},
 	{"a history over several days", `SELECT count(DISTINCT substr(at, 1, 10)) - 1 FROM change_log`},
 	{"an entry in the Trash", `SELECT count(*) FROM library_entries WHERE deleted_at IS NOT NULL AND merged_into IS NULL`},
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},

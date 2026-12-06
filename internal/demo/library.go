@@ -55,6 +55,16 @@ func (sd *seeder) movies() {
 		Overview: "Three friends house-sit the same seaside cottage every August for twenty years.",
 	}.movie(), false)
 	sd.done(summers, 440, 0)
+	// Matched to a same-named film by mistake, then back: rematches in its history.
+	for _, w := range []tmdbWork{
+		{ID: 910008, Title: "Borrowed Summers", Released: sd.date(30, 15), Overview: "A television film about a summer camp."},
+		{ID: 910004, Title: "Borrowed Summers", Released: sd.date(1, 200), IMDb: "tt9100004"},
+	} {
+		sd.do("rematching", func() error {
+			_, err := sd.s.RematchEntry(sd.ctx, sd.u, summers, w.movie().CatalogWork)
+			return err
+		})
+	}
 
 	orchard, _ := sd.catalog(tmdbWork{ID: 910005, Title: "The Glass Orchard", Released: sd.date(5, 60), IMDb: "tt9100005",
 		Catalan: "L'hort de vidre", Collection: 920001, CollectionOf: "The Glass Orchard Collection",
@@ -520,6 +530,11 @@ func (sd *seeder) backlog() {
 	sd.do("adding a recommendation", func() error {
 		return sd.s.AddRecommendation(sd.ctx, sd.u, sd.entries["Ferryman's Song"], "Alex, Sam", "", "Said it's best on a big screen.", sd.month(60))
 	})
+	// Reordered, and a show's news marked seen: lines in their histories.
+	sd.do("moving up the backlog", func() error {
+		return sd.s.MoveBacklog(sd.ctx, sd.u, sd.entries["Ferryman's Song"], "", store.MoveUp)
+	})
+	sd.do("marking news seen", func() error { return sd.s.SkipNews(sd.ctx, sd.u, sd.entries["The Tidewater Inn"]) })
 }
 
 // organize adds what's kept around the entries: tags, recommendations,

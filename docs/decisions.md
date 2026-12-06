@@ -658,7 +658,10 @@ weren't rewritten to point at the renamed old table.
   the page can tell when it shows one.
 - **Undo** reverses one change of an entry's history, refused when those
   fields changed since; the entry's own add and delete are the Trash's.
-  An undo is logged, so it can be undone.
+  An undo is logged, so it can be undone. A rematch's or merge's moves
+  are undone together (the toast) or not at all: alone, one would leave
+  the rest behind. A pass's season picked within the same show is the
+  exception.
 
 ### 2026-10-27: Browser tests with chromedp, in their own module
 `e2e/` uses `chromedp`, not Playwright, which needs Node; its own module
@@ -739,7 +742,10 @@ Offline extraction writes one JSON record per line
   would put things in the wrong year. app.js sends the device's zone
   (`tz` cookie); without JavaScript, the server's `TZ`.
 - **Backlog order** is one order across types.
-- **History is told in words** (`historyFields`; `TestHistoryInWords`).
+- **History is told in words** (`historyFields`; `TestHistoryInWords`):
+  no change reads as a bare "Changed" (the route sweep checks every
+  route's changes). A move between rows (a rematch's work, a merge's
+  entry or person) is named, never shown as an ID.
 - **A show's status** is its latest pass's, unless every season has a
   done pass (passes logged out of date order still end as done) and the
   latest pass isn't in progress or paused (a rewatch shows as one).
