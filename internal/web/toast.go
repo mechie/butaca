@@ -98,7 +98,7 @@ func (s *server) undoTap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.UndoChanges(r.Context(), userID(r), id, from, to); err != nil {
-		s.fail(w, r, err)
+		s.undoFailed(w, r, id, err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))
