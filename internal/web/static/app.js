@@ -494,6 +494,10 @@
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
     var data = new FormData(form);
     if (button && button.name) data.append(button.name, button.value);
+    // A picked image goes as the copy read when it was picked (imageField).
+    each(form.querySelectorAll("[data-image-field]"), function (f) {
+      if (f.picked) data.set("image", f.picked, f.picked.name);
+    });
     fetch(form.getAttribute("action"), {
       method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     }).then(function (r) {
@@ -1222,6 +1226,7 @@
       }
     }
     function restore() {
+      field.picked = null;
       input.value = "";
       frameInput.value = "";
       if (remove) remove.checked = false;
@@ -1233,6 +1238,7 @@
       remove.addEventListener("change", function () {
         if (menu) menu.open = false;
         if (!remove.checked) return restore();
+        field.picked = null;
         input.value = "";
         frameInput.value = "";
         now.innerHTML = shown;
@@ -1246,14 +1252,20 @@
       if (!file) return;
       if (remove) remove.checked = false;
       field.classList.remove("removing");
-      if (file.size > 20 * 1024 * 1024 || !window.createImageBitmap) {
-        if (file.size > 20 * 1024 * 1024) {
-          input.value = "";
-          say(field.dataset.error, true);
-        }
+      if (file.size > 20 * 1024 * 1024) {
+        input.value = "";
+        say(field.dataset.error, true);
         return;
       }
-      createImageBitmap(file).then(function (img) {
+      // Read it now: a phone lends the page a picked photo, and may not
+      // let it be sent minutes later at Save (Chrome then fails the
+      // request as if offline). The copy is what post sends.
+      file.arrayBuffer().then(function (buf) {
+        field.picked = new File([buf], file.name || "image", { type: file.type });
+        input.value = "";
+        return window.createImageBitmap ? createImageBitmap(field.picked) : null;
+      }).then(function (img) {
+        if (!img) return;
         say("");
         if (shape === "poster" && Math.abs(img.width / img.height - 2 / 3) < 0.03) {
           show(img, null);
@@ -1267,6 +1279,7 @@
           }
         });
       }, function () {
+        field.picked = null;
         input.value = "";
         say(field.dataset.error, true);
       });
