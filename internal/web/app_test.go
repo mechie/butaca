@@ -222,7 +222,7 @@ func TestCoreLoop(t *testing.T) {
 	if len(samURL) != 3 {
 		t.Fatalf("people links %v", samURL)
 	}
-	contains(t, "history", c.get(entry+"/history"), "Added", "Changed", "score")
+	contains(t, "history", c.get(entry+"/history"), "Added to your library", "Started it", "Changed a pass", "Status: In progress → Done", "Score: 9")
 }
 
 func TestEditType(t *testing.T) {
@@ -491,12 +491,6 @@ func TestTemplateMessages(t *testing.T) {
 	for _, v := range []string{"entry", "pass", "activity", "recommendation", "play", "person", "tag"} {
 		dynamic = append(dynamic, "trash.kind."+v)
 	}
-	for _, v := range []string{"insert", "update", "delete", "restore", "purge"} {
-		dynamic = append(dynamic, "history.op."+v)
-	}
-	for _, v := range []string{"library_entries", "works", "passes", "activity", "recommendations", "entry_tags", "pass_people"} {
-		dynamic = append(dynamic, "history.table."+v)
-	}
 	for _, id := range dynamic {
 		if !p.Has(id) {
 			t.Errorf("no message %s", id)
@@ -681,7 +675,7 @@ func TestUndo(t *testing.T) {
 	}
 	// Newest first: the edit. Undo asks first.
 	edit := links[0][1]
-	contains(t, "confirm", c.get(edit), "Undo this change:", "Changed · pass", ">Undo</button>")
+	contains(t, "confirm", c.get(edit), "Undo this change:", "Changed a pass", ">Undo</button>")
 	if loc := c.post(edit, form()); loc != entry+"/history" {
 		t.Errorf("redirected to %s", loc)
 	}

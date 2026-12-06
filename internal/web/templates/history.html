@@ -2,17 +2,24 @@
 
 {{define "content"}}
 {{$e := .Data.Entry}}
-<ol class="history">
-  {{range .Data.Changes}}
-  <li>
-    <p class="meta"><time datetime="{{.At}}">{{.At}}</time> · {{t (printf "history.op.%s" .Op)}} · {{t (printf "history.table.%s" .Table)}}{{with .Label}} · {{.}}{{end}}</p>
-    {{with .Fields}}
-    <dl class="changes">
-      {{range .}}<dt>{{.Field}}</dt><dd>{{with .Before}}<del>{{.}}</del> {{end}}{{with .After}}<ins>{{.}}</ins>{{end}}</dd>{{end}}
-    </dl>
+{{range .Data.Days}}
+<h2 class="label history-day">{{.Label}}</h2>
+<ol class="rows history">
+  {{range .Events}}
+  <li class="history-event">
+    {{range .Lines}}
+    <div class="history-line">
+      <div>
+        <p class="title">{{.Text}}</p>
+        {{range .Details}}<p class="meta">{{.}}</p>{{end}}
+      </div>
+      {{with .Undo}}<a class="button small" href="/entries/{{pid $e.ID}}/history/{{pid .}}/undo">{{t "history.undo"}}</a>{{end}}
+    </div>
     {{end}}
-    {{if .Undoable}}<a class="button small" href="/entries/{{pid $e.ID}}/history/{{pid .ID}}/undo">{{t "history.undo"}}</a>{{end}}
+    <time class="meta">{{.Time}}</time>
   </li>
   {{end}}
 </ol>
+{{else}}{{template "empty" dict "Icon" "clock" "Text" (t "history.empty")}}
+{{end}}
 {{end}}

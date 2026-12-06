@@ -1259,7 +1259,7 @@ func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Changes": changes})
+	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)})
 }
 
 func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
@@ -1281,7 +1281,7 @@ func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	c, pr := changes[i], reqCtx(r.Context()).printer
 	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
-		"Message": "confirm.undo", "Label": pr.T("history.op."+c.Op) + " · " + pr.T("history.table."+c.Table),
+		"Message": "confirm.undo", "Label": describeChange(pr, c).Text,
 		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
 		"Button": "history.undo",
 	})
@@ -1301,7 +1301,7 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Changes": changes}})
+		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
 		return
 	}
 	seeOther(w, r, s.entryURL(id)+"/history")

@@ -122,6 +122,13 @@ type FieldChange struct {
 	Field, Before, After string
 }
 
+// historyChildren are the tables whose rows hang off an entry by their
+// entry_id; HistoryTables is every table an entry's history shows.
+var (
+	historyChildren = []string{"passes", "activity", "recommendations", "entry_tags", "plays"}
+	HistoryTables   = append([]string{"library_entries", "works", "pass_people"}, historyChildren...)
+)
+
 // History returns the change log of an entry: the entry itself, its work
 // and seasons, and every pass, activity row, recommendation, tag and
 // companion hanging off it. Newest first.
@@ -159,7 +166,7 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 		FROM change_log c
 		WHERE (c.user_id = ?1 AND (
 				(c.table_name = 'library_entries' AND c.row_id = ?2)
-				OR (c.table_name IN ('passes', 'activity', 'recommendations', 'entry_tags', 'plays')
+				OR (c.table_name IN ('`+strings.Join(historyChildren, "', '")+`')
 					AND coalesce(c.after ->> 'entry_id', c.before ->> 'entry_id') = ?2)
 				OR (c.table_name = 'pass_people'
 					AND coalesce(c.after ->> 'pass_id', c.before ->> 'pass_id') IN (SELECT id FROM my_passes))))
