@@ -338,3 +338,31 @@ func TestScrubEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyLimit(t *testing.T) {
+	body := strings.Repeat("x", MaxBodyBytes+10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chunked" {
+			w.(http.Flusher).Flush()
+		} else {
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		}
+		w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, nil)
+	for _, path := range []string{"/", "/chunked"} {
+		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path}); err != nil || len(b) != MaxBodyBytes {
+			t.Errorf("%s: %d bytes, %v", path, len(b), err)
+		}
+		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path, MaxBytes: MaxBodyBytes + 5}); err != nil || len(b) != MaxBodyBytes+5 {
+			t.Errorf("%s, MaxBytes: %d bytes, %v", path, len(b), err)
+		}
+	}
+	var seen []int64
+	stop := errors.New("stop")
+	_, err := c.Do(t.Context(), Request{URL: srv.URL, BeforeBody: func(n int64) error { seen = append(seen, n); return stop }})
+	if !errors.Is(err, stop) || len(seen) != 1 || seen[0] != int64(len(body)) {
+		t.Errorf("BeforeBody saw %v, Do returned %v", seen, err)
+	}
+}

@@ -33,8 +33,8 @@ through the paced exploration script (see `providers.md`), with images at
 - **BoardGameGeek has no size choice.** The `<image>` URL is a signed
   `__original` URL, and `<thumbnail>` is `fit-in/200x150`, too small for a
   cover. Four of 47 images were over 1 MB; the largest, Chess, was 3.2 MB
-  and 30 megapixels, under the caps (`provider.MaxBodyBytes`, 8 MB, and
-  the memory budget in `covers.Shrink`; see below).
+  and 30 megapixels, under the caps (`covers.maxBytes` and the memory
+  budget in `covers.Shrink`; see below).
 
 ## When there is no cover
 
@@ -104,6 +104,15 @@ that way.
 | 30 PNGs of 7.8 MB | 98 MB | 5.5 s |
 | 8 JPEGs of 30 megapixels | 102 MB | 11 s |
 | 8 PNGs at the budget | 105 MB | 5 s |
+
+One big cover with an 8 MiB body downloading beside it, in the same
+container (three runs each; the test server served files from disk):
+
+| Code | Big cover | Peak |
+| --- | --- | --- |
+| 8 MB bodies, 48 MiB decoding | PNG of 7.7 MB, 3460×3460 RGBA (at the budget) | 130 MB |
+| Bodies share 20 MiB, 44 MiB decoding | PNG of 17 MB, 3000×3000 RGBA (podcast art at its largest size) | 115 MB |
+| Same | PNG of 19.8 MB, 3390×3390 RGBA (at both caps) | 120 MB |
 
 The container is killed at about 134 MB. The 8 JPEGs take longer than the
 10 seconds `/add/thumb` waits, so the last of such a burst would show no

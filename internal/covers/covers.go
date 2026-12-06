@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
+	"golang.org/x/sync/semaphore"
 )
 
 // Hosts are the image hosts covers may come from. Anything else is
@@ -92,9 +93,13 @@ var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 
 // all hosts: bodies waiting to decode are what a burst of covers would
 // otherwise pile up in memory. slotHold keeps a slow or rate-limited host
 // from keeping one (decision "Cover decoding fits the container's memory").
+// Bodies share maxBytes between them, whatever the slots: a cover may be that
+// big, but then it's the only one in memory. One of unknown size counts as
+// maxBytes.
 const (
 	slots    = 2
 	slotHold = time.Minute
+	maxBytes = 20 << 20
 )
 
 // Store keeps covers in Dir under random names (<26 base32 characters>.jpg),
@@ -110,6 +115,7 @@ type Store struct {
 	sizes    sync.Map // cover name → *Size; a name never changes content
 	tints    sync.Map // cover name → Tint
 	slots    chan struct{}
+	bodies   *semaphore.Weighted
 	slotHold time.Duration
 	// newClient builds a host's client; tests replace it.
 	newClient func(host string) *provider.Client
@@ -119,7 +125,7 @@ type Store struct {
 func New(dir, userAgent string, log *slog.Logger) *Store {
 	return &Store{
 		Dir: dir, UserAgent: userAgent, Log: log, clients: map[string]*provider.Client{},
-		slots: make(chan struct{}, slots), slotHold: slotHold,
+		slots: make(chan struct{}, slots), bodies: semaphore.NewWeighted(maxBytes), slotHold: slotHold,
 	}
 }
 
@@ -182,7 +188,8 @@ func (s *Store) Download(ctx context.Context, rawURL, source string) (string, er
 		return "", err
 	}
 	defer release()
-	body, err := s.fetch(ctx, rawURL, source)
+	body, done, err := s.fetch(ctx, rawURL, source)
+	defer done()
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +204,8 @@ func (s *Store) Preview(ctx context.Context, rawURL, source string) ([]byte, err
 		return nil, err
 	}
 	defer release()
-	body, err := s.fetch(ctx, rawURL, source)
+	body, done, err := s.fetch(ctx, rawURL, source)
+	defer done()
 	if err != nil {
 		return nil, err
 	}
@@ -220,20 +228,44 @@ func (s *Store) takeSlot(ctx context.Context) (context.Context, func(), error) {
 	}, nil
 }
 
-func (s *Store) fetch(ctx context.Context, rawURL, source string) ([]byte, error) {
+// fetch downloads a cover. Call done once its body is no longer needed.
+func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, done func(), err error) {
+	var held int64
+	done = func() { s.bodies.Release(held) }
 	u, err := url.Parse(rawURL)
+	if err == nil && u.Scheme == "http" {
+		u.Scheme = "https"
+	}
 	open := OpenSources[source]
 	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
-		return nil, fmt.Errorf("%w: %q", ErrHost, rawURL)
+		return nil, done, fmt.Errorf("%w: %q", ErrHost, rawURL)
 	}
-	body, err := s.client(u.Hostname(), open).Do(ctx, provider.Request{URL: u.String()})
+	body, err = s.client(u.Hostname(), open).Do(ctx, provider.Request{
+		URL:      u.String(),
+		MaxBytes: maxBytes,
+		BeforeBody: func(n int64) error {
+			if n > maxBytes {
+				return fmt.Errorf("%w: %d bytes", ErrImage, n)
+			}
+			if n < 0 {
+				n = maxBytes
+			}
+			s.bodies.Release(held) // a retry's size may differ
+			held = 0
+			if err := s.bodies.Acquire(ctx, n); err != nil {
+				return err
+			}
+			held = n
+			return nil
+		},
+	})
 	if err != nil {
-		return nil, err
+		return nil, done, err
 	}
-	if len(body) >= provider.MaxBodyBytes {
-		return nil, fmt.Errorf("%w: over %d bytes", ErrImage, provider.MaxBodyBytes)
+	if len(body) >= maxBytes {
+		return nil, done, fmt.Errorf("%w: over %d bytes", ErrImage, maxBytes)
 	}
-	return body, nil
+	return body, done, nil
 }
 
 // Save shrinks an image (see Shrink) and saves the cover and its
