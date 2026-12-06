@@ -73,9 +73,6 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// addForm is step one of adding something: what it is. With a type and
-// a query it searches that type's provider; adding by hand is always
-// there too. Step two is the log sheet (or nothing, for the backlog).
 // mainSource is the provider that covers each type best. When it isn't
 // set up (no key), the add page says so: a search then finds only what
 // another provider happens to cover (anime films on AniList, say).
@@ -90,6 +87,9 @@ const resultsPerPage = 5
 // addTypeCookie keeps the type last searched, for the next time Add opens.
 const addTypeCookie = "addtype"
 
+// addForm is step one of adding something: what it is. With a type and
+// a query it searches that type's provider; adding by hand is always
+// there too. Step two is the log sheet (or nothing, for the backlog).
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
@@ -391,7 +391,6 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 // "All N plays".
 const playsShown = 3
 
-// season is one of a show's seasons as its row shows it.
 type season struct {
 	store.Work
 	Pass      *store.Pass // the latest on it
@@ -465,7 +464,6 @@ func nextSeason(seasons []season, passes []store.Pass) int64 {
 	return 0
 }
 
-// playStats sums up a board game's plays for the tiles over them.
 type playStats struct {
 	Plays, Won, Decided int
 	With                string // who it's most played with
@@ -734,7 +732,6 @@ func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, s.entryURL(id))
 }
 
-// passPage is the data the log sheet needs.
 func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, error) {
 	ctx, u := r.Context(), userID(r)
 	names, err := s.store.PeopleChoices(ctx, u)

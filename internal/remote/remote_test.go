@@ -116,7 +116,6 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// do sends a request to the public handler.
 func (e *env) do(method, path, contentType, body string, hdr ...string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	r := httptest.NewRequest(method, mcpURL+path, strings.NewReader(body))

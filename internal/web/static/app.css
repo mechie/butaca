@@ -1242,7 +1242,6 @@ svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
 a.back { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); padding: 0 var(--s-3) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; }
 a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
 
-/* Stats */
 .stats > .seg { margin: var(--s-2) 0 var(--s-5); }
 .stats-switch > details { flex: 1; display: flex; }
 .stats-switch > details > summary {

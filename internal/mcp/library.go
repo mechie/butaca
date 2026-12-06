@@ -138,7 +138,6 @@ var (
 	searchSort = []string{"score", "title", "recent", "added"}
 )
 
-// NewServer returns an MCP server offering the library's tools.
 func (l *Library) NewServer(version string) *Server {
 	return &Server{
 		Name: "butaca", Title: "Butaca", Version: version,
@@ -177,7 +176,6 @@ For anything else, read schema once, then use query (SQL against the v_* views, 
 Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName, l.User.ID)
 }
 
-// Tools returns the library's tools.
 func (l *Library) Tools() []Tool {
 	typeProp := map[string]any{"type": "string", "enum": workTypes, "description": "Work type. A show's seasons belong to the show's entry."}
 	return []Tool{

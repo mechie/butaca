@@ -599,7 +599,6 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.personURL(id))
 }
 
-// splitList splits a comma-separated field.
 func splitList(s string) []string {
 	var out []string
 	for v := range strings.SplitSeq(s, ",") {

@@ -49,7 +49,6 @@ var sweepEvery = map[string]time.Duration{
 // titlesBackfill names the backfill's slice of the TMDB budget.
 const titlesBackfill = "tmdb-titles"
 
-// sweep queues today's slice for each source.
 func (r *Refresher) sweep(ctx context.Context) error {
 	now := r.now()
 	if r.AniList != nil && r.available(r.AniList) {

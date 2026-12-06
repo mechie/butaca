@@ -332,7 +332,6 @@ func TestLikelyEntry(t *testing.T) {
 	}
 }
 
-// slowSource answers once released.
 type slowSource struct {
 	listSource
 	release chan struct{}

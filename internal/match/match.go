@@ -24,7 +24,6 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// Kind is the job kind.
 const Kind = "match_work"
 
 // keepCandidates is how many candidates a work in review keeps.
@@ -53,7 +52,6 @@ var plan = map[string]struct {
 	"board_game": {sources: []string{"bgg"}},
 }
 
-// Matcher runs match jobs.
 type Matcher struct {
 	Store   *store.Store
 	Queue   *jobs.Queue
@@ -90,7 +88,6 @@ func (m *Matcher) QueueAll(ctx context.Context, userID int64) (int, error) {
 	return len(pending), nil
 }
 
-// QueueMatches queues the jobs for pending matches.
 func (m *Matcher) QueueMatches(ctx context.Context, userID int64, pending []store.QueuedMatch) error {
 	var anime []int64
 	for _, q := range pending {

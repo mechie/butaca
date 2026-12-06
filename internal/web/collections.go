@@ -219,7 +219,6 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.entryURL(id))
 }
 
-// collectionFollow follows a shared series again, or stops following it.
 func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok {

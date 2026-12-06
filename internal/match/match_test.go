@@ -159,7 +159,6 @@ func examplePlan(t *testing.T) keep.Plan {
 	return keep.Assemble(keep.Parse(notes).Lines, recs)
 }
 
-// runAll runs every due job.
 func (s *setup) runAll(t *testing.T) {
 	t.Helper()
 	for {

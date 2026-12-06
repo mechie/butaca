@@ -15,7 +15,7 @@ import (
 )
 
 // coverShape is a stand-in cover: the size and format a provider sends
-// for that kind of work (from a survey of real responses, 2026-10), so
+// for that kind of work (from a survey of real responses), so
 // pages lay out as they would with real covers. The picture is a
 // generated block of colour; no real art is stored or fetched.
 type coverShape struct {

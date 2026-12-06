@@ -30,7 +30,6 @@ var Limits = provider.Limits{Interval: time.Second, MaxInFlight: 1}
 // details aren't visible to the key's owner.
 var ErrPrivate = errors.New("steam: no game list (are the profile's game details public?)")
 
-// API is the Steam Web API client.
 type API struct {
 	Client *provider.Client
 	Key    string

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// Identity is the Tailscale user making the request.
 type Identity struct {
 	Login string // e.g. alex@example.com or alex@github
 	Name  string // display name; may be empty

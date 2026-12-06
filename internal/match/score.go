@@ -43,7 +43,6 @@ type Subject struct {
 	Creator   string
 }
 
-// SubjectOf builds the subject of a match row.
 func SubjectOf(m store.Match) Subject {
 	s := Subject{Type: m.Type, Titles: append([]string{m.Title}, m.Hints.AltTitles...), Year: m.Hints.Year,
 		FirstSeen: m.FirstSeen, Creator: m.Hints.Creator}
@@ -53,7 +52,6 @@ func SubjectOf(m store.Match) Subject {
 	return s
 }
 
-// Score rates how well a candidate fits the subject.
 func Score(s Subject, c store.MatchCandidate) float64 {
 	best := 0.0
 	for _, a := range s.Titles {

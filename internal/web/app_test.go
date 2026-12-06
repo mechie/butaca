@@ -35,10 +35,8 @@ func newClient(t *testing.T) *client {
 	return &client{t: t, h: h, login: alex, ids: ids}
 }
 
-// idRE matches one of the app's opaque IDs in a page.
 const idRE = `[a-z2-7]{13}`
 
-// id is row n's ID as pages show it.
 func (c *client) id(n int64) string { return c.ids.Encode(n) }
 
 func (c *client) as(login string) *client {
@@ -72,7 +70,6 @@ func (c *client) req(method, path string, form url.Values) *httptest.ResponseRec
 	return w
 }
 
-// get fetches a page and checks it rendered without missing messages.
 func (c *client) get(path string) string {
 	c.t.Helper()
 	w := c.req(http.MethodGet, path, nil)

@@ -29,7 +29,6 @@ const (
 	fetchTTL  = 30 * 24 * time.Hour
 )
 
-// Source is the AniList client.
 type Source struct {
 	Client   *provider.Client
 	Endpoint string

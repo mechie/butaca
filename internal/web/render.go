@@ -530,7 +530,6 @@ func parseForm(w http.ResponseWriter, r *http.Request) error {
 
 func userID(r *http.Request) int64 { return reqCtx(r.Context()).user.ID }
 
-// now is the server's clock.
 func (s *server) now() time.Time {
 	if s.Now != nil {
 		return s.Now()

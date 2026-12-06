@@ -416,7 +416,6 @@ func maskTimes(v any) (any, error) {
 	return string(b), err
 }
 
-// changed lists the tables whose digests differ.
 func changed(a, b map[string]string) []string {
 	var out []string
 	for _, t := range slices.Sorted(maps.Keys(a)) {
@@ -427,7 +426,6 @@ func changed(a, b map[string]string) []string {
 	return out
 }
 
-// rowIDs is every integer row ID in the database.
 func rowIDs(ctx context.Context, d *sql.DB) (map[int64]bool, error) {
 	rows, err := d.QueryContext(ctx, `SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
 		WHERE m.type = 'table' AND p.name = 'id' AND p.pk = 1 AND p.type = 'INTEGER'`)
@@ -513,7 +511,6 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 	}
 }
 
-// do sends one request as robin.
 func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	var r *http.Request
 	if method == http.MethodGet {
@@ -532,7 +529,6 @@ func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-// routeList records the patterns routes registers.
 type routeList []string
 
 func (l *routeList) HandleFunc(pattern string, _ func(http.ResponseWriter, *http.Request)) {

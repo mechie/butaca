@@ -354,7 +354,6 @@ func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time)
 		ORDER BY metadata_at, id`, airing.UTC().Format(tsLayout), ended.UTC().Format(tsLayout))
 }
 
-// Work returns a work's provider reference.
 func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
 	var w WorkRef
 	err := s.DB.QueryRowContext(ctx, `SELECT id, type, coalesce(CAST(external_ids ->> ? AS TEXT), ''), coalesce(cover_path, '')

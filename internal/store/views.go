@@ -61,7 +61,6 @@ func (s *Store) SavedView(ctx context.Context, userID, id int64) (SavedView, err
 	return v, err
 }
 
-// DeleteView moves a saved view to the Trash.
 func (s *Store) DeleteView(ctx context.Context, userID, id int64) error {
 	res, err := s.DB.ExecContext(ctx, `UPDATE saved_views SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID)

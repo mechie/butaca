@@ -78,7 +78,6 @@ type Server struct {
 	log          *slog.Logger
 }
 
-// New checks cfg and returns a server.
 func New(cfg Config) (*Server, error) {
 	issuer, err := origin("issuer", cfg.Issuer)
 	if err != nil {
@@ -189,7 +188,6 @@ func hashSecret(token string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Token prefixes.
 const (
 	prefixCode    = "butaca_c_"
 	prefixAccess  = "butaca_a_"
