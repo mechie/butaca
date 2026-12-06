@@ -676,7 +676,7 @@ func TestRouteSweep(t *testing.T) {
 				t.Errorf("row IDs as integers: %v", l)
 			}
 			if l := sameTabOffsite(w.Body.String()); len(l) > 0 {
-				t.Errorf("links off the site open in Butaca's tab: %v", l)
+				t.Errorf("links off the site open in Butaca's tab or send a referrer: %v", l)
 			}
 
 			// Each ID swapped for alex's acts like an ID that names nothing.
@@ -733,11 +733,11 @@ func TestRouteSweep(t *testing.T) {
 var offsiteRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^"]*"[^>]*>`)
 
 // sameTabOffsite returns the links to other sites that don't open in a
-// new tab.
+// new tab without a referrer.
 func sameTabOffsite(body string) []string {
 	var out []string
 	for _, a := range offsiteRE.FindAllString(body, -1) {
-		if !strings.Contains(a, `target="_blank"`) {
+		if !strings.Contains(a, `target="_blank"`) || !strings.Contains(a, `rel="noreferrer"`) {
 			out = append(out, a)
 		}
 	}
