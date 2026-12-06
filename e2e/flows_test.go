@@ -645,7 +645,7 @@ func TestBackLink(t *testing.T) {
 	s.wantText(back, "Backlog")
 	s.tap(`details.item-menu > summary`)
 	s.tapToLoad(`details.item-menu a[href="/entries/` + id + `/history"]`)
-	s.tapToLoad(`p.lead a[href="/entries/` + id + `"]`)
+	s.tapToLoad(`header a.back[href="/entries/` + id + `"]`)
 	s.tapToLoad(back)
 	if p := s.path(); p != "/backlog?type=game" {
 		t.Errorf("back to %s", p)

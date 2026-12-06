@@ -731,7 +731,6 @@ var ca = map[string]string{
 	"review.more":                      "N'hi ha més després d'aquests.",
 	"review.best":                      "millor coincidència: %d %%",
 	"review.no_candidates":             "No s'ha trobat cap candidat.",
-	"review.back":                      "Totes les coincidències",
 	"review.open_entry":                "Obre el títol",
 	"review.status.pending":            "Pendent d'associar.",
 	"review.status.accepted":           "Associat.",
