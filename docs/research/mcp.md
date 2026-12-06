@@ -49,12 +49,8 @@ anything else, `/healthz` included, is 404. The app's socket is never
 funneled, and the app's node never has the `funnel` attribute: the
 tailnet policy gives it to `tag:butaca-mcp` only.
 
-Why a node rather than Funnel on port 8443 of the app's node: with 8443,
-the app's node needs `funnel` and one `serve.json` mixes public and
-private, so one wrong key (`AllowFunnel` on `:443`) publishes the app;
-`:8443` would also share the app's host and so its cookies. A second node
-costs one small container and a key once, and the policy, not care with
-a config file, keeps the app off the internet. It also fails on its own.
+Why a second node rather than Funnel on port 8443 of the app's: `../decisions.md`,
+"Remote MCP through a Funnel node, Butaca as its own OAuth server".
 
 **Transport: Streamable HTTP, stateless.** Each `POST /mcp` carries one
 JSON-RPC message and gets `application/json` (or 202 for
@@ -111,9 +107,7 @@ users in to remote access on top.
 `year_summary`, `person`, `backlog`), each reading only the grant's user's
 entries. Works and shared collections are reached only through that
 user's entries, so another user's custom titles never show. No `query`
-(it reads the whole file) and no `schema` (it only serves `query`). If
-raw SQL is wanted later, run it on a per-user copy built from
-`internal/export`'s row selection.
+(it reads the whole file) and no `schema` (it only serves `query`). Raw SQL later would need a per-user copy built from `internal/export`'s row selection.
 
 **Limits** (in memory; a restart resets them): 60 MCP requests a minute
 per grant, 120 per user, one at a time per user and two overall (a
@@ -152,19 +146,14 @@ Before, the defense was not being reachable. Now:
   flood of token requests can delay refreshes (the limit is global, since
   behind Funnel and a Unix socket there is no client address to key on).
 
-## Still open
+## Known limits
 
-- Who besides the owner gets it is per deployment: every login in
-  `BUTACA_MCP_LOGINS` gets their own access (decided 2026-10-28).
-- **Not restricted to Anthropic's range** (`160.79.104.0/21`), decided
-  2026-10-28: users may connect other MCP clients, self-hosted ones
-  included. The OAuth flow, the tailnet-only consent and the rate limits
-  are the protection. Whether the limits can be keyed per client (Funnel's
-  `X-Forwarded-For`) is still to check on a real node; until then they're
-  global.
-- A grace period for a refresh token retried after a lost response:
-  today the retry counts as reuse and ends the grant (reconnecting takes
-  one tap on the tailnet). Add one only if it happens.
-- Revisit the official Go SDK if the transport grows (SSE, sessions); for
-  now it would add modules and still leave the authorization server to
-  write.
+- Access is per deployment: every login in `BUTACA_MCP_LOGINS` gets their
+  own.
+- **Not restricted to Anthropic's range** (`160.79.104.0/21`): users may
+  connect other MCP clients, self-hosted ones included. The OAuth flow, the
+  tailnet-only consent and the rate limits are the protection. The limits
+  are global, not per client (`internal/remote/remote.go`): behind Funnel
+  and a Unix socket there is no client address to key on.
+- A refresh token retried after a lost response counts as reuse and ends
+  the grant; reconnecting takes one tap on the tailnet.

@@ -70,7 +70,8 @@ data lives anywhere else (the OPML export has subscriptions only).
   → `removeFeed`, a hard delete): podcasts the user stopped following and
   removed leave no trace. Archiving keeps them (state 2).
 - Played time is also kept for very short samples (a few seconds of a
-  trailer); a threshold avoids counting those as listening.
+  trailer), so an episode counts as listened to only at `minListen` (one
+  minute) of play or half its duration (`internal/antennapod/antennapod.go`).
 
 ## Identity
 

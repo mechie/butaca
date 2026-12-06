@@ -42,16 +42,16 @@ task-shaped tools to Claude (see the README).
 | `people`, `person_aliases` | person the user knows; alias | One alias can name several people (a group). A merged person has `merged_into` and `deleted_at`. `photo_path` names their photo in the covers folder. |
 | `tags`, `entry_tags` | tag; tag on an entry | |
 | `plays`, `play_players` | board game play; player | `outcome`: `competitive`, `coop_win`, `coop_loss`, `unfinished` (stopped before the end: neither won nor lost). The user is the player with `is_self = 1`. |
-| `collections`, `collection_works` | series, franchise, creator, custom group | `user_id` NULL = shared, filled from a provider and keyed by `external_ids`: an anime show with its films (`anilist`), a Hardcover series (`hardcover_series`, with `hardcover_slug`), a TMDB collection (`tmdb_collection`). `synced_at`: when a series was last read from its provider (not audited). `collection_works.number`: the provider's number for an entry ("2", "2.5": a novella between books), NULL in a user's own. |
+| `collections`, `collection_works` | series, franchise, creator, custom group | `kind`: `series`, `franchise`, `creator`, `custom`. `user_id` NULL = shared, filled from a provider and keyed by `external_ids`: an anime show with its films (`anilist`), a Hardcover series (`hardcover_series`, with `hardcover_slug`), a TMDB collection (`tmdb_collection`). `synced_at`: when a series was last read from its provider (not audited). `collection_works.number`: the provider's number for an entry ("2", "2.5": a novella between books), NULL in a user's own. |
 | `saved_views` | saved library view | `query` is the library page's query string (known parameters only, default sort left out). |
 | `series_follows` | user × shared series | The user's say in a series' news in the inbox (`store.NewInSeries`): `news_seen_at`, when they last skipped them; `muted_at`, when they stopped following it (cleared to follow again). No row: followed once they've finished one of its works. Never deleted. |
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. |
-| `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data: the job queue (`kind`, `key`, `payload`, `run_after`, `attempts`, `last_error`), provider responses kept until `expires_at`, values a provider client keeps between runs (`provider_state`), and the migrations applied. Not audited, not exported. |
+| `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data. Not audited, not exported. |
 | `app_secrets` | key the app made for itself | `pid`: the key of the opaque IDs in URLs, forms and remote MCP (`internal/pid`); made by its migration, so it travels with snapshots. Losing it only changes those URLs. Not audited, not exported. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). `theme`: `light` or `dark` (NULL: follow the device). |
 | `matches` | user × imported custom work, or TMDB anime work | Matching it to a provider work (`internal/match`); with `hints.from_tmdb`, moving a TMDB work that is anime to AniList (decision "Moving anime off TMDB"). `status`: `pending` (its job hasn't run), `review` (waiting for the user, with up to 5 `candidates`, JSON, best first, each with its `score`), `accepted` (`source`/`source_id`, `score`, `decided_by` `auto` or `user`; `into_work_id` is the work it became: itself, or the provider work it merged into, or the one Fix match moved its entry to), `kept_custom`, `failed` (`error`; queueing again retries it). `hints` keeps what the import knew (`works.metadata.keep`: the Keep line; `works.metadata.antennapod`: a podcast's author, website and `feed_url`), which an accepted work's provider snapshot replaces. `proposal` (JSON, anime shows): the picked AniList entry (`seed`), the walked `chain`, and `seasons`, which of the imported show's season works (`work_id`) is which chain season (`anilist`, 0 = none) and `how` (`title`, `number`, `user`); `sure` when it can be accepted unseen, `error` when the walk failed. Not audited, never deleted. |
-| `steam_games` | user × owned Steam app | Rewritten by each Steam sync: `name`, `minutes` (lifetime playtime), `last_played` (UTC), `synced_at`. `igdb_id` is IGDB's game for the app (NULL: none, or not asked yet: `matched_at` NULL). `ignored_at`: hidden from the inbox. Not audited, never deleted: a game missing from the latest sync keeps its older `synced_at`. A game is tracked when the user has a live game entry whose work's `external_ids` has its `steam` app or its `igdb` game; see question 13. |
+| `steam_games` | user × owned Steam app | Rewritten by each Steam sync: `name`, `minutes` (lifetime playtime), `last_played` (UTC), `synced_at`. `igdb_id` is IGDB's game for the app (NULL: none, or not asked yet: `matched_at` NULL). `ignored_at`: hidden from the inbox. Not audited, never deleted (a game missing from the latest sync keeps its older `synced_at`), but exported: ignoring a game is the user's call. A game is tracked when the user has a live game entry whose work's `external_ids` has its `steam` app or its `igdb` game; see question 13. |
 | `oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens` | remote MCP client; user's consent to it; authorization code; access or refresh token | Remote MCP's OAuth server (`internal/oauth`). A grant is one connection in Settings: `user_id`, `client_id`, `resource` (the MCP URL its tokens work for), `created_at` (consent), `expires_at` (consent + 90 days), `used_at` (last refresh; 30 days idle ends it), `revoked_at` with `revoked_by` (`user`, `operator`, `client`, `reuse` of a spent code or refresh token, `access` when the login lost remote access). Codes and tokens are stored as SHA-256 `hash`es only; a refresh token's `used_at` is set when it is rotated out. Not audited, not exported; expired codes and tokens, and clients that never got a grant, are pruned daily, grants never. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
@@ -63,7 +63,7 @@ entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
 ## Views
 
 - `v_passes`: live passes of live entries, plus `user_id` and `work_id`.
-- `v_entry_years(entry_id, year, via, pass_id)`: **year membership**, the
+- `v_entry_years(entry_id, year, via, pass_id)` (`via`: `started`, `finished`, `span`, `activity` or `play`): **year membership**, the
   single definition of "consumed in year Y". An entry counts in Y when a
   pass started or finished in Y; when a pass that isn't ongoing spans Y
   (an `in_progress` pass with no finish extends to the current year); when
@@ -82,8 +82,10 @@ entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
   board-game score, else the mean over items of each item's scored passes
   that count in the year (`v_entry_years`), to one decimal. Only scored
   entry-years have a row.
-- `v_library`: one row per live entry with `type`, `title`,
-  `original_title`, `titles` (the work's other languages), `status` (the
+- `v_library`: one row per live entry with `entry_id`, `user_id`,
+  `work_id`, `type`, `title`,
+  `original_title`, `titles` (the work's other languages), `release_year`,
+  `is_custom`, `in_backlog`, `backlog_rank`, `notes`, `added_at`, `status` (the
   latest pass's; a show is `done` when every season has a done pass; NULL
   if no passes), `ongoing`, `score`, `pass_count`, `repeated` (consumed more
   than once: a repeat pass, or two passes of the same work or season),
@@ -325,8 +327,8 @@ the complete export). Built in `internal/export`.
   holding any of their works. Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
-  `provider_state`, `schema_migrations` and the `oauth_*` tables; generated columns
-  (`*_year`); `works.metadata_at`, `works.titles` (provider titles in
+  `provider_state`, `schema_migrations`, `app_secrets` and the `oauth_*` tables; generated columns
+  (`*_year`); `works.created_by`, `works.metadata_at`, `works.titles` (provider titles in
   other languages) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'
   hints (`{"keep": {...}}` or `{"antennapod": {...}}`): provider snapshots can be fetched
