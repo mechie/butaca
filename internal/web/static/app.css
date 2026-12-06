@@ -568,7 +568,9 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
 .setting-row form { margin: 0; }
 .links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
-.links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; border-bottom: 1px solid var(--line); }
+.links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
+.links-list a { border-bottom: 1px solid var(--line); }
+a.setting-link { border-top: 1px solid var(--line); }
 .links-list a:last-child { border-bottom: 0; }
 .links-list a::after, a.setting-link::after { content: "\203A"; margin-left: auto; color: var(--muted); font-weight: 400; }
 .hint, .card.group .hint { display: flex; flex-direction: column; margin: 0; }
@@ -924,6 +926,7 @@ fieldset.date-field:has(> label [role=switch]:checked) > fieldset.date { opacity
 fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }
+main > .inline-form { margin-bottom: var(--s-3); }
 /* A field that names people, with JavaScript (app.js): a chip per
    person, held in the field or, for a small field in a row, just before
    it; a dashed chip is someone new. Suggestions drop down below. */
