@@ -732,7 +732,6 @@ var en = map[string]string{
 	"review.more":                      "More after these.",
 	"review.best":                      "best match %d%%",
 	"review.no_candidates":             "No candidates found.",
-	"review.back":                      "All matches",
 	"review.open_entry":                "Open the title",
 	"review.status.pending":            "Waiting to be matched.",
 	"review.status.accepted":           "Matched.",

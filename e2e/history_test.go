@@ -33,7 +33,7 @@ func TestUndoFromHistory(t *testing.T) {
 		t.Errorf("history has %d changes after the undo, want %d", n, changes+1)
 	}
 	s.wantContains(latest+` dl.changes`, "score 5 8")
-	s.tapToLoad(`p.lead a[href="` + here + `"]`)
+	s.tapToLoad(`header a.back[href="` + here + `"]`)
 	s.wantText("article.pass .score", "8")
 
 	// Delete the pass (it asks first), then undo the delete.

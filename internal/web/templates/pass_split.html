@@ -1,6 +1,7 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+
 {{define "content"}}
 {{$e := .Data.Entry}}{{$p := .Data.Pass}}
-<p class="lead"><a href="/entries/{{pid $e.ID}}">{{$e.Work.Shown}}</a></p>
 <article class="card pass split-source">
   <p class="card-head">
     <span><span class="status status-{{$p.Status}}">{{status $p.Status}}</span> · {{t "pass.whole_show"}}</span>
