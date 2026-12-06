@@ -38,8 +38,24 @@ func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time, cove
 	return sd.err
 }
 
-// covers gives the works in demoCovers their stand-ins.
+// covers gives the works in demoCovers their stand-ins, and the people
+// in demoPhotos theirs.
 func (sd *seeder) covers(dir string) {
+	for name, tone := range demoPhotos {
+		sd.do("photo for "+name, func() error {
+			var id int64
+			if err := sd.s.DB.QueryRowContext(sd.ctx, `SELECT id FROM people WHERE user_id = ? AND name = ? AND deleted_at IS NULL`,
+				sd.u, name).Scan(&id); err != nil {
+				return err
+			}
+			file, err := writePhoto(dir, tone)
+			if err != nil {
+				return err
+			}
+			_, err = sd.s.SetPersonPhoto(sd.ctx, sd.u, id, file)
+			return err
+		})
+	}
 	for title, shape := range demoCovers {
 		sd.do("cover for "+title, func() error {
 			work, err := sd.coverWork(title)

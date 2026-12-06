@@ -88,7 +88,7 @@
         </div>
         {{range .Data.Players}}
         <div class="player">
-          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if .Last}} checked{{end}}><span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span><span class="name">{{.Name}}</span>{{icon "check"}}</label>
+          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
           <label class="won"><input type="checkbox" name="winner" value="{{.Name}}"><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
         </div>
         {{end}}

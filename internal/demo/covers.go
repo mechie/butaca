@@ -59,6 +59,40 @@ var demoCovers = map[string]coverShape{
 	"Harbour Masters": bggWide, "Lighthouse Rescue": bggSquare, "Harbour Masters: Storm Season": bggWide,
 }
 
+// demoPhotos gives some people a stand-in photo, by name, in a skin tone
+// of their own; the rest keep their initial.
+var demoPhotos = map[string]color.RGBA{
+	"Alex":  {224, 179, 142, 255},
+	"Riley": {141, 96, 66, 255},
+}
+
+// writePhoto draws a stand-in photo (a head and shoulders on a soft
+// background, taken a little off-centre and landscape, as a phone would)
+// and saves it as an upload of a person's photo is saved.
+func writePhoto(dir string, skin color.RGBA) (string, error) {
+	const w, h = 900, 600
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{170, 190, 150, 255}}, image.Point{}, draw.Src)
+	disc := func(cx, cy, rx, ry int, c color.RGBA) {
+		for y := max(0, cy-ry); y < min(h, cy+ry); y++ {
+			for x := max(0, cx-rx); x < min(w, cx+rx); x++ {
+				dx, dy := float64(x-cx)/float64(rx), float64(y-cy)/float64(ry)
+				if dx*dx+dy*dy <= 1 {
+					img.Set(x, y, c)
+				}
+			}
+		}
+	}
+	disc(500, 640, 260, 200, color.RGBA{61, 111, 138, 255}) // shoulders
+	disc(500, 250, 120, 140, color.RGBA{59, 38, 24, 255})   // hair
+	disc(500, 290, 105, 125, skin)                          // face
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		return "", err
+	}
+	return covers.SavePhoto(dir, buf.Bytes(), &covers.Frame{X: 0.25, Y: 0, W: 0.45, H: 0.675})
+}
+
 // coverImage draws a stand-in: a colour from the title, a darker band
 // low down and a pale block where a title would be.
 func coverImage(title string, w, h int) *image.RGBA {

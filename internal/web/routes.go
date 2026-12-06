@@ -20,6 +20,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /add/catalog", s.addCatalog)
 	mux.HandleFunc("GET /add/thumb", s.thumb)
 	mux.HandleFunc("GET /covers/{name}", s.cover)
+	mux.HandleFunc("GET /photos/{name}", s.photo)
 	mux.HandleFunc("GET /share", s.share)
 	mux.HandleFunc("POST /share", s.shareSave)
 
