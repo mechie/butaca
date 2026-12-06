@@ -7,14 +7,20 @@ import (
 )
 
 func TestRematch(t *testing.T) {
-	alex, robin, _ := newCatalogClient(t, &fakeSource{})
+	alex, robin, d := newCatalogClient(t, &fakeSource{})
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
 	alex.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "7"))
 	contains(t, "menu", alex.get(entry), `href="`+entry+`/match"`)
 
 	page := alex.get(entry + "/match?q=northbound&src=tmdb")
-	contains(t, "search", page, "Matched now", "Northbound Ferry", `name="work" value="102"`, `name="link"`)
-	lacks(t, "search", page, `name="work" value="101"`)
+	contains(t, "search", page, "Matched now", "Northbound Ferry", `name="work" value="102"`, `name="link"`,
+		"with no cover yet", `name="work" value="101"`, "Get its cover")
+	if _, err := d.ExecContext(t.Context(), `UPDATE works SET cover_path = 'cover.jpg' WHERE external_ids ->> 'tmdb' = 101`); err != nil {
+		t.Fatal(err)
+	}
+	page = alex.get(entry + "/match?q=northbound&src=tmdb")
+	contains(t, "with a cover", page, "Current match")
+	lacks(t, "with a cover", page, `name="work" value="101"`, "Get its cover")
 
 	w := alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102"))
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != entry {

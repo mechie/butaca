@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"image/gif"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -17,7 +18,8 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 )
 
-// manySource finds seven games for any query, each with a picture.
+// manySource finds seven games for any query, each with a picture; the
+// seventh's is on a host covers refuse, so it can't be had.
 type manySource struct{}
 
 func (manySource) ID() string      { return "igdb" }
@@ -25,8 +27,11 @@ func (manySource) Types() []string { return []string{"game"} }
 func (manySource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	var out []provider.Candidate
 	for i := 1; i <= 7; i++ {
-		out = append(out, provider.Candidate{Source: "igdb", ID: fmt.Sprint(i), Type: "game", Title: fmt.Sprintf("Game %d", i),
-			CoverURL: fmt.Sprintf("https://images.igdb.com/igdb/image/upload/t_cover_big/%d.jpg", i)})
+		cover := fmt.Sprintf("https://images.igdb.com/igdb/image/upload/t_cover_big/%d.jpg", i)
+		if i == 7 {
+			cover = "https://example.com/7.jpg"
+		}
+		out = append(out, provider.Candidate{Source: "igdb", ID: fmt.Sprint(i), Type: "game", Title: fmt.Sprintf("Game %d", i), CoverURL: cover})
 	}
 	return out, nil
 }
@@ -55,7 +60,8 @@ func TestSearchPagesAndPictures(t *testing.T) {
 	lacks(t, "second page", second, "Game 5", `rel="next"`)
 
 	// Each result's picture comes through Butaca, signed.
-	m := regexp.MustCompile(`<img class="thumb" src="([^"]+)"`).FindStringSubmatch(first)
+	pic := regexp.MustCompile(`<span class="thumb pic"><span class=" ph [^"]*" aria-hidden="true">.*?</span><img src="([^"]+)"`)
+	m := pic.FindStringSubmatch(first)
 	if m == nil || !strings.HasPrefix(m[1], "/add/thumb?") {
 		t.Fatalf("no picture link in %s", first)
 	}
@@ -77,5 +83,19 @@ func TestSearchPagesAndPictures(t *testing.T) {
 		if w := c.req(http.MethodGet, "/add/thumb?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", what, w.Code)
 		}
+	}
+
+	// A picture that can't be had is a transparent one, over the placeholder.
+	all := pic.FindAllStringSubmatch(second, -1) // a row's and its sheet's, for games 6 and 7
+	if len(all) != 4 {
+		t.Fatalf("%d pictures on the second page", len(all))
+	}
+	w := c.req(http.MethodGet, html.UnescapeString(all[3][1]), nil)
+	img, err := gif.Decode(w.Body)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/gif" || err != nil {
+		t.Fatalf("unavailable picture: %d %s %v", w.Code, w.Header().Get("Content-Type"), err)
+	}
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Errorf("unavailable picture isn't transparent: alpha %d", a)
 	}
 }

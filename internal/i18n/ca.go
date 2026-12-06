@@ -762,6 +762,8 @@ var ca = map[string]string{
 	"rematch.about":                  "Coincideix amb l'obra equivocada? Tria la bona. Només es mou la teva entrada, amb tot el que hi has anotat.",
 	"rematch.current":                "Coincidència actual",
 	"rematch.is_current":             "Coincidència actual",
+	"rematch.no_cover":               "Coincidència actual, encara sense portada.",
+	"rematch.get_cover":              "Obtén-ne la portada",
 	"rematch.merges":                 "Ja és a la teva biblioteca: si el tries, es fusionen tots dos.",
 	"rematch.pick":                   "Fes-la coincidir amb aquesta",
 	"rematch.by_link":                "O enganxa'n l'enllaç",

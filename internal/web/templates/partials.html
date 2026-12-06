@@ -32,6 +32,10 @@ a dot in its colour. dict: Class (the cover's own: thumb, cover…), Type,
 Title (picks the shade) */}}
 {{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
 
+{{/* A search result's picture over its placeholder, which shows when the
+   picture can't be had (/add/thumb then sends a transparent one). */}}
+{{define "pic"}}<span class="thumb pic">{{template "ph" dict "Class" "" "Type" .Type "Title" .Title}}<img src="{{.Src}}" alt="" loading="lazy" width="160" height="240"></span>{{end}}
+
 {{/* A collection's kind, or the provider a shared one (always a series)
    comes from, and the user's progress through it. */}}
 {{define "collection_meta"}}{{with .Source}}{{t (printf "provider.%s" .)}}{{else}}{{t (printf "collection.kind.%s" .Kind)}}{{end}} · {{t "collections.progress" .Done .Total}}{{end}}
