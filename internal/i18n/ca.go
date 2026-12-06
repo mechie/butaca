@@ -669,6 +669,7 @@ var ca = map[string]string{
 	"error.finished_before_started": "No es pot acabar abans de començar.",
 	"error.completion":              "Tria una compleció de la llista.",
 	"error.hours":                   "Les hores han de ser un número.",
+	"error.my_score":                "Els punts han de ser un nombre enter.",
 	"error.move":                    "Moviment desconegut.",
 	"error.merge_self":              "Tria una altra persona per fusionar.",
 	"error.outcome":                 "Tria com ha anat la partida.",

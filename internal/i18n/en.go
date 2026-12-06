@@ -815,6 +815,7 @@ var en = map[string]string{
 	"error.finished_before_started": "It can't finish before it started.",
 	"error.completion":              "Pick a completion from the list.",
 	"error.hours":                   "Hours must be a number.",
+	"error.my_score":                "Points must be a whole number.",
 	"error.move":                    "Unknown move.",
 	"error.merge_self":              "Pick someone else to merge.",
 	"error.outcome":                 "Pick how the game went.",

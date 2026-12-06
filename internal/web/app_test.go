@@ -396,6 +396,40 @@ func TestPeoplePages(t *testing.T) {
 	contains(t, "item recommendations", c.get(e), "a podcast episode")
 }
 
+// Hours that aren't a number of hours are the field's error, on the log
+// sheet and on the done sheet, which comes back with what was typed.
+func TestBadHours(t *testing.T) {
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
+	for _, h := range []string{"lots", "nan", "inf", "-1", "1e7"} {
+		w := c.req(http.MethodPost, e+"/log", form("status", "done", "hours", h))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("log %q hours: %d", h, w.Code)
+		}
+		contains(t, "log sheet", w.Body.String(), "Hours must be a number.")
+	}
+	c.post(e+"/log", form("status", "in_progress", "hours", "3"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	contains(t, "done sheet", c.get(finish), `name="hours" inputmode="decimal" pattern=`, `value="3"`)
+	for _, f := range []url.Values{
+		form("hours", "nan", "score", "8"),
+		form("finished", "2026-02-30", "score", "8"),
+		form("score", "11"),
+	} {
+		w := c.req(http.MethodPost, finish, f)
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("finish %v: %d", f, w.Code)
+		}
+		contains(t, "done sheet again", w.Body.String(), `role="alert"`, `action="`+finish+`"`)
+	}
+	w := c.req(http.MethodPost, finish, form("hours", "nan", "notes", "Kept"))
+	contains(t, "what was typed", w.Body.String(), `value="nan"`, ">Kept</textarea>", `class="field-chip invalid"`)
+	if loc := c.post(finish, form("hours", "4,5", "score", "8")); loc != "/" {
+		t.Errorf("after finish: %s", loc)
+	}
+	contains(t, "hours saved", c.get(e), "4.5 h")
+}
+
 func TestLocale(t *testing.T) {
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
@@ -581,6 +615,9 @@ func TestBoardGamePlays(t *testing.T) {
 	contains(t, "year", c.get("/stats/2026"), "Harbor Lights", "3 plays", "won 33%")
 	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "draw")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("bad outcome: %d", w.Code)
+	}
+	if w := c.req(http.MethodPost, e+"/plays", form("outcome", "competitive", "my_score", "lots")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("points that aren't a number: %d", w.Code)
 	}
 	movie := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	if w := c.req(http.MethodPost, movie+"/plays", form("outcome", "competitive")); w.Code != http.StatusUnprocessableEntity {
