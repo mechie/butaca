@@ -19,20 +19,20 @@ func TestUndoFromHistory(t *testing.T) {
 
 	s.tap(`details.item-menu > summary`)
 	s.tapToLoad(`details.item-menu a[href="` + history + `"]`)
-	changes := s.count(`ol.history > li`)
-	latest := `ol.history > li:first-child`
-	s.wantContains(latest+` dl.changes`, "score 8 5")
+	changes := s.count(`.history-line`)
+	latest := `ol.history:first-of-type > li:first-child > .history-line:first-child`
+	s.wantContains(latest, "Score: 8 → 5")
 	s.tapToLoad(latest + ` a.button[href^="` + history + `/"][href$="/undo"]`)
-	s.wantContains("main form p", "Changed · pass")
+	s.wantContains("main form p", "Changed a pass")
 	s.tapToLoad(`main form button.danger`)
 	if p := s.path(); p != history {
 		t.Errorf("after undoing: %s, want %s", p, history)
 	}
 	// The undo is a change too.
-	if n := s.count(`ol.history > li`); n != changes+1 {
+	if n := s.count(`.history-line`); n != changes+1 {
 		t.Errorf("history has %d changes after the undo, want %d", n, changes+1)
 	}
-	s.wantContains(latest+` dl.changes`, "score 5 8")
+	s.wantContains(latest, "Score: 5 → 8")
 	s.tapToLoad(`header a.back[href="` + here + `"]`)
 	s.wantText("article.pass .score", "8")
 

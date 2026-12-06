@@ -1,0 +1,122 @@
+package web
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// TestHistoryInWords checks that the change history can tell every
+// change it shows: each column of each table in an entry's history (read
+// from the schema, so a new migration's columns count) reads some way or
+// is marked hidden, and every operation on those tables, and every field
+// shown, has its words in the catalogs (whose parity another test checks).
+func TestHistoryInWords(t *testing.T) {
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
+		t.Fatal(err)
+	}
+	p := i18n.For(i18n.Default)
+	need := func(id string) {
+		t.Helper()
+		if !p.Has(id) {
+			t.Errorf("no message %q", id)
+		}
+	}
+	for _, table := range store.HistoryTables {
+		fields, ok := historyFields[table]
+		if !ok {
+			t.Errorf("%s: shown in the history, but not in historyFields", table)
+			continue
+		}
+		rows, err := d.QueryContext(t.Context(), `SELECT name FROM pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cols := map[string]bool{}
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				t.Fatal(err)
+			}
+			cols[c] = true
+		}
+		rows.Close()
+		if len(cols) == 0 {
+			t.Errorf("%s: no such table", table)
+			continue
+		}
+		for c := range cols {
+			if c == "id" || strings.HasSuffix(c, "_id") || c == "merged_into" || c == "created_by" ||
+				c == "created_at" || c == "added_at" || c == "updated_at" {
+				continue // not logged as a change (store's diff)
+			}
+			kind, ok := fields[c]
+			if !ok {
+				t.Errorf("%s.%s: say how it reads in historyFields (or mark it fieldHidden)", table, c)
+				continue
+			}
+			switch kind {
+			case fieldHidden:
+			case fieldFlag:
+				need("history.flag." + table + "." + c + ".on")
+				need("history.flag." + table + "." + c + ".off")
+			case fieldDetails:
+				for _, k := range passDetails {
+					need("history.field." + table + "." + c + "." + k)
+				}
+			default:
+				need("history.field." + table + "." + c)
+			}
+		}
+		for c := range fields {
+			if !cols[c] {
+				t.Errorf("historyFields has %s.%s, which the schema doesn't", table, c)
+			}
+		}
+		for _, op := range historyOps(cols["deleted_at"]) {
+			if table == "passes" && op == "insert" {
+				for _, st := range store.Statuses {
+					need("history.passes.insert." + st)
+				}
+				continue
+			}
+			need("history." + table + "." + op)
+		}
+	}
+}
+
+// A change reads as words, with values the way the app shows them.
+func TestDescribeChange(t *testing.T) {
+	p := i18n.For(i18n.Default)
+	l := describeChange(p, store.Change{ID: 7, Table: "passes", Op: "update", Undoable: true, Fields: []store.FieldChange{
+		{Field: "score", Before: "7", After: "9"},
+		{Field: "status", Before: "in_progress", After: "done"},
+		{Field: "finished", After: "2026-11-26"},
+		{Field: "ongoing", Before: "1", After: "0"},
+		{Field: "details", Before: `{"city":"Riverton"}`, After: `{"city":"Lakeport","venue":"The Old Mill"}`},
+		{Field: "source_ref", After: "keep:1"},
+	}})
+	want := []string{"Status: In progress → Done", "Finished: 26 Nov 2026", "Score: 7 → 9",
+		"Venue: The Old Mill", "City: Riverton → Lakeport", "No longer ongoing"}
+	if l.Text != "Changed a pass" || l.Undo != 7 || strings.Join(l.Details, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q %d %q, want %q", l.Text, l.Undo, l.Details, want)
+	}
+	l = describeChange(p, store.Change{Table: "passes", Op: "insert", Fields: []store.FieldChange{
+		{Field: "status", After: "in_progress"}, {Field: "started", After: "2026-11-26"}, {Field: "is_repeat", After: "0"},
+	}})
+	if l.Text != "Started it" || strings.Join(l.Details, "|") != "Started: 26 Nov 2026" {
+		t.Errorf("new pass: %q %q", l.Text, l.Details)
+	}
+	if l := describeChange(p, store.Change{Table: "pass_people", Op: "insert", Label: "Alex"}); l.Text != "With Alex" {
+		t.Errorf("companion: %q", l.Text)
+	}
+}
