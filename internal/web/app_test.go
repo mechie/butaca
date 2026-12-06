@@ -361,6 +361,16 @@ func TestShowSeasons(t *testing.T) {
 	contains(t, "after S1", c.get("/library?open_seasons=1"), "0 titles")
 	c.post(entry+"/seasons", form())
 	contains(t, "added season", c.get(entry), "Paper Moons S3", "1 of 3 done")
+	contains(t, "whole show", c.get(entry+"/log?status=done"), `<option value="">Whole show</option>`)
+
+	// A show of one season logs that season, even after a whole-show pass.
+	single := c.post("/add", form("type", "show", "title", "Glass Orchard", "seasons", "1", "then", "none"))
+	c.post(single+"/log", form("status", "done", "finished_y", "2023"))
+	sheet = c.get(single + "/log?status=done")
+	if !regexp.MustCompile(`<option value="` + idRE + `" selected>Glass Orchard S1`).MatchString(sheet) {
+		t.Error("one season not preselected")
+	}
+	lacks(t, "one season", sheet, "Whole show")
 }
 
 func TestPeoplePages(t *testing.T) {

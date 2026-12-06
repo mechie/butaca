@@ -8,8 +8,8 @@
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
-      <option value="">{{t "pass.whole_show"}}</option>
       {{$s := $f.Get "season"}}
+      {{if or (not $s) (gt (len .) 1)}}<option value="">{{t "pass.whole_show"}}</option>{{end}}
       {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{.Title}}</option>{{end}}
     </select></label>
   {{end}}
