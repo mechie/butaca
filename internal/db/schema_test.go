@@ -313,6 +313,14 @@ func TestLibraryView(t *testing.T) {
 	if r := get(6); r.status.String != "done" {
 		t.Errorf("show with every season done: %+v", r)
 	}
+	mustExec(t, db, `INSERT INTO passes (entry_id, season_work_id, status, started) SELECT entry_id, season_work_id, 'in_progress', '2025-03' FROM passes WHERE id = 8`)
+	if r := get(6); r.status.String != "in_progress" {
+		t.Errorf("show rewatched after every season was done: %+v", r)
+	}
+	if got := column(t, db, `SELECT finished FROM v_library WHERE entry_id = 6`); !slices.Equal(got, []string{"1"}) {
+		t.Errorf("rewatched show finished %q, want 1", got)
+	}
+	mustExec(t, db, `UPDATE passes SET deleted_at = '2026-10-01T00:00:00Z' WHERE entry_id = 6 AND started = '2025-03'`)
 	if r := get(2); r.score.Int64 != 8 || r.repeated != 1 {
 		t.Errorf("reread book: %+v, want latest score 8 and repeated", r)
 	}
