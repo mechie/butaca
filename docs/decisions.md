@@ -833,6 +833,9 @@ pass of a work or season: saving a pass with an earlier one clears it,
 and the log sheet doesn't offer it there (it invited marking every
 rewatch and counting it twice). A whole-show pass is an earlier time for
 each of its seasons, but a season's pass isn't one for a whole-show pass.
+The Keep import marks only a season's first pass, and reading a pass
+ignores a mark that has an earlier pass, so older data shows no stray
+Repeat badge.
 
 ### 2026-10-23: Aliases can name groups
 "parents" or a friend-group code means several people, and the same

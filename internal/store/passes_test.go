@@ -83,3 +83,34 @@ func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
 		t.Errorf("other user: %v", err)
 	}
 }
+
+func TestStoredRepeatMarkAfterEarlierPassReadsUnmarked(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex")).ID
+	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Night Ferry", Seasons: 1}))
+	s1 := must[Entry](t)(s.Entry(ctx, u, show)).Seasons[0].ID
+	first := must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: s1, Status: "done", Finished: "2021", IsRepeat: true}))
+	later := must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: s1, Status: "done", Finished: "2025"}))
+	// As an import may have stored it.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE passes SET is_repeat = 1 WHERE id = ?`, later); err != nil {
+		t.Fatal(err)
+	}
+
+	marked := map[int64]bool{}
+	for _, p := range must[[]Pass](t)(s.Passes(ctx, u, show)) {
+		marked[p.ID] = p.IsRepeat
+	}
+	if !marked[first] || marked[later] {
+		t.Errorf("passes marked %v, want only %d", marked, first)
+	}
+	if must[Pass](t)(s.Pass(ctx, u, later)).IsRepeat {
+		t.Error("the later pass reads as marked")
+	}
+	if !must[RateCard](t)(s.RateCard(ctx, u, "p", first)).IsRepeat {
+		t.Error("the first pass's rate card lost its mark")
+	}
+	if must[RateCard](t)(s.RateCard(ctx, u, "p", later)).IsRepeat {
+		t.Error("the later pass's rate card reads as marked")
+	}
+}

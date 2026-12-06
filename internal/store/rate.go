@@ -73,7 +73,7 @@ type RateCard struct {
 	CoverPath   string
 	SeasonTitle string
 	Status      string // passes: done or dropped
-	IsRepeat    bool
+	IsRepeat    bool   // as Pass.IsRepeat
 	Started     fuzzy.Date
 	Finished    fuzzy.Date
 	Score       int // 0 = none
@@ -138,7 +138,7 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 	q := `WITH cards AS (
 		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
 			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
-			coalesce(s.title, ''), p.status, p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
+			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
 			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
 			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0
 		FROM passes p
