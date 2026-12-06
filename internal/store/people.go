@@ -14,6 +14,7 @@ type Person struct {
 	Name    string
 	Notes   string
 	Aliases []string
+	Photo   string // file name in the covers folder, if they have one
 }
 
 // SplitNames splits a typed list of people ("Sam, Jordan and Riley",
@@ -89,12 +90,12 @@ func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, erro
 	ps, err := queryList(ctx, s.DB, func(r scanner) (PersonSummary, error) {
 		var p PersonSummary
 		var aliases string
-		err := r.Scan(&p.ID, &p.Name, &p.Notes, &aliases, &p.Recommended, &p.Together)
+		err := r.Scan(&p.ID, &p.Name, &p.Notes, &p.Photo, &aliases, &p.Recommended, &p.Together)
 		if aliases != "" {
 			p.Aliases = strings.Split(aliases, "\x1f")
 		}
 		return p, err
-	}, `SELECT p.id, p.name, coalesce(p.notes, ''),
+	}, `SELECT p.id, p.name, coalesce(p.notes, ''), coalesce(p.photo_path, ''),
 		coalesce((SELECT group_concat(alias, char(31)) FROM (SELECT alias FROM person_aliases WHERE person_id = p.id ORDER BY alias)), ''),
 		(SELECT count(DISTINCT r.entry_id) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id AND e.deleted_at IS NULL
 		 WHERE r.person_id = p.id AND r.deleted_at IS NULL),
@@ -107,8 +108,8 @@ func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, erro
 // Person returns one of the user's live people.
 func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	var p Person
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, coalesce(notes, '') FROM people
-		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID).Scan(&p.ID, &p.Name, &p.Notes)
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, coalesce(notes, ''), coalesce(photo_path, '') FROM people
+		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID).Scan(&p.ID, &p.Name, &p.Notes, &p.Photo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -202,6 +203,8 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 			`DELETE FROM person_aliases WHERE person_id = :from`,
 			`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id)
 				SELECT user_id, name, :into FROM people WHERE id = :from AND name <> (SELECT name FROM people WHERE id = :into) COLLATE NOCASE`,
+			`UPDATE people SET photo_path = (SELECT photo_path FROM people WHERE id = :from), updated_at = ` + nowSQL + `
+				WHERE id = :into AND photo_path IS NULL AND (SELECT photo_path FROM people WHERE id = :from) IS NOT NULL`,
 			`UPDATE people SET merged_into = :into, deleted_at = ` + nowSQL + `, updated_at = ` + nowSQL + ` WHERE id = :from`,
 		}
 		for _, q := range stmts {
@@ -218,4 +221,65 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 func (s *Store) TrashPerson(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID))
+}
+
+// SetPersonPhoto sets a person's photo file ("" for none). It returns the
+// file it replaces when nothing else uses it any more (a merged person
+// can share one), so the caller can delete it.
+func (s *Store) SetPersonPhoto(ctx context.Context, userID, id int64, file string) (string, error) {
+	var old string
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(photo_path, '') FROM people WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+			id, userID).Scan(&old)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE people SET photo_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), id); err != nil {
+			return err
+		}
+		if old == "" || old == file {
+			old = ""
+			return nil
+		}
+		var used bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE photo_path = ?)`, old).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			old = ""
+		}
+		return nil
+	})
+	return old, err
+}
+
+// PeoplePhotos maps each of the user's live people who has a photo to
+// its file: one query for every avatar on a page.
+func (s *Store) PeoplePhotos(ctx context.Context, userID int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, photo_path FROM people WHERE user_id = ? AND deleted_at IS NULL AND photo_path IS NOT NULL`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var file string
+		if err := rows.Scan(&id, &file); err != nil {
+			return nil, err
+		}
+		out[id] = file
+	}
+	return out, rows.Err()
+}
+
+// PhotoVisible says whether a photo file is one of the user's people's.
+func (s *Store) PhotoVisible(ctx context.Context, userID int64, file string) (bool, error) {
+	var ok bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE user_id = ? AND photo_path = ? AND deleted_at IS NULL)`,
+		userID, file).Scan(&ok)
+	return ok, err
 }

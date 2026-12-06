@@ -45,52 +45,134 @@ var decodeMu sync.Mutex
 // Shrink turns an image (JPEG, PNG, GIF or WebP) into the cover and the
 // thumbnail Butaca serves, both JPEG. A JPEG that already fits keeps its
 // own bytes if they're smaller.
-func Shrink(body []byte) (cover, thumb []byte, err error) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrImage, err)
-	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return nil, nil, fmt.Errorf("%w: %d×%d pixels", ErrImage, cfg.Width, cfg.Height)
-	}
-	if need := decodedBytes(cfg, format, body); need > maxDecodedBytes {
-		return nil, nil, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, cfg.Width, cfg.Height, format, need>>20)
-	}
+func Shrink(body []byte) (cover, thumb []byte, err error) { return ShrinkFramed(body, nil) }
+
+// Frame is the part of an image to keep, in fractions of its width and
+// height as it is shown (EXIF orientation applied, as browsers do): the
+// framing a user picked. A frame that doesn't fit in the image is
+// clipped to it.
+type Frame struct{ X, Y, W, H float64 }
+
+// ShrinkFramed is Shrink with the image first cut down to fr (nil: all
+// of it).
+func ShrinkFramed(body []byte, fr *Frame) (cover, thumb []byte, err error) {
 	decodeMu.Lock()
 	defer decodeMu.Unlock()
-	f := max(cfg.Width, cfg.Height) / reduceTo
-	if f >= 2 {
-		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
-	}
-	img, _, err := image.Decode(bytes.NewReader(body))
+	d, err := load(body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrImage, err)
+		return nil, nil, err
 	}
-	if img.Bounds().Empty() {
-		return nil, nil, fmt.Errorf("%w: no pixels in %v", ErrImage, img.Bounds())
-	}
-	if f >= 2 {
-		img = reduce(img, f)
-		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
-	}
-	orientation := 1
-	if format == "jpeg" {
-		if orientation = exifOrientation(body); orientation != 1 {
-			// Turn a copy small enough to be quick, still bigger than
-			// either output.
-			img = orient(fit(img, coverHeight, coverHeight), orientation)
-		}
+	img := d.img
+	if fr != nil {
+		img = cut(img, fr.rect(img.Bounds()))
 	}
 	if cover, err = encode(fit(img, coverWidth, coverHeight)); err != nil {
 		return nil, nil, err
 	}
-	if format == "jpeg" && orientation == 1 && cfg.Width <= coverWidth && cfg.Height <= coverHeight && len(body) <= len(cover) {
+	if fr == nil && d.format == "jpeg" && d.orientation == 1 && d.cfg.Width <= coverWidth && d.cfg.Height <= coverHeight && len(body) <= len(cover) {
 		cover = body
 	}
 	if thumb, err = encode(fill(img, thumbWidth, thumbHeight)); err != nil {
 		return nil, nil, err
 	}
 	return cover, thumb, nil
+}
+
+// photoSide is a person's photo's width and height: the largest avatar
+// (6rem) on a 3× screen, with a little to spare.
+const photoSide = 320
+
+// ShrinkPhoto turns an image into a person's photo: the square fr picks
+// (nil: the centre's), at most photoSide on a side, as JPEG.
+func ShrinkPhoto(body []byte, fr *Frame) ([]byte, error) {
+	decodeMu.Lock()
+	defer decodeMu.Unlock()
+	d, err := load(body)
+	if err != nil {
+		return nil, err
+	}
+	b := d.img.Bounds()
+	var r image.Rectangle
+	if fr != nil {
+		r = fr.rect(b)
+	} else {
+		side := min(b.Dx(), b.Dy())
+		r = image.Rect(0, 0, side, side).Add(b.Min).Add(image.Pt((b.Dx()-side)/2, (b.Dy()-side)/2))
+	}
+	side := min(r.Dx(), r.Dy())
+	r.Max = r.Min.Add(image.Pt(side, side))
+	return encode(scale(d.img, r, min(side, photoSide), min(side, photoSide)))
+}
+
+type decoded struct {
+	img         image.Image
+	format      string
+	cfg         image.Config
+	orientation int
+}
+
+// load reads an image within the limits on pixels and memory, scaled
+// down if it's very large and turned upright. The caller holds decodeMu.
+func load(body []byte) (decoded, error) {
+	var d decoded
+	var err error
+	d.cfg, d.format, err = image.DecodeConfig(bytes.NewReader(body))
+	if err != nil {
+		return d, fmt.Errorf("%w: %w", ErrImage, err)
+	}
+	if d.cfg.Width <= 0 || d.cfg.Height <= 0 || int64(d.cfg.Width)*int64(d.cfg.Height) > maxPixels {
+		return d, fmt.Errorf("%w: %d×%d pixels", ErrImage, d.cfg.Width, d.cfg.Height)
+	}
+	if need := decodedBytes(d.cfg, d.format, body); need > maxDecodedBytes {
+		return d, fmt.Errorf("%w: %d×%d %s takes %d MB to decode", ErrImage, d.cfg.Width, d.cfg.Height, d.format, need>>20)
+	}
+	f := max(d.cfg.Width, d.cfg.Height) / reduceTo
+	if f >= 2 {
+		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
+	}
+	img, _, err := image.Decode(bytes.NewReader(body))
+	if err != nil {
+		return d, fmt.Errorf("%w: %w", ErrImage, err)
+	}
+	if img.Bounds().Empty() {
+		return d, fmt.Errorf("%w: no pixels in %v", ErrImage, img.Bounds())
+	}
+	if f >= 2 {
+		img = reduce(img, f)
+		debug.FreeOSMemory() // the scaler's buffer replaces the decoded image instead of adding to it
+	}
+	d.orientation = 1
+	if d.format == "jpeg" {
+		if d.orientation = exifOrientation(body); d.orientation != 1 {
+			// Turn a copy small enough to be quick, still bigger than
+			// any output.
+			img = orient(fit(img, coverHeight, coverHeight), d.orientation)
+		}
+	}
+	d.img = img
+	return d, nil
+}
+
+// rect is the frame in b's pixels, clipped to b and at least a pixel.
+func (fr Frame) rect(b image.Rectangle) image.Rectangle {
+	at := func(f float64, n int) int { return int(min(max(f, 0), 1)*float64(n) + 0.5) }
+	r := image.Rect(at(fr.X, b.Dx()), at(fr.Y, b.Dy()), at(fr.X+fr.W, b.Dx()), at(fr.Y+fr.H, b.Dy())).Add(b.Min).Intersect(b)
+	if r.Empty() {
+		return b
+	}
+	return r
+}
+
+// cut is the r part of img.
+func cut(img image.Image, r image.Rectangle) image.Image {
+	if sub, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	}); ok {
+		return sub.SubImage(r)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(dst, dst.Bounds(), img, r.Min, draw.Src)
+	return dst
 }
 
 // decodedBytes estimates the most memory the decoders hold for an image,

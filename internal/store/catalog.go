@@ -256,6 +256,30 @@ func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string
 	return old, err
 }
 
+// SetCustomCover sets the cover file of the user's entry's work, which
+// must be one of their custom works ("" for none). It returns the file it
+// replaces, if any, for the caller to delete.
+func (s *Store) SetCustomCover(ctx context.Context, userID, entryID int64, file string) (string, error) {
+	var old string
+	var workID int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT w.id, coalesce(w.cover_path, '') FROM library_entries e JOIN works w ON w.id = e.work_id
+			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 1`, entryID, userID).Scan(&workID, &old)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), workID)
+		return err
+	})
+	if old == file {
+		old = ""
+	}
+	return old, err
+}
+
 // CoverVisible says whether the user may see a cover: it belongs to the
 // work (or a season of the work) of one of their live entries, or to a
 // work in a shared collection they can see (visibleCollection), whose
