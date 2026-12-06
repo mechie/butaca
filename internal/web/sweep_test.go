@@ -840,6 +840,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
 	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
+	{pattern: "POST /entries/{id}/refresh", ids: providerFilm},
 	{pattern: "GET /entries/{id}/history", ids: anyEntry},
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},

@@ -21,7 +21,8 @@ import (
 // carries the work's Catalan title.
 type fakeSource struct {
 	err   error
-	langs []string // each search's language
+	langs []string                 // each search's language
+	works map[string]provider.Work // fetched instead of fakeWorks'
 }
 
 func (f *fakeSource) ID() string      { return "tmdb" }
@@ -65,7 +66,10 @@ func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 	if f.err != nil {
 		return nil, f.err
 	}
-	w, ok := fakeWorks[id]
+	w, ok := f.works[id]
+	if !ok {
+		w, ok = fakeWorks[id]
+	}
 	if !ok || w.Type != typ {
 		return nil, provider.ErrNotFound
 	}

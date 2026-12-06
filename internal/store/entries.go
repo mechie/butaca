@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/rank"
@@ -210,6 +211,21 @@ func (s *Store) EntryMetadata(ctx context.Context, userID, entryID int64) (json.
 		return nil, err
 	}
 	return json.RawMessage(raw.String), nil
+}
+
+// EntryFetched is when the entry's work was last fetched from its
+// provider; zero for custom works and ones never fetched.
+func (s *Store) EntryFetched(ctx context.Context, userID, entryID int64) (time.Time, error) {
+	var at sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT w.metadata_at FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 0`, entryID, userID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !at.Valid {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(tsLayout, at.String)
 }
 
 func (s *Store) seasons(ctx context.Context, showID int64) ([]Work, error) {

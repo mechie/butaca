@@ -755,6 +755,8 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .pop a { display: flex; align-items: center; }
 .pop button.danger, .pop a.danger { color: var(--danger); }
 .pop button:not([disabled]):hover, .pop a:hover { background: var(--surface); }
+.pop button.two-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding-block: 6px; text-align: start; }
+.pop button.two-line small { color: var(--muted); font-size: 0.8125rem; }
 .pop hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line-strong); }
 .rows > li:not(.row) { padding: var(--s-3) var(--s-4); }
 /* A row ("G3"): an optional lead (drag handle, rank), a 2:3 thumb, the

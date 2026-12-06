@@ -58,6 +58,28 @@ func (w CatalogWork) titlesJSON() (any, error) {
 	return string(b), err
 }
 
+// titlesPatch is w.Titles as a JSON merge patch for works.titles: nil
+// (leave as is) when there are none, else a language's new title, or null
+// to drop one that is now the same as the title. A language left out or
+// sent empty keeps its stored title.
+func (w CatalogWork) titlesPatch() (any, error) {
+	if w.Titles == nil {
+		return nil, nil
+	}
+	patch := map[string]any{}
+	for loc, t := range w.Titles {
+		switch t {
+		case "":
+		case w.Title:
+			patch[loc] = nil
+		default:
+			patch[loc] = t
+		}
+	}
+	b, err := json.Marshal(patch)
+	return string(b), err
+}
+
 // CatalogSeason is one season of a provider show.
 type CatalogSeason struct {
 	Number      int
@@ -321,7 +343,9 @@ func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, err
 
 // RefreshWork stores newly fetched provider data for a work: titles
 // (other languages' too, when w has them), release date, IDs (merged),
-// the snapshot, and any new seasons. Seasons that went away are kept:
+// the snapshot, and any new seasons. What the provider sent empty or
+// left out keeps the stored value (keepMerge), down to each language's
+// title and each field of the snapshot. Seasons that went away are kept:
 // passes may point at them.
 func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
@@ -331,16 +355,26 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 	if err != nil {
 		return err
 	}
-	titles, err := w.titlesJSON()
+	titles, err := w.titlesPatch()
 	if err != nil {
 		return err
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
-			external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`,
-			titles = coalesce(?, titles), updated_at = `+nowSQL+`
+		var old sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0`, workID).Scan(&old)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		metadata := keepMerge(json.RawMessage(old.String), w.Metadata)
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = coalesce(?, original_title),
+			release_date = coalesce(?, release_date), external_ids = json_patch(external_ids, ?),
+			metadata = ?, metadata_at = `+nowSQL+`,
+			titles = CASE WHEN ?6 IS NULL THEN titles ELSE json_patch(coalesce(titles, '{}'), ?6) END, updated_at = `+nowSQL+`
 			WHERE id = ? AND is_custom = 0`,
-			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(w.Metadata), titles, workID)); err != nil {
+			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(metadata), titles, workID)); err != nil {
 			return err
 		}
 		for _, se := range w.Seasons {

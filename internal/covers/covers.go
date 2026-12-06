@@ -4,6 +4,7 @@
 package covers
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -365,6 +366,21 @@ func (s *Store) Remove(name string) error {
 		}
 	}
 	return nil
+}
+
+// Same reports whether two covers hold the same image: a refresh that
+// downloads the cover it already has keeps the old file. Shrinking is
+// deterministic, so the same download gives the same bytes.
+func (s *Store) Same(a, b string) bool {
+	if !FileName.MatchString(a) || !FileName.MatchString(b) {
+		return false
+	}
+	x, err := os.ReadFile(filepath.Join(s.Dir, a)) // #nosec G703 -- name matched FileName
+	if err != nil {
+		return false
+	}
+	y, err := os.ReadFile(filepath.Join(s.Dir, b)) // #nosec G703 -- name matched FileName
+	return err == nil && bytes.Equal(x, y)
 }
 
 // FileName matches the names Save gives covers.

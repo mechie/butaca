@@ -364,7 +364,21 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	var refreshFrom string
+	var fetched fuzzy.Date
+	if src := s.refreshSource(e.Work); src != nil {
+		refreshFrom = src.ID()
+		at, err := s.store.EntryFetched(ctx, u, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !at.IsZero() {
+			fetched = fuzzy.DayOf(at)
+		}
+	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+		"RefreshFrom": refreshFrom, "Fetched": fetched,
 		"Collections": collections, "MyCollections": mine,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
