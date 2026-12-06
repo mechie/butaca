@@ -4,6 +4,7 @@
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
+  {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}
     <select name="season">
@@ -83,7 +84,7 @@
 
   <div class="actions">
     <button class="primary">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
-    <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>
+    <a class="button" href="{{with .Data.Back}}{{.}}{{else}}/entries/{{pid $e.ID}}{{end}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
 {{with .Data.Pass}}<p><a class="button link danger" href="/passes/{{pid .ID}}/delete">{{t "passes.delete"}}</a></p>{{end}}

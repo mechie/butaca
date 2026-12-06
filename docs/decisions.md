@@ -147,6 +147,14 @@ entries are news in the inbox (`store.NewInSeries`).
   name its provider in place of its kind (always a series), the page
   links to it there, and numbered entries show their number in place of
   their type (a series' entries share one): "No. 2.5 · 2021".
+- **Added from its page**: a shared collection's works the user hasn't
+  added open Add's sheet (one template, `add_panel`), described from the
+  snapshot the sync fetches after it, no provider asked. Their row's
+  score place holds a + in the score's box. Start and Already finished
+  go on to the log sheet and back to the page; Backlog and Just add stay
+  there, with a toast but no Undo (adding an entry isn't undoable). The
+  user's own collections offer none: a work there they don't have is an
+  entry they deleted, and the Trash restores it.
 
 ### 2026-11-28: The inbox
 `/inbox` is where news from outside Butaca waits: Steam games played but

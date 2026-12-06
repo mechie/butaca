@@ -793,6 +793,11 @@ const (
 		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
 		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
 		ORDER BY 1 LIMIT 1`
+	// That next entry with its series.
+	seriesWork = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
+		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY 1 LIMIT 1`
 	collWork    = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
 	twoPeople   = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	anyPerson   = `SELECT id FROM people WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
@@ -901,6 +906,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},
 	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
 	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
+	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
 	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep"},
 
 	{pattern: "GET /people"},

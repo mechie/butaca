@@ -105,3 +105,38 @@ func TestNewInSeries(t *testing.T) {
 		t.Errorf("a work in no series: %v", err)
 	}
 }
+
+// A shared collection's works the user hasn't added are theirs to add
+// from it; another user's own collection, or one they can't see, isn't.
+func TestCollectionAbsent(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "a@example.com")
+	other := user(t, s, "b@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false))
+	res := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+		member("501", "1", "The Long Orbit", "2019-09-10"), member("511", "1.5", "Between Stations", "2025-01-10")}}))
+	absent := must[[]AbsentWork](t)(s.CollectionAbsent(ctx, u, res.CollectionID))
+	if len(absent) != 1 || absent[0].Work.Title != "Between Stations" || absent[0].Work.ExternalIDs["hardcover"] == nil {
+		t.Fatalf("absent %+v", absent)
+	}
+	if got := must[[]AbsentWork](t)(s.CollectionAbsent(ctx, other, res.CollectionID)); len(got) != 0 {
+		t.Errorf("another user sees %+v", got)
+	}
+	if _, err := s.TrackCollectionWork(ctx, other, res.CollectionID, absent[0].Work.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user adds: %v", err)
+	}
+	own := must[int64](t)(s.CollectionByName(ctx, u, "Orbit books", "series"))
+	check(t, s.CollectEntry(ctx, u, a.EntryID, "Orbit books", "series"))
+	if _, err := s.TrackCollectionWork(ctx, u, own, absent[0].Work.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("added through a collection without it: %v", err)
+	}
+	e := must[int64](t)(s.TrackCollectionWork(ctx, u, res.CollectionID, absent[0].Work.ID, true))
+	if again := must[int64](t)(s.TrackCollectionWork(ctx, u, res.CollectionID, absent[0].Work.ID, false)); again != e {
+		t.Errorf("added twice: %d, %d", e, again)
+	}
+	if got := must[[]AbsentWork](t)(s.CollectionAbsent(ctx, u, res.CollectionID)); len(got) != 0 {
+		t.Errorf("still absent %+v", got)
+	}
+}

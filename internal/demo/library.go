@@ -326,6 +326,16 @@ func (sd *seeder) books() {
 		{ID: 970024, Title: "Notes from the Margin", Position: 2.5, Released: sd.date(0, 30), Readers: 41},
 		{ID: 970023, Title: "The Unmapped Coast", Position: 3, Readers: 230},
 	}}.series)
+	// Two of its new members fetched since, as the sync goes on to do: Add's
+	// sheet on the collection page describes them. The announced one isn't.
+	sd.fetched(hardcoverBook{ID: 970021, Title: "The Surveyor's Apprentice", Slug: "the-surveyors-apprentice",
+		Released: fmt.Sprintf("%d-11-03", y(9)), Authors: []string{"Tomás Ferrer"}, Series: "The Mapmakers", SeriesID: 975001, Position: 1.5,
+		Description: "Between the first two books: an apprentice surveyor is sent alone to chart a valley the maps insist isn't there.",
+	}.work())
+	sd.fetched(hardcoverBook{ID: 970024, Title: "Notes from the Margin", Slug: "notes-from-the-margin",
+		Released: sd.date(0, 30), Authors: []string{"Tomás Ferrer"}, Series: "The Mapmakers", SeriesID: 975001, Position: 2.5,
+		Description: "Letters, sketches and field notes from the expedition, with the maps that never made it into the atlas.",
+	}.work())
 
 	// Open Library works: no description.
 	lanterns, _ := sd.catalog(openLibraryBook{Key: "OL9800001W", Title: "Ninety Lanterns", Author: "June Okafor", Year: y(9), Cover: 9800001,

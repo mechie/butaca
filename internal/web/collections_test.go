@@ -18,7 +18,8 @@ import (
 )
 
 // A shared series says where it comes from, links there, and numbers
-// its entries; the user's own collection of it doesn't.
+// its entries; the user's own collection of it doesn't. The entries the
+// user hasn't added open Add's sheet, whose buttons add them from here.
 func TestSharedSeries(t *testing.T) {
 	ctx := t.Context()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
@@ -46,7 +47,7 @@ func TestSharedSeries(t *testing.T) {
 		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title}}
 	}
 	if _, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Slug: "orbit-cycle",
-		Members: []provider.SeriesMember{m("501", "1", "The Long Orbit"), m("514", "1.5", "Between Stations")}}); err != nil {
+		Members: []provider.SeriesMember{m("501", "1", "The Long Orbit"), m("514", "1.5", "Between Stations"), m("520", "2", "Far Station")}}); err != nil {
 		t.Fatal(err)
 	}
 	ids := testIDs(t, d)
@@ -55,14 +56,39 @@ func TestSharedSeries(t *testing.T) {
 	c := &client{t: t, h: h, login: alex, ids: ids}
 
 	list := c.get("/collections")
-	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 2 done", "Orbit books", "Series · 0 of 1 done")
+	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 3 done", "Orbit books", "Series · 0 of 1 done")
 	shared := regexp.MustCompile(`href="(/collections/` + idRE + `)">Orbit Cycle`).FindStringSubmatch(list)[1]
 	page := c.get(shared)
 	contains(t, "shared page", page, `href="https://hardcover.app/series/orbit-cycle" target="_blank" rel="noreferrer"`,
 		"View on Hardcover", "No. 1\n", "No. 1.5 · not in your library")
 	own := regexp.MustCompile(`href="(/collections/` + idRE + `)">Orbit books`).FindStringSubmatch(list)[1]
 	contains(t, "own page", c.get(own), "Book")
-	lacks(t, "own page", c.get(own), "View on", "No. 1")
+	lacks(t, "own page", c.get(own), "View on", "No. 1", "/track")
+
+	tracks := regexp.MustCompile(`action="(`+shared+`/works/`+idRE+`/track)"`).FindAllStringSubmatch(page, -1)
+	if len(tracks) != 2 {
+		t.Fatalf("track forms %v", tracks)
+	}
+	contains(t, "sheet", page, "<h2>Between Stations</h2>", `value="backlog"`, `value="none"`)
+	w := c.req(http.MethodPost, tracks[0][1], form("then", "backlog"))
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != shared {
+		t.Fatalf("backlog: %d to %s", w.Code, loc)
+	}
+	if m := toastOf(t, w); m != "toast.backlogged" {
+		t.Errorf("toast %q", m)
+	}
+	start := c.post(tracks[1][1], form("then", "start"))
+	if !strings.HasPrefix(start, "/entries/") || !strings.Contains(start, "/start?back="+url.QueryEscape(shared)) {
+		t.Fatalf("start went to %s", start)
+	}
+	sheet := c.get(start)
+	contains(t, "start sheet", sheet, `name="back" value="`+shared+`"`, `href="`+shared+`" data-leave`)
+	entry, _, _ := strings.Cut(start, "?")
+	if loc := c.post(entry, form("back", shared, "started_today", "1")); loc != shared {
+		t.Errorf("started, then went to %s", loc)
+	}
+	contains(t, "after", c.get(shared), "Hardcover · 0 of 3 done")
+	lacks(t, "after", c.get(shared), "/track")
 }
 
 // A followed series' news: out first, then announced; Backlog adds the
