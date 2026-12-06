@@ -53,7 +53,7 @@ const collectionSelect = `SELECT c.id, c.name, c.kind, coalesce(c.notes, ''), c.
 	EXISTS (SELECT 1 FROM series_follows f WHERE f.user_id = ?1 AND f.collection_id = c.id AND f.muted_at IS NOT NULL),
 	(SELECT count(*) FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL WHERE cw.collection_id = c.id),
 	(SELECT count(*) FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
-		WHERE cw.collection_id = c.id AND l.status = 'done'),
+		WHERE cw.collection_id = c.id AND l.finished),
 	(SELECT group_concat(type || char(30) || title || char(30) || cover, char(31)) FROM (SELECT w.type, w.title, CASE WHEN e.work_id IS NULL AND c.user_id IS NOT NULL THEN '' ELSE coalesce(w.cover_path, '') END AS cover
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		LEFT JOIN (SELECT work_id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL) e ON e.work_id = w.id

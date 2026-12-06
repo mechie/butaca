@@ -195,6 +195,8 @@ var features = []struct{ name, query string }{
 	{"a season of a show finished and one not", `SELECT count(*) FROM v_library WHERE seasons_done > 0 AND seasons_done < seasons_total`},
 	{"a show with seasons watched whole, more than once", `SELECT count(*) FROM v_library l WHERE l.seasons_total > 0 AND l.seasons_done = 0
 		AND (SELECT count(*) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NULL AND p.status = 'done') > 1`},
+	{"a show rewatched after every season was done", `SELECT count(*) FROM v_library WHERE type = 'show' AND seasons_total > 0
+		AND seasons_done = seasons_total AND status = 'in_progress'`},
 	{"a season watched twice", `SELECT count(*) FROM (SELECT 1 FROM passes WHERE season_work_id IS NOT NULL AND status = 'done' AND deleted_at IS NULL
 		GROUP BY season_work_id HAVING count(*) > 1)`},
 	{"a season under way that isn't still coming out", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'in_progress' AND NOT ongoing AND deleted_at IS NULL`},
