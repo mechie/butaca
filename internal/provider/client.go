@@ -103,8 +103,8 @@ const (
 	defaultTimeout = 20 * time.Second
 )
 
-// MaxBodyBytes is the most of a response Do reads; anything longer is
-// cut off there.
+// MaxBodyBytes is the most of a response Do reads, unless the request
+// says otherwise; anything longer is cut off there.
 const MaxBodyBytes = 8 << 20
 
 // NewClient returns a Client for one provider.
@@ -152,6 +152,11 @@ type Request struct {
 	// refuses (an error document sent with HTTP 200) is returned as that
 	// error and not cached.
 	Check func(body []byte) error
+	// MaxBytes replaces MaxBodyBytes for this request.
+	MaxBytes int64
+	// BeforeBody, if set, sees the response's Content-Length (-1 when
+	// unknown) before the body is read; an error stops the request.
+	BeforeBody func(contentLength int64) error
 }
 
 type freshKey struct{}
@@ -269,7 +274,12 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	if c.OnResponse != nil {
 		c.OnResponse(resp.StatusCode, resp.Header)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes))
+	if req.BeforeBody != nil {
+		if err := req.BeforeBody(resp.ContentLength); err != nil {
+			return nil, -1, err
+		}
+	}
+	data, err := readBody(resp, req.MaxBytes)
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
 	}
@@ -287,6 +297,21 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	default:
 		return nil, -1, &StatusError{c.Name, resp.StatusCode}
 	}
+}
+
+// readBody reads up to limit bytes (MaxBodyBytes if 0), into a buffer of
+// the announced size when there is one, so a big body isn't copied as it
+// grows.
+func readBody(resp *http.Response, limit int64) ([]byte, error) {
+	if limit <= 0 {
+		limit = MaxBodyBytes
+	}
+	var buf bytes.Buffer
+	if n := resp.ContentLength; n > 0 {
+		buf.Grow(int(min(n, limit)) + bytes.MinRead)
+	}
+	_, err := buf.ReadFrom(io.LimitReader(resp.Body, limit))
+	return buf.Bytes(), err
 }
 
 // redactURL drops the URL's query from a transport error, since some
