@@ -83,6 +83,10 @@ More: chores, not news.
   pass is done and that aren't on the backlog: only seasons that came out
   after the show was last finished. Seasons already out then were the
   user's choice; otherwise an imported history would fill the inbox.
+- **A season is announced** while its date is to come, or whatever its
+  date when the show's snapshot says it isn't out (`store.unreleasedSQL`:
+  TMDB's with no air date or no episodes, AniList's `NOT_YET_RELEASED`).
+  Announced seasons wait under Upcoming, and the entry page dashes them.
 - **Skip** sets `library_entries.news_seen_at`; a later season brings the
   show back. Ended TMDB shows are refreshed monthly: a cancelled show can
   come back.

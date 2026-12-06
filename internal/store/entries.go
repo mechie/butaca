@@ -25,6 +25,7 @@ type Work struct {
 	ParentID      int64
 	SortIndex     int
 	IsCustom      bool
+	Unreleased    bool           // a season its provider lists as not out yet, dated or not
 	CoverPath     string         // file name in the covers folder
 	ExternalIDs   map[string]any // provider IDs, e.g. {"tmdb": 438631}
 	Links         Links          // IDs at other sites, from Wikidata (works.links)
@@ -232,12 +233,26 @@ func (s *Store) seasons(ctx context.Context, showID int64) ([]Work, error) {
 	return queryList(ctx, s.DB, func(r scanner) (Work, error) {
 		var w Work
 		var date string
-		err := r.Scan(&w.ID, &w.Type, &w.Title, &w.OriginalTitle, &date, &w.ParentID, &w.SortIndex, &w.IsCustom, &w.CoverPath)
+		err := r.Scan(&w.ID, &w.Type, &w.Title, &w.OriginalTitle, &date, &w.ParentID, &w.SortIndex, &w.IsCustom, &w.Unreleased, &w.CoverPath)
 		w.ReleaseDate = fuzzy.Date(date)
 		return w, err
 	}, `SELECT id, type, title, coalesce(original_title, ''), coalesce(release_date, ''),
-		parent_id, coalesce(sort_index, 0), is_custom, coalesce(cover_path, '')
-		FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, showID)
+		parent_id, coalesce(sort_index, 0), is_custom, `+unreleasedSQL("se")+`, coalesce(cover_path, '')
+		FROM works se WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, showID)
+}
+
+// unreleasedSQL tells, from its show's provider snapshot, whether season
+// se isn't out yet: a TMDB season with no air date or no episodes, an
+// AniList one NOT_YET_RELEASED. A date still to come is the caller's to
+// check.
+func unreleasedSQL(se string) string {
+	return `(` + se + `.is_custom = 0 AND (
+		EXISTS (SELECT 1 FROM works sh, json_each(sh.metadata, '$.seasons') j
+			WHERE sh.id = ` + se + `.parent_id AND j.value ->> 'id' = ` + se + `.external_ids ->> '$.tmdb'
+			AND (coalesce(j.value ->> 'air_date', '') = '' OR j.value ->> 'episode_count' = 0))
+		OR EXISTS (SELECT 1 FROM works sh, json_each(sh.metadata, '$.anilist_chain.Seasons') j
+			WHERE sh.id = ` + se + `.parent_id AND j.value ->> 'id' = ` + se + `.external_ids ->> '$.anilist'
+			AND j.value ->> 'status' = 'NOT_YET_RELEASED')))`
 }
 
 // EntryEdit is the editable part of an entry and its work.

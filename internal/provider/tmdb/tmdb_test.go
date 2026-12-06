@@ -126,7 +126,9 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tv.Seasons) != 2 || tv.Seasons[0].Number != 1 || tv.Seasons[0].CoverURL == "" || tv.Seasons[1].ReleaseDate != "2024-05-10" {
+	// Season 3 is announced: no air date, no episodes yet.
+	if len(tv.Seasons) != 3 || tv.Seasons[0].Number != 1 || tv.Seasons[0].CoverURL == "" || tv.Seasons[1].ReleaseDate != "2024-05-10" ||
+		tv.Seasons[2].ReleaseDate != "" {
 		t.Errorf("seasons %+v", tv.Seasons)
 	}
 	if tv.Seasons[1].ExternalIDs["tmdb"] != int64(3002) || tv.ExternalIDs["tvdb"] != int64(40201) {
