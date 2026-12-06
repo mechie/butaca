@@ -100,7 +100,7 @@
       </fieldset>
       <div class="pair">
         <label><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="my_score" inputmode="numeric" autocomplete="off"></label>
+          <input name="my_score" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
         <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
           <input name="notes" autocomplete="off"></label>
       </div>
@@ -365,7 +365,7 @@
 {{define "add_recommendation"}}
 <details class="add-inline">
   <summary class="chip add">{{.Label}}</summary>
-  <form method="post" action="{{.F.Here}}/recommendations" class="stack">
+  <form method="post" action="{{.F.Here}}/recommendations" class="stack" data-needs="people free_text" data-needs-msg="{{t "error.recommender"}}">
     <label>{{t "recommendations.people"}}
       <input name="people" list="people" data-people="recommended" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
     <label>{{t "recommendations.free_text"}}
@@ -380,7 +380,7 @@
 <details class="add-inline">
   <summary class="chip add">{{t "collections.add_chip"}}</summary>
   <form method="post" action="{{.Here}}/collections" class="inline-form">
-    <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required>
+    <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
     <datalist id="my-collections">{{range .Page.Data.MyCollections}}<option value="{{.Name}}">{{end}}</datalist>
     <button class="small primary">{{t "action.add"}}</button>
   </form>
@@ -391,7 +391,7 @@
 <details class="add-inline">
   <summary class="chip add">{{t "tags.add_chip"}}</summary>
   <form method="post" action="{{.Here}}/tags" class="inline-form">
-    <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}">
+    <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
     <button class="small primary">{{t "action.add"}}</button>
   </form>
 </details>

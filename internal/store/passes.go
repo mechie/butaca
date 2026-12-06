@@ -596,7 +596,7 @@ func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, na
 	people := SplitNames(names)
 	freeText = strings.TrimSpace(freeText)
 	if len(people) == 0 && freeText == "" {
-		return invalid("recommender", "error.required")
+		return invalid("recommender", "error.recommender")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, _, err := entryWork(ctx, tx, userID, entryID); err != nil {
