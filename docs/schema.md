@@ -86,11 +86,14 @@ entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
   `work_id`, `type`, `title`,
   `original_title`, `titles` (the work's other languages), `release_year`,
   `is_custom`, `in_backlog`, `backlog_rank`, `notes`, `added_at`, `status` (the
-  latest pass's; a show is `done` when every season has a done pass; NULL
-  if no passes), `ongoing`, `score`, `pass_count`, `repeated` (consumed more
-  than once: a repeat pass, or two passes of the same work or season),
-  `first_year`/`last_year`, `last_finished`, `seasons_total`/`seasons_done`,
-  and comma-joined `recommenders`, `companions`, `tags`.
+  latest pass's; a show is `done` when every season has a done pass,
+  unless its latest pass is in progress or paused (a rewatch); NULL if no
+  passes), `finished` (done at least once, whatever it is now: a show with
+  seasons, each season or the whole show), `ongoing`, `score`,
+  `pass_count`, `repeated` (consumed more than once: a repeat pass, or two
+  passes of the same work or season), `first_year`/`last_year`,
+  `last_finished`, `seasons_total`/`seasons_done`, and comma-joined
+  `recommenders`, `companions`, `tags`.
 
 ## Example queries
 
