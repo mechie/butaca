@@ -879,8 +879,6 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone"},
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
-	{pattern: "GET /year", want: http.StatusSeeOther},
-	{pattern: "GET /year/{year}", ids: `SELECT 2025 AS year WHERE ?1`, want: http.StatusSeeOther},
 	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},

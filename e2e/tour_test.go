@@ -31,7 +31,7 @@ const minTarget = 44
 // year pages, which redirect to Stats.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}", "/steam",
+	"/oauth/authorize", "/add/thumb", "/steam",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone.

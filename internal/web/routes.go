@@ -73,8 +73,6 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /views", s.viewSave)
 	mux.HandleFunc("GET /views/{id}/delete", s.viewDeleteConfirm)
 	mux.HandleFunc("POST /views/{id}/delete", s.viewDelete)
-	mux.HandleFunc("GET /year", s.yearMoved)
-	mux.HandleFunc("GET /year/{year}", s.yearMoved)
 	mux.HandleFunc("GET /year/{year}/rank/{type}", s.ranking)
 	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/add", s.rankingAdd)
 	mux.HandleFunc("POST /year/{year}/rank/{type}/{id}/remove", s.rankingRemove)

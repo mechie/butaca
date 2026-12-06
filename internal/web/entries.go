@@ -1285,7 +1285,7 @@ func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, s.entryURL(id)+"?edit=1")
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
