@@ -7,16 +7,16 @@
 <ol class="rows history">
   {{range .Events}}
   <li class="history-event">
+    <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}</time>
     {{range .Lines}}
     <div class="history-line">
       <div>
         <p class="title">{{.Text}}</p>
-        {{range .Details}}<p class="meta">{{.}}</p>{{end}}
+        {{with .Details}}<div class="history-details">{{range .}}<p class="meta">{{.}}</p>{{end}}</div>{{end}}
       </div>
       {{with .Undo}}<a class="button small" href="/entries/{{pid $e.ID}}/history/{{pid .}}/undo">{{t "history.undo"}}</a>{{end}}
     </div>
     {{end}}
-    <time class="meta">{{.Time}}</time>
   </li>
   {{end}}
 </ol>
