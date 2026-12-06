@@ -71,6 +71,11 @@ func TestCustomCover(t *testing.T) {
 	if s.value(`input[name=image_frame]`) == "" {
 		t.Error("no frame sent")
 	}
+	// What's sent is the copy read at the pick, not the picked file,
+	// which a phone may no longer hand over by Save.
+	if s.value(imageInput) != "" {
+		t.Error("the file input still holds the picked file")
+	}
 	s.shot("cover-picked")
 	s.tapToLoad(editSave)
 	if s.count(`header.item img.cover[src^="/covers/"]`) != 1 {
