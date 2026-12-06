@@ -436,6 +436,7 @@ var ca = map[string]string{
 	"people.empty":                  "Encara no hi ha ningú.",
 	"people.name":                   "Nom",
 	"people.add":                    "Afegeix una persona",
+	"people.new_person":             "Persona nova",
 	"people.aliases":                "Àlies",
 	"people.aliases_hint":           "(separats per comes; un àlies pot correspondre a diverses persones)",
 	"people.also":                   "També",

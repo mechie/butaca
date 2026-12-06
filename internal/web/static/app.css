@@ -121,6 +121,13 @@ header.top {
   min-height: 60px; padding-top: 6px; margin-right: calc(-1 * var(--s-2));
 }
 header.top h1 { margin: 0; min-width: 0; }
+header.top > .header-action { margin-left: auto; white-space: nowrap; }
+header.top > .header-action svg.icon { width: 16px; height: 16px; }
+/* On the narrowest phones it's just its +. */
+@media (max-width: 380px) {
+  header.top > .header-action { width: var(--tap); padding: 0; justify-content: center; }
+  header.top > .header-action > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 header.top:has(.heading) { align-items: flex-start; }
 header.top .heading { min-width: 0; padding-bottom: var(--s-2); }
 .wordmark { font-size: 1.5rem; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; color: var(--accent); text-decoration: none; position: relative; }
