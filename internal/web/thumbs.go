@@ -32,6 +32,10 @@ func (s *server) thumbSig(source, coverURL string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+// noPicture is a transparent 1×1 GIF, sent for a picture that can't be had
+// so the placeholder under it shows (template "pic").
+var noPicture = []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+
 // thumb serves a search result's picture, shrunk to a thumbnail.
 func (s *server) thumb(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -45,7 +49,9 @@ func (s *server) thumb(w http.ResponseWriter, r *http.Request) {
 	img, err := s.Covers.Preview(ctx, u, src)
 	if err != nil {
 		s.Log.Warn("search picture failed", "source", src, "err", err)
-		http.NotFound(w, r)
+		w.Header().Set("Content-Type", "image/gif")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Write(noPicture)
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
