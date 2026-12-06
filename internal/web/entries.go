@@ -10,7 +10,6 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
-	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -906,11 +905,9 @@ func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	if err != nil {
 		return store.PassInput{}, err
 	}
-	var hours float64
-	if h := strings.TrimSpace(f.Get("hours")); h != "" {
-		if hours, err = i18n.ParseNumber(h); err != nil {
-			return store.PassInput{}, &store.ValidationError{Field: "hours", Msg: "error.hours"}
-		}
+	hours, err := formHours(f, "hours")
+	if err != nil {
+		return store.PassInput{}, err
 	}
 	return store.PassInput{
 		SeasonID: s.formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
@@ -1112,42 +1109,62 @@ func (s *server) passDelete(w http.ResponseWriter, r *http.Request) {
 // finishForm is the done sheet: when it ended, a few optional details
 // and a score. JavaScript shows it over the page it was opened from.
 func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
+	p, ps, err := s.finishPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := url.Values{}
+	f.Set("finished", string(fuzzy.DayOf(s.today(r))))
+	if ps.Hours != 0 {
+		f.Set("hours", reqCtx(r.Context()).printer.Number(ps.Hours))
+	}
+	f.Set("completion", ps.Completion)
+	f.Set("format", ps.Format)
+	f.Set("notes", ps.Notes)
+	p.Form = f
+	s.renderPage(w, r, http.StatusOK, "finish", p)
+}
+
+// finishPage is the done sheet's page for the pass in the path, with its
+// form left to fill.
+func (s *server) finishPage(r *http.Request) (*page, store.Pass, error) {
 	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
-		s.notFound(w, r)
-		return
+		return nil, store.Pass{}, store.ErrNotFound
 	}
 	ps, err := s.store.Pass(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, ps, err
 	}
 	e, err := s.store.Entry(ctx, u, ps.EntryID)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, ps, err
 	}
 	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, ps, err
 	}
 	var formats []string
 	if ps.Format != "" {
 		formats = []string{ps.Format}
 	}
-	s.render(w, r, http.StatusOK, "finish", "", "", map[string]any{
-		"Pass": ps, "Entry": e, "Back": queryBack(r, ""), "People": names,
+	back := queryBack(r, "")
+	if b := r.PostFormValue("back"); localPath(b) {
+		back = b
+	}
+	return &page{Data: map[string]any{
+		"Pass": ps, "Entry": e, "Back": back, "People": names,
 		"Completions": store.Completions, "Formats": suggestions(defaultFormats["book"], formats),
-	})
+	}}, ps, nil
 }
 
 func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
+	p, ps, err := s.finishPage(r)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	f := r.PostForm
@@ -1158,30 +1175,25 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		Format:     strings.TrimSpace(f.Get("format")),
 		Companions: store.SplitNames(f.Get("with")),
 	}
-	if d, err := fuzzy.Parse(f.Get("finished")); err == nil && d != "" {
-		in.Finished = d
-	}
 	if f.Has("notes") {
 		notes := f.Get("notes")
 		in.Notes = &notes
 	}
-	if h := strings.TrimSpace(f.Get("hours")); h != "" {
-		hours, err := i18n.ParseNumber(h)
-		if err != nil {
-			s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
-				"Message": "error.hours", "Back": r.URL.Path,
-			})
-			return
-		}
-		in.Hours = hours
-	}
-	ps, err := s.store.Pass(ctx, u, id)
+	d, err := fuzzy.Parse(f.Get("finished"))
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		err = &store.ValidationError{Field: "finished", Msg: "error.date"}
+	} else if d != "" {
+		in.Finished = d
 	}
-	if err := s.withUndo(w, r, ps.EntryID, "toast.done", func() error { return s.store.FinishPass(ctx, u, id, in) }); err != nil {
-		s.fail(w, r, err)
+	if err == nil {
+		in.Hours, err = formHours(f, "hours")
+	}
+	if err == nil {
+		err = s.withUndo(w, r, ps.EntryID, "toast.done", func() error { return s.store.FinishPass(ctx, u, ps.ID, in) })
+	}
+	if err != nil {
+		p.Form = f
+		s.formError(w, r, err, "finish", p)
 		return
 	}
 	redirect(w, r, "/")
@@ -1419,9 +1431,16 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 	// players, with others_won for whether they won.
 	f := r.PostForm
 	date, err := fuzzy.Parse(f.Get("date"))
-	if err != nil {
+	myScore, scoreErr := 0, error(nil)
+	if v := strings.TrimSpace(f.Get("my_score")); v != "" {
+		myScore, scoreErr = strconv.Atoi(v)
+	}
+	switch {
+	case err != nil:
 		err = &store.ValidationError{Field: "date", Msg: "error.date"}
-	} else {
+	case scoreErr != nil:
+		err = &store.ValidationError{Field: "my_score", Msg: "error.my_score"}
+	default:
 		typed := store.SplitNames(f.Get("players"))
 		winners := slices.Clone(f["winner"])
 		if f.Get("others_won") == "1" {
@@ -1430,7 +1449,7 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		err = s.withUndo(w, r, id, "toast.played", func() error {
 			_, err := s.store.AddPlay(r.Context(), userID(r), id, store.PlayInput{
 				Date: date, Outcome: f.Get("outcome"), Played: f.Get("played") == "1", IWon: f.Get("won") == "1",
-				MyScore: formInt(f, "my_score"), Others: append(slices.Clone(f["player"]), typed...),
+				MyScore: myScore, Others: append(slices.Clone(f["player"]), typed...),
 				Winners: winners, Notes: f.Get("notes"),
 			})
 			return err

@@ -426,6 +426,20 @@ func formInt(v url.Values, name string) int {
 	return n
 }
 
+// formHours reads a pass's hours: empty is 0, anything but a number of
+// hours is the field's error.
+func formHours(v url.Values, name string) (float64, error) {
+	h := strings.TrimSpace(v.Get(name))
+	if h == "" {
+		return 0, nil
+	}
+	n, err := i18n.ParseNumber(h)
+	if err != nil || !store.ValidHours(n) {
+		return 0, &store.ValidationError{Field: name, Msg: "error.hours"}
+	}
+	return n, nil
+}
+
 // formIntIn is formInt for a field with a range: outside it, or not a
 // number, is 0 (no filter).
 func formIntIn(v url.Values, name string, lo, hi int) int {

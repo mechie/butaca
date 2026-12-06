@@ -72,6 +72,13 @@ func (in *PassInput) detailsPatch() string {
 	return string(b)
 }
 
+// ValidHours says whether h can be a pass's hours: a finite number from
+// 0 up to MaxHours.
+func ValidHours(h float64) bool { return h >= 0 && h < MaxHours }
+
+// MaxHours is well past any real playtime.
+const MaxHours = 1e6
+
 func (in *PassInput) validate() error {
 	if !oneOf(in.Status, Statuses) {
 		return invalid("status", "error.status")
@@ -85,7 +92,7 @@ func (in *PassInput) validate() error {
 	if in.Completion != "" && !oneOf(in.Completion, Completions) {
 		return invalid("completion", "error.completion")
 	}
-	if in.Hours < 0 {
+	if !ValidHours(in.Hours) {
 		return invalid("hours", "error.hours")
 	}
 	if in.Ongoing && in.Status != "in_progress" {
@@ -413,7 +420,7 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) erro
 	if f.Completion != "" && !oneOf(f.Completion, Completions) {
 		return invalid("completion", "error.completion")
 	}
-	if f.Hours < 0 {
+	if !ValidHours(f.Hours) {
 		return invalid("hours", "error.hours")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
