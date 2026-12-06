@@ -366,7 +366,7 @@ func TestPeopleCompanionsAndAliases(t *testing.T) {
 	s.tapToLoad(`a.button[href="` + alex + `?edit=1"]`)
 	s.typeIn(`input[name=aliases]`, "Al")
 	s.tapToLoad(`form[action="` + alex + `/edit"] button.primary`)
-	s.wantText("main > p.muted", "Aliases: Al")
+	s.wantContains("header.top p.meta", "Also Al")
 
 	s.addByHand("movie", "Night Ferry", "done", "")
 	s.typeIn(`input[name=companions]`, "Al")

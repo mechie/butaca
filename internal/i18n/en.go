@@ -524,6 +524,8 @@ var en = map[string]string{
 	"people.add":                    "Add a person",
 	"people.aliases":                "Aliases",
 	"people.aliases_hint":           "(comma-separated; an alias can name several people)",
+	"people.also":                   "Also",
+	"people.no_notes":               "No notes yet.",
 	"people.placeholder":            "Names, separated by commas",
 	"people.add_someone":            "Add someone",
 	"people.add_new":                "Add “%s” as someone new",
