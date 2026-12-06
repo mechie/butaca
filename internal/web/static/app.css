@@ -304,8 +304,11 @@ nav.tabs .side { display: none; }
 .covers a > :is(img, .ph) { border-radius: var(--r-sm); }
 .covers a:has(.corner) { margin-bottom: 15px; }
 .covers a:has(.corner) + .cover-type { text-align: center; }
+/* Its own layer: a cover column's width is fractional, and the badge drawn
+   there would snap its text to the pixel but not its circle, so the
+   number sat a different fraction off centre on each cover. */
 .corner {
-  position: absolute; left: 50%; bottom: -15px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: -15px; transform: translateX(-50%); will-change: transform;
   min-width: 30px; max-width: calc(100% - var(--s-1)); height: 30px; padding: 0 7px; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center; border-radius: var(--r-pill);
   background: var(--fg); color: var(--bg); box-shadow: 0 0 0 3px var(--bg);
