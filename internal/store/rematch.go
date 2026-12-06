@@ -18,7 +18,7 @@ type Rematched struct {
 	Created    bool // the work is new to the catalog
 	Merged     bool // the user already had the new work: the entries merged
 	Same       bool // the entry was already on that work: nothing changed
-	NeedsCover bool
+	NeedsCover bool // the work has no cover yet
 }
 
 // RematchEntry moves the user's entry off the provider work it was
@@ -53,8 +53,9 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		}
 		res.EntryID = entryID
 		if res.WorkID == old {
+			// Picking the same work again still fetches a cover it lacks.
 			res.Same = true
-			return nil
+			return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 		}
 		for _, se := range w.Seasons {
 			if _, err := ensureSeason(ctx, tx, res.WorkID, se); err != nil {
@@ -94,14 +95,16 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 				return err
 			}
 		}
-		var cover sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT cover_path FROM works WHERE id = ?`, res.WorkID).Scan(&cover); err != nil {
-			return err
-		}
-		res.NeedsCover = cover.String == ""
-		return nil
+		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+func needsCover(ctx context.Context, tx *sql.Tx, workID int64, needs *bool) error {
+	var cover sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT cover_path FROM works WHERE id = ?`, workID).Scan(&cover)
+	*needs = cover.String == ""
+	return err
 }
 
 // moveSeasonPasses points the entry's passes on seasons of show from at
