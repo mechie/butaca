@@ -95,6 +95,36 @@ func TestUndoChange(t *testing.T) {
 	}
 }
 
+func TestUndoChangesIsAllOrNothing(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "live_event", Title: "Harbor Lights Live"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Started: "2025-03", Score: 7, Companions: []string{"Sam"}}))
+	pass := func() Pass { return must[Pass](t)(s.Pass(ctx, u, p)) }
+
+	// The tap: a score and a companion, two changes.
+	from := must[int64](t)(s.LastChange(ctx, u, e)) + 1
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Started: "2025-03", Score: 9, Companions: []string{"Sam", "Jordan"}}))
+	to := must[int64](t)(s.LastChange(ctx, u, e))
+
+	// The score changed again since: the companion stays too.
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Started: "2025-03", Score: 8, Companions: []string{"Sam", "Jordan"}}))
+	var verr *ValidationError
+	if err := s.UndoChanges(ctx, u, e, from, to); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Fatalf("undo over a later change: %v", err)
+	}
+	if got := pass(); got.Score != 8 || len(got.Companions) != 2 {
+		t.Errorf("half undone: %+v", got)
+	}
+
+	check(t, s.UndoChange(ctx, u, e, must[int64](t)(s.LastChange(ctx, u, e))))
+	check(t, s.UndoChanges(ctx, u, e, from, to))
+	if got := pass(); got.Score != 7 || len(got.Companions) != 1 {
+		t.Errorf("after undo: %+v", got)
+	}
+}
+
 // worksChanges returns the works rows in a user's history of an entry, as
 // "op title-before→title-after".
 func worksChanges(t *testing.T, s *Store, userID, entryID int64) []string {

@@ -1340,16 +1340,21 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.UndoChange(r.Context(), userID(r), id, change); err != nil {
-		e, eerr := s.store.Entry(r.Context(), userID(r), id)
-		changes, herr := s.store.History(r.Context(), userID(r), id)
-		if eerr != nil || herr != nil {
-			s.fail(w, r, err)
-			return
-		}
-		s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
+		s.undoFailed(w, r, id, err)
 		return
 	}
 	seeOther(w, r, s.entryURL(id)+"/history")
+}
+
+// undoFailed shows the entry's history with why an undo was refused.
+func (s *server) undoFailed(w http.ResponseWriter, r *http.Request, id int64, err error) {
+	e, eerr := s.store.Entry(r.Context(), userID(r), id)
+	changes, herr := s.store.History(r.Context(), userID(r), id)
+	if eerr != nil || herr != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
 }
 
 // childDeleteConfirm asks before trashing one of an entry's activity

@@ -666,7 +666,7 @@ func TestUndo(t *testing.T) {
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
 	c.post("/passes/"+c.id(1)+"/edit", form("status", "done", "finished_y", "2024", "score", "8"))
-	links := regexp.MustCompile(`href="(`+entry+`/history/`+idRE+`/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
+	links := regexp.MustCompile(`href="(`+entry+`/history/(`+idRE+`)/undo)"`).FindAllStringSubmatch(c.get(entry+"/history"), -1)
 	if len(links) < 2 {
 		t.Fatalf("undo links %v", links)
 	}
@@ -681,6 +681,11 @@ func TestUndo(t *testing.T) {
 	w := c.req(http.MethodPost, edit, form())
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "changed again since") {
 		t.Errorf("second undo: %d", w.Code)
+	}
+	// So is a toast's Undo over it.
+	w = c.req(http.MethodPost, entry+"/undo", form("from", links[0][2], "to", links[0][2]))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "changed again since") {
+		t.Errorf("toast undo: %d", w.Code)
 	}
 	robin := c.as("robin@example.com")
 	if w := robin.req(http.MethodPost, edit, form()); w.Code != http.StatusNotFound {
