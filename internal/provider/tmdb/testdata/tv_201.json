@@ -1,7 +1,8 @@
-{"adult":false,"id":201,"name":"Paper Moons","original_name":"Lunas de Papel","overview":"Two sisters run a lighthouse.","poster_path":"/moons.jpg","first_air_date":"2022-04-01","number_of_seasons":2,
+{"adult":false,"id":201,"name":"Paper Moons","original_name":"Lunas de Papel","overview":"Two sisters run a lighthouse.","poster_path":"/moons.jpg","first_air_date":"2022-04-01","number_of_seasons":3,
  "seasons":[
   {"air_date":"2022-03-01","episode_count":3,"id":3000,"name":"Specials","season_number":0,"poster_path":null},
   {"air_date":"2022-04-01","episode_count":8,"id":3001,"name":"Season 1","season_number":1,"poster_path":"/s1.jpg"},
-  {"air_date":"2024-05-10","episode_count":8,"id":3002,"name":"Season 2","season_number":2,"poster_path":null}
+  {"air_date":"2024-05-10","episode_count":8,"id":3002,"name":"Season 2","season_number":2,"poster_path":null},
+  {"air_date":null,"episode_count":0,"id":3003,"name":"Season 3","season_number":3,"poster_path":null}
  ],
  "external_ids":{"imdb_id":"tt0000201","tvdb_id":40201}}

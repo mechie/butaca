@@ -11,7 +11,7 @@ import (
 func TestSeasonsOf(t *testing.T) {
 	works := []store.Work{
 		{ID: 1, ReleaseDate: "2020"}, {ID: 2, ReleaseDate: "2022-03-01"}, {ID: 3, ReleaseDate: "2026"},
-		{ID: 4, ReleaseDate: "2027-01"}, {ID: 5, IsCustom: true},
+		{ID: 4, ReleaseDate: "2027-01"}, {ID: 6, ReleaseDate: "2026-11", Unreleased: true}, {ID: 5, IsCustom: true},
 	}
 	// Newest first, as the store lists them.
 	passes := []store.Pass{
@@ -34,6 +34,7 @@ func TestSeasonsOf(t *testing.T) {
 		{pass: 14, score: 8, rewatches: 3},
 		{pass: 15, watching: true},
 		{pass: 16},
+		{announced: true},
 		{announced: true},
 		{removable: true},
 	}
