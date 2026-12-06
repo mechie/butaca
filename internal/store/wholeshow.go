@@ -14,15 +14,17 @@ import (
 // Trash. Each season's pass copies the whole-show one (status, dates,
 // score, notes, companions and where it was imported from); its hours
 // are shared out, and a progress note, which was about the whole show, is
-// dropped. It returns the entry.
+// dropped. The passes are added in the show's season order, so that
+// those sharing a date list the later season as the more recent. It
+// returns the entry.
 func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int64) (int64, error) {
-	var seasons []int64
+	picked := map[int64]bool{}
 	for _, sid := range seasonIDs {
-		if sid != 0 && !slices.Contains(seasons, sid) {
-			seasons = append(seasons, sid)
+		if sid != 0 {
+			picked[sid] = true
 		}
 	}
-	if len(seasons) == 0 {
+	if len(picked) == 0 {
 		return 0, invalid("season", "error.split_none")
 	}
 	var entryID int64
@@ -45,6 +47,15 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 		if err != nil {
 			return err
 		}
+		all, err := queryList(ctx, tx, func(r scanner) (sid int64, err error) { return sid, r.Scan(&sid) },
+			`SELECT id FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, workID)
+		if err != nil {
+			return err
+		}
+		seasons := slices.DeleteFunc(all, func(sid int64) bool { return !picked[sid] })
+		if len(seasons) != len(picked) {
+			return invalid("season", "error.season")
+		}
 		key := fuzzy.Date(started.String)
 		if key == "" {
 			key = fuzzy.Date(finished.String)
@@ -55,9 +66,6 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 			return err
 		}
 		for _, sid := range seasons {
-			if err := checkSeason(ctx, tx, workID, sid); err != nil {
-				return err
-			}
 			// A repeat of a season already logged isn't one "whose earlier
 			// time isn't recorded" (decision "passes.is_repeat").
 			repeat := isRepeat
