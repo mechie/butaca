@@ -550,6 +550,12 @@ func (sd *seeder) organize() {
 		_, err := s.SaveView(ctx, u, "Gigs in Lisbon", "city=Lisbon&type=live_event")
 		return err
 	})
+	// Everything so far was logged a few days back, so the edits below
+	// give their entries' histories more than one day.
+	sd.do("aging the history", func() error {
+		_, err := s.DB.ExecContext(ctx, `UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-3 days') WHERE user_id = ?`, u)
+		return err
+	})
 	// A custom work renamed: its history has an edit to undo.
 	sd.do("editing an entry", func() error {
 		_, err := s.UpdateEntry(ctx, u, sd.entries["Harbour Lights"], store.EntryEdit{Title: "Harbour Lights", ReleaseDate: sd.released(1),

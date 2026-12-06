@@ -1117,16 +1117,17 @@ nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
 .c-board_game { --c: var(--c-board_game); }
 .c-other { --c: var(--c-other); }
 
-/* Change history: a day's moments as rows, each telling what changed. */
-.history-day { margin: var(--s-5) 0 var(--s-2); }
-.history-day:first-child { margin-top: var(--s-2); }
+/* Change history: a day's moments as rows, each led by its time and
+   telling what changed, with the details indented under each headline. */
+.history + h2.history-day { margin-top: var(--s-6); }
 .history-event { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
 .history-event:last-child { border-bottom: 0; }
+.history-event > time { display: inline-flex; align-items: center; gap: var(--s-1); align-self: flex-start; font-variant-numeric: tabular-nums; --icon: 14px; }
 .history-line { display: flex; align-items: center; gap: var(--s-3); }
 .history-line > div { flex: 1; min-width: 0; }
 .history-line p { margin: 0; overflow-wrap: anywhere; }
 .history-line .title { font-weight: 600; }
-.history-event > time { font-size: 0.8125rem; }
+.history-details { margin-top: var(--s-1); padding-left: var(--s-3); border-left: 2px solid var(--line); }
 dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
 dl.hints dt { color: var(--muted); }
 dl.hints dd { margin: 0; overflow-wrap: anywhere; }

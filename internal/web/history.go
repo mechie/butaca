@@ -22,7 +22,8 @@ type historyLine struct {
 // What happened at one moment: the changes logged in the same second
 // (adding a title writes its entry, work and pass at once).
 type historyEvent struct {
-	Time  string
+	Time  string // the time of day with its zone, as shown
+	At    string // RFC 3339, for <time datetime>
 	Lines []historyLine
 }
 
@@ -110,7 +111,7 @@ func historyDays(p *i18n.Printer, now time.Time, changes []store.Change) []histo
 		}
 		d := &days[len(days)-1]
 		if len(d.Events) == 0 || changes[i-1].At != c.At {
-			d.Events = append(d.Events, historyEvent{Time: at.Format("15:04")})
+			d.Events = append(d.Events, historyEvent{Time: at.Format("15:04 MST"), At: at.Format(time.RFC3339)})
 		}
 		e := &d.Events[len(d.Events)-1]
 		e.Lines = append(e.Lines, describeChange(p, c))

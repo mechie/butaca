@@ -20,7 +20,7 @@ func TestUndoFromHistory(t *testing.T) {
 	s.tap(`details.item-menu > summary`)
 	s.tapToLoad(`details.item-menu a[href="` + history + `"]`)
 	changes := s.count(`.history-line`)
-	latest := `ol.history:first-of-type > li:first-child > .history-line:first-child`
+	latest := `ol.history:first-of-type > li:first-child > .history-line:first-of-type`
 	s.wantContains(latest, "Score: 8 → 5")
 	s.tapToLoad(latest + ` a.button[href^="` + history + `/"][href$="/undo"]`)
 	s.wantContains("main form p", "Changed a pass")
