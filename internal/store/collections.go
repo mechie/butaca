@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // Collection kinds, as stored.
@@ -163,6 +165,54 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		WHERE cw.collection_id = ?2
 		ORDER BY `+collectionOrder(ctx), userID, id, c.Shared)
 	return c, items, err
+}
+
+// AbsentWork is a provider work of a shared collection that the user has
+// no entry for, with its provider snapshot (works.metadata) to describe it.
+type AbsentWork struct {
+	Work     Work
+	Metadata json.RawMessage
+}
+
+// sharedCollection is the SQL test that collection c is live and shared,
+// where works the user hasn't added can be added from.
+const sharedCollection = `c.user_id IS NULL AND c.deleted_at IS NULL`
+
+// CollectionAbsent lists the works of a shared collection the user can
+// see that they could add (TrackCollectionWork): provider works with no
+// entry of theirs.
+func (s *Store) CollectionAbsent(ctx context.Context, userID, id int64) ([]AbsentWork, error) {
+	return queryList(ctx, s.DB, func(r scanner) (AbsentWork, error) {
+		var a AbsentWork
+		var date, ids, links string
+		var raw sql.NullString
+		err := r.Scan(&a.Work.ID, &a.Work.Type, &a.Work.Title, &a.Work.OriginalTitle, &a.Work.LocalTitle, &date,
+			&a.Work.CoverPath, &ids, &links, &raw)
+		a.Work.ReleaseDate = fuzzy.Date(date)
+		if raw.Valid {
+			a.Metadata = json.RawMessage(raw.String)
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(ids), &a.Work.ExternalIDs)
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(links), &a.Work.Links)
+		}
+		return a, err
+	}, `SELECT w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(`+localTitle(ctx, "w")+`, ''),
+			coalesce(w.release_date, ''), coalesce(w.cover_path, ''), w.external_ids, coalesce(w.links, '{}'), w.metadata
+		FROM collections c JOIN collection_works cw ON cw.collection_id = c.id
+		JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL AND w.is_custom = 0
+		WHERE c.id = ?2 AND `+sharedCollection+` AND `+visibleCollection+`
+			AND NOT EXISTS (SELECT 1 FROM library_entries e WHERE e.user_id = ?1 AND e.work_id = w.id AND e.deleted_at IS NULL)`,
+		userID, id)
+}
+
+// TrackCollectionWork adds a work CollectionAbsent lists to the user's
+// library (on the backlog if asked), or finds the entry they have. It
+// returns the entry.
+func (s *Store) TrackCollectionWork(ctx context.Context, userID, collectionID, workID int64, backlog bool) (int64, error) {
+	return s.trackWork(ctx, userID, workID, backlog, `c.id = ?3 AND `+sharedCollection, collectionID)
 }
 
 // ownCollection checks the collection is the user's own (shared ones

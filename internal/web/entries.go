@@ -770,6 +770,10 @@ func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, err
 	p, err := s.passPage(r, e, title)
 	if err == nil {
 		p.Data["Start"] = start
+		p.Data["Back"] = queryBack(r, "")
+		if b := r.PostFormValue("back"); localPath(b) {
+			p.Data["Back"] = b
+		}
 	}
 	return p, err
 }
@@ -967,7 +971,7 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 		s.formError(w, r, err, "pass_form", p)
 		return
 	}
-	seeOther(w, r, s.entryURL(id))
+	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {

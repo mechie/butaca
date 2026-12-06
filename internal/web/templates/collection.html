@@ -12,10 +12,22 @@
 {{with $c.Notes}}<p>{{.}}</p>{{end}}
 <ol class="rows">
   {{range $i, $it := .Data.Items}}
+  {{with index $.Data.Absent $it.WorkID}}
+  <li class="result absent">
+    <details class="sheet-menu">
+      <summary class="row">
+        {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
+        <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
+        <span class="score add" aria-hidden="true">{{icon "plus"}}</span>
+      </summary>
+      {{template "add_panel" dict "R" . "Action" (printf "%s/works/%s/track" $here (pid $it.WorkID))}}
+    </details>
+  </li>
+  {{else}}
   <li class="row">
     {{if $it.EntryID}}{{template "row_head" $it.Row}}{{else}}
     {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
-    <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{with $it.SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ $it.Type}}{{end}}{{with $it.ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}</span></span>
+    <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
     {{end}}
     {{if and $editing (not $c.Shared)}}
     <div class="actions">
@@ -27,6 +39,7 @@
     </div>
     {{end}}
   </li>
+  {{end}}
   {{else}}
   <li class="muted">{{t "collections.no_works"}}</li>
   {{end}}
@@ -57,3 +70,5 @@
 {{end}}
 {{end}}
 {{end}}
+
+{{define "absent_meta"}}{{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}{{with .ReleaseYear}} · {{.}}{{end}} · {{t "collections.not_in_library"}}{{end}}

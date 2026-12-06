@@ -338,6 +338,7 @@ var ca = map[string]string{
 	"toast.played":         "Partida de %s anotada",
 	"toast.split":          "%s, separat per temporades",
 	"toast.rematched":      "Ara coincideix amb %s",
+	"toast.added":          "%s, afegit a la biblioteca",
 	"toast.backlogged":     "%s, afegit a pendents",
 	"toast.skipped":        "Has omès les temporades noves de %s",
 	"toast.series_skipped": "Has omès les novetats de %s",

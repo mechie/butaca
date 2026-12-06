@@ -51,36 +51,7 @@
     {{else}}
     <details class="sheet-menu">
       <summary class="row">{{template "result_row" dict "R" .}}</summary>
-      <div class="panel">
-        <span class="grab" aria-hidden="true"></span>
-        <div class="panel-body preview">
-          <div class="sheet-head">
-            {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
-            <div>
-              <h2>{{.Title}}</h2>
-              <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
-            </div>
-          </div>
-          {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-          {{if not .EntryID}}{{with .Likely}}<p class="notice"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}{{end}}
-          {{if $shared}}
-          <a class="button primary" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{t "share.pick"}}</a>
-          {{else}}
-          <form method="post" action="/add/catalog" class="stack">
-            <input type="hidden" name="source" value="{{.Source}}">
-            <input type="hidden" name="id" value="{{.ID}}">
-            <input type="hidden" name="type" value="{{.Type}}">
-            <input type="hidden" name="q" value="{{$q}}">
-            <button class="primary" name="then" value="start">{{t "add.then_start"}}</button>
-            <div class="pair">
-              <button name="then" value="done">{{t "add.then_done"}}</button>
-              <button name="then" value="backlog">{{t "add.then_backlog"}}</button>
-            </div>
-            <button class="link" name="then" value="none">{{t "add.then_none"}}</button>
-          </form>
-          {{end}}
-        </div>
-      </div>
+      {{template "add_panel" dict "R" . "Shared" $shared "Action" "/add/catalog" "Fields" (dict "source" .Source "id" .ID "type" .Type "q" $q)}}
     </details>
     {{end}}
   </li>

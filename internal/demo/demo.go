@@ -161,6 +161,20 @@ func (sd *seeder) series(source string, id int64, read func() (*provider.Series,
 	})
 }
 
+// fetched stores a provider work's snapshot on the work a series sync
+// added, as the background fetch that follows it does.
+func (sd *seeder) fetched(cw catalogWork) {
+	sd.do("fetching a series member", func() error {
+		var id int64
+		err := sd.s.DB.QueryRowContext(sd.ctx, `SELECT id FROM works WHERE CAST(external_ids ->> ? AS TEXT) = ? AND deleted_at IS NULL`,
+			"$."+cw.Source, fmt.Sprint(cw.ExternalIDs[cw.Source])).Scan(&id)
+		if err != nil {
+			return err
+		}
+		return sd.s.RefreshWork(sd.ctx, id, cw.CatalogWork)
+	})
+}
+
 // unfollow stops following a shared series' news, found by name.
 func (sd *seeder) unfollow(name string) {
 	sd.do("unfollowing a series", func() error {
