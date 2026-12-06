@@ -18,7 +18,6 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// fakeGames is IGDB with one game, for tracking a matched Steam game.
 type fakeGames struct{}
 
 func (fakeGames) ID() string      { return "igdb" }

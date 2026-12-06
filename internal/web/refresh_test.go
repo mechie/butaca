@@ -12,7 +12,6 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 )
 
-// toastOf is the toast message a response leaves for the next page.
 func toastOf(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
 	for _, c := range w.Result().Cookies() {

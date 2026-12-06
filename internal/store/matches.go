@@ -25,7 +25,6 @@ import (
 // and other aren't.
 var MatchTypes = []string{"movie", "show", "book", "game", "comic", "podcast", "board_game"}
 
-// Match statuses.
 const (
 	MatchPending    = "pending"
 	MatchReview     = "review"
@@ -75,7 +74,6 @@ type MatchCandidate struct {
 	Score         float64    `json:"score"`
 }
 
-// Match is one imported work's matching state.
 type Match struct {
 	ID         int64
 	WorkID     int64

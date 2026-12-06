@@ -29,7 +29,6 @@ var catalogs = map[string]map[string]string{
 // Locales lists the supported locales, default first.
 func Locales() []string { return []string{"en", "ca"} }
 
-// Supported reports whether lang has a catalog.
 func Supported(lang string) bool { _, ok := catalogs[lang]; return ok }
 
 type langKey struct{}

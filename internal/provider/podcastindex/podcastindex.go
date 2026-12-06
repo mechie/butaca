@@ -27,7 +27,6 @@ const (
 	fetchTTL  = 30 * 24 * time.Hour
 )
 
-// Source is the Podcast Index client.
 type Source struct {
 	Client      *provider.Client
 	Key, Secret string

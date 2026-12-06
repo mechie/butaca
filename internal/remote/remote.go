@@ -21,7 +21,6 @@ import (
 	"github.com/mechie/butaca/internal/pid"
 )
 
-// Limits bound what clients can ask of the server.
 type Limits struct {
 	PerGrant        int           // MCP requests a minute per grant
 	PerUser         int           // MCP requests a minute per user, all grants together
@@ -63,7 +62,6 @@ type handler struct {
 	origin            string
 }
 
-// Handler returns the public listener's handler.
 func Handler(cfg Config) http.Handler {
 	if cfg.Limits == (Limits{}) {
 		cfg.Limits = DefaultLimits

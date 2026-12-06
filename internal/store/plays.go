@@ -10,7 +10,6 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
-// Play outcomes, as stored.
 var Outcomes = []string{"competitive", "coop_win", "coop_loss", "unfinished"}
 
 // Play is one board game session.
@@ -61,7 +60,6 @@ type PlayInput struct {
 	Notes   string
 }
 
-// AddPlay logs a play of a board game.
 func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput) (int64, error) {
 	if !oneOf(in.Outcome, Outcomes) {
 		return 0, invalid("outcome", "error.outcome")
@@ -152,7 +150,6 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 	return plays, nil
 }
 
-// TrashPlay moves a play to the Trash.
 func (s *Store) TrashPlay(ctx context.Context, userID, id int64) (entryID int64, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT pl.entry_id FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
 		WHERE pl.id = ? AND e.user_id = ? AND pl.deleted_at IS NULL`, id, userID).Scan(&entryID)

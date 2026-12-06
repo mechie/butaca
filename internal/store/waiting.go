@@ -13,10 +13,8 @@ type Waiting struct {
 	Unscored int // finished passes and plays without a score
 }
 
-// Any reports whether anything waits.
 func (w Waiting) Any() bool { return w.Review+w.Inbox+w.Unscored > 0 }
 
-// Waiting returns the user's counts.
 func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date) (Waiting, error) {
 	var w Waiting
 	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = ?`,

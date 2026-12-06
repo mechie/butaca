@@ -31,7 +31,6 @@ const (
 	imageBase = "https://image.tmdb.org/t/p/w500"
 )
 
-// Source is the TMDB client.
 type Source struct {
 	Client *provider.Client
 	Token  string // v4 read access token

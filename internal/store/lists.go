@@ -125,7 +125,6 @@ type Filter struct {
 	Desc         bool
 }
 
-// Sorts lists the library's sort orders.
 var Sorts = []string{"score", "title", "finished", "year", "added", "type"}
 
 // Library returns the user's entries matching f.

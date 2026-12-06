@@ -37,7 +37,6 @@ const nowSQL = `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
 // tsLayout formats a time as the database's UTC timestamps.
 const tsLayout = "2006-01-02T15:04:05Z"
 
-// Work types, pass statuses and game completions, as stored.
 var (
 	WorkTypes   = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}
 	Statuses    = []string{"in_progress", "paused", "done", "dropped"}

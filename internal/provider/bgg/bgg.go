@@ -36,7 +36,6 @@ const (
 	maxHits = 10
 )
 
-// Source is the BoardGameGeek client.
 type Source struct {
 	Client *provider.Client
 	Token  string
@@ -252,7 +251,6 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 	return out, nil
 }
 
-// Fetch returns one board game.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if typ != "board_game" || err != nil || n <= 0 {

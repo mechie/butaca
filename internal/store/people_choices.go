@@ -18,7 +18,6 @@ type PeopleChoices struct {
 	Usual   map[string][]string // "with", "recommended", "played"
 }
 
-// Alias is an alias and the people it names, by name.
 type Alias struct {
 	Alias  string
 	People []string

@@ -24,14 +24,12 @@ import (
 	"fmt"
 )
 
-// Len is the length of an encoded ID.
 const Len = 13
 
 const rounds byte = 4
 
 var enc = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
-// Codec encodes and decodes IDs with one key.
 type Codec struct {
 	key [32]byte
 }
@@ -69,7 +67,6 @@ func (c *Codec) round(i byte, half uint32) uint32 {
 	return binary.BigEndian.Uint32(sum[:4])
 }
 
-// Encode returns id's opaque form.
 func (c *Codec) Encode(id int64) string {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], uint64(id)) // #nosec G115 -- the bits as they are; Decode reverses it

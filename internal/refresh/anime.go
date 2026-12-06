@@ -29,7 +29,6 @@ const KindAnimeMoves = "anime_off_tmdb"
 
 const movesAfterAdd = time.Minute
 
-// QueueAnimeMoves schedules a run of KindAnimeMoves after delay.
 func (r *Refresher) QueueAnimeMoves(ctx context.Context, delay time.Duration) error {
 	if r.AniList == nil {
 		return nil

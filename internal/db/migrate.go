@@ -16,7 +16,6 @@ import (
 //go:embed migrations/*.sql
 var embedded embed.FS
 
-// Migrations are the schema migrations compiled into the binary.
 var Migrations = mustSub(embedded, "migrations")
 
 func mustSub(fsys fs.FS, dir string) fs.FS {

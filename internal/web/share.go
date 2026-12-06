@@ -173,7 +173,6 @@ func (s *server) shareFallback(w http.ResponseWriter, r *http.Request, l shareli
 	seeOther(w, r, shareSearchURL(l.Type, title, l.URL))
 }
 
-// shareSearchURL is the add page in share mode.
 func shareSearchURL(typ, title, link string) string {
 	v := url.Values{"q": {title}, "shared": {link}}
 	if typ != "" {
@@ -214,7 +213,6 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 	s.afterAdd(w, r, added, then)
 }
 
-// addRecommender records the share form's "Recommended by", if filled.
 func (s *server) addRecommender(r *http.Request, entryID int64) error {
 	f := r.PostForm
 	names := recommenders(f)

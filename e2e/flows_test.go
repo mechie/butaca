@@ -67,7 +67,7 @@ func TestHomeAndTabs(t *testing.T) {
 		t.Error("service worker isn't active")
 	}
 
-	// Every tab and menu page renders (through the service worker now).
+	// Every tab and menu page renders, through the service worker.
 	for _, tab := range []string{"/library", "/add", "/backlog", "/stats", "/"} {
 		s.tapToLoad(`nav.tabs a[href="` + tab + `"]`)
 		if got := s.attr(`nav.tabs a[href="`+tab+`"]`, "aria-current"); got != "page" {

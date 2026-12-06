@@ -33,7 +33,6 @@ const (
 	fields    = "id,name,start_year,publisher,count_of_issues,image,deck,site_detail_url"
 )
 
-// Source is the ComicVine client.
 type Source struct {
 	SearchAPI *provider.Client // the search resource
 	VolumeAPI *provider.Client // the volume resource
@@ -132,7 +131,6 @@ func (v volume) candidate() provider.Candidate {
 	return c
 }
 
-// Search finds volumes.
 func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	if typ != "comic" {
 		return nil, fmt.Errorf("comicvine: can't search %s", typ)
@@ -149,7 +147,6 @@ func (s *Source) Search(ctx context.Context, typ, query string) ([]provider.Cand
 	return out, nil
 }
 
-// Fetch returns one volume.
 func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if typ != "comic" || err != nil {

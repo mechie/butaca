@@ -146,14 +146,12 @@ var jsonColumns = map[string]bool{
 	"hints":        true,
 }
 
-// Column describes one exported column.
 type Column struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`     // INTEGER, TEXT or REAL
 	NotNull bool   `json:"not_null"` // false: an empty CSV field is NULL
 }
 
-// Header opens every export.
 type Header struct {
 	Format        string `json:"format"`
 	Version       int    `json:"version"`
@@ -353,7 +351,6 @@ type Manifest struct {
 	Tables []ManifestTable `json:"tables"`
 }
 
-// ManifestTable describes one CSV file.
 type ManifestTable struct {
 	Name    string   `json:"name"`
 	File    string   `json:"file"`

@@ -30,7 +30,6 @@ const (
 	fetchTTL  = 30 * 24 * time.Hour
 )
 
-// Source is the Hardcover client.
 type Source struct {
 	Client   *provider.Client
 	Token    string

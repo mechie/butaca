@@ -89,7 +89,6 @@ func safeSearch(ctx context.Context, src provider.Source, typ, query string) (fo
 	return src.Search(ctx, typ, query)
 }
 
-// waitForSearches returns once all runs are done, or the waits are over.
 func waitForSearches(ctx context.Context, runs []*searchRun) {
 	answered := make(chan struct{}, len(runs))
 	for _, run := range runs {

@@ -99,7 +99,6 @@ func (s *server) dropImage(name string) {
 	}
 }
 
-// photo serves a person's photo to their user.
 func (s *server) photo(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if s.Covers == nil || !covers.FileName.MatchString(name) {

@@ -13,7 +13,6 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// steamSettings is the Steam section of the settings page.
 type steamSettings struct {
 	Enabled  bool // the server has a Steam key
 	SteamID  string
@@ -76,7 +75,6 @@ func (s *server) steamIDSave(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, "/settings#steam")
 }
 
-// steamSyncNow queues a sync of the user's Steam library.
 func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
 	if s.Steam == nil {
 		s.notFound(w, r)
@@ -97,7 +95,6 @@ func (s *server) steamSyncNow(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/settings#steam")
 }
 
-// steamRow is a game in the inbox.
 type steamRow struct {
 	store.SteamGame
 	Played fuzzy.Date // last played, in the user's zone

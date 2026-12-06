@@ -76,7 +76,6 @@ func trashList(ctx context.Context, kind string) string {
 	return strings.ReplaceAll(trashKinds[kind].list, "{title}", shownTitle(ctx, "w"))
 }
 
-// Restore takes a row out of the Trash.
 func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64) error {
 	k, ok := trashKinds[kind]
 	if !ok {

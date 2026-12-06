@@ -122,7 +122,6 @@ type Store struct {
 	newClient func(host string) *provider.Client
 }
 
-// New returns a cover store in dir.
 func New(dir, userAgent string, log *slog.Logger) *Store {
 	return &Store{
 		Dir: dir, UserAgent: userAgent, Log: log, clients: map[string]*provider.Client{},

@@ -124,7 +124,6 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// auditTriggers returns the CREATE TRIGGER statements for one table.
 func auditTriggers(table, owner string, cols []string) []string {
 	softDelete := false
 	for _, c := range cols {

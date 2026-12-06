@@ -9,7 +9,6 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// pathYear reads a year from the URL path.
 func pathYear(r *http.Request) (int, bool) {
 	y, err := strconv.Atoi(r.PathValue("year"))
 	return y, err == nil && y >= 1000 && y <= 2999

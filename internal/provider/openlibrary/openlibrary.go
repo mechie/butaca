@@ -35,7 +35,6 @@ const (
 	minQuery  = 3 // shorter queries get HTTP 422
 )
 
-// Source is the Open Library client.
 type Source struct {
 	Client *provider.Client
 	Base   string

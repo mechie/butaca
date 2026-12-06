@@ -11,7 +11,6 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
-// Collection kinds, as stored.
 var CollectionKinds = []string{"series", "franchise", "creator", "custom"}
 
 // Collection groups works across types: a series, a franchise, a
@@ -279,7 +278,6 @@ func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind 
 	return res.LastInsertId()
 }
 
-// UpdateCollection renames a collection and sets its kind and notes.
 func (s *Store) UpdateCollection(ctx context.Context, userID, id int64, name, kind, notes string) error {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
@@ -343,7 +341,6 @@ func collectionOrder(ctx context.Context) string {
 	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w")
 }
 
-// RemoveFromCollection takes a work out of one of the user's collections.
 func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
