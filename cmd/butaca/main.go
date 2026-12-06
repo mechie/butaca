@@ -269,7 +269,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 	return c, nil
 }
 
-// list splits a comma-separated setting.
 func list(v string) []string {
 	var out []string
 	for l := range strings.SplitSeq(v, ",") {

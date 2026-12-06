@@ -263,7 +263,6 @@ func TestShareUnrecognized(t *testing.T) {
 	lacks(t, "plain add", c.get("/add?q=x&shared=javascript:alert(1)"), "javascript:", `name="people"`)
 }
 
-// bggSource is a fake BoardGameGeek with one game.
 type bggSource struct{ fetches int }
 
 func (b *bggSource) ID() string      { return "bgg" }

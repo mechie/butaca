@@ -10,7 +10,6 @@ import (
 
 var rateCardField = regexp.MustCompile(`name="card" value="([^"]+)"`)
 
-// cardKey returns the key of the card on a quick-rating page.
 func cardKey(t *testing.T, page string) string {
 	t.Helper()
 	m := rateCardField.FindStringSubmatch(page)

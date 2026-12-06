@@ -11,8 +11,8 @@ What it does:
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
   (drag to reorder); library filters and saved views; a year in review; people
-  and aliases, with photos framed in the browser; collections; undo from an item's history, or from the
-  toast after marking something done, moving it in the backlog, logging a
+  and aliases, with photos framed in the browser; collections; undo from
+  an item's history, or from the toast after marking something done, moving it in the backlog, logging a
   play or splitting a whole-show pass into seasons; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
@@ -53,10 +53,10 @@ butaca serve        run the app (applies pending migrations first)
 butaca migrate      apply pending migrations
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot, -timeout D (30s)
-butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Claude (MCP over stdio)
-butaca mcp grants [-all]   list remote MCP connections (OAuth grants) of every user
-butaca mcp revoke ID       end one at once
-butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Claude (MCP over stdio); -timeout 10s
+butaca mcp grants [-all] [-db FILE]   list remote MCP connections (OAuth grants) of every user
+butaca mcp revoke [-db FILE] ID       end one at once
+butaca restore [-force] FILE  replace the database with a snapshot (app must be stopped; -force after a crash)
 butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
 butaca import keep -check [-kind KIND] EXPORT EXTRACTED...  validate the extraction (step 2) against the export
 butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
@@ -161,7 +161,7 @@ cloud. The app itself is never public. Design and threat model:
 
 Environment variables; secrets (provider keys) go in an env file outside
 the repo. Covers are downloaded (or uploaded) into `covers/` inside
-`BUTACA_DATA_DIR`, shrunk to a 400 px wide JPEG and a 160×240 thumbnail;
+`BUTACA_DATA_DIR`, shrunk to a JPEG 400 px wide (at most 800 tall) and a 160×240 thumbnail;
 people's photos go there too, as 320 px squares.
 
 | Variable | Default | |
@@ -415,30 +415,18 @@ saves a screenshot and the page's HTML under
 CI uploads them. No test reaches a real provider: the keyless ones (Open
 Library, AniList) point at a closed local port unless a test starts a fake.
 
-`internal/demo` seeds an invented library meant to exercise every
-feature, so pages can be looked at, tested and designed with realistic
-data and no personal data: works shaped as each provider's fetch stores
-them (descriptions, links elsewhere, Catalan and original titles, TMDB
-seasons, an AniList chain linked through Wikidata) beside custom ones,
-two years of history in every state, a backlog, plays, people and
-aliases, collections, rankings, a Keep and an AntennaPod import with the
-review queue in every state, a Steam library, the Trash, and generated
-stand-in covers at the sizes and formats each provider sends. Dates are
-relative to today. Its test lists the features the data must show
-(`features` in `demo_test.go`); a change that adds a feature or state
-adds its data there, as it adds an e2e test. `cmd/butaca-demo` runs it,
-and runs the header-adding proxy `make demo` uses in place of Tailscale
-Serve. The tour (`e2e/tour_test.go`) starts on
-that library, follows links until it has reached every GET route in
-`internal/web/routes.go`, and fails on errors, sideways scrolling,
-unlabelled fields, images without alt text, pages without an `h1`, and
-tap targets under 44px (counting the invisible hit areas in `app.css`,
-"Tap targets"; links in running text and chart bars are exempt); a new
-route needs a link the tour can follow, or a place in `tourSkip`;
-`tourEntries` and `tourEvery` pick the entry and review pages that are
-each a different case. With
-`BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also saves a viewport and
-a full-page screenshot of each page per setup, and `report.txt`.
+`internal/demo` seeds an invented library that exercises every feature
+(provider works in each provider's own shape, history in every state,
+imports with the review queue, generated stand-in covers), with dates
+relative to today; `features` in `demo_test.go` lists what it must show.
+`cmd/butaca-demo` serves it behind the header-adding proxy `make demo`
+uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
+there, follows links until it has reached every GET route in
+`internal/web/routes.go` (or `tourSkip`), and fails on errors, sideways
+scrolling, unlabelled fields, images without alt text, pages without an
+`h1`, and tap targets under 44px (counting the hit areas in `app.css`,
+"Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also
+saves screenshots of each page per setup, and `report.txt`.
 
 Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
 hardening, migrations, change-log triggers, snapshots, restore),
@@ -465,9 +453,9 @@ CSV), `internal/mcp` (the MCP server), `internal/oauth` and
 Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
 Each runs in its own transaction along with its `schema_migrations` row. A
 binary refuses to start on a database migrated by a newer version.
-`internal/db/testdata/upgrade/` holds the demo library as it was at each
-schema version from 13 on; `TestUpgrades` migrates each to the newest
-schema and checks no row or exported value was lost.
+`internal/db/testdata/upgrade/` holds the demo library at each schema
+version from 13 on; `TestUpgrades` migrates each to the newest schema and
+checks no row or exported value was lost.
 
 ## Dependencies
 

@@ -1,66 +1,45 @@
 # Metadata providers: limits, auth, terms
 
-Researched 2026-10-23. Each section gives the published rules first, then the
-budget Butaca will use. Butaca's budgets sit well under the published ceilings
-on purpose: the initial Keep import is a burst of ~1,500 calls, and nothing
-about it is urgent.
+Each section gives the published rules first, then the
+budget Butaca uses. The budgets sit well under the published ceilings on
+purpose: nothing Butaca does is urgent, and a bulk job (the Keep import's
+matching) takes minutes at these rates, as a background job.
 
 ## Summary
 
-| Provider | Published limit | Butaca budget (app) | Exploration budget | Auth |
-| --- | --- | --- | --- | --- |
-| TMDB | ~40–50 req/s, "could change at any time"; respect 429 | 4 req/s, 4 in flight | 1 req/s | v4 read token, `Authorization: Bearer` |
-| IGDB | 4 req/s, max 8 open requests; 429 over | 3 req/s, 4 in flight | 1 req/s | Twitch client-credentials token + `Client-ID` |
-| Hardcover | 60/min, burst 10, 5,000/day (Free); 403 if a request has more top-level fields than the burst | 1 req/s, one top-level field per request, obey `RateLimit` header | 1 per 2 s | `authorization: Bearer <PAT>` |
-| OpenLibrary | 1 req/s anonymous, 3 req/s with a User-Agent that names the app and a contact | 1 req/s (2 req/s once a contact is set) | 1 req/s | none; User-Agent required |
-| OpenLibrary covers | by ISBN/other IDs: 100 per 5 min per IP (403 over); by cover ID or OLID: not rate-limited | cover-ID URLs only | — | none |
-| AniList | 90/min nominal, **currently degraded to 30/min**; burst limiter; 429 + 1-minute timeout | 1 per 3 s (20/min), obey `X-RateLimit-Remaining` / `Retry-After` | 1 per 3 s | none for public data |
-| ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s per resource, 1 req/s global | 1 per 5 s | `api_key` query param; custom User-Agent |
-| Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | 1 per 2 s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
-| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | none | `Authorization: Bearer <app token>` (registration + approval) |
-| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | 1 call | `key` query param + SteamID64 |
-| Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | 1 per 10 s | none; a User-Agent with a contact (403 without) |
+| Provider | Published limit | Butaca budget (app) | Auth |
+| --- | --- | --- | --- |
+| TMDB | ~40–50 req/s, "could change at any time"; respect 429 | 4 req/s, 4 in flight | v4 read token, `Authorization: Bearer` |
+| IGDB | 4 req/s, max 8 open requests; 429 over | 3 req/s, 4 in flight | Twitch client-credentials token + `Client-ID` |
+| Hardcover | 60/min, burst 10, 5,000/day (Free); 403 if a request has more top-level fields than the burst | 1 req/s, one top-level field per request, obey `RateLimit` header | `authorization: Bearer <PAT>` |
+| OpenLibrary | 1 req/s anonymous, 3 req/s with a User-Agent that names the app and a contact | 1 req/s (2 req/s once a contact is set) | none; User-Agent required |
+| OpenLibrary covers | by ISBN/other IDs: 100 per 5 min per IP (403 over); by cover ID or OLID: not rate-limited | cover-ID URLs only | none |
+| AniList | 90/min nominal, **currently degraded to 30/min**; burst limiter; 429 + 1-minute timeout | 1 per 3 s (20/min), obey `X-RateLimit-Remaining` / `Retry-After` | none for public data |
+| ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s for each of two clients, `comicvine:search` and `comicvine:volume` | `api_key` query param; custom User-Agent |
+| Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
+| BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | `Authorization: Bearer <app token>` (registration + approval) |
+| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day | `key` query param + SteamID64 |
+| Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
 
-- **One limiter per provider**, shared by request handlers and background jobs:
-  a minimum interval between requests plus a cap on requests in flight.
-- **Obey the server first.** On 429/503: wait `Retry-After` (or the reset
-  header) if present, else exponential backoff with jitter starting at 2 s,
-  capped at 5 min. Hardcover and AniList return remaining-quota headers; slow
-  down before hitting zero rather than after.
-- **Circuit breaker.** After 5 consecutive failures, park the provider for
-  15 min and surface it on Settings → provider status. The import job pauses,
-  it does not skip.
-- **Cache before calling.** Every lookup goes through the response cache
-  (spec: TTL cache table). Search results: 7 days. Detail fetches: 30 days.
-  TMDB data must be refreshed or dropped within 6 months (see TMDB terms).
-- **Resumable import.** The Keep matcher persists its queue and each
-  provider response, so a crash or restart never repeats a finished call.
+The pacing, backoff (`Retry-After` first), circuit breaker (5 failures,
+15 min) and cache wiring are `internal/provider/client.go`'s package doc:
+one `provider.Client` per provider, shared by handlers and background jobs.
+What isn't in the code:
+
+- **Slow down before the quota hits zero** where the provider reports it
+  (Hardcover, AniList), rather than after.
+- **Cache TTLs**: search results 7 days, detail fetches 30 days. TMDB data
+  is refreshed before it is 6 months old (see TMDB terms).
 - **Identify ourselves.** `User-Agent: Butaca/<version> (+https://github.com/mechie/butaca)`.
-  OpenLibrary also wants a contact email for the higher limit; make that an
-  env var (`BUTACA_CONTACT`), never hard-coded.
+  Open Library and Wikidata also want a contact for the higher limit or at
+  all: the `BUTACA_CONTACT` env var, never hard-coded.
 - **Covers are a separate budget** per image host (image.tmdb.org,
   images.igdb.com, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
-
-## Import cost estimate
-
-For a history of roughly 450 watch titles, 170 read titles, 100 games and
-45 board games (the size of a decade of yearly lists):
-
-| Provider | Calls (est.) | Time at Butaca budget |
-| --- | --- | --- |
-| TMDB (searches, and details in English and in Catalan) | ~1,750 | ~8 min |
-| Hardcover (search + book fetch) | ~350 | ~6 min; 7% of the daily quota |
-| AniList (manga; anime searches and season walks, batched) | ~40 | ~2 min at 20/min |
-| IGDB (search + game + covers) | ~250 | ~2 min |
-| BGG (search + batched `thing`, then a fetch) | ~150 | ~13 min |
-
-Total wall time is well under an hour; matching runs as background jobs
-(`import keep -match`) at these budgets.
 
 ## Attribution and branding
 
@@ -95,12 +74,26 @@ links, no API use. Beyond that:
   v3 endpoints (`TMDB_READ_ACCESS_TOKEN`).
 - Requests: a search is one; a fetch is two, the details in `en-US`
   (`append_to_response=external_ids`) and again in `ca-ES` for the Catalan
-  title (`translations` would add 30–45 KB per work; this costs ~1.5 KB).
-  `language` also picks `poster_path`, so covers come from the `en-US`
-  fetch. The add page's search asks in the viewer's language. Background
-  refreshes: the age-cap ones, plus the daily sweep's at most 288 (shows
-  in production) and 200 (works added before Catalan titles were
-  fetched), each a fetch: ~1,000 requests a day at most, spread out.
+  title and overview. `append_to_response=translations` would add 30–45 KB
+  per film or show (11–19 KB per season), over 90% of the response; the
+  second fetch costs ~1.5 KB. The add page's search asks in the viewer's
+  language. Background refreshes are the age-cap ones plus the daily
+  sweep's bounded share: `internal/refresh/sweep.go`.
+- Catalan: an empty `ca` translation `title` means "same as the original",
+  not missing; with `language=ca-ES` the top-level `title`/`name` is filled
+  with the default title, so it is never empty. Season and episode names
+  come back as generated `Temporada N` / `Episodi N` placeholders and
+  overviews are mostly empty, so seasons stay English.
+- **`language` changes `poster_path`**: with `ca-ES` it is a Catalan poster
+  when one exists. Covers therefore come from the `en-US` fetch.
+  `include_image_language` only filters `/images`.
+- No rate-limit headers: the client self-paces and relies on 429.
+- Anime on TMDB come at the wrong grain: a long show can be one "Season 1"
+  (Oshi no Ko), cours merge (Frieren S1 has both), related shows are
+  separate (Higurashi Gou/Sotsu), season order may not be watch order. Why
+  anime go to AniList: the anime decision in `../decisions.md`.
+- Festival premieres carry the festival year on TMDB, a year before the
+  release, so matching allows year ±1.
 - Images: `https://image.tmdb.org/t/p/<size>/<file_path>`; sizes from
   `/configuration`. Use `w500` for covers.
 - `/collection/<id>` lists a collection's films (`parts`, unordered, each
@@ -111,11 +104,10 @@ links, no API use. Beyond that:
   [Image basics](https://developer.themoviedb.org/docs/image-basics)
 - Terms ([API terms of use](https://www.themoviedb.org/api-terms-of-use)):
   - Non-commercial use only.
-  - **Must not cache any TMDB information for longer than 6 months.** Butaca
-    keeps raw snapshots and covers indefinitely in the spec, so the metadata
-    refresh job must re-fetch every TMDB-sourced work at least every ~5
-    months (and a work whose refresh keeps failing loses its TMDB snapshot,
-    not its user data).
+  - **Must not cache any TMDB information for longer than 6 months.** The
+    refresher re-fetches TMDB works `Lead` before the `MaxAge` cap
+    (`internal/refresh/refresh.go`); a work whose refresh keeps failing
+    loses its TMDB snapshot, not its user data.
   - **Must not use TMDB content "in connection with … a machine learning
     (ML) or artificial intelligence (AI) based Application"**, training
     included. How Butaca treats this: `../decisions.md`.
@@ -136,15 +128,18 @@ links, no API use. Beyond that:
   (`fields …; where …; limit …;`). `/multiquery` bundles up to 10 queries in
   one request.
 - Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
-  `uid = "<steam appid>"`; the old `category` field is deprecated. Batched
-  (measured 2026-10-27): `fields game,uid; where external_game_source = 1 &
-  uid = ("620","400",…); limit 500;` maps 500 app IDs in one request
-  (~200 ms); 500 is IGDB's maximum `limit`. One row per mapped app; apps
+  `uid = "<steam appid>"`; the old `category` field is deprecated. Batched:
+  `fields game,uid; where external_game_source = 1 &
+  uid = ("620","400",…); limit 500;` maps 500 app IDs in one request;
+  500 is IGDB's maximum `limit`. One row per mapped app; apps
   IGDB doesn't know (tools, redistributables, delisted games) are simply
-  missing. A game can have several Steam apps (editions, re-releases), so
+  missing. A search returns several same-name games (Hades 2020 vs 1995),
+  so candidates are ranked by year, platform and popularity. A game can have several Steam apps (editions, re-releases), so
   several apps may map to one IGDB game.
 - `games` can be filtered by `slug` (`where slug = "…"`), the last part of
   an igdb.com/games/ URL (the share target uses it).
+- Catalan: none (`regions` and `game_localizations` cover Japan and Korea
+  only; `alternative_names` are free text).
 - Images: `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/<image_id>.jpg` (528×704; `t_cover_big` is half that).
 - Terms: free for non-commercial use under the Twitch Developer Service
   Agreement. Local caching is explicitly welcome ("we prefer if you store and
@@ -188,6 +183,9 @@ docs.hardcover.app itself blocks non-browser clients.
 - Terms: API is "heavily in flux"; don't use it to train public/commercial
   LLMs; no commercial use of user-owned data; images are user-uploaded (DMCA
   policy needed only for public sites). Send a descriptive User-Agent.
+- Search also returns box sets and previews: filter on `compilation` and low
+  `users_count`. No Catalan data (no Catalan `alternative_titles`, no
+  editions with `language_id = 27`).
 
 ## OpenLibrary
 
@@ -207,6 +205,8 @@ docs.hardcover.app itself blocks non-browser clients.
   string or a `{type, value}` object, often Markdown. Butaca's fetch is a
   `search.json` for `key:/works/<id>` (authors, first year) plus that
   record: two requests per book.
+- Slowest provider (~1 s). The top hit can be the original-language work.
+  Catalan is poor: don't rely on `lang=ca`.
 
 ## AniList
 
@@ -252,7 +252,8 @@ docs.hardcover.app itself blocks non-browser clients.
 - Terms: strictly non-commercial; link back to ComicVine on any page using
   its data; don't redistribute the data in another form.
 - Requests with a generic or missing User-Agent are refused; Butaca's own
-  works.
+  works. Slow (~2 s). `search` with a `field_list` returns no `publisher` or
+  `count_of_issues`: fetch the volume resource for those.
 
 ## Podcast Index
 
@@ -263,9 +264,9 @@ docs.hardcover.app itself blocks non-browser clients.
 - Limits: none published. The [Terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md)
   say they set and enforce limits at their discretion and ask you not to
   circumvent them.
-- Useful endpoints: `/search/byterm` (results carry `url` and `originalUrl`,
-  compared locally with an AntennaPod import's feed URL), `/search/bytitle`,
-  `/podcasts/byitunesid`.
+- Endpoints used: `/search/byterm` (results carry `url`, `originalUrl` and
+  `itunesId`; the feed URLs are compared locally with an AntennaPod import's)
+  and `/podcasts/byfeedid`. No rate-limit headers.
 - Butaca doesn't call `/podcasts/byfeedurl`: feed URLs can hold a token
   (`docs/decisions.md`, "AntennaPod import"). It answers an unknown feed with
   HTTP 400, `"Feed url not found."` (checked 2026-11-06 with invented URLs).
@@ -327,6 +328,8 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 - The key is a query parameter: keep it out of cache keys, logs and error
   messages. Steam asks that keys stay confidential. Nothing to cache: each
   sync wants today's playtime.
+- The inbox (not auto-tracking every owned game) is essential: libraries
+  run to hundreds of games.
 - Terms: fetch a user's data only when that user asks for it (they set
   their own Steam ID); data for the user's personal use; say which Steam
   data is stored; don't imply any relationship with Valve.
@@ -354,12 +357,9 @@ Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Po
   service's lag and refuses plain reads when that lags.
 - **Properties Butaca reads**: AniList anime P8729, TMDB movie P4947,
   TMDB TV series P4983, IMDb P345, part of the series P179 / part of
-  P361, publication date P577 / start time P580. Others exist for
-  MyAnimeList (P4086/P4087), AniList manga (P8731), TVmaze (P8600),
-  IGDB (P5794, slugs), Steam (P1733; one app can sit on two items), Open
-  Library (P648; works, editions and authors share it), ComicVine
-  (P5905), BoardGameGeek (P2339), Apple Podcasts (P5842), Podcast Index
-  (P11740). None for Hardcover or MangaDex.
+  P361, publication date P577 / start time P580. Other IDs exist (MyAnimeList,
+  IGDB, Steam, Open Library, ComicVine, BoardGameGeek, Apple Podcasts,
+  Podcast Index); none for Hardcover or MangaDex.
 - **Grain**: AniList's IDs often sit on per-season items while TMDB's
   and IMDb's sit on the series item, so a season's TMDB ID can be one
   hop up (P179/P361). Some series items carry the first season's AniList
@@ -368,94 +368,21 @@ Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Po
   anime to TMDB and IMDb (`works.links`). A daily run (and one a few
   minutes after an anime is added) sends one query per batch of up to
   200 AniList IDs (a show's and its seasons'), each work asked again
-  every 90 days; a library of a few hundred anime is two or three
-  queries. Sharing a TMDB link to Japanese animation asks which AniList
+  every 90 days. Sharing a TMDB link to Japanese animation asks which AniList
   entry it is: one query, cached 30 days. Measured: 100–800 IDs in
   1.4–2.8 s.
-- Not for covers: a film poster (P3383) is on ~2% of films, almost all
-  before 1970, and on no anime, manga, game, book or board game sampled;
-  "image" (P18) is a cast photo, location or logo, not a cover.
-
-## What the exploratory calls showed (2026-10-23)
-
-32 calls in total through a paced, caching exploration script (kept out of
-the repo, with its cached responses: provider terms forbid redistributing
-most of this data).
-
-| Provider | Result | Notes |
-| --- | --- | --- |
-| TMDB | 200s, ~50 ms | No rate-limit headers at all, so the client must self-pace and rely on 429. `language=ca-ES` returns Catalan overviews and collection names ("Dune - Col·lecció"), but the Catalan `title` was empty for Dune, so keep the English/original title as fallback. `belongs_to_collection` is on movie details. |
-| TMDB anime | works, wrong grain | Oshi no Ko is one 35-episode "Season 1" (fans and most trackers count S1 and S2); Frieren S1 has 38 episodes (both cours); Higurashi Gou/Sotsu are separate shows; Monogatari's seasons don't follow the usual watch order. See the anime decision. |
-| TMDB matching | festival dates | "Noise", which premiered at a 2024 film festival, is a 2025 release on TMDB. Year proximity must allow ±1, more for festival screenings. |
-| IGDB | 200s, 130–450 ms | Token `expires_in` ≈ 64 days. Responses carry `X-Count`. Steam mapping works: `external_games` uid 1145360 → game 113112 (Hades). `collections` populated; `franchises` empty for Hades. A search returns several same-name games (Hades 2020 vs 1995): rank by year, platform and popularity. |
-| Hardcover | 200s, ~150 ms | `RateLimit` / `RateLimit-Policy` headers exactly as documented (`"Free";r=9;t=0, "daily";r=4999;…`). The `.env` token works with `authorization: Bearer …`. Search hits carry `series_names`, `author_names`, `release_year`, `users_count`. `book_series` gives position + series counts. Found the web serial *Pact*. Search also returns box sets and previews: filter on `compilation` and low `users_count`. |
-| OpenLibrary | 200, ~950 ms | Slowest provider. The top hit for "The Memory Police" was the Japanese original work (`密やかな結晶`); results include `cover_i` for cover-ID URLs. |
-| AniList | 200s, 100–200 ms | `X-RateLimit-Limit: 30`: still degraded. Each anime season/cour is its own entry chained by `SEQUEL`/`PREQUEL` (Frieren, Frieren 2nd Season, 3rd Season); manga entries carry `chapters`/`volumes`/`status`. |
-| ComicVine | 200, ~1.9 s | Worked with the Butaca User-Agent. `publisher` and `count_of_issues` came back empty in `search` with a `field_list`; fetch the volume resource for details. |
-| Podcast Index | 200, ~160 ms | HMAC-style auth works with key + secret. No rate-limit headers. Results include `itunesId` and feed `url`. |
-| Steam | 200, ~400 ms | Hundreds of owned games in one call. Playtime is in minutes and split by platform: `playtime_windows_forever`, `_linux_`, `_mac_`, **`playtime_deck_forever`**, plus `rtime_last_played`. Profile game details are visible to the key. The inbox design (don't auto-track every owned game) is essential. |
-| BGG | 200, 100–350 ms | Bearer token works; see "BoardGameGeek" above. |
+- Not for covers: film posters (P3383) are rare and old, and "image" (P18)
+  is a cast photo, location or logo.
 
 ## Catalan metadata (researched 2026-10-28)
 
-23 calls through the exploration script, on well-known titles: three films,
-two long-running shows and a season of each, one novel, one game.
-
-| Provider | Catalan data | How to get it |
-| --- | --- | --- |
-| TMDB | Good for films and shows, little for seasons and episodes | `language=ca-ES`, or `append_to_response=translations` |
-| IGDB | None | — |
-| Open Library | Poor | `search.json` with `lang=ca`; `language:cat` in `q` |
-| Hardcover | None seen | editions with `language_id = 27` ("Catalan; Valencian") |
-| AniList | None: `title` is `romaji`/`english`/`native` (+ `synonyms`), descriptions in English | — |
-| ComicVine | None: English names, free-text `aliases` | — |
-| Podcast Index | None: a feed's own `language` (from its RSS); titles as the feed publishes them | — |
-| Wikidata / Viquipèdia (2026-10-31) | Labels and generated one-line descriptions; a Catalan Wikipedia article (CC BY-SA) for ~29% of films, 6% of shows, 9% of anime, 5% of manga and board games, 3% of games and books | `rdfs:label`/`schema:description` with `lang ca` in SPARQL; ca.wikipedia `prop=extracts&exintro&explaintext` (20 pages a request) |
-
-**TMDB.**
-
-- Every sample had a `translations` entry with `iso_639_1: "ca"`,
-  `iso_3166_1: "ES"`. Movie fields: `title`, `overview`, `tagline`,
-  `homepage`, `runtime` (0); show: `name`, `overview`, `tagline`,
-  `homepage`; season: `name`, `overview`.
-- An empty Catalan `title` means "same as the original", not missing:
-  empty for 2 of 3 films (`Dune`, `Toy Story`), filled for the others
-  (`El viatge de Chihiro`, `Amélie`). With `language=ca-ES` the top-level
-  `title`/`name` is then filled with the default title, so it is never
-  empty. Overviews were present for all films and shows; taglines for all
-  films, none for the shows.
-- Seasons: the Catalan entry exists but `name` and `overview` were empty for
-  both. With `language=ca-ES` season names come back as generated
-  `Temporada N`, and episode names as `Episodi N` placeholders where
-  nothing is translated (one show) or real Catalan names (the other);
-  episode overviews were empty for all 20 episodes.
-- Search: `/search/movie?language=ca-ES` returns Catalan titles in
-  `title`, and searching by the Catalan title (`El viatge de Chihiro`)
-  finds the work as its only hit.
-- **`language` changes `poster_path`.** With `ca-ES` it is a Catalan
-  poster when one exists (Dune: 1 of 214 posters is `ca`, and it was
-  picked), else the same as `en-US` (Toy Story has none). Covers keyed
-  only by `poster_path` would follow the fetch language.
-  `include_image_language` only filters `/images` (or appended `images`);
-  it does not change `poster_path`.
-- **Size.** A plain detail response is ~1.5 KB; `translations` adds
-  30–45 KB per film or show (41–73 languages) and 11–19 KB per season:
-  over 90% of the response. A second detail fetch with `language=ca-ES`
-  costs one request and ~1.5 KB instead.
-
-**IGDB.** `regions` has three rows in use (Japan `ja-JP`, Korea `ko-KR`,
-Europe `EU`); `game_localizations` carries names only for Japan and Korea.
-`alternative_names` are labelled by free text in `comment` ("Polish title",
-"Czech title"); no Catalan or Spanish one on the sample.
-
-**Open Library.** The sample novel's main work has 208 editions and no
-`cat` among its languages; `lang=ca` (ISO 639-1) then falls back to an
-English edition. The Catalan title finds a separate one-edition work with
-no author or language. If a Catalan edition is linked, one `search.json`
-call with `lang=ca` and `fields=editions,editions.title,editions.language`
-returns it as the work's edition (`language` values are MARC codes, `cat`).
-
-**Hardcover.** The book's `alternative_titles` (from search) had none in
-Catalan, and `editions(where: {language_id: {_eq: 27}})` returned none.
-A Catalan title search returned French records. One request per book
-would fetch Catalan editions if there were any.
+| Provider | Catalan data |
+| --- | --- |
+| TMDB | Good for films and shows (fetched a second time in `ca-ES`, see TMDB), little for seasons and episodes |
+| IGDB | None |
+| Open Library | Poor |
+| Hardcover | None |
+| AniList | None: `title` is `romaji`/`english`/`native` (+ `synonyms`), descriptions in English |
+| ComicVine | None: English names, free-text `aliases` |
+| Podcast Index | None: titles as the feed publishes them, and its own `language` |
+| Wikidata / Viquipèdia (2026-10-31) | Labels and generated one-line descriptions (`rdfs:label`/`schema:description` with `lang ca`); a Catalan Wikipedia article (CC BY-SA) for ~29% of films, 6% of shows, 9% of anime, 5% of manga and board games, 3% of games and books (`prop=extracts&exintro&explaintext`, 20 pages a request) |

@@ -21,7 +21,6 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// Kind is the sync's job kind.
 const Kind = "steam_sync"
 
 // recheck is how long an app IGDB didn't know waits before it's asked
@@ -38,7 +37,6 @@ type Matcher interface {
 	SteamGames(ctx context.Context, appIDs []int64) (map[int64]int64, error)
 }
 
-// Syncer holds what the sync needs.
 type Syncer struct {
 	Store *store.Store
 	Queue *jobs.Queue
@@ -81,7 +79,6 @@ func (s *Syncer) Schedule(ctx context.Context) error {
 	return nil
 }
 
-// SyncNow queues a sync for the user at once.
 func (s *Syncer) SyncNow(ctx context.Context, userID int64) error {
 	return s.Queue.EnqueueNow(ctx, Kind, key(userID), job{userID})
 }
@@ -94,7 +91,6 @@ type Status struct {
 	Problem string
 }
 
-// Status reports the user's latest sync.
 func (s *Syncer) Status(ctx context.Context, userID int64) (Status, error) {
 	st, ok, err := s.Queue.Latest(ctx, Kind, key(userID))
 	if err != nil || !ok {

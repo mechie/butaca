@@ -43,7 +43,6 @@ var providers = map[string]providerInfo{
 	"wikidata":     {Home: "https://www.wikidata.org/"}, // links anime to TMDB; CC0
 }
 
-// sourceLink is a work's page at another site.
 type sourceLink struct {
 	Provider string
 	URL      string

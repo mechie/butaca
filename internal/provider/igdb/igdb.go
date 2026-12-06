@@ -34,7 +34,6 @@ const (
 	steamSource = 1 // external_game_source for Steam
 )
 
-// Source is the IGDB client.
 type Source struct {
 	Client       *provider.Client // api.igdb.com
 	Tokens       *provider.Client // id.twitch.tv

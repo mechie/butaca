@@ -35,7 +35,6 @@ func searchAgainURL(r *http.Request) string {
 // searchTimeout bounds a provider call made while the user waits.
 const searchTimeout = 15 * time.Second
 
-// sourcesFor returns the configured sources that can search typ.
 func (s *server) sourcesFor(typ string) []provider.Source {
 	var out []provider.Source
 	for _, src := range s.Sources {
@@ -277,7 +276,6 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	return f
 }
 
-// interleave takes one from each list in turn until all are used.
 func interleave[T any](lists [][]T) []T {
 	var out []T
 	for i := 0; ; i++ {
@@ -293,7 +291,6 @@ func interleave[T any](lists [][]T) []T {
 	}
 }
 
-// providerProblem turns a provider error into a message ID.
 func providerProblem(err error) string {
 	switch {
 	case errors.Is(err, provider.ErrUnavailable):

@@ -14,7 +14,6 @@ type NewSeasons struct {
 	Coming []NewSeason // announced: no date yet, or later than today
 }
 
-// NewSeason is one of those seasons.
 type NewSeason struct {
 	ID      int64
 	Number  int

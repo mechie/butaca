@@ -81,7 +81,6 @@ func FromParts(year, month, day string) (Date, error) {
 	return Parse(s)
 }
 
-// Precision reports how much of d is known.
 func (d Date) Precision() Precision {
 	switch len(d) {
 	case 4:
@@ -149,7 +148,6 @@ func (d Date) Compare(e Date) int {
 // MonthOf returns the date for t's month: "today's month" for a form default.
 func MonthOf(t time.Time) Date { return Date(t.Format("2006-01")) }
 
-// DayOf returns the date for t's calendar day.
 func DayOf(t time.Time) Date { return Date(t.Format("2006-01-02")) }
 
 // Null returns d as a value for a nullable column.

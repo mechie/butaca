@@ -465,7 +465,6 @@ func (c *Cache) Put(ctx context.Context, provider, key string, body []byte, now 
 	return err
 }
 
-// Prune deletes expired entries.
 func (c *Cache) Prune(ctx context.Context, now time.Time) (int64, error) {
 	res, err := c.DB.ExecContext(ctx, `DELETE FROM provider_cache WHERE expires_at <= ?`, now.UTC().Format(tsLayout))
 	if err != nil {
@@ -511,7 +510,6 @@ func (s *State) Set(ctx context.Context, provider, key, value string, expires ti
 	return err
 }
 
-// Delete forgets a value.
 func (s *State) Delete(ctx context.Context, provider, key string) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM provider_state WHERE provider = ? AND key = ?`, provider, key)
 	return err

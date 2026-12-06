@@ -88,7 +88,6 @@ type Skipped struct {
 	Reason string `json:"reason"`
 }
 
-// Result is a parsed export.
 type Result struct {
 	Lines   []Line
 	Skipped []Skipped

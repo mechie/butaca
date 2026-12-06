@@ -60,7 +60,7 @@ services:
       timeout: 5s
 
   butaca-ts:
-    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    image: tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
     container_name: butaca-ts
     hostname: butaca
     restart: unless-stopped
@@ -97,7 +97,7 @@ services:
 
   # Remote MCP (optional): public through Funnel, so its own node.
   butaca-mcp-ts:
-    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    image: tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
     container_name: butaca-mcp-ts
     hostname: butaca-mcp
     restart: unless-stopped

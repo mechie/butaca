@@ -30,7 +30,6 @@ type YearVolume struct {
 	Total int
 }
 
-// Count is the year's number of items of type typ.
 func (y YearVolume) Count(typ string) int {
 	for _, t := range y.Types {
 		if t.Type == typ {
@@ -629,7 +628,6 @@ func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]Stal
 	ORDER BY last, title COLLATE NOCASE, season`, userID, lastYear)
 }
 
-// PersonRef names a person.
 type PersonRef struct {
 	ID   int64
 	Name string

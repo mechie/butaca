@@ -73,7 +73,6 @@ func (n *Nightly) Start(ctx context.Context) {
 	n.Log.Info("snapshot: next run", "at", n.next.Format(time.RFC3339))
 }
 
-// Tick runs the snapshot if it is due.
 func (n *Nightly) Tick(ctx context.Context) {
 	now := n.now()
 	if now.Before(n.next) {
@@ -83,7 +82,6 @@ func (n *Nightly) Tick(ctx context.Context) {
 	n.next = n.nextAfter(now)
 }
 
-// Next is when the next scheduled snapshot is due.
 func (n *Nightly) Next() time.Time { return n.next }
 
 func (n *Nightly) run(ctx context.Context, now time.Time) {
