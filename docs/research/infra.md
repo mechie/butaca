@@ -54,43 +54,18 @@ encoded (the app decodes them).
   GET always allowed; header-less clients (curl, CLI) allowed. Behind Serve
   the `Host` stays the ts.net name and modern browsers send
   `Sec-Fetch-Site`, so the Origin/Host fallback rarely matters.
-- Both pure-Go drivers pass the whole spike (`research/spike/`):
-
-| | `github.com/ncruces/go-sqlite3` v0.35.6 | `modernc.org/sqlite` v1.61.0 |
-| --- | --- | --- |
-| How | SQLite → Wasm → Go (wasm2go); no runtime | SQLite C transpiled to Go |
-| SQLite version | 3.53.4 | 3.54.1 |
-| Non-stdlib modules linked | 3 (same author) + `x/sys` | 7 from 5 authors |
-| Static binary (`-s -w`, minimal server) | 12 MB | 9.9 MB |
-| RSS after 50 requests | 10.6 MB | 10.4 MB |
-| Build from clean cache | 15 s | 26 s |
-| Locking / WAL on Linux | OFD locks, mmap shared memory | SQLite's own unix VFS |
-| Per-connection hook | `driver.Open(dsn, initFn)` | global `RegisterConnectionHook` |
-| Limits / authorizer | `Conn.Limit`, `Conn.SetAuthorizer` | `sqlite.Limit(*sql.Conn, …)`, `RegisterAuthorizer` |
-| Maturity | v0.x, active since 2023 | v1.x, since 2017, widely used |
-
-  Both: WAL, STRICT tables, CHECK constraints with `GLOB` and `date()`,
-  generated columns, JSON/JSONB, recursive CTEs in views, `VACUUM INTO`,
-  `PRAGMA integrity_check`, `mode=ro` + `query_only`, 8 concurrent writers
-  with `_txlock=immediate` + `busy_timeout` and no `SQLITE_BUSY`, arm64
-  cross-compile with `CGO_ENABLED=0`. DSN parameters are identical, so
-  switching is a two-line change.
-
-  **Pick: ncruces/go-sqlite3** (smaller dependency tree, clean
-  per-connection init hook). Fallback: modernc.
-
+- Both pure-Go drivers (`ncruces/go-sqlite3`, `modernc.org/sqlite`) passed
+  the whole spike (`research/spike/`: WAL, STRICT tables, generated columns,
+  JSON, `VACUUM INTO`, read-only connections, concurrent writers with
+  `_txlock=immediate` + `busy_timeout`, arm64 cross-compile with
+  `CGO_ENABLED=0`). ncruces won on a smaller dependency tree and a clean
+  per-connection init hook; the decision is "SQLite driver =
+  ncruces/go-sqlite3" in `../decisions.md`.
 - **Found in the spike:** `mode=ro` + `query_only=1` still permits
-  `ATTACH DATABASE`, which can create files and read other databases. How
-  `butaca sql` closes that: `../decisions.md`.
+  `ATTACH DATABASE`, which can create files and read other databases.
+  `butaca sql` closes that with `readOnlyAuthorizer` in `internal/db/db.go`.
 
-## PWA share target (M6)
+## Remote MCP
 
-Web Share Target works only for an *installed* PWA; Chrome on Android
-supports it ([MDN](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/share_target)).
-Use `method: GET` to a page with a pre-filled "add to backlog" form, so the
-share has no side effect and needs no CSRF exemption.
-
-## AntennaPod
-
-See `docs/research/antennapod.md`.
-
+Opt-in remote MCP adds a second socket and a second Funnel sidecar node:
+`mcp.md`.

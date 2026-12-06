@@ -31,7 +31,6 @@ type AnimeMove struct {
 	Matches []UserMatch
 }
 
-// UserMatch is one user's match row.
 type UserMatch struct{ UserID, MatchID int64 }
 
 // genericSeason is a season name that says only its number (TMDB's

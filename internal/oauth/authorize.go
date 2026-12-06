@@ -23,7 +23,6 @@ type AuthRequest struct {
 	Resource      string
 }
 
-// Client is a registered client.
 type Client struct {
 	ID           string
 	Name         string

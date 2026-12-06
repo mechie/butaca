@@ -26,7 +26,6 @@ import (
 // error sends them back to initialize, as that version's spec asks.
 var ProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
-// JSON-RPC error codes.
 const (
 	codeParse          = -32700
 	codeInvalidRequest = -32600

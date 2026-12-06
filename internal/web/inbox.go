@@ -44,14 +44,12 @@ func (s *server) steamRedirect(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, inboxURL(show))
 }
 
-// newSeasonsRow is a show in the inbox.
 type newSeasonsRow struct {
 	store.NewSeasons
 	Next store.NewSeason // the first one out, what Start logs; or the first announced
 	Last store.NewSeason // the last one out
 }
 
-// seriesRow is a series in the inbox.
 type seriesRow struct {
 	store.SeriesNews
 	Next store.SeriesEntry // the first one out, or the one announced

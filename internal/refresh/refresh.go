@@ -22,13 +22,11 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// Job kinds.
 const (
 	KindRefresh = "refresh_work"
 	KindCover   = "cover"
 )
 
-// Refresher holds what the jobs need.
 type Refresher struct {
 	Store   *store.Store
 	Queue   *jobs.Queue

@@ -26,7 +26,6 @@ const (
 	linksBatches  = 5   // queries per run
 )
 
-// queueLinks schedules a linking run after delay.
 func (r *Refresher) queueLinks(ctx context.Context, delay time.Duration) error {
 	if r.Wikidata == nil {
 		return nil

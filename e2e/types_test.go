@@ -183,12 +183,9 @@ func TestYearView(t *testing.T) {
 	book := finished("book", "The Hollow Bell", "2024", "2")
 	game := finished("game", "Starlit Forge", "2024", "11")
 
-	// The old year page is the year in review, which leads to everything
-	// from that year in the Library, by type.
-	s.open("/year/2024")
-	if p := s.path(); p != "/stats/2024" {
-		t.Errorf("/year/2024 went to %s", p)
-	}
+	// The year in review leads to everything from that year in the
+	// Library, by type.
+	s.open("/stats/2024")
 	s.wantText(`.stats-switch summary`, "2024")
 	s.tapToLoad(`#by-type .section-head a`)
 	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {

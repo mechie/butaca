@@ -158,7 +158,6 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 	return id, err
 }
 
-// UpdatePass saves an edited pass.
 func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) error {
 	if err := in.validate(); err != nil {
 		return err
@@ -374,7 +373,6 @@ func (s *Store) loadCompanions(ctx context.Context, ps []Pass) error {
 	return nil
 }
 
-// TrashPass moves a pass to the Trash.
 func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := passEntry(ctx, tx, userID, id); err != nil {
@@ -624,7 +622,6 @@ func (s *Store) Recommendations(ctx context.Context, userID, entryID int64) ([]R
 		ORDER BY r.id`, entryID, userID)
 }
 
-// TrashRecommendation moves a recommendation to the Trash.
 func (s *Store) TrashRecommendation(ctx context.Context, userID, id int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE recommendations SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, id, userID))
@@ -665,7 +662,6 @@ func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) 
 	})
 }
 
-// RemoveTag takes a tag off an entry.
 func (s *Store) RemoveTag(ctx context.Context, userID, entryID, tagID int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `DELETE FROM entry_tags WHERE entry_id = ? AND tag_id = ?
 		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, entryID, tagID, userID))

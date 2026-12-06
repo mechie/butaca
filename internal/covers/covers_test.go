@@ -134,7 +134,7 @@ func TestServe(t *testing.T) {
 		"/covers/" + Thumb(name):                   string(thumb),
 		"/covers/bbcdefghijklmnopqrstuvwxyz.jpg":   "",
 		"/covers/bbcdefghijklmnopqrstuvwxyz-t.jpg": "",
-		"/covers/7.jpg":                            "", // named by work ID, as before random names
+		"/covers/7.jpg":                            "", // not a random name
 		"/covers/..%2Fsecret.jpg":                  "",
 		"/covers/" + name + ".bak":                 "",
 		"/covers/butaca.db":                        "",

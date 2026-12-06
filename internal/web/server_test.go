@@ -25,7 +25,6 @@ func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
 	return h, logs
 }
 
-// newTestIDs is newTest, with the codec of the app's opaque IDs.
 func newTestIDs(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer, *pid.Codec) {
 	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))

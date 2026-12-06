@@ -412,7 +412,6 @@ func (s *Store) SetEntryScore(ctx context.Context, userID, id int64, score int) 
 		AND (SELECT type FROM works WHERE id = work_id) = 'board_game'`, nullInt(score), id, userID))
 }
 
-// AddSeason appends the next season to a show.
 func (s *Store) AddSeason(ctx context.Context, userID, entryID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var workID int64
@@ -482,7 +481,6 @@ func backlogKeyAtEnd(ctx context.Context, tx *sql.Tx, userID int64) (string, err
 	return rank.Between(last, "")
 }
 
-// Backlog moves.
 const (
 	MoveTop    = "top"
 	MoveUp     = "up"

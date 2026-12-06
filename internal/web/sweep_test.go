@@ -416,7 +416,6 @@ func maskTimes(v any) (any, error) {
 	return string(b), err
 }
 
-// changed lists the tables whose digests differ.
 func changed(a, b map[string]string) []string {
 	var out []string
 	for _, t := range slices.Sorted(maps.Keys(a)) {
@@ -427,7 +426,6 @@ func changed(a, b map[string]string) []string {
 	return out
 }
 
-// rowIDs is every integer row ID in the database.
 func rowIDs(ctx context.Context, d *sql.DB) (map[int64]bool, error) {
 	rows, err := d.QueryContext(ctx, `SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
 		WHERE m.type = 'table' AND p.name = 'id' AND p.pk = 1 AND p.type = 'INTEGER'`)
@@ -513,7 +511,6 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 	}
 }
 
-// do sends one request as robin.
 func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	var r *http.Request
 	if method == http.MethodGet {
@@ -532,7 +529,6 @@ func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-// routeList records the patterns routes registers.
 type routeList []string
 
 func (l *routeList) HandleFunc(pattern string, _ func(http.ResponseWriter, *http.Request)) {
@@ -680,7 +676,7 @@ func TestRouteSweep(t *testing.T) {
 				t.Errorf("row IDs as integers: %v", l)
 			}
 			if l := sameTabOffsite(w.Body.String()); len(l) > 0 {
-				t.Errorf("links off the site open in Butaca's tab: %v", l)
+				t.Errorf("links off the site open in Butaca's tab or send a referrer: %v", l)
 			}
 
 			// Each ID swapped for alex's acts like an ID that names nothing.
@@ -737,11 +733,11 @@ func TestRouteSweep(t *testing.T) {
 var offsiteRE = regexp.MustCompile(`<a\s[^>]*href="https?://[^"]*"[^>]*>`)
 
 // sameTabOffsite returns the links to other sites that don't open in a
-// new tab.
+// new tab without a referrer.
 func sameTabOffsite(body string) []string {
 	var out []string
 	for _, a := range offsiteRE.FindAllString(body, -1) {
-		if !strings.Contains(a, `target="_blank"`) {
+		if !strings.Contains(a, `target="_blank"`) || !strings.Contains(a, `rel="noreferrer"`) {
 			out = append(out, a)
 		}
 	}
@@ -883,8 +879,6 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone"},
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
-	{pattern: "GET /year", want: http.StatusSeeOther},
-	{pattern: "GET /year/{year}", ids: `SELECT 2025 AS year WHERE ?1`, want: http.StatusSeeOther},
 	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: ranked},
 	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},

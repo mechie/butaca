@@ -29,15 +29,14 @@ type SteamGame struct {
 	EntryID    int64 // the library entry tracking it; 0: untracked
 }
 
-// Hours is the lifetime playtime in hours, to one decimal.
 // SteamPlatform is the platform of passes logged from Steam.
 const SteamPlatform = "PC"
 
+// Hours is the lifetime playtime in hours, to one decimal.
 func (g SteamGame) Hours() float64 { return hours(g.Minutes) }
 
 func hours(minutes int64) float64 { return math.Round(float64(minutes)/6) / 10 }
 
-// Steam inbox filters.
 const (
 	SteamPlayed   = "played"   // untracked, not ignored, played
 	SteamUnplayed = "unplayed" // untracked, not ignored, never played

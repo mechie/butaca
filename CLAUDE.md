@@ -10,50 +10,30 @@ this repo.
 
 ## Where things stand
 
-M0 and M1 (core tracking by hand) are done; see `README.md` for what
-exists and how it runs. M2 (metadata) is in progress: the provider client,
-response cache, covers, TMDB, Hardcover, Open Library, IGDB and AniList
-(manga, and anime shows built from season chains: `internal/store/anime.go`)
-are in, with the jobs table and the refresh that keeps TMDB data under
-its age limit.
-M3: `butaca import keep` reads the export (`-lines`), checks the offline
-extraction (`-check`, format in `internal/keep/extract.go`), plans
-(`-plan`), commits it as custom works (`-commit`, `-rollback`) and
-accounts for every line afterwards (`-reconcile`).
-Quick-rating mode (`/rate`) backfills scores for that history (and games'
-completion, books' format).
-Matching those works to providers is in (`-match`, `internal/match`, the
-`/review` queue; merges in `internal/store/merge.go`); anime works go to
-AniList, with seasons mapped onto the chain (`internal/match/anime.go`). A wrong
-match is fixed from the entry (`/entries/{id}/match`, `store.RematchEntry`),
-and a title is refreshed from its source on demand (`internal/web/refresh.go`;
-a refresh keeps what the source stops sending: `store.keepMerge`). Of M4, board
-game plays, live event details, ComicVine and Podcast Index are in; all
-twelve acceptance questions have a UI path. Wikidata links AniList anime to TMDB and IMDb (`works.links`,
-`internal/provider/wikidata`; decision "Wikidata links anime to TMDB",
-which also records the other second sources researched and rejected),
-and anime that end up TMDB works are moved to AniList
-(`internal/match/anime_move.go`).
-Collections are in (by hand
-and from the Keep import; shared ones from AniList anime chains, Hardcover
-series and TMDB collections: `store.ApplySeries`, `internal/refresh/series.go`;
-their works not in the library are added from the page through Add's
-sheet, `add_panel`). The Steam
-import is in (daily sync, hours onto first playthroughs), its untracked
-games waiting in the inbox (`/inbox`, `internal/web/inbox.go`) with new
-seasons of shows you'd finished (`store.NewSeasons`) and new entries in
-series you read (`store.NewInSeries`), and so is
-the full export (`butaca export`, Settings; its CSV import isn't built).
-BoardGameGeek (`internal/provider/bgg`) completes M4. Of M6, year rankings, the Android share target
-(`/share`, `internal/sharelink`), the AntennaPod import of podcast history
-(`butaca import antennapod`, `internal/antennapod`), and `butaca mcp`
-(`internal/mcp`), a local read-only MCP server over stdio, and remote MCP
-(opt-in: a Funnel sidecar, `internal/remote` and `internal/oauth`; not
-deployed yet; `docs/research/mcp.md`) are in, as are the first stats pages (`/stats`,
-`/stats/{year}`, `/stats/all`, `internal/store/stats.go`). M5: the UI is fully in Catalan
-(Settings → Language), and so are TMDB's movie and show titles
-(`works.titles`, chosen per request in the store; decision "Catalan
-titles from TMDB"); Catalan descriptions are still to do.
+The spec's milestones M0–M4 are built, and most of M5 and M6: `README.md`
+lists what the app does and which package holds what. Not built yet:
+Catalan descriptions (titles are: `works.titles`, decision "Catalan
+titles from TMDB"), a CSV import of the export, Markdown notes, offline
+capture. Remote MCP is built and opt-in but not deployed
+(`docs/research/mcp.md`).
+
+Where things live that the package names don't say:
+
+- Anime shows are built from AniList season chains
+  (`internal/store/anime.go`); imported works map onto them
+  (`internal/match/anime.go`), TMDB works that are anime move there
+  (`internal/match/anime_move.go`), and Wikidata links them to TMDB and
+  IMDb (`works.links`, `internal/provider/wikidata`).
+- Catalog works merge in `internal/store/merge.go`; a wrong match is
+  fixed from the entry (`store.RematchEntry`), and a refresh keeps what
+  the source stops sending (`store.keepMerge`, `internal/web/refresh.go`).
+- Shared collections come from AniList chains, Hardcover series and TMDB
+  collections (`store.ApplySeries`, `internal/refresh/series.go`); their
+  works not in the library are added through Add's sheet (`add_panel`).
+- The inbox (`internal/web/inbox.go`) holds untracked Steam games, new
+  seasons of finished shows (`store.NewSeasons`) and new entries in
+  followed series (`store.NewInSeries`).
+
 The UI is the "Matinee" design (decided in `private/design/visual-design.md`;
 from 60rem the bottom bar is a side rail and sheets are dialogs):
 tokens in `light-dark()` at the top of `app.css` (`users.theme` picks

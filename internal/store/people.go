@@ -123,7 +123,6 @@ func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	return p, err
 }
 
-// AddPerson creates a person.
 func (s *Store) AddPerson(ctx context.Context, userID int64, name string) (int64, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {

@@ -123,7 +123,6 @@ func (s *Store) AddToRanking(ctx context.Context, userID int64, year int, typ st
 	})
 }
 
-// RemoveFromRanking takes an entry out of a year's ranking.
 func (s *Store) RemoveFromRanking(ctx context.Context, userID int64, year int, typ string, entryID int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := inYear(ctx, tx, userID, year, typ, entryID); err != nil {
