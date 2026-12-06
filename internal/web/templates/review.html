@@ -2,18 +2,20 @@
 {{$d := .Data}}
 <div id="review-status"{{if index .Data.Counts "pending"}} data-poll="review-status review-list"{{end}}>
 {{if .Data.Asked}}<p class="notice" role="status">{{with .Data.Queued}}{{tn "review.queued" .}}{{else}}{{t "review.queued_none"}}{{end}}</p>{{end}}
-<ul class="plain review-counts">
-  {{range .Data.Statuses}}<li>{{t (printf "review.count.%s" .)}}: <strong>{{index $d.Counts .}}</strong></li>{{end}}
+<ul class="tiles review-tiles">
+  {{range $s := list "review" "pending"}}<li><strong>{{index $d.Counts $s}}</strong><span>{{t (printf "review.count.%s" $s)}}</span></li>{{end}}
 </ul>
 {{$failed := index .Data.Counts "failed"}}
+<div class="review-settled">
+  {{range $s := slice .Data.Statuses 2}}{{with index $d.Counts $s}}<span>{{tn (printf "review.settled.%s" $s) .}}</span>{{end}}{{end}}
+  {{if and (not .Data.Unqueued) .Data.CanMatch $failed}}
+  <form method="post" action="/review/match"><button class="link">{{t "review.retry"}}</button></form>
+  {{end}}
+</div>
 {{if .Data.Unqueued}}
 <form method="post" action="/review/match" class="stack">
   <button>{{t "review.match_all"}}</button>
   <p class="muted">{{tn "review.match_all_hint" .Data.Unqueued}}</p>
-</form>
-{{else if and .Data.CanMatch $failed}}
-<form method="post" action="/review/match" class="stack">
-  <button>{{t "review.retry_failed"}}</button>
 </form>
 {{end}}
 </div>

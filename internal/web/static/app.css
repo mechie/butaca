@@ -604,6 +604,13 @@ a.setting-link { border-top: 1px solid var(--line); }
 .source-pick label.check:hover { background: var(--surface); }
 .source-pick label.check input { flex: none; margin: 0; }
 #local:not(:empty), #search-results:has(.results) { margin-top: var(--s-5); }
+/* Review: what waits on you as tiles, what's settled as one line. */
+.review-tiles { margin: var(--s-2) 0 var(--s-3); }
+.review-settled { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--muted); font-size: 0.875rem; }
+.review-settled:not(:has(span, form)) { display: none; }
+.review-settled form { margin: 0; }
+.review-settled > span + span::before { content: "·"; margin-right: 6px; }
+.review-settled button.link { min-height: var(--tap); padding: 0 var(--s-1); color: var(--accent); font-size: inherit; font-weight: 700; }
 .review-more { margin-top: var(--s-5); }
 .review-more > .stack { gap: var(--s-3); margin-top: var(--s-3); }
 h2.label { margin: 0 0 var(--s-2); }
