@@ -76,7 +76,7 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 	type page struct{ name, path string }
 	var pages []page
 	for _, r := range sweepRoutes {
-		if !strings.HasPrefix(r.pattern, "GET ") || r.want != 0 || r.pattern == "GET /covers/{name}" {
+		if !strings.HasPrefix(r.pattern, "GET ") || r.want != 0 || r.pattern == "GET /covers/{name}" || r.pattern == "GET /photos/{name}" {
 			continue
 		}
 		_, p, q := fill(t, r.pattern, r.form, f.values(t, d, r, alex))

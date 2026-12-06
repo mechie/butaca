@@ -491,8 +491,10 @@ a.person::before { content: ""; position: absolute; inset: -5px 0; }
 span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .person.winner { border-color: var(--done); }
 .person svg.icon { width: 14px; height: 14px; color: var(--done); }
-.avatar { width: 26px; height: 26px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: #f3eee8; background: #5a4a6a; }
+.avatar { position: relative; overflow: hidden; width: 26px; height: 26px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: #f3eee8; background: #5a4a6a; }
 .avatar::before { content: attr(data-i); }
+.avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar:has(> img)::before { content: none; }
 .avatar.big { width: 56px; height: 56px; font-size: 1.375rem; }
 .row > .avatar { grid-column: 3; grid-row: 1 / span 2; width: 36px; height: 36px; margin-right: var(--s-3); font-size: 0.875rem; }
 .card.note-card { display: flex; align-items: center; gap: var(--s-3); }
@@ -755,6 +757,8 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .pop a { display: flex; align-items: center; }
 .pop button.danger, .pop a.danger { color: var(--danger); }
 .pop button:not([disabled]):hover, .pop a:hover { background: var(--surface); }
+.pop button.two-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding-block: 6px; text-align: start; }
+.pop button.two-line small { color: var(--muted); font-size: 0.8125rem; }
 .pop hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line-strong); }
 .rows > li:not(.row) { padding: var(--s-3) var(--s-4); }
 /* A row ("G3"): an optional lead (drag handle, rank), a 2:3 thumb, the
@@ -1412,3 +1416,42 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 @media (hover: hover) and (pointer: fine) {
   .strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .strip-arrow.next { display: flex; }
 }
+
+/* The image field (a custom work's cover, a person's photo): the picture
+   is the button. Empty, it picks an image; set, it opens Replace and
+   Remove. app.js hides the file inputs and frames what's picked. */
+.image-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+.image-menu { position: relative; }
+.image-pick, .image-menu > summary { position: relative; display: block; border-radius: var(--r-md); cursor: pointer; list-style: none; }
+.image-menu > summary::-webkit-details-marker { display: none; }
+.image-field.circle :is(.image-pick, .image-menu > summary) { border-radius: 50%; }
+.image-now { display: block; width: 96px; overflow: hidden; border-radius: var(--r-md); background: var(--card); box-shadow: var(--shadow-1); transition: opacity 0.16s, filter 0.16s; }
+.image-field.poster .image-now { aspect-ratio: 2 / 3; }
+.image-field.circle .image-now { aspect-ratio: 1; border-radius: 50%; }
+.image-now > img, .image-now > canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.image-now > .ph { --notch: 6px; }
+.image-now > .avatar { width: 100%; height: 100%; font-size: 2.25rem; }
+.image-field .badge { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid var(--bg); border-radius: 50%; background: var(--raised); color: var(--fg); box-shadow: var(--shadow-2); }
+.image-field.circle .badge { right: -2px; bottom: -2px; }
+.image-field .badge svg.icon { width: 18px; height: 18px; }
+.image-pick:has(input:focus-visible), .image-menu > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.image-menu > .pop { position: absolute; z-index: 6; top: 0; left: calc(96px + var(--s-4)); min-width: 12rem; padding: 6px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); animation: rise 0.14s ease-out; }
+.image-menu:not([open]) > .pop { display: none; }
+.image-menu .pop label { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; min-height: var(--tap); padding: 0 10px; border-radius: 8px; font-weight: 500; cursor: pointer; }
+.image-menu .pop label:hover { background: var(--surface); }
+.image-menu .pop label.danger { color: var(--danger); }
+.images-js .image-field input[type=file], .images-js .image-field .remove input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.image-pick input[type=file] { display: block; margin-top: var(--s-2); max-width: 16rem; font-size: 0.8125rem; }
+.image-field.removing .image-now { opacity: 0.4; filter: grayscale(0.6); }
+.image-field.invalid .image-now { outline: 2px solid var(--danger); outline-offset: 2px; }
+.image-note { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-1) 0 0; font-size: 0.875rem; color: var(--muted); }
+.image-note.problem { color: var(--danger); font-weight: 600; }
+/* The framer (app.js): drag to move, pinch, scroll or the slider to zoom. */
+.framer .sheet-body { display: flex; flex-direction: column; gap: var(--s-3); padding-bottom: 0; }
+.framer h2 { margin: 0; padding-right: var(--tap); font-size: 1.25rem; }
+.framer canvas { display: block; width: 100%; height: 18rem; border-radius: var(--r-lg); background: #15120f; touch-action: none; cursor: grab; }
+.framer canvas:active { cursor: grabbing; }
+.framer canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.framer .zoom { display: flex; align-items: center; gap: var(--s-1); color: var(--muted); }
+.framer .zoom input { flex: 1; accent-color: var(--accent); }
+.framer .zoom button { width: var(--tap); padding: 0; border: 0; color: var(--muted); }

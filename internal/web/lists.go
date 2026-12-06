@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -535,7 +536,7 @@ func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 	f.Set("name", p.Name)
 	f.Set("notes", p.Notes)
 	f.Set("aliases", strings.Join(p.Aliases, ", "))
-	return &page{Nav: "more", Form: f, Data: map[string]any{
+	return &page{Nav: "more", Form: f, Data: map[string]any{"Images": s.Covers != nil,
 		"Person": p, "Recommended": rec, "Together": together, "Average": avg, "Scored": n, "People": people,
 		"Editing": r.URL.Query().Get("edit") != "",
 	}}, nil
@@ -561,8 +562,29 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	f := r.PostForm
-	err := s.store.UpdatePerson(r.Context(), userID(r), id, f.Get("name"), f.Get("notes"), splitList(f.Get("aliases")))
+	ctx, u, f := r.Context(), userID(r), r.PostForm
+	var img imageChange
+	var err error
+	if s.Covers != nil {
+		if img, err = imageForm(r); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	photo, err := s.saveImage(img, covers.SavePhoto)
+	if err == nil {
+		err = s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), splitList(f.Get("aliases")))
+		if err != nil {
+			s.dropImage(photo)
+		}
+	}
+	if err == nil && !img.none() {
+		var old string
+		if old, err = s.store.SetPersonPhoto(ctx, u, id, photo); err != nil {
+			s.dropImage(photo)
+		}
+		s.dropImage(old)
+	}
 	if err != nil {
 		p, perr := s.personPage(r, id)
 		if perr != nil {

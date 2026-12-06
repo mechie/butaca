@@ -30,7 +30,7 @@ const minTarget = 44
 // pages, OAuth's consent, which needs a registered client, and the old
 // year pages, which redirect to Stats.
 var tourSkip = []string{
-	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/export/{format}",
+	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
 	"/oauth/authorize", "/add/thumb", "/year", "/year/{year}", "/steam",
 }
 
@@ -284,7 +284,7 @@ var tourScript = `(() => {
 	const small = new Set();
 	for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
 		let target = el;
-		if (el.matches("input[type=radio], input[type=checkbox]")) {
+		if (el.matches("input[type=radio], input[type=checkbox], input[type=file]")) {
 			target = el.closest("label");
 			if (!target) continue;
 		}

@@ -5,7 +5,7 @@
 <ul class="rows">
   {{range .Data.People}}
   <li class="row">
-    <span class="avatar av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true"></span>
+    {{template "avatar" dict "ID" .ID "Name" .Name}}
     <a class="title" href="/people/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">
       {{with .Aliases}}{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}

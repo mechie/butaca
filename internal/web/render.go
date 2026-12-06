@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io/fs"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -86,6 +87,7 @@ var funcStubs = template.FuncMap{
 	"thumb":     covers.Thumb,
 	"coverSize": func(string) *covers.Size { return nil },
 	"tint":      func(string) string { return "" },
+	"photo":     func(int64) string { return "" },
 }
 
 func mustPages() map[string]*template.Template {
@@ -269,8 +271,21 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if err != nil {
 		return err
 	}
+	funcs := funcsFor(rc.printer, s.IDs, s.Covers)
+	var photos map[int64]string
+	// A person's photo file, if they have one: read for the whole page
+	// the first time an avatar asks.
+	funcs["photo"] = func(id int64) (string, error) {
+		if photos == nil {
+			var err error
+			if photos, err = s.store.PeoplePhotos(r.Context(), rc.user.ID); err != nil {
+				return "", err
+			}
+		}
+		return photos[id], nil
+	}
 	var buf bytes.Buffer
-	if err := t.Funcs(funcsFor(rc.printer, s.IDs, s.Covers)).ExecuteTemplate(&buf, "layout", p); err != nil {
+	if err := t.Funcs(funcs).ExecuteTemplate(&buf, "layout", p); err != nil {
 		return fmt.Errorf("render %s: %w", name, err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -485,14 +500,32 @@ func (s *server) withUser(next http.Handler) http.Handler {
 		// The store shows titles in the printer's language.
 		ctx := i18n.WithLang(context.WithValue(r.Context(), reqKey{}, rc), rc.printer.Lang)
 		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-			if err := r.ParseForm(); err != nil {
+			if err := parseForm(w, r); err != nil {
 				http.Error(w, "bad form", http.StatusBadRequest)
 				return
+			}
+			if r.MultipartForm != nil {
+				defer r.MultipartForm.RemoveAll()
 			}
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// maxUpload bounds a form that carries an image (a cover, a photo): the
+// largest image Butaca takes (covers' limit) and the form around it.
+const maxUpload = 21 << 20
+
+// parseForm reads a POST form into r.PostForm: up to 1 MB, or maxUpload
+// for one sent as multipart, whose files go to r.MultipartForm (on disk
+// past a few MB).
+func parseForm(w http.ResponseWriter, r *http.Request) error {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
+		r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+		return r.ParseMultipartForm(4 << 20) // #nosec G120 -- the body is capped at maxUpload just above
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	return r.ParseForm()
 }
 
 func userID(r *http.Request) int64 { return reqCtx(r.Context()).user.ID }

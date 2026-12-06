@@ -2,7 +2,7 @@
 <div class="heading">
   <a class="back" href="/people">{{icon "back"}}<span>{{t "people.title"}}</span></a>
   <div class="named">
-    <span class="avatar big av-{{hue $p.ID}}" data-i="{{initial $p.Name}}" aria-hidden="true"></span>
+    {{template "avatar" dict "ID" $p.ID "Name" $p.Name "Class" "big"}}
     <div><h1>{{$p.Name}}</h1><p class="meta">{{with $p.Aliases}}{{t "people.also"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}{{tn "people.together" (len .Data.Together)}} · {{tn "people.recommended" (len .Data.Recommended)}}</p></div>
   </div>
 </div>
@@ -18,7 +18,8 @@
 
 {{if .Data.Editing}}
 <section>
-  <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
+  <form method="post" action="{{$here}}/edit" class="stack" data-task="page"{{if .Data.Images}} enctype="multipart/form-data"{{end}}>
+    {{if .Data.Images}}{{template "image_field" dict "Shape" "circle" "Noun" "photo" "File" $p.Photo "Invalid" (eq .Field "image") "ID" $p.ID "Name" $p.Name}}{{end}}
     <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "people.name"}}
       <input name="name" value="{{.Form.Get "name"}}" required autocomplete="off"></label>
     <label><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>

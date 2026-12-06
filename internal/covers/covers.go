@@ -4,6 +4,7 @@
 package covers
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -270,21 +271,45 @@ func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, 
 
 // Save shrinks an image (see Shrink) and saves the cover and its
 // thumbnail in dir under a new name, which it returns.
-func Save(dir string, body []byte) (string, error) {
-	cover, thumb, err := Shrink(body)
+func Save(dir string, body []byte) (string, error) { return SaveFramed(dir, body, nil) }
+
+// SaveFramed is Save with the image first cut down to fr (an upload the
+// user framed); nil keeps all of it.
+func SaveFramed(dir string, body []byte, fr *Frame) (string, error) {
+	cover, thumb, err := ShrinkFramed(body, fr)
 	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	// The thumbnail goes first: a cover without one is taken for an old,
 	// unshrunk one.
-	tmpThumb, err := writeTemp(dir, thumb)
+	return saveFiles(dir, thumb, cover)
+}
+
+// SavePhoto turns an image into a person's photo (ShrinkPhoto) and saves
+// it in dir under a new name, which it returns. Photos live with the
+// covers, named alike, so backups take them too; they have no thumbnail.
+func SavePhoto(dir string, body []byte, fr *Frame) (string, error) {
+	photo, err := ShrinkPhoto(body, fr)
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmpThumb)
+	return saveFiles(dir, nil, photo)
+}
+
+// saveFiles writes a cover (and its thumbnail, unless nil) under a new
+// name, which it returns.
+func saveFiles(dir string, thumb, cover []byte) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	var tmpThumb string
+	if thumb != nil {
+		var err error
+		if tmpThumb, err = writeTemp(dir, thumb); err != nil {
+			return "", err
+		}
+		defer os.Remove(tmpThumb)
+	}
 	tmpCover, err := writeTemp(dir, cover)
 	if err != nil {
 		return "", err
@@ -294,7 +319,11 @@ func Save(dir string, body []byte) (string, error) {
 	// somehow taken is drawn again rather than overwritten.
 	for {
 		base := strings.ToLower(rand.Text())
-		err := os.Link(tmpThumb, filepath.Join(dir, base+thumbSuffix))
+		first, firstName := tmpCover, base+".jpg"
+		if thumb != nil {
+			first, firstName = tmpThumb, base+thumbSuffix
+		}
+		err := os.Link(first, filepath.Join(dir, firstName))
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
@@ -302,6 +331,9 @@ func Save(dir string, body []byte) (string, error) {
 			return "", err
 		}
 		name := base + ".jpg"
+		if thumb == nil {
+			return name, nil
+		}
 		if err := os.Link(tmpCover, filepath.Join(dir, name)); err != nil {
 			return "", errors.Join(err, os.Remove(filepath.Join(dir, base+thumbSuffix)))
 		}
@@ -365,6 +397,21 @@ func (s *Store) Remove(name string) error {
 		}
 	}
 	return nil
+}
+
+// Same reports whether two covers hold the same image: a refresh that
+// downloads the cover it already has keeps the old file. Shrinking is
+// deterministic, so the same download gives the same bytes.
+func (s *Store) Same(a, b string) bool {
+	if !FileName.MatchString(a) || !FileName.MatchString(b) {
+		return false
+	}
+	x, err := os.ReadFile(filepath.Join(s.Dir, a)) // #nosec G703 -- name matched FileName
+	if err != nil {
+		return false
+	}
+	y, err := os.ReadFile(filepath.Join(s.Dir, b)) // #nosec G703 -- name matched FileName
+	return err == nil && bytes.Equal(x, y)
 }
 
 // FileName matches the names Save gives covers.
