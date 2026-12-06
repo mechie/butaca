@@ -451,6 +451,12 @@ func (s *session) finish() {
 	s.t.Logf("last page %s; screenshot and HTML in %s", loc, dir)
 }
 
+// extra opens a pass form's optional detail (a + chip) to type in it.
+func (s *session) extra(name string) {
+	s.t.Helper()
+	s.tap(`details.extra:has(input[name=` + name + `]) > summary`)
+}
+
 // step runs one action with a timeout and fails the test if it fails.
 func step[T any](s *session, what string, a chromedp.Action[T]) T {
 	s.t.Helper()

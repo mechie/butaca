@@ -1,3 +1,5 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+
 {{define "content"}}
 {{$e := .Data.Entry}}
 <form method="post" action="/entries/{{pid $e.ID}}/edit" class="stack" data-task="page">

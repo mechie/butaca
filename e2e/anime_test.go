@@ -192,7 +192,7 @@ func TestReviewAnimeSeasons(t *testing.T) {
 	if p := s.path(); p != "/review" {
 		t.Fatalf("after accepting: %s", p)
 	}
-	s.wantContains("main", "Matched: 1")
+	s.wantContains("main", "1 matched")
 	s.wantContains("main", "Nothing to review.")
 	if n := requests.Load(); n != 2 {
 		t.Errorf("%d AniList requests, want 2 (one search, one walk)", n)

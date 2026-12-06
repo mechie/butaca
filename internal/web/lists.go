@@ -489,15 +489,14 @@ func (s *server) people(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "people", "more", "people.title", map[string]any{"People": people})
 }
 
+func (s *server) personNew(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "person_new", "more", "", nil)
+}
+
 func (s *server) personAdd(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.AddPerson(r.Context(), userID(r), r.PostForm.Get("name"))
 	if err != nil {
-		people, perr := s.store.People(r.Context(), userID(r))
-		if perr != nil {
-			s.fail(w, r, perr)
-			return
-		}
-		s.formError(w, r, err, "people", &page{Nav: "more", Title: "people.title", Data: map[string]any{"People": people}})
+		s.formError(w, r, err, "person_new", &page{Nav: "more"})
 		return
 	}
 	seeOther(w, r, s.personURL(id))

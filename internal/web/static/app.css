@@ -121,6 +121,13 @@ header.top {
   min-height: 60px; padding-top: 6px; margin-right: calc(-1 * var(--s-2));
 }
 header.top h1 { margin: 0; min-width: 0; }
+header.top > .header-action { margin-left: auto; white-space: nowrap; }
+header.top > .header-action svg.icon { width: 16px; height: 16px; }
+/* On the narrowest phones it's just its +. */
+@media (max-width: 380px) {
+  header.top > .header-action { width: var(--tap); padding: 0; justify-content: center; }
+  header.top > .header-action > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 header.top:has(.heading) { align-items: flex-start; }
 header.top .heading { min-width: 0; padding-bottom: var(--s-2); }
 .wordmark { font-size: 1.5rem; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; color: var(--accent); text-decoration: none; position: relative; }
@@ -195,6 +202,11 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .field-chip input[name=hours] { width: 4.5rem; }
 .field-chip input[name=with] { width: 8rem; }
 .field-chip.add { outline-style: dashed; outline-color: var(--line-strong); background: transparent; }
+/* A pass's optional details: a + chip each, opening into the field. */
+.extra > summary { display: inline-flex; list-style: none; padding: 0 14px 0 10px; cursor: pointer; }
+.extra > summary::-webkit-details-marker { display: none; }
+.extra[open] { order: -1; flex-basis: 100%; }
+.extra[open] > summary { display: none; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
 form.done > button.link { align-self: center; }
 
@@ -481,6 +493,11 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .person svg.icon { width: 14px; height: 14px; color: var(--done); }
 .avatar { width: 26px; height: 26px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: #f3eee8; background: #5a4a6a; }
 .avatar::before { content: attr(data-i); }
+.avatar.big { width: 56px; height: 56px; font-size: 1.375rem; }
+.row > .avatar { grid-column: 3; grid-row: 1 / span 2; width: 36px; height: 36px; margin-right: var(--s-3); font-size: 0.875rem; }
+.card.note-card { display: flex; align-items: center; gap: var(--s-3); }
+.note-card > p { flex: 1; margin: 0; }
+.note-card > .notes { padding: 0; background: none; font-size: inherit; }
 .av-1 { background: #2f5a5a; } .av-2 { background: #6a5440; } .av-3 { background: #3b4f6e; } .av-4 { background: #5c4a5e; }
 .av-5 { background: #4f5a36; } .av-6 { background: #6a4545; } .av-7 { background: #44505a; } .av-self { background: var(--accent); color: var(--accent-fg); }
 .removable { display: inline-flex; align-items: center; gap: 6px; }
@@ -568,7 +585,9 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
 .setting-row form { margin: 0; }
 .links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
-.links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; border-bottom: 1px solid var(--line); }
+.links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
+.links-list a { border-bottom: 1px solid var(--line); }
+a.setting-link { border-top: 1px solid var(--line); }
 .links-list a:last-child { border-bottom: 0; }
 .links-list a::after, a.setting-link::after { content: "\203A"; margin-left: auto; color: var(--muted); font-weight: 400; }
 .hint, .card.group .hint { display: flex; flex-direction: column; margin: 0; }
@@ -602,6 +621,13 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .source-pick label.check:hover { background: var(--surface); }
 .source-pick label.check input { flex: none; margin: 0; }
 #local:not(:empty), #search-results:has(.results) { margin-top: var(--s-5); }
+/* Review: what waits on you as tiles, what's settled as one line. */
+.review-tiles { margin: var(--s-2) 0 var(--s-3); }
+.review-settled { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--muted); font-size: 0.875rem; }
+.review-settled:not(:has(span, form)) { display: none; }
+.review-settled form { margin: 0; }
+.review-settled > span + span::before { content: "·"; margin-right: 6px; }
+.review-settled button.link { min-height: var(--tap); padding: 0 var(--s-1); color: var(--accent); font-size: inherit; font-weight: 700; }
 .review-more { margin-top: var(--s-5); }
 .review-more > .stack { gap: var(--s-3); margin-top: var(--s-3); }
 h2.label { margin: 0 0 var(--s-2); }
@@ -924,6 +950,7 @@ fieldset.date-field:has(> label [role=switch]:checked) > fieldset.date { opacity
 fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }
+main > .inline-form { margin-bottom: var(--s-3); }
 /* A field that names people, with JavaScript (app.js): a chip per
    person, held in the field or, for a small field in a row, just before
    it; a dashed chip is someone new. Suggestions drop down below. */
@@ -1081,11 +1108,19 @@ nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
 .c-board_game { --c: var(--c-board_game); }
 .c-other { --c: var(--c-other); }
 
-ol.history { list-style: none; padding: 0; }
-ol.history li { border-bottom: 1px solid var(--line); padding: 0.5rem 0; }
-dl.changes, dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
-dl.changes dt, dl.hints dt { color: var(--muted); }
-dl.changes dd, dl.hints dd { margin: 0; overflow-wrap: anywhere; }
+/* Change history: a day's moments as rows, each telling what changed. */
+.history-day { margin: var(--s-5) 0 var(--s-2); }
+.history-day:first-child { margin-top: var(--s-2); }
+.history-event { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+.history-event:last-child { border-bottom: 0; }
+.history-line { display: flex; align-items: center; gap: var(--s-3); }
+.history-line > div { flex: 1; min-width: 0; }
+.history-line p { margin: 0; overflow-wrap: anywhere; }
+.history-line .title { font-weight: 600; }
+.history-event > time { font-size: 0.8125rem; }
+dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; margin: 0.25rem 0; font-size: 0.9rem; }
+dl.hints dt { color: var(--muted); }
+dl.hints dd { margin: 0; overflow-wrap: anywhere; }
 .shared-link { overflow-wrap: anywhere; }
 del { color: var(--danger); }
 ins { color: var(--done); text-decoration: none; }
@@ -1124,9 +1159,9 @@ details.description[open] .more, details.description:not([open]) .less { display
    notes. */
 .rate-filters { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-bottom: var(--s-3); }
 .rate-filters label { flex-direction: row; }
-select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 28px 0 var(--s-3); border-radius: var(--r-md); font-size: 0.875rem; font-weight: 600; }
+select.select-chip { min-height: var(--tap); height: var(--tap); padding: 0 30px 0 14px; border-radius: var(--r-pill); font-size: 0.875rem; font-weight: 600; }
 .rate-filters label { padding: 4px 0; }
-.rate-filters .chip span { min-height: var(--tap); font-weight: 600; }
+.rate-filters .chip span { min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); font-weight: 600; }
 .to-go { display: flex; flex-direction: column; gap: 6px; margin: 0 0 var(--s-3); font-size: 0.8125rem; }
 .to-go svg.bar { height: 6px; border-radius: 3px; }
 .done-fill { fill: var(--done); }

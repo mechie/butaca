@@ -229,7 +229,8 @@ page. What it changed beyond looks:
   so per-title colours go in SVG attributes.
 - **Sheets are `<details>`** (the summary's `::before` is the scrim), so
   menus, filters and Log a play work without JavaScript; the done sheet
-  is a page that app.js shows in a sheet (`a[data-sheet]`).
+  and the New person / New collection forms are pages that app.js shows
+  in a sheet (`a[data-sheet]`).
 - **A tap says what it did with a toast, and Undo goes through
   `change_log`.** The handler notes the entry's last change before and
   after, leaves the range in a short-lived cookie, and the next page
@@ -1459,7 +1460,10 @@ field; `testdata/export.extracted.jsonl` is a worked example).
   shown (2026-11-07; it was by type only).
 - **Edit and delete sit behind an Edit step** on the item page, deletes
   ask for confirmation, and the Trash restores. The change history is
-  shown per item, and single changes can be undone from it.
+  shown per item, told in words (each column's reading is in
+  `historyFields`, `internal/web/history.go`; `TestHistoryInWords` fails
+  on a column or operation without one), and single changes can be
+  undone from it.
 - **A show's status** is its latest pass's, unless every season has a
   done pass (then done): "Done · 1/2 seasons" when the latest season
   watched was finished but an earlier one wasn't (confirmed 2026-10-27).

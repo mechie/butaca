@@ -1,6 +1,7 @@
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+
 {{define "content"}}
 {{$e := .Data.Entry}}{{$d := .Data}}{{$here := printf "/entries/%s" (pid $e.ID)}}
-<p class="lead"><a href="{{$here}}">{{$e.Work.Shown}}</a></p>
 <p class="muted">{{t "rematch.about"}}{{with $d.Source}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}</p>
 
 {{with $d.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
