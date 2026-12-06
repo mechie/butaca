@@ -26,7 +26,7 @@
     <li class="result" data-key="{{.Source}}:{{.ID}}">
       <details class="sheet-menu">
         <summary class="row">
-          {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
+          {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
           <span class="row-main">
             <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
             <span class="meta">{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
@@ -37,20 +37,20 @@
           <span class="grab" aria-hidden="true"></span>
           <div class="panel-body preview">
             <div class="sheet-head">
-              {{if .Thumb}}<img class="thumb" src="{{.Thumb}}" alt="" loading="lazy" width="160" height="240">{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
+              {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
               <div>
                 <h2>{{.Title}}</h2>
                 <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
               </div>
             </div>
             {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-            {{if $current}}<p class="notice">{{t "rematch.is_current"}}</p>
+            {{if and $current $d.Entry.Work.CoverPath}}<p class="notice">{{t "rematch.is_current"}}</p>
             {{else}}
-            {{if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}
+            {{if $current}}<p class="notice">{{t "rematch.no_cover"}}</p>{{else if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}
             <form method="post" action="{{$here}}/match" class="stack" data-task>
               <input type="hidden" name="source" value="{{.Source}}">
               <input type="hidden" name="work" value="{{.ID}}">
-              <button class="primary">{{t "rematch.pick"}}</button>
+              <button class="primary">{{if $current}}{{t "rematch.get_cover"}}{{else}}{{t "rematch.pick"}}{{end}}</button>
             </form>
             {{end}}
           </div>

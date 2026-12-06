@@ -763,6 +763,8 @@ var en = map[string]string{
 	"rematch.about":                  "Matched to the wrong work? Pick the right one. Only your entry moves, with everything you've logged on it.",
 	"rematch.current":                "Matched now",
 	"rematch.is_current":             "Current match",
+	"rematch.no_cover":               "Current match, with no cover yet.",
+	"rematch.get_cover":              "Get its cover",
 	"rematch.merges":                 "Already in your library: picking it merges the two.",
 	"rematch.pick":                   "Match to this one",
 	"rematch.by_link":                "Or paste its link",
