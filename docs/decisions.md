@@ -166,6 +166,9 @@ and `store.RematchEntry` moves the entry onto the picked work.
 - **An imported entry's match** records the new pick as the user's
   (`decided_by`, `source_id`, `into_work_id`). Custom works aren't offered
   it: they're matched through the review queue.
+- **Picking the work it's already on** changes nothing, but fetches the
+  work's cover if it has none: the way to retry a cover that failed for
+  good (only TMDB works get scheduled refreshes).
 
 ### 2026-11-27: People fields are chips
 - A field that names people (`data-people="role"`: `with`, `recommended`,
