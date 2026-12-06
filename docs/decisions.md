@@ -139,8 +139,8 @@ shared components). Beyond looks:
   CSP forbids inline styles.
 - **Sheets are `<details>`**, so they work without JavaScript.
 - **Undo goes through `change_log`**: a toast carries the entry's change
-  range, and Undo reverses it. No new bookkeeping: anything the history
-  can undo, the toast can.
+  range, and Undo reverses it in one transaction, all of it or none. No
+  new bookkeeping: anything the history can undo, the toast can.
 - **Whole-show passes are split into seasons by hand**: no bulk guess at
   which seasons an old watch covered.
 - **No edit mode, no duplicate confirm**: Add shows similar titles as you

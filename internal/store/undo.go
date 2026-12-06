@@ -53,113 +53,114 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 	if i < 0 || !changes[i].Undoable {
 		return ErrNotFound
 	}
-	c := changes[i]
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		var rowID int64
-		var before, after sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT row_id, before, after FROM change_log WHERE id = ?`, c.ID).Scan(&rowID, &before, &after)
+	return s.tx(ctx, func(tx *sql.Tx) error { return undoChange(ctx, tx, changes[i]) })
+}
+
+func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
+	var rowID int64
+	var before, after sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT row_id, before, after FROM change_log WHERE id = ?`, c.ID).Scan(&rowID, &before, &after)
+	if err != nil {
+		return err
+	}
+	cols, err := queryList(ctx, tx, func(r scanner) (string, error) {
+		var n string
+		return n, r.Scan(&n)
+	}, `SELECT name FROM pragma_table_info(?)`, c.Table)
+	if err != nil {
+		return err
+	}
+	// The statements below build SQL from t and from cols: the table is one
+	// of undoTables (Undoable says so) and the fields are its columns.
+	t := quoteIdent(c.Table)
+	// matches checks that the row's columns still hold the values in
+	// the JSON object state (as the change left them).
+	matches := func(state string, fields []string) (bool, error) {
+		if len(fields) == 0 {
+			return true, nil
+		}
+		var conds []string
+		var args []any
+		for _, f := range fields {
+			v, col := jsonValue(f)
+			conds = append(conds, v+" IS "+col)
+			args = append(args, state)
+		}
+		args = append(args, rowID)
+		var ok bool
+		err := tx.QueryRowContext(ctx, `SELECT `+strings.Join(conds, " AND ")+` FROM `+t+` WHERE rowid = ?`, args...).Scan(&ok)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return ok, err
+	}
+	changed := invalid("undo", "error.undo_changed")
+	soft := undoTables[c.Table]
+	switch {
+	case c.Op == "update":
+		fields := changedFields(before.String, after.String, cols)
+		ok, err := matches(after.String, fields)
 		if err != nil {
 			return err
 		}
-		cols, err := queryList(ctx, tx, func(r scanner) (string, error) {
-			var n string
-			return n, r.Scan(&n)
-		}, `SELECT name FROM pragma_table_info(?)`, c.Table)
+		if !ok || len(fields) == 0 {
+			return changed
+		}
+		var sets []string
+		var args []any
+		for _, f := range fields {
+			v, _ := jsonValue(f)
+			sets = append(sets, quoteIdent(f)+" = "+v)
+			args = append(args, before.String)
+		}
+		args = append(args, rowID)
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET `+strings.Join(sets, ", ")+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
+		return err
+	case soft && (c.Op == "insert" || c.Op == "restore"):
+		ok, err := matches(after.String, []string{"deleted_at"})
 		if err != nil {
 			return err
 		}
-		// The statements below build SQL from t and from cols: the table is one
-		// of undoTables (Undoable says so) and the fields are its columns.
-		t := quoteIdent(c.Table)
-		// matches checks that the row's columns still hold the values in
-		// the JSON object state (as the change left them).
-		matches := func(state string, fields []string) (bool, error) {
-			if len(fields) == 0 {
-				return true, nil
-			}
-			var conds []string
-			var args []any
-			for _, f := range fields {
-				v, col := jsonValue(f)
-				conds = append(conds, v+" IS "+col)
-				args = append(args, state)
-			}
-			args = append(args, rowID)
-			var ok bool
-			err := tx.QueryRowContext(ctx, `SELECT `+strings.Join(conds, " AND ")+` FROM `+t+` WHERE rowid = ?`, args...).Scan(&ok)
-			if errors.Is(err, sql.ErrNoRows) {
-				return false, nil
-			}
-			return ok, err
+		if !ok {
+			return changed
 		}
-		changed := invalid("undo", "error.undo_changed")
-		soft := undoTables[c.Table]
-		switch {
-		case c.Op == "update":
-			fields := changedFields(before.String, after.String, cols)
-			ok, err := matches(after.String, fields)
-			if err != nil {
-				return err
-			}
-			if !ok || len(fields) == 0 {
-				return changed
-			}
-			var sets []string
-			var args []any
-			for _, f := range fields {
-				v, _ := jsonValue(f)
-				sets = append(sets, quoteIdent(f)+" = "+v)
-				args = append(args, before.String)
-			}
-			args = append(args, rowID)
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET `+strings.Join(sets, ", ")+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
-			return err
-		case soft && (c.Op == "insert" || c.Op == "restore"):
-			ok, err := matches(after.String, []string{"deleted_at"})
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return changed
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
-			return err
-		case soft && c.Op == "delete":
-			ok, err := matches(after.String, []string{"deleted_at"})
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return changed
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
-			return err
-		case c.Op == "insert":
-			// A link added: remove it, if it's still there.
-			keys := linkKeys(after.String, cols)
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE `+keys.where, keys.args...) // #nosec G202 -- see t
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return changed
-			}
-			return nil
-		case c.Op == "delete":
-			// A link removed: put it back, unless it's been added again.
-			keys := linkKeys(before.String, cols)
-			var n int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+t+` WHERE `+keys.where, keys.args...).Scan(&n); err != nil {
-				return err
-			}
-			if n > 0 {
-				return changed
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO `+t+` (`+keys.cols+`) VALUES (`+keys.values+`)`, keys.args...) // #nosec G202 -- see t
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
+		return err
+	case soft && c.Op == "delete":
+		ok, err := matches(after.String, []string{"deleted_at"})
+		if err != nil {
 			return err
 		}
-		return ErrNotFound
-	})
+		if !ok {
+			return changed
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
+		return err
+	case c.Op == "insert":
+		// A link added: remove it, if it's still there.
+		keys := linkKeys(after.String, cols)
+		res, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE `+keys.where, keys.args...) // #nosec G202 -- see t
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return changed
+		}
+		return nil
+	case c.Op == "delete":
+		// A link removed: put it back, unless it's been added again.
+		keys := linkKeys(before.String, cols)
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+t+` WHERE `+keys.where, keys.args...).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return changed
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO `+t+` (`+keys.cols+`) VALUES (`+keys.values+`)`, keys.args...) // #nosec G202 -- see t
+		return err
+	}
+	return ErrNotFound
 }
 
 // jsonValue is an SQL expression reading field f from a JSON object
@@ -235,24 +236,23 @@ func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, e
 }
 
 // UndoChanges reverses an entry's undoable changes from from to to, newest
-// first: everything one tap did, for its toast's Undo.
+// first: everything one tap did, for its toast's Undo. Either all of them
+// are undone or none is.
 func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
 	changes, err := s.History(ctx, userID, entryID)
 	if err != nil {
 		return err
 	}
-	undone := 0
-	for _, c := range changes {
-		if c.ID < from || c.ID > to || !c.Undoable {
-			continue
-		}
-		if err := s.UndoChange(ctx, userID, entryID, c.ID); err != nil {
-			return err
-		}
-		undone++
-	}
-	if undone == 0 {
+	changes = slices.DeleteFunc(changes, func(c Change) bool { return c.ID < from || c.ID > to || !c.Undoable })
+	if len(changes) == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for _, c := range changes {
+			if err := undoChange(ctx, tx, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
