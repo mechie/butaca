@@ -96,6 +96,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /collections/{id}/follow", s.collectionFollow)
 	mux.HandleFunc("POST /collections/{id}/works/{work}/move", s.collectionMove)
 	mux.HandleFunc("POST /collections/{id}/works/{work}/remove", s.collectionRemove)
+	mux.HandleFunc("POST /collections/{id}/works/{work}/track", s.collectionTrack)
 	mux.HandleFunc("POST /entries/{id}/collections", s.entryCollect)
 
 	mux.HandleFunc("GET /people", s.people)

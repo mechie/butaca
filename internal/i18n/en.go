@@ -344,6 +344,7 @@ var en = map[string]string{
 	"toast.played":         "Logged a play of %s",
 	"toast.split":          "Split %s into seasons",
 	"toast.rematched":      "Now matched to %s",
+	"toast.added":          "Added %s to your library",
 	"toast.backlogged":     "Added %s to the backlog",
 	"toast.skipped":        "Skipped the new seasons of %s",
 	"toast.series_skipped": "Skipped what's new in %s",

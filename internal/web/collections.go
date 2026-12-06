@@ -2,7 +2,10 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -42,10 +45,87 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	absent, err := s.absentResults(r, c, items)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, http.StatusOK, "collection", "more", "", map[string]any{
 		"Collection": c, "Items": items, "Kinds": store.CollectionKinds, "Editing": r.URL.Query().Get("edit") != "",
-		"SourceURL": seriesURL(c),
+		"SourceURL": seriesURL(c), "Absent": absent,
 	})
+}
+
+// absentResults are the works of a shared collection the user could add,
+// by work, as Add's sheet shows a search result: from what is stored, no
+// provider asked.
+func (s *server) absentResults(r *http.Request, c store.Collection, items []store.CollectionItem) (map[int64]*result, error) {
+	if !c.Shared {
+		return nil, nil
+	}
+	absent, err := s.store.CollectionAbsent(r.Context(), userID(r), c.ID)
+	if err != nil {
+		return nil, err
+	}
+	numbers := map[int64]string{}
+	for _, it := range items {
+		numbers[it.WorkID] = it.SeriesNumber
+	}
+	printer := reqCtx(r.Context()).printer
+	out := make(map[int64]*result, len(absent))
+	for _, a := range absent {
+		res := result{Candidate: provider.Candidate{Type: a.Work.Type, Title: a.Work.Shown(), ReleaseDate: a.Work.ReleaseDate,
+			Overview: describeWork(a.Work, a.Metadata)}}
+		if a.Work.OriginalTitle != res.Title {
+			res.OriginalTitle = a.Work.OriginalTitle
+		}
+		if n := numbers[a.Work.ID]; n != "" {
+			res.Hint = printer.T("collections.number", n)
+		}
+		if l, ok := sourceFor(a.Work); ok {
+			res.Source, res.Page = l.Provider, l.URL
+		}
+		if a.Work.CoverPath != "" {
+			res.Thumb = "/covers/" + covers.Thumb(a.Work.CoverPath)
+		}
+		out[a.Work.ID] = &res
+	}
+	return out, nil
+}
+
+// collectionTrack adds a work of a shared collection to the library.
+// Starting or finishing it goes on to the log sheet, which comes back
+// here; the backlog and just adding it stay here.
+func (s *server) collectionTrack(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	work, okWork := s.pathID(r, "work")
+	then := r.PostForm.Get("then")
+	if !ok || !okWork || !inList(then, []string{afterStart, afterDone, afterBacklog, afterNothing}) {
+		s.notFound(w, r)
+		return
+	}
+	ctx, u := r.Context(), userID(r)
+	entryID, err := s.store.TrackCollectionWork(ctx, u, id, work, then == afterBacklog)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	here := s.collectionURL(id)
+	if then == afterStart || then == afterDone {
+		seeOther(w, r, s.sheetURL(entryID, then, url.Values{"back": {here}}))
+		return
+	}
+	e, err := s.store.Entry(ctx, u, entryID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	msg := "toast.added"
+	if then == afterBacklog {
+		msg = "toast.backlogged"
+	}
+	s.setToast(w, toast{Msg: msg, Title: e.Work.Shown()})
+	seeOther(w, r, here)
 }
 
 func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
