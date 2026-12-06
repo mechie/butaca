@@ -44,13 +44,13 @@
               </div>
             </div>
             {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
-            {{if $current}}<p class="notice">{{t "rematch.is_current"}}</p>
+            {{if and $current $d.Entry.Work.CoverPath}}<p class="notice">{{t "rematch.is_current"}}</p>
             {{else}}
-            {{if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}
+            {{if $current}}<p class="notice">{{t "rematch.no_cover"}}</p>{{else if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}
             <form method="post" action="{{$here}}/match" class="stack" data-task>
               <input type="hidden" name="source" value="{{.Source}}">
               <input type="hidden" name="work" value="{{.ID}}">
-              <button class="primary">{{t "rematch.pick"}}</button>
+              <button class="primary">{{if $current}}{{t "rematch.get_cover"}}{{else}}{{t "rematch.pick"}}{{end}}</button>
             </form>
             {{end}}
           </div>
