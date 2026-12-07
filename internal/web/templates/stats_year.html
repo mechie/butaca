@@ -4,8 +4,7 @@
 {{template "stats_switch" $d.Switch}}
 
 {{if or $d.Total $d.Games.Plays}}
-{{- $label := t "stats.headline.other"}}{{if eq $d.Total 1}}{{$label = t "stats.headline.one"}}{{end}}
-{{- if $d.SoFar}}{{$label = printf "%s %s" $label (t "stats.so_far")}}{{end}}
+{{- $label := tn "stats.headline" $d.Total}}{{if $d.SoFar}}{{$label = tn "stats.year_so_far" $d.Total}}{{end}}
 {{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear "Art" true)}}
 
 <section id="by-type">
