@@ -295,10 +295,7 @@ func jsonValues(m map[int64]int64) string {
 // unknown), before allCutoff at all, or before walks fetched
 // descriptions. SourceID is the AniList ID each is keyed by.
 func (s *Store) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> '$.anilist' AS TEXT), coalesce(cover_path, '') FROM works
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.anilist' IS NOT NULL
 		AND (metadata ->> '$.anilist_chain' IS NULL

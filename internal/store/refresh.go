@@ -17,13 +17,21 @@ type WorkRef struct {
 	Cover    string // current cover file, if any
 }
 
+// workRefCols selects a WorkRef from works, with the work's ID at the
+// source whose JSON path is path (a quoted literal or a placeholder).
+func workRefCols(path string) string {
+	return `id, type, coalesce(CAST(external_ids ->> ` + path + ` AS TEXT), ''), coalesce(cover_path, '')`
+}
+
+func scanWorkRef(r scanner) (WorkRef, error) {
+	var w WorkRef
+	return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+}
+
 // ProviderWorks returns the live, top-level works from source whose
 // metadata was fetched before cutoff (or never).
 func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> ? AS TEXT), coalesce(cover_path, '') FROM works
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
 		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
 		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format(tsLayout))
@@ -34,10 +42,7 @@ func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Ti
 // airing, and ended ones in someone's library older than ended (a
 // cancelled show can be revived).
 func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works w
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works w
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL
 		AND CASE WHEN metadata ->> '$.in_production' = 1
@@ -49,9 +54,8 @@ func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time)
 }
 
 func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
-	var w WorkRef
-	err := s.DB.QueryRowContext(ctx, `SELECT id, type, coalesce(CAST(external_ids ->> ? AS TEXT), ''), coalesce(cover_path, '')
-		FROM works WHERE id = ? AND deleted_at IS NULL`, "$."+source, id).Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
+	w, err := scanWorkRef(s.DB.QueryRowContext(ctx, `SELECT `+workRefCols("?")+`
+		FROM works WHERE id = ? AND deleted_at IS NULL`, "$."+source, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNotFound
 	}
@@ -126,10 +130,7 @@ func (s *Store) DropProviderData(ctx context.Context, workID int64) error {
 // record, which holds the description), oldest first, at most limit: for
 // the refresh's backfill.
 func (s *Store) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, external_ids ->> '$.openlibrary', coalesce(cover_path, '') FROM works
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.openlibrary'")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.openlibrary' IS NOT NULL AND metadata IS NOT NULL AND metadata -> '$.work' IS NULL
 		ORDER BY id LIMIT ?`, limit)
@@ -141,10 +142,7 @@ func (s *Store) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]Wo
 // select by age, unlike ProviderWorks, whose works past the age limit
 // are dropped.
 func (s *Store) UntitledTMDBWorks(ctx context.Context, limit int) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> '$.tmdb' AS TEXT), coalesce(cover_path, '') FROM works
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL AND titles IS NULL
 		ORDER BY id LIMIT ?`, limit)
