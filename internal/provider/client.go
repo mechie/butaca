@@ -178,7 +178,7 @@ func IsFresh(ctx context.Context) bool {
 func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 	if req.CacheKey != "" && c.Cache != nil && !IsFresh(ctx) {
 		if body, ok, err := c.Cache.Get(ctx, c.Name, req.CacheKey, c.Now()); err != nil {
-			return nil, err
+			c.Log.Warn("provider cache read failed", "provider", c.Name, "err", err)
 		} else if ok {
 			return body, nil
 		}

@@ -92,6 +92,23 @@ func TestCacheAndPacing(t *testing.T) {
 	}
 }
 
+// A cache that can't be read is skipped, not a failed request.
+func TestCacheReadErrorFetches(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	cache := newCache(t)
+	if _, err := cache.DB.ExecContext(t.Context(), `DROP TABLE provider_cache`); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := testClient(t, Limits{}, cache)
+	if b, err := c.Do(t.Context(), Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour}); err != nil || string(b) != "ok" {
+		t.Errorf("%q %v", b, err)
+	}
+}
+
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
 	var hits atomic.Int32
