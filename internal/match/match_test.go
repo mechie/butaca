@@ -3,6 +3,7 @@ package match
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,6 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
@@ -105,9 +105,7 @@ func newSetup(t *testing.T) *setup {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ImportKeep(ctx, u.ID, examplePlan(t), nil, false); err != nil {
-		t.Fatal(err)
-	}
+	importExample(t, st, u.ID)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	s := &setup{store: st, queue: q, user: u.ID,
@@ -136,27 +134,23 @@ func newSetup(t *testing.T) *setup {
 	return s
 }
 
-func examplePlan(t *testing.T) keep.Plan {
+// importExample adds the example imported history
+// (../store/testdata/imported.json) to a user's library.
+func importExample(t *testing.T, st *store.Store, userID int64) {
 	t.Helper()
-	f, err := os.Open("../keep/testdata/export.json")
+	b, err := os.ReadFile("../store/testdata/imported.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	notes, err := keep.ReadNotes(f)
-	if err != nil {
+	var works []store.ImportedWork
+	if err := json.Unmarshal(b, &works); err != nil {
 		t.Fatal(err)
 	}
-	g, err := os.Open("../keep/testdata/export.extracted.jsonl")
-	if err != nil {
-		t.Fatal(err)
+	for _, w := range works {
+		if _, err := st.AddImported(t.Context(), userID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
-	defer g.Close()
-	recs, err := keep.ReadExtracted(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return keep.Assemble(keep.Parse(notes).Lines, recs)
 }
 
 func (s *setup) runAll(t *testing.T) {

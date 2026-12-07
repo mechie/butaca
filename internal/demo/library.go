@@ -7,8 +7,8 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// people are known before anything mentions them: aliases (one naming a
-// group), notes, and a duplicate merged away.
+// people are known before anything mentions them: aliases (some naming
+// a group), notes, and a duplicate merged away.
 func (sd *seeder) people() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
 	ids := map[string]int64{}
@@ -21,8 +21,10 @@ func (sd *seeder) people() {
 	sd.do("editing a person", func() error {
 		return s.UpdatePerson(ctx, u, ids["Alex"], "Alex", "Film club on Thursdays: [this season](https://example.com/film-club).", []string{"Al", "A"})
 	})
-	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S"}) })
-	// One alias for two people: "the twins" names Riley and Morgan.
+	// One alias for two people: "S&J" names Sam and Jordan, "the twins"
+	// Riley and Morgan.
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S", "S&J"}) })
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Jordan"], "Jordan", "", []string{"S&J"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Riley"], "Riley", "", []string{"the twins"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Morgan"], "Morgan", "", []string{"the twins"}) })
 	sd.do("merging people", func() error { return s.MergePeople(ctx, u, ids["Sam"], ids["Sammy"]) })

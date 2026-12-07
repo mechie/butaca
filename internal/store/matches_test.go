@@ -2,17 +2,33 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"testing"
 )
 
-// importedMatches imports the example Keep plan for a user, queues its
+// importExample adds the example imported history (testdata/imported.json)
+// to a user's library.
+func importExample(t *testing.T, s *Store, userID int64) {
+	t.Helper()
+	b := must[[]byte](t)(os.ReadFile("testdata/imported.json"))
+	var works []ImportedWork
+	if err := json.Unmarshal(b, &works); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range works {
+		must[int64](t)(s.AddImported(t.Context(), userID, w))
+	}
+}
+
+// importedMatches imports the example history for a user, queues its
 // matches and returns them by title.
 func importedMatches(t *testing.T, s *Store, userID int64) map[string]Match {
 	t.Helper()
 	ctx := t.Context()
-	must[KeepReport](t)(s.ImportKeep(ctx, userID, examplePlan(t), nil, false))
+	importExample(t, s, userID)
 	ids := must[[]QueuedMatch](t)(s.QueueImportMatches(ctx, userID))
 	out := map[string]Match{}
 	for _, q := range ids {
@@ -40,7 +56,7 @@ func TestQueueImportMatches(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
-	must[KeepReport](t)(s.ImportKeep(ctx, robin, examplePlan(t), nil, false))
+	importExample(t, s, robin)
 	if n := must[int](t)(s.UnqueuedImports(ctx, robin)); n != 6 {
 		t.Errorf("robin's unqueued imports: %d", n)
 	}

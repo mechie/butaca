@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
@@ -20,14 +20,13 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) keep.PlanWork {
-	w := keep.PlanWork{Key: "show:" + key, Type: "show", Title: title, Anime: true, Uncertain: uncertain, SeasonTitles: titles,
-		Refs: []string{"keep:watch:2020:" + key}}
-	for i, n := range seasons {
-		year := strconv.Itoa(2010 + n)
+func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) store.ImportedWork {
+	w := store.ImportedWork{NewEntry: store.NewEntry{Type: "show", Title: title},
+		Hints: store.KeepHints{Key: "show:" + key, Anime: true, Uncertain: uncertain, SeasonTitles: titles}}
+	for _, n := range seasons {
+		year := fuzzy.Date(strconv.Itoa(2010 + n))
 		w.Seasons = max(w.Seasons, n)
-		w.Passes = append(w.Passes, keep.PlanPass{Season: n, Status: "done", Started: year, Finished: year,
-			Seen: []keep.Sighting{}, Ref: "keep:watch:" + year + ":" + key, Order: i})
+		w.Passes = append(w.Passes, store.ImportedPass{Season: n, PassInput: store.PassInput{Status: "done", Started: year, Finished: year}})
 	}
 	return w
 }
@@ -47,16 +46,17 @@ func TestReviewAnimeShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := keep.Plan{Works: []keep.PlanWork{
+	for _, w := range []store.ImportedWork{
 		// Its third season's name is like nothing on AniList: review.
 		animeShow("long-river", "Long River", false, map[int]string{2: "Kaigan Arc", 3: "Epilogue"}, 1, 2, 3),
 		// The list wasn't sure: review, with nothing walked.
 		animeShow("star-garden", "Star Garden", true, nil, 1, 2),
 		// Logged as a whole: once picked, there's nothing left to ask.
 		animeShow("sky-garden", "Sky Garden", true, nil, 0),
-	}}
-	if _, err := st.ImportKeep(ctx, u.ID, plan, nil, false); err != nil {
-		t.Fatal(err)
+	} {
+		if _, err := st.AddImported(ctx, u.ID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fake := al.New(
 		al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01", al.Sequel(9102)),

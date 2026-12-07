@@ -252,7 +252,7 @@ var features = []struct{ name, query string }{
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
 	{"a play in the Trash", `SELECT count(*) FROM plays WHERE deleted_at IS NOT NULL`},
 	// Imports, matching, Steam.
-	{"a Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
+	{"history from the Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
 	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},
 	{"a match pending", `SELECT count(*) FROM matches WHERE status = 'pending'`},
 	{"matches in review", `SELECT count(*) - 1 FROM matches WHERE status = 'review'`},

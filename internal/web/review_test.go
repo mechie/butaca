@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,13 +14,12 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
-// reviewSetup imports the example Keep lists for alex and runs the
+// reviewSetup imports the example history for alex and runs the
 // matching jobs against the fake TMDB.
 func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID int64) {
 	t.Helper()
@@ -37,26 +37,18 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open("../keep/testdata/export.json")
+	b, err := os.ReadFile("../store/testdata/imported.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	notes, err := keep.ReadNotes(f)
-	if err != nil {
+	var works []store.ImportedWork
+	if err := json.Unmarshal(b, &works); err != nil {
 		t.Fatal(err)
 	}
-	g, err := os.Open("../keep/testdata/export.extracted.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	recs, err := keep.ReadExtracted(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.ImportKeep(ctx, u.ID, keep.Assemble(keep.Parse(notes).Lines, recs), nil, false); err != nil {
-		t.Fatal(err)
+	for _, w := range works {
+		if _, err := st.AddImported(ctx, u.ID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}

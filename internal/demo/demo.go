@@ -6,9 +6,10 @@
 // It is meant to exercise every feature: most works look as if added
 // from a provider (catalog.go: descriptions, links elsewhere, Catalan
 // titles, seasons), some are custom, and the rest of the library comes
-// from the imports and syncs (a Keep import and its review queue, an
-// AntennaPod import, a Steam library). demo_test.go lists what must be
-// there; a new feature adds its data here and a line there.
+// from the imports and syncs (history the Keep import brought in and its
+// review queue, an AntennaPod import, a Steam library). demo_test.go
+// lists what must be there; a new feature adds its data here and a line
+// there.
 package demo
 
 import (
@@ -266,7 +267,7 @@ func (sd *seeder) run() {
 	sd.events()
 	sd.boardGames()
 	sd.backlog()
-	sd.keepImport()
+	sd.keepHistory()
 	sd.antennaPod()
 	sd.matches()
 	sd.steam()
