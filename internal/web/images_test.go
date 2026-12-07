@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -57,12 +56,9 @@ func testJPEG(t *testing.T, w, h int) []byte {
 }
 
 func newImagesClient(t *testing.T) (*client, *client, string) {
-	d := dbtest.Migrated(t)
 	dir := t.TempDir()
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log: slog.New(slog.DiscardHandler), Covers: covers.New(dir, "", slog.New(slog.DiscardHandler))})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
-	return a, a.as("robin@example.com"), dir
+	a := newApp(t, dbtest.Migrated(t), withCovers(dir))
+	return a, a.as(robin), dir
 }
 
 var imageSrc = regexp.MustCompile(`src="/(covers|photos)/([a-z2-7]{26}\.jpg)"`)

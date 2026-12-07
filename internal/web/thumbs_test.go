@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"html"
 	"image/gif"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
@@ -41,9 +39,7 @@ func (manySource) Fetch(ctx context.Context, typ, id string) (*provider.Work, er
 func TestSearchPagesAndPictures(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{manySource{}}, Covers: covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	c := newApp(t, d, withSources(manySource{}), withCovers(t.TempDir()))
 
 	first := c.get("/add?type=game&q=game")
 	contains(t, "first page", first, "Game 1", "Game 5", `href="/add?page=2&amp;q=game&amp;src=igdb&amp;type=game" rel="next"`)

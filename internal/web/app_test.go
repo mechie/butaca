@@ -1,7 +1,9 @@
 package web
 
 import (
+	"database/sql"
 	"html/template"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -13,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -29,9 +33,33 @@ type client struct {
 	ids   *pid.Codec // the app's, for IDs a test knows by number
 }
 
+const robin = "robin@example.com"
+
+// testNow is where the app's clock stands in tests.
+func testNow() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
+
+// newApp serves the app on d to alex and robin at testNow, as alex; opts
+// change the rest of its Config.
+func newApp(t *testing.T, d *sql.DB, opts ...func(*Config)) *client {
+	t.Helper()
+	cfg := Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, robin}, Version: "test", Now: testNow,
+		Log: slog.New(slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	return &client{t: t, h: New(cfg), login: alex, ids: cfg.IDs}
+}
+
 func newClient(t *testing.T) *client {
-	h, _, ids := newTestIDs(t, alex, "robin@example.com")
-	return &client{t: t, h: h, login: alex, ids: ids}
+	return newApp(t, dbtest.Migrated(t))
+}
+
+func withSources(sources ...provider.Source) func(*Config) {
+	return func(c *Config) { c.Sources = sources }
+}
+
+func withCovers(dir string) func(*Config) {
+	return func(c *Config) { c.Covers = covers.New(dir, "", slog.New(slog.DiscardHandler)) }
 }
 
 const idRE = `[a-z2-7]{13}`

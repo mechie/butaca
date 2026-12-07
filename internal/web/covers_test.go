@@ -21,8 +21,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Log: slog.New(slog.DiscardHandler),
-		Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
@@ -47,7 +46,6 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	// The entry page gives the cover's size when it can read it (this
 	// file is only a JPEG's first bytes, so it can't), and the page still
 	// renders.
@@ -87,7 +85,7 @@ func TestCoverSizeOnEntry(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
 	if err != nil {
@@ -106,7 +104,6 @@ func TestCoverSizeOnEntry(t *testing.T) {
 	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, `src="/covers/`+name+`" width="400" height="285"`) {
 		t.Error("entry page without the cover's size")
 	}
@@ -119,7 +116,7 @@ func TestCollectionHandTint(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
 	if err != nil {
@@ -165,7 +162,6 @@ func TestCollectionHandTint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	body := c.get("/collections")
 	tint := cs.Tint(name)
 	if tint == "" {

@@ -1,12 +1,9 @@
 package web
 
 import (
-	"bytes"
-	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -54,10 +51,7 @@ func TestInboxNewSeasons(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "Saltmarsh Radio", "S3 aired", "The Lamplighters", "S2 announced",
