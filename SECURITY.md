@@ -43,7 +43,8 @@ or reads beyond the read-only tools.
 
 - Dependabot opens security updates as soon as an advisory affects a Go
   module, a GitHub Action or a container image used here, and proposes
-  version updates daily (`.github/dependabot.yml`).
+  version updates daily, weekly for the compose files' sidecar images
+  (`.github/dependabot.yml`).
 - CI runs `govulncheck` on every push and pull request, and
   `.github/workflows/security.yml` runs it again daily, so advisories
   published between pushes still fail a run.

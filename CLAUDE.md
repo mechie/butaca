@@ -131,9 +131,11 @@ When in doubt, put it in `private/`.
   fixture to the newest schema and fails on lost rows or changed exported
   values; a migration that changes data on purpose says so in
   `upgradeChanges` or `upgradeShrinks`.
-- **Nothing is hard-deleted**: set `deleted_at`. `change_log` is written by
-  triggers generated in `internal/db/audit.go`; a new table must be listed
-  there as audited or not (a test checks).
+- **User rows are never hard-deleted**: set `deleted_at`. Link rows
+  (`entry_tags`, `pass_people`, …) are deleted, and the change log keeps
+  them. `change_log` is written by triggers generated in
+  `internal/db/audit.go`; a new table must be listed there as audited or
+  not (a test checks).
 - **Checks before a PR**: `make check`, plus `make e2e` (browser tests)
   for UI changes; CI runs the same targets. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on
