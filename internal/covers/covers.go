@@ -93,7 +93,8 @@ var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 
 // A slot covers an image from before its download until it's shrunk, across
 // all hosts: bodies waiting to decode are what a burst of covers would
 // otherwise pile up in memory. slotHold keeps a slow or rate-limited host
-// from keeping one (decision "Cover decoding fits the container's memory").
+// from keeping one (decision "Covers: small files, decoded within a
+// budget").
 // Bodies share maxBytes between them, whatever the slots: a cover may be that
 // big, but then it's the only one in memory. One of unknown size counts as
 // maxBytes.
