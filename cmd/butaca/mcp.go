@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -85,11 +84,7 @@ func mcpGrantsCmd(ctx context.Context, cfg config, cmd string, args []string, st
 		fs.Usage()
 		return flag.ErrHelp
 	}
-	// Open would create a missing database.
-	if _, err := os.Stat(*path); err != nil { // #nosec G703 -- the operator's own flag
-		return err
-	}
-	d, err := db.Open(ctx, *path)
+	d, err := openExisting(ctx, *path)
 	if err != nil {
 		return err
 	}
