@@ -80,7 +80,7 @@
   <label class="check"><input type="checkbox" name="is_repeat" value="1"{{if eq ($f.Get "is_repeat") "1"}} checked{{end}}> {{t "pass.is_repeat"}}</label>
   {{end}}
   <label>{{t "pass.notes"}}
-    <textarea name="notes" rows="4">{{$f.Get "notes"}}</textarea></label>
+    <textarea name="notes" maxlength="{{maxNotes}}" rows="4">{{$f.Get "notes"}}</textarea></label>
 
   <div class="actions">
     <button class="primary">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>

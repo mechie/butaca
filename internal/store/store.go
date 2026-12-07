@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Store is the data layer over an open database.
@@ -30,6 +31,16 @@ type ValidationError struct {
 func (e *ValidationError) Error() string { return e.Field + ": " + e.Msg }
 
 func invalid(field, msg string) error { return &ValidationError{Field: field, Msg: msg} }
+
+// MaxNotes is how many characters a note can hold.
+const MaxNotes = 10_000
+
+func checkNotes(notes string) error {
+	if utf8.RuneCountInString(notes) > MaxNotes {
+		return invalid("notes", "error.notes_long")
+	}
+	return nil
+}
 
 // nowSQL is the current UTC time in the schema's timestamp format.
 const nowSQL = `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`

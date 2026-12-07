@@ -498,7 +498,7 @@ span.person:not(:has(.avatar)) { padding-left: var(--s-3); }
 .row > .avatar { grid-column: 3; grid-row: 1 / span 2; width: 36px; height: 36px; margin-right: var(--s-3); font-size: 0.875rem; }
 .card.note-card { display: flex; align-items: center; gap: var(--s-3); }
 .note-card > p { flex: 1; margin: 0; }
-.note-card > .notes { padding: 0; background: none; font-size: inherit; }
+.note-card > .notes { flex: 1; padding: 0; background: none; font-size: inherit; }
 .av-1 { background: #2f5a5a; } .av-2 { background: #6a5440; } .av-3 { background: #3b4f6e; } .av-4 { background: #5c4a5e; }
 .av-5 { background: #4f5a36; } .av-6 { background: #6a4545; } .av-7 { background: #44505a; } .av-self { background: var(--accent); color: var(--accent-fg); }
 .removable { display: inline-flex; align-items: center; gap: 6px; }
@@ -844,7 +844,15 @@ h1, h2, h3 { text-wrap: balance; }
 .status-paused { --status: var(--paused); }
 .status-dropped { --status: var(--dropped); }
 .status-backlog { --status: var(--c-other); }
-.notes { white-space: pre-wrap; }
+.notes { overflow-wrap: anywhere; }
+.notes + .rows { margin-top: var(--s-4); }
+.notes :where(p, ul, ol, blockquote) { margin: 0; }
+.notes > * + *, .notes blockquote > * + * { margin-top: var(--s-2); }
+.notes :is(ul, ol) { padding-left: 1.4em; }
+.notes blockquote { padding-left: var(--s-3); border-left: 3px solid var(--line-strong); color: var(--muted); }
+.spoiler { border-radius: var(--r-xs); background: var(--muted); color: transparent; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.spoiler:not(:focus-within) a { color: transparent; pointer-events: none; }
+.spoiler:focus-within { background: var(--line); color: inherit; }
 blockquote.notes { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); }
 .details span + span::before, .dates { color: var(--muted); }
 .details span + span::before { content: " · "; }
@@ -1132,8 +1140,6 @@ dl.hints { display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.
 dl.hints dt { color: var(--muted); }
 dl.hints dd { margin: 0; overflow-wrap: anywhere; }
 .shared-link { overflow-wrap: anywhere; }
-del { color: var(--danger); }
-ins { color: var(--done); text-decoration: none; }
 
 /* Covers, served from Butaca's own disk. */
 /* A card's picture, or an empty frame, in a column of its own, so its

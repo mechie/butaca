@@ -142,6 +142,9 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 	if name == "" {
 		return invalid("name", "error.required")
 	}
+	if err := checkNotes(notes); err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE people SET name = ?, notes = ?, updated_at = `+nowSQL+`
 			WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, name, nullString(notes), id, userID)); err != nil {

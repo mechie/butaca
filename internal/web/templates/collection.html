@@ -9,7 +9,7 @@
 
 {{define "content"}}
 {{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
-{{with $c.Notes}}<p>{{.}}</p>{{end}}
+{{with $c.Notes}}<div class="notes">{{md .}}</div>{{end}}
 <ol class="rows">
   {{range $i, $it := .Data.Items}}
   {{with index $.Data.Absent $it.WorkID}}
@@ -58,7 +58,7 @@
   <label>{{t "collections.name"}}<input name="name" value="{{$c.Name}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
   <label>{{t "collections.kind"}}
     <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
-  <label>{{t "pass.notes"}}<textarea name="notes" rows="3">{{$c.Notes}}</textarea></label>
+  <label>{{t "pass.notes"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$c.Notes}}</textarea></label>
   <div class="actions">
     <button class="primary">{{t "action.save"}}</button>
     <a class="button" href="{{$here}}" data-leave>{{t "action.done"}}</a>

@@ -64,6 +64,9 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 	if !oneOf(in.Outcome, Outcomes) {
 		return 0, invalid("outcome", "error.outcome")
 	}
+	if err := checkNotes(in.Notes); err != nil {
+		return 0, err
+	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		_, typ, err := entryWork(ctx, tx, userID, entryID)
