@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 // testEnv points the config at temp folders and returns them.
@@ -318,23 +320,38 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-// Every provider has a display name for the add page and settings.
+// Every provider is built from its variables and has a display name for
+// the add page and settings.
 func TestProviderNames(t *testing.T) {
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	cfg := config{TMDBToken: "x", HardcoverToken: "x", IGDBClientID: "x", IGDBClientSecret: "x",
-		ComicVineKey: "x", PodcastIndexKey: "x", PodcastIndexSecret: "x", BGGToken: "x"}
+	cfg, err := loadConfig(func(k string) string {
+		for _, p := range registry.Sources {
+			if slices.Contains(p.Env, k) {
+				return "x"
+			}
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	sources := providers(cfg, d, slog.New(slog.DiscardHandler))
-	if len(sources) != 8 {
+	if len(sources) != len(registry.Sources) {
 		t.Errorf("%d providers", len(sources))
 	}
 	p := i18n.For(i18n.Default)
-	for _, s := range sources {
-		if !p.Has("provider." + s.ID()) {
-			t.Errorf("no message provider.%s", s.ID())
+	for i, s := range sources {
+		if s.ID() != registry.Sources[i].ID {
+			t.Errorf("source %d is %s, its Info says %s", i, s.ID(), registry.Sources[i].ID)
+		}
+	}
+	for _, info := range registry.All {
+		if !p.Has("provider." + info.ID) {
+			t.Errorf("no message provider.%s", info.ID)
 		}
 	}
 }

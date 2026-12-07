@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,14 +25,8 @@ import (
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
-	"github.com/mechie/butaca/internal/provider/bgg"
-	"github.com/mechie/butaca/internal/provider/comicvine"
-	"github.com/mechie/butaca/internal/provider/hardcover"
-	"github.com/mechie/butaca/internal/provider/igdb"
-	"github.com/mechie/butaca/internal/provider/openlibrary"
-	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
-	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/steamsync"
@@ -162,56 +157,35 @@ func userAgentWith(contact string) string {
 	return "Butaca/" + version + " (+https://github.com/mechie/butaca)"
 }
 
-// providers builds a client for every provider with credentials. All
-// outbound metadata requests go through these.
+// providers builds every provider whose credentials are set, in
+// registry order. All outbound metadata requests go through their
+// clients.
 func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 	cache := &provider.Cache{DB: d}
 	ua := userAgentWith(cfg.Contact)
-	client := func(name string, lim provider.Limits) *provider.Client {
-		return provider.NewClient(name, ua, lim, cache, log)
+	setup := provider.Setup{
+		Contact: cfg.Contact != "",
+		State:   &provider.State{DB: d},
+		Client: func(name string, lim provider.Limits) *provider.Client {
+			return provider.NewClient(name, ua, lim, cache, log)
+		},
+		Uncached: func(name string, lim provider.Limits) *provider.Client {
+			return provider.NewClient(name, ua, lim, nil, log)
+		},
 	}
 	var out []provider.Source
-	if cfg.TMDBToken != "" {
-		t := tmdb.New(client("tmdb", tmdb.Limits), cfg.TMDBToken)
-		if cfg.TMDBBase != "" {
-			t.Base = strings.TrimSuffix(cfg.TMDBBase, "/")
+	var names []string
+	for _, p := range registry.Sources {
+		s := setup
+		s.Base = cfg.ProviderEnv[p.BaseEnv]
+		for _, name := range p.Env {
+			s.Keys = append(s.Keys, cfg.ProviderEnv[name])
 		}
-		out = append(out, t)
-	}
-	if cfg.HardcoverToken != "" {
-		out = append(out, hardcover.New(client("hardcover", hardcover.Limits), cfg.HardcoverToken))
-	}
-	ol := openlibrary.New(client("openlibrary", openlibrary.Limits(cfg.Contact != "")))
-	if cfg.OpenLibraryBase != "" {
-		ol.Base = strings.TrimSuffix(cfg.OpenLibraryBase, "/")
-	}
-	out = append(out, ol)
-	a := anilist.New(client("anilist", anilist.Limits))
-	if cfg.AniListBase != "" {
-		a.Endpoint = cfg.AniListBase
-	}
-	out = append(out, a)
-	if cfg.ComicVineKey != "" {
-		// One client per API resource, each with its own budget. The key
-		// is in the URL; the cache keys leave it out.
-		out = append(out, comicvine.New(func(name string) *provider.Client {
-			return client(name, comicvine.Limits)
-		}, cfg.ComicVineKey))
-	}
-	if cfg.PodcastIndexKey != "" && cfg.PodcastIndexSecret != "" {
-		out = append(out, podcastindex.New(client("podcastindex", podcastindex.Limits), cfg.PodcastIndexKey, cfg.PodcastIndexSecret))
-	}
-	if cfg.BGGToken != "" {
-		out = append(out, bgg.New(client("bgg", bgg.Limits), cfg.BGGToken))
-	}
-	if cfg.IGDBClientID != "" && cfg.IGDBClientSecret != "" {
-		// The token client has no cache: its URL carries the secret.
-		tokens := provider.NewClient("twitch", ua, igdb.TokenLimits, nil, log)
-		out = append(out, igdb.New(client("igdb", igdb.Limits), tokens, &provider.State{DB: d}, cfg.IGDBClientID, cfg.IGDBClientSecret))
-	}
-	names := make([]string, len(out))
-	for i, s := range out {
-		names[i] = s.ID()
+		if slices.Contains(s.Keys, "") {
+			continue
+		}
+		out = append(out, p.New(s))
+		names = append(names, p.ID)
 	}
 	log.Info("metadata providers", "enabled", names)
 	return out
@@ -221,8 +195,8 @@ func providers(cfg config, d *sql.DB, log *slog.Logger) []provider.Source {
 // Keyless, so always on.
 func linker(cfg config, d *sql.DB, log *slog.Logger) *wikidata.Linker {
 	l := wikidata.New(provider.NewClient("wikidata", userAgentWith(cfg.Contact), wikidata.Limits, &provider.Cache{DB: d}, log))
-	if cfg.WikidataBase != "" {
-		l.Endpoint = cfg.WikidataBase
+	if base := cfg.ProviderEnv[wikidata.Info.BaseEnv]; base != "" {
+		l.Endpoint = base
 	}
 	return l
 }

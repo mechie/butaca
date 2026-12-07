@@ -72,6 +72,18 @@ holds the demo library at each schema version from 13 on; `TestUpgrades`
 migrates each to the newest schema and checks no row or exported value
 was lost.
 
+## Adding a provider
+
+A provider is its package under `internal/provider` (its `Source`,
+budget, synthetic fixtures, and an `Info` saying how it is built from
+its environment variables, credited, linked to, described, and where its
+covers come from), a line in `registry.Sources`, its name as
+`provider.<id>` in both i18n catalogs, its variables in `config.go`'s
+usage, its types in `internal/match`'s `plan`, a query in
+`live_test.go`'s `liveQueries`, its limits and terms in
+`docs/research/providers.md`, and, if its links can be shared to
+Butaca, a parser in `internal/sharelink`.
+
 ## Packages
 
 | Package | Holds |
@@ -82,6 +94,7 @@ was lost.
 | `internal/store` | every read and write the app makes, scoped to the signed-in user |
 | `internal/web` | handlers, middleware, templates, static files |
 | `internal/provider` | the client every provider call goes through (pacing, backoff, circuit breaker, response cache), and one package per provider |
+| `internal/provider/registry` | the list of providers the app builds, credits, links to and takes covers from |
 | `internal/covers` | cover downloads from allow-listed hosts, shrunk; cover tints |
 | `internal/jobs` | the nightly snapshot; the job queue and its runner |
 | `internal/refresh` | background refreshes, the sweep and cover retries |

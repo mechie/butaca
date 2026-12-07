@@ -7,6 +7,7 @@ import (
 
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
@@ -39,17 +40,22 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 // renderSettings draws the settings page, with a message ID and the
 // field it's about when a form on it was refused.
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int, problem, field string) {
+	// Each provider is credited by name and home page. Only TMDB requires
+	// a logo (unmodified, less prominent than Butaca's own mark): the page
+	// shows it with TMDB's notice. No other logos: the rest ask for at
+	// most a link, and a lone icon would leave the list misaligned
+	// (docs/research/providers.md).
 	type credit struct {
 		provider.Status
-		providerInfo
+		Home string
 	}
 	var status []credit
 	for _, src := range s.Sources {
-		st := credit{Status: provider.Status{Name: src.ID(), BrokenUntil: src.Status().BrokenUntil}, providerInfo: providers[src.ID()]}
+		st := credit{Status: provider.Status{Name: src.ID(), BrokenUntil: src.Status().BrokenUntil}, Home: registry.Lookup(src.ID()).Home}
 		status = append(status, st)
 	}
 	if s.Wikidata != nil {
-		status = append(status, credit{Status: s.Wikidata.Status(), providerInfo: providers["wikidata"]})
+		status = append(status, credit{Status: s.Wikidata.Status(), Home: registry.Lookup("wikidata").Home})
 	}
 	pr := reqCtx(r.Context()).printer
 	slices.SortFunc(status, func(a, b credit) int {
