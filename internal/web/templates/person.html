@@ -55,3 +55,12 @@
   {{with .Data.Together}}{{template "rows" .}}{{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
 </section>
 {{end}}
+
+{{/* A list of library rows. */}}
+{{define "rows"}}
+<ul class="rows">
+{{range .}}
+  <li class="row">{{template "row_head" .}}</li>
+{{end}}
+</ul>
+{{end}}

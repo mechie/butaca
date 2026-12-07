@@ -101,3 +101,15 @@ List (a datalist's id), People (data-people), Invalid, Hours. */}}
     <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Hours}} inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}"{{end}} autocomplete="off"></label>
 </details>
 {{end}}
+
+{{/* A pass's date, with a Today switch that stands for today's date
+while it's on. dict: Name, Label, Form, Page */}}
+{{define "pass_date"}}
+<fieldset class="date-field">
+  <legend>{{t .Label}}</legend>
+  <label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="1" data-today="{{.Page.Today}}"{{if eq (.Form.Get (printf "%s_today" .Name)) "1"}} checked{{end}}></label>
+  <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
+    {{template "date_fields" .}}
+  </fieldset>
+</fieldset>
+{{end}}

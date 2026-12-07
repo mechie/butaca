@@ -100,3 +100,83 @@
 {{end}}
 </div>
 {{end}}
+
+{{/* A big number, what it counts, and how it changed from the year
+before, on a panel. dict: N, Label, Change, Abs (Change without its
+sign), Year (the year before; 0 to leave the change out), Art (draw the
+year's fanned tickets behind it) */}}
+{{define "stat_headline"}}
+<div class="headline">
+  {{if .Art}}{{template "art_year_header"}}{{end}}
+  <p><strong>{{.N}}</strong> {{.Label}}</p>
+  {{- if .Year}}
+  <span class="change{{if gt .Change 0}} more{{end}}">
+    {{- if gt .Change 0}}<span aria-hidden="true">↑</span> {{tn "stats.more_than" .Abs .Year}}
+    {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year}}
+    {{- else}}{{t "stats.same_as" .Year}}{{end -}}
+  </span>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* One row of ranked bars (a ul.bars): a label, linked when it stands
+for a set of titles, its number, the bar, and a meta line. dict: Label,
+URL, Value, Meta, and bar's N, Max, Track, Class */}}
+{{define "stat_bar"}}
+<li>
+  <div class="bar-head">{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}<span class="n">{{.Value}}</span></div>
+  {{template "bar" .}}
+  {{- with .Meta}}<p class="meta">{{.}}</p>{{end}}
+</li>
+{{end}}
+
+{{/* How scores spread over 1–10, in one neutral colour; each column
+leads to the titles with that score. dict: Columns, Label, Year (0 =
+ever) */}}
+{{define "stat_spread"}}{{$y := .Year}}
+<svg class="columns spread" viewBox="0 0 300 120" role="group" aria-label="{{.Label}}">
+  {{- range .Columns}}
+  {{- if .N}}
+  <a href="/library?score_min={{.Score}}&score_max={{.Score}}{{if $y}}&year_from={{$y}}&year_to={{$y}}{{end}}" aria-label="{{.Score}}: {{.N}}">
+    <rect class="hit" x="{{fixed .X}}" y="0" width="24" height="120"/>
+    <rect class="fill" x="{{fixed .X}}" y="{{fixed .Y}}" width="24" height="{{fixed .H}}"/>
+    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
+    <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle">{{.Score}}</text>
+  </a>
+  {{- else}}
+  <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>
+  {{- end}}
+  {{- end}}
+  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
+</svg>
+{{end}}
+
+{{/* A row of covers with a corner badge: the place in a ranking, else
+the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
+{{define "stat_covers"}}{{$ranks := .Ranks}}
+<ul class="covers balanced">
+  {{- range .Top}}{{$top := .}}{{range .Rows}}{{$place := index $ranks .EntryID}}
+  <li>
+    <a href="/entries/{{pid .EntryID}}">
+      {{template "poster" .}}
+      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{num .Score}}{{end}}</span>
+      {{if $top.Ranked}}<span class="corner" aria-hidden="true">{{t "rank.number" $place}}</span>
+      {{- else if .Score}}<span class="corner" aria-hidden="true">{{num .Score}}</span>{{end}}
+    </a>
+    <span class="cover-type">{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
+  </li>
+  {{- end}}{{end}}
+</ul>
+{{end}}
+
+{{/* How far along something is, and the action that gets it further.
+dict: Text, N, Max, URL, Action */}}
+{{define "stat_progress"}}
+<div class="progress">
+  <div class="bar-head"><span>{{.Text}}</span><span class="n">{{t "stats.pct" (pct .N .Max)}}</span></div>
+  {{template "bar" (dict "N" .N "Max" .Max "Track" .Max)}}
+  {{- if .URL}}
+  <p><a class="button small soft" href="{{.URL}}">{{.Action}}</a></p>
+  {{- end}}
+</div>
+{{end}}

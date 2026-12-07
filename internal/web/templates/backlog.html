@@ -36,3 +36,15 @@
 {{else}}{{template "empty" dict "Art" "backlog" "Text" (t "home.backlog_empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 {{end}}
+
+{{/* A backlog row's top, up and down buttons. Type is the type shown
+   ("" for all), whose rows up and down step over. */}}
+{{define "backlog_moves"}}
+<form method="post" action="/entries/{{pid .ID}}/move">
+  <input type="hidden" name="back" value="{{.Back}}">
+  {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
+  <button name="move" value="top"{{if .First}} disabled{{end}}>{{t "backlog.top"}}</button>
+  <button name="move" value="up"{{if .First}} disabled{{end}}>{{t "backlog.up"}}</button>
+  <button name="move" value="down">{{t "backlog.down"}}</button>
+</form>
+{{end}}
