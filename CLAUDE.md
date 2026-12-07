@@ -97,6 +97,10 @@ When in doubt, put it in `private/`.
   reads is in the table at its top. Skip a step that has nothing to
   decide rather than showing it. Links to other sites take
   `target="_blank" rel="noreferrer"` (the route sweep checks).
+- **Forms show what they change.** A form over existing data is filled
+  with it and saves what it shows; merges and overwrites say what they
+  will do and did (decision "Forms over existing data show it and save
+  what they show").
 - **Saved forms don't stay behind Back.** app.js sends POST forms; mark a
   page that is one form `data-task="page"` and its Cancel `data-leave`.
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add

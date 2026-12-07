@@ -62,6 +62,31 @@ var tourEntries = []string{
 	"Velvet Tide", "Small Hours", "Museum of Small Things", "The Unfinished Map", "Winter in the Valley", "Clockwork Moon",
 }
 
+// tourDone are demo titles under way whose done sheet the tour visits
+// too: the crawl's first is a bare one, and this one shows a companion,
+// a score and a game's details.
+var tourDone = []string{"Lantern Market"}
+
+// doneSheets finds the done sheet of each of tourDone, from its entry.
+func (s *session) doneSheets() []string {
+	s.t.Helper()
+	var out []string
+	for _, title := range tourDone {
+		s.open("/library?q=" + url.QueryEscape(title))
+		entry := step(s, "entry of "+title, chromedp.Evaluate[string](`[...document.querySelectorAll("a[href^='/entries/']")]
+			.map(a => a.getAttribute("href")).find(h => /^\/entries\/[a-z2-7]+$/.test(h)) || ""`))
+		if entry == "" {
+			s.t.Errorf("tour: no entry for %s", title)
+			continue
+		}
+		s.open(entry)
+		if done := s.attr(topDone, "href"); done != "" {
+			out = append(out, done)
+		}
+	}
+	return out
+}
+
 type tourSetup struct {
 	name          string
 	width, height int64
@@ -94,7 +119,7 @@ func TestTour(t *testing.T) {
 				s.open("/settings")
 				s.tapToLoad("input[name=locale][value=" + setup.locale + "] + span")
 			}
-			pages := s.crawl(routes)
+			pages := append(s.crawl(routes), s.doneSheets()...)
 			for _, p := range pages {
 				s.tourPage(setup, p, shots, &rep)
 			}
