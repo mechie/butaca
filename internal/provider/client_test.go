@@ -366,3 +366,28 @@ func TestBodyLimit(t *testing.T) {
 		t.Errorf("BeforeBody saw %v, Do returned %v", seen, err)
 	}
 }
+
+func TestGraphQLErrorsNotCached(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Write([]byte(`{"errors":[{"message":"too complex"}]}`))
+			return
+		}
+		w.Write([]byte(`{"data":{"n":1}}`))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, newCache(t))
+	var out struct{ N int }
+	if _, err := GraphQL(t.Context(), c, srv.URL, nil, "{n}", nil, time.Hour, &out); err == nil || !strings.Contains(err.Error(), "too complex") {
+		t.Fatalf("got %v", err)
+	}
+	for range 2 {
+		if _, err := GraphQL(t.Context(), c, srv.URL, nil, "{n}", nil, time.Hour, &out); err != nil || out.N != 1 {
+			t.Fatalf("%+v %v", out, err)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Errorf("%d requests: the error was cached, or the answer wasn't", hits.Load())
+	}
+}

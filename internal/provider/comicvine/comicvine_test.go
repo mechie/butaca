@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db"
@@ -89,5 +90,45 @@ func TestFetch(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "comic", "../x"); err == nil {
 		t.Error("bad id accepted")
+	}
+}
+
+// ComicVine reports errors with HTTP 200: one is never served from the
+// cache, while a missing volume is.
+func TestErrorsNotCached(t *testing.T) {
+	s := fake(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/volume/4050-4001/":
+			if hits.Load() == 1 {
+				w.Write([]byte(`{"error":"Invalid API Key","status_code":100,"results":[]}`))
+				return
+			}
+			b, _ := os.ReadFile("testdata/volume_4001.json")
+			w.Write(b)
+		default:
+			b, _ := os.ReadFile("testdata/not_found.json")
+			w.Write(b)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s.Base = srv.URL
+	if _, err := s.Fetch(t.Context(), "comic", "4001"); err == nil || errors.Is(err, provider.ErrNotFound) {
+		t.Fatalf("error document: %v", err)
+	}
+	for range 2 {
+		if _, err := s.Fetch(t.Context(), "comic", "4001"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if _, err := s.Fetch(t.Context(), "comic", "9"); !errors.Is(err, provider.ErrNotFound) {
+			t.Fatalf("missing: %v", err)
+		}
+	}
+	if n := hits.Load(); n != 3 {
+		t.Errorf("%d requests, want 3: the error was cached, or an answer wasn't", n)
 	}
 }
