@@ -418,6 +418,26 @@ func TestShowSeasons(t *testing.T) {
 	lacks(t, "one season", sheet, "Whole show")
 }
 
+// Deleting an entry's activity or recommendation without a back link
+// goes back to the entry, as deleting a play does.
+func TestChildDeleteGoesToEntry(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(e+"/activity", form("date_y", "2024", "note", "Again"))
+	c.post(e+"/recommendations", form("free_text", "a podcast episode"))
+	page := c.get(e)
+	for _, kind := range []string{"activity", "recommendations"} {
+		del := regexp.MustCompile(`/` + kind + `/` + idRE + `/delete`).FindString(page)
+		if del == "" {
+			t.Fatalf("no %s to delete", kind)
+		}
+		if to := c.post(del, form()); to != e {
+			t.Errorf("deleting %s went to %q", kind, to)
+		}
+	}
+}
+
 func TestPeoplePages(t *testing.T) {
 	t.Parallel()
 	c := newClient(t)

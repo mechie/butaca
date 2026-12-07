@@ -554,11 +554,7 @@ func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.TrashActivity(ctx, u, id)
-	}); ok {
-		redirect(w, r, "/")
-	}
+	s.childDelete(w, r, "activity", s.store.TrashActivity)
 }
 
 func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -566,9 +562,20 @@ func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
+	s.childDelete(w, r, "recommendation", s.store.TrashRecommendation)
+}
+
+// childDelete trashes one of an entry's activities or recommendations,
+// then goes back where the form says, else to the entry.
+func (s *server) childDelete(w http.ResponseWriter, r *http.Request, kind string, trash func(ctx context.Context, u, id int64) error) {
+	var entryID int64
 	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.TrashRecommendation(ctx, u, id)
+		var err error
+		if entryID, err = s.store.EntryOf(ctx, u, kind, id); err != nil {
+			return err
+		}
+		return trash(ctx, u, id)
 	}); ok {
-		redirect(w, r, "/")
+		redirect(w, r, s.entryURL(entryID))
 	}
 }
