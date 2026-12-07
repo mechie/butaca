@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 // All IDs and slugs here are invented.
@@ -64,6 +65,33 @@ func TestParse(t *testing.T) {
 	}
 	if Parse("https://boardgamegeek.com/boardgame/12345").BGGID() != "12345" || Parse("https://www.themoviedb.org/movie/101").BGGID() != "" {
 		t.Error("BGGID")
+	}
+}
+
+// A work's page at its provider, shared back, names that work.
+func TestParseProviderPages(t *testing.T) {
+	samples := map[string][]struct{ typ, id string }{
+		"tmdb":         {{"movie", "101"}, {"show", "201"}},
+		"anilist":      {{"comic", "9001"}, {"show", "9002"}, {"movie", "9003"}},
+		"openlibrary":  {{"book", "OL123W"}},
+		"comicvine":    {{"comic", "4001"}},
+		"podcastindex": {{"podcast", "5001"}},
+		"bgg":          {{"board_game", "12345"}},
+	}
+	for _, p := range registry.Sources {
+		if p.Page == nil {
+			continue
+		}
+		if len(samples[p.ID]) == 0 {
+			t.Errorf("%s: no sample page", p.ID)
+		}
+		for _, s := range samples[p.ID] {
+			page := p.Page(s.typ, s.id)
+			l := Parse(page)
+			if l.Source != p.ID || l.Ref != s.id || (l.Type != "" && l.Type != s.typ) {
+				t.Errorf("Parse(%q) = %+v", page, l)
+			}
+		}
 	}
 }
 

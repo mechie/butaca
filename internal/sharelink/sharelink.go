@@ -4,15 +4,17 @@
 package sharelink
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 // KindID means Link.Ref is the source's own ID, ready for Fetch.
-const KindID = "id"
+const KindID = provider.RefID
 
 // Link is what a shared link says about a work.
 type Link struct {
@@ -58,20 +60,15 @@ func webURL(s string) *url.URL {
 }
 
 var (
-	digits      = regexp.MustCompile(`^[0-9]{1,12}$`)
-	tmdbPath    = regexp.MustCompile(`^/(movie|tv)/([0-9]{1,12})(?:-([^/]*))?`)
-	imdbPath    = regexp.MustCompile(`^/(?:[a-z]{2}/)?title/(tt[0-9]{1,10})(?:/|$)`)
-	olWork      = regexp.MustCompile(`^/works/(OL[0-9]+W)(?:/([^/]*))?`)
-	olEdition   = regexp.MustCompile(`^/books/OL[0-9]+M(?:/([^/]*))?`)
-	comicvineID = regexp.MustCompile(`^/([^/]+)/4050-([0-9]{1,12})(?:/|$)`)
-	comicvineAt = regexp.MustCompile(`^/([^/]+)/40[0-9]{2}-[0-9]+(?:/|$)`)
-	slugPart    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,200}$`)
-	goodreads   = regexp.MustCompile(`^/(?:[a-z]{2}/)?book/show/[0-9]+(?:[.-]([^/]*))?`)
-	yearSuffix  = regexp.MustCompile(`(?:--[0-9]+|-(?:19|20)[0-9]{2})$`)
+	digits     = regexp.MustCompile(`^[0-9]+$`)
+	goodreads  = regexp.MustCompile(`^/(?:[a-z]{2}/)?book/show/[0-9]+(?:[.-]([^/]*))?`)
+	yearSuffix = regexp.MustCompile(`(?:--[0-9]+|-(?:19|20)[0-9]{2})$`)
 )
 
-// Parse reads a shared link. An empty or unknown link gives a Link with
-// only URL set (and Type or Query where the site makes them obvious).
+// Parse reads a shared link: a provider's site is read by that provider
+// (its Info.ParseLink), other sites here. An empty or unknown link gives
+// a Link with only URL set (and Type or Query where the site makes them
+// obvious).
 func Parse(raw string) Link {
 	l := Link{URL: raw}
 	u := webURL(raw)
@@ -79,85 +76,36 @@ func Parse(raw string) Link {
 		l.URL = ""
 		return l
 	}
-	host := strings.ToLower(u.Hostname())
+	site := provider.SiteURL{Host: strings.ToLower(u.Hostname()), Path: u.EscapedPath()}
 	for _, p := range []string{"www.", "m.", "mobile."} {
-		host = strings.TrimPrefix(host, p)
+		site.Host = strings.TrimPrefix(site.Host, p)
 	}
-	path := u.EscapedPath()
-	if p, err := url.PathUnescape(path); err == nil {
-		path = p
+	if p, err := url.PathUnescape(site.Path); err == nil {
+		site.Path = p
 	}
-	seg := strings.Split(strings.Trim(path, "/"), "/")
-	at := func(i int) string {
-		if i < len(seg) {
-			return seg[i]
+	for _, p := range registry.Sources {
+		if p.ParseLink == nil {
+			continue
 		}
-		return ""
-	}
-	set := func(site, source, kind, ref, typ, slug string) {
-		l.Site, l.Source, l.Kind, l.Ref, l.Type = site, source, kind, ref, typ
-		l.Query = titleFromSlug(slug)
-	}
-	switch {
-	case host == "themoviedb.org":
-		if m := tmdbPath.FindStringSubmatch(path); m != nil {
-			typ := "movie"
-			if m[1] == "tv" {
-				typ = "show"
+		if r, ok := p.ParseLink(site); ok {
+			l.Site, l.Kind, l.Ref, l.Type, l.Query = cmp.Or(r.Site, p.ID), r.Kind, r.Ref, r.Type, titleFromSlug(r.Slug)
+			if r.Kind != "" {
+				l.Source = p.ID
 			}
-			set("tmdb", "tmdb", KindID, m[2], typ, m[3])
+			return l
 		}
-	case host == "imdb.com":
-		if m := imdbPath.FindStringSubmatch(path); m != nil {
-			set("imdb", "tmdb", provider.RefIMDb, m[1], "", "")
-		}
-	case host == "anilist.co":
-		switch {
-		case at(0) == "manga" && digits.MatchString(at(1)):
-			set("anilist", "anilist", KindID, at(1), "comic", at(2))
-		case at(0) == "anime" && digits.MatchString(at(1)):
-			// Resolve tells whether it's a show or a film.
-			set("anilist", "anilist", provider.RefAnime, at(1), "", at(2))
-		}
+	}
+	at := site.Seg
+	set := func(site, typ, slug string) {
+		l.Site, l.Type, l.Query = site, typ, titleFromSlug(slug)
+	}
+	switch host := site.Host; {
 	case host == "myanimelist.net":
 		switch at(0) {
 		case "anime":
-			set("myanimelist", "", "", "", "show", at(2))
+			set("myanimelist", "show", at(2))
 		case "manga":
-			set("myanimelist", "", "", "", "comic", at(2))
-		}
-	case host == "igdb.com":
-		if at(0) == "games" && slugPart.MatchString(at(1)) {
-			set("igdb", "igdb", provider.RefSlug, at(1), "game", at(1))
-		}
-	case host == "store.steampowered.com", host == "steamcommunity.com":
-		if at(0) == "app" && digits.MatchString(at(1)) {
-			set("steam", "igdb", provider.RefSteam, at(1), "game", at(2))
-		}
-	case host == "hardcover.app":
-		if at(0) == "books" && slugPart.MatchString(at(1)) {
-			set("hardcover", "hardcover", provider.RefSlug, at(1), "book", at(1))
-		}
-	case host == "openlibrary.org":
-		if m := olWork.FindStringSubmatch(path); m != nil {
-			set("openlibrary", "openlibrary", KindID, m[1], "book", m[2])
-		} else if m := olEdition.FindStringSubmatch(path); m != nil {
-			set("openlibrary", "", "", "", "book", m[1])
-		}
-	case host == "comicvine.gamespot.com":
-		if m := comicvineID.FindStringSubmatch(path); m != nil {
-			set("comicvine", "comicvine", KindID, m[2], "comic", m[1])
-		} else if m := comicvineAt.FindStringSubmatch(path); m != nil {
-			set("comicvine", "", "", "", "comic", m[1])
-		}
-	case host == "podcastindex.org":
-		if at(0) == "podcast" && digits.MatchString(at(1)) {
-			set("podcastindex", "podcastindex", KindID, at(1), "podcast", "")
-		}
-	case host == "boardgamegeek.com":
-		if (at(0) == "boardgame" || at(0) == "boardgameexpansion") && digits.MatchString(at(1)) {
-			// Without a BGG token it's added by hand, with the ID kept.
-			set("bgg", "bgg", KindID, at(1), "board_game", at(2))
+			set("myanimelist", "comic", at(2))
 		}
 	case host == "letterboxd.com":
 		if at(0) == "film" || (at(1) == "film" && at(2) != "") {
@@ -165,26 +113,26 @@ func Parse(raw string) Link {
 			if at(0) != "film" {
 				slug = at(2) // letterboxd.com/<member>/film/<slug>/
 			}
-			set("letterboxd", "", "", "", "movie", slug)
+			set("letterboxd", "movie", slug)
 		}
 	case host == "boxd.it":
-		set("letterboxd", "", "", "", "movie", "")
+		set("letterboxd", "movie", "")
 	case host == "goodreads.com":
-		if m := goodreads.FindStringSubmatch(path); m != nil {
-			set("goodreads", "", "", "", "book", m[1])
+		if m := goodreads.FindStringSubmatch(site.Path); m != nil {
+			set("goodreads", "book", m[1])
 		}
 	case host == "trakt.tv":
 		switch at(0) {
 		case "movies":
-			set("trakt", "", "", "", "movie", at(1))
+			set("trakt", "movie", at(1))
 		case "shows":
-			set("trakt", "", "", "", "show", at(1))
+			set("trakt", "show", at(1))
 		}
 	case host == "podcasts.apple.com", host == "pca.st", host == "pocketcasts.com", host == "antennapod.org":
-		set(host, "", "", "", "podcast", "")
+		set(host, "podcast", "")
 	case host == "open.spotify.com":
 		if at(0) == "show" || at(0) == "episode" {
-			set("spotify", "", "", "", "podcast", "")
+			set("spotify", "podcast", "")
 		}
 	}
 	return l

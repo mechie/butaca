@@ -29,6 +29,9 @@ type Info struct {
 	// page from works.external_ids, where a slug or the URL the provider
 	// gave is kept.
 	StoredPage func(typ string, ids map[string]any) string
+	// ParseLink reads a link to one of its sites (a page Page makes,
+	// among others); false for a link it doesn't know.
+	ParseLink func(SiteURL) (LinkRef, bool)
 	// SeriesPage is a series' page from its ID and slug (both
 	// path-escaped, either may be ""), or "".
 	SeriesPage func(id, slug string) string

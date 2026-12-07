@@ -76,13 +76,13 @@ was lost.
 
 A provider is its package under `internal/provider` (its `Source`,
 budget, synthetic fixtures, and an `Info` saying how it is built from
-its environment variables, credited, linked to, described, and where its
-covers come from), a line in `registry.Sources`, its name as
+its environment variables, credited, linked to, how its links read,
+described, and where its covers come from), a line in `registry.Sources`, its name as
 `provider.<id>` in both i18n catalogs, its variables in `config.go`'s
 usage, its types in `internal/match`'s `plan`, a query in
 `live_test.go`'s `liveQueries`, its limits and terms in
-`docs/research/providers.md`, and, if its links can be shared to
-Butaca, a parser in `internal/sharelink`.
+`docs/research/providers.md`, and a sample page in `sharelink`'s
+`TestParseProviderPages`.
 
 ## Packages
 

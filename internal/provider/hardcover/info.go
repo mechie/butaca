@@ -17,6 +17,7 @@ var Info = provider.Info{
 		}
 		return ""
 	},
+	ParseLink: parseLink,
 	SeriesPage: func(_, slug string) string {
 		if slug == "" {
 			return ""
@@ -25,4 +26,11 @@ var Info = provider.Info{
 	},
 	Describe:   Describe,
 	CoverHosts: []string{"assets.hardcover.app"},
+}
+
+func parseLink(u provider.SiteURL) (provider.LinkRef, bool) {
+	if u.Host == "hardcover.app" && u.Seg(0) == "books" && provider.IsSlug(u.Seg(1)) {
+		return provider.LinkRef{Kind: provider.RefSlug, Ref: u.Seg(1), Type: "book", Slug: u.Seg(1)}, true
+	}
+	return provider.LinkRef{}, false
 }

@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -58,11 +57,6 @@ const (
 	pStart     = "P580"
 )
 
-var (
-	digits = regexp.MustCompile(`^[0-9]{1,12}$`)
-	imdb   = regexp.MustCompile(`^tt[0-9]{1,10}$`)
-)
-
 // AnimeLinks is what Wikidata says of one AniList anime entry. A season
 // is often its own item, with the TMDB and IMDb IDs on the series it is
 // part of: those come as TMDBTV and IMDb when the item has none itself.
@@ -85,7 +79,7 @@ func (l *Linker) Anime(ctx context.Context, anilistIDs []string) (map[string]Ani
 	ids := slices.Sorted(slices.Values(anilistIDs)) // same IDs, same cache key
 	values := make([]string, len(ids))
 	for i, id := range ids {
-		if !digits.MatchString(id) {
+		if !provider.IsNumericID(id) {
 			return nil, fmt.Errorf("wikidata: bad AniList ID %q", id)
 		}
 		values[i] = strconv.Quote(id)
@@ -140,7 +134,7 @@ func (l *Linker) Anime(ctx context.Context, anilistIDs []string) (map[string]Ani
 // earliest season's: the series item's own AniList ID, or one of the
 // items that are part of it, by date.
 func (l *Linker) AniListFor(ctx context.Context, typ, tmdbID string) (string, error) {
-	if !digits.MatchString(tmdbID) {
+	if !provider.IsNumericID(tmdbID) {
 		return "", fmt.Errorf("wikidata: bad TMDB ID %q", tmdbID)
 	}
 	var q string
@@ -174,7 +168,7 @@ func (l *Linker) AniListFor(ctx context.Context, typ, tmdbID string) (string, er
 		return ni < nj
 	})
 	for _, r := range rows {
-		if digits.MatchString(r["al"]) {
+		if provider.IsNumericID(r["al"]) {
 			return r["al"], nil
 		}
 	}
@@ -216,7 +210,7 @@ func entity(uri string) string {
 	if i := strings.LastIndexByte(uri, '/'); i >= 0 {
 		uri = uri[i+1:]
 	}
-	if len(uri) < 2 || uri[0] != 'Q' || !digits.MatchString(uri[1:]) {
+	if len(uri) < 2 || uri[0] != 'Q' || !provider.IsNumericID(uri[1:]) {
 		return ""
 	}
 	return uri
@@ -224,7 +218,7 @@ func entity(uri string) string {
 
 // imdbID keeps an IMDb title ID, or returns "".
 func imdbID(s string) string {
-	if !imdb.MatchString(s) {
+	if !provider.IsIMDbID(s) {
 		return ""
 	}
 	return s
@@ -242,7 +236,7 @@ func add(list []string, v string) []string {
 func numbers(list []string) []int64 {
 	var out []int64
 	for _, s := range list {
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil && digits.MatchString(s) {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil && provider.IsNumericID(s) {
 			out = append(out, n)
 		}
 	}

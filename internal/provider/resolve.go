@@ -2,6 +2,9 @@ package provider
 
 import "context"
 
+// RefID means a reference is the source's own ID, ready for Fetch.
+const RefID = "id"
+
 // Kinds of reference a Resolver understands, besides a source's own ID.
 const (
 	RefSlug  = "slug"  // the source's own web page slug, e.g. hardcover.app/books/<slug>

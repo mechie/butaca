@@ -4,20 +4,17 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 
 	"github.com/mechie/butaca/internal/provider"
 )
-
-var imdbID = regexp.MustCompile(`^tt[0-9]{1,10}$`)
 
 var _ provider.Resolver = (*Source)(nil)
 
 // Resolve finds a movie or show by its IMDb ID through /find. An
 // episode's or season's ID resolves to its show.
 func (s *Source) Resolve(ctx context.Context, kind, ref string) (typ, id string, err error) {
-	if kind != provider.RefIMDb || !imdbID.MatchString(ref) {
+	if kind != provider.RefIMDb || !provider.IsIMDbID(ref) {
 		return "", "", fmt.Errorf("tmdb: can't resolve %s %q", kind, ref)
 	}
 	type hit struct {
