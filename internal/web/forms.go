@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"mime"
 	"net/http"
 	"net/url"
@@ -64,6 +65,22 @@ func localPath(p string) bool {
 // pathID decodes a row's opaque ID (internal/pid) from the path.
 func (s *server) pathID(r *http.Request, name string) (int64, bool) {
 	return s.IDs.Decode(r.PathValue(name))
+}
+
+// act runs do, as the signed-in user, on the row the path's id names. A
+// malformed ID is a 404 and do's error is answered as fail does; either
+// way it returns false. On true the caller says where to go next.
+func (s *server) act(w http.ResponseWriter, r *http.Request, do func(ctx context.Context, u, id int64) error) (int64, bool) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return 0, false
+	}
+	if err := do(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return 0, false
+	}
+	return id, true
 }
 
 // pathInt reads a positive integer from the path that isn't one of our

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -165,16 +166,11 @@ func (s *server) collectionDeleteConfirm(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashCollection(ctx, u, id)
+	}); ok {
+		seeOther(w, r, "/collections")
 	}
-	if err := s.store.TrashCollection(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, "/collections")
 }
 
 func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
@@ -208,27 +204,17 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 // entryCollect adds an entry's work to a collection named on the item
 // page, creating the collection (as a series) if it's new.
 func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.CollectEntry(ctx, u, id, r.PostFormValue("name"), "series")
+	}); ok {
+		seeOther(w, r, s.entryURL(id))
 	}
-	if err := s.store.CollectEntry(r.Context(), userID(r), id, r.PostFormValue("name"), "series"); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, s.entryURL(id))
 }
 
 func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.FollowSeries(ctx, u, id, r.PostForm.Get("follow") == "1")
+	}); ok {
+		seeOther(w, r, s.collectionURL(id))
 	}
-	if err := s.store.FollowSeries(r.Context(), userID(r), id, r.PostForm.Get("follow") == "1"); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, s.collectionURL(id))
 }

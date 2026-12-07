@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -312,29 +313,19 @@ func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashEntry(ctx, u, id)
+	}); ok {
+		seeOther(w, r, "/library")
 	}
-	if err := s.store.TrashEntry(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, "/library")
 }
 
 func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.SetBacklog(ctx, u, id, r.PostFormValue("on") == "1")
+	}); ok {
+		redirect(w, r, s.entryURL(id))
 	}
-	if err := s.store.SetBacklog(r.Context(), userID(r), id, r.PostFormValue("on") == "1"); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
@@ -370,29 +361,19 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.SetEntryScore(ctx, u, id, formInt(r.PostForm, "score"))
+	}); ok {
+		redirect(w, r, s.entryURL(id))
 	}
-	if err := s.store.SetEntryScore(r.Context(), userID(r), id, formInt(r.PostForm, "score")); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.AddSeason(ctx, u, id)
+	}); ok {
+		redirect(w, r, s.entryURL(id))
 	}
-	if err := s.store.AddSeason(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, s.entryURL(id))
 }
 
 func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
@@ -411,17 +392,12 @@ func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
 
 // entryStill records "still on it this year" as an activity row.
 func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		year := fuzzy.Date(strconv.Itoa(s.today(r).Year()))
+		return s.store.AddActivity(ctx, u, id, year, "", true)
+	}); ok {
+		redirect(w, r, "/")
 	}
-	year := fuzzy.Date(strconv.Itoa(s.today(r).Year()))
-	if err := s.store.AddActivity(r.Context(), userID(r), id, year, "", true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/")
 }
 
 func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
@@ -520,16 +496,11 @@ func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashActivity(ctx, u, id)
+	}); ok {
+		redirect(w, r, "/")
 	}
-	if err := s.store.TrashActivity(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/")
 }
 
 func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -537,14 +508,9 @@ func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashRecommendation(ctx, u, id)
+	}); ok {
+		redirect(w, r, "/")
 	}
-	if err := s.store.TrashRecommendation(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/")
 }
