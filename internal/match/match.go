@@ -108,7 +108,7 @@ func (m *Matcher) QueueMatches(ctx context.Context, userID int64, pending []stor
 }
 
 // SourcesFor returns the configured sources a type is matched against,
-// in plan order (anime: AnimeSources).
+// in plan order (the review page adds AniList: ReviewSources).
 func (m *Matcher) SourcesFor(typ string) []provider.Source {
 	var out []provider.Source
 	for _, id := range plan[typ].sources {
