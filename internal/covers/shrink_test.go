@@ -24,7 +24,7 @@ func solid(w, h int, c color.Color) *image.NRGBA {
 
 func encodePNG(img image.Image) []byte {
 	var buf bytes.Buffer
-	if err := imagepng.Encode(&buf, img); err != nil {
+	if err := (&imagepng.Encoder{CompressionLevel: imagepng.BestSpeed}).Encode(&buf, img); err != nil {
 		panic(err)
 	}
 	return buf.Bytes()
@@ -333,7 +333,7 @@ func totalAlloc(f func()) uint64 {
 }
 
 // The scaler's buffer grows with the source's height. Without reduce these
-// take 128 MB and 77 MB for it alone.
+// take 32 MB and 77 MB for it alone.
 func TestShrinkBoundsScaler(t *testing.T) {
 	for _, c := range []struct {
 		name         string
@@ -341,7 +341,7 @@ func TestShrinkBoundsScaler(t *testing.T) {
 		limit        uint64
 		cover, thumb image.Point
 	}{
-		{"sliver", 1, 4_000_000, 16 << 20, image.Pt(1, 800), image.Pt(1, 1)},
+		{"sliver", 1, 1_000_000, 8 << 20, image.Pt(1, 800), image.Pt(1, 1)},
 		{"poster", 4000, 6000, 56 << 20, image.Pt(400, 600), image.Pt(160, 240)},
 	} {
 		body := encodePNG(image.NewGray(image.Rect(0, 0, c.w, c.h)))
