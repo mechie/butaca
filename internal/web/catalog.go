@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -241,7 +242,7 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	for i, src := range f.Sources {
 		runs[i] = s.startSearch(r.Context(), src, typ, query)
 	}
-	waitForSearches(r.Context(), runs)
+	waitForSearches(r.Context(), runs, cmp.Or(s.SearchGrace, defaultSearchGrace))
 	found := make([][]provider.Candidate, len(runs))
 	for i, run := range runs {
 		switch {

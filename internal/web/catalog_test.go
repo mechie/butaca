@@ -332,20 +332,21 @@ func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.
 
 func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 	t.Parallel()
+	const grace = 100 * time.Millisecond
 	d := dbtest.Migrated(t)
 	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
 	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{fast, slow}})
+		Sources: []provider.Source{fast, slow}, SearchGrace: grace})
 	// One language: each is its own search, and get would fetch both.
 	c := &client{t: t, h: h, login: alex, lang: "en", ids: testIDs(t, d)}
 
 	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
 	began := time.Now()
 	body := c.get(page)
-	if took := time.Since(began); took > searchGrace+2*time.Second {
+	if took := time.Since(began); took > grace+2*time.Second {
 		t.Errorf("waited %s for the slow provider", took)
 	}
 	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")
