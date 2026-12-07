@@ -14,6 +14,7 @@ import (
 // These endpoints face the internet: a failure inside logs its cause and
 // answers only OAuth's server_error, with nothing about the database.
 func TestServerErrorsHideCause(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",

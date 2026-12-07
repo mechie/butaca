@@ -33,6 +33,7 @@ func count(t *testing.T, n *Nightly) int {
 }
 
 func TestNightly(t *testing.T) {
+	t.Parallel()
 	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
 	n := newNightly(t, &clock)
 
@@ -68,6 +69,7 @@ func TestNightly(t *testing.T) {
 }
 
 func TestNightlyAfterSleep(t *testing.T) {
+	t.Parallel()
 	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
 	n := newNightly(t, &clock)
 	n.Start(t.Context())
@@ -84,6 +86,7 @@ func TestNightlyAfterSleep(t *testing.T) {
 }
 
 func TestNextAfterDST(t *testing.T) {
+	t.Parallel()
 	loc, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +100,7 @@ func TestNextAfterDST(t *testing.T) {
 }
 
 func TestParseClock(t *testing.T) {
+	t.Parallel()
 	if h, m, err := ParseClock("03:30"); err != nil || h != 3 || m != 30 {
 		t.Errorf("got %d:%d %v", h, m, err)
 	}
@@ -108,6 +112,7 @@ func TestParseClock(t *testing.T) {
 }
 
 func TestMirrorCovers(t *testing.T) {
+	t.Parallel()
 	src, dst := t.TempDir(), filepath.Join(t.TempDir(), "covers")
 	write := func(dir, name, body string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {

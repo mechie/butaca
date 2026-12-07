@@ -75,6 +75,7 @@ func runAll(t *testing.T, r *jobs.Runner) {
 }
 
 func TestSync(t *testing.T) {
+	t.Parallel()
 	s, fs, fi, r, u := setup(t)
 	ctx := t.Context()
 	// No Steam ID: nothing scheduled.
@@ -133,6 +134,7 @@ func TestSync(t *testing.T) {
 }
 
 func TestSyncFailures(t *testing.T) {
+	t.Parallel()
 	s, fs, fi, r, u := setup(t)
 	ctx := t.Context()
 	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {

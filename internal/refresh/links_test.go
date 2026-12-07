@@ -39,6 +39,7 @@ func fakeWikidata(t *testing.T) (*wikidata.Linker, *[]string) {
 }
 
 func TestLinks(t *testing.T) {
+	t.Parallel()
 	r, st, d, now := setup(t, nil)
 	linker, queries := fakeWikidata(t)
 	r.Wikidata = linker
@@ -132,6 +133,7 @@ func TestLinks(t *testing.T) {
 
 // Adding an anime from AniList queues a linking run; other adds don't.
 func TestLinksAfterAdd(t *testing.T) {
+	t.Parallel()
 	r, _, _, now := setup(t, nil)
 	linker, _ := fakeWikidata(t)
 	r.Wikidata = linker

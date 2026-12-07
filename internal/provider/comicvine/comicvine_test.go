@@ -43,6 +43,7 @@ func fake(t *testing.T) *Source {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	got, err := s.Search(t.Context(), "comic", "lantern city")
 	if err != nil {
@@ -66,6 +67,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	w, err := s.Fetch(t.Context(), "comic", "4001")
 	if err != nil {
@@ -88,6 +90,7 @@ func TestFetch(t *testing.T) {
 // ComicVine reports errors with HTTP 200: one is never served from the
 // cache, while a missing volume is.
 func TestErrorsNotCached(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

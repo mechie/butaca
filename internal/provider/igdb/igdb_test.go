@@ -76,6 +76,7 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 }
 
 func TestSearchAndToken(t *testing.T) {
+	t.Parallel()
 	s, f := fake(t)
 	got, err := s.Search(t.Context(), "game", `Tide "breaker"`)
 	if err != nil {
@@ -110,6 +111,7 @@ func TestSearchAndToken(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t)
 	w, err := s.Fetch(t.Context(), "game", "7001")
 	if err != nil {
@@ -130,6 +132,7 @@ func TestFetch(t *testing.T) {
 }
 
 func TestSteamGames(t *testing.T) {
+	t.Parallel()
 	s, f := fake(t)
 	apps := make([]int64, 0, 501)
 	for i := range int64(501) {

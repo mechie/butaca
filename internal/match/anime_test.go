@@ -132,6 +132,7 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 }
 
 func TestAnimeBatches(t *testing.T) {
+	t.Parallel()
 	var works []store.ImportedWork
 	for i := range 12 {
 		works = append(works, animeWork("show", fmt.Sprintf("nothing-%d", i), fmt.Sprintf("Nothing %d", i), nil, pass(1, "done", "2020")))
@@ -161,6 +162,7 @@ func TestAnimeBatches(t *testing.T) {
 }
 
 func TestAnimeShowAutoAccepted(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		// Numbered as AniList numbers it: by number.
 		animeWork("show", "star-garden", "Star Garden", nil,
@@ -223,6 +225,7 @@ func TestAnimeShowAutoAccepted(t *testing.T) {
 }
 
 func TestAnimeShowToReview(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		// Season 3 has a title nothing in the chain is like, and AniList
 		// has two seasons: review, with a proposal.
@@ -287,6 +290,7 @@ func TestAnimeShowToReview(t *testing.T) {
 }
 
 func TestAnimePickInReview(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t, func() store.ImportedWork {
 		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
 		w.Hints.Uncertain = true
@@ -375,6 +379,7 @@ func TestAnimePickInReview(t *testing.T) {
 }
 
 func TestAnimeMergesIntoCatalog(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "in_progress", "2021")),
 		animeWork("movie", "star-garden-movie", "Star Garden: The Movie", nil, pass(0, "done", "2021")),
@@ -437,6 +442,7 @@ func TestAnimeMergesIntoCatalog(t *testing.T) {
 }
 
 func TestMapSeasons(t *testing.T) {
+	t.Parallel()
 	ch := anilist.Build(fakeAniList().Entries, 9201, false)
 	keepSeason := func(id int64, n int, title string, passes int) store.KeepSeason {
 		k := store.KeepSeason{WorkID: id, Number: n, Title: title}

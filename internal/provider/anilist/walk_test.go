@@ -180,6 +180,7 @@ func seq(nodes ...node) []node {
 }
 
 func TestWalkStraightChain(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 10, format: "TV", start: "2020-01-05", eps: 12},
 		node{id: 11, format: "TV", start: "2021-04-01", eps: 12},
@@ -202,6 +203,7 @@ func TestWalkStraightChain(t *testing.T) {
 // fetched at either level of relations carrying its own description; a
 // show picked as an entry that isn't a season is described as that entry.
 func TestWalkDescriptions(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 10, format: "TV", start: "2020-01-05"},
 		node{id: 20, format: "MOVIE", start: "2020-09-01"},
@@ -222,6 +224,7 @@ func TestWalkDescriptions(t *testing.T) {
 }
 
 func TestWalkFilmBetweenSeasons(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 10, format: "TV", start: "2020-01-05"},
 		node{id: 20, format: "MOVIE", start: "2020-09-01"},
@@ -237,6 +240,7 @@ func TestWalkFilmBetweenSeasons(t *testing.T) {
 // Story order, not air order: the prequels of the first season to air
 // are films made later, and a season set before it aired after it.
 func TestWalkStoryOrder(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 31, format: "MOVIE", start: "2016-01-08"},
 		node{id: 32, format: "MOVIE", start: "2016-08-19"},
@@ -258,6 +262,7 @@ func TestWalkStoryOrder(t *testing.T) {
 }
 
 func TestWalkBranchAndAsymmetry(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(
 		node{id: 1, format: "TV", start: "2020-01-01", rels: []rel{{"SEQUEL", 2}, {"SEQUEL", 3}}},
 		node{id: 2, format: "TV", start: "2021-01-01", rels: []rel{{"PREQUEL", 1}}},
@@ -273,6 +278,7 @@ func TestWalkBranchAndAsymmetry(t *testing.T) {
 }
 
 func TestWalkRecuts(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(
 		node{id: 1, format: "TV", start: "1986-02-26", eps: 153, rels: []rel{{"SEQUEL", 2}, {"SEQUEL", 5}}},
 		node{id: 2, format: "TV", start: "1989-04-26", eps: 291, rels: []rel{{"PREQUEL", 1}, {"SEQUEL", 3}, {"ALTERNATIVE", 5}}},
@@ -293,6 +299,7 @@ func TestWalkRecuts(t *testing.T) {
 }
 
 func TestWalkIgnoresOtherRelations(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(
 		node{id: 1, format: "TV", start: "2018-04-01", rels: []rel{
 			{"SEQUEL", 2}, {"SIDE_STORY", 50}, {"SPIN_OFF", 51}, {"PARENT", 60}, {"ADAPTATION", 70}, {"CHARACTER", 52},
@@ -317,6 +324,7 @@ func TestWalkIgnoresOtherRelations(t *testing.T) {
 }
 
 func TestWalkAnnouncedAndUnknown(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 1, format: "TV", start: "2023-09-29", eps: 28},
 		node{id: 2, format: "TV", status: "RELEASING", start: "2026-01-16"},
@@ -337,6 +345,7 @@ func TestWalkAnnouncedAndUnknown(t *testing.T) {
 }
 
 func TestWalkStillAiringONA(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 1, format: "ONA", start: "2021-01-01", eps: 10},
 		node{id: 2, format: "ONA", status: "RELEASING", start: "2026-07-01"},
@@ -351,6 +360,7 @@ func TestWalkStillAiringONA(t *testing.T) {
 // A season without a full date goes right after its nearest earlier
 // season in the chain, not by its partial date.
 func TestWalkUndatedAfterPrequel(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(
 		node{id: 1, format: "TV", start: "2020-01-01", rels: []rel{{"SEQUEL", 2}, {"SEQUEL", 4}}},
 		node{id: 2, format: "MOVIE", start: "2020-03-01", rels: []rel{{"PREQUEL", 1}, {"SEQUEL", 3}}},
@@ -362,6 +372,7 @@ func TestWalkUndatedAfterPrequel(t *testing.T) {
 }
 
 func TestWalkCapAndCycles(t *testing.T) {
+	t.Parallel()
 	var nodes []node
 	for i := range 60 {
 		nodes = append(nodes, node{id: int64(100 + i), format: "TV", start: fmt.Sprintf("%d-01-01", 1960+i)})
@@ -383,6 +394,7 @@ func TestWalkCapAndCycles(t *testing.T) {
 }
 
 func TestWalkMissing(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(node{id: 1, format: "TV", start: "2020-01-01", rels: []rel{{"SEQUEL", 2}}})
 	g[2] = node{id: 2, typ: "gone"} // named by 1, not served
 	c, _ := walk(t, g, 1)
@@ -394,6 +406,7 @@ func TestWalkMissing(t *testing.T) {
 }
 
 func TestWalkCachesEntries(t *testing.T) {
+	t.Parallel()
 	g := graph{}.add(seq(
 		node{id: 1, format: "TV", start: "2020-01-01"},
 		node{id: 2, format: "TV", start: "2021-01-01"},

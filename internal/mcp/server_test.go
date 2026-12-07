@@ -115,6 +115,7 @@ func echoServer() *Server {
 }
 
 func TestInitialize(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ requested, want string }{
 		{"2025-11-25", "2025-11-25"},
 		{"2025-06-18", "2025-06-18"},
@@ -145,6 +146,7 @@ func TestInitialize(t *testing.T) {
 }
 
 func TestRoundTrips(t *testing.T) {
+	t.Parallel()
 	c := connect(t, echoServer())
 	c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	// Notifications get no response: the next line answers the ping.
@@ -268,6 +270,7 @@ func TestRoundTrips(t *testing.T) {
 }
 
 func TestServeLastLineWithoutNewline(t *testing.T) {
+	t.Parallel()
 	var out strings.Builder
 	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\r\n" + `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
 	if err := echoServer().Serve(context.Background(), in, &out); err != nil {

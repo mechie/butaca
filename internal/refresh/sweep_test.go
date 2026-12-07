@@ -67,6 +67,7 @@ func TestSweepAiringShows(t *testing.T) {
 // Ended shows in someone's library are fetched again monthly: a cancelled
 // show can come back.
 func TestSweepEndedShows(t *testing.T) {
+	t.Parallel()
 	r, _, d, now := setup(t, &fakeTMDB{})
 	stale := addShow(t, r.Store, d, 211, 40)
 	fresh := addShow(t, r.Store, d, 212, 20)
@@ -173,6 +174,7 @@ func (fakeOpenLibrary) Fetch(_ context.Context, typ, id string) (*provider.Work,
 // Open Library works fetched before Fetch kept the record are fetched
 // again, once.
 func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
+	t.Parallel()
 	r, st, d, _ := setup(t, nil)
 	r.Sources = []provider.Source{fakeOpenLibrary{}}
 	ctx := t.Context()
@@ -208,6 +210,7 @@ func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
 }
 
 func TestSweepSkipsBrokenSource(t *testing.T) {
+	t.Parallel()
 	r, st, d, _ := setup(t, nil)
 	r.Sources = []provider.Source{&brokenTMDB{}}
 	a := addShow(t, st, d, 201, 8)

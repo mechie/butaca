@@ -47,6 +47,7 @@ func (r rewrite) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestDownload(t *testing.T) {
+	t.Parallel()
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/t/p/w500/ok.png":
@@ -119,6 +120,7 @@ func TestDownload(t *testing.T) {
 }
 
 func TestServe(t *testing.T) {
+	t.Parallel()
 	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	os.WriteFile(filepath.Join(filepath.Dir(s.Dir), "secret.jpg"), png, 0o600)
 	name, err := Save(s.Dir, png)
@@ -157,6 +159,7 @@ func TestServe(t *testing.T) {
 }
 
 func TestThumbAndCoverOf(t *testing.T) {
+	t.Parallel()
 	const jpg = "abcdefghijklmnopqrstuvwxyz.jpg"
 	if got := Thumb(jpg); got != "abcdefghijklmnopqrstuvwxyz-t.jpg" {
 		t.Errorf("Thumb(%s) = %s", jpg, got)
@@ -176,6 +179,7 @@ func TestThumbAndCoverOf(t *testing.T) {
 }
 
 func TestRemove(t *testing.T) {
+	t.Parallel()
 	s := New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	name, err := Save(s.Dir, png)
 	if err != nil {
@@ -196,6 +200,7 @@ func TestRemove(t *testing.T) {
 }
 
 func TestPublicIP(t *testing.T) {
+	t.Parallel()
 	for addr, want := range map[string]bool{
 		"93.184.216.34":      true,
 		"2606:2800:220:1::1": true,
@@ -219,6 +224,7 @@ func TestPublicIP(t *testing.T) {
 
 // Podcast artwork may come from any host, but not from a private address.
 func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(png) }))
 	defer srv.Close()
 	s := New(t.TempDir(), "Butaca/test", slog.New(slog.DiscardHandler))
@@ -232,6 +238,7 @@ func TestOpenSourceRefusesPrivateAddresses(t *testing.T) {
 }
 
 func TestPreview(t *testing.T) {
+	t.Parallel()
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/t/p/w500/ok.png" {
 			w.Write(png)
@@ -254,6 +261,7 @@ func TestPreview(t *testing.T) {
 // However many hosts are involved, two images at a time are in memory.
 // Others wait without holding a body, for as long as their context allows.
 func TestSlots(t *testing.T) {
+	t.Parallel()
 	arrived := make(chan struct{}, 8)
 	proceed := make(chan struct{})
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +302,7 @@ func TestSlots(t *testing.T) {
 // none while it's there; one of unknown size counts as maxBytes, and one
 // over it isn't read.
 func TestBodyBudget(t *testing.T) {
+	t.Parallel()
 	big := append(bytes.Clone(png), make([]byte, provider.MaxBodyBytes)...)
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -339,6 +348,7 @@ func TestBodyBudget(t *testing.T) {
 
 // A host that hangs gives its slot up rather than blocking every other cover.
 func TestSlotHold(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	defer close(release)
 	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
@@ -363,6 +373,7 @@ func TestSlotHold(t *testing.T) {
 // dialer then refuses private addresses wherever the redirect leads
 // (TestOpenSourceRefusesPrivateAddresses).
 func TestCheckOpenRedirect(t *testing.T) {
+	t.Parallel()
 	req := func(u string) *http.Request {
 		r, err := http.NewRequest(http.MethodGet, u, nil)
 		if err != nil {

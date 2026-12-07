@@ -76,6 +76,7 @@ func wantLines(t *testing.T, got string, want ...string) {
 }
 
 func TestFindUser(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	if u, err := FindUser(t.Context(), d, "ROBIN@example.com"); err != nil || u.ID != 2 || u.DisplayName != "Robin" {
 		t.Errorf("by login: %+v %v", u, err)
@@ -89,6 +90,7 @@ func TestFindUser(t *testing.T) {
 }
 
 func TestSearchLibrary(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -132,6 +134,7 @@ func TestSearchLibrary(t *testing.T) {
 }
 
 func TestEntry(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -164,6 +167,7 @@ func TestEntry(t *testing.T) {
 }
 
 func TestYearSummary(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -189,6 +193,7 @@ func TestYearSummary(t *testing.T) {
 }
 
 func TestPerson(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -222,6 +227,7 @@ func TestPerson(t *testing.T) {
 }
 
 func TestBacklog(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	got := call(t, l, "backlog", `{"type":"game"}`, false)
@@ -241,6 +247,7 @@ func TestBacklog(t *testing.T) {
 // The task tools never show another user's rows: Robin shares works and a
 // person's name with Alex.
 func TestUserScoping(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "robin@example.com")
 	if got := call(t, l, "search_library", `{}`, false); got != "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\n18\tNorthbound\tmovie\t2024\tdone\t2\t2024\t\n1 entries.\n" {
@@ -269,6 +276,7 @@ func TestUserScoping(t *testing.T) {
 }
 
 func TestQuery(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -312,6 +320,7 @@ func TestQuery(t *testing.T) {
 // Nothing reaching the query tool can write to the database, change its
 // settings or reach another file.
 func TestQueryReadOnly(t *testing.T) {
+	t.Parallel()
 	path, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	dir := filepath.Dir(path)
@@ -373,6 +382,7 @@ func TestQueryReadOnly(t *testing.T) {
 
 // The library over the protocol, end to end.
 func TestLibraryServer(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	c := connect(t, library(t, d, "alex@example.com").NewServer("test"))
 	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
@@ -398,6 +408,7 @@ func TestLibraryServer(t *testing.T) {
 // TestTitlesInUserLanguage: titles follow the user's language setting,
 // and a title in any language finds the entry.
 func TestTitlesInUserLanguage(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	if l.User.Lang != "" {
@@ -426,6 +437,7 @@ func TestTitlesInUserLanguage(t *testing.T) {
 // TestOpaqueIDs: with a codec (remote MCP), the tools show and take
 // opaque IDs, and a plain row ID is refused.
 func TestOpaqueIDs(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	ids, err := pid.Load(t.Context(), d)
