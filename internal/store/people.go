@@ -230,6 +230,14 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 			return invalid("merge", "error.merge_notes_long")
 		}
 		stmts := []string{
+			`UPDATE recommendations AS i SET
+				date = CASE WHEN i.date IS NULL OR f.date < i.date THEN f.date ELSE i.date END,
+				note = CASE WHEN coalesce(i.note, '') = '' THEN f.note
+					WHEN coalesce(f.note, '') IN ('', i.note) THEN i.note ELSE i.note || char(10) || f.note END,
+				updated_at = ` + nowSQL + `
+				FROM recommendations AS f WHERE f.entry_id = i.entry_id AND f.person_id = :from AND i.person_id = :into
+				AND f.deleted_at IS NULL AND i.deleted_at IS NULL
+				AND (coalesce(f.date, '') <> coalesce(i.date, '') OR coalesce(f.note, '') <> coalesce(i.note, ''))`,
 			`UPDATE recommendations SET person_id = :into, updated_at = ` + nowSQL + ` WHERE person_id = :from
 				AND entry_id NOT IN (SELECT entry_id FROM recommendations WHERE person_id = :into AND deleted_at IS NULL)`,
 			`INSERT OR IGNORE INTO pass_people (pass_id, person_id) SELECT pass_id, :into FROM pass_people WHERE person_id = :from`,

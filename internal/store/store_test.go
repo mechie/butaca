@@ -251,8 +251,9 @@ func TestAliasesAndMerge(t *testing.T) {
 	check(t, s.AddRecommendation(ctx, u, e2, "Jordn", "", "", ""))
 	must[int64](t)(s.AddPass(ctx, u, e2, PassInput{Status: "done", Companions: []string{"Jordn"}}))
 	// Both recommended Northbound and played the same game, which only
-	// the duplicate won; the duplicate has notes.
-	check(t, s.AddRecommendation(ctx, u, e, "Jordn", "", "", ""))
+	// the duplicate won; the duplicate has notes, and its recommendation
+	// a note and a date.
+	check(t, s.AddRecommendation(ctx, u, e, "Jordn", "", "Said the ending lands.", "2023"))
 	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
 	play := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Played: true, Others: []string{"Jordan", "Jordn"}, Winners: []string{"Jordn"}}))
 	check(t, s.UpdatePerson(ctx, u, dup, "Jordn", "Met at the film club.", nil))
@@ -264,8 +265,13 @@ func TestAliasesAndMerge(t *testing.T) {
 		t.Errorf("merge preview into itself: %v", err)
 	}
 	check(t, s.MergePeople(ctx, u, jordan, dup))
-	if recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e)); len(recs) != 2 {
+	recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e))
+	if len(recs) != 2 {
 		t.Errorf("Northbound's recommendations after merge %+v, want Jordan once and the podcast", recs)
+	}
+	if i := slices.IndexFunc(recs, func(r Recommendation) bool { return r.PersonID == jordan }); i < 0 ||
+		recs[i].Note != "Said the ending lands." || recs[i].Date != "2023" {
+		t.Errorf("Jordan's recommendation after merge %+v, want the duplicate's note and date", recs)
 	}
 	var left, won int
 	check(t, s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM play_players WHERE person_id = ?),
