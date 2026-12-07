@@ -52,20 +52,15 @@ Not yet: Catalan descriptions, a CSV import.
 
 ```
 butaca serve        run the app (applies pending migrations first)
-butaca migrate      apply pending migrations
+butaca sql QUERY    run one read-only query and print the rows
+butaca mcp          serve the library read-only to Claude (MCP over stdio)
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
-butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot, -timeout D (30s)
-butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Claude (MCP over stdio); -timeout 10s
-butaca mcp grants [-all] [-db FILE]   list remote MCP connections (OAuth grants) of every user
-butaca mcp revoke [-db FILE] ID       end one at once
-butaca restore [-force] FILE  replace the database with a snapshot (app must be stopped; -force after a crash)
-butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
-butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
-butaca import antennapod -rollback -login L    trash what AntennaPod imports added
-butaca export -login L [-format json|csv] [-o FILE] [-db FILE]  L's data as JSON, or a zip of one CSV per table
-butaca healthcheck  exit 0 if the running app reports healthy
-butaca version
+butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
 ```
+
+`butaca help` lists every command, flag and environment variable;
+`butaca <command> -h` explains one command.
 
 In the container: `docker exec butaca butaca sql "SELECT * FROM v_library"`.
 [`docs/schema.md`](docs/schema.md) describes the tables and views, with
@@ -164,9 +159,7 @@ people's photos go there too, as 320 px squares.
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
 | `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
 | `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (the compose setup), or `host:port`. Anything that can connect can claim any login, so a TCP port beyond loopback is refused. |
-| `BUTACA_INSECURE_TCP` | (off) | `1` lets `BUTACA_ADDR` be a TCP port beyond loopback anyway, with a warning at startup. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
-| `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
@@ -177,18 +170,15 @@ people's photos go there too, as 320 px squares.
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |
 | `BGG_TOKEN` | (none) | BoardGameGeek application token (boardgamegeek.com/applications); enables board game search. |
 | `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
-| `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
-| `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
-| `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
-| `BUTACA_OPENLIBRARY_API_BASE` | `https://openlibrary.org` | Where Open Library is; only the browser tests change it, to a closed local address. |
-| `BUTACA_WIKIDATA_API_BASE` | `https://query.wikidata.org/sparql` | Where Wikidata's query service is (it links anime to TMDB; no key, always on); only the browser tests change it, to a closed local address. |
 | `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
 | `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
 | `BUTACA_MCP_LOGINS` | (none) | Comma-separated logins that may connect remotely; each must also be in `BUTACA_ALLOWED_LOGINS`. Empty: nobody. |
 | `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth redirect URIs clients may register: Claude's callback. |
 
-A type without a configured provider is added by hand.
+A type without a configured provider is added by hand. `butaca help`
+lists the rest: `BUTACA_LOG_LEVEL`, `BUTACA_INSECURE_TCP`, and the
+provider addresses only tests change.
 
 ## Security model
 
