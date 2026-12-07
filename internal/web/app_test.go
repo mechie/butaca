@@ -493,6 +493,8 @@ func TestDoneSheet(t *testing.T) {
 		"companions", "Sam", "score", "7", "hours", "3", "completion", "beaten", "platform", "PC"))
 	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
 	edit := strings.TrimSuffix(finish, "/finish") + "/edit"
+	contains(t, "log sheet while it's under way", c.get(e+"/log?status=done"), `<a class="notice" href="`+finish+`?back=`+e+`">`,
+		"You&#39;re on this now — finish it")
 	contains(t, "done sheet", c.get(finish+"?back=/"), `data-people="with" value="Sam"`, `value="7" aria-pressed="true"`,
 		`placeholder="Hours" value="3"`, `name="completion" value="beaten" checked`, `name="completion" value=""`,
 		`href="`+edit+`?back=%2f"`)
