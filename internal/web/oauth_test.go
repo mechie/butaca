@@ -16,6 +16,7 @@ import (
 // The consent page and the Settings section render in both languages;
 // the whole flow is tested end to end in internal/remote.
 func TestConsentAndConnectionsPages(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	now := func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
 	auth, err := oauth.New(oauth.Config{

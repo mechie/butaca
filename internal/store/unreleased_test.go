@@ -22,6 +22,7 @@ func unreleased(seasons []Work) []bool {
 // A TMDB season with no air date or no episodes isn't out, whatever its
 // date; once a refresh brings both, it is, dated.
 func TestUnreleasedTMDBSeasons(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -73,6 +74,7 @@ func TestUnreleasedTMDBSeasons(t *testing.T) {
 // An AniList season is unreleased while its walk says NOT_YET_RELEASED,
 // dated or not.
 func TestUnreleasedAniListSeasons(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

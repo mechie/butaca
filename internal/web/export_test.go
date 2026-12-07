@@ -12,6 +12,7 @@ import (
 )
 
 func TestExport(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "settings", c.get("/settings"), `href="/export/json"`, `href="/export/csv"`)
 

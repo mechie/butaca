@@ -31,6 +31,7 @@ func seriesLinks(t *testing.T, s *Store, collectionID int64) []seriesLink {
 }
 
 func TestApplySeries(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "a@example.com")

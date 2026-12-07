@@ -20,6 +20,7 @@ import (
 // its entries; the user's own collection of it doesn't. The entries the
 // user hasn't added open Add's sheet, whose buttons add them from here.
 func TestSharedSeries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
@@ -87,6 +88,7 @@ func TestSharedSeries(t *testing.T) {
 // entry, Skip and Stop following take the series away, its page follows
 // it again.
 func TestInboxSeries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}

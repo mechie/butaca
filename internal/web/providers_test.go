@@ -20,6 +20,7 @@ func testWork(t *testing.T, typ, ids string) store.Work {
 }
 
 func TestSourceFor(t *testing.T) {
+	t.Parallel()
 	work := func(typ, ids string) store.Work { return testWork(t, typ, ids) }
 	cases := []struct {
 		w    store.Work
@@ -55,6 +56,7 @@ func TestSourceFor(t *testing.T) {
 }
 
 func TestAlsoOn(t *testing.T) {
+	t.Parallel()
 	work := func(typ, ids, links string) store.Work {
 		w := testWork(t, typ, ids)
 		if err := json.Unmarshal([]byte(links), &w.Links); err != nil {
@@ -103,6 +105,7 @@ func TestAlsoOn(t *testing.T) {
 // A description is read from the stored snapshot whether or not its
 // provider is configured now (here, none is).
 func TestDescriptionWithoutSource(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", IDs: testIDs(t, d)})
@@ -123,6 +126,7 @@ func TestDescriptionWithoutSource(t *testing.T) {
 }
 
 func TestSeriesURL(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		c    store.Collection
 		want string

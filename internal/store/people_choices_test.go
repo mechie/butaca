@@ -6,6 +6,7 @@ import (
 )
 
 func TestPeopleChoices(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

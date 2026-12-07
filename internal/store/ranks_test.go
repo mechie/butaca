@@ -10,6 +10,7 @@ import (
 )
 
 func TestYearRanking(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -151,6 +152,7 @@ func TestYearRanking(t *testing.T) {
 // mean of its seasons; elsewhere a show is the mean of its seasons' latest
 // scores.
 func TestYearScores(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

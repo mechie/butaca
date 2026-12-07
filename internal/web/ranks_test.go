@@ -8,6 +8,7 @@ import (
 )
 
 func TestYearRanking(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	ids := map[string]string{} // title → entry ID
 	for _, b := range []struct{ title, score string }{{"Amber Lines", "6"}, {"Brass Tide", "9"}, {"Cold Lantern", "7"}} {

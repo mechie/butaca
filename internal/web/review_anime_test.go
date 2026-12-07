@@ -31,6 +31,7 @@ func animeShow(key, title string, uncertain bool, titles map[int]string, seasons
 }
 
 func TestReviewAnimeShow(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
@@ -166,6 +167,7 @@ func TestReviewAnimeShow(t *testing.T) {
 // search doesn't settle, waits in review offering AniList only, or
 // keeping it on TMDB.
 func TestReviewAnimeOnTMDB(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}

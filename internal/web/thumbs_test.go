@@ -39,6 +39,7 @@ func (manySource) Fetch(ctx context.Context, typ, id string) (*provider.Work, er
 }
 
 func TestSearchPagesAndPictures(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
 		Sources: []provider.Source{manySource{}}, Covers: covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))})

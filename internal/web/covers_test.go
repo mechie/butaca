@@ -17,6 +17,7 @@ import (
 )
 
 func TestCoverOnlyForItsEntries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
@@ -82,6 +83,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 // A cover's width and height go on its img, so the page doesn't shift
 // when it loads.
 func TestCoverSizeOnEntry(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
@@ -113,6 +115,7 @@ func TestCoverSizeOnEntry(t *testing.T) {
 // A collection's hand casts its front cover's tint, or its type's colour
 // when the front is a ticket.
 func TestCollectionHandTint(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))

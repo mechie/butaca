@@ -31,6 +31,7 @@ const growBy = 60
 // larger than the demo's, would feel on every visit. Counting statements,
 // unlike timing, doesn't flake.
 func TestPagesDontScaleWithLibrary(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("seeds the demo library")
 	}

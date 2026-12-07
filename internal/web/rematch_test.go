@@ -7,6 +7,7 @@ import (
 )
 
 func TestRematch(t *testing.T) {
+	t.Parallel()
 	alex, robin, d := newCatalogClient(t, &fakeSource{})
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
 	alex.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "7"))

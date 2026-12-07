@@ -15,6 +15,7 @@ import (
 // is marked hidden, and every operation on those tables, and every field
 // shown, has its words in the catalogs (whose parity another test checks).
 func TestHistoryInWords(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	p := i18n.For(i18n.Default)
 	need := func(id string) {
@@ -89,6 +90,7 @@ func TestHistoryInWords(t *testing.T) {
 
 // A change reads as words, with values the way the app shows them.
 func TestDescribeChange(t *testing.T) {
+	t.Parallel()
 	p := i18n.For(i18n.Default)
 	l := describeChange(p, store.Change{ID: 7, Table: "passes", Op: "update", Undoable: true, Fields: []store.FieldChange{
 		{Field: "score", Before: "7", After: "9"},

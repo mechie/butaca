@@ -6,6 +6,7 @@ import (
 )
 
 func TestFoldTitle(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"The Lighthouse":        "lighthouse",
 		"L'Ombra del Vent":      "ombra del vent",
@@ -23,6 +24,7 @@ func TestFoldTitle(t *testing.T) {
 }
 
 func TestSimilar(t *testing.T) {
+	t.Parallel()
 	s, ctx := newStore(t), t.Context()
 	user := func(login string) int64 {
 		t.Helper()

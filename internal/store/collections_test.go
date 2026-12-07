@@ -7,6 +7,7 @@ import (
 )
 
 func TestCollections(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -82,6 +83,7 @@ func TestCollections(t *testing.T) {
 }
 
 func TestCollectEntry(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")

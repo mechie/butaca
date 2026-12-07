@@ -14,6 +14,7 @@ import (
 )
 
 func TestInboxNewSeasons(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
@@ -92,6 +93,7 @@ func TestInboxNewSeasons(t *testing.T) {
 }
 
 func TestHead(t *testing.T) {
+	t.Parallel()
 	rows := []int{1, 2, 3, 4, 5}
 	if got := head(rows, inboxPreview); len(got) != inboxPreview {
 		t.Errorf("head of 5: %v", got)

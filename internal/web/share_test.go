@@ -84,6 +84,7 @@ func shareGet(c *client, q url.Values) (string, string) {
 }
 
 func TestShareManifest(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	var m struct {
 		ShareTarget struct {
@@ -101,6 +102,7 @@ func TestShareManifest(t *testing.T) {
 }
 
 func TestShareRecognized(t *testing.T) {
+	t.Parallel()
 	src := &shareSource{}
 	alexC, d := newShareClient(t, src)
 	robin := alexC.as("robin@example.com")
@@ -203,6 +205,7 @@ func TestShareRecognized(t *testing.T) {
 }
 
 func TestShareUnrecognized(t *testing.T) {
+	t.Parallel()
 	src := &shareSource{}
 	c, d := newShareClient(t, src)
 
@@ -280,6 +283,7 @@ func (b *bggSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, 
 // With BGG configured, a BoardGameGeek link is a known work. A custom
 // work that kept the same BGG ID (added by hand) stays its owner's.
 func TestShareBGG(t *testing.T) {
+	t.Parallel()
 	src := &bggSource{}
 	alexC, d := newShareClient(t, src)
 	robin := alexC.as("robin@example.com")
@@ -364,6 +368,7 @@ func fakeWikidata(t *testing.T) (*wikidata.Linker, *int) {
 // An anime shared as a TMDB link is offered as AniList's show, through
 // Wikidata; other TMDB links don't ask Wikidata.
 func TestShareAnimeFromTMDB(t *testing.T) {
+	t.Parallel()
 	linker, queries := fakeWikidata(t)
 	al := &aniListShows{}
 	c, d := newShareClientWith(t, linker, &animeTMDB{}, al)

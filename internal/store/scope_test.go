@@ -39,6 +39,7 @@ var unscoped = map[string]string{
 // TestStoreMethodsTakeUserID checks CLAUDE.md's rule that every store
 // method takes the user ID, with unscoped as the exceptions.
 func TestStoreMethodsTakeUserID(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	files, err := os.ReadDir(".")
 	if err != nil {

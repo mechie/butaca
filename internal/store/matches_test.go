@@ -53,6 +53,7 @@ func entryPasses(t *testing.T, s *Store, entryID int64) []passRow {
 }
 
 func TestQueueImportMatches(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
@@ -119,6 +120,7 @@ func TestQueueImportMatches(t *testing.T) {
 }
 
 func TestAcceptMatchInPlace(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")
@@ -191,6 +193,7 @@ func TestAcceptMatchInPlace(t *testing.T) {
 }
 
 func TestAcceptMatchMerges(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
@@ -261,6 +264,7 @@ func TestAcceptMatchMerges(t *testing.T) {
 }
 
 func TestChangeWorkType(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")
