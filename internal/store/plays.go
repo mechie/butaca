@@ -164,32 +164,3 @@ func (s *Store) TrashPlay(ctx context.Context, userID, id int64) (entryID int64,
 	}
 	return entryID, mustAffect(s.DB.ExecContext(ctx, `UPDATE plays SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id))
 }
-
-// PlayStats is a board game's record in one year.
-type PlayStats struct {
-	EntryID int64
-	Plays   int
-	Decided int // plays that were won or lost (not unfinished)
-	Wins    int
-}
-
-// YearPlays returns each board game's plays and wins in a year.
-func (s *Store) YearPlays(ctx context.Context, userID int64, year int) (map[int64]PlayStats, error) {
-	rows, err := queryList(ctx, s.DB, func(r scanner) (PlayStats, error) {
-		var p PlayStats
-		return p, r.Scan(&p.EntryID, &p.Plays, &p.Decided, &p.Wins)
-	}, `SELECT pl.entry_id, count(*), count(*) FILTER (WHERE pl.outcome IS NOT 'unfinished'),
-		sum(CASE pl.outcome WHEN 'coop_win' THEN 1 WHEN 'coop_loss' THEN 0 WHEN 'unfinished' THEN 0
-			ELSE coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0) END)
-		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
-		WHERE e.user_id = ? AND pl.deleted_at IS NULL AND pl.year = ?
-		GROUP BY pl.entry_id`, userID, year)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64]PlayStats{}
-	for _, r := range rows {
-		out[r.EntryID] = r
-	}
-	return out, nil
-}

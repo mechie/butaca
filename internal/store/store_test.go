@@ -601,7 +601,7 @@ func TestPlays(t *testing.T) {
 	if p := plays[3]; p.Players[0].Score != 82 || p.Players[0].Winner != true {
 		t.Errorf("first play %+v", p.Players)
 	}
-	stats := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))
+	stats := yearGames(t, s, u, 2026)
 	if st := stats[game]; st.Plays != 4 || st.Wins != 2 {
 		t.Errorf("2026 stats %+v", st)
 	}
@@ -612,13 +612,13 @@ func TestPlays(t *testing.T) {
 	if _, err := s.TrashPlay(ctx, u, coop); err != nil {
 		t.Fatal(err)
 	}
-	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 3 || st.Wins != 1 {
+	if st := yearGames(t, s, u, 2026)[game]; st.Plays != 3 || st.Wins != 1 {
 		t.Errorf("after trashing: %+v", st)
 	}
 	check(t, s.Restore(ctx, u, "play", coop))
 	// An unfinished play counts as a play, but not toward the win rate.
 	unfinished := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2026-05-01", Outcome: "unfinished", Played: true, IWon: true}))
-	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 5 || st.Decided != 4 || st.Wins != 2 {
+	if st := yearGames(t, s, u, 2026)[game]; st.Plays != 5 || st.Decided != 4 || st.Wins != 2 {
 		t.Errorf("with an unfinished play: %+v", st)
 	}
 	if ps := must[[]Play](t)(s.Plays(ctx, u, game)); ps[0].ID != unfinished || ps[0].Won() {
@@ -663,4 +663,14 @@ func TestLiveEventDetails(t *testing.T) {
 	if n != 1 {
 		t.Error("empty details stored as an object")
 	}
+}
+
+// yearGames is each board game's record in a year, by entry.
+func yearGames(t *testing.T, s *Store, userID int64, year int) map[int64]WinRate {
+	t.Helper()
+	out := map[int64]WinRate{}
+	for _, g := range must[BoardGames](t)(s.BoardGames(t.Context(), userID, year)).Games {
+		out[g.EntryID] = g.WinRate
+	}
+	return out
 }
