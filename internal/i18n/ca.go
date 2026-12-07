@@ -30,7 +30,6 @@ var ca = map[string]string{
 	"action.log":            "Apunta",
 	"action.log_it":         "Apunta-ho",
 	"action.pause":          "Posa en pausa",
-	"action.change":         "Canvia",
 	"action.resume":         "Reprèn",
 	"action.start_again":    "Torna a començar",
 	"action.log_another":    "Apunta'n un altre",
@@ -211,7 +210,6 @@ var ca = map[string]string{
 	"seasons.rewatch.other": "Repetida ×%d",
 	"seasons.progress":      "%d/%d temporades",
 
-	"passes.title":              "Historial",
 	"action.add_plus":           "+ Afegeix",
 	"activity.add_chip":         "+ Any",
 	"recommendations.add_chip":  "+ Recomanat per",
@@ -318,7 +316,6 @@ var ca = map[string]string{
 
 	"finish.title":         "Acabat",
 	"finish.pick_score":    "Què t'ha semblat?",
-	"finish.no_score":      "Sense puntuació",
 	"finish.no_score_long": "Desa sense puntuació",
 	"finish.date":          "Acabat el",
 	"finish.hours":         "Hores",
@@ -357,11 +354,9 @@ var ca = map[string]string{
 	"rate.none":            "No hi ha res acabat que coincideixi amb aquests filtres.",
 	"rate.rescore":         "Inclou els puntuats",
 	"rate.unscored_only":   "Sense puntuació",
-	"rate.start":           "Puntua'ls",
 	"rate.year_link":       "Puntua aquest any",
 
 	"recommendations.title":          "Recomanat per",
-	"recommendations.add":            "Afegeix una recomanació",
 	"recommendations.people":         "Persones",
 	"recommendations.free_text":      "O una altra cosa",
 	"recommendations.free_text_hint": "un pòdcast, un premi…",
@@ -390,7 +385,6 @@ var ca = map[string]string{
 	"tags.placeholder":           "Etiqueta nova",
 
 	"activity.title": "També comptat a",
-	"activity.add":   "Afegeix una data",
 	"activity.date":  "Quan",
 
 	"library.title":            "Biblioteca",
@@ -414,9 +408,6 @@ var ca = map[string]string{
 	"library.repeated":         "Consumit més d'un cop",
 	"library.open_seasons":     "Una temporada començada i sense acabar",
 	"library.sort":             "Ordena per",
-	"library.order":            "Ordre",
-	"library.desc":             "Més alt / més recent primer",
-	"library.asc":              "Més baix / més antic primer",
 	"library.count.one":        "%d títol",
 	"library.count.other":      "%d títols",
 	"library.show.one":         "Mostra %d títol",
@@ -686,7 +677,6 @@ var ca = map[string]string{
 	"share.open":                "Obre-ho",
 	"share.save_recommendation": "Desa la recomanació",
 	"share.not_this":            "No és aquest? Cerca-ho",
-	"share.from":                "Compartit:",
 	"share.pick":                "Aquest",
 
 	"sort.rank":                  "El meu rànquing",
@@ -911,7 +901,6 @@ var ca = map[string]string{
 	// Whole-show passes
 	"whole.watched.one":   "Vista una vegada",
 	"whole.watched.other": "Vista %d vegades",
-	"whole.span":          "%s – %s",
 	"split.title":         "Divideix en temporades",
 	"split.which":         "Quines temporades va incloure aquesta vegada?",
 	"split.hint":          "Cada temporada que triïs tindrà la seva vegada, amb aquestes dates, puntuació, companyia i notes.",
