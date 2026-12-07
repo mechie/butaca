@@ -14,49 +14,68 @@ import (
 
 const usage = `usage: butaca <command> [flags]
 
-commands:
+commands (butaca <command> -h tells more):
   serve        run the app (applies pending migrations first)
   migrate      apply pending migrations
   snapshot     write a verified snapshot to the backup folder and prune old ones
-  sql QUERY    run one read-only query and print the result
-  mcp          serve the library read-only to an MCP client over stdio
-  mcp grants   list remote MCP connections (OAuth grants); mcp revoke ID ends one
-  restore FILE replace the database with a snapshot (app must be stopped)
-  import antennapod ...  podcast history from an AntennaPod backup (butaca import antennapod -h)
-  export -login L [-format json|csv] [-o FILE]  write one user's data as JSON or a zip of CSVs
+  sql [-json] [-db FILE] [-timeout D] QUERY
+               run one read-only statement and print the rows (-timeout 30s)
+  mcp [-login L] [-db FILE] [-timeout D]
+               serve L's library read-only to an MCP client over stdio (-timeout 10s)
+  mcp grants [-all] [-db FILE]
+               list remote MCP connections (OAuth grants) of every user
+  mcp revoke [-db FILE] ID
+               end one grant at once (its tokens stop working)
+  restore [-force] FILE
+               replace the database with a snapshot (app must be stopped;
+               -force after a crash)
+  import antennapod -plan BACKUP
+               what an AntennaPod backup says: podcasts, years, status (JSON)
+  import antennapod -login L [-dry-run] BACKUP
+               import L's podcast history from it
+  import antennapod -rollback -login L
+               trash what AntennaPod imports added
+  export -login L [-format json|csv] [-o FILE] [-db FILE]
+               L's data as JSON, or a zip of one CSV per table
   healthcheck  exit 0 if the running app reports healthy
   version      print the version
 
 environment:
-  BUTACA_DATA_DIR        database folder (default /data)
+  BUTACA_DATA_DIR        database and covers folder (default /data)
   BUTACA_BACKUP_DIR      snapshot folder (default /backups)
   BUTACA_ADDR            listen address: unix:/path or host:port (default 127.0.0.1:8080;
                          the image's is unix:/run/butaca/butaca.sock)
   BUTACA_INSECURE_TCP    1 to allow a BUTACA_ADDR beyond loopback, which lets anyone who
                          can connect sign in as any login (default: refused)
-  BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in
+  BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in (default: none)
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
                          only /mcp and the OAuth routes, for a Funnel sidecar
-  BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net)
-  BUTACA_APP_URL         the app's tailnet origin (https://butaca.<tailnet>.ts.net), for consent
+  BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net);
+                         required with BUTACA_MCP_ADDR
+  BUTACA_APP_URL         the app's tailnet origin (https://butaca.<tailnet>.ts.net), where
+                         users consent; required with BUTACA_MCP_ADDR, not BUTACA_MCP_URL
   BUTACA_MCP_LOGINS      comma-separated logins (also in BUTACA_ALLOWED_LOGINS) that may
                          connect remotely (default: none)
   BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs clients may register
                          (default https://claude.ai/api/mcp/auth_callback)
-  BUTACA_LOG_LEVEL       debug, info, warn or error (default info)
+  BUTACA_LOG_LEVEL       debug, info, warn or error (default info); debug also logs
+                         successful health checks
   TZ                     time zone for snapshot names and schedule, and imported dates
+                         (default UTC)
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
-  TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB)
-  BUTACA_TMDB_MAX_AGE_DAYS  days TMDB data may be kept before it must be refreshed
-                         or dropped (default 180; 0 = no limit). TMDB's terms allow
-                         at most 6 months: more than ~180, or 0, breaks them.
+  TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB v4 read token)
+  BUTACA_TMDB_MAX_AGE_DAYS  days TMDB data may be kept (default 180; 0 = no limit). Works
+                         are re-fetched 30 days before; what couldn't be refreshed in time
+                         is dropped (never your entries). TMDB's terms allow at most
+                         6 months: more than ~180, or 0, breaks them.
   HARDCOVER_API_KEY      enables book search on Hardcover (Open Library and AniList need no key)
-  IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via Twitch)
+  IGDB_CLIENT_ID, IGDB_CLIENT_SECRET  enable game search (IGDB, via a Twitch app)
   COMICVINE_API_KEY      enables Western comics search (ComicVine)
   PODCASTINDEX_API_KEY, PODCASTINDEX_API_SECRET  enable podcast search
   BGG_TOKEN              enables board game search (BoardGameGeek app token)
-  STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings)
+  STEAM_API_KEY          enables the Steam sync (each user sets their Steam ID in Settings;
+                         with IGDB, owned games are matched to it by app ID)
   BUTACA_STEAM_API_BASE  Steam Web API base URL (default https://api.steampowered.com; for tests)
   BUTACA_TMDB_API_BASE   TMDB API base URL (default https://api.themoviedb.org/3; for tests)
   BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
