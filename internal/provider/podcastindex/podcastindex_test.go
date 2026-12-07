@@ -31,7 +31,10 @@ func fake(t *testing.T) *Source {
 		case r.URL.Path == "/podcasts/byfeedid" && r.URL.Query().Get("id") == "5001":
 			file = "feed_5001.json"
 		}
-		b, _ := os.ReadFile("testdata/" + file)
+		b, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)

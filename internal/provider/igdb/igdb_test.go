@@ -50,7 +50,10 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 				w.Write([]byte("[]"))
 				return
 			}
-			data, _ := os.ReadFile("testdata/" + file)
+			data, err := os.ReadFile("testdata/" + file)
+			if err != nil {
+				t.Error(err)
+			}
 			w.Write(data)
 		case "/v4/external_games":
 			if r.Header.Get("Authorization") != "Bearer "+f.valid.Load().(string) {
@@ -59,7 +62,10 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 			}
 			b, _ := io.ReadAll(r.Body)
 			f.queries = append(f.queries, string(b))
-			data, _ := os.ReadFile("testdata/external_games.json")
+			data, err := os.ReadFile("testdata/external_games.json")
+			if err != nil {
+				t.Error(err)
+			}
 			w.Write(data)
 		default:
 			http.NotFound(w, r)

@@ -30,7 +30,10 @@ func fake(t *testing.T) (*Linker, *[]string) {
 		case strings.Contains(q, `wdt:P4983 "5001"`):
 			file = "show.json"
 		}
-		data, _ := os.ReadFile("testdata/" + file)
+		data, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Header().Set("Content-Type", "application/sparql-results+json")
 		w.Write(data)
 	}))

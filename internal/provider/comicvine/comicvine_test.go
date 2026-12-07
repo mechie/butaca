@@ -29,7 +29,10 @@ func fake(t *testing.T) *Source {
 		case r.URL.Path == "/volume/4050-4001/":
 			file = "volume_4001.json"
 		}
-		b, _ := os.ReadFile("testdata/" + file)
+		b, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
@@ -101,10 +104,16 @@ func TestErrorsNotCached(t *testing.T) {
 				w.Write([]byte(`{"error":"Invalid API Key","status_code":100,"results":[]}`))
 				return
 			}
-			b, _ := os.ReadFile("testdata/volume_4001.json")
+			b, err := os.ReadFile("testdata/volume_4001.json")
+			if err != nil {
+				t.Error(err)
+			}
 			w.Write(b)
 		default:
-			b, _ := os.ReadFile("testdata/not_found.json")
+			b, err := os.ReadFile("testdata/not_found.json")
+			if err != nil {
+				t.Error(err)
+			}
 			w.Write(b)
 		}
 	}))

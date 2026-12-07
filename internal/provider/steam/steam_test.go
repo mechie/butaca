@@ -42,7 +42,10 @@ func fake(t *testing.T) *API {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		b, _ := os.ReadFile(file)
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)

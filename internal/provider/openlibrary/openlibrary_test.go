@@ -15,7 +15,10 @@ func fake(t *testing.T) *Source {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/works/OL1001W.json" {
-			b, _ := os.ReadFile("testdata/work.json")
+			b, err := os.ReadFile("testdata/work.json")
+			if err != nil {
+				t.Error(err)
+			}
 			w.Write(b)
 			return
 		}
@@ -33,7 +36,10 @@ func fake(t *testing.T) *Source {
 		case q == "key:/works/OL404W":
 			file = "none.json"
 		}
-		b, _ := os.ReadFile("testdata/" + file)
+		b, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
