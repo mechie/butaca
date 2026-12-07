@@ -61,10 +61,10 @@ func TestLocalizedTitles(t *testing.T) {
 	}
 
 	byTitle := Filter{Sort: "title"}
-	if got := titles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
 		t.Errorf("English library %v", got)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
 		t.Errorf("Catalan library %v", got)
 	}
 	// Search matches any title, whatever the language.
@@ -75,7 +75,7 @@ func TestLocalizedTitles(t *testing.T) {
 		c := i18n.WithLang(en, ctx.lang)
 		for q, want := range map[string]int{"rumb": 1, "northbound": 1, "lunas": 1, "a": 3} {
 			if rows := must[[]Row](t)(s.Library(c, alex, Filter{Query: q})); len(rows) != want {
-				t.Errorf("%s: %q found %v", ctx.name, q, titles(rows))
+				t.Errorf("%s: %q found %v", ctx.name, q, rowTitles(rows))
 			}
 		}
 	}

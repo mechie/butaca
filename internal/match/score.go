@@ -4,9 +4,9 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Scoring. A candidate's score is its title similarity (0 to 1) adjusted
@@ -94,13 +94,14 @@ var creatorTyped = map[string]bool{"book": true, "comic": true, "podcast": true,
 // creatorMatches reports whether a surname of the creator (as the Keep
 // line gave it, maybe several joined by "and" or commas) is in the hint.
 func creatorMatches(creator, hint string) bool {
-	in := tokens(normalize(hint, false))
-	for _, name := range strings.FieldsFunc(normalize(creator, false), func(r rune) bool { return r == ',' }) {
-		for part := range strings.SplitSeq(name, " and ") {
-			ts := tokens(part)
-			if len(ts) > 0 && slices.Contains(in, ts[len(ts)-1]) {
-				return true
-			}
+	var in []string
+	for _, name := range titles.Names(hint) {
+		in = append(in, strings.Fields(name)...)
+	}
+	for _, name := range titles.Names(creator) {
+		ts := strings.Fields(name)
+		if slices.Contains(in, ts[len(ts)-1]) {
+			return true
 		}
 	}
 	return false
@@ -113,13 +114,13 @@ func creatorMatches(creator, hint string) bool {
 // less than a different one. A match on the part before a subtitle
 // counts, discounted.
 func TitleSimilarity(a, b string) float64 {
-	na, nb := normalize(a, true), normalize(b, true)
+	na, nb := titles.Fold(a), titles.Fold(b)
 	if na == "" || nb == "" {
 		return 0
 	}
 	sim := similarity(na, nb)
-	for _, pair := range [][2]string{{mainTitle(a), b}, {a, mainTitle(b)}} {
-		if ma, mb := normalize(pair[0], true), normalize(pair[1], true); ma != "" && mb != "" && (ma != na || mb != nb) {
+	for _, pair := range [][2]string{{titles.Main(a), b}, {a, titles.Main(b)}} {
+		if ma, mb := titles.Fold(pair[0]), titles.Fold(pair[1]); ma != "" && mb != "" && (ma != na || mb != nb) {
 			sim = max(sim, subtitleFactor*similarity(ma, mb))
 		}
 	}
@@ -130,19 +131,9 @@ func similarity(a, b string) float64 {
 	if a == b {
 		return 1
 	}
-	ta, tb := tokens(a), tokens(b)
+	ta, tb := strings.Fields(a), strings.Fields(b)
 	sorted := ratio(strings.Join(sortedCopy(ta), " "), strings.Join(sortedCopy(tb), " "))
 	return (sorted + setRatio(ta, tb)) / 2
-}
-
-// mainTitle is the title before a subtitle separator, or "".
-func mainTitle(s string) string {
-	for _, sep := range []string{":", " - ", " – ", " — "} {
-		if i := strings.Index(s, sep); i > 0 {
-			return s[:i]
-		}
-	}
-	return ""
 }
 
 // setRatio compares the words both titles share plus each one's own, the
@@ -218,81 +209,6 @@ func levenshtein(a, b []rune) int {
 	}
 	return prev[len(b)]
 }
-
-func tokens(s string) []string { return strings.Fields(s) }
-
-// articles are dropped from the start of a title (English, Spanish,
-// Catalan, French, Italian, German).
-var articles = map[string]bool{
-	"the": true, "a": true, "an": true,
-	"el": true, "la": true, "los": true, "las": true, "els": true, "les": true, "l": true,
-	"le": true, "il": true, "lo": true, "der": true, "die": true, "das": true,
-}
-
-// roman numerals that are read as numbers (not I, V or X: words too).
-var roman = map[string]string{"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
-
-// normalize lowercases, folds accents, reads "&" as "and", turns
-// punctuation into spaces (apostrophes vanish: "Ocean's" is "oceans"),
-// and, for titles, reads roman numerals as numbers and drops a leading
-// article. Commas are kept when title is false (names lists).
-func normalize(s string, title bool) string {
-	var b strings.Builder
-	s = strings.ToLower(s)
-	if title {
-		// "L'Avenir": the elided article goes with its apostrophe.
-		for _, p := range []string{"l'", "l’"} {
-			if rest, ok := strings.CutPrefix(s, p); ok {
-				s = rest
-			}
-		}
-	}
-	for _, r := range s {
-		switch {
-		case r == '\'' || r == '’' || r == '`' || r == '‘':
-		case r == '&':
-			b.WriteString(" and ")
-		case r == ',' && !title:
-			b.WriteRune(',')
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			if f, ok := folds[r]; ok {
-				b.WriteString(f)
-			} else {
-				b.WriteRune(r)
-			}
-		default:
-			b.WriteByte(' ')
-		}
-	}
-	ts := strings.Fields(b.String())
-	if title {
-		for i, t := range ts {
-			if n, ok := roman[t]; ok {
-				ts[i] = n
-			}
-		}
-		if len(ts) > 1 && articles[ts[0]] {
-			ts = ts[1:]
-		}
-	}
-	return strings.Join(ts, " ")
-}
-
-// folds maps accented Latin letters to plain ones (the standard library
-// has no Unicode normalization; these cover the languages the lists use).
-var folds = func() map[rune]string {
-	m := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'þ': "th"}
-	for plain, accented := range map[string]string{
-		"a": "àáâãäåāăą", "c": "çćĉċč", "e": "èéêëēĕėęě", "i": "ìíîïĩīĭįı", "n": "ñńņňŉ",
-		"o": "òóôõöōŏő", "u": "ùúûüũūŭůűų", "y": "ýÿŷ", "s": "śŝşšș", "z": "źżž", "g": "ĝğġģ",
-		"d": "ď", "l": "ĺļľŀ", "r": "ŕŗř", "t": "ţťț", "h": "ĥħ", "j": "ĵ", "k": "ķ", "w": "ŵ",
-	} {
-		for _, r := range accented {
-			m[r] = plain
-		}
-	}
-	return m
-}()
 
 func abs(n int) int {
 	if n < 0 {

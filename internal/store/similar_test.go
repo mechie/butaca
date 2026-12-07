@@ -5,24 +5,6 @@ import (
 	"testing"
 )
 
-func TestFoldTitle(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"The Lighthouse":        "lighthouse",
-		"L'Ombra del Vent":      "ombra del vent",
-		"Cel·la  Única!":        "cella unica",
-		"Els Pastorets":         "pastorets",
-		"A":                     "a",
-		"Ōkami: Remastered":     "okami remastered",
-		"Don't Starve":          "dont starve",
-		"Les Misérables (2012)": "miserables 2012",
-	} {
-		if got := foldTitle(in); got != want {
-			t.Errorf("foldTitle(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSimilar(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), t.Context()
@@ -42,7 +24,7 @@ func TestSimilar(t *testing.T) {
 	add("movie", "Orchards of the North", "")
 	add("movie", "Night Ferry", "El ferri de nit")
 	add("book", "Glass Orchard", "")
-	titles := func(typ, q string) []string {
+	similar := func(typ, q string) []string {
 		t.Helper()
 		es, err := s.Similar(ctx, u, typ, q, 10)
 		if err != nil {
@@ -67,7 +49,7 @@ func TestSimilar(t *testing.T) {
 		{"movie", "gl", nil},
 		{"movie", "Lantern", nil},
 	} {
-		if got := titles(c.typ, c.q); !slices.Equal(got, c.want) {
+		if got := similar(c.typ, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("Similar(%q, %q) = %q, want %q", c.typ, c.q, got, c.want)
 		}
 	}
