@@ -22,7 +22,9 @@ func TestFold(t *testing.T) {
 		"Don't Starve":              "dont starve",
 		"Les Misérables (2012)":     "miserables 2012",
 		"Una Nit Llarga":            "nit llarga",
-		"Der Lange Weg":             "lange weg",
+		"Der Lange Weg":             "der lange weg",
+		"Die Hard":                  "die hard",
+		"Final Fantasy XIV":         "final fantasy 14",
 		"Ştiinţă și Ąźł":            "stiinta si azl",
 		"Straße Ærø Œuvre":          "strasse aero oeuvre",
 		"Chapter IV, Part VI":       "chapter 4 part 6",
@@ -30,6 +32,20 @@ func TestFold(t *testing.T) {
 	} {
 		if got := Fold(in); got != want {
 			t.Errorf("Fold(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPlain(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"The Long Orbit":        "the long orbit",
+		"Final Fantasy VII":     "final fantasy vii",
+		"L'Hivern & Cel·la!":    "lhivern and cella",
+		"Les Misérables (2012)": "les miserables 2012",
+	} {
+		if got := Plain(in); got != want {
+			t.Errorf("Plain(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

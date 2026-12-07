@@ -16,8 +16,8 @@ import (
 // first, at most limit. It looks at every title a work has (original,
 // the viewer's language), and asks no provider.
 func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, limit int) ([]Entry, error) {
-	q := titles.Fold(title)
-	if len([]rune(q)) < 3 {
+	q := [2]string{titles.Fold(title), titles.Plain(title)}
+	if len([]rune(q[1])) < 3 {
 		return nil, nil
 	}
 	entries, err := queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
@@ -54,22 +54,29 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 	return out, nil
 }
 
-// titleMatch ranks how well a work's title t matches the query (folded
-// q, raw raw): 0 the same, 1 one starts the other, 2 the same up to a
-// subtitle, 3 a word of t starts with q; -1 no match.
-func titleMatch(q, raw, t string) int {
-	c := titles.Fold(t)
-	switch {
-	case c == "":
-		return -1
-	case c == q:
-		return 0
-	case strings.HasPrefix(c, q) || strings.HasPrefix(q, c+" "):
-		return 1
-	case titles.Fold(titles.Main(t)) == titles.Fold(titles.Main(raw)):
-		return 2
-	case strings.Contains(" "+c, " "+q):
-		return 3
+// titleMatch ranks how well a work's title t matches the query (q folded
+// and plain, raw as typed): 0 the same, 1 one starts the other, 2 the
+// same up to a subtitle, 3 a word of t starts with q; -1 no match. Folded
+// titles find "Final Fantasy VII" from "final fantasy 7"; plain ones find
+// it from "VII", and "The Lighthouse" from "the li", as they're typed.
+func titleMatch(q [2]string, raw, t string) int {
+	best := -1
+	for i, c := range [2]string{titles.Fold(t), titles.Plain(t)} {
+		r := -1
+		switch {
+		case c == "" || q[i] == "":
+		case c == q[i]:
+			r = 0
+		case strings.HasPrefix(c, q[i]) || strings.HasPrefix(q[i], c+" "):
+			r = 1
+		case titles.Fold(titles.Main(t)) == titles.Fold(titles.Main(raw)):
+			r = 2
+		case strings.Contains(" "+c, " "+q[i]):
+			r = 3
+		}
+		if r >= 0 && (best < 0 || r < best) {
+			best = r
+		}
 	}
-	return -1
+	return best
 }
