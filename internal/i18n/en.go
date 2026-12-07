@@ -211,7 +211,7 @@ var en = map[string]string{
 	"entry.also_on":     "Also on:",
 	"entry.more":        "More",
 	"entry.less":        "Less",
-	"entry.shared_work": "Details come from a provider; only notes are editable.",
+	"entry.shared_work": "Details come from a provider, so they can't be changed here.",
 
 	"seasons.title":         "Seasons",
 	"seasons.add":           "Add a season",
