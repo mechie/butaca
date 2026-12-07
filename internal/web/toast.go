@@ -25,7 +25,7 @@ type toast struct {
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already"}
+var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}

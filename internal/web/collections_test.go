@@ -142,3 +142,26 @@ func TestInboxSeries(t *testing.T) {
 		t.Errorf("a missing series: %d", w.Code)
 	}
 }
+
+// "+ Collection" says whether the name joined a collection or started
+// one; "+ Tag" offers the tags there are.
+func TestCollectAndTagSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	a := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
+	b := c.post("/add", form("type", "book", "title", "Far Station", "then", "none"))
+	for _, step := range []struct{ entry, name, msg, title string }{
+		{a, " Orbit  books", "toast.collection_new", "Orbit books"},
+		{b, "orbit BOOKS", "toast.collected", "Orbit books"},
+		{b, "Orbit books", "toast.collected_already", "Orbit books"},
+	} {
+		w := c.req(http.MethodPost, step.entry+"/collections", form("name", step.name))
+		if v := toastValues(t, w); v.Get("m") != step.msg || v.Get("t") != step.title {
+			t.Errorf("collect %q: toast %v, want %s", step.name, v, step.msg)
+		}
+	}
+	c.post(a+"/tags", form("tag", "Cosy"))
+	c.post(b+"/tags", form("tag", "cosy"))
+	contains(t, "tag list", c.get(b), `list="my-tags"`, `<option value="Cosy">`, `href="/library?tag=`)
+	lacks(t, "tag list", c.get(b), ">cosy</a>")
+}

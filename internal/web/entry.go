@@ -111,6 +111,11 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	myTags, err := s.store.Tags(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var refreshFrom string
 	var fetched fuzzy.Date
 	if src := s.refreshSource(e.Work); src != nil {
@@ -126,7 +131,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
 		"RefreshFrom": refreshFrom, "Fetched": fetched,
-		"Collections": collections, "MyCollections": mine,
+		"Collections": collections, "MyCollections": mine, "MyTags": myTags,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
 		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
 		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
