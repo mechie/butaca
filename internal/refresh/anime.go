@@ -120,6 +120,17 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	return r.AfterChain(ctx, res, ch)
 }
 
+// AfterAnimeMatch queues what a show matched to an anime chain needs
+// next: what the stored chain needs (AfterChain) and, as after an add,
+// its links to TMDB and IMDb. The chain was walked for the match, so it
+// is not walked again.
+func (r *Refresher) AfterAnimeMatch(ctx context.Context, res store.ChainApplied, ch *anilist.Chain) error {
+	if err := r.AfterChain(ctx, res, ch); err != nil {
+		return err
+	}
+	return r.queueLinks(ctx, linksAfterAdd)
+}
+
 // AfterChain queues what a stored chain needs next: the show's cover
 // (the root's), if it has none or was newly keyed by the root, and a
 // fetch of each film without a snapshot, which brings its description

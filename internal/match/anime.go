@@ -404,8 +404,8 @@ func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed 
 }
 
 // acceptAnime accepts a walked proposal: the show becomes the chain's
-// AniList show (store.AcceptAnimeMatch), and the covers it needs are
-// queued.
+// AniList show (store.AcceptAnimeMatch), and what it needs next is
+// queued (refresh.AfterAnimeMatch).
 func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p store.AnimeProposal, by string) (store.AcceptResult, error) {
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
@@ -425,7 +425,7 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 	}
 	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
 	if m.Refresh != nil {
-		if err := m.Refresh.AfterChain(ctx, applied, &ch); err != nil {
+		if err := m.Refresh.AfterAnimeMatch(ctx, applied, &ch); err != nil {
 			m.Log.Error("queueing after an anime chain", "work", res.WorkID, "err", err)
 		}
 	}

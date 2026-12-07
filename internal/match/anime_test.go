@@ -326,9 +326,13 @@ func TestAnimePickInReview(t *testing.T) {
 		len(m.Proposal.Seasons) != 2 || m.Proposal.Seasons[1].AniList != 9102 {
 		t.Fatalf("after the walk %+v", m.Proposal)
 	}
-	// Accepted as proposed.
+	// Accepted as proposed, with its links to look up soon.
+	s.m.Refresh.Wikidata = wikidataKnows(t)
 	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, sg.ID, 9102, nil); err != nil {
 		t.Fatal(err)
+	}
+	if linking, _ := s.queue.Pending(ctx, refresh.KindLinks, "anime"); !linking {
+		t.Error("no Wikidata links queued")
 	}
 	m, _ = s.store.Match(ctx, s.user, sg.ID)
 	if m.Status != store.MatchAccepted || m.SourceID != "9102" || m.Score != 0.8 {
