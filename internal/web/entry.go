@@ -15,48 +15,91 @@ import (
 )
 
 func (s *server) entry(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
-	e, err := s.store.Entry(ctx, u, id)
+	data, err := s.entryPage(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	s.render(w, r, http.StatusOK, "entry", "", "", data)
+}
+
+// entryPage gathers what an entry's page shows.
+func (s *server) entryPage(r *http.Request, id int64) (map[string]any, error) {
+	ctx, u := r.Context(), userID(r)
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		return nil, err
 	}
 	passes, err := s.store.Passes(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	activity, err := s.store.Activities(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	recs, err := s.store.Recommendations(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	tags, err := s.store.EntryTags(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
-	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	row, err := s.store.Row(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
+	var plays []store.Play
+	if e.Work.Type == "board_game" {
+		if plays, err = s.store.Plays(ctx, u, id); err != nil {
+			return nil, err
+		}
+	}
+	description, err := s.describe(r, e)
+	if err != nil {
+		return nil, err
+	}
+	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+	if err != nil {
+		return nil, err
+	}
+	walking := false
+	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
+		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
+			return nil, err
+		}
+	}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	myTags, err := s.store.Tags(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var refreshFrom string
+	var fetched fuzzy.Date
+	if src := s.refreshSource(e.Work); src != nil {
+		refreshFrom = src.ID()
+		at, err := s.store.EntryFetched(ctx, u, id)
+		if err != nil {
+			return nil, err
+		}
+		if !at.IsZero() {
+			fetched = fuzzy.DayOf(at)
+		}
+	}
+
 	// The top actions act on the current pass: the newest in progress,
 	// else the newest paused (passes come newest first). Finished says
 	// whether starting now would be a repeat.
@@ -73,70 +116,22 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 			finished = true
 		}
 	}
-	var plays []store.Play
-	if e.Work.Type == "board_game" {
-		if plays, err = s.store.Plays(ctx, u, id); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
 	shown := plays
 	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
 		shown = shown[:playsShown]
 	}
-	playStats := statsOf(plays)
 	var source *sourceLink
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
-	description, err := s.describe(r, e)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	walking := false
-	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
-		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
-	mine, err := s.store.Collections(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	myTags, err := s.store.Tags(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var refreshFrom string
-	var fetched fuzzy.Date
-	if src := s.refreshSource(e.Work); src != nil {
-		refreshFrom = src.ID()
-		at, err := s.store.EntryFetched(ctx, u, id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if !at.IsZero() {
-			fetched = fuzzy.DayOf(at)
-		}
-	}
-	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+	return map[string]any{
 		"RefreshFrom": refreshFrom, "Fetched": fetched,
 		"Collections": collections, "MyCollections": mine, "MyTags": myTags,
 		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
-		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Seasons": seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
+		"Plays": shown, "PlayStats": statsOf(plays), "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
 		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
-	})
+	}, nil
 }
 
 // playsShown is how many of a board game's plays its page lists before
