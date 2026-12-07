@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -480,15 +481,9 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) passStatus(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.SetPassStatus(ctx, u, id, r.PostFormValue("status"))
+	}); ok {
+		redirect(w, r, "/")
 	}
-	if err := s.store.SetPassStatus(ctx, u, id, r.PostFormValue("status")); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/")
 }

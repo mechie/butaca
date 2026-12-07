@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"net/url"
@@ -172,14 +173,9 @@ func (s *server) personDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) personDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashPerson(ctx, u, id)
+	}); ok {
+		seeOther(w, r, "/people")
 	}
-	if err := s.store.TrashPerson(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, "/people")
 }
