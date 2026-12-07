@@ -26,10 +26,26 @@ func GraphQL(ctx context.Context, c *Client, endpoint string, header http.Header
 	resp, err := c.Do(ctx, Request{
 		Method: http.MethodPost, URL: endpoint, Header: h, Body: body,
 		CacheKey: BodyKey(endpoint, body), TTL: ttl,
+		Check: func(b []byte) error {
+			_, err := graphQLData(c.Name, b)
+			return err
+		},
 	})
 	if err != nil {
 		return nil, err
 	}
+	data, err := graphQLData(c.Name, resp)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Name, err)
+	}
+	return data, nil
+}
+
+// graphQLData returns a response's data, or its errors as one error.
+func graphQLData(name string, resp []byte) (json.RawMessage, error) {
 	var env struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
@@ -37,21 +53,14 @@ func GraphQL(ctx context.Context, c *Client, endpoint string, header http.Header
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(resp, &env); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.Name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(env.Errors) > 0 {
 		var msgs []string
 		for _, e := range env.Errors {
 			msgs = append(msgs, e.Message)
 		}
-		if c.Cache != nil {
-			// Don't keep serving a cached error.
-			c.Cache.DB.ExecContext(ctx, `DELETE FROM provider_cache WHERE provider = ? AND key = ?`, c.Name, BodyKey(endpoint, body))
-		}
-		return nil, fmt.Errorf("%s: %s", c.Name, strings.Join(msgs, "; "))
-	}
-	if err := json.Unmarshal(env.Data, out); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.Name, err)
+		return nil, fmt.Errorf("%s: %s", name, strings.Join(msgs, "; "))
 	}
 	return env.Data, nil
 }
