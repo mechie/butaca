@@ -254,11 +254,11 @@ func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, 
 			return nil
 		},
 	})
+	if errors.Is(err, provider.ErrTooLarge) {
+		err = fmt.Errorf("%w: %w", ErrImage, err)
+	}
 	if err != nil {
 		return nil, done, err
-	}
-	if len(body) >= maxBytes {
-		return nil, done, fmt.Errorf("%w: over %d bytes", ErrImage, maxBytes)
 	}
 	return body, done, nil
 }

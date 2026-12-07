@@ -405,7 +405,9 @@ func TestScrubEmail(t *testing.T) {
 func TestBodyLimit(t *testing.T) {
 	t.Parallel()
 	body := strings.Repeat("x", MaxBodyBytes+10)
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		if r.URL.Path == "/chunked" {
 			w.(http.Flusher).Flush()
 		} else {
@@ -416,10 +418,11 @@ func TestBodyLimit(t *testing.T) {
 	defer srv.Close()
 	c, _ := testClient(t, Limits{}, nil)
 	for _, path := range []string{"/", "/chunked"} {
-		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path}); err != nil || len(b) != MaxBodyBytes {
-			t.Errorf("%s: %d bytes, %v", path, len(b), err)
+		hits.Store(0)
+		if _, err := c.Do(t.Context(), Request{URL: srv.URL + path}); !errors.Is(err, ErrTooLarge) || hits.Load() != 1 {
+			t.Errorf("%s: %v after %d requests, want one ErrTooLarge", path, err, hits.Load())
 		}
-		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path, MaxBytes: MaxBodyBytes + 5}); err != nil || len(b) != MaxBodyBytes+5 {
+		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path, MaxBytes: int64(len(body))}); err != nil || len(b) != len(body) {
 			t.Errorf("%s, MaxBytes: %d bytes, %v", path, len(b), err)
 		}
 	}

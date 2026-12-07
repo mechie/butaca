@@ -45,6 +45,8 @@ var (
 	// ErrRefused wraps errors a caller's CheckRedirect returns to refuse a
 	// redirect; such requests aren't retried.
 	ErrRefused = errors.New("request refused")
+	// ErrTooLarge: the response is longer than the request's MaxBytes.
+	ErrTooLarge = errors.New("response too large")
 )
 
 // StatusError is an unexpected HTTP status from a provider.
@@ -107,7 +109,7 @@ const (
 )
 
 // MaxBodyBytes is the most of a response Do reads, unless the request
-// says otherwise; anything longer is cut off there.
+// says otherwise; a longer one is ErrTooLarge.
 const MaxBodyBytes = 8 << 20
 
 // NewClient returns a Client for one provider.
@@ -305,6 +307,9 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 		}
 	}
 	data, err := readBody(resp, req.MaxBytes)
+	if errors.Is(err, ErrTooLarge) {
+		return nil, -1, fmt.Errorf("%s: %w", c.Name, err)
+	}
 	if err != nil {
 		return nil, 0, fmt.Errorf("%s: reading response: %w", c.Name, err)
 	}
@@ -324,19 +329,27 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	}
 }
 
-// readBody reads up to limit bytes (MaxBodyBytes if 0), into a buffer of
-// the announced size when there is one, so a big body isn't copied as it
-// grows.
+// readBody reads the body, or fails with ErrTooLarge past limit bytes
+// (MaxBodyBytes if 0), into a buffer of the announced size when there is
+// one, so a big body isn't copied as it grows.
 func readBody(resp *http.Response, limit int64) ([]byte, error) {
 	if limit <= 0 {
 		limit = MaxBodyBytes
 	}
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, resp.ContentLength)
+	}
 	var buf bytes.Buffer
 	if n := resp.ContentLength; n > 0 {
-		buf.Grow(int(min(n, limit)) + bytes.MinRead)
+		buf.Grow(int(n) + bytes.MinRead)
 	}
-	_, err := buf.ReadFrom(io.LimitReader(resp.Body, limit))
-	return buf.Bytes(), err
+	if _, err := buf.ReadFrom(io.LimitReader(resp.Body, limit+1)); err != nil {
+		return nil, err
+	}
+	if int64(buf.Len()) > limit {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, limit)
+	}
+	return buf.Bytes(), nil
 }
 
 // redactURL drops the URL's query from a transport error, since some
