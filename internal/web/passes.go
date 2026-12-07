@@ -431,6 +431,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(ps.Score))
 	}
 	p.Form = f
+	p.Data["Score"] = ps.Score
 	s.renderPage(w, r, http.StatusOK, "finish", p)
 }
 
@@ -516,6 +517,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		p.Form = f
+		p.Data["Score"] = formInt(f, "score")
 		s.formError(w, r, err, "finish", p)
 		return
 	}

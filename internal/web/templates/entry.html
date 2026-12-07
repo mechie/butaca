@@ -51,7 +51,7 @@
             <span class="grab" aria-hidden="true"></span>
             <h2 class="panel-title">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</h2>
             <form method="post" action="{{$here}}/score" class="panel-body score-buttons">
-              {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $e.Score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+              {{template "score_buttons" $e.Score}}
               <button name="score" value="0" class="none">{{t "score.none"}}</button>
             </form>
           </div>
@@ -83,7 +83,7 @@
       <fieldset class="players">
         <legend>{{t "plays.players"}}</legend>
         <div class="player">
-          <label class="who"><input type="checkbox" name="played" value="1" checked><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span><span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
+          <label class="who"><input type="checkbox" name="played" value="1" checked>{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}<span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
           <label class="won"><input type="checkbox" name="won" value="1"><span>{{icon "trophy"}}{{t "plays.winner"}}</span></label>
         </div>
         {{range .Data.Players}}

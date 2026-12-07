@@ -312,13 +312,16 @@ poster Type and Title, for a circle ID and Name. */}}
 
 {{/* A person's avatar: their photo, else their initial on a colour of
 their own. dict: ID, Name, and Class (big). */}}
-{{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}} av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true">
-{{- with photo .ID}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}</span>{{end}}
+{{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}}{{with .ID}} av-{{hue .}}{{end}}" data-i="{{initial .Name}}" aria-hidden="true">
+{{- with .ID}}{{with photo .}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}{{end}}</span>{{end}}
+
+{{/* The 1–10 score buttons, the current score (an int) pressed. */}}
+{{define "score_buttons"}}{{$score := .}}{{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}{{end}}
 
 {{/* A person as a chip with their avatar: a link to their page. dict:
 ID (a person; 0 for the user with Self), Name, and for board games Self,
 Winner, Score. */}}
-{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
+{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}">{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
 {{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
 
 {{/* What the library already has that looks like the search: rows

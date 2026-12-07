@@ -61,9 +61,8 @@
   <form method="post" action="/rate" id="rate-form" data-task>
     <input type="hidden" name="card" value="{{rateKey .Key}}">
     {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
-    {{$score := .Score}}
     <div class="score-buttons" role="group" aria-label="{{t "score.label"}}">
-      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+      {{template "score_buttons" .Score}}
     </div>
     <button class="skip" name="skip" value="1">{{t "rate.skip"}}</button>
   </form>
