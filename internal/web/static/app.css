@@ -1113,6 +1113,11 @@ nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
   content: ""; flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--c);
 }
 .types .chip input:checked + span::before { box-shadow: 0 0 0 1.5px var(--bg); }
+@media (max-width: 340px) {
+  .chips.types { column-gap: var(--s-1); }
+  .types .chip span { gap: 0.25rem; padding: 0 0.25rem; font-size: 0.75rem; }
+  .types .chip span::before { width: 6px; height: 6px; border-radius: 2px; }
+}
 .c-movie { --c: var(--c-movie); }
 .c-show { --c: var(--c-show); }
 .c-book { --c: var(--c-book); }
