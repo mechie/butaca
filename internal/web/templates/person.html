@@ -26,7 +26,7 @@
       <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
     <label>{{t "form.notes"}}
       <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
   </form>
 </section>
 <section>

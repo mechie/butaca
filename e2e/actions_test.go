@@ -4,11 +4,11 @@ import "testing"
 
 // Selectors for an item page's top actions (the div after the header).
 const (
-	topActions = `.main-actions`
-	startLink  = topActions + ` a.button.primary[href$="/start"]`
-	logDone    = topActions + ` a.button[href$="/log?status=done"]`
-	logPast    = `#watches .section-head a[href$="/log?status=done"]`
-	topDone    = topActions + ` a.button.primary[href^="/passes/"][href*="/finish?back="]`
+	topActions = `[data-hook=main-actions]`
+	startLink  = topActions + ` a[href$="/start"]`
+	logDone    = topActions + ` a[href$="/log?status=done"]`
+	logPast    = `#watches a[href$="/log?status=done"]`
+	topDone    = topActions + ` a[href^="/passes/"][href*="/finish?back="]`
 	repeatBox  = `input[type=checkbox][name=is_repeat]`
 	previous   = `p.previous-pass`
 )
@@ -56,7 +56,7 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	if s.count(`main fieldset.date[inert]`) != 0 {
 		t.Error("with Today off, the picker can't be reached")
 	}
-	s.tap(`main label.switch`)
+	s.tap(`main label:has(input[role=switch])`)
 	if got := s.date("main", "started"); got != today {
 		t.Errorf("Today back on: picker shows %v, want %v", got, today)
 	}
@@ -89,7 +89,7 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 func TestScoreGridFitsSmallScreens(t *testing.T) {
 	s := start(t, withViewport(320, 640))
 	s.addByHand("board_game", "Harbour Masters", "none", "")
-	s.tap(`details.change-score > summary`)
+	s.tap(`[data-hook=change-score] > summary`)
 	widths := s.numbers(`Array.from(document.querySelectorAll('.score-buttons button:not(.none)')).map(b => b.getBoundingClientRect().width)`)
 	if len(widths) != 10 {
 		t.Fatalf("%d score buttons, want 10", len(widths))

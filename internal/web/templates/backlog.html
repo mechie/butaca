@@ -18,7 +18,7 @@
     <span class="trail">
       {{if eq $r.Type "live_event"}}<a class="button small" href="/entries/{{pid $r.EntryID}}/log?status=done">{{t "action.log_it"}}</a>
       {{else}}<a class="button small" href="/entries/{{pid $r.EntryID}}/start">{{t "action.start"}}</a>{{end}}
-      <details class="row-menu">
+      <details class="row-menu" data-hook="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Title}}">{{icon "more"}}</summary>
         <div class="pop">
           {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}

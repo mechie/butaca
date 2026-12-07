@@ -65,7 +65,7 @@ func TestYearRanking(t *testing.T) {
 	// Buttons.
 	move := func(id, how string) {
 		t.Helper()
-		s.tap(`ol[data-reorder] ` + row(id) + ` details.row-menu > summary`)
+		s.tap(`ol[data-reorder] ` + row(id) + ` [data-hook=row-menu] > summary`)
 		s.tapToLoad(`ol[data-reorder] ` + row(id) + ` button[value=` + how + `]`)
 	}
 	move(b, "top")
@@ -93,7 +93,7 @@ func TestYearRanking(t *testing.T) {
 	order(c, a, b)
 
 	// Remove one; it goes back to the unranked list.
-	s.tap(row(a) + ` details.row-menu > summary`)
+	s.tap(row(a) + ` [data-hook=row-menu] > summary`)
 	s.tapToLoad(`form[action="` + page + `/` + a + `/remove"] button`)
 	order(c, b)
 	if s.count(`ul.unranked `+row(a)) != 1 {
@@ -101,7 +101,7 @@ func TestYearRanking(t *testing.T) {
 	}
 
 	// The year's best book is the ranking's first.
-	s.tapToLoad(`header.top a.back[href$="#best"]`)
+	s.tapToLoad(`header a[href$="#best"]`)
 	best := `#best .covers li:has(a[href="/entries/` + c + `"]) .sr`
 	if got, want := s.texts(best), []string{names[c] + ", #1"}; !slices.Equal(got, want) {
 		t.Errorf("year's best: %q, want %q", got, want)

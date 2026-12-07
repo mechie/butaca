@@ -21,7 +21,7 @@
   <label>{{t "entry.notes"}}
     <textarea name="notes" maxlength="{{maxNotes}}" rows="5">{{.Form.Get "notes"}}</textarea></label>
   <div class="actions">
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
     <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>

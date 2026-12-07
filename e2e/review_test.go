@@ -82,7 +82,7 @@ func TestReviewQueue(t *testing.T) {
 		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "1 matched")
 	})
 	s.open("/")
-	s.tapToLoad(`main .nudge a[href="/review"]`)
+	s.tapToLoad(`main a[href="/review"]`)
 
 	// Paper Moons: pick the 2022 show of the two candidates.
 	links := step(s, "review links", chromedp.Evaluate[[][]string](
@@ -102,7 +102,7 @@ func TestReviewQueue(t *testing.T) {
 	}
 	// Searching again redraws only the results, and the address follows.
 	step(s, "mark the page", chromedp.Evaluate[bool](`window.kept = true`))
-	s.tap(`form[data-swap] button.primary`)
+	s.tap(`form[data-swap] button`)
 	s.eventually("the search results", func(context.Context) bool {
 		return s.count(`#search-results [data-key="tmdb:201"]`) == 1
 	})
@@ -124,7 +124,7 @@ func TestReviewQueue(t *testing.T) {
 	if v := s.value(`input[name=q]`); v != "Iron Garden" {
 		t.Errorf("search again holds %q", v)
 	}
-	s.tap(`form[data-swap] button.primary`)
+	s.tap(`form[data-swap] button`)
 	s.eventually("nothing found, under the search", func(context.Context) bool {
 		return strings.Contains(s.text("#search-status"), "Nothing found")
 	})
@@ -153,8 +153,8 @@ func TestReviewQueue(t *testing.T) {
 	s.open("/settings")
 	s.tapToLoad(`form[action="/settings"] input[name=locale][value=ca] + span`)
 	s.open("/library?q=northbound")
-	s.wantContains(`main a.title[href^="/entries/"]`, "Rumb al Nord")
-	s.tapToLoad(`main a.title[href^="/entries/"]`)
+	s.wantContains(`main a[href^="/entries/"]`, "Rumb al Nord")
+	s.tapToLoad(`main a[href^="/entries/"]`)
 	s.wantText("header.item h1", "Rumb al Nord")
 	s.wantText("header.item p.other-titles", "Northbound")
 }

@@ -83,7 +83,7 @@
     <textarea name="notes" maxlength="{{maxNotes}}" rows="4">{{$f.Get "notes"}}</textarea></label>
 
   <div class="actions">
-    <button class="primary">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
+    <button class="primary" data-hook="save">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
     <a class="button" href="{{with .Data.Back}}{{.}}{{else}}/entries/{{pid $e.ID}}{{end}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>

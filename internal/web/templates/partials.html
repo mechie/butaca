@@ -192,7 +192,7 @@ type colours only stand for types; every chart has its numbers in text. */}}
 from, or All time. A statsSwitch. */}}
 {{define "stats_switch"}}
 <div class="seg stats-switch">
-  <details class="menu sort-menu year-pick">
+  <details class="menu sort-menu year-pick" data-hook="year-pick">
     <summary{{if .Year}} class="on"{{end}}>{{.Shown}}{{icon "down"}}</summary>
     <nav aria-label="{{t "stats.pick_year"}}">
       {{range .Years}}<a href="/stats/{{.}}"{{if eq . $.Year}} aria-current="page"{{end}}>{{.}}</a>{{end}}
@@ -382,7 +382,7 @@ poster Type and Title, for a circle ID and Name. */}}
   data-removed="{{t "image.removed"}}" data-keep="{{t "image.keep"}}">
   <legend>{{t (printf "image.%s" $n)}}</legend>
   {{if .File}}
-  <details class="menu image-menu">
+  <details class="menu image-menu" data-hook="image-menu">
     <summary aria-label="{{t (printf "image.change_%s" $n)}}"><span class="image-now">
       {{- if eq .Shape "circle"}}<img src="/photos/{{.File}}" alt="">{{else}}<img src="/covers/{{.File}}" alt="">{{end -}}
     </span><span class="badge">{{icon "pencil"}}</span></summary>

@@ -29,7 +29,7 @@
   {{- else}}<span></span>{{end}}
   {{- end}}
   {{- block "action" .}}{{end}}
-  <details class="menu more">
+  <details class="menu more" data-hook="more">
     <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
     <nav aria-label="{{t "nav.more"}}">
       <span class="grab" aria-hidden="true"></span>

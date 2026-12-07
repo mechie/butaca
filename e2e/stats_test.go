@@ -20,9 +20,9 @@ func TestStats(t *testing.T) {
 	form := `form[action="/entries/` + game + `/plays"]`
 	s.tap(`details:has(` + form + `) summary`)
 	s.set(form+` input[name=date]`, "2025-05-10")
-	s.tap(form + ` label.chip:has(input[value=coop_win]) span`)
+	s.tap(form + ` label:has(input[value=coop_win]) span`)
 	s.typeIn(form+` input[name=players]`, "Jordan")
-	s.tapToLoad(form + ` button.primary`)
+	s.tapToLoad(form + ` [data-hook=save]`)
 
 	s.open("/")
 	s.tapToLoad(`nav.tabs a[href="/stats"]`)
@@ -33,7 +33,7 @@ func TestStats(t *testing.T) {
 	s.wantText(`.stats-switch a[aria-current="page"]`, "All time")
 
 	s.tapToLoad(`#years a[href="/stats/2025"]`)
-	s.wantText(`.stats-switch summary`, "2025")
+	s.wantText(`[data-hook=year-pick] > summary`, "2025")
 	s.wantText(".headline strong", "2")
 	if s.count(`#best a[href="/entries/`+movie+`"]`) != 0 {
 		t.Error("an unscored movie is among the year's best")
@@ -43,7 +43,7 @@ func TestStats(t *testing.T) {
 	if got := s.texts(people); !slices.Equal(got, []string{"Jordan", "Sam"}) {
 		t.Errorf("people: %q", got)
 	}
-	s.tapToLoad(`#people ul.bars li:last-child a[href^="/library?companion="]`)
+	s.tapToLoad(`#people li:last-child a[href^="/library?companion="]`)
 	if s.count(row(movie)) != 1 || s.count(row(game)) != 0 {
 		t.Errorf("Sam's titles in 2025 (%s)", s.path())
 	}
