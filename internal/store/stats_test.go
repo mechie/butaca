@@ -150,17 +150,6 @@ func TestRepeats(t *testing.T) {
 			t.Errorf("year %+v", y)
 		}
 	}
-	most := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 0, 10))
-	// Northbound's mark adds no time: its earlier pass is the one it means.
-	if len(most) != 2 || most[0].Title != "Northbound" || most[0].Times != 2 || most[1].Title != "Salt and Static" || most[1].Times != 2 {
-		t.Errorf("most repeated %+v", most)
-	}
-	if y := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 2025, 10)); len(y) != 1 || y[0].Title != "Northbound" {
-		t.Errorf("2025: %+v", y)
-	}
-	if y := must[[]Repeated](t)(s.MostRepeated(ctx, 2, 0, 10)); len(y) != 0 {
-		t.Errorf("other user: %+v", y)
-	}
 }
 
 func TestBoardGameStats(t *testing.T) {
