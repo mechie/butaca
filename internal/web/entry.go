@@ -363,11 +363,6 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if r.PostFormValue("js") == "1" {
-		// app.js has already moved the row; no page to draw.
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
 	redirect(w, r, "/backlog")
 }
 

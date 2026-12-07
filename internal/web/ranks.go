@@ -99,8 +99,7 @@ func (s *server) rankingRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // rankingMove moves a ranked item: top, up, down or bottom from the
-// buttons, or above another item (before=ID) from a drag in app.js, which
-// gets 204 and no page.
+// buttons, or above another item (before=ID) from a drag in app.js.
 func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
 	year, typ, id, ok := s.rankingEntry(r)
 	if !ok {
@@ -120,10 +119,6 @@ func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	if r.PostFormValue("js") == "1" {
-		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirect(w, r, rankingURL(year, typ))

@@ -55,15 +55,15 @@ func TestYearRanking(t *testing.T) {
 	if got := strings.Join(ranked(), ", "); got != "1 Brass Tide, 2 Cold Lantern, 3 Amber Lines" {
 		t.Errorf("moved: %s", got)
 	}
-	// A drag from app.js: above another row, no page back.
-	w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", ids["Brass Tide"], "js", "1"))
-	if w.Code != http.StatusNoContent {
+	// A drag from app.js: above another row.
+	w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", ids["Brass Tide"]))
+	if w.Code != http.StatusSeeOther {
 		t.Errorf("drop: %d", w.Code)
 	}
 	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {
 		t.Errorf("dropped: %s", got)
 	}
-	if w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", "nonsense", "js", "1")); w.Code != http.StatusNotFound {
+	if w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("drop above nonsense: %d", w.Code)
 	}
 	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {

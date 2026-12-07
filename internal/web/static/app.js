@@ -860,6 +860,8 @@
   // the pointer, not the handle: moving the row in the DOM would release
   // the handle's capture and lose the rest of the gesture.
   function reorder(list) {
+    // Drops reach the server one at a time, in the order they were made.
+    var dropped = Promise.resolve();
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
@@ -923,25 +925,24 @@
           var n = r.querySelector(".rank");
           if (n) n.textContent = n.textContent.replace(/\d+/, String(i + 1));
         });
-        var body = new URLSearchParams({ js: "1" });
-        if (next && next.dataset.id) {
-          body.set("before", next.dataset.id);
-        } else {
-          body.set("move", "bottom");
-        }
-        fetch(li.dataset.move, { method: "POST", body: body, credentials: "same-origin" })
-          .then(function (r) {
-            if (!r.ok) throw new Error(r.status);
-            sessionStorage.setItem("changed", String(Date.now()));
-            rows().forEach(function (r, i) {
-              r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
-                b.disabled = i === 0;
-              });
-            });
-          })
-          .catch(function () {
-            location.reload();
+        var body = next && next.dataset.id ? { before: next.dataset.id } : { move: "bottom" };
+        rows().forEach(function (r, i) {
+          r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
+            b.disabled = i === 0;
           });
+        });
+        dropped = dropped.then(function () {
+          return fetch(li.dataset.move, {
+            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+          });
+        }).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          try {
+            sessionStorage.setItem("changed", String(Date.now()));
+          } catch (e) {}
+        }).catch(function () {
+          location.reload();
+        });
       }
       list.addEventListener("pointermove", move);
       list.addEventListener("pointerup", end);

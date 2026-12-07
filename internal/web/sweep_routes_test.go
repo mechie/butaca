@@ -105,7 +105,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},
-	{pattern: "POST /entries/{id}/move", ids: backlog2, form: "before={before}&js=1", want: http.StatusNoContent},
+	{pattern: "POST /entries/{id}/move", ids: backlog2, form: "before={before}"},
 	{pattern: "POST /entries/{id}/score", ids: gameEntry, form: "score=7"},
 	{pattern: "POST /entries/{id}/seasons", ids: showEntry},
 	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},

@@ -347,9 +347,9 @@ func TestBacklogPage(t *testing.T) {
 			t.Errorf("back %q: redirected to %q", back, loc)
 		}
 	}
-	// A drag and drop from app.js: above another row, no page back.
-	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/"), "js", "1"))
-	if w.Code != http.StatusNoContent {
+	// A drag and drop from app.js: above another row.
+	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/")))
+	if w.Code != http.StatusSeeOther {
 		t.Errorf("drop: %d", w.Code)
 	}
 	got = strings.Join(order(), ",")
@@ -357,7 +357,7 @@ func TestBacklogPage(t *testing.T) {
 		t.Errorf("after drop %s", got)
 	}
 	// A before that isn't an entry is a 404, not a move to the bottom.
-	if w := c.req(http.MethodPost, a+"/move", form("before", "nonsense", "js", "1")); w.Code != http.StatusNotFound {
+	if w := c.req(http.MethodPost, a+"/move", form("before", "nonsense")); w.Code != http.StatusNotFound {
 		t.Errorf("drop above nonsense: %d", w.Code)
 	}
 	if again := strings.Join(order(), ","); again != got {
