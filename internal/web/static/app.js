@@ -730,8 +730,10 @@
 
   // fetchPage gets a page as a document. Sent somewhere else (a match
   // decided meanwhile), it goes there instead.
-  function fetchPage(url) {
-    return fetch(url, { credentials: "same-origin", cache: "no-store" }).then(function (r) {
+  function fetchPage(url, timeout) {
+    var opts = { credentials: "same-origin", cache: "no-store" };
+    if (timeout && AbortSignal.timeout) opts.signal = AbortSignal.timeout(timeout);
+    return fetch(url, opts).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (r.redirected) {
         location.assign(r.url);
@@ -840,7 +842,7 @@
       var ids = el ? el.dataset.poll.split(" ") : [];
       if (!el || !ids.every(function (id) { return document.getElementById(id); })) return stop();
       var url = location.href;
-      fetchPage(url).then(function (doc) {
+      fetchPage(url, 20000).then(function (doc) {
         if (url === location.href && !redraw(doc, ids, true)) {
           location.reload();
           return;
