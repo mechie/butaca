@@ -53,7 +53,11 @@ func fake(t *testing.T) (*Source, *server) {
 	t.Cleanup(srv.Close)
 	d := dbtest.Migrated(t)
 	c := provider.NewClient("bgg", "Butaca/test", provider.Limits{}, &provider.Cache{DB: d}, slog.New(slog.DiscardHandler))
-	c.Sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	// A clock that moves only when the client waits, so a 202's retry
+	// doesn't spin through its real wait.
+	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	c.Now = func() time.Time { return now }
+	c.Sleep = func(ctx context.Context, d time.Duration) error { now = now.Add(d); return ctx.Err() }
 	s := New(c, "bgg-secret")
 	s.Base = srv.URL
 	return s, fs

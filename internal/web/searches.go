@@ -13,11 +13,11 @@ import (
 
 const (
 	// searchFirstWait is how long a page waits for a first provider, and
-	// searchGrace for the others after that one answers. A slow provider
-	// (ComicVine allows a request every 20s) then finishes on its own, and
-	// the page says so rather than holding up what's already there.
-	searchFirstWait = 5 * time.Second
-	searchGrace     = 3 * time.Second
+	// Config.SearchGrace for the others after that one answers. A slow
+	// provider (ComicVine allows a request every 20s) then finishes on its
+	// own, and the page says so rather than holding up what's already there.
+	searchFirstWait    = 5 * time.Second
+	defaultSearchGrace = 3 * time.Second
 	// searchLimit bounds a search no page is waiting for any more.
 	searchLimit = time.Minute
 	// searchKept is how long the outcome of a search a page gave up on stays
@@ -89,7 +89,7 @@ func safeSearch(ctx context.Context, src provider.Source, typ, query string) (fo
 	return src.Search(ctx, typ, query)
 }
 
-func waitForSearches(ctx context.Context, runs []*searchRun) {
+func waitForSearches(ctx context.Context, runs []*searchRun, grace time.Duration) {
 	answered := make(chan struct{}, len(runs))
 	for _, run := range runs {
 		go func() {
@@ -103,7 +103,7 @@ func waitForSearches(ctx context.Context, runs []*searchRun) {
 		select {
 		case <-answered:
 			if i == 0 {
-				limit.Reset(searchGrace)
+				limit.Reset(grace)
 			}
 		case <-limit.C:
 			return
