@@ -297,9 +297,9 @@ users too) and allow shared users only the app's port:
    `butaca/tailscale-mcp.env`; copy
    [`deploy/tailscale/serve-mcp.json`](deploy/tailscale/serve-mcp.json)
    into `butaca/serve-mcp/serve.json`.
-3. Add the `BUTACA_MCP_*` and `BUTACA_APP_URL` settings, the
-   `butaca-mcp-sock` mount and the `butaca-mcp-ts` service from
-   [`compose.example.yml`](compose.example.yml). Use 0.1.0 or later: it
+3. Add [`compose.mcp.example.yml`](compose.mcp.example.yml) on top of
+   your stack (`docker compose -f ... -f ...`, or copy its settings,
+   mount and `butaca-mcp-ts` service in). Use 0.1.0 or later: it
    creates `/run/butaca-mcp` owned by Butaca's user, which the new volume
    inherits.
 4. `docker compose up -d butaca butaca-mcp-ts`. Check from outside the

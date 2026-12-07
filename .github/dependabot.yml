@@ -24,7 +24,8 @@ updates:
     directory: /
     schedule:
       interval: daily
-  # The Tailscale sidecar pinned in compose.example.yml.
+  # The Tailscale sidecars pinned in compose.example.yml and
+  # compose.mcp.example.yml.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
