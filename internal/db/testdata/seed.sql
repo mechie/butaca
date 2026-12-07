@@ -77,9 +77,6 @@ INSERT INTO play_players (play_id, person_id, is_self, is_winner, score) VALUES
 INSERT INTO tags (id, user_id, name) VALUES (1, 1, 'comfort');
 INSERT INTO entry_tags (entry_id, tag_id) VALUES (1, 1);
 
--- Tables from migration 7 on. TestUnfinishedPlaysMigration seeds only
--- what's above, before migration 6.
-
 -- 2024's book ranking. The Long Orbit (2023 only) was ranked in 2024 by
 -- mistake: it isn't in that year, so it doesn't show.
 INSERT INTO year_ranks (user_id, year, entry_id, rank) VALUES
