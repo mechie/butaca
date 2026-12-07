@@ -13,12 +13,26 @@ import (
 
 // Anime on TMDB. A TMDB show or film whose snapshot says Japanese
 // animation is moved to AniList (store.QueueAnimeMoves; the job is
-// refresh.KindAnimeMoves). Wikidata names its AniList entry when it
+// KindAnimeMoves). Wikidata names its AniList entry when it
 // can: a film is then accepted, a show's chain walked and its TMDB
 // seasons mapped onto it as an import's are, accepted only if the
 // mapping is sure and one to one (TMDB often splits a show otherwise).
 // Otherwise its titles are searched on AniList like an imported anime's.
 // Either way what isn't sure waits in review. See docs/decisions.md, "Moving anime off TMDB".
+
+// KindAnimeMoves moves TMDB shows and films that are anime to AniList.
+// It runs daily, and soon after a TMDB show or film is added
+// (refresh.Refresher.AnimeMoves).
+const KindAnimeMoves = "anime_off_tmdb"
+
+// QueueAnimeMoves queues a run of KindAnimeMoves at at, if AniList is
+// configured.
+func (m *Matcher) QueueAnimeMoves(ctx context.Context, at time.Time) error {
+	if m.aniList() == nil {
+		return nil
+	}
+	return m.Queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, at)
+}
 
 // movesPerRun caps the works a run looks at: each may take a Wikidata
 // query (one every 5 s).

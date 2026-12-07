@@ -3,7 +3,6 @@ package demo
 import (
 	"fmt"
 
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -293,7 +292,7 @@ func (sd *seeder) anime() {
 // walk stores the chain as the AniList walk would, and links its film
 // as Wikidata would.
 func (sd *seeder) walk(showID int64) {
-	ac, err := refresh.StoreChain(chain(courier))
+	ac, err := store.AnimeChainFrom(chain(courier))
 	if err != nil {
 		sd.err = err
 		return

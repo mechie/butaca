@@ -22,18 +22,13 @@ type walkJob struct {
 	Fresh  bool  `json:"fresh,omitempty"` // skip the per-entry cache
 }
 
-// KindAnimeMoves moves TMDB shows and films that are anime to AniList
-// (internal/match handles it: it matches them as it does imported
-// anime). It runs daily, and soon after a TMDB show or film is added.
-const KindAnimeMoves = "anime_off_tmdb"
-
 const movesAfterAdd = time.Minute
 
-func (r *Refresher) QueueAnimeMoves(ctx context.Context, delay time.Duration) error {
-	if r.AniList == nil {
+func (r *Refresher) queueAnimeMoves(ctx context.Context, delay time.Duration) error {
+	if r.AnimeMoves == nil {
 		return nil
 	}
-	return r.Queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, r.now().Add(delay))
+	return r.AnimeMoves(ctx, r.now().Add(delay))
 }
 
 // AfterAdd queues what a newly added provider work needs next: its
@@ -47,7 +42,7 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 		return nil
 	}
 	if source == "tmdb" {
-		return r.QueueAnimeMoves(ctx, movesAfterAdd)
+		return r.queueAnimeMoves(ctx, movesAfterAdd)
 	}
 	if source != "anilist" {
 		return nil
@@ -111,7 +106,7 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 		r.Log.Info("anime walk: the picked entry isn't a season of its chain", "work", w.ID, "anilist", seed)
 		return r.Shared.SetAnimeChainSnapshot(ctx, w.ID, snapshot, ch.Open)
 	}
-	ac, err := StoreChain(ch)
+	ac, err := store.AnimeChainFrom(ch)
 	if err != nil {
 		return err
 	}
@@ -123,30 +118,6 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 		r.Log.Info("anime walk: merged shows", "into", res.ShowID, "merged", res.Merged)
 	}
 	return r.AfterChain(ctx, res, ch)
-}
-
-// StoreChain turns a walked chain with seasons into what the store keeps:
-// seasons titled and numbered in order, the root naming the show, the
-// films, and the walk itself as the show's snapshot.
-func StoreChain(ch *anilist.Chain) (store.AnimeChain, error) {
-	if len(ch.Seasons) == 0 {
-		return store.AnimeChain{}, errors.New("anime chain without seasons")
-	}
-	snapshot, err := json.Marshal(ch)
-	if err != nil {
-		return store.AnimeChain{}, err
-	}
-	ac := store.AnimeChain{Open: ch.Open, Snapshot: snapshot}
-	for i, e := range ch.Seasons {
-		ce := chainEntry(e)
-		ce.Title = ch.SeasonTitle(i)
-		ac.Seasons = append(ac.Seasons, ce)
-	}
-	ac.Root = chainEntry(ch.Seasons[0])
-	for _, e := range ch.Films {
-		ac.Films = append(ac.Films, chainEntry(e))
-	}
-	return ac, nil
 }
 
 // AfterChain queues what a stored chain needs next: the show's cover
@@ -170,9 +141,4 @@ func (r *Refresher) AfterChain(ctx context.Context, res store.ChainApplied, ch *
 		}
 	}
 	return nil
-}
-
-func chainEntry(e anilist.Entry) store.ChainEntry {
-	title, original := e.Titles()
-	return store.ChainEntry{AniList: e.ID, Mal: e.MalID, Title: title, OriginalTitle: original, ReleaseDate: e.Start}
 }

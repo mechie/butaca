@@ -394,7 +394,7 @@ func TestAnimeMergesIntoCatalog(t *testing.T) {
 	}
 	ch, _ := s.al.Walk(ctx, 9101)
 	s.al.Walks = nil
-	ac, err := refresh.StoreChain(ch)
+	ac, err := store.AnimeChainFrom(ch)
 	if err != nil {
 		t.Fatal(err)
 	}
