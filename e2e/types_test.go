@@ -149,6 +149,11 @@ func TestLiveEventDetails(t *testing.T) {
 	if got, want := s.texts("article.pass p.facts span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
 		t.Errorf("event details: %q, want %q", got, want)
 	}
+	// Its edit page shows them open, without jumping into one.
+	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
+	if f := s.focused(); f != "" {
+		t.Errorf("the edit page focuses %q on load", f)
+	}
 
 	// The next event's log sheet suggests cities already used.
 	s.addByHand("live_event", "Dawn Chorus", "done", "")

@@ -364,12 +364,13 @@
     }
   } catch (e) {}
   // A pass's + chip opens into its field, ready to type in.
-  document.addEventListener("toggle", function (ev) {
-    var d = ev.target;
-    if (d.open && d.matches && d.matches("details.extra")) {
-      var i = d.querySelector("input");
+  document.addEventListener("click", function (ev) {
+    var s = ev.target.closest && ev.target.closest("details.extra > summary");
+    if (!s || s.parentNode.open) return;
+    s.parentNode.addEventListener("toggle", function () {
+      var i = s.parentNode.querySelector("input");
       if (i) i.focus();
-    }
+    }, { once: true });
   }, true);
   // A link marked data-sheet opens its page's form as a sheet over this
   // one, so a quick task (done and a score) comes back to where it began.

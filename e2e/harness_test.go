@@ -470,6 +470,18 @@ func (s *session) finish() {
 func (s *session) extra(name string) {
 	s.t.Helper()
 	s.tap(`details.extra:has(input[name=` + name + `]) > summary`)
+	s.eventually(name+" focused", func(ctx context.Context) bool {
+		focused, err := chromedp.Run(ctx, chromedp.Evaluate[string](focusedJS))
+		return err == nil && focused == name
+	})
+}
+
+const focusedJS = `document.activeElement && document.activeElement.name || ""`
+
+// focused is the name of the field that has the focus, if any.
+func (s *session) focused() string {
+	s.t.Helper()
+	return step(s, "focus", chromedp.Evaluate[string](focusedJS))
 }
 
 // step runs one action with a timeout and fails the test if it fails.
