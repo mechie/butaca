@@ -65,10 +65,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 	if err != nil {
 		return err
 	}
-	cols, err := queryList(ctx, tx, func(r scanner) (string, error) {
-		var n string
-		return n, r.Scan(&n)
-	}, `SELECT name FROM pragma_table_info(?)`, c.Table)
+	cols, err := queryList(ctx, tx, scanOne[string], `SELECT name FROM pragma_table_info(?)`, c.Table)
 	if err != nil {
 		return err
 	}

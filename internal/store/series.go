@@ -136,10 +136,7 @@ func (s *Store) SeriesToSync(ctx context.Context, source string, openCutoff, all
 	if !ok {
 		return nil, fmt.Errorf("%s has no series", source)
 	}
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var id string
-		return id, r.Scan(&id)
-	}, `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
+	return queryList(ctx, s.DB, scanOne[string], `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
 			JOIN works w ON w.id = e.work_id
 			WHERE e.deleted_at IS NULL AND w.deleted_at IS NULL AND w.external_ids ->> ?1 IS NOT NULL)
 		SELECT s.sid FROM s

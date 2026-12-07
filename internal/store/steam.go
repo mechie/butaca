@@ -70,10 +70,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 // SteamUserIDs lists the users who have set a Steam ID, for the daily
 // sync. It's the one Steam method that isn't about a single user.
 func (s *Store) SteamUserIDs(ctx context.Context) ([]int64, error) {
-	return queryList(ctx, s.DB, func(r scanner) (int64, error) {
-		var id int64
-		return id, r.Scan(&id)
-	}, `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
+	return queryList(ctx, s.DB, scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
 }
 
 // SaveSteamGames records a sync: new games are added, known ones get
@@ -101,10 +98,7 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 // SteamToMatch returns the user's apps IGDB hasn't been asked about, or
 // that it had no game for before recheck.
 func (s *Store) SteamToMatch(ctx context.Context, userID int64, recheck time.Time) ([]int64, error) {
-	return queryList(ctx, s.DB, func(r scanner) (int64, error) {
-		var id int64
-		return id, r.Scan(&id)
-	}, `SELECT app_id FROM steam_games WHERE user_id = ?
+	return queryList(ctx, s.DB, scanOne[int64], `SELECT app_id FROM steam_games WHERE user_id = ?
 		AND (matched_at IS NULL OR (igdb_id IS NULL AND matched_at < ?)) ORDER BY app_id`, userID, ts(recheck))
 }
 

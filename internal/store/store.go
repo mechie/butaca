@@ -186,6 +186,12 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
+// scanOne scans a row of one column.
+func scanOne[T any](r scanner) (T, error) {
+	var v T
+	return v, r.Scan(&v)
+}
+
 // querier is a *sql.DB or *sql.Tx.
 type querier interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)

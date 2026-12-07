@@ -362,7 +362,7 @@ func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, work
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		ids, err := queryList(ctx, tx, scanID, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+		ids, err := queryList(ctx, tx, scanOne[int64], `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
 			WHERE cw.collection_id = ? ORDER BY `+collectionOrder(ctx), collectionID)
 		if err != nil {
 			return err

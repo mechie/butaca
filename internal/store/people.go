@@ -41,7 +41,7 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		}
 	}
 	for _, name := range names {
-		viaAlias, err := queryList(ctx, tx, scanID, `SELECT a.person_id FROM person_aliases a
+		viaAlias, err := queryList(ctx, tx, scanOne[int64], `SELECT a.person_id FROM person_aliases a
 			JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
 			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name`, userID, name)
 		if err != nil {
@@ -70,12 +70,6 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		add(id)
 	}
 	return ids, nil
-}
-
-func scanID(r scanner) (int64, error) {
-	var id int64
-	err := r.Scan(&id)
-	return id, err
 }
 
 // PersonSummary is a row of the People page.
@@ -116,10 +110,7 @@ func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Aliases, err = queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var a string
-		return a, r.Scan(&a)
-	}, `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, id)
+	p.Aliases, err = queryList(ctx, s.DB, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, id)
 	return p, err
 }
 
@@ -150,10 +141,7 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 			WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, name, nullString(notes), id, userID)); err != nil {
 			return err
 		}
-		old, err := queryList(ctx, tx, func(r scanner) (string, error) {
-			var a string
-			return a, r.Scan(&a)
-		}, `SELECT alias FROM person_aliases WHERE person_id = ?`, id)
+		old, err := queryList(ctx, tx, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ?`, id)
 		if err != nil {
 			return err
 		}
