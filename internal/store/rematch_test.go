@@ -72,7 +72,7 @@ func TestRematchEntry(t *testing.T) {
 	// Onto a work the user already has: the entries merge.
 	had := must[Added](t)(s.AddFromCatalog(ctx, alex, book("901"), true))
 	res = must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901")))
-	if !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID {
+	if !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID || res.Moved != 1 || res.KeptScore != 0 {
 		t.Errorf("merged %+v", res)
 	}
 	if got := entryPasses(t, s, had.EntryID); len(got) != 1 || got[0].Status != "done" {
