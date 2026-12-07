@@ -55,11 +55,15 @@ func TestImportAntennaPodCmd(t *testing.T) {
 		{"-login", "alex@example.com"},     // no file
 		{"-plan", "-login", "a@b", backup}, // -plan takes no login
 		{"-rollback", "-login", "a@b", backup},
-		{"-dry-run", "-match", "-login", "a@b"},
+		{"-dry-run", "-rollback", "-login", "a@b"},
 	} {
 		if code, _, _ := runCmd(t, append([]string{"import", "antennapod"}, args...)...); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}
+	}
+
+	if code, _, _ := runCmd(t, "import", "keep"); code != 2 {
+		t.Errorf("import keep: exit %d", code)
 	}
 
 	code, out, errOut := runCmd(t, "import", "antennapod", "-plan", backup)

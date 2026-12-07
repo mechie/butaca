@@ -2,23 +2,26 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/antennapod"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/store"
 )
 
 const antennapodUsage = `usage: butaca import antennapod -plan BACKUP
        butaca import antennapod -login LOGIN [-dry-run] BACKUP
        butaca import antennapod -rollback -login LOGIN
-       butaca import antennapod -match -login LOGIN
 
 Imports podcast history from an AntennaPod database export (in the app:
 Settings, Import/Export, Database export). The file is only read.
@@ -44,11 +47,18 @@ opening the database.
 
 -rollback: trashes what AntennaPod imports added, after a snapshot.
 
--match: queues LOGIN's imported custom works for matching, as
-butaca import keep -match does (both imports' works). Podcasts are searched
-by title; a result with the same feed URL is a sure match. The URL itself
-is never sent.
+Its custom works are matched to providers from /review (Match imported
+titles): podcasts are searched by title, and a result with the same feed
+URL is a sure match. The URL itself is never sent.
 `
+
+func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "antennapod" {
+		fmt.Fprint(stderr, antennapodUsage)
+		return flag.ErrHelp
+	}
+	return antennapodCmd(ctx, cfg, args[1:], stdout, stderr)
+}
 
 func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("import antennapod", flag.ContinueOnError)
@@ -56,28 +66,18 @@ func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stder
 	fs.Usage = func() { fmt.Fprint(fs.Output(), antennapodUsage) }
 	plan := fs.Bool("plan", false, "print what the import would make of the backup")
 	rollback := fs.Bool("rollback", false, "trash what AntennaPod imports added")
-	matchFlag := fs.Bool("match", false, "queue imported works for matching to providers")
 	dry := fs.Bool("dry-run", false, "report without writing")
 	login := fs.String("login", "", "whose library")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	modes := 0
-	for _, m := range []bool{*plan, *rollback, *matchFlag} {
-		if m {
-			modes++
-		}
-	}
-	wantFile := !*rollback && !*matchFlag
-	if modes > 1 || *plan == (*login != "") || (*dry && modes > 0) || wantFile != (fs.NArg() == 1) || (!wantFile && fs.NArg() != 0) {
+	if (*plan && *rollback) || *plan == (*login != "") || (*dry && (*plan || *rollback)) ||
+		*rollback == (fs.NArg() == 1) || fs.NArg() > 1 {
 		fs.Usage()
 		return flag.ErrHelp
 	}
-	switch {
-	case *rollback:
+	if *rollback {
 		return antennapodRollback(ctx, cfg, *login, stdout)
-	case *matchFlag:
-		return keepMatch(ctx, cfg, *login, stdout)
 	}
 	feeds, err := antennapod.Read(ctx, fs.Arg(0))
 	if err != nil {
@@ -159,4 +159,31 @@ func antennapodRollback(ctx context.Context, cfg config, login string, stdout io
 		fmt.Fprintf(stdout, "moved %d imported entries, and %d passes and activity rows added to other entries, to the Trash\n", entries, rows)
 	}
 	return err
+}
+
+// openForImport opens the database for an import, refusing one that
+// needs migrating, and snapshots it first unless dry.
+func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) (*sql.DB, error) {
+	if _, err := os.Stat(cfg.dbPath()); err != nil {
+		return nil, fmt.Errorf("no database (run butaca migrate first): %w", err)
+	}
+	d, err := db.Open(ctx, cfg.dbPath())
+	if err != nil {
+		return nil, err
+	}
+	pending, err := db.Pending(ctx, d, db.Migrations)
+	if err == nil && len(pending) > 0 {
+		err = errors.New("the database needs migrating: run butaca migrate first")
+	}
+	if err == nil && !dry {
+		var path string
+		if path, err = db.Snapshot(ctx, d, cfg.BackupDir, time.Now()); err == nil {
+			fmt.Fprintln(stdout, "snapshot", path)
+		}
+	}
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
 }

@@ -55,10 +55,13 @@ task-shaped tools to Claude (see the README).
 | `oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens` | remote MCP client; user's consent to it; authorization code; access or refresh token | Remote MCP's OAuth server (`internal/oauth`). A grant is one connection in Settings: `user_id`, `client_id`, `resource` (the MCP URL its tokens work for), `created_at` (consent), `expires_at` (consent + 90 days), `used_at` (last refresh; 30 days idle ends it), `revoked_at` with `revoked_by` (`user`, `operator`, `client`, `reuse` of a spent code or refresh token, `access` when the login lost remote access). Codes and tokens are stored as SHA-256 `hash`es only; a refresh token's `used_at` is set when it is rotated out. Not audited, not exported; expired codes and tokens, and clients that never got a grant, are pruned daily, grants never. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
-and passes, `source_order` (position in the source list). Keep import rows
-start `keep:`; AntennaPod import rows are `antennapod:<feed URL>` (the
-entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
-(an activity row per year listened).
+and passes, `source_order` (position in the source list). Rows from the
+Keep import (a one-off migration, since retired) start `keep:`: an entry
+is `keep:work:<item key>` (what matching looks for), its passes, activity
+rows and plays name the list line they came from, and a recommendation is
+`keep:work:<item key>#rec:<person>`. AntennaPod import rows are
+`antennapod:<feed URL>` (the entry it created, the podcast's pass) and
+`antennapod:<feed URL>#<year>` (an activity row per year listened).
 
 ## Views
 

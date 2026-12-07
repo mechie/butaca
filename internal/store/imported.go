@@ -10,9 +10,10 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
-// ImportedWork is a work as the Keep import leaves it: a custom work with
-// what the lists said in works.metadata.keep, and an entry whose
-// source_ref is keep:work:<Hints.Key>, which queues it for matching
+// ImportedWork is a work as the Keep import (a one-off migration, since
+// retired) left it: a custom work with what the lists said in
+// works.metadata.keep, and an entry whose source_ref is
+// keep:work:<Hints.Key>, which queues it for matching
 // (QueueImportMatches). The demo library and tests seed imported history
 // with it.
 type ImportedWork struct {
