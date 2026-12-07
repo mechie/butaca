@@ -41,8 +41,8 @@
   {{$format := and (ne $asks "format") .Format}}
   {{if or $format .Platform}}<p class="details">{{with $format}}<span>{{format .}}</span>{{end}}{{with .Platform}}<span>{{.}}</span>{{end}}</p>{{end}}
   {{with .Companions}}<p class="people">{{t "pass.with"}} {{range $i, $c := .}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</p>{{end}}
-  {{with .PassNotes}}<blockquote class="notes">{{.}}</blockquote>{{end}}
-  {{if and .EntryNotes (ne .EntryNotes .PassNotes)}}<blockquote class="notes">{{.EntryNotes}}</blockquote>{{end}}
+  {{with .PassNotes}}<blockquote class="notes">{{md .}}</blockquote>{{end}}
+  {{if and .EntryNotes (ne .EntryNotes .PassNotes)}}<blockquote class="notes">{{md .EntryNotes}}</blockquote>{{end}}
   {{/* Saved with the score, or with Skip: the inputs belong to the form below. */}}
   {{if eq $asks "completion"}}{{$cur := .Completion}}
   <fieldset class="chips rate-ask">

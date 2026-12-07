@@ -19,7 +19,7 @@
   {{template "score_input" dict "Name" "score" "Value" (.Form.Get "score")}}
   {{end}}
   <label>{{t "entry.notes"}}
-    <textarea name="notes" rows="5">{{.Form.Get "notes"}}</textarea></label>
+    <textarea name="notes" maxlength="{{maxNotes}}" rows="5">{{.Form.Get "notes"}}</textarea></label>
   <div class="actions">
     <button class="primary">{{t "action.save"}}</button>
     <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>

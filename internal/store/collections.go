@@ -286,6 +286,9 @@ func (s *Store) UpdateCollection(ctx context.Context, userID, id int64, name, ki
 	if !oneOf(kind, CollectionKinds) {
 		return invalid("kind", "error.collection_kind")
 	}
+	if err := checkNotes(notes); err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := ownCollection(ctx, tx, userID, id); err != nil {
 			return err

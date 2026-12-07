@@ -3,6 +3,31 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-06: Notes render a Markdown subset
+- **Notes are stored as typed**; only their display changes, so the
+  export, MCP and history keep the raw text.
+- **The subset**: paragraphs, a newline as a line break (unlike
+  CommonMark, so notes written line by line look as before), flat `-`/`*`
+  and numbered lists, one level of `>` quotes, `*em*`/`_em_`, `**strong**`,
+  `~~strike~~`, `||spoilers||`, `[label](url)`, `<url>` and bare URLs, and
+  backslash escapes. No headings (they'd outrank the page's own), code,
+  images, tables or raw HTML: all of that shows as typed.
+- **Links are http(s) only**, parsed and written back from `net/url`,
+  with no credentials and a host; anything else, relative paths
+  included, shows as text. Links between entries, if ever, would be
+  their own syntax rather than pasted paths.
+- **Spoilers are a focusable `<span>`**, revealed on tap (`:focus-within`)
+  without JavaScript; a `<details>` can't sit inside a paragraph.
+- **Our own renderer** (`internal/markdown`) instead of a library: the
+  subset is small, and a full CommonMark engine brings raw-HTML options
+  to switch off. Inline spans render recursively from the text between
+  their delimiters, so tags always close in order; it's linear in the
+  note's length (`TestLinear`), and `FuzzRender` checks every output
+  against the allowed tags.
+- **Notes are capped at 10,000 characters** (`store.MaxNotes`, and
+  `maxlength` on the fields). Imports aren't capped.
+- **The editor is a plain textarea**: no toolbar, no preview.
+
 ### 2026-12-05: Refresh on demand; covers and photos uploaded
 - **A refresh keeps what the provider stops sending.** `store.RefreshWork`
   (on demand and in the background) keeps a stored value wherever the
