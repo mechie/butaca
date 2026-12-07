@@ -2,73 +2,33 @@ package refresh
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/anilist/anilisttest"
 	"github.com/mechie/butaca/internal/store"
 )
 
-// fakeAniList serves a three-entry chain: season → film → airing season.
-func fakeAniList(t *testing.T) (*anilist.Source, *int) {
-	t.Helper()
-	requests := 0
-	node := func(id int, format, status, start string, rels string) string {
-		y, m, d := start[:4], start[5:7], start[8:10]
-		return `{"id":` + itoa(id) + `,"idMal":null,"type":"ANIME","format":"` + format + `","status":"` + status + `","episodes":null,
-			"title":{"romaji":"Hoshi ` + itoa(id) + `","english":null,"native":null},
-			"startDate":{"year":` + y + `,"month":` + strings.TrimLeft(m, "0") + `,"day":` + strings.TrimLeft(d, "0") + `},
-			"description":"About Hoshi ` + itoa(id) + `.",
-			"coverImage":{"extraLarge":"https://s4.anilist.co/file/` + itoa(id) + `.png"}` + rels + `}`
+// fakeAniList holds a three-entry chain: season → film → airing season.
+func fakeAniList() *anilisttest.Fake {
+	f := anilisttest.New(
+		anilisttest.Entry(1, "TV", "", "Hoshi 1", "2020-04-02", anilisttest.Sequel(2)),
+		anilisttest.Entry(2, "MOVIE", "", "Hoshi 2", "2021-01-15", anilisttest.Prequel(1), anilisttest.Sequel(3)),
+		anilisttest.Entry(3, "TV", "", "Hoshi 3", "2026-10-03", anilisttest.Prequel(2)),
+	)
+	for _, e := range f.Entries {
+		e.Description = "About " + e.Romaji + "."
 	}
-	short := func(id int, rel string) string {
-		return `{"relationType":"` + rel + `","node":{"id":` + itoa(id) + `,"type":"ANIME","format":"TV"}}`
-	}
-	s1 := node(1, "TV", "FINISHED", "2020-04-02", `,"relations":{"edges":[{"relationType":"SEQUEL","node":`+
-		node(2, "MOVIE", "FINISHED", "2021-01-15", `,"relations":{"edges":[`+short(1, "PREQUEL")+`,`+short(3, "SEQUEL")+`]}`)+`}]}`)
-	s3 := node(3, "TV", "RELEASING", "2026-10-03", `,"relations":{"edges":[{"relationType":"PREQUEL","node":`+
-		node(2, "MOVIE", "FINISHED", "2021-01-15", `,"relations":{"edges":[`+short(1, "PREQUEL")+`,`+short(3, "SEQUEL")+`]}`)+`}]}`)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		var req struct {
-			Variables struct {
-				IDs []int `json:"ids"`
-			} `json:"variables"`
-		}
-		b, _ := io.ReadAll(r.Body)
-		json.Unmarshal(b, &req)
-		var media []string
-		for _, id := range req.Variables.IDs {
-			switch id {
-			case 1:
-				media = append(media, s1)
-			case 3:
-				media = append(media, s3)
-			}
-		}
-		io.WriteString(w, `{"data":{"Page":{"media":[`+strings.Join(media, ",")+`]}}}`)
-	}))
-	t.Cleanup(srv.Close)
-	c := provider.NewClient("anilist", "test", provider.Limits{}, nil, slog.New(slog.DiscardHandler))
-	a := anilist.New(c)
-	a.Endpoint = srv.URL
-	return a, &requests
+	f.Entries[3].Status = "RELEASING"
+	return f
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestAnimeWalk(t *testing.T) {
 	t.Parallel()
 	r, st, _, now := setup(t, nil)
-	src, requests := fakeAniList(t)
+	src := fakeAniList()
 	r.AniList = src
 	ctx := t.Context()
 	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
@@ -122,8 +82,8 @@ func TestAnimeWalk(t *testing.T) {
 	if covers != 1 || fetches != 1 {
 		t.Errorf("%d cover jobs, %d fetches", covers, fetches)
 	}
-	if *requests != 2 { // the airing season and the film, then the first season
-		t.Errorf("%d requests", *requests)
+	if len(src.Walks) != 1 {
+		t.Errorf("walked %v", src.Walks)
 	}
 
 	// Something airs: a week later it's walked again, fresh.
