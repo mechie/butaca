@@ -302,6 +302,29 @@ func TestJSON(t *testing.T) {
 	}
 }
 
+// An error page sent with HTTP 200 isn't cached: the next call asks again.
+func TestJSONRefusesNonJSON(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Write([]byte("<html>Service busy</html>"))
+			return
+		}
+		w.Write([]byte(`{"n":1}`))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, newCache(t))
+	req := Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour}
+	var v struct{ N int }
+	if _, err := c.JSON(t.Context(), req, &v); err == nil {
+		t.Fatal("HTML body decoded")
+	}
+	if _, err := c.JSON(t.Context(), req, &v); err != nil || v.N != 1 || hits.Load() != 2 {
+		t.Errorf("%+v %v after %d requests", v, err, hits.Load())
+	}
+}
+
 func TestErrorsHideQuery(t *testing.T) {
 	t.Parallel()
 	c, _ := testClient(t, Limits{}, nil)

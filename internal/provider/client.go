@@ -201,8 +201,17 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 }
 
 // JSON is Do decoding the body into out; it returns the body too, for
-// callers that store the response.
+// callers that store the response. Without a Check of its own, a body
+// that isn't JSON is refused before it's cached.
 func (c *Client) JSON(ctx context.Context, req Request, out any) ([]byte, error) {
+	if req.Check == nil {
+		req.Check = func(body []byte) error {
+			if !json.Valid(body) {
+				return fmt.Errorf("%s: response isn't JSON", c.Name)
+			}
+			return nil
+		}
+	}
 	body, err := c.Do(ctx, req)
 	if err != nil {
 		return nil, err
