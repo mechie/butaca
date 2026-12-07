@@ -173,11 +173,11 @@ type topItems struct {
 // rows (sorted by type, best score first), using the year's ranking
 // where the type has one.
 func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
-	groups := groupByType(rows)
+	groups := groupRows(rows, true)
 	var out []topItems
 	for _, typ := range types {
 		t := topItems{Type: typ}
-		i := slices.IndexFunc(groups, func(g group) bool { return g.Type == typ })
+		i := slices.IndexFunc(groups, func(g rowGroup) bool { return g.Type == typ })
 		if i < 0 {
 			out = append(out, t)
 			continue
@@ -189,7 +189,7 @@ func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
 			}
 		}
 		if len(ranked) > 0 {
-			sortByRank([]group{{Rows: ranked}}, ranks)
+			sortByRank([]rowGroup{{Rows: ranked}}, ranks)
 			t.Ranked, t.Rows = true, ranked
 		} else {
 			for _, r := range groups[i].Rows {
