@@ -13,6 +13,7 @@ package comicvine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -67,10 +68,31 @@ func (s *Source) get(ctx context.Context, c *provider.Client, path string, q url
 	q.Set("field_list", fields)
 	key := path + "?" + q.Encode() // before the api_key goes in
 	q.Set("api_key", s.Key)
-	body, err := c.Do(ctx, provider.Request{URL: s.Base + path + "?" + q.Encode(), CacheKey: key, TTL: ttl})
+	body, err := c.Do(ctx, provider.Request{
+		URL: s.Base + path + "?" + q.Encode(), CacheKey: key, TTL: ttl,
+		Check: func(b []byte) error {
+			if _, err := results(b); err != nil && !errors.Is(err, provider.ErrNotFound) {
+				return err
+			}
+			return nil
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
+	res, err := results(body)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(res, v); err != nil {
+		return nil, fmt.Errorf("comicvine: %w", err)
+	}
+	return body, nil
+}
+
+// results unwraps ComicVine's envelope, which reports errors with HTTP
+// 200: status 101 is a missing resource, anything but 1 a failure.
+func results(body []byte) (json.RawMessage, error) {
 	var env struct {
 		StatusCode int             `json:"status_code"`
 		Error      string          `json:"error"`
@@ -81,15 +103,12 @@ func (s *Source) get(ctx context.Context, c *provider.Client, path string, q url
 	}
 	switch env.StatusCode {
 	case 1:
+		return env.Results, nil
 	case 101:
 		return nil, provider.ErrNotFound
 	default:
 		return nil, fmt.Errorf("comicvine: %s (status %d)", env.Error, env.StatusCode)
 	}
-	if err := json.Unmarshal(env.Results, v); err != nil {
-		return nil, fmt.Errorf("comicvine: %w", err)
-	}
-	return body, nil
 }
 
 type volume struct {
