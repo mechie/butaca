@@ -245,14 +245,36 @@ func TestAliasesAndMerge(t *testing.T) {
 	e2 := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Salt and Static"}))
 	check(t, s.AddRecommendation(ctx, u, e2, "Jordn", "", "", ""))
 	must[int64](t)(s.AddPass(ctx, u, e2, PassInput{Status: "done", Companions: []string{"Jordn"}}))
+	// Both recommended Northbound and played the same game, which only
+	// the duplicate won; the duplicate has notes.
+	check(t, s.AddRecommendation(ctx, u, e, "Jordn", "", "", ""))
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	play := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Played: true, Others: []string{"Jordan", "Jordn"}, Winners: []string{"Jordn"}}))
+	check(t, s.UpdatePerson(ctx, u, dup, "Jordn", "Met at the film club.", nil))
+	moves := must[MergeMoves](t)(s.MergePreview(ctx, u, jordan, dup))
+	if moves.Passes != 1 || moves.Plays != 1 || moves.Recommendations != 1 || !moves.NameAlias || moves.From.Notes == "" {
+		t.Errorf("merge preview %+v", moves)
+	}
+	if _, err := s.MergePreview(ctx, u, jordan, jordan); !isInvalid(err, "merge") {
+		t.Errorf("merge preview into itself: %v", err)
+	}
 	check(t, s.MergePeople(ctx, u, jordan, dup))
+	if recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e)); len(recs) != 2 {
+		t.Errorf("Northbound's recommendations after merge %+v, want Jordan once and the podcast", recs)
+	}
+	var left, won int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM play_players WHERE person_id = ?),
+		(SELECT is_winner FROM play_players WHERE play_id = ? AND person_id = ?)`, dup, play, jordan).Scan(&left, &won))
+	if left != 0 || won != 1 {
+		t.Errorf("after merge the duplicate has %d players' rows and Jordan won = %d", left, won)
+	}
 	rec, together := must2(t)(s.PersonEntries(ctx, u, jordan))
 	if !slices.Equal(rowTitles(rec), []string{"Northbound", "Salt and Static"}) || len(together) != 2 {
 		t.Errorf("after merge: recommended %v, together %v", rowTitles(rec), rowTitles(together))
 	}
 	j := must[Person](t)(s.Person(ctx, u, jordan))
-	if !slices.Equal(j.Aliases, []string{"crew", "J", "Jordn"}) {
-		t.Errorf("aliases after merge %v", j.Aliases)
+	if !slices.Equal(j.Aliases, []string{"crew", "J", "Jordn"}) || j.Notes != "Met at the film club." {
+		t.Errorf("aliases and notes after merge %v %q", j.Aliases, j.Notes)
 	}
 	if _, err := s.Person(ctx, u, dup); !errors.Is(err, ErrNotFound) {
 		t.Error("merged person still live")

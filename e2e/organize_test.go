@@ -229,6 +229,10 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.open(alex + "?edit=1")
 	s.set(`form[action="`+alex+`/merge"] select[name=from]`, strings.TrimPrefix(dupe, "/people/"))
 	s.tapToLoad(`form[action="` + alex + `/merge"] button`)
+	// It asks first, saying what moves.
+	s.wantContains(`main form[action="`+alex+`/merge"] ul`, "1 pass together moves over")
+	s.tapToLoad(`main form[action="` + alex + `/merge"] [data-hook=confirm]`)
+	s.wantContains(`[data-toast]`, "Merged Alexander in · 1 pass")
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}

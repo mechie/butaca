@@ -100,6 +100,8 @@ type seeder struct {
 	err    error
 	// entries maps each title added to its entry, for the covers.
 	entries map[string]int64
+	// persons maps each person added to their ID.
+	persons map[string]int64
 }
 
 // day is the date n days before now; month and year are the month or year

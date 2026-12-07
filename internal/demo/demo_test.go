@@ -234,7 +234,8 @@ var features = []struct{ name, query string }{
 	{"an alias for a group", `SELECT count(*) FROM (SELECT alias FROM person_aliases GROUP BY alias HAVING count(*) > 1)`},
 	{"a group that usually comes along (its alias suggested first)", `SELECT count(*) FROM (SELECT pp.pass_id FROM pass_people pp
 		JOIN person_aliases a ON a.person_id = pp.person_id AND a.alias = 'the twins' GROUP BY pp.pass_id HAVING count(*) = 2) HAVING count(*) >= 2`},
-	{"a merged person", `SELECT count(*) FROM people WHERE merged_into IS NOT NULL`},
+	{"a merged person, whose notes the other kept", `SELECT count(*) FROM people f JOIN people i ON i.id = f.merged_into
+		WHERE f.notes IS NOT NULL AND instr(i.notes, f.notes) > 0`},
 	{"this year's ranking", `SELECT count(*) FROM year_ranks WHERE year = 2026`},
 	{"saved views", `SELECT count(*) - 1 FROM saved_views`},
 	{"an edit to undo", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update' AND json_extract(after, '$.notes') IS NOT NULL`},
