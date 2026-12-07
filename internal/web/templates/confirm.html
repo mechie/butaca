@@ -1,7 +1,9 @@
 {{define "content"}}
 <form method="post" action="{{.Data.Action}}" class="stack" data-task="page"{{with .Data.Gone}} data-gone="{{.}}"{{end}}>
-  <p>{{with .Data.Text}}{{.}}{{else}}{{t .Data.Message}}{{with .Data.Label}} <strong>{{.}}</strong>{{end}}{{end}}</p>
-  {{with .Data.Lines}}<ul class="confirm-lines">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <div class="confirm-text">
+    <p>{{with .Data.Text}}{{.}}{{else}}{{t .Data.Message}}{{with .Data.Label}} <strong>{{.}}</strong>{{end}}{{end}}</p>
+    {{with .Data.Lines}}<ul class="confirm-lines">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  </div>
   {{with .Data.Notes}}<div class="card notes">{{md .}}</div>{{end}}
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   {{range $name, $value := .Data.Hidden}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
