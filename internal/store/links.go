@@ -23,7 +23,7 @@ type LinkWork struct {
 
 // AnimeWorksToLink returns up to limit live AniList shows and films whose
 // links were never looked up, or not since cutoff; never-asked first.
-func (s *Store) AnimeWorksToLink(ctx context.Context, cutoff time.Time, limit int) ([]LinkWork, error) {
+func (s *Shared) AnimeWorksToLink(ctx context.Context, cutoff time.Time, limit int) ([]LinkWork, error) {
 	return queryList(ctx, s.DB, func(r scanner) (LinkWork, error) {
 		var w LinkWork
 		var own, seasons string
@@ -50,7 +50,7 @@ func (s *Store) AnimeWorksToLink(ctx context.Context, cutoff time.Time, limit in
 
 // SetLinks stores what Wikidata knows of a work's IDs elsewhere, replacing
 // what was there; empty links record that it was asked and knew nothing.
-func (s *Store) SetLinks(ctx context.Context, workID int64, links Links) error {
+func (s *Shared) SetLinks(ctx context.Context, workID int64, links Links) error {
 	var v any
 	if len(links) > 0 {
 		b, err := json.Marshal(links)

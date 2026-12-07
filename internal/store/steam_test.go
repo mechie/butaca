@@ -27,14 +27,14 @@ func TestSteamID(t *testing.T) {
 	if id := must[string](t)(s.SteamID(ctx, b)); id != "" {
 		t.Errorf("other user's id %q", id)
 	}
-	if got := must[[]int64](t)(s.SteamUserIDs(ctx)); !slices.Equal(got, []int64{a}) {
+	if got := must[[]int64](t)(shared(s).SteamUserIDs(ctx)); !slices.Equal(got, []int64{a}) {
 		t.Errorf("users %v", got)
 	}
 	if err := s.SetSteamID(ctx, b, "not-an-id"); err == nil {
 		t.Error("schema accepted a bad Steam ID")
 	}
 	check(t, s.SetSteamID(ctx, a, ""))
-	if got := must[[]int64](t)(s.SteamUserIDs(ctx)); len(got) != 0 {
+	if got := must[[]int64](t)(shared(s).SteamUserIDs(ctx)); len(got) != 0 {
 		t.Errorf("after clearing: %v", got)
 	}
 }

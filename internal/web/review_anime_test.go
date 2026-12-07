@@ -35,7 +35,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, fake}
-	m := &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log}
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
 	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}
 	runAll := func() {
 		t.Helper()
@@ -166,7 +166,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, al.New(al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01"))}
-	m := &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log}
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
 	if err := q.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	if loc := alexC.post(path+"/keep", form()); loc != "/review" {
 		t.Errorf("after keeping: %s", loc)
 	}
-	if again, err := st.QueueAnimeMoves(ctx, 10); err != nil || len(again) != 0 {
+	if again, err := (&store.Shared{DB: st.DB}).QueueAnimeMoves(ctx, 10); err != nil || len(again) != 0 {
 		t.Errorf("proposed again: %+v, %v", again, err)
 	}
 }

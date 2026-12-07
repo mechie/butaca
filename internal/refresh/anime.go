@@ -80,7 +80,7 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	if r.AniList == nil {
 		return jobs.Permanent(errors.New("anilist not configured"))
 	}
-	w, err := r.Store.Work(ctx, j.WorkID, "anilist")
+	w, err := r.Shared.Work(ctx, j.WorkID, "anilist")
 	if errors.Is(err, store.ErrNotFound) {
 		return nil // merged into another show meanwhile
 	}
@@ -109,13 +109,13 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 		// Picked as a show, but a recut or film in its chain: it stays a
 		// show of its own.
 		r.Log.Info("anime walk: the picked entry isn't a season of its chain", "work", w.ID, "anilist", seed)
-		return r.Store.SetAnimeChainSnapshot(ctx, w.ID, snapshot, ch.Open)
+		return r.Shared.SetAnimeChainSnapshot(ctx, w.ID, snapshot, ch.Open)
 	}
 	ac, err := StoreChain(ch)
 	if err != nil {
 		return err
 	}
-	res, err := r.Store.ApplyAnimeChain(ctx, w.ID, ac)
+	res, err := r.Shared.ApplyAnimeChain(ctx, w.ID, ac)
 	if err != nil {
 		return err
 	}

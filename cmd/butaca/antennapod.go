@@ -101,7 +101,7 @@ func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stder
 	}
 	defer d.Close()
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, *login, "")
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, *login, "")
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func antennapodRollback(ctx context.Context, cfg config, login string, stdout io
 	}
 	defer d.Close()
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, login, "")
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, login, "")
 	if err != nil {
 		return err
 	}

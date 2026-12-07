@@ -15,7 +15,7 @@ func TestInboxNewSeasons(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ type Config struct {
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, thumbKey: make([]byte, 32)}
+	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32)}
 	rand.Read(s.thumbKey)
 
 	app := http.NewServeMux()
@@ -78,6 +78,9 @@ func New(cfg Config) http.Handler {
 type server struct {
 	Config
 	store *store.Store
+	// shared is only for IDs the store gave: the signed-in login, a work
+	// just added or refreshed through the user's entry.
+	shared *store.Shared
 	// thumbKey signs search results' picture URLs (thumbs.go); a new one
 	// each start.
 	thumbKey []byte

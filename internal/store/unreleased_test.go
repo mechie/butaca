@@ -51,7 +51,7 @@ func TestUnreleasedTMDBSeasons(t *testing.T) {
 	dated := strings.Replace(string(raw), `{"air_date":null,"episode_count":0`, `{"air_date":"2026-11-20","episode_count":0`, 1)
 	w := show(dated)
 	w.Seasons[2].ReleaseDate = "2026-11-20"
-	check(t, s.RefreshWork(ctx, a.WorkID, w))
+	check(t, shared(s).RefreshWork(ctx, a.WorkID, w))
 	e = must[Entry](t)(s.Entry(ctx, u, a.EntryID))
 	if se := e.Seasons[2]; !se.Unreleased || se.ReleaseDate != "2026-11-20" {
 		t.Errorf("dated, no episodes: %+v", se)
@@ -61,7 +61,7 @@ func TestUnreleasedTMDBSeasons(t *testing.T) {
 	}
 
 	// Out.
-	check(t, s.RefreshWork(ctx, a.WorkID, show(strings.Replace(dated, `"episode_count":0`, `"episode_count":8`, 1))))
+	check(t, shared(s).RefreshWork(ctx, a.WorkID, show(strings.Replace(dated, `"episode_count":0`, `"episode_count":8`, 1))))
 	e = must[Entry](t)(s.Entry(ctx, u, a.EntryID))
 	if se := e.Seasons[2]; se.Unreleased || se.ReleaseDate != "2026-11-20" {
 		t.Errorf("aired: %+v", se)
@@ -92,7 +92,7 @@ func TestUnreleasedAniListSeasons(t *testing.T) {
 			ac.Seasons = append(ac.Seasons, ChainEntry{AniList: e.ID, Title: e.Romaji, ReleaseDate: e.Start})
 		}
 		ac.Root = ac.Seasons[0]
-		must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, ac))
+		must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, ac))
 	}
 	walk("NOT_YET_RELEASED", "")
 	if got := unreleased(must[Entry](t)(s.Entry(ctx, u, a.EntryID)).Seasons); !slices.Equal(got, []bool{false, true}) {

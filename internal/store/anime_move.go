@@ -42,7 +42,7 @@ var genericSeason = regexp.MustCompile(`^(?i:season|series|part) [0-9]+$`)
 // each user with an entry for one a pending match row marked from_tmdb,
 // and returns them. A user's row from an import that was accepted onto
 // the TMDB work is reopened, keeping what the lists said.
-func (s *Store) QueueAnimeMoves(ctx context.Context, limit int) ([]AnimeMove, error) {
+func (s *Shared) QueueAnimeMoves(ctx context.Context, limit int) ([]AnimeMove, error) {
 	var moves []AnimeMove
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		type found struct {

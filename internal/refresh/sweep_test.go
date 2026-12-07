@@ -68,10 +68,10 @@ func TestSweepAiringShows(t *testing.T) {
 // show can come back.
 func TestSweepEndedShows(t *testing.T) {
 	t.Parallel()
-	r, _, d, now := setup(t, &fakeTMDB{})
-	stale := addShow(t, r.Store, d, 211, 40)
-	fresh := addShow(t, r.Store, d, 212, 20)
-	unwatched := addShow(t, r.Store, d, 213, 40)
+	r, st, d, now := setup(t, &fakeTMDB{})
+	stale := addShow(t, st, d, 211, 40)
+	fresh := addShow(t, st, d, 212, 20)
+	unwatched := addShow(t, st, d, 213, 40)
 	if _, err := d.Exec(`UPDATE works SET metadata = '{"in_production":false,"status":"Ended"}' WHERE parent_id IS NULL`); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSweepBackfillsTitles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := st.UntitledTMDBWorks(ctx, 10)
+	got, err := (&store.Shared{DB: st.DB}).UntitledTMDBWorks(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSweepBackfillsTitles(t *testing.T) {
 	if titles != `{"ca":"Llunes de Paper"}` {
 		t.Errorf("titles after the backfill: %q", titles)
 	}
-	if got, _ := st.UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
+	if got, _ := (&store.Shared{DB: st.DB}).UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
 		t.Errorf("still untitled: %+v", got)
 	}
 }
@@ -178,7 +178,7 @@ func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
 	r, st, d, _ := setup(t, nil)
 	r.Sources = []provider.Source{fakeOpenLibrary{}}
 	ctx := t.Context()
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
 	if got := openlibrary.Describe(json.RawMessage(meta)); got != "About OL1W." {
 		t.Errorf("description after the backfill: %q", got)
 	}
-	if got, _ := st.UnrecordedOpenLibraryWorks(ctx, 10); len(got) != 0 {
+	if got, _ := (&store.Shared{DB: st.DB}).UnrecordedOpenLibraryWorks(ctx, 10); len(got) != 0 {
 		t.Errorf("still to fetch: %+v", got)
 	}
 }

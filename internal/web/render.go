@@ -496,7 +496,7 @@ func reqCtx(ctx context.Context) *reqContext {
 func (s *server) withUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := IdentityFrom(r.Context())
-		u, err := s.store.EnsureUser(r.Context(), id.Login, id.Name)
+		u, err := s.shared.EnsureUser(r.Context(), id.Login, id.Name)
 		if err != nil {
 			s.serverError(w, r, err)
 			return

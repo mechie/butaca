@@ -1,6 +1,7 @@
-// Package store reads and writes Butaca's data. Every method takes the
-// acting user and only touches that user's rows (works are shared), so an
-// ID from a URL can't reach someone else's data. Writes run in one
+// Package store reads and writes Butaca's data. Every Store method takes
+// the acting user and only touches that user's rows (works are shared), so
+// an ID from a URL can't reach someone else's data; Shared holds what no
+// user owns, for background jobs. Writes run in one
 // transaction each; the database's triggers add the change log.
 package store
 
@@ -15,8 +16,19 @@ import (
 	"github.com/mechie/butaca/internal/db"
 )
 
-// Store is the data layer over an open database.
+// Store is the data layer over an open database, acting for one user:
+// every method takes the user's ID and touches only what's theirs (or
+// shared works through their entries).
 type Store struct {
+	DB *sql.DB
+}
+
+// Shared reads and writes what is no one user's: the catalog of provider
+// works, the collections that come from provider series, and the users
+// themselves. Its methods take no user ID, for the background jobs and
+// for the few request handlers that pass it only IDs the store gave them
+// (a work they just added or refreshed, the signed-in login).
+type Shared struct {
 	DB *sql.DB
 }
 
@@ -56,8 +68,12 @@ var (
 	Completions = []string{"beaten", "100%", "endless"}
 )
 
-func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error { return inTx(ctx, s.DB, fn) }
+
+func (s *Shared) tx(ctx context.Context, fn func(*sql.Tx) error) error { return inTx(ctx, s.DB, fn) }
+
+func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -142,7 +158,7 @@ type User struct {
 
 // EnsureUser returns the user with this login, creating it on first
 // sight, and keeps the display name in step with Tailscale's.
-func (s *Store) EnsureUser(ctx context.Context, login, name string) (User, error) {
+func (s *Shared) EnsureUser(ctx context.Context, login, name string) (User, error) {
 	if name == "" {
 		name, _, _ = strings.Cut(login, "@")
 	}

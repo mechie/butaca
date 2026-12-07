@@ -21,7 +21,7 @@ func TestSharedSeries(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestSharedSeries(t *testing.T) {
 	m := func(id, n, title string) provider.SeriesMember {
 		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title}}
 	}
-	if _, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Slug: "orbit-cycle",
+	if _, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Slug: "orbit-cycle",
 		Members: []provider.SeriesMember{m("501", "1", "The Long Orbit"), m("514", "1.5", "Between Stations"), m("520", "2", "Far Station")}}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestInboxSeries(t *testing.T) {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,13 +106,13 @@ func TestInboxSeries(t *testing.T) {
 	m := func(id, n, title, rel string) provider.SeriesMember {
 		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title, ReleaseDate: fuzzy.Date(rel)}}
 	}
-	orbit, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+	orbit, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
 		m("501", "1", "The Long Orbit", "2024-01-01"), m("511", "1.5", "Between Stations", "2026-02-01"), m("502", "2", "Wide Orbit", "2026-05-01"),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt, err := st.ApplySeries(ctx, "hardcover", "88", &provider.Series{Name: "Salt Roads", Members: []provider.SeriesMember{
+	salt, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "88", &provider.Series{Name: "Salt Roads", Members: []provider.SeriesMember{
 		m("601", "1", "Salt Roads", "2023-01-01"), m("602", "2", "Salt Seas", ""),
 	}})
 	if err != nil {

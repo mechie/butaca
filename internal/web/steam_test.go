@@ -51,7 +51,7 @@ func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runne
 	a := newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(c *Config) {
 		if withSteam {
 			q := &jobs.Queue{DB: c.DB}
-			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log}
+			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log}
 			runner = &jobs.Runner{Queue: q, Handlers: c.Steam.Handlers(), Log: c.Log}
 		}
 	})

@@ -24,7 +24,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cs.Dir, thumb), []byte("\xff\xd8\xff"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, added.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,7 +87,7 @@ func TestCoverSizeOnEntry(t *testing.T) {
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestCoverSizeOnEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, added.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
 	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, `src="/covers/`+name+`" width="400" height="285"`) {
@@ -118,7 +118,7 @@ func TestCollectionHandTint(t *testing.T) {
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestCollectionHandTint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, e.Work.ID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, e.Work.ID, name); err != nil {
 		t.Fatal(err)
 	}
 

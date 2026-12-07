@@ -28,7 +28,7 @@ func TestSimilar(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	user := func(login string) int64 {
 		t.Helper()
-		return must[User](t)(s.EnsureUser(ctx, login, "")).ID
+		return must[User](t)(shared(s).EnsureUser(ctx, login, "")).ID
 	}
 	u := user("sim@example.com")
 	add := func(typ, title, original string) {

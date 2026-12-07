@@ -38,7 +38,7 @@ func (r *Refresher) links(ctx context.Context, _ json.RawMessage) error {
 		return jobs.Permanent(errors.New("wikidata not configured"))
 	}
 	for range linksBatches {
-		works, err := r.Store.AnimeWorksToLink(ctx, r.now().Add(-linksEvery), linksWorks)
+		works, err := r.Shared.AnimeWorksToLink(ctx, r.now().Add(-linksEvery), linksWorks)
 		if err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ func (r *Refresher) links(ctx context.Context, _ json.RawMessage) error {
 			if len(l) > 0 {
 				linked++
 			}
-			if err := r.Store.SetLinks(ctx, w.ID, l); err != nil {
+			if err := r.Shared.SetLinks(ctx, w.ID, l); err != nil {
 				return err
 			}
 		}

@@ -57,7 +57,7 @@ func TestRematchEntry(t *testing.T) {
 	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.Created || !again.NeedsCover {
 		t.Errorf("rematched to the same work %+v", again)
 	}
-	must[string](t)(s.SetCover(ctx, res.WorkID, "cover.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, res.WorkID, "cover.jpg"))
 	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.NeedsCover {
 		t.Errorf("rematched to the same work, which has a cover %+v", again)
 	}

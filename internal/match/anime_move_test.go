@@ -106,7 +106,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"done 2021"}) {
 		t.Errorf("Star Garden passes %v", passes)
 	}
-	if w, err := s.store.Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
+	if w, err := (&store.Shared{DB: s.store.DB}).Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
 		t.Errorf("Star Garden still refreshes from TMDB: %+v, %v", w, err)
 	}
 
@@ -165,7 +165,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.runAll(t)
-	moves, err := s.store.QueueAnimeMoves(ctx, 10)
+	moves, err := (&store.Shared{DB: s.store.DB}).QueueAnimeMoves(ctx, 10)
 	if err != nil || len(moves) != 0 {
 		t.Errorf("moves again: %+v, %v", moves, err)
 	}

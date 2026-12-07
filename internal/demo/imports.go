@@ -163,7 +163,7 @@ func (sd *seeder) matches() {
 
 	// A TMDB film that is anime, found by the daily job: review offers
 	// AniList's entry, or keeping it on TMDB.
-	sd.do("finding anime on TMDB", func() error { _, err := s.QueueAnimeMoves(ctx, 20); return err })
+	sd.do("finding anime on TMDB", func() error { _, err := sd.shared.QueueAnimeMoves(ctx, 20); return err })
 	if sd.err == nil {
 		moving, err := s.Matches(ctx, u, store.MatchPending, 100)
 		if err != nil {

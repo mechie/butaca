@@ -28,7 +28,7 @@ func (m *Matcher) runMoves(ctx context.Context, _ json.RawMessage) error {
 	if m.aniList() == nil {
 		return nil
 	}
-	moves, err := m.Store.QueueAnimeMoves(ctx, movesPerRun)
+	moves, err := m.Shared.QueueAnimeMoves(ctx, movesPerRun)
 	if err != nil {
 		return err
 	}

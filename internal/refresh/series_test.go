@@ -44,7 +44,7 @@ func TestSeriesSync(t *testing.T) {
 	ctx := t.Context()
 	src := &fakeSeries{}
 	r.Sources = []provider.Source{src}
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}

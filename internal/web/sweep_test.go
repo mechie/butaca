@@ -114,7 +114,7 @@ func sweepSeries(ctx context.Context, st *store.Store, userID int64, n int) erro
 		return provider.SeriesMember{Number: num, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book",
 			Title: "Sweep Saga " + num, ReleaseDate: fuzzy.Date(rel)}}
 	}
-	_, err = st.ApplySeries(ctx, "hardcover", series, &provider.Series{Name: "Sweep Saga " + strconv.Itoa(n),
+	_, err = (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", series, &provider.Series{Name: "Sweep Saga " + strconv.Itoa(n),
 		Members: []provider.SeriesMember{m(book, "1", "2024-01-01"), m(strconv.Itoa(979300+n), "2", "2026-06-01")}})
 	return err
 }
@@ -144,7 +144,7 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 	}
 	st := &store.Store{DB: d}
 	for i, login := range []string{sweepVictim, sweepAttacker} {
-		u, err := st.EnsureUser(ctx, login, "")
+		u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, login, "")
 		if err != nil {
 			return nil, err
 		}
@@ -503,8 +503,8 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: testNow,
 		Sources: sources,
 		Covers:  covers.New(coversDir, "", log),
-		Matcher: &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log},
-		Steam:   &steamsync.Syncer{Store: st, Queue: q, Log: log, Now: testNow},
+		Matcher: &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log},
+		Steam:   &steamsync.Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Log: log, Now: testNow},
 		OAuth:   auth,
 	}
 }

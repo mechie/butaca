@@ -110,9 +110,11 @@ When in doubt, put it in `private/`.
 - **gosec runs in `make lint`.** Fix a finding, or mark a false positive with
   `// #nosec G### -- why` on its line (the rule and reason are required).
   Redirect with `seeOther` (or `redirect`), never `http.Redirect`.
-- **Every store method takes the user ID** and scopes its query by it,
-  including lookups by ID from a URL. `TestStoreMethodsTakeUserID` lists
-  the exceptions (background jobs on shared works) with why each is safe.
+- **Every `store.Store` method takes the user ID** and scopes its query
+  by it, including lookups by ID from a URL (`TestStoreMethodsTakeUserID`).
+  What no user owns (shared works for background jobs, the users
+  themselves) is on `store.Shared`, each method listed in that test with
+  why it's safe; handlers pass it only IDs the store gave them.
 - **Row IDs never leave as integers.** Templates write `{{pid .ID}}`;
   handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
   friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs

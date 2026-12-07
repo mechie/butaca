@@ -146,7 +146,7 @@ func writeFixture(t *testing.T, dir string, version int) {
 	d := openMigrated(t, filepath.Join(t.TempDir(), "butaca.db"))
 	st := &store.Store{DB: d}
 	for _, login := range upgradeLogins {
-		u, err := st.EnsureUser(ctx, login, "")
+		u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, login, "")
 		if err != nil {
 			t.Fatal(err)
 		}

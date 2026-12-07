@@ -388,7 +388,7 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 		}
 		return
 	}
-	old, err := s.store.SetCover(ctx, added.WorkID, name)
+	old, err := s.shared.SetCover(ctx, added.WorkID, name)
 	if err != nil {
 		s.Log.Error("saving cover", "work", added.WorkID, "err", err)
 		old = name // nothing points at the new file
