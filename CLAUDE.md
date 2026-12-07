@@ -119,7 +119,7 @@ When in doubt, put it in `private/`.
   handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
   friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs
   (TMDB, AniList, Steam) stay as they are.
-- **A new route gets a line in `sweepRoutes`** (`internal/web/sweep_test.go`):
+- **A new route gets a line in `sweepRoutes`** (`internal/web/sweep_routes_test.go`):
   how to call it on the demo library. The sweep then checks it as another
   user (their IDs in the path or form act like missing ones; path IDs
   404), that a GET or a 404 writes nothing, and that no row ID or `back`
