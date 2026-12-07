@@ -372,7 +372,7 @@ func (s *Store) loadCompanions(ctx context.Context, ps []Pass) error {
 			var p Person
 			return p, r.Scan(&p.ID, &p.Name)
 		}, `SELECT pe.id, pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
-			WHERE pp.pass_id = ? AND pe.deleted_at IS NULL ORDER BY pe.name COLLATE NOCASE`, ps[i].ID)
+			WHERE pp.pass_id = ? AND pe.deleted_at IS NULL ORDER BY pe.name COLLATE NOCASE, pe.id`, ps[i].ID)
 		if err != nil {
 			return err
 		}

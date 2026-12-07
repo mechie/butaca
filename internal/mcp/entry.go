@@ -161,7 +161,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	passes, err := scan[pass](ctx, l.DB, `
 		SELECT p.id, s.sort_index, p.status, p.ongoing, p.is_repeat, p.started, p.finished, p.score,
 		  (SELECT group_concat(name, ', ') FROM (SELECT pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
-		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name)) AS companions,
+		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name, pe.id)) AS companions,
 		  p.format, p.platform, p.completion, p.hours, p.progress, p.details, p.notes
 		FROM v_passes p LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.entry_id = ?

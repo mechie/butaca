@@ -79,7 +79,7 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 		JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
 		WHERE fo.finished IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = w.id AND e.user_id = ?1 AND e.deleted_at IS NULL)
-		ORDER BY fo.id, cw.position`, userID)
+		ORDER BY fo.id, cw.position, w.id`, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -74,7 +74,7 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 		var a aliasRow
 		return a, r.Scan(&a.alias, &a.id)
 	}, `SELECT a.alias, a.person_id FROM person_aliases a JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
-		WHERE a.user_id = ? ORDER BY a.alias COLLATE NOCASE, p.name COLLATE NOCASE`, userID)
+		WHERE a.user_id = ? ORDER BY a.alias COLLATE NOCASE, p.name COLLATE NOCASE, a.person_id`, userID)
 	if err != nil {
 		return PeopleChoices{}, err
 	}

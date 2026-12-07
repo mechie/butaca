@@ -331,5 +331,5 @@ func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]Stal
 			WHERE q.entry_id = p.entry_id AND q.season_work_id IS p.season_work_id
 			  AND (coalesce(q.started, q.finished, ''), q.id) > (coalesce(p.started, p.finished, ''), p.id))
 	) WHERE last BETWEEN 1 AND ?
-	ORDER BY last, title COLLATE NOCASE, season`, userID, lastYear)
+	ORDER BY last, title COLLATE NOCASE, season, id`, userID, lastYear)
 }
