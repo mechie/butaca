@@ -21,10 +21,13 @@ func TestCollections(t *testing.T) {
 	if again := must[int64](t)(s.CollectionByName(ctx, u, "orbit trilogy", "custom")); again != c {
 		t.Errorf("found by name %d, want %d", again, c)
 	}
-	check(t, s.AddToCollection(ctx, u, c, one, 0))
-	check(t, s.AddToCollection(ctx, u, c, three, 0))
-	check(t, s.AddToCollection(ctx, u, c, two, 2)) // ties with Orbit's End: release, then title
-	check(t, s.AddToCollection(ctx, u, c, one, 0)) // already in: nothing changes
+	check(t, s.CollectEntry(ctx, u, one, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, three, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, two, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, one, "Orbit trilogy", "series")) // already in: nothing changes
+	// A series' numbers can tie: the order falls back to release, then title.
+	_, err := s.DB.ExecContext(ctx, `UPDATE collection_works SET position = 2 WHERE collection_id = ? AND position = 3`, c)
+	check(t, err)
 	order := func() []string {
 		_, items, err := s.Collection(ctx, u, c)
 		check(t, err)
@@ -67,9 +70,6 @@ func TestCollections(t *testing.T) {
 	other := user(t, s, "robin@example.com")
 	if _, _, err := s.Collection(ctx, other, c); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user saw it: %v", err)
-	}
-	if err := s.AddToCollection(ctx, other, c, one, 0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("other user added: %v", err)
 	}
 	check(t, s.UpdateCollection(ctx, u, c, "Orbit books", "custom", "a note"))
 	check(t, s.TrashCollection(ctx, u, c))

@@ -127,11 +127,7 @@ func TestCollectionHandTint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := st.CollectionByName(ctx, u.ID, collection, "series")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := st.AddToCollection(ctx, u.ID, c, e, 0); err != nil {
+		if err := st.CollectEntry(ctx, u.ID, e, collection, "series"); err != nil {
 			t.Fatal(err)
 		}
 		return e

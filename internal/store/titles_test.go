@@ -150,7 +150,7 @@ func TestLocalizedTitles(t *testing.T) {
 
 	// Collections and the Trash show it too.
 	col := must[int64](t)(s.CollectionByName(en, alex, "Trains", "custom"))
-	check(t, s.AddToCollection(en, alex, col, nb.EntryID, 1))
+	check(t, s.CollectEntry(en, alex, nb.EntryID, "Trains", "custom"))
 	if _, items := must2c(t)(s.Collection(ca, alex, col)); len(items) != 1 || items[0].Title != "Rumb al Nord" {
 		t.Errorf("Catalan collection %+v", items)
 	}

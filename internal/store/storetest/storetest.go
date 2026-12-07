@@ -77,7 +77,9 @@ func Add(ctx context.Context, s *store.Store, userID int64, w ImportedWork) (int
 		if err != nil {
 			return 0, err
 		}
-		if err := s.AddToCollection(ctx, userID, cid, entryID, int(w.Hints.SeriesIndex)); err != nil {
+		if _, err := s.DB.ExecContext(ctx, `INSERT INTO collection_works (collection_id, work_id, position)
+			VALUES (?1, ?2, coalesce(?3, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1)))`,
+			cid, workID, positive(int(w.Hints.SeriesIndex))); err != nil {
 			return 0, err
 		}
 	}
@@ -154,6 +156,13 @@ func insert(ctx context.Context, d *sql.DB, userID int64, w ImportedWork) (entry
 		return 0, 0, err
 	}
 	return entryID, workID, tx.Commit()
+}
+
+func positive(n int) any {
+	if n <= 0 {
+		return nil
+	}
+	return n
 }
 
 func null(s string) any {
