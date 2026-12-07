@@ -33,7 +33,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-func titles(rows []Row) []string {
+func rowTitles(rows []Row) []string {
 	var out []string
 	for _, r := range rows {
 		out = append(out, r.Title)
@@ -237,8 +237,8 @@ func TestAliasesAndMerge(t *testing.T) {
 	must[int64](t)(s.AddPass(ctx, u, e2, PassInput{Status: "done", Companions: []string{"Jordn"}}))
 	check(t, s.MergePeople(ctx, u, jordan, dup))
 	rec, together := must2(t)(s.PersonEntries(ctx, u, jordan))
-	if !slices.Equal(titles(rec), []string{"Northbound", "Salt and Static"}) || len(together) != 2 {
-		t.Errorf("after merge: recommended %v, together %v", titles(rec), titles(together))
+	if !slices.Equal(rowTitles(rec), []string{"Northbound", "Salt and Static"}) || len(together) != 2 {
+		t.Errorf("after merge: recommended %v, together %v", rowTitles(rec), rowTitles(together))
 	}
 	j := must[Person](t)(s.Person(ctx, u, jordan))
 	if !slices.Equal(j.Aliases, []string{"crew", "J", "Jordn"}) {
@@ -328,7 +328,7 @@ func TestLibraryFilters(t *testing.T) {
 		t.Fatalf("no person %s", name)
 		return 0
 	}
-	lib := func(f Filter) []string { return titles(must[[]Row](t)(s.Library(ctx, u, f))) }
+	lib := func(f Filter) []string { return rowTitles(must[[]Row](t)(s.Library(ctx, u, f))) }
 	cases := []struct {
 		name string
 		f    Filter
@@ -364,14 +364,14 @@ func TestLibraryFilters(t *testing.T) {
 		}
 	}
 
-	if got := titles(must[[]Row](t)(s.Year(ctx, u, 2024))); !slices.Equal(got, []string{"Salt and Static", "Northbound", "Paper Moons"}) {
+	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2024))); !slices.Equal(got, []string{"Salt and Static", "Northbound", "Paper Moons"}) {
 		t.Errorf("year 2024: %q", got)
 	}
 	years := must[[]int](t)(s.Years(ctx, u))
 	if years[len(years)-1] != 2021 {
 		t.Errorf("years %v", years)
 	}
-	if got := titles(must[[]Row](t)(s.InProgress(ctx, u, ""))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
+	if got := rowTitles(must[[]Row](t)(s.InProgress(ctx, u, ""))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
 		t.Errorf("in progress %q", got)
 	}
 	recent := must[[]RecentPass](t)(s.Recent(ctx, u, "", 2))
@@ -403,7 +403,7 @@ func TestTrashAndRestore(t *testing.T) {
 	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2024"}))
 	check(t, s.TrashEntry(ctx, u, e))
 	if got := must[[]Row](t)(s.Library(ctx, u, Filter{})); len(got) != 0 {
-		t.Errorf("trashed entry listed: %v", titles(got))
+		t.Errorf("trashed entry listed: %v", rowTitles(got))
 	}
 	trash := must[[]TrashItem](t)(s.Trash(ctx, u))
 	if len(trash) != 1 || trash[0].Kind != "entry" || trash[0].Label != "Northbound" {
@@ -469,7 +469,7 @@ func TestPlays(t *testing.T) {
 		t.Errorf("2026 stats %+v", st)
 	}
 	// Plays put the game in the year view.
-	if got := titles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
+	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
 		t.Errorf("2025: %v", got)
 	}
 	if _, err := s.TrashPlay(ctx, u, coop); err != nil {
@@ -514,7 +514,7 @@ func TestLiveEventDetails(t *testing.T) {
 	if details != `{"city":"Lisbon","seat":"B12","performers":"The Quiet Choir"}` {
 		t.Errorf("details after edit: %s", details)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{City: "lisbon"}))); !slices.Equal(got, []string{"The Glass Opera"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{City: "lisbon"}))); !slices.Equal(got, []string{"The Glass Opera"}) {
 		t.Errorf("city filter: %v", got)
 	}
 	if got := must[[]string](t)(s.Cities(ctx, u)); !slices.Equal(got, []string{"Lisbon"}) {

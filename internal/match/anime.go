@@ -15,6 +15,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Anime. Shows and films the lists marked as anime are searched on
@@ -503,17 +504,9 @@ func seasonSimilarity(show, title string, e anilist.Entry) float64 {
 			continue
 		}
 		best = max(best, TitleSimilarity(title, t), TitleSimilarity(show+" "+title, t))
-		if sub := subtitle(t); sub != "" {
+		if sub := titles.Subtitle(t); sub != "" {
 			best = max(best, TitleSimilarity(title, sub))
 		}
 	}
 	return best
-}
-
-// subtitle is the title after a subtitle separator, or "".
-func subtitle(s string) string {
-	if main := mainTitle(s); main != "" {
-		return strings.TrimLeft(s[len(main):], ":-–— ")
-	}
-	return ""
 }

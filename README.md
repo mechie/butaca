@@ -443,6 +443,7 @@ provider, `internal/covers` (cover downloads from allow-listed hosts, shrunk), `
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
 `internal/refresh` (background refreshes and cover retries),
 `internal/match` (matching imported works to providers),
+`internal/titles` (how titles and names are folded to be compared),
 `internal/antennapod` (reads AntennaPod backups),
 `internal/steamsync` (the Steam sync), `internal/sharelink` (what a
 shared link points at), `internal/export` (one user's data as JSON or

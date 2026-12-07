@@ -1,0 +1,128 @@
+// Package titles folds titles and names into the form they are compared
+// in: matching imported works to providers and finding what is already in
+// a library both rely on it.
+package titles
+
+import (
+	"strings"
+	"unicode"
+)
+
+// Fold lowercases a title, takes the accents off its letters, reads "&"
+// as "and" and roman numerals as numbers, turns punctuation into spaces
+// (apostrophes and the Catalan "·" vanish: "Ocean's" is "oceans",
+// "Cel·la" is "cella"), and drops a leading article, elided ("L'Hivern")
+// or not, unless it is the whole title.
+func Fold(s string) string {
+	s = strings.ToLower(s)
+	for _, p := range []string{"l'", "l’"} {
+		if rest, ok := strings.CutPrefix(s, p); ok && strings.TrimSpace(rest) != "" {
+			s = rest
+			break
+		}
+	}
+	ts := strings.Fields(fold(s, false))
+	for i, t := range ts {
+		if n, ok := roman[t]; ok {
+			ts[i] = n
+		}
+	}
+	if len(ts) > 1 && articles[ts[0]] {
+		ts = ts[1:]
+	}
+	return strings.Join(ts, " ")
+}
+
+// Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")
+// and splits it into one name each.
+func Names(s string) []string {
+	var out []string
+	for _, part := range strings.Split(fold(strings.ToLower(s), true), ",") {
+		for name := range strings.SplitSeq(" "+strings.Join(strings.Fields(part), " ")+" ", " and ") {
+			if name = strings.TrimSpace(name); name != "" {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+func fold(s string, commas bool) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\'' || r == '’' || r == '`' || r == '‘' || r == '·':
+		case r == '&':
+			b.WriteString(" and ")
+		case r == ',' && commas:
+			b.WriteRune(',')
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if f, ok := folds[r]; ok {
+				b.WriteString(f)
+			} else {
+				b.WriteRune(r)
+			}
+		default:
+			b.WriteByte(' ')
+		}
+	}
+	return b.String()
+}
+
+var separators = []string{":", " - ", " – ", " — "}
+
+// cut finds the earliest subtitle separator past the start of s.
+func cut(s string) (at, width int) {
+	at = -1
+	for _, sep := range separators {
+		if i := strings.Index(s, sep); i > 0 && (at < 0 || i < at) {
+			at, width = i, len(sep)
+		}
+	}
+	return at, width
+}
+
+// Main is a title without its subtitle: the part before the first ":"
+// or dash, or the whole title when it has none.
+func Main(s string) string {
+	if at, _ := cut(s); at > 0 {
+		return s[:at]
+	}
+	return s
+}
+
+// Subtitle is the part of a title after the first ":" or dash, or "".
+func Subtitle(s string) string {
+	if at, width := cut(s); at > 0 {
+		return strings.TrimLeft(s[at+width:], ":-–— ")
+	}
+	return ""
+}
+
+// articles are dropped from the start of a title (English, Catalan,
+// Spanish, French, Italian, German).
+var articles = map[string]bool{
+	"the": true, "a": true, "an": true,
+	"el": true, "la": true, "els": true, "les": true, "l": true, "un": true, "una": true,
+	"los": true, "las": true, "le": true, "il": true, "lo": true,
+	"der": true, "die": true, "das": true,
+}
+
+// roman numerals that are read as numbers (not I, V or X: words too).
+var roman = map[string]string{"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+
+// folds maps accented Latin letters to plain ones (the standard library
+// has no Unicode normalization; these cover the languages the lists use).
+var folds = func() map[rune]string {
+	m := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'þ': "th"}
+	for plain, accented := range map[string]string{
+		"a": "àáâãäåāăą", "c": "çćĉċč", "e": "èéêëēĕėęě", "i": "ìíîïĩīĭįı", "n": "ñńņňŉ",
+		"o": "òóôõöōŏő", "u": "ùúûüũūŭůűų", "y": "ýÿŷ", "s": "śŝşšș", "z": "źżž", "g": "ĝğġģ",
+		"d": "ď", "l": "ĺļľŀ", "r": "ŕŗř", "t": "ţťț", "h": "ĥħ", "j": "ĵ", "k": "ķ", "w": "ŵ",
+	} {
+		for _, r := range accented {
+			m[r] = plain
+		}
+	}
+	return m
+}()

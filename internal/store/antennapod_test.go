@@ -68,7 +68,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if dry.NewEntries != 3 || dry.NewPasses != 4 || dry.NewYears != 6 {
 		t.Errorf("dry run %+v", dry)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); len(got) != 2 {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); len(got) != 2 {
 		t.Fatalf("dry run wrote: %v", got)
 	}
 
@@ -160,7 +160,7 @@ func TestImportAntennaPod(t *testing.T) {
 		t.Errorf("%d passes, %d activity rows", passes, activity)
 	}
 	// Nothing touched the other user.
-	if got := titles(must[[]Row](t)(s.Library(ctx, other, Filter{}))); !slices.Equal(got, []string{"Small Hours"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, other, Filter{}))); !slices.Equal(got, []string{"Small Hours"}) {
 		t.Errorf("other user %v", got)
 	}
 
@@ -171,7 +171,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if entries != 4 || rows != 6 { // Harbor Talk's pass and 3 years, Night Signals' 2 years
 		t.Errorf("rolled back %d entries, %d rows", entries, rows)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))); !slices.Equal(got, []string{"harbor  TALK", "Night Signals"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))); !slices.Equal(got, []string{"harbor  TALK", "Night Signals"}) {
 		t.Errorf("after rollback %v", got)
 	}
 	if ps := must[[]Pass](t)(s.Passes(ctx, u, byHand)); len(ps) != 1 || ps[0].Started != "2023" {
