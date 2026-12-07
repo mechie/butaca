@@ -286,6 +286,22 @@ func TestCheckRefusesBody(t *testing.T) {
 	}
 }
 
+func TestJSON(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"n":` + r.URL.Query().Get("n") + `}`))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, nil)
+	var v struct{ N int }
+	if b, err := c.JSON(t.Context(), Request{URL: srv.URL + "?n=7"}, &v); err != nil || v.N != 7 || string(b) != `{"n":7}` {
+		t.Fatalf("%q %+v %v", b, v, err)
+	}
+	if _, err := c.JSON(t.Context(), Request{URL: srv.URL + "?n=x"}, &v); err == nil || !strings.HasPrefix(err.Error(), "test: ") {
+		t.Errorf("bad body: %v", err)
+	}
+}
+
 func TestErrorsHideQuery(t *testing.T) {
 	t.Parallel()
 	c, _ := testClient(t, Limits{}, nil)
