@@ -23,8 +23,8 @@ type sourceLink struct {
 // sourceFor is the work's page at the provider it came from: credit where
 // a provider asks for it (ComicVine requires it, Open Library appreciates
 // it), and handy everywhere else. ok is false for custom works and
-// providers without stable public pages for an ID (IGDB's pages use slugs
-// Butaca doesn't keep).
+// works whose provider has no page for what Butaca stored (an IGDB game
+// has one only once fetched: its page uses a slug, igdb_url).
 func sourceFor(w store.Work) (sourceLink, bool) {
 	for _, l := range pagesFor(w) {
 		if l.source {
