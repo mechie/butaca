@@ -1,0 +1,550 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/store"
+)
+
+func (s *server) entry(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	passes, err := s.store.Passes(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	activity, err := s.store.Activities(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	recs, err := s.store.Recommendations(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tags, err := s.store.EntryTags(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	names, err := s.store.PeopleChoices(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
+	row, err := s.store.Row(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The top actions act on the current pass: the newest in progress,
+	// else the newest paused (passes come newest first). Finished says
+	// whether starting now would be a repeat.
+	var active *store.Pass
+	activeCount, finished := 0, false
+	for i := range passes {
+		switch passes[i].Status {
+		case "in_progress", "paused":
+			activeCount++
+			if active == nil || active.Status == "paused" && passes[i].Status == "in_progress" {
+				active = &passes[i]
+			}
+		case "done":
+			finished = true
+		}
+	}
+	var plays []store.Play
+	if e.Work.Type == "board_game" {
+		if plays, err = s.store.Plays(ctx, u, id); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	shown := plays
+	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
+		shown = shown[:playsShown]
+	}
+	playStats := statsOf(plays)
+	var source *sourceLink
+	if l, ok := sourceFor(e.Work); ok {
+		source = &l
+	}
+	description, err := s.describe(r, e)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	walking := false
+	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
+		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var refreshFrom string
+	var fetched fuzzy.Date
+	if src := s.refreshSource(e.Work); src != nil {
+		refreshFrom = src.ID()
+		at, err := s.store.EntryFetched(ctx, u, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !at.IsZero() {
+			fetched = fuzzy.DayOf(at)
+		}
+	}
+	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
+		"RefreshFrom": refreshFrom, "Fetched": fetched,
+		"Collections": collections, "MyCollections": mine,
+		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
+		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
+		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
+		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
+	})
+}
+
+// playsShown is how many of a board game's plays its page lists before
+// "All N plays".
+const playsShown = 3
+
+type season struct {
+	store.Work
+	Pass      *store.Pass // the latest on it
+	Score     int         // the latest scored pass's
+	Rewatches int         // watches after the first
+	Announced bool        // not out yet, and not started
+	Removable bool
+}
+
+// Watching says the season's latest pass is one to mark done: under way
+// or paused, and not still coming out.
+func (s season) Watching() bool {
+	return s.Pass != nil && (s.Pass.Status == "in_progress" || s.Pass.Status == "paused") && !s.Pass.Ongoing
+}
+
+// seasonsOf sums up each season's passes (newest first, as the store
+// lists them). The earliest, when marked as a repeat, stands for a watch
+// before it that isn't recorded.
+func seasonsOf(works []store.Work, passes []store.Pass, today fuzzy.Date) []season {
+	seasons := make([]season, 0, len(works))
+	for _, w := range works {
+		se := season{Work: w}
+		watches := 0
+		var first *store.Pass
+		for i := range passes {
+			p := &passes[i]
+			if p.SeasonID != w.ID {
+				continue
+			}
+			if se.Pass == nil {
+				se.Pass = p
+			}
+			if se.Score == 0 {
+				se.Score = p.Score
+			}
+			if p.Status != "dropped" {
+				watches++
+			}
+			first = p
+		}
+		if first != nil && first.IsRepeat {
+			watches++
+		}
+		se.Rewatches = max(watches-1, 0)
+		se.Announced = se.Pass == nil && (w.Unreleased || today.Before(w.ReleaseDate))
+		seasons = append(seasons, se)
+	}
+	if n := len(seasons); n > 0 {
+		last := &seasons[n-1]
+		last.Removable = last.IsCustom && last.Pass == nil
+	}
+	return seasons
+}
+
+// nextSeason is the season the log sheet starts on: the first one out
+// and not started, unless the show has only ever been watched whole
+// (0, the whole show).
+func nextSeason(seasons []season, passes []store.Pass) int64 {
+	whole := len(passes) > 0
+	for _, p := range passes {
+		whole = whole && p.SeasonID == 0
+	}
+	if whole {
+		return 0
+	}
+	for _, se := range seasons {
+		if se.Pass == nil && !se.Announced {
+			return se.ID
+		}
+	}
+	return 0
+}
+
+func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := url.Values{}
+	// A provider work's title is read-only (saving ignores it), so it
+	// shows in the viewer's language; a custom work has only its own.
+	f.Set("title", e.Work.Title)
+	if !e.Work.IsCustom {
+		f.Set("title", e.Work.Shown())
+	}
+	f.Set("original_title", e.Work.OriginalTitle)
+	f.Set("notes", e.Notes)
+	f.Set("type", e.Work.Type)
+	if e.Score != 0 {
+		f.Set("score", strconv.Itoa(e.Score))
+	}
+	dateForm(f, "release", e.Work.ReleaseDate)
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}})
+}
+
+func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f := r.PostForm
+	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}}
+	release, err := formDate(f, "release")
+	if err != nil {
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	var img imageChange
+	if e.Work.IsCustom && s.Covers != nil {
+		if img, err = imageForm(r); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	cover, err := s.saveImage(img, covers.SaveFramed)
+	if err != nil {
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	requeued, err := s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
+		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
+		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"),
+	})
+	if err != nil {
+		s.dropImage(cover)
+		s.formError(w, r, err, "entry_edit", p)
+		return
+	}
+	if !img.none() {
+		old, err := s.store.SetCustomCover(ctx, u, id, cover)
+		if err != nil {
+			s.dropImage(cover)
+			s.fail(w, r, err)
+			return
+		}
+		s.dropImage(old)
+	}
+	if requeued != nil && s.Matcher != nil {
+		// A failure leaves it pending: the review page's button queues it.
+		if err := s.Matcher.QueueMatches(ctx, u, []store.QueuedMatch{*requeued}); err != nil {
+			s.Log.Error("queueing a retyped work's match", "match", requeued.ID, "err", err)
+		}
+	}
+	seeOther(w, r, s.entryURL(id))
+}
+
+func (s *server) entryURL(id int64) string { return "/entries/" + s.IDs.Encode(id) }
+
+func (s *server) entryDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_entry", e.Work.Shown(), s.entryURL(id))
+}
+
+func (s *server) entryDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashEntry(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	seeOther(w, r, "/library")
+}
+
+func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.SetBacklog(r.Context(), userID(r), id, r.PostFormValue("on") == "1"); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	var err error
+	if r.PostFormValue("before") != "" {
+		// A drag and drop (app.js): above that entry.
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, s.formID(r.PostForm, "before"))
+	} else {
+		// Up and down step over the rows the page shows: one type's, or all.
+		typ := r.PostFormValue("type")
+		if !slices.Contains(store.WorkTypes, typ) {
+			typ = ""
+		}
+		err = s.withUndo(w, r, id, "toast.moved", func() error {
+			return s.store.MoveBacklog(r.Context(), userID(r), id, typ, r.PostFormValue("move"))
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if r.PostFormValue("js") == "1" {
+		// app.js has already moved the row; no page to draw.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	redirect(w, r, "/backlog")
+}
+
+func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.SetEntryScore(r.Context(), userID(r), id, formInt(r.PostForm, "score")); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.AddSeason(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	season, ok2 := s.pathID(r, "season")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.RemoveSeason(r.Context(), userID(r), id, season); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+// entryStill records "still on it this year" as an activity row.
+func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	year := fuzzy.Date(strconv.Itoa(s.today(r).Year()))
+	if err := s.store.AddActivity(r.Context(), userID(r), id, year, "", true); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	date, err := formDate(r.PostForm, "date")
+	if err == nil {
+		err = s.store.AddActivity(r.Context(), userID(r), id, date, r.PostForm.Get("note"), false)
+	}
+	if err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+// entryFormError reports a validation error from one of the item page's
+// small forms by showing the page again with the message.
+func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, err error) {
+	var v *store.ValidationError
+	if !errors.As(err, &v) {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
+		"Message": v.Msg, "Back": s.entryURL(id),
+	})
+}
+
+func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	f := r.PostForm
+	date, err := formDate(f, "date")
+	if err == nil {
+		err = s.store.AddRecommendation(r.Context(), userID(r), id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
+	}
+	if err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.AddTag(r.Context(), userID(r), id, r.PostFormValue("tag")); err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	tag, ok2 := s.pathID(r, "tag")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.RemoveTag(r.Context(), userID(r), id, tag); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, s.entryURL(id))
+}
+
+// childDeleteConfirm asks before trashing one of an entry's activity
+// rows, recommendations or plays; Cancel goes back to the entry.
+func (s *server) childDeleteConfirm(w http.ResponseWriter, r *http.Request, kind, msg string) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	entryID, err := s.store.EntryOf(r.Context(), userID(r), kind, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, msg, "", queryBack(r, s.entryURL(entryID)))
+}
+
+func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	s.childDeleteConfirm(w, r, "activity", "confirm.delete_activity")
+}
+
+func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashActivity(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	s.childDeleteConfirm(w, r, "recommendation", "confirm.delete_recommendation")
+}
+
+func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.TrashRecommendation(r.Context(), userID(r), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/")
+}
