@@ -728,27 +728,32 @@ func TestSlots(t *testing.T) {
 	t.Parallel()
 	s := newSlots(1, 2)
 	ctx := t.Context()
-	rel1, ok := s.acquire(ctx, 1, time.Millisecond)
+	rel1, ok := s.acquire(ctx, 1, 0)
 	if !ok {
 		t.Fatal("first slot")
 	}
-	if _, ok := s.acquire(ctx, 1, 10*time.Millisecond); ok {
+	if _, ok := s.acquire(ctx, 1, 0); ok {
 		t.Error("a second call for the same user ran at once")
 	}
-	rel2, ok := s.acquire(ctx, 2, time.Millisecond)
+	rel2, ok := s.acquire(ctx, 2, 0)
 	if !ok {
 		t.Fatal("another user")
 	}
-	if _, ok := s.acquire(ctx, 3, 10*time.Millisecond); ok {
+	if _, ok := s.acquire(ctx, 3, 0); ok {
 		t.Error("a third call overall ran at once")
 	}
 	rel1()
-	rel3, ok := s.acquire(ctx, 3, time.Millisecond)
+	rel3, ok := s.acquire(ctx, 3, 0)
 	if !ok {
 		t.Error("slot not freed")
 	}
-	rel2()
+	go rel2()
+	rel4, ok := s.acquire(ctx, 4, time.Hour)
+	if !ok {
+		t.Error("a call waiting for a slot didn't get the one freed")
+	}
 	rel3()
+	rel4()
 }
 
 // A code is bound to everything about the request that made it: the
