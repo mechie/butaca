@@ -212,6 +212,8 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .extra[open] > summary { display: none; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
 form.done > .link { align-self: center; }
+/* What a confirm page says will happen, one short line each. */
+.confirm-lines { display: grid; gap: var(--s-1); margin: 0; padding-left: 1.25em; }
 
 /* The bottom bar: four places and Add, raised, in the middle. */
 nav.tabs {
