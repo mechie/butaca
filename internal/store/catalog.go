@@ -125,32 +125,43 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 				return err
 			}
 		}
-		err = tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, a.WorkID).Scan(&a.EntryID)
-		if err == nil {
-			a.Existed = true
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		var key any
-		if backlog {
-			k, err := backlogKeyAtEnd(ctx, tx, userID)
-			if err != nil {
-				return err
-			}
-			key = k
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO library_entries (user_id, work_id, in_backlog, backlog_rank) VALUES (?, ?, ?, ?)`,
-			userID, a.WorkID, boolInt(backlog), key)
-		if err != nil {
-			return err
-		}
-		a.EntryID, err = res.LastInsertId()
+		a.EntryID, a.Existed, err = ensureEntry(ctx, tx, userID, a.WorkID, backlog)
 		return err
 	})
 	return a, err
+}
+
+// liveEntry returns the user's live entry for a work, or ErrNotFound.
+func liveEntry(ctx context.Context, q querier, userID, workID int64) (int64, error) {
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
+		userID, workID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
+
+// ensureEntry returns the user's live entry for a work (existed), or adds
+// one, at the bottom of the backlog if asked.
+func ensureEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, backlog bool) (id int64, existed bool, err error) {
+	id, err = liveEntry(ctx, tx, userID, workID)
+	if !errors.Is(err, ErrNotFound) {
+		return id, err == nil, err
+	}
+	var key any
+	if backlog {
+		if key, err = backlogKeyAtEnd(ctx, tx, userID); err != nil {
+			return 0, false, err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO library_entries (user_id, work_id, in_backlog, backlog_rank) VALUES (?, ?, ?, ?)`,
+		userID, workID, boolInt(backlog), key)
+	if err != nil {
+		return 0, false, err
+	}
+	id, err = res.LastInsertId()
+	return id, false, err
 }
 
 func (w CatalogWork) complete() error {
