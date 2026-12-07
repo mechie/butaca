@@ -362,6 +362,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	matcher := &match.Matcher{Store: &store.Store{DB: d}, Shared: shared, Queue: queue, Sources: sources, Refresh: refresher,
 		Wikidata: refresher.Wikidata, Log: log}
+	refresher.AnimeMoves = matcher.QueueAnimeMoves
 	maps.Copy(handlers, matcher.Handlers())
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })

@@ -72,7 +72,7 @@ type job struct {
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (m *Matcher) Handlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{Kind: m.run, KindAnime: m.runAnime, KindAnimeWalk: m.runWalk,
-		refresh.KindAnimeMoves: m.runMoves}
+		KindAnimeMoves: m.runMoves}
 }
 
 // QueueAll queues a match job for each of the user's imported custom

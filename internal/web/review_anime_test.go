@@ -15,7 +15,6 @@ import (
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -178,7 +177,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, al.New(al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01"))}
 	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
-	if err := q.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := q.Enqueue(ctx, match.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}

@@ -13,7 +13,6 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/titles"
 )
@@ -412,7 +411,7 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
 		return store.AcceptResult{}, err
 	}
-	ac, err := refresh.StoreChain(&ch)
+	ac, err := store.AnimeChainFrom(&ch)
 	if err != nil {
 		return store.AcceptResult{}, err
 	}
