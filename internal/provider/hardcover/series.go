@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -97,13 +98,7 @@ func SeriesFrom(raw json.RawMessage) (*provider.Series, error) {
 		}
 		best[*bs.Position] = pick{*bs.Position, b.UsersCount, m}
 	}
-	picks := slices.SortedFunc(func(yield func(pick) bool) {
-		for _, p := range best {
-			if !yield(p) {
-				return
-			}
-		}
-	}, func(a, b pick) int { return cmp.Compare(a.pos, b.pos) })
+	picks := slices.SortedFunc(maps.Values(best), func(a, b pick) int { return cmp.Compare(a.pos, b.pos) })
 	out := &provider.Series{Name: sr.Name, Slug: sr.Slug}
 	for _, p := range picks {
 		if whole, ok := best[math.Floor(p.pos)]; ok && whole.pos != p.pos &&

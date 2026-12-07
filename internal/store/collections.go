@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -262,7 +263,7 @@ func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind 
 	if name == "" {
 		return 0, invalid("name", "error.required")
 	}
-	if !oneOf(kind, CollectionKinds) {
+	if !slices.Contains(CollectionKinds, kind) {
 		return 0, invalid("kind", "error.collection_kind")
 	}
 	var id int64
@@ -283,7 +284,7 @@ func (s *Store) UpdateCollection(ctx context.Context, userID, id int64, name, ki
 	if name == "" {
 		return invalid("name", "error.required")
 	}
-	if !oneOf(kind, CollectionKinds) {
+	if !slices.Contains(CollectionKinds, kind) {
 		return invalid("kind", "error.collection_kind")
 	}
 	if err := checkNotes(notes); err != nil {

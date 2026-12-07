@@ -42,7 +42,7 @@ func sortByRank(groups []rowGroup, ranks map[int64]int) {
 func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
 	year, ok := pathYear(r)
 	typ := r.PathValue("type")
-	if !ok || !inList(typ, store.WorkTypes) {
+	if !ok || !slices.Contains(store.WorkTypes, typ) {
 		s.notFound(w, r)
 		return
 	}
@@ -69,7 +69,7 @@ func (s *server) rankingEntry(r *http.Request) (year int, typ string, id int64, 
 	year, ok = pathYear(r)
 	typ = r.PathValue("type")
 	id, idOK := s.pathID(r, "id")
-	return year, typ, id, ok && idOK && inList(typ, store.WorkTypes)
+	return year, typ, id, ok && idOK && slices.Contains(store.WorkTypes, typ)
 }
 
 func (s *server) rankingAdd(w http.ResponseWriter, r *http.Request) {

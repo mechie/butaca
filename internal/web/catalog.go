@@ -38,7 +38,7 @@ const searchTimeout = 15 * time.Second
 func (s *server) sourcesFor(typ string) []provider.Source {
 	var out []provider.Source
 	for _, src := range s.Sources {
-		if inList(typ, src.Types()) {
+		if slices.Contains(src.Types(), typ) {
 			out = append(out, src)
 		}
 	}
@@ -69,7 +69,7 @@ func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices
 	var c searchChoices
 	fits, firstFit := 0, -1
 	for _, src := range s.Sources {
-		sc := sourceChoice{ID: src.ID(), Types: strings.Join(src.Types(), " "), Fits: inList(typ, src.Types())}
+		sc := sourceChoice{ID: src.ID(), Types: strings.Join(src.Types(), " "), Fits: slices.Contains(src.Types(), typ)}
 		if sc.Fits {
 			fits++
 			if firstFit < 0 {
@@ -309,7 +309,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	typ, id, then := f.Get("type"), f.Get("id"), f.Get("then")
 	src := s.source(f.Get("source"))
-	if src == nil || !inList(typ, src.Types()) || id == "" {
+	if src == nil || !slices.Contains(src.Types(), typ) || id == "" {
 		s.notFound(w, r)
 		return
 	}

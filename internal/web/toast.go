@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"slices"
 )
 
 // A toast says what a tap just did, with the way back. The handler sets
@@ -51,7 +52,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 		return nil
 	}
 	v, err := url.ParseQuery(string(raw))
-	if err != nil || !inList(v.Get("m"), toastMessages) {
+	if err != nil || !slices.Contains(toastMessages, v.Get("m")) {
 		return nil
 	}
 	t := &toast{Msg: v.Get("m"), Title: v.Get("t")}

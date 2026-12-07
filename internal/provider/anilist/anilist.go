@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,7 +137,7 @@ func (m media) candidate() provider.Candidate {
 	var authors []string
 	for _, e := range m.Staff.Edges {
 		if strings.HasPrefix(e.Role, "Story") || strings.HasPrefix(e.Role, "Art") || e.Role == "Original Creator" {
-			if !contains(authors, e.Node.Name.Full) {
+			if !slices.Contains(authors, e.Node.Name.Full) {
 				authors = append(authors, e.Node.Name.Full)
 			}
 		}
@@ -153,15 +154,6 @@ func (m media) candidate() provider.Candidate {
 		Title: title, OriginalTitle: original, ReleaseDate: m.date(),
 		CoverURL: m.cover(), Overview: stripTags(m.Description), Hint: hint,
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // stripTags removes the few HTML tags AniList leaves in descriptions even

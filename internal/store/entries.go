@@ -83,7 +83,7 @@ type NewEntry struct {
 func (n *NewEntry) validate() error {
 	n.Title = strings.TrimSpace(n.Title)
 	n.OriginalTitle = strings.TrimSpace(n.OriginalTitle)
-	if !oneOf(n.Type, WorkTypes) {
+	if !slices.Contains(WorkTypes, n.Type) {
 		return invalid("type", "error.type")
 	}
 	if n.Title == "" {
@@ -284,7 +284,7 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 	if ed.Score < 0 || ed.Score > 10 {
 		return nil, invalid("score", "error.score")
 	}
-	if ed.Type != "" && !oneOf(ed.Type, WorkTypes) {
+	if ed.Type != "" && !slices.Contains(WorkTypes, ed.Type) {
 		return nil, invalid("type", "error.type")
 	}
 	if err := checkNotes(ed.Notes); err != nil {
@@ -421,7 +421,7 @@ func passFieldsLost(typ string) string {
 	if typ != "live_event" {
 		lost = append(lost, "details IS NOT NULL")
 	}
-	if !oneOf(typ, []string{"book", "comic", "show", "podcast", "game"}) {
+	if !slices.Contains([]string{"book", "comic", "show", "podcast", "game"}, typ) {
 		lost = append(lost, "progress IS NOT NULL")
 	}
 	return strings.Join(lost, " OR ")

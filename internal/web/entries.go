@@ -18,7 +18,7 @@ import (
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	typ := r.URL.Query().Get("type")
-	if !inList(typ, store.WorkTypes) {
+	if !slices.Contains(store.WorkTypes, typ) {
 		typ = ""
 	}
 	types, err := s.store.HomeTypes(ctx, u)
@@ -27,7 +27,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// As on the backlog, the type shown keeps its tab even once empty.
-	if typ != "" && !inList(typ, types) {
+	if typ != "" && !slices.Contains(types, typ) {
 		types = append(types, typ)
 		slices.SortFunc(types, func(a, b string) int {
 			return cmp.Compare(slices.Index(store.WorkTypes, a), slices.Index(store.WorkTypes, b))
@@ -93,7 +93,7 @@ const addTypeCookie = "addtype"
 func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
-	if !inList(typ, store.WorkTypes) {
+	if !slices.Contains(store.WorkTypes, typ) {
 		typ = ""
 	}
 	query := strings.TrimSpace(q.Get("q"))
@@ -101,7 +101,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		// #nosec G124 -- a UI preference, not a credential; TLS ends at the tailnet proxy
 		http.SetCookie(w, &http.Cookie{Name: addTypeCookie, Value: typ, Path: "/add", MaxAge: 365 * 24 * 3600,
 			HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	} else if c, err := r.Cookie(addTypeCookie); err == nil && query == "" && inList(c.Value, store.WorkTypes) {
+	} else if c, err := r.Cookie(addTypeCookie); err == nil && query == "" && slices.Contains(store.WorkTypes, c.Value) {
 		typ = c.Value
 	}
 	form := url.Values{"type": {typ}, "title": {query}, "q": {query}}
@@ -252,7 +252,7 @@ func (s *server) sheetURL(entryID int64, then string, q url.Values) string {
 func (s *server) addLocal(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	typ := q.Get("type")
-	if !inList(typ, store.WorkTypes) {
+	if !slices.Contains(store.WorkTypes, typ) {
 		typ = ""
 	}
 	local, err := s.store.Similar(r.Context(), userID(r), typ, q.Get("q"), 8)
@@ -673,7 +673,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Up and down step over the rows the page shows: one type's, or all.
 		typ := r.PostFormValue("type")
-		if !inList(typ, store.WorkTypes) {
+		if !slices.Contains(store.WorkTypes, typ) {
 			typ = ""
 		}
 		err = s.withUndo(w, r, id, "toast.moved", func() error {
@@ -789,7 +789,7 @@ var defaultFormats = map[string][]string{
 // in the catalogs (format.*); others show as typed.
 func knownFormat(f string) bool {
 	for _, fs := range defaultFormats {
-		if inList(f, fs) {
+		if slices.Contains(fs, f) {
 			return true
 		}
 	}
@@ -799,7 +799,7 @@ func knownFormat(f string) bool {
 func suggestions(defaults, used []string) []string {
 	out := append([]string{}, defaults...)
 	for _, u := range used {
-		if !inList(u, out) {
+		if !slices.Contains(out, u) {
 			out = append(out, u)
 		}
 	}
@@ -838,7 +838,7 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	switch {
 	case live:
 		status = "done"
-	case start || !inList(status, store.Statuses):
+	case start || !slices.Contains(store.Statuses, status):
 		status = "in_progress"
 	}
 	f.Set("status", status)

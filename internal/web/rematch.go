@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -106,7 +107,7 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if src == nil || workID == "" || !inList(typ, src.Types()) {
+	if src == nil || workID == "" || !slices.Contains(src.Types(), typ) {
 		s.notFound(w, r)
 		return
 	}

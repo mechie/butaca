@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 // rescore link's, or the filter form's hidden field with its chip off).
 func (s *server) rateFilter(v url.Values) store.RateFilter {
 	f := store.RateFilter{Type: v.Get("type"), Year: formInt(v, "year"), Unscored: true}
-	if !inList(f.Type, store.WorkTypes) {
+	if !slices.Contains(store.WorkTypes, f.Type) {
 		f.Type = ""
 	}
 	if f.Year < 1000 || f.Year > 2999 {
