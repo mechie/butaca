@@ -57,7 +57,7 @@ type Matcher struct {
 	Shared  *store.Shared
 	Queue   *jobs.Queue
 	Sources []provider.Source
-	Refresh *refresh.Refresher // queues cover downloads; nil: none
+	Refresh *refresh.Refresher // queues accepted works' follow-ups and covers; nil: none
 	// Wikidata names a TMDB anime's AniList entry (anime_move.go); nil:
 	// searched by title.
 	Wikidata *wikidata.Linker
@@ -281,8 +281,8 @@ func candidate(c provider.Candidate) store.MatchCandidate {
 }
 
 // Accept fetches the picked work from its source and makes the match's
-// custom work that work (store.AcceptMatch), then queues its cover. by
-// is "auto" or "user".
+// custom work that work (store.AcceptMatch), then queues what a new work
+// needs next (refresh.AfterAdd) and its cover. by is "auto" or "user".
 func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, id, by string, score float64) (store.AcceptResult, error) {
 	var res store.AcceptResult
 	mt, err := m.Store.Match(ctx, userID, matchID)
@@ -307,10 +307,9 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	if m.Log != nil {
 		m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
 	}
-	if src.ID() == "tmdb" && m.Refresh != nil {
-		// It may be anime the lists didn't mark.
-		if err := m.Refresh.QueueAnimeMoves(ctx, time.Minute); err != nil && m.Log != nil {
-			m.Log.Error("queueing the anime check", "work", res.WorkID, "err", err)
+	if !res.Merged && m.Refresh != nil {
+		if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil && m.Log != nil {
+			m.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
 		}
 	}
 	if res.NeedsCover && work.CoverURL != "" && m.Refresh != nil && m.Refresh.Covers != nil {

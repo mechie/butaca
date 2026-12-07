@@ -241,6 +241,33 @@ func TestMatchJobs(t *testing.T) {
 	}
 }
 
+// seriesFake is a fake whose works are all in one series.
+type seriesFake struct{ *fake }
+
+func (f seriesFake) Series(context.Context, string) (*provider.Series, error) {
+	return &provider.Series{Name: "Orbit Cycle"}, nil
+}
+
+func TestAcceptQueuesFollowUps(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	ctx := t.Context()
+	s.hc.works[0].ExternalIDs["hardcover_series"] = 77
+	hc := seriesFake{s.hc}
+	s.m.Sources = []provider.Source{s.tmdb, hc, s.ol, s.bgg}
+	s.m.Refresh.Sources = []provider.Source{hc}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if lo := s.byTitle(t)["book:the-long-orbit"]; lo.Status != store.MatchAccepted {
+		t.Fatalf("The Long Orbit %+v", lo)
+	}
+	if _, queued, err := s.queue.Latest(ctx, refresh.KindSeries, "series:hardcover:77"); err != nil || !queued {
+		t.Errorf("the accepted book's series wasn't queued: %v", err)
+	}
+}
+
 func TestMatchJobRetries(t *testing.T) {
 	t.Parallel()
 	s := newSetup(t)
