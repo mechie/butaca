@@ -104,3 +104,18 @@ func TestCollectEntry(t *testing.T) {
 		t.Errorf("collections %+v", cs)
 	}
 }
+
+// A tag named in another case is the same tag.
+func TestAddTagIgnoresCase(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "The Long Orbit"}))
+	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Northbound"}))
+	check(t, s.AddTag(ctx, u, a, "Cosy"))
+	check(t, s.AddTag(ctx, u, b, " cosy "))
+	if tags := must[[]Tag](t)(s.Tags(ctx, u)); len(tags) != 1 || tags[0].Name != "Cosy" {
+		t.Errorf("tags %+v, want Cosy once", tags)
+	}
+}

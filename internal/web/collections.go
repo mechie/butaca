@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/provider"
@@ -203,13 +204,44 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // entryCollect adds an entry's work to a collection named on the item
-// page, creating the collection (as a series) if it's new.
+// page, creating the collection (as a series) if it's new; its toast
+// says which happened.
 func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
-	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.CollectEntry(ctx, u, id, r.PostFormValue("name"), "series")
-	}); ok {
-		seeOther(w, r, s.entryURL(id))
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
 	}
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	name := strings.Join(strings.Fields(r.PostFormValue("name")), " ")
+	t := toast{Msg: "toast.collection_new", Title: name}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if i := slices.IndexFunc(mine, func(c store.Collection) bool { return !c.Shared && strings.EqualFold(c.Name, name) }); i >= 0 {
+		t = toast{Msg: "toast.collected", Title: mine[i].Name}
+		in, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if slices.ContainsFunc(in, func(c store.Collection) bool { return c.ID == mine[i].ID }) {
+			t.Msg = "toast.collected_already"
+		}
+	}
+	if err := s.store.CollectEntry(ctx, u, id, name, "series"); err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	s.setToast(w, t)
+	seeOther(w, r, s.entryURL(id))
 }
 
 func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
