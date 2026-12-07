@@ -47,7 +47,7 @@ What it does:
   device's), with each title's cover tinting its page.
 
 Not yet: Catalan descriptions, a CSV import of the export, logging while
-offline, purging the Trash.
+offline, purging the Trash, runtimes, page counts and genres in stats.
 
 ## Commands
 
@@ -58,6 +58,8 @@ butaca mcp          serve the library read-only to Claude (MCP over stdio)
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
+butaca import antennapod -login L BACKUP   import L's podcast history (-plan previews)
+butaca version      print the version
 ```
 
 `butaca help` lists every command, flag and environment variable;
@@ -116,12 +118,8 @@ Output is tab-separated text, sorted deterministically. Logs go to stderr.
 
 ### Claude on the phone: remote MCP
 
-Off unless `BUTACA_MCP_ADDR` is set. Then Butaca also listens on a second
-Unix socket that serves only the MCP endpoint (`/mcp`, Streamable HTTP,
-stateless) and the OAuth routes a client needs (metadata, registration,
-token, revocation); a second Tailscale sidecar publishes it to the
-internet with Funnel, because Claude's connectors call from Anthropic's
-cloud. The app itself is never public. Design and threat model:
+Off unless `BUTACA_MCP_ADDR` is set (setup: "Remote MCP" under
+Deploying). Design, threat model, token lifetimes and rate limits:
 [`docs/research/mcp.md`](docs/research/mcp.md).
 
 - **Connecting**: in Claude (claude.ai → Settings → Connectors, once; it
@@ -134,12 +132,10 @@ cloud. The app itself is never public. Design and threat model:
   `BUTACA_ALLOWED_LOGINS`. Each connection reads only its own user's
   library. Taking a login off either list ends its connections at their
   next use.
-- **Tools**: `search_library`, `entry`, `year_summary`, `person` and
-  `backlog`, as above. No `query` and no `schema`: raw SQL reads the whole
-  file, every user's rows.
-- **Tokens and limits**: a connection ends after 30 days unused or 90
-  days after consent (then connect again); token lifetimes and rate
-  limits are in [`docs/research/mcp.md`](docs/research/mcp.md).
+- **Tools**: the task tools above; no `query` or `schema`, which read
+  every user's rows.
+- **Expiry**: a connection ends after 30 days unused or 90 days after
+  consent; then connect again.
 - **Operator**: `butaca mcp grants` lists every user's connections,
   `butaca mcp revoke ID` ends one.
 
@@ -221,12 +217,10 @@ provider addresses only tests change.
 - Logs carry the login, method, path and status; never other headers,
   query strings or environment values.
 - **Remote MCP** (when on) is the only public surface: a second socket,
-  published by a second sidecar node that alone has Funnel (enforced in
-  the tailnet policy). That socket answers `/mcp` and the OAuth routes and
-  404s everything else, `/healthz` included; identity headers mean
-  nothing there, only a bearer token for this endpoint does. Consent
-  happens on the tailnet, as the Tailscale login. See "Claude on the
-  phone" above.
+  published by a second sidecar node that alone has Funnel. It answers
+  `/mcp` and the OAuth routes and 404s everything else; only a bearer
+  token counts there, and consent happens on the tailnet
+  ([`docs/research/mcp.md`](docs/research/mcp.md)).
 
 ## Deploying
 
@@ -251,7 +245,7 @@ First login: start with `BUTACA_ALLOWED_LOGINS` empty or a guess, open the
 URL from a tailnet device, and copy the login from the `refused login not
 in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
 
-To build the image locally: `docker build -t ghcr.io/mechie/butaca:0.1.0 --build-arg VERSION=0.1.0 .`
+To build the image locally: `docker build -t ghcr.io/mechie/butaca:<version> --build-arg VERSION=<version> .`
 
 ### Letting other people in
 
@@ -384,11 +378,9 @@ Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
 
 The MCP server (`internal/mcp`) and remote MCP's OAuth server
-(`internal/oauth`) are written against the standard library: the stdio
-and stateless HTTP subset and the OAuth routes are a few hundred lines
-each, while the official Go SDK would bring ten more modules (JWT, JSON
-Schema, URI templates, a JSON encoder, `x/oauth2`, `x/tools`, ...) and
-still leave the authorization server to write. See `docs/decisions.md`.
+(`internal/oauth`) use the standard library only: the official Go SDK
+would bring ten more modules and still leave the authorization server to
+write (`docs/decisions.md`, "MCP").
 
 Checks only, in the `tools/` module (never in the binary): staticcheck,
 gosec and govulncheck, which `make` runs with `go tool`. gosec brings a
