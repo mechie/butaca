@@ -168,12 +168,11 @@ func (s *server) personMergeConfirm(w http.ResponseWriter, r *http.Request) {
 	if m.Photo {
 		lines = append(lines, pr.T("merge.photo"))
 	}
-	lines = append(lines, pr.T("merge.undo", m.From.Name))
 	if m.From.Notes != "" {
 		lines = append(lines, pr.T("merge.notes", m.Into.Name))
 	}
 	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", map[string]any{
-		"Text": pr.T("merge.confirm", m.From.Name, m.Into.Name), "Lines": lines, "Notes": m.From.Notes,
+		"Text": pr.T("merge.confirm", m.From.Name, m.Into.Name) + " " + pr.T("merge.undo", m.From.Name), "Lines": lines, "Notes": m.From.Notes,
 		"Action": r.URL.Path, "Back": s.personURL(id), "Hidden": map[string]string{"from": s.IDs.Encode(from)},
 		"Button": "people.merge_button", "Class": "primary",
 	})
