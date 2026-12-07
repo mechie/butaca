@@ -360,7 +360,7 @@ another work.
   record.
 - **Seasons by number**; a pass on a season the new work lacks refuses
   the move. Onto a work the user already has, the entries merge, with no
-  Undo.
+  Undo: the results say so first, and the toast what moved.
 - Custom works go through the review queue instead.
 
 ### A custom work's type can be changed (2026-11-06)
@@ -488,6 +488,22 @@ With JavaScript a people field shows chips, but the form still sends the
 one comma-separated field, so the server reads names one way. Chips
 resolve names as the server does and show new people before anything is
 saved.
+
+### Forms over existing data show it and save what they show (2026-12-07)
+The done sheet hid the companion already on a pass and kept blank fields
+as they were, so the owner went elsewhere to check nothing was lost.
+- **A form that edits a record shows every field it can change,
+  filled in, and saving stores exactly what's shown**: no keep-if-blank.
+  A field it won't honour isn't shown (a provider work's release date).
+  A field the request leaves out stays (the done sheet's Enter).
+- **Fields that add to a list show what's there**: people as removable
+  chips, recommenders and tags listed or suggested; adding one again
+  adds nothing (people chips flash `again`).
+- **Anything that merges or overwrites says what will happen before
+  saving and what happened after**: a confirm page or notice first,
+  then a toast naming the result (`toast.Summary`), with Undo when the
+  entry's history can reverse it. Person merges and rematches that
+  merge have no Undo (they span people or entries), so they ask first.
 
 ### The log sheet starts on today, and Start asks less (2026-12-04)
 - **Each date has a Today switch** that greys the picker in place. The
