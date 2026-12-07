@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
@@ -16,6 +17,13 @@ import (
 // ApplicationID is written to the database header by the first migration,
 // so a snapshot can be recognised as a Butaca database ("BTCA").
 const ApplicationID = 0x42544341
+
+// TimeLayout is how the schema stores times: UTC text, so that times
+// compare as strings.
+const TimeLayout = "2006-01-02T15:04:05Z"
+
+// Time formats t as the schema stores times.
+func Time(t time.Time) string { return t.UTC().Format(TimeLayout) }
 
 // rwParams is the connection setup for the app's own pool. _txlock=immediate
 // plus busy_timeout means concurrent writers queue instead of failing with

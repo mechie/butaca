@@ -204,7 +204,7 @@ func begin(ctx context.Context, d *sql.DB, userID int64, now time.Time) (*reader
 	}
 	return &reader{ctx: ctx, tx: tx, header: Header{
 		Format: Format, Version: Version, SchemaVersion: version,
-		ExportedAt: now.UTC().Format("2006-01-02T15:04:05Z"), UserID: userID,
+		ExportedAt: db.Time(now), UserID: userID,
 	}}, nil
 }
 
