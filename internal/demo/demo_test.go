@@ -177,6 +177,12 @@ var features = []struct{ name, query string }{
 	{"a flagged rewatch", `SELECT count(*) FROM v_passes WHERE is_repeat`},
 	{"a recorded rewatch", `SELECT count(*) FROM v_library WHERE repeated AND pass_count > 1`},
 	{"pass notes", `SELECT count(*) FROM v_passes WHERE notes IS NOT NULL`},
+	{"notes with every kind of Markdown (strong, em, strikethrough, spoiler, lists, links, quote)", `SELECT count(*) FROM passes
+		WHERE notes LIKE '%**%**%' AND notes LIKE '%~~%~~%' AND notes LIKE '%||%||%' AND notes LIKE '%' || char(10) || '- %'
+		AND notes LIKE '%' || char(10) || '1. %' AND notes LIKE '%](https://%' AND notes LIKE '%<https://%>%'
+		AND notes LIKE '%' || char(10) || '> %'`},
+	{"notes with markup that stays text (HTML, a javascript: link, a path, a long URL)", `SELECT count(*) FROM collections
+		WHERE notes LIKE '%<script>%' AND notes LIKE '%](javascript:%' AND notes LIKE '%](/../%' AND notes LIKE '%https://_______________________________________________________________%'`},
 	{"progress", `SELECT count(*) FROM v_passes WHERE progress IS NOT NULL`},
 	{"a book format", `SELECT count(*) FROM v_passes WHERE format = 'audio'`},
 	{"a film format", `SELECT count(*) FROM v_passes WHERE format = 'cinema'`},

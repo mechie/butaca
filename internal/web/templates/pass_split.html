@@ -13,7 +13,7 @@
   </p>
   {{end}}
   {{with $p.Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
-  {{with $p.Notes}}<p class="notes">{{.}}</p>{{end}}
+  {{with $p.Notes}}<div class="notes">{{md .}}</div>{{end}}
 </article>
 <form method="post" action="/passes/{{pid $p.ID}}/split" class="stack" data-task="page">
   <fieldset class="split-seasons{{if eq .Field "season"}} invalid{{end}}">

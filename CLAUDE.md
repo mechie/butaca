@@ -16,7 +16,7 @@ imported data must keep it intact (`TestUpgrades`, the restore drill).
 The spec's milestones M0–M4 are built, and most of M5 and M6: `README.md`
 lists what the app does and which package holds what. Not built yet:
 Catalan descriptions (titles are: `works.titles`, decision "Catalan
-titles from TMDB"), a CSV import of the export, Markdown notes, offline
+titles from TMDB"), a CSV import of the export, offline
 capture. Remote MCP is built and opt-in but not deployed
 (`docs/research/mcp.md`).
 

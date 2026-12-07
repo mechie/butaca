@@ -430,6 +430,25 @@ func TestBadHours(t *testing.T) {
 	contains(t, "hours saved", c.get(e), "4.5 h")
 }
 
+// Notes show their Markdown, escape everything else, and are capped by
+// characters, not bytes.
+func TestNotes(t *testing.T) {
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Dune Drift", "then", "none")), "/log?status=done")
+	c.post(e+"/log", form("status", "done", "notes", "**Loved** it, ||the ending||.\n- see https://example.com/review\n<script>alert(1)</script> [x](javascript:alert(1))"))
+	contains(t, "entry page", c.get(e), `<div class="notes"><p><strong>Loved</strong> it, <span class="spoiler" tabindex="0">the ending</span>.</p>`,
+		`<li>see <a href="https://example.com/review" target="_blank" rel="noreferrer">`, "&lt;script&gt;alert(1)&lt;/script&gt; [x](javascript:alert(1))")
+	w := c.req(http.MethodPost, e+"/log", form("status", "done", "notes", strings.Repeat("a", store.MaxNotes+1)))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("notes past the cap: %d", w.Code)
+	}
+	contains(t, "log sheet", w.Body.String(), "Notes can be up to 10,000 characters.")
+	if w := c.req(http.MethodPost, e+"/log", form("status", "done", "notes", strings.Repeat("é", store.MaxNotes))); w.Code != http.StatusSeeOther {
+		t.Errorf("notes at the cap in two-byte characters: %d", w.Code)
+	}
+	contains(t, "edit page", c.get(e+"/edit"), `<textarea name="notes" maxlength="10000"`)
+}
+
 func TestLocale(t *testing.T) {
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"

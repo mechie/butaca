@@ -102,7 +102,7 @@
         <label><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
           <input name="my_score" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
         <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="notes" autocomplete="off"></label>
+          <input name="notes" maxlength="{{maxNotes}}" autocomplete="off"></label>
       </div>
       </div>
       <div class="panel-foot"><button class="primary">{{t "plays.save"}}</button></div>
@@ -148,7 +148,7 @@
     {{- /* no space: it would be a line under pre-line */ -}}
     <span class="toggle more">{{t "entry.more"}}</span><span class="toggle less">{{t "entry.less"}}</span></summary></details>
   {{else}}<p class="description">{{.}}</p>{{end}}{{end}}
-  {{with $e.Notes}}<p class="notes">{{.}}</p>{{end}}
+  {{with $e.Notes}}<div class="notes">{{md .}}</div>{{end}}
   {{if or .Data.Source .Data.AlsoOn}}
   <p class="links">
     {{with .Data.Source}}<a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}
@@ -185,7 +185,7 @@
       <a class="icon-button" href="/plays/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "plays.delete"}}">{{icon "trash"}}</a>
     </p>
     {{with .Players}}<p class="people">{{range .}}{{template "person" dict "ID" .PersonID "Name" .Name "Self" .Self "Winner" .Winner "Score" .Score}}{{end}}</p>{{end}}
-    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
+    {{with .Notes}}<div class="notes">{{md .}}</div>{{end}}
   </article>
   {{end}}
   </div>
@@ -259,7 +259,7 @@
     </p>
     {{end}}
     {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
-    {{with .Notes}}<p class="notes">{{.}}</p>{{end}}
+    {{with .Notes}}<div class="notes">{{md .}}</div>{{end}}
     {{/* With one current pass the top Done is this; with several, each gets
        its own, on its season's row when it has one. */}}
     {{$done := and (gt $.Data.ActiveCount 1) (or (eq .Status "in_progress") (eq .Status "paused")) (not .Ongoing) (not .SeasonID)}}

@@ -95,6 +95,9 @@ func (in *PassInput) validate() error {
 	if !ValidHours(in.Hours) {
 		return invalid("hours", "error.hours")
 	}
+	if err := checkNotes(in.Notes); err != nil {
+		return err
+	}
 	if in.Ongoing && in.Status != "in_progress" {
 		in.Ongoing = false
 	}
@@ -422,6 +425,11 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) erro
 	}
 	if !ValidHours(f.Hours) {
 		return invalid("hours", "error.hours")
+	}
+	if f.Notes != nil {
+		if err := checkNotes(*f.Notes); err != nil {
+			return err
+		}
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := passEntry(ctx, tx, userID, id); err != nil {

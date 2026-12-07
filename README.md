@@ -10,7 +10,8 @@ What it does:
 
 - **Tracking**: works entered by hand or found on a provider; passes with
   fuzzy dates, scores, companions and recommenders; a ranked backlog
-  (drag to reorder); library filters and saved views; a year in review; people
+  (drag to reorder); library filters and saved views; a year in review; notes
+  in a little Markdown (emphasis, lists, quotes, spoilers, links); people
   and aliases, with photos framed in the browser; collections; undo from
   an item's history, or from the toast after marking something done, moving it in the backlog, logging a
   play or splitting a whole-show pass into seasons; a Trash.
@@ -221,6 +222,11 @@ A type without a configured provider is added by hand.
   Every response carries a strict same-origin Content-Security-Policy, and
   `Cross-Origin-Resource-Policy: same-origin`, so other sites can't load
   even an image from it.
+- **Notes** are shown through Butaca's own Markdown renderer
+  (`internal/markdown`): the note's text is always escaped, raw HTML shows
+  as typed, the only tags are the renderer's own, and links go only to
+  http(s) URLs with a host and no credentials. A fuzz test checks the
+  output against that list.
 - **Between users**, every query is scoped to the login, and what hangs
   off the shared catalog is too: a work's history shows only your own
   edits and provider changes since you added it, and covers and shared
@@ -436,7 +442,7 @@ hardening, migrations, change-log triggers, snapshots, restore),
 `internal/db/migrations` (numbered SQL files, embedded; what they define
 is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
 (every read and write the app makes, scoped to the signed-in user),
-`internal/fuzzy` (partial dates), `internal/demo` (the sample library), `internal/rank` (backlog and year-ranking sort keys),
+`internal/fuzzy` (partial dates), `internal/markdown` (the Markdown notes are shown in), `internal/demo` (the sample library), `internal/rank` (backlog and year-ranking sort keys),
 `internal/i18n` (English and Catalan message catalogs and date/number
 formats; every UI string goes through it),
 `internal/provider` (the shared client every provider call goes through:
