@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // undoTables are the tables whose changes can be undone from an entry's
@@ -72,7 +74,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 	}
 	// The statements below build SQL from t and from cols: the table is one
 	// of undoTables (Undoable says so) and the fields are its columns.
-	t := quoteIdent(c.Table)
+	t := db.QuoteIdent(c.Table)
 	// matches checks that the row's columns still hold the values in
 	// the JSON object state (as the change left them).
 	matches := func(state string, fields []string) (bool, error) {
@@ -110,7 +112,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		var args []any
 		for _, f := range fields {
 			v, _ := jsonValue(f)
-			sets = append(sets, quoteIdent(f)+" = "+v)
+			sets = append(sets, db.QuoteIdent(f)+" = "+v)
 			args = append(args, before.String)
 		}
 		args = append(args, rowID)
@@ -169,9 +171,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 func jsonValue(f string) (value, column string) {
 	path := "'$." + f + "'"
 	if jsonColumns[f] {
-		return "json(nullif(? -> " + path + ", 'null'))", "json(" + quoteIdent(f) + ")"
+		return "json(nullif(? -> " + path + ", 'null'))", "json(" + db.QuoteIdent(f) + ")"
 	}
-	return "(? ->> " + path + ")", quoteIdent(f)
+	return "(? ->> " + path + ")", db.QuoteIdent(f)
 }
 
 // jsonColumns hold JSON (see internal/db/audit.go).
@@ -213,7 +215,7 @@ func linkKeys(state string, cols []string) linkRow {
 		}
 		v, col := jsonValue(k)
 		conds = append(conds, col+" IS "+v)
-		names = append(names, quoteIdent(k))
+		names = append(names, db.QuoteIdent(k))
 		values = append(values, v)
 		l.args = append(l.args, state)
 	}
@@ -222,8 +224,6 @@ func linkKeys(state string, cols []string) linkRow {
 	l.values = strings.Join(values, ", ")
 	return l
 }
-
-func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 // LastChange is the newest change in an entry's history, 0 when it has
 // none: taken before and after a tap, it brackets what the tap changed.

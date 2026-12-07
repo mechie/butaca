@@ -87,7 +87,7 @@ func dropAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, n := range names {
-		if _, err := tx.ExecContext(ctx, `DROP TRIGGER `+quoteIdent(n)); err != nil {
+		if _, err := tx.ExecContext(ctx, `DROP TRIGGER `+QuoteIdent(n)); err != nil {
 			return err
 		}
 	}
@@ -137,7 +137,7 @@ func auditTriggers(table, owner string, cols []string) []string {
 			if auditSkipColumns[c] {
 				continue
 			}
-			v := x + "." + quoteIdent(c)
+			v := x + "." + QuoteIdent(c)
 			if jsonColumns[c] {
 				v = "json(" + v + ")"
 			}
@@ -146,8 +146,8 @@ func auditTriggers(table, owner string, cols []string) []string {
 		return "json_object(" + strings.Join(args, ", ") + ")"
 	}
 	own := func(x string) string { return strings.ReplaceAll(owner, "X.", x+".") }
-	q := quoteIdent(table)
-	name := func(op string) string { return quoteIdent(auditPrefix + table + "_" + op) }
+	q := QuoteIdent(table)
+	name := func(op string) string { return QuoteIdent(auditPrefix + table + "_" + op) }
 	insert := `INSERT INTO change_log (user_id, table_name, row_id, op, before, after) VALUES `
 
 	updateOp := "'update'"
@@ -189,5 +189,6 @@ func queryStrings(ctx context.Context, q querier, query string, args ...any) ([]
 	return out, rows.Err()
 }
 
-func quoteIdent(s string) string  { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+// QuoteIdent quotes an SQL identifier.
+func QuoteIdent(s string) string  { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 func quoteString(s string) string { return `'` + strings.ReplaceAll(s, `'`, `''`) + `'` }
