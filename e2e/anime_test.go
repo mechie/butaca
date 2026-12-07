@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // An invented anime show, Long River: two seasons on AniList, while the
@@ -124,17 +123,7 @@ func TestReviewAnimeSeasons(t *testing.T) {
 	// The job searches AniList, picks Long River and walks it; its third
 	// season matches nothing, so the show waits with proposed seasons.
 	items := `main ul.rows a.title[href^="/review/"]`
-	deadline := time.Now().Add(stepTimeout)
-	for {
-		s.open("/review")
-		if s.count(items) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("matching didn't finish: %d items to review", s.count(items))
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	s.reloadUntil("matching to leave one show to review", "/review", func() bool { return s.count(items) == 1 })
 	s.tapToLoad(items)
 	form := `form[action$="/seasons"]`
 	if n := s.count(form + ` select[name^="season_"]`); n != 3 {

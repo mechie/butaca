@@ -730,6 +730,16 @@ func (s *session) attr(sel, name string) string {
 	return step(s, "attribute "+name+" of "+sel, chromedp.AttributeValue(chromedp.CSS(sel), name)).Value
 }
 
+// reloadUntil opens path again until ready, for what the app finishes in
+// the background.
+func (s *session) reloadUntil(what, path string, ready func() bool) {
+	s.t.Helper()
+	s.eventually(what, func(context.Context) bool {
+		s.open(path)
+		return ready()
+	})
+}
+
 // eventually polls cond until it holds, for conditions no single event
 // signals (a page that reloads itself, a message the browser logs).
 func (s *session) eventually(what string, cond func(ctx context.Context) bool) {
