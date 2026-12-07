@@ -9,12 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
 )
@@ -49,14 +48,7 @@ func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB)
 
 func newShareClientWith(t *testing.T, linker *wikidata.Linker, sources ...provider.Source) (*client, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	h := New(Config{
 		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",

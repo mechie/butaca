@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/web"
@@ -67,15 +68,7 @@ type env struct {
 
 func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
-	rw, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { rw.Close() })
-	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	rw, path := dbtest.MigratedFile(t)
 	b, err := os.ReadFile(filepath.Join("..", "db", "testdata", "seed.sql"))
 	if err != nil {
 		t.Fatal(err)

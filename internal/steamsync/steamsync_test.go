@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/store"
@@ -45,14 +44,7 @@ func (f *fakeIGDB) SteamGames(_ context.Context, apps []int64) (map[int64]int64,
 
 func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
 	if err != nil {

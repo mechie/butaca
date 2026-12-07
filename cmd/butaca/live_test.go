@@ -16,12 +16,11 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/bgg"
@@ -59,14 +58,7 @@ func liveSetup(t *testing.T) (config, []provider.Source) {
 		t.Fatal(err)
 	}
 	// A fresh cache, so every answer is today's.
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	return cfg, providers(cfg, d, log)
 }
@@ -122,14 +114,7 @@ func TestLiveProviders(t *testing.T) {
 // its TMDB ID, as the anime linking does.
 func TestLiveWikidata(t *testing.T) {
 	cfg, _ := liveSetup(t)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "links.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	l := linker(cfg, d, slog.New(slog.DiscardHandler))
 	got, err := l.AniListFor(t.Context(), "show", "30991")
 	if err != nil || got != "1" {

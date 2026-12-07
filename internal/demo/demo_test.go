@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/bgg"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -28,14 +28,7 @@ import (
 
 func newStore(t *testing.T) (*store.Store, int64) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	s := &store.Store{DB: d}
 	u, err := s.EnsureUser(t.Context(), "demo@example.com", "Demo")
 	if err != nil {

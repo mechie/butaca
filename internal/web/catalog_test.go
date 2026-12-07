@@ -6,12 +6,11 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -77,14 +76,7 @@ func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 }
 
 func newCatalogClient(t *testing.T, src *fakeSource) (*client, *client, *sql.DB) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	h := New(Config{
 		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
@@ -250,14 +242,7 @@ func TestSearchSources(t *testing.T) {
 	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"},
 	}}
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
 		Sources: []provider.Source{tmdb, ani}})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
@@ -293,14 +278,7 @@ func TestSearchSources(t *testing.T) {
 }
 
 func TestLikelyEntry(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "1", Type: "movie", Title: "Paper Moons", ReleaseDate: "2022"},
 		{Source: "anilist", ID: "2", Type: "movie", Title: "Paper Moons", ReleaseDate: "1990"},
@@ -348,14 +326,7 @@ func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.
 }
 
 func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
 	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{

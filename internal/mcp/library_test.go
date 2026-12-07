@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/pid"
 )
 
@@ -17,14 +18,7 @@ import (
 // internal/db/testdata (users 1 and 2), and a read-only connection to it.
 func seeded(t *testing.T) (string, *sql.DB) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
-	rw, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	rw, path := dbtest.MigratedFile(t)
 	for _, f := range []string{"seed.sql", "seed_steam.sql", "seed_matches.sql"} {
 		b, err := os.ReadFile(filepath.Join("..", "db", "testdata", f))
 		if err != nil {

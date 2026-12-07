@@ -3,11 +3,10 @@ package web
 import (
 	"encoding/json"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -105,14 +104,7 @@ func TestAlsoOn(t *testing.T) {
 // provider is configured now (here, none is).
 func TestDescriptionWithoutSource(t *testing.T) {
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", IDs: testIDs(t, d)})
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
