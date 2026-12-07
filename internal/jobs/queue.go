@@ -41,13 +41,21 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO NOTHING`,
 		kind, key, string(b), db.Time(runAfter))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+	if err == nil {
+		q.poke()
 	}
 	return err
+}
+
+// poke wakes the runner, if one is waiting, to look for due jobs.
+func (q *Queue) poke() {
+	if q.wake == nil {
+		return
+	}
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Pending reports whether a job of this kind and key is waiting to run
@@ -68,11 +76,8 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET run_after = min(run_after, excluded.run_after)`,
 		kind, key, string(b), db.Time(q.now()))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+	if err == nil {
+		q.poke()
 	}
 	return err
 }
