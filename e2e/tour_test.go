@@ -175,8 +175,8 @@ func routeRegexp(route string) *regexp.Regexp {
 	return regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(route), `[^/]+`) + "$")
 }
 
-// crawl follows links from the home page until it has one URL for every
-// route, plus tourExtra and an entry page for each of tourEntries. IDs
+// crawl follows links (and forms that pick from a list) from the home
+// page until it has one URL for every route, plus tourExtra and an entry page for each of tourEntries. IDs
 // come from links, never from guesses.
 func (s *session) crawl(routes []string) []string {
 	s.t.Helper()
@@ -208,7 +208,16 @@ func (s *session) crawl(routes []string) []string {
 		// (getAttribute, not .href: SVG links' href isn't a string.)
 		links := step(s, "links on "+u, chromedp.Evaluate[[]string](`[...document.querySelectorAll("a[href]")]
 			.map(a => URL.parse(a.getAttribute("href"), location.href)).filter(l => l && l.origin === location.origin)
-			.map(l => l.pathname + l.search)`))
+			.map(l => l.pathname + l.search)
+			.concat([...document.querySelectorAll("form[method=get]:has(select[required])")].map(f => {
+				// A form that picks one of a list (a person to merge): its first pick.
+				const d = new FormData(f);
+				for (const s of f.querySelectorAll("select[required]")) {
+					const o = [...s.options].find(o => o.value);
+					if (o) d.set(s.name, o.value);
+				}
+				return new URL(f.getAttribute("action"), location.href).pathname + "?" + new URLSearchParams(d);
+			}))`))
 		if strings.HasPrefix(u, "/library?q=") && len(links) > 0 {
 			// The first result of a title search: that title's entry.
 			for _, l := range links {

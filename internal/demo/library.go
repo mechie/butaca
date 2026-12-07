@@ -7,10 +7,11 @@ import (
 )
 
 // people are known before anything mentions them: aliases (some naming
-// a group), notes, and a duplicate merged away.
+// a group), notes, and a duplicate (merged away once it has played).
 func (sd *seeder) people() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
 	ids := map[string]int64{}
+	sd.persons = ids
 	for _, name := range []string{"Alex", "Sam", "Jordan", "Riley", "Morgan", "Sammy"} {
 		sd.do("adding a person", func() (err error) {
 			ids[name], err = s.AddPerson(ctx, u, name)
@@ -26,7 +27,7 @@ func (sd *seeder) people() {
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Jordan"], "Jordan", "", []string{"S&J"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Riley"], "Riley", "", []string{"the twins"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Morgan"], "Morgan", "", []string{"the twins"}) })
-	sd.do("merging people", func() error { return s.MergePeople(ctx, u, ids["Sam"], ids["Sammy"]) })
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sammy"], "Sammy", "Brings the snacks.", nil) })
 }
 
 func (sd *seeder) movies() {
@@ -507,6 +508,10 @@ func (sd *seeder) boardGames() {
 	// A play logged by mistake, in the Trash.
 	oops := sd.play(rescue, store.PlayInput{Date: sd.day(27), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
 	sd.do("trashing a play", func() error { _, err := sd.s.TrashPlay(sd.ctx, sd.u, oops); return err })
+	// Sam came along twice, once as the duplicate Sammy: merged, the
+	// play keeps Sam once and Sam keeps Sammy's notes.
+	sd.play(rescue, store.PlayInput{Date: sd.day(200), Outcome: "coop_win", Played: true, Others: []string{"Sam", "Sammy"}})
+	sd.do("merging people", func() error { return sd.s.MergePeople(sd.ctx, sd.u, sd.persons["Sam"], sd.persons["Sammy"]) })
 }
 
 func (sd *seeder) backlog() {

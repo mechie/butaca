@@ -177,6 +177,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /people/new"},
 	{pattern: "GET /people/{id}", ids: anyPerson},
 	{pattern: "POST /people/{id}/edit", ids: anyPerson, form: "name=Renamed"},
+	{pattern: "GET /people/{id}/merge", ids: twoPeople, form: "from={from}"},
 	{pattern: "POST /people/{id}/merge", ids: twoPeople, form: "from={from}"},
 	{pattern: "GET /people/{id}/delete", ids: anyPerson},
 	{pattern: "POST /people/{id}/delete", ids: anyPerson},

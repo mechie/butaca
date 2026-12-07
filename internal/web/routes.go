@@ -102,6 +102,7 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /people/new", s.personNew)
 	mux.HandleFunc("GET /people/{id}", s.person)
 	mux.HandleFunc("POST /people/{id}/edit", s.personEdit)
+	mux.HandleFunc("GET /people/{id}/merge", s.personMergeConfirm)
 	mux.HandleFunc("POST /people/{id}/merge", s.personMerge)
 	mux.HandleFunc("GET /people/{id}/delete", s.personDeleteConfirm)
 	mux.HandleFunc("POST /people/{id}/delete", s.personDelete)

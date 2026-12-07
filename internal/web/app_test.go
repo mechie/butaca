@@ -423,9 +423,21 @@ func TestPeoplePages(t *testing.T) {
 	sam := "/people/" + samLink[1]
 	page := c.get(sam)
 	contains(t, "person", page, "Northbound", "Average score 8 over 1 scored")
-	// Merge the typo into Sam.
-	c.post(sam+"/merge", form("from", strings.TrimPrefix(p, "/people/")))
-	contains(t, "after merge", c.get(sam), "Samm", "crew")
+	// Merge the typo into Sam: the edit page's form asks first, saying
+	// what moves, then the toast says what did.
+	from := strings.TrimPrefix(p, "/people/")
+	contains(t, "merge form", c.get(sam+"?edit=1"), `<form method="get" action="`+sam+`/merge"`)
+	e2 := c.post("/add", form("type", "movie", "title", "Southbound", "then", "none"))
+	c.post(e2+"/log", form("status", "done", "finished_y", "2024", "companions", "Samm"))
+	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew", "notes", "From the *ferry*."))
+	contains(t, "merge confirm", c.get(sam+"/merge?from="+from), "Merge Samm into Sam?", "1 pass together moves over",
+		"2 aliases move over", "&#34;Samm&#34; becomes an alias", "Their notes go after Sam&#39;s:", "<em>ferry</em>",
+		`name="from" value="`+from+`"`, `href="`+sam+`" data-leave`)
+	w := c.req(http.MethodPost, sam+"/merge", form("from", from))
+	if v := toastValues(t, w); v.Get("m") != "toast.merged_person" || v.Get("t") != "Samm" || v.Get("s") != "1 pass" {
+		t.Errorf("merge toast %v", v)
+	}
+	contains(t, "after merge", c.get(sam), "Samm", "crew", "Southbound", "<em>ferry</em>")
 	lacks(t, "people after merge", c.get("/people"), ">Samm<")
 	contains(t, "item recommendations", c.get(e), "a podcast episode")
 }

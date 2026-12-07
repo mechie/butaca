@@ -31,7 +31,7 @@
 </section>
 <section>
   <h2>{{t "people.merge"}}</h2>
-  <form method="post" action="{{$here}}/merge" class="stack">
+  <form method="get" action="{{$here}}/merge" class="stack">
     <label>{{t "people.merge_hint" $p.Name}}
       <select name="from" required>
         <option value="">—</option>

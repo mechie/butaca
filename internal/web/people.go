@@ -138,7 +138,49 @@ func splitList(s string) []string {
 	return out
 }
 
+// personMergeConfirm says what merging the chosen duplicate (from) into
+// this person would move, before anything does: a merge can't be undone.
+func (s *server) personMergeConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	from := s.formID(r.URL.Query(), "from")
+	if !ok || from == 0 {
+		s.notFound(w, r)
+		return
+	}
+	m, err := s.store.MergePreview(r.Context(), userID(r), id, from)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pr := reqCtx(r.Context()).printer
+	var lines []string
+	for _, n := range []struct {
+		id string
+		n  int
+	}{{"merge.passes", m.Passes}, {"merge.plays", m.Plays}, {"merge.recommendations", m.Recommendations}, {"merge.aliases", len(m.From.Aliases)}} {
+		if n.n > 0 {
+			lines = append(lines, pr.N(n.id, n.n))
+		}
+	}
+	if m.NameAlias {
+		lines = append(lines, pr.T("merge.name_alias", m.From.Name))
+	}
+	if m.Photo {
+		lines = append(lines, pr.T("merge.photo"))
+	}
+	lines = append(lines, pr.T("merge.undo", m.From.Name))
+	if m.From.Notes != "" {
+		lines = append(lines, pr.T("merge.notes", m.Into.Name))
+	}
+	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", map[string]any{
+		"Text": pr.T("merge.confirm", m.From.Name, m.Into.Name), "Lines": lines, "Notes": m.From.Notes,
+		"Action": r.URL.Path, "Back": s.personURL(id), "Hidden": map[string]string{"from": s.IDs.Encode(from)},
+		"Button": "people.merge_button", "Class": "primary",
+	})
+}
+
 func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
@@ -146,7 +188,11 @@ func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	// Merge the chosen duplicate into this person.
 	from := s.formID(r.PostForm, "from")
-	if err := s.store.MergePeople(r.Context(), userID(r), id, from); err != nil {
+	m, err := s.store.MergePreview(ctx, u, id, from)
+	if err == nil {
+		err = s.store.MergePeople(ctx, u, id, from)
+	}
+	if err != nil {
 		p, perr := s.personPage(r, id)
 		if perr != nil {
 			s.fail(w, r, perr)
@@ -155,6 +201,17 @@ func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
+	pr := reqCtx(ctx).printer
+	var moved []string
+	for _, n := range []struct {
+		id string
+		n  int
+	}{{"count.passes", m.Passes}, {"count.plays", m.Plays}, {"count.recommendations", m.Recommendations}} {
+		if n.n > 0 {
+			moved = append(moved, pr.N(n.id, n.n))
+		}
+	}
+	s.setToast(w, toast{Msg: "toast.merged_person", Title: m.From.Name, Summary: strings.Join(moved, " · ")})
 	seeOther(w, r, s.personURL(id))
 }
 
