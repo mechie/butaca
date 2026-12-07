@@ -206,7 +206,7 @@ var ca = map[string]string{
 	"entry.also_on":     "També a:",
 	"entry.more":        "Més",
 	"entry.less":        "Menys",
-	"entry.shared_work": "Els detalls venen d'un proveïdor; només es poden editar les notes.",
+	"entry.shared_work": "Els detalls venen d'un proveïdor, així que aquí no es poden canviar.",
 
 	"seasons.title":         "Temporades",
 	"seasons.add":           "Afegeix una temporada",
