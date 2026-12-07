@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -384,7 +385,9 @@ func TestQueryReadOnly(t *testing.T) {
 func TestLibraryServer(t *testing.T) {
 	t.Parallel()
 	_, d := seeded(t)
-	c := connect(t, library(t, d, "alex@example.com").NewServer("test"))
+	srv := library(t, d, "alex@example.com").NewServer("test")
+	srv.Log = slog.New(slog.DiscardHandler)
+	c := connect(t, srv)
 	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	if !strings.Contains(string(r.Result), `user_id = 1`) {
 		t.Errorf("instructions: %s", r.Result)

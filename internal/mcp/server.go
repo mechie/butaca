@@ -61,7 +61,7 @@ type Server struct {
 	Tools                []Tool
 	Resources            []Resource
 	Timeout              time.Duration // per tool call; 0: none
-	Log                  *slog.Logger  // never stdout: that's the protocol's
+	Log                  *slog.Logger  // required; never stdout: that's the protocol's
 }
 
 type request struct {
@@ -241,9 +241,7 @@ func errorResponse(id json.RawMessage, code int, msg string) *response {
 func (s *Server) safeDispatch(ctx context.Context, method string, params json.RawMessage) (result any, rerr *rpcError) {
 	defer func() {
 		if v := recover(); v != nil {
-			if s.Log != nil {
-				s.Log.Error("mcp handler panicked", "method", method, "panic", fmt.Sprint(v))
-			}
+			s.Log.Error("mcp handler panicked", "method", method, "panic", fmt.Sprint(v))
 			result, rerr = nil, &rpcError{Code: codeInternal, Message: "internal error"}
 		}
 	}()
@@ -297,10 +295,8 @@ func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
 	if slices.Contains(ProtocolVersions, p.ProtocolVersion) {
 		version = p.ProtocolVersion
 	}
-	if s.Log != nil {
-		s.Log.Info("mcp initialize", "client", p.ClientInfo.Name, "client_version", p.ClientInfo.Version,
-			"requested", p.ProtocolVersion, "protocol", version)
-	}
+	s.Log.Info("mcp initialize", "client", p.ClientInfo.Name, "client_version", p.ClientInfo.Version,
+		"requested", p.ProtocolVersion, "protocol", version)
 	caps := map[string]any{"tools": map[string]any{}}
 	if len(s.Resources) > 0 {
 		caps["resources"] = map[string]any{}
@@ -354,9 +350,7 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
 		err = fmt.Errorf("gave up after %s: narrow the request", s.Timeout)
 	}
-	if s.Log != nil {
-		s.Log.Info("mcp tool call", "tool", p.Name, "ms", time.Since(start).Milliseconds(), "failed", err != nil)
-	}
+	s.Log.Info("mcp tool call", "tool", p.Name, "ms", time.Since(start).Milliseconds(), "failed", err != nil)
 	if err != nil {
 		return toolResult(err.Error(), true), nil
 	}
