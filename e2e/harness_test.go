@@ -8,9 +8,9 @@
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
 // BUTACA_E2E_NO_SANDBOX=1 is set. With BUTACA_E2E_COVERDIR (make cover),
 // the app records which statements the tests ran. The app gets no real provider keys and
-// the tests never search a real provider; the Steam and review tests
-// point the app at fake Steam and TMDB servers on this machine. Nothing
-// leaves the machine.
+// the tests never search a real provider; the tour, and the Steam and
+// review tests, point the app at fake Steam and TMDB servers on this
+// machine. Nothing leaves the machine.
 package e2e
 
 import (
@@ -142,10 +142,15 @@ func findChrome() string {
 	return ""
 }
 
+// app is a running `butaca serve`: its socket and data folder.
+type app struct {
+	sock, data string
+	transport  *http.Transport
+}
+
 // startApp runs `butaca serve` on a fresh database (seeded as c says)
-// with its clock in c.serverTZ, and returns the URL of a proxy in front
-// of it that signs requests in as login.
-func startApp(t *testing.T, c config) string {
+// with its clock in c.serverTZ.
+func startApp(t *testing.T, c config) *app {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -215,10 +220,9 @@ func startApp(t *testing.T, c config) string {
 		return new(net.Dialer).DialContext(ctx, "unix", sock)
 	}}
 	t.Cleanup(transport.CloseIdleConnections)
-	target := &url.URL{Scheme: "http", Host: "app"}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		res, err := (&http.Client{Transport: transport}).Get(target.String() + "/healthz")
+		res, err := (&http.Client{Transport: transport}).Get("http://app/healthz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
@@ -230,8 +234,15 @@ func startApp(t *testing.T, c config) string {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return &app{sock: sock, data: filepath.Join(dir, "data"), transport: transport}
+}
 
-	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: transport, Rewrite: func(r *httputil.ProxyRequest) {
+// proxy returns the URL of a proxy in front of the app that signs
+// requests in as login.
+func (a *app) proxy(t *testing.T, login string) string {
+	t.Helper()
+	target := &url.URL{Scheme: "http", Host: "app"}
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
 		r.Out.Header.Set("Tailscale-User-Login", login)
@@ -264,6 +275,8 @@ func (b *syncBuffer) String() string {
 type session struct {
 	t    *testing.T
 	ctx  context.Context
+	app  *app
+	c    config
 	base string
 	taps int // taps and clicks so far
 
@@ -329,11 +342,21 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base := startApp(t, c)
+	return newSession(t, startApp(t, c), c, login)
+}
 
+// as opens a tab of its own on the same app, signed in as another login
+// (which the app's BUTACA_ALLOWED_LOGINS must list).
+func (s *session) as(login string) *session {
+	s.t.Helper()
+	return newSession(s.t, s.app, s.c, login)
+}
+
+func newSession(t *testing.T, a *app, c config, login string) *session {
+	t.Helper()
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
-	s := &session{t: t, ctx: ctx, base: base}
+	s := &session{t: t, ctx: ctx, app: a, c: c, base: a.proxy(t, login)}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
