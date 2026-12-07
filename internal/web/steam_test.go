@@ -128,9 +128,6 @@ func TestSteamInbox(t *testing.T) {
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
 
-	if to := c.req(http.MethodGet, "/steam?show=ignored", nil).Header().Get("Location"); to != "/inbox?show=ignored" {
-		t.Errorf("the old Steam inbox went to %q", to)
-	}
 	page := c.get("/inbox?show=played")
 	contains(t, "inbox", page, "Lantern Drift", "Moss Circuit", "12.6 h", `action="/steam/10/track"`, `action="/steam/20/ignore"`)
 	lacks(t, "inbox", page, "Paper Harbor")

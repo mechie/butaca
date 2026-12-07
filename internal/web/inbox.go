@@ -37,15 +37,6 @@ func inboxURL(filter string) string {
 	return "/inbox?show=" + url.QueryEscape(filter)
 }
 
-// steamRedirect sends the old Steam inbox's links to the inbox.
-func (s *server) steamRedirect(w http.ResponseWriter, r *http.Request) {
-	show := r.URL.Query().Get("show")
-	if !slices.Contains([]string{store.SteamUnplayed, store.SteamIgnored}, show) {
-		show = store.SteamPlayed
-	}
-	seeOther(w, r, inboxURL(show))
-}
-
 type newSeasonsRow struct {
 	store.NewSeasons
 	Next store.NewSeason // the first one out, what Start logs; or the first announced
