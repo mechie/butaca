@@ -1,0 +1,104 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Title     string `json:"title"`
+		Type      string `json:"type"`
+		Status    string `json:"status"`
+		Year      int    `json:"year"`
+		MinScore  int    `json:"min_score"`
+		Tag       string `json:"tag"`
+		InBacklog *bool  `json:"in_backlog"`
+		Sort      string `json:"sort"`
+		Limit     int    `json:"limit"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	limit, err := listLimit(a.Limit)
+	if err != nil {
+		return "", err
+	}
+	if err := errors.Join(checkEnum("type", a.Type, workTypes), checkEnum("status", a.Status, statuses),
+		checkEnum("sort", a.Sort, searchSort)); err != nil {
+		return "", err
+	}
+	where := []string{"l.user_id = ?"}
+	args := []any{l.User.ID}
+	add := func(cond string, v ...any) {
+		where = append(where, cond)
+		args = append(args, v...)
+	}
+	if t := strings.TrimSpace(a.Title); t != "" {
+		p := likePattern(t)
+		add(titleLike, p, p, p)
+	}
+	if a.Type != "" {
+		add("l.type = ?", a.Type)
+	}
+	switch a.Status {
+	case "":
+	case "none":
+		add("l.status IS NULL")
+	default:
+		add("l.status = ?", a.Status)
+	}
+	if a.Year != 0 {
+		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)", a.Year)
+	}
+	if a.MinScore != 0 {
+		add("l.score >= ?", a.MinScore)
+	}
+	if a.Tag != "" {
+		add(`EXISTS (SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
+			WHERE et.entry_id = l.entry_id AND t.deleted_at IS NULL AND t.user_id = l.user_id AND t.name = ?)`, a.Tag)
+	}
+	if a.InBacklog != nil {
+		add("l.in_backlog = ?", *a.InBacklog)
+	}
+	order := "l.score DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
+	switch a.Sort {
+	case "title":
+		order = l.title() + " COLLATE NOCASE, l.entry_id"
+	case "recent":
+		order = "l.last_year DESC NULLS LAST, l.last_finished DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
+	case "added":
+		order = "l.added_at DESC, l.entry_id DESC"
+	}
+	type row struct {
+		EntryID, Title, Type, ReleaseYear, Status, Ongoing, Score string
+		FirstYear, LastYear, InBacklog, Total                     string
+	}
+	rows, err := scan[row](ctx, l.DB, `
+		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.release_year, l.status, l.ongoing, l.score,
+		       l.first_year, l.last_year, l.in_backlog, count(*) OVER () AS total
+		FROM v_library l
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY `+order+`
+		LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "No entries match.", nil
+	}
+	out := make([][]string, len(rows))
+	for i, r := range rows {
+		backlog := ""
+		if r.InBacklog == "1" {
+			backlog = "yes"
+		}
+		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog}
+	}
+	var b strings.Builder
+	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog"}, out)
+	footer(&b, len(rows), rows[0].Total, "entries")
+	return b.String(), nil
+}
