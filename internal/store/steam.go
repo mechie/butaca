@@ -142,10 +142,6 @@ func (l steamLinks) entry(appID, igdbID int64) int64 {
 	return 0
 }
 
-type querier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 func loadSteamLinks(ctx context.Context, q querier, userID int64) (steamLinks, error) {
 	l := steamLinks{bySteam: map[int64]int64{}, byIGDB: map[int64]int64{}}
 	type link struct {

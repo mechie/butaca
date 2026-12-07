@@ -186,9 +186,14 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func queryList[T any](ctx context.Context, q interface {
+// querier is a *sql.DB or *sql.Tx.
+type querier interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func queryList[T any](ctx context.Context, q querier, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w\n%s", err, query)

@@ -215,9 +215,7 @@ const newPassID = math.MaxInt64
 // previousPass finds the pass before one of entryID's passes on seasonID
 // (0 = none or the whole show) dated date; passID is that pass, or
 // newPassID for one being added. ok is false when there's none.
-func previousPass(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
+func previousPass(ctx context.Context, q querier, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
 	var d sql.NullString
 	err = q.QueryRowContext(ctx, `SELECT id, coalesce(finished, started) FROM v_passes
 		WHERE entry_id = ?1 AND (season_work_id IS ?2 OR (?2 IS NOT NULL AND season_work_id IS NULL)) AND id != ?3
