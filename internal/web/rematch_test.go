@@ -44,6 +44,17 @@ func TestRematch(t *testing.T) {
 		}
 	}
 
+	// Onto a work already in the library: the entries merge, and the
+	// toast says into which and what moved.
+	other := alex.post("/add/catalog", form("source", "tmdb", "id", "102", "type", "movie", "then", "none"))
+	w = alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102"))
+	if loc := w.Header().Get("Location"); loc != other {
+		t.Errorf("merging rematch went to %s, want %s", loc, other)
+	}
+	if v := toastValues(t, w); v.Get("m") != "toast.merged_entry" || v.Get("t") != "Northbound Ferry" || v.Get("s") != "1 pass moved over" {
+		t.Errorf("merging rematch toast %v", v)
+	}
+
 	if w := robin.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102")); w.Code != http.StatusNotFound {
 		t.Errorf("another user's entry: %d", w.Code)
 	}
