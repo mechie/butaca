@@ -75,7 +75,7 @@
     {{template "type_choice" dict "Types" $d.Types "Input" "radio" "Checked" (index .Form "type") "Required" true "Invalid" (eq .Field "type")}}
     </div>
     <label{{if eq .Field "title"}} class="invalid"{{end}}>{{t "work.title"}}
-      <input id="by-hand-title" name="title" value="{{.Form.Get "title"}}" required autocomplete="off" data-similar="/add/local"></label>
+      <input id="by-hand-title" name="title" value="{{.Form.Get "title"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off" data-similar="/add/local"></label>
     {{template "add_similar" $d.Similar}}
     <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>

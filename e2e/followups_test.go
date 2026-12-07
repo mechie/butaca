@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -190,6 +191,46 @@ func TestLogSheetErrorKeepsInput(t *testing.T) {
 	if s.count(previous) != 1 || s.count(repeatBox) != 0 {
 		t.Errorf("after the error: previous %d, repeat box %d; want 1, 0", s.count(previous), s.count(repeatBox))
 	}
+}
+
+// A field that can't be right says so before anything is sent, as soon
+// as it's been typed in.
+func TestFieldsCheckBeforeSending(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Paper Moons", "done", "")
+	s.setDate("main", "finished", "", "", "")
+	s.typeIn(`main input[name=finished_y]`, "20x4")
+	s.tap(saveForm)
+	if p := s.path(); !strings.HasSuffix(p, "/log?status=done") {
+		t.Fatalf("a bad year was sent: on %s", p)
+	}
+	if s.count(`input[name=finished_y]:user-invalid`) != 1 {
+		t.Error("the year isn't marked")
+	}
+	s.set(`main input[name=finished_y]`, "2024")
+	s.tapToLoad(saveForm)
+
+	// A recommendation needs someone or something; the message goes once
+	// either is given.
+	form := `form[action="/entries/` + s.entryID() + `/recommendations"]`
+	s.tap(`details:has(` + form + `) summary`)
+	s.tap(form + ` button`)
+	if got := s.validity(form + ` input[name=people]`); got != "Say who or what recommended it." {
+		t.Errorf("empty recommendation says %q", got)
+	}
+	s.typeIn(form+` input[name=free_text]`, "a podcast")
+	if got := s.validity(form + ` input[name=people]`); got != "" {
+		t.Errorf("after typing, still %q", got)
+	}
+	s.tapToLoad(form + ` button`)
+	s.wantContains("main", "a podcast")
+}
+
+// validity is the message a field would show if its form were sent.
+func (s *session) validity(sel string) string {
+	s.t.Helper()
+	arg, _ := json.Marshal(sel)
+	return step(s, "validity of "+sel, chromedp.Evaluate[string](`document.querySelector(`+string(arg)+`).validationMessage`))
 }
 
 // Going back and forward, or reloading, never sends a saved form again:

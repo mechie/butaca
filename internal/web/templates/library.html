@@ -130,7 +130,7 @@
     <summary class="chip add">{{icon "bookmark"}}{{t "views.save"}}</summary>
     <form method="post" action="/views" class="inline-form">
       <input type="hidden" name="query" value="{{$d.Query}}">
-      <input name="name" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required autocomplete="off">
+      <input name="name" placeholder="{{t "views.name"}}" aria-label="{{t "views.name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off">
       <button class="small primary">{{t "action.save"}}</button>
     </form>
   </details>
