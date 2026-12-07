@@ -8,11 +8,9 @@ import (
 	"unicode"
 )
 
-// Fold lowercases a title, takes the accents off its letters, reads "&"
-// as "and" and roman numerals as numbers, turns punctuation into spaces
-// (apostrophes and the Catalan "·" vanish: "Ocean's" is "oceans",
-// "Cel·la" is "cella"), and drops a leading article, elided ("L'Hivern")
-// or not, unless it is the whole title.
+// Fold is Plain, then reads roman numerals as numbers and drops a
+// leading article, elided ("L'Hivern") or not, unless it is the whole
+// title: two titles that fold alike are the same title.
 func Fold(s string) string {
 	s = strings.ToLower(s)
 	for _, p := range []string{"l'", "l’"} {
@@ -31,6 +29,14 @@ func Fold(s string) string {
 		ts = ts[1:]
 	}
 	return strings.Join(ts, " ")
+}
+
+// Plain lowercases a title, takes the accents off its letters, reads "&"
+// as "and" and turns punctuation into spaces (apostrophes and the
+// Catalan "·" vanish: "Ocean's" is "oceans", "Cel·la" is "cella"). It
+// keeps every word, as someone typing the title would.
+func Plain(s string) string {
+	return strings.Join(strings.Fields(fold(strings.ToLower(s), false)), " ")
 }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")
@@ -100,16 +106,21 @@ func Subtitle(s string) string {
 }
 
 // articles are dropped from the start of a title (English, Catalan,
-// Spanish, French, Italian, German).
+// Spanish, French, Italian). German's are left out: "die" is an English
+// word ("Die Hard").
 var articles = map[string]bool{
 	"the": true, "a": true, "an": true,
 	"el": true, "la": true, "els": true, "les": true, "l": true, "un": true, "una": true,
 	"los": true, "las": true, "le": true, "il": true, "lo": true,
-	"der": true, "die": true, "das": true,
 }
 
-// roman numerals that are read as numbers (not I, V or X: words too).
-var roman = map[string]string{"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+// roman numerals that are read as numbers, II to XX (not I, V or X:
+// words too).
+var roman = map[string]string{
+	"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9",
+	"xi": "11", "xii": "12", "xiii": "13", "xiv": "14", "xv": "15", "xvi": "16", "xvii": "17",
+	"xviii": "18", "xix": "19", "xx": "20",
+}
 
 // folds maps accented Latin letters to plain ones (the standard library
 // has no Unicode normalization; these cover the languages the lists use).
