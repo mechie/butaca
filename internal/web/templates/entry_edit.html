@@ -1,4 +1,4 @@
-{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
 
 {{define "content"}}
 {{$e := .Data.Entry}}
