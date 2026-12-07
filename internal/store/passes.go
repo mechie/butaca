@@ -38,6 +38,21 @@ type Pass struct {
 	DeletedAt   string
 }
 
+// Input is the pass as the log sheet would show it: UpdatePass with it
+// changes nothing, so a form that shows some of its fields changes those
+// and keeps the rest.
+func (p Pass) Input() PassInput {
+	in := PassInput{
+		SeasonID: p.SeasonID, Status: p.Status, Ongoing: p.Ongoing, Started: p.Started, Finished: p.Finished,
+		Score: p.Score, Notes: p.Notes, Format: p.Format, Platform: p.Platform, Completion: p.Completion,
+		Hours: p.Hours, Progress: p.Progress, IsRepeat: p.IsRepeat, Venue: p.Venue, City: p.City, Performers: p.Performers,
+	}
+	for _, c := range p.Companions {
+		in.Companions = append(in.Companions, c.Name)
+	}
+	return in
+}
+
 // PassInput is what the log sheet collects. Companions are typed names,
 // resolved through people and aliases.
 type PassInput struct {
@@ -388,71 +403,6 @@ func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE passes SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id)
 		return err
-	})
-}
-
-// Finish is what the done sheet saves with a pass: when it ended and,
-// optionally, a score and the details asked for there. Zero values leave
-// a field as it is; Companions, when set, are added to the pass's.
-type Finish struct {
-	Finished   fuzzy.Date
-	Score      int
-	Hours      float64
-	Completion string
-	Format     string
-	Companions []string
-	Notes      *string
-}
-
-// FinishPass marks a pass done, as one change.
-func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) error {
-	if f.Score < 0 || f.Score > 10 {
-		return invalid("score", "error.score")
-	}
-	if f.Completion != "" && !slices.Contains(Completions, f.Completion) {
-		return invalid("completion", "error.completion")
-	}
-	if !ValidHours(f.Hours) {
-		return invalid("hours", "error.hours")
-	}
-	if f.Notes != nil {
-		if err := checkNotes(*f.Notes); err != nil {
-			return err
-		}
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := passEntry(ctx, tx, userID, id); err != nil {
-			return err
-		}
-		// Keep finished from landing before started (a pass started
-		// later this month, say): fall back to the start date.
-		var notes any
-		if f.Notes != nil {
-			notes = nullString(*f.Notes)
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE passes SET status = 'done', ongoing = 0,
-			finished = CASE WHEN started IS NOT NULL
-				AND substr(?1, 1, min(length(started), length(?1))) < substr(started, 1, min(length(started), length(?1)))
-				THEN started ELSE ?1 END,
-			score = coalesce(?2, score), hours = coalesce(?3, hours),
-			completion = coalesce(?4, completion), format = coalesce(?5, format),
-			notes = CASE WHEN ?6 THEN ?7 ELSE notes END,
-			updated_at = `+nowSQL+` WHERE id = ?8`,
-			string(f.Finished), nullInt(f.Score), nullFloat(f.Hours), nullString(f.Completion), nullString(f.Format),
-			f.Notes != nil, notes, id)
-		if err != nil || len(f.Companions) == 0 {
-			return err
-		}
-		people, err := resolvePeople(ctx, tx, userID, f.Companions)
-		if err != nil {
-			return err
-		}
-		for _, person := range people {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO pass_people (pass_id, person_id) VALUES (?, ?)`, id, person); err != nil {
-				return err
-			}
-		}
-		return nil
 	})
 }
 

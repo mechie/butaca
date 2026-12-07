@@ -164,28 +164,38 @@ func TestEntriesAndPasses(t *testing.T) {
 		t.Errorf("after edit: %+v", p)
 	}
 
-	// Quick finish with a score; ongoing is cleared.
-	check(t, s.FinishPass(ctx, u, p2, Finish{Finished: "2024-12", Score: 7}))
+	// The done sheet saves the pass's own fields with what it shows
+	// changed: a score; ongoing is cleared.
+	fin := must[Pass](t)(s.Pass(ctx, u, p2)).Input()
+	fin.Status, fin.Ongoing, fin.Finished, fin.Score = "done", false, "2024-12", 7
+	check(t, s.UpdatePass(ctx, u, p2, fin))
 	p = must[Pass](t)(s.Pass(ctx, u, p2))
-	if p.Status != "done" || p.Finished != "2024-12" || p.Score != 7 || p.Ongoing {
+	if p.Status != "done" || p.Finished != "2024-12" || p.Score != 7 || p.Ongoing || p.SeasonID != e.Seasons[1].ID {
 		t.Errorf("finished pass %+v", p)
 	}
-	// Finishing "this month" a pass started later in the month keeps it valid.
-	p3 := must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "in_progress", Started: "2026-10-20"}))
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10" {
-		t.Errorf("finished %q", p.Finished)
+	if names := personNames(p.Companions); !slices.Equal(names, []string{"Sam"}) {
+		t.Errorf("finishing changed the companions to %v", names)
 	}
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-09"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10-20" {
-		t.Errorf("finished before start became %q", p.Finished)
+	// What it shows is saved as shown: a companion taken off goes, and
+	// a cleared score and hours are cleared; what it doesn't show stays.
+	p3 := must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "in_progress", Started: "2026-10-20", Score: 6, Hours: 3,
+		Platform: "PC", Progress: "half", Venue: "Hall", Companions: []string{"Sam", "jordan"}}))
+	fin = must[Pass](t)(s.Pass(ctx, u, p3)).Input()
+	fin.Status, fin.Finished, fin.Score, fin.Hours, fin.Companions = "done", "2026-10-30", 0, 0, []string{"jordan"}
+	fin.Notes = "  Slow start, great ending "
+	check(t, s.UpdatePass(ctx, u, p3, fin))
+	p = must[Pass](t)(s.Pass(ctx, u, p3))
+	if p.Score != 0 || p.Hours != 0 || p.Notes != "Slow start, great ending" || !slices.Equal(personNames(p.Companions), []string{"jordan"}) {
+		t.Errorf("shown fields not saved as shown: %+v", p)
 	}
-	// Notes are replaced when given, and kept when not.
-	note := "  Slow start, great ending "
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10", Notes: &note}))
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Notes != "Slow start, great ending" {
-		t.Errorf("notes %q", p.Notes)
+	if p.Started != "2026-10-20" || p.Platform != "PC" || p.Progress != "half" || p.Venue != "Hall" {
+		t.Errorf("fields not shown changed: %+v", p)
+	}
+	// A finish before the start is refused, not moved.
+	fin = p.Input()
+	fin.Finished = "2026-10-19"
+	if err := s.UpdatePass(ctx, u, p3, fin); !isInvalid(err, "finished") {
+		t.Errorf("finish before start: %v", err)
 	}
 
 	check(t, s.TrashPass(ctx, u, p3))

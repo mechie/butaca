@@ -40,7 +40,7 @@
 </header>
 <main>
 {{with .Toast}}<div class="toast" role="status" data-toast>
-  <span>{{t .Msg .Title}}</span>
+  <span>{{t .Msg .Title}}{{with .Summary}} · {{.}}{{end}}</span>
   {{if .Entry}}<form method="post" action="/entries/{{pid .Entry}}/undo">
     <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
     <input type="hidden" name="back" value="{{$.URL.RequestURI}}">

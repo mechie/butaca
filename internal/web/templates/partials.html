@@ -120,6 +120,28 @@ dict: Name, Label, Form, Page */}}
 </fieldset>
 {{end}}
 
+{{/* A pass's completion, with None to clear one it has. dict:
+Completions, Cur */}}
+{{define "completion_chips"}}{{$c := .Cur}}
+<fieldset class="chips">
+  <legend class="label">{{t "pass.completion"}}</legend>
+  {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
+  {{range .Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
+</fieldset>
+{{end}}
+
+{{/* A pass's format: the usual ones, None to clear one it has, and a new
+one typed beside them. dict: Formats, Form, Invalid */}}
+{{define "format_chips"}}{{$cur := .Form.Get "format"}}
+<fieldset class="chips formats{{if .Invalid}} invalid{{end}}">
+  <legend class="label">{{t "pass.format"}}</legend>
+  {{if $cur}}<label class="chip"><input type="radio" name="format" value=""><span>{{t "format.none"}}</span></label>{{end}}
+  {{range .Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
+  <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "pass.format_new"}}</span>
+    <input name="format_new" value="{{.Form.Get "format_new"}}" size="8" placeholder="{{t "format.other"}}" autocomplete="off"></label>
+</fieldset>
+{{end}}
+
 {{/* Names and aliases for fields that name people (store.PeopleChoices).
    Without JavaScript the browser suggests one name at a time; app.js
    turns each field marked data-people="role" into chips, with whom each

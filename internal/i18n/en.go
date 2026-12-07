@@ -14,6 +14,7 @@ var en = map[string]string{
 	"nav.more":    "More",
 
 	"footer.signed_in": "Signed in as %s",
+	"list.and":         "%s and %s",
 
 	"action.add":            "Add",
 	"action.apply":          "Apply",
@@ -327,6 +328,7 @@ var en = map[string]string{
 	"finish.hours":         "Hours",
 	"finish.with":          "+ With",
 	"finish.with_label":    "Who with",
+	"finish.all_details":   "All details",
 	"action.close":         "Close",
 
 	"rate.title":           "Quick rating",
@@ -350,6 +352,8 @@ var en = map[string]string{
 	"toast.refresh_same":   "Already up to date with %s",
 	"toast.refresh_failed": "%s didn't answer. Nothing changed",
 	"toast.refresh_gone":   "%s no longer has this title. Nothing changed",
+	"toast.with":           "with %s",
+	"toast.no_score":       "no score",
 	"rate.change":          "Change",
 	"rate.last_played":     "last played %s",
 	"rate.end":             "That's the end of the list.",

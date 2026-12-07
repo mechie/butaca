@@ -15,6 +15,7 @@ var ca = map[string]string{
 	"nav.more":    "Més",
 
 	"footer.signed_in": "Has entrat com a %s",
+	"list.and":         "%s i %s",
 
 	"action.add":            "Afegeix",
 	"action.apply":          "Aplica",
@@ -321,6 +322,7 @@ var ca = map[string]string{
 	"finish.hours":         "Hores",
 	"finish.with":          "+ Amb",
 	"finish.with_label":    "Amb qui",
+	"finish.all_details":   "Tots els detalls",
 	"action.close":         "Tanca",
 
 	"rate.title":           "Puntuació ràpida",
@@ -344,6 +346,8 @@ var ca = map[string]string{
 	"toast.refresh_same":   "Ja està al dia amb %s",
 	"toast.refresh_failed": "%s no ha respost. No ha canviat res",
 	"toast.refresh_gone":   "%s ja no té aquest títol. No ha canviat res",
+	"toast.with":           "amb %s",
+	"toast.no_score":       "sense puntuació",
 	"rate.change":          "Canvia",
 	"rate.last_played":     "última partida: %s",
 	"rate.end":             "S'ha acabat la llista.",
