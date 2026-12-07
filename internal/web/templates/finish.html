@@ -10,28 +10,28 @@
     </div>
   </div>
   <div class="extras">
-    <label class="field-chip">{{icon "calendar"}}<span class="sr">{{t "finish.date"}}</span>
-      <input type="date" name="finished" value="{{.Today}}" required></label>
+    <label class="field-chip{{if eq .Field "finished"}} invalid{{end}}">{{icon "calendar"}}<span class="sr">{{t "finish.date"}}</span>
+      <input type="date" name="finished" value="{{.Form.Get "finished"}}" required></label>
     {{if eq $type "game"}}
-    <label class="field-chip">{{icon "clock"}}<span class="sr">{{t "finish.hours"}}</span>
-      <input name="hours" inputmode="decimal" size="4" placeholder="{{t "finish.hours"}}" value="{{with $p.Hours}}{{num .}}{{end}}" autocomplete="off"></label>
+    <label class="field-chip{{if eq .Field "hours"}} invalid{{end}}">{{icon "clock"}}<span class="sr">{{t "finish.hours"}}</span>
+      <input name="hours" inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}" size="4" placeholder="{{t "finish.hours"}}" value="{{.Form.Get "hours"}}" autocomplete="off"></label>
     {{end}}
     <label class="field-chip add">{{icon "people"}}<span class="sr">{{t "finish.with_label"}}</span>
-      <input name="with" list="people" data-people="with" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
+      <input name="with" list="people" data-people="with" value="{{.Form.Get "with"}}" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
   </div>
-  {{if eq $type "game"}}{{$cur := $p.Completion}}
+  {{if eq $type "game"}}{{$cur := .Form.Get "completion"}}
   <fieldset class="chips">
     <legend class="label">{{t "pass.completion"}}</legend>
     {{range .Data.Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
   </fieldset>
-  {{else if eq $type "book"}}{{$cur := $p.Format}}
+  {{else if eq $type "book"}}{{$cur := .Form.Get "format"}}
   <fieldset class="chips">
     <legend class="label">{{t "pass.format"}}</legend>
     {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
   </fieldset>
   {{end}}
   <label><span class="label">{{t "pass.notes"}}</span>
-    <textarea name="notes" rows="3">{{$p.Notes}}</textarea></label>
+    <textarea name="notes" rows="3">{{.Form.Get "notes"}}</textarea></label>
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">

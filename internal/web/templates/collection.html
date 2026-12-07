@@ -55,7 +55,7 @@
 {{if $editing}}
 <h2>{{t "action.edit"}}</h2>
 <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
-  <label>{{t "collections.name"}}<input name="name" value="{{$c.Name}}" required autocomplete="off"></label>
+  <label>{{t "collections.name"}}<input name="name" value="{{$c.Name}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
   <label>{{t "collections.kind"}}
     <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
   <label>{{t "pass.notes"}}<textarea name="notes" rows="3">{{$c.Notes}}</textarea></label>

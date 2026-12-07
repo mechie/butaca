@@ -395,7 +395,6 @@ fieldset.range input[name^=score] { width: 4rem; text-align: center; }
 /* Ranges are typed, not stepped: no spinner arrows. */
 fieldset.range input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 fieldset.range input[type=number]::-webkit-inner-spin-button, fieldset.range input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.panel-body input:user-invalid { border-color: var(--danger); outline: 2px solid var(--danger); outline-offset: 0; }
 .panel-body input:disabled { opacity: 0.45; }
 details.more-filters > summary { display: flex; align-items: center; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--fg); list-style: none; }
 details.more-filters > summary::-webkit-details-marker { display: none; }
@@ -1002,7 +1001,8 @@ main > .inline-form { margin-bottom: var(--s-3); }
 .people-pop.usual .people-name { flex: none; }
 .people-pop.usual [aria-selected=true] { border-color: var(--accent); }
 .inline-form input { flex: 1; min-width: 0; }
-.invalid input, .invalid select, .invalid textarea, fieldset.invalid { outline: 2px solid var(--danger); outline-offset: 2px; }
+.invalid input, .invalid select, .invalid textarea, fieldset.invalid,
+:is(input, select, textarea):user-invalid { outline: 2px solid var(--danger); outline-offset: 2px; }
 .error { color: var(--danger); font-weight: 600; }
 .warning { background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--r-lg); padding: 0 var(--s-3); }
 .warning strong, .warning h2 { color: var(--warn-fg); }
