@@ -691,7 +691,7 @@ so local runs and CI test the same build. Core flows only.
 - **ComicVine** gets one client per API resource, each with its budget.
   Its key is a query parameter, so cache keys are built before it's
   added. Item pages link back, as its terms require.
-- **Podcast artwork can be on any host** (`covers.OpenSources`), over
+- **Podcast artwork can be on any host** (`openSources` in `internal/covers`), over
   https only, through a dialer that refuses loopback, private,
   link-local and CGNAT/tailnet addresses after DNS resolution. Every
   other source keeps the host allowlist.

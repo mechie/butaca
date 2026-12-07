@@ -31,7 +31,7 @@ func TestBetween(t *testing.T) {
 // Random inserts and moves keep the list in key order with short keys.
 func TestRandomInserts(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	keys := []string{First()}
+	keys := []string{midpoint("", "")}
 	for range 5000 {
 		i := r.IntN(len(keys) + 1)
 		a, b := "", ""
@@ -64,7 +64,7 @@ func TestRandomInserts(t *testing.T) {
 
 // Always inserting at the top, the worst case for a list kept by hand.
 func TestRepeatedTop(t *testing.T) {
-	first := First()
+	first := midpoint("", "")
 	for range 1000 {
 		k, err := Between("", first)
 		if err != nil {

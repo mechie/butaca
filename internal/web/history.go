@@ -283,12 +283,3 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 	}
 	return v
 }
-
-// historyOps are the operations change_log records on a table: soft
-// deletes go to the Trash and back, and only then is a row purged.
-func historyOps(softDelete bool) []string {
-	if softDelete {
-		return []string{"insert", "update", "delete", "restore", "purge"}
-	}
-	return []string{"insert", "delete"}
-}
