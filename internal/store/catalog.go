@@ -165,7 +165,16 @@ func ensureEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, backlog 
 }
 
 func (w CatalogWork) complete() error {
-	if !slices.Contains(WorkTypes, w.Type) || w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
+	if !slices.Contains(WorkTypes, w.Type) {
+		return fmt.Errorf("catalog work incomplete: %+v", w)
+	}
+	return w.identified()
+}
+
+// identified says whether w names a provider work: a title, and its ID
+// at its source. Its type may be left to the work it updates.
+func (w CatalogWork) identified() error {
+	if w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
 		return fmt.Errorf("catalog work incomplete: %+v", w)
 	}
 	return nil
@@ -186,9 +195,7 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 		return 0, false, err
 	}
 	srcID := w.sourceID()
-	err = tx.QueryRowContext(ctx, `SELECT id FROM works
-		WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
-		ORDER BY id LIMIT 1`, w.Type, "$."+w.Source, srcID).Scan(&id)
+	id, err = providerWork(ctx, tx, w.Type, w.Source, srcID)
 	if errors.Is(err, sql.ErrNoRows) && seasonKeyed[w.Source] {
 		// Maybe a later season of a show already here.
 		err = tx.QueryRowContext(ctx, `SELECT p.id FROM works s JOIN works p ON p.id = s.parent_id
@@ -215,6 +222,16 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 		WHERE id = ? AND (titles IS NULL AND ? IS NOT NULL OR metadata IS NULL AND ? IS NOT NULL)`,
 		titles, nullJSON(w.Metadata), nullJSON(w.Metadata), id, titles, nullJSON(w.Metadata))
 	return id, false, err
+}
+
+// providerWork returns the live top-level provider work of type typ with
+// this ID at source, or sql.ErrNoRows.
+func providerWork(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM works
+		WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
+		ORDER BY id LIMIT 1`, typ, "$."+source, srcID).Scan(&id)
+	return id, err
 }
 
 // ensureSeason returns the show's season with this number, creating it.
