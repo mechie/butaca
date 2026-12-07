@@ -685,7 +685,7 @@ func (s *session) entryID() string {
 }
 
 // Same pattern as internal/web's tests: a message ID rendered as "[id]".
-var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
 // checkPage fails on untranslated messages.
 func (s *session) checkPage() {

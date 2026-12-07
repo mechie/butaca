@@ -148,7 +148,7 @@ var englishOnly = sync.OnceValue(func() []string {
 	return out
 })
 
-var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
 func checkMessages(t *testing.T, path, body string) {
 	t.Helper()

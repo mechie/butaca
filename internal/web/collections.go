@@ -84,8 +84,9 @@ func (s *server) absentResults(r *http.Request, c store.Collection, items []stor
 		if n := numbers[a.Work.ID]; n != "" {
 			res.Hint = printer.T("collections.number", n)
 		}
-		if l, ok := sourceFor(a.Work); ok {
-			res.Source, res.Page = l.Provider, l.URL
+		res.Source = workSource(a.Work)
+		if l, ok := sourceFor(a.Work); ok && l.Provider == res.Source {
+			res.Page = l.URL
 		}
 		if a.Work.CoverPath != "" {
 			res.Thumb = "/covers/" + covers.Thumb(a.Work.CoverPath)
