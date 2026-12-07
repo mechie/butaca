@@ -3,6 +3,18 @@
 Engineering decisions and why. Newest first. Decisions tied to a particular
 owner, dataset or server are recorded privately, not here.
 
+### 2026-12-07: The Keep import is retired
+The Keep import was a one-off migration of a history kept in Google Keep
+lists; it ran, so its code (`internal/keep`, `butaca import keep`) is
+gone, and the tag `keep-import-final` holds it and the decisions it
+followed. What it wrote stays live: it committed every work at once as a
+custom work, with what its line said in `works.metadata.keep`, and an
+entry `keep:work:<key>` (`docs/schema.md`), so the history was usable at
+once and matching (`store.QueueImportMatches`, the review queue) came
+after. No scores were invented: sentiment stayed in notes, which quick
+rating shows beside the score picker. The demo library and tests write
+such history with `store.AddImported`.
+
 ### 2026-12-06: Notes render a Markdown subset
 - **Notes are stored as typed**; only their display changes, so the
   export, MCP and history keep the raw text.
@@ -428,12 +440,6 @@ providers have next to no Catalan data.
   import's titles; review re-asks in the viewer's language for display
   only (`provider.Localizer`). Fetches never follow the viewer.
 
-### 2026-10-28: The Keep reconciliation report
-`butaca import keep -reconcile` checks the extraction against the
-library as it is now, by `source_ref`, so it can rerun after matching or
-edits; every `-commit` ends with it. Entries merged away are followed
-through `merged_into`, so `-commit` again adds to the survivor.
-
 ### 2026-10-28: AntennaPod import
 `butaca import antennapod` fills in podcast history from AntennaPod's
 export (`docs/research/antennapod.md`). Podcasts stay show-level: one
@@ -538,7 +544,7 @@ Per year and work type (`year_ranks`).
 - A link table: not part of an item's history or undo.
 
 ### 2026-10-28: Matching anime
-Shows and films the Keep extraction marked `anime` are matched on AniList
+Imported shows and films marked `anime` are matched on AniList
 only (`internal/match/anime.go`).
 - **Batched searches**: one GraphQL request for several works (aliased
   `Page` searches), each answer cached as its single search, so review's
@@ -556,8 +562,8 @@ only (`internal/match/anime.go`).
   changed.
 
 ### 2026-10-28: Matching imported works
-The Keep import's custom works are matched afterwards (`internal/match`;
-see "The Keep import commits first, matches later").
+Imported custom works are matched afterwards (`internal/match`; see
+"The Keep import is retired").
 - **One job per work**, so every request goes through the provider's
   client and budget. `matches` holds state, candidates and hints; not
   audited (accepting is logged on works and entries), exported without
@@ -567,7 +573,7 @@ see "The Keep import commits first, matches later").
   an anime show.
 - **Scoring** (standard library only, `score.go`): a word-set ratio that
   doesn't treat a subset as a match ("Dune" vs "Dune Messiah"), adjusted
-  by year and the Keep creator; released over a year after the user
+  by year and the imported creator; released over a year after the user
   first consumed it counts against.
 - **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from the
   same provider, so an identical title is accepted unless another work
@@ -653,23 +659,9 @@ the repo goes public.
 
 ### 2026-10-27: Collections, by hand first
 Positions are integers, renumbered on a move, so an import's gaps and
-ties sort out on the first move. The Keep import turns `series` into
+ties sort out on the first move. The Keep import turned `series` into
 collections. Shared ones come from providers (see "Series fill shared
 collections") and are read-only.
-
-### 2026-10-27: The Keep import commits first, matches later
-The spec's order was match, review, commit. Instead `-commit` writes the
-whole plan as custom works and matching comes later, so the history is
-usable at once and anime can wait for its AniList seasons.
-- One transaction after a snapshot.
-- Every row carries a `source_ref`, so a re-run adds only what's new;
-  imported rows aren't updated, works gone from the extraction are
-  reported, not removed.
-- `-rollback` trashes everything a Keep import created, not per batch as
-  the spec had it: with idempotent re-runs, "undo, fix the extraction,
-  run again" is the case that matters.
-- A done work listed again on a later list goes back on the backlog: the
-  backlog is "want to (re)start".
 
 ### 2026-10-27: Unfinished plays
 A play can be `unfinished`: a play, but no winner and out of the win rate,
@@ -694,18 +686,6 @@ keeps the app's `go.mod` small. Identity comes from an in-test proxy, as
 Serve sets it (a header set from the browser would miss the service
 worker's fetches). One pinned, checksummed Chrome (`e2e/getchrome.sh`),
 so local runs and CI test the same build. Core flows only.
-
-### 2026-10-27: The Keep extraction format
-Offline extraction writes one JSON record per line
-(`keep.Extracted`, `internal/keep/extract.go`).
-- **Each record describes its line alone**; pausing across years is
-  decided at import from all appearances.
-- **Items carry a key** (`<type>:<slug>`) naming the work everywhere, so
-  appearances chain into passes without a provider match; `thread`
-  separates passes running side by side.
-- **People stay as written**, resolved at import.
-- `-check` refuses unknown fields and requires one record per line, so
-  nothing is silently dropped.
 
 ### 2026-10-24: Comics and podcasts
 - **ComicVine** gets one client per API resource, each with its budget.
@@ -837,28 +817,6 @@ cour, chained by SEQUEL/PREQUEL, so anime shows take their seasons from
 those (see "Anime shows from AniList season chains"). Cost: AniList is
 paced slowly, so large anime imports are slow.
 
-### 2026-10-24: Keep-import rules
-- A list for year Y+1 is usually a copy of Y's with in-progress markers
-  (`~`) removed. So `~` in Y and plain in Y+1 means "started in Y, not
-  touched in Y+1": one pass started in Y, status `paused` (paused passes
-  don't extend into later years). Only a `~` on the latest list means
-  `in_progress`.
-- A checked line whose text says it was given up imports as `dropped`.
-- One line may describe several works ("S1, S2, S3", "Movies 1-3"); it is
-  split into one entry per season or work. Templates and summary lines
-  produce none.
-- Loans and "ask X" annotations become both a recommendation and a note.
-- No scores are invented; sentiment stays in notes, which quick rating
-  shows next to the score picker.
-- A line's position is kept (`source_order`): checked items appear
-  roughly in the order they were finished.
-
-### 2026-10-23: Keep import identity uses text hashes, not line indices
-Takeout JSON has no note or item IDs, and live lists change between
-exports, so indices drift. Key: list kind + year + hash of the normalised
-line + repeat count. Normalising drops the leading `~`, case and spacing,
-so starting an item keeps its identity.
-
 ### 2026-10-23: `passes.is_repeat`
 Lists say "rewatch" or "reread" for items whose earlier pass was never
 recorded. A flag keeps that fact without inventing a pass, and "consumed
@@ -867,7 +825,7 @@ pass of a work or season: saving a pass with an earlier one clears it,
 and the log sheet doesn't offer it there (it invited marking every
 rewatch and counting it twice). A whole-show pass is an earlier time for
 each of its seasons, but a season's pass isn't one for a whole-show pass.
-The Keep import marks only a season's first pass, and reading a pass
+The Keep import marked only a season's first pass, and reading a pass
 ignores a mark that has an earlier pass, so older data shows no stray
 Repeat badge.
 

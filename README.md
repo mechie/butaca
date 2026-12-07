@@ -28,11 +28,12 @@ What it does:
   sends. Titles added by hand take an uploaded cover.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
-- **Imports**: the Google Keep history (below), matched to providers
-  afterwards through a review queue, then quick-rating mode to backfill
-  scores one card at a time (with games' completion and books' format);
-  podcast history from AntennaPod; a Steam sync, with an inbox for
-  picking which owned games to track and hours that follow Steam.
+- **Imports**: podcast history from AntennaPod (and, once, a history
+  kept in Google Keep), matched to providers afterwards through a review
+  queue, then quick-rating mode to backfill scores one card at a time
+  (with games' completion and books' format); a Steam sync, with an
+  inbox for picking which owned games to track and hours that follow
+  Steam.
 - **Inbox**: new seasons of shows you'd finished, and Steam games you
   played but don't track yet, to start, log, put on the backlog or skip.
 - **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
@@ -58,17 +59,9 @@ butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Cl
 butaca mcp grants [-all] [-db FILE]   list remote MCP connections (OAuth grants) of every user
 butaca mcp revoke [-db FILE] ID       end one at once
 butaca restore [-force] FILE  replace the database with a snapshot (app must be stopped; -force after a crash)
-butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
-butaca import keep -check [-kind KIND] EXPORT EXTRACTED...  validate the extraction (step 2) against the export
-butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
-butaca import keep -commit -login L [-people F] [-dry-run] [-all] EXPORT EXTRACTED...  import into L's library
-butaca import keep -reconcile -login L [-all] EXPORT EXTRACTED...  what became of every line: imported, merged, skipped, failed
-butaca import keep -rollback -login L          trash everything a Keep import created
-butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
 butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
 butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
 butaca import antennapod -rollback -login L    trash what AntennaPod imports added
-butaca import antennapod -match -login L       same as import keep -match (both imports' works)
 butaca export -login L [-format json|csv] [-o FILE] [-db FILE]  L's data as JSON, or a zip of one CSV per table
 butaca healthcheck  exit 0 if the running app reports healthy
 butaca version
@@ -450,7 +443,6 @@ pacing, backoff, circuit breaker, response cache) with one package per
 provider, `internal/covers` (cover downloads from allow-listed hosts, shrunk), `internal/web` (handlers, middleware,
 templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
 `internal/refresh` (background refreshes and cover retries),
-`internal/keep` (reads Google Keep exports for the migration),
 `internal/match` (matching imported works to providers),
 `internal/antennapod` (reads AntennaPod backups),
 `internal/steamsync` (the Steam sync), `internal/sharelink` (what a
