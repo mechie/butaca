@@ -94,11 +94,10 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if err != nil {
 		return err
 	}
-	funcs := funcsFor(rc.printer, s.IDs, s.Covers)
 	var photos map[int64]string
 	// A person's photo file, if they have one: read for the whole page
 	// the first time an avatar asks.
-	funcs["photo"] = func(id int64) (string, error) {
+	photo := func(id int64) (string, error) {
 		if photos == nil {
 			var err error
 			if photos, err = s.store.PeoplePhotos(r.Context(), rc.user.ID); err != nil {
@@ -108,7 +107,7 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 		return photos[id], nil
 	}
 	var buf bytes.Buffer
-	if err := t.Funcs(funcs).ExecuteTemplate(&buf, "layout", p); err != nil {
+	if err := t.Funcs(funcsFor(rc.printer, s.IDs, s.Covers, photo)).ExecuteTemplate(&buf, "layout", p); err != nil {
 		return fmt.Errorf("render %s: %w", name, err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
