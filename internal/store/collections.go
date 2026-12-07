@@ -313,7 +313,7 @@ func (s *Store) TrashCollection(ctx context.Context, userID, id int64) error {
 // collectionOrder orders a collection's works (cw, w) as its page shows
 // them, so a move swaps the neighbours the viewer sees.
 func collectionOrder(ctx context.Context) string {
-	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w")
+	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w") + `, w.id`
 }
 
 func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {

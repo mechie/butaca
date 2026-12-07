@@ -424,6 +424,38 @@ func TestTrashAndRestore(t *testing.T) {
 	}
 }
 
+func TestTrashOrderWithinASecond(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	first := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	second := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbor Lights"}))
+	person := must[int64](t)(s.AddPerson(ctx, u, "Sam"))
+	view := must[int64](t)(s.SaveView(ctx, u, "Finished", "status=done"))
+	type item struct {
+		kind, table string
+		id          int64
+	}
+	// Deleted in this order, all in one second.
+	deleted := []item{{"view", "saved_views", view}, {"entry", "library_entries", second}, {"person", "people", person}, {"entry", "library_entries", first}}
+	for _, d := range deleted {
+		_, err := s.DB.ExecContext(ctx, `UPDATE `+d.table+` SET deleted_at = '2026-03-01T10:00:00Z' WHERE id = ?`, d.id)
+		check(t, err)
+	}
+	var got []item
+	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, u)) {
+		got = append(got, item{kind: it.Kind, id: it.ID})
+	}
+	var want []item
+	for _, d := range slices.Backward(deleted) {
+		want = append(want, item{kind: d.kind, id: d.id})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("trash %v, want the last deleted first: %v", got, want)
+	}
+}
+
 func TestPlays(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

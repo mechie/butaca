@@ -58,15 +58,19 @@ var trashKinds = map[string]struct{ table, list string }{
 }
 
 // Trash lists the user's deleted rows, most recently deleted first.
+// deleted_at is to the second, so rows deleted in the same one follow
+// their last change in change_log; IDs repeat across kinds.
 func (s *Store) Trash(ctx context.Context, userID int64) ([]TrashItem, error) {
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(trashKinds)) {
-		parts = append(parts, trashList(ctx, k))
+		parts = append(parts, `SELECT t.*, (SELECT max(c.id) FROM change_log c WHERE c.table_name = '`+trashKinds[k].table+`' AND c.row_id = t.id) AS logged
+			FROM (`+trashList(ctx, k)+`) t`)
 	}
 	return queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
 		var t TrashItem
 		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.From, &t.To, &t.EntryID, &t.DeletedAt)
-	}, `SELECT * FROM (`+strings.Join(parts, "\nUNION ALL\n")+`) ORDER BY deleted_at DESC, id DESC`, userID)
+	}, `SELECT kind, id, label, detail, date_from, date_to, entry_id, deleted_at FROM (`+strings.Join(parts, "\nUNION ALL\n")+`)
+		ORDER BY deleted_at DESC, logged DESC, kind, id`, userID)
 }
 
 // trashList is the listing query of a kind of trashed row.

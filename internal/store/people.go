@@ -43,7 +43,7 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 	for _, name := range names {
 		viaAlias, err := queryList(ctx, tx, scanOne[int64], `SELECT a.person_id FROM person_aliases a
 			JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
-			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name`, userID, name)
+			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name, p.id`, userID, name)
 		if err != nil {
 			return nil, err
 		}
