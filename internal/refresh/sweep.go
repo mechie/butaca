@@ -16,10 +16,10 @@ import (
 // cancelled show can come back). Series (Hardcover's, TMDB collections)
 // of works in someone's library are read again weekly while an entry is
 // undated or to come, monthly otherwise (series.go). Films, books and games
-// themselves don't change enough to spend requests on. TMDB works added before titles in other languages
-// were fetched, and Open Library works before descriptions were, get an
-// ordinary refresh too, a bounded number a day, until none are left
-// (titlesBackfill, "openlibrary").
+// themselves don't change enough to spend requests on. TMDB works with
+// no titles in other languages yet, and Open Library works with no work
+// record (where descriptions come from), get an ordinary refresh too, a
+// bounded number a day (titlesBackfill, "openlibrary").
 //
 // Each source gets a small, steady slice of its budget: at most one job
 // per its interval, spread over the day, so background work never comes
