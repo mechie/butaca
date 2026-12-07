@@ -20,6 +20,13 @@ type Source interface {
 	Search(ctx context.Context, typ, query string) ([]Candidate, error)
 	// Fetch returns one work in full, by the ID a Candidate carried.
 	Fetch(ctx context.Context, typ, id string) (*Work, error)
+	Health
+}
+
+// Health is anything that calls a provider through a Client: it can
+// tell whether the provider is being given a rest.
+type Health interface {
+	Status() Status
 }
 
 // Candidate is a search hit, enough to pick the right one.

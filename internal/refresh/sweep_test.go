@@ -157,8 +157,9 @@ func TestSweepBackfillsTitles(t *testing.T) {
 // fakeOpenLibrary fetches every book with its record.
 type fakeOpenLibrary struct{}
 
-func (fakeOpenLibrary) ID() string      { return "openlibrary" }
-func (fakeOpenLibrary) Types() []string { return []string{"book"} }
+func (fakeOpenLibrary) ID() string              { return "openlibrary" }
+func (fakeOpenLibrary) Types() []string         { return []string{"book"} }
+func (fakeOpenLibrary) Status() provider.Status { return provider.Status{} }
 func (fakeOpenLibrary) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }

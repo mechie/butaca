@@ -17,8 +17,9 @@ import (
 
 type fakeGames struct{}
 
-func (fakeGames) ID() string      { return "igdb" }
-func (fakeGames) Types() []string { return []string{"game"} }
+func (fakeGames) ID() string              { return "igdb" }
+func (fakeGames) Types() []string         { return []string{"game"} }
+func (fakeGames) Status() provider.Status { return provider.Status{} }
 func (fakeGames) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }

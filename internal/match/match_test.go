@@ -35,8 +35,9 @@ type fake struct {
 	searches []string
 }
 
-func (f *fake) ID() string      { return f.id }
-func (f *fake) Types() []string { return f.types }
+func (f *fake) ID() string              { return f.id }
+func (f *fake) Types() []string         { return f.types }
+func (f *fake) Status() provider.Status { return provider.Status{} }
 
 func (f *fake) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	f.mu.Lock()
