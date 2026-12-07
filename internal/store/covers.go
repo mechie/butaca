@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 )
 
 // SetCover records a work's downloaded cover file, returning the one it
@@ -12,11 +11,8 @@ func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string
 	var old string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM works WHERE id = ?`, workID).Scan(&old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), workID)
 		return err
@@ -36,11 +32,8 @@ func (s *Store) SetCustomCover(ctx context.Context, userID, entryID int64, file 
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT w.id, coalesce(w.cover_path, '') FROM library_entries e JOIN works w ON w.id = e.work_id
 			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 1`, entryID, userID).Scan(&workID, &old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE works SET cover_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), workID)
 		return err
@@ -74,11 +67,8 @@ func (s *Store) SetPersonPhoto(ctx context.Context, userID, id int64, file strin
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT coalesce(photo_path, '') FROM people WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
 			id, userID).Scan(&old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE people SET photo_path = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(file), id); err != nil {
 			return err

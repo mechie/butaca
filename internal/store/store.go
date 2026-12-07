@@ -69,6 +69,14 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 // mustAffect turns "no row matched" into ErrNotFound.
+// notFound is err, with no rows as ErrNotFound.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
 func mustAffect(res sql.Result, err error) error {
 	if err != nil {
 		return err

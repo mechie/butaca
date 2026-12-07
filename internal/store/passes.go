@@ -107,9 +107,7 @@ func (in *PassInput) validate() error {
 func entryWork(ctx context.Context, tx *sql.Tx, userID, entryID int64) (workID int64, typ string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&workID, &typ)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
+	err = notFound(err)
 	return workID, typ, err
 }
 
@@ -286,10 +284,7 @@ func passEntry(ctx context.Context, tx *sql.Tx, userID, passID int64) (int64, er
 	var entryID int64
 	err := tx.QueryRowContext(ctx, `SELECT p.entry_id FROM passes p JOIN library_entries e ON e.id = p.entry_id
 		WHERE p.id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`, passID, userID).Scan(&entryID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return entryID, err
+	return entryID, notFound(err)
 }
 
 // setCompanions makes the pass's companions exactly the named people,
@@ -363,11 +358,8 @@ func (s *Store) Passes(ctx context.Context, userID, entryID int64) ([]Pass, erro
 func (s *Store) Pass(ctx context.Context, userID, id int64) (Pass, error) {
 	p, err := scanPass(s.DB.QueryRowContext(ctx, passSelect+`
 		WHERE p.id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, ErrNotFound
-	}
 	if err != nil {
-		return p, err
+		return p, notFound(err)
 	}
 	ps := []Pass{p}
 	err = s.loadCompanions(ctx, ps)

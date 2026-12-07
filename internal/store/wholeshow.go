@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -95,8 +94,6 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 		}
 		return nil
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
+	err = notFound(err)
 	return entryID, err
 }

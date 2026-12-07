@@ -104,11 +104,8 @@ func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	var p Person
 	err := s.DB.QueryRowContext(ctx, `SELECT id, name, coalesce(notes, ''), coalesce(photo_path, '') FROM people
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID).Scan(&p.ID, &p.Name, &p.Notes, &p.Photo)
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, ErrNotFound
-	}
 	if err != nil {
-		return p, err
+		return p, notFound(err)
 	}
 	p.Aliases, err = queryList(ctx, s.DB, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, id)
 	return p, err

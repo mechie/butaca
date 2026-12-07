@@ -195,11 +195,8 @@ func (s *Store) Entry(ctx context.Context, userID, id int64) (Entry, error) {
 	e, err := scanEntry(s.DB.QueryRowContext(ctx,
 		entrySelect(ctx)+` WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID))
 
-	if errors.Is(err, sql.ErrNoRows) {
-		return e, ErrNotFound
-	}
 	if err != nil {
-		return e, err
+		return e, notFound(err)
 	}
 	e.Seasons, err = s.seasons(ctx, e.Work.ID)
 	return e, err
@@ -296,11 +293,8 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 		var custom bool
 		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type, w.is_custom FROM library_entries e JOIN works w ON w.id = e.work_id
 			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&workID, &typ, &custom)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if custom && ed.Type != "" && ed.Type != typ {
 			if requeued, err = changeWorkType(ctx, tx, userID, id, workID, typ, ed.Type); err != nil {
@@ -442,11 +436,8 @@ func (s *Store) AddSeason(ctx context.Context, userID, entryID int64) error {
 		var title, typ string
 		err := tx.QueryRowContext(ctx, `SELECT w.id, w.title, w.type FROM library_entries e JOIN works w ON w.id = e.work_id
 			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&workID, &title, &typ)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if typ != "show" {
 			return invalid("seasons", "error.seasons")

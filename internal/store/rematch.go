@@ -39,11 +39,8 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e
 			JOIN works w ON w.id = e.work_id AND w.is_custom = 0 AND w.parent_id IS NULL
 			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&old, &typ)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if w.Type != typ {
 			return fmt.Errorf("entry %d: a %s can't become a %s", entryID, typ, w.Type)

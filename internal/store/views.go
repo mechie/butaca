@@ -55,10 +55,7 @@ func (s *Store) SavedView(ctx context.Context, userID, id int64) (SavedView, err
 	var v SavedView
 	err := s.DB.QueryRowContext(ctx, `SELECT id, name, query FROM saved_views WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
 		id, userID).Scan(&v.ID, &v.Name, &v.Query)
-	if errors.Is(err, sql.ErrNoRows) {
-		return v, ErrNotFound
-	}
-	return v, err
+	return v, notFound(err)
 }
 
 func (s *Store) DeleteView(ctx context.Context, userID, id int64) error {

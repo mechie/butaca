@@ -3,8 +3,6 @@ package store
 import (
 	"cmp"
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -280,10 +278,7 @@ func yearOr(y, def int) int {
 func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 	row, err := scanRow(s.DB.QueryRowContext(ctx, `SELECT `+rowColumns(ctx)+` FROM v_library l WHERE l.entry_id = ? AND l.user_id = ?`,
 		entryID, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return row, ErrNotFound
-	}
-	return row, err
+	return row, notFound(err)
 }
 
 // InProgress returns what the user is in the middle of: entries whose
