@@ -299,7 +299,7 @@ func setCompanions(ctx context.Context, tx *sql.Tx, userID, passID int64, names 
 	if err != nil {
 		return err
 	}
-	have, err := queryList(ctx, tx, scanID, `SELECT person_id FROM pass_people WHERE pass_id = ?`, passID)
+	have, err := queryList(ctx, tx, scanOne[int64], `SELECT person_id FROM pass_people WHERE pass_id = ?`, passID)
 	if err != nil {
 		return err
 	}

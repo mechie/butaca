@@ -298,10 +298,7 @@ func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row
 // (in progress, in the backlog, or finished or given up), in WorkTypes
 // order.
 func (s *Store) HomeTypes(ctx context.Context, userID int64) ([]string, error) {
-	types, err := queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var t string
-		return t, r.Scan(&t)
-	}, `SELECT DISTINCT w.type FROM library_entries e JOIN works w ON w.id = e.work_id
+	types, err := queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT w.type FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND (e.in_backlog = 1
 			OR EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = e.id AND p.status IN ('in_progress', 'done', 'dropped')))`, userID)
 	slices.SortFunc(types, func(a, b string) int {
@@ -337,10 +334,7 @@ func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error)
 
 // Years returns the years that have anything in them, newest first.
 func (s *Store) Years(ctx context.Context, userID int64) ([]int, error) {
-	return queryList(ctx, s.DB, func(r scanner) (int, error) {
-		var y int
-		return y, r.Scan(&y)
-	}, `SELECT DISTINCT y.year FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id
+	return queryList(ctx, s.DB, scanOne[int], `SELECT DISTINCT y.year FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id
 		WHERE e.user_id = ? AND y.year IS NOT NULL ORDER BY y.year DESC`, userID)
 }
 
@@ -384,10 +378,7 @@ func (s *Store) PersonEntries(ctx context.Context, userID, personID int64) (reco
 
 // Cities returns the live-event cities the user has typed.
 func (s *Store) Cities(ctx context.Context, userID int64) ([]string, error) {
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var v string
-		return v, r.Scan(&v)
-	}, `SELECT DISTINCT details ->> 'city' FROM v_passes WHERE user_id = ? AND details ->> 'city' IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
+	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT details ->> 'city' FROM v_passes WHERE user_id = ? AND details ->> 'city' IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
 }
 
 // Formats and Platforms return the distinct values the user has typed,
@@ -398,10 +389,7 @@ func (s *Store) Formats(ctx context.Context, userID int64) ([]string, error) {
 
 // FormatsOf is the formats typed on passes of one type of work.
 func (s *Store) FormatsOf(ctx context.Context, userID int64, typ string) ([]string, error) {
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var v string
-		return v, r.Scan(&v)
-	}, `SELECT DISTINCT p.format FROM v_passes p JOIN works w ON w.id = p.work_id
+	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT p.format FROM v_passes p JOIN works w ON w.id = p.work_id
 		WHERE p.user_id = ? AND w.type = ? AND p.format IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID, typ)
 }
 
@@ -410,8 +398,5 @@ func (s *Store) Platforms(ctx context.Context, userID int64) ([]string, error) {
 }
 
 func (s *Store) distinctPassField(ctx context.Context, userID int64, col string) ([]string, error) {
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var v string
-		return v, r.Scan(&v)
-	}, `SELECT DISTINCT `+col+` FROM v_passes WHERE user_id = ? AND `+col+` IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
+	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT `+col+` FROM v_passes WHERE user_id = ? AND `+col+` IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
 }
