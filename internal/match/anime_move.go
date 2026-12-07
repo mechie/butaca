@@ -69,7 +69,7 @@ func (m *Matcher) runMoves(ctx context.Context, _ json.RawMessage) error {
 			}
 		}
 	}
-	if m.Log != nil && len(moves) > 0 {
+	if len(moves) > 0 {
 		m.Log.Info("anime on TMDB: moving to AniList", "works", len(moves))
 	}
 	return nil
@@ -83,9 +83,7 @@ func (m *Matcher) wikidataSeed(ctx context.Context, mv store.AnimeMove) string {
 	}
 	seed, err := m.Wikidata.AniListFor(ctx, mv.Type, mv.TMDB)
 	if err != nil {
-		if m.Log != nil {
-			m.Log.Warn("anime on TMDB: wikidata lookup failed; searching AniList instead", "work", mv.WorkID, "err", err)
-		}
+		m.Log.Warn("anime on TMDB: wikidata lookup failed; searching AniList instead", "work", mv.WorkID, "err", err)
 		return ""
 	}
 	return seed
