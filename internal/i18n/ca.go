@@ -267,6 +267,7 @@ var ca = map[string]string{
 	"passes.none":         "Encara no l'has començat.",
 
 	"log.title":                        "Apunta",
+	"log.on_it":                        "Ara mateix hi estàs — acaba-ho",
 	"pass.edit":                        "Edita la vegada",
 	"pass.season":                      "Temporada",
 	"pass.whole_show":                  "Tota la sèrie",

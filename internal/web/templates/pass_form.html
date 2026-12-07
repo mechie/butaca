@@ -2,6 +2,7 @@
 
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
+{{with .Data.OnIt}}<a class="notice" href="/passes/{{pid .ID}}/finish?back=/entries/{{pid $e.ID}}">{{icon "check"}}<span>{{t "log.on_it"}}</span></a>{{end}}
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}

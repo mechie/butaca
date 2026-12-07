@@ -273,6 +273,7 @@ var en = map[string]string{
 	"passes.none":         "Not started yet.",
 
 	"log.title":                        "Log",
+	"log.on_it":                        "You're on this now — finish it",
 	"pass.edit":                        "Edit pass",
 	"pass.season":                      "Season",
 	"pass.whole_show":                  "Whole show",

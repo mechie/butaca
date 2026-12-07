@@ -157,15 +157,22 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 		f.Set("season", season)
 	} else if len(e.Seasons) == 1 {
 		f.Set("season", s.IDs.Encode(e.Seasons[0].ID))
-	} else if len(e.Seasons) > 0 {
-		passes, err := s.store.Passes(r.Context(), userID(r), id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
+	}
+	passes, err := s.store.Passes(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !f.Has("season") && len(e.Seasons) > 1 {
 		if next := nextSeason(seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), passes); next != 0 {
 			f.Set("season", s.IDs.Encode(next))
 		}
+	}
+	// A pass of the same season already under way: logging another
+	// would be a second, so the sheet points at finishing that one.
+	season := s.formID(f, "season")
+	if i := slices.IndexFunc(passes, func(ps store.Pass) bool { return ps.Status == "in_progress" && ps.SeasonID == season }); i >= 0 {
+		p.Data["OnIt"] = passes[i]
 	}
 	p.Form = f
 	if err := s.previousPass(r, p, id, s.formID(f, "season"), 0, ""); err != nil {
