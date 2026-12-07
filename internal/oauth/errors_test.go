@@ -5,23 +5,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // These endpoints face the internet: a failure inside logs its cause and
 // answers only OAuth's server_error, with nothing about the database.
 func TestServerErrorsHideCause(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))})

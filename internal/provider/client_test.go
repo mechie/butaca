@@ -6,14 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // fakeClock advances only when the client sleeps.
@@ -31,14 +30,7 @@ func (f *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
 
 func newCache(t *testing.T) *Cache {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	return &Cache{DB: d}
 }
 

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -129,14 +128,7 @@ func walker(t *testing.T, g graph, withCache bool) (*Source, *atomic.Int32) {
 	t.Cleanup(srv.Close)
 	var cache *provider.Cache
 	if withCache {
-		d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { d.Close() })
-		if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-			t.Fatal(err)
-		}
+		d := dbtest.Migrated(t)
 		cache = &provider.Cache{DB: d}
 	}
 	c := provider.NewClient("anilist", "Butaca/test", provider.Limits{}, cache, slog.New(slog.DiscardHandler))

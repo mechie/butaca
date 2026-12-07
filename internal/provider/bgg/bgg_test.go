@@ -8,13 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -52,14 +51,7 @@ func fake(t *testing.T) (*Source, *server) {
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	c := provider.NewClient("bgg", "Butaca/test", provider.Limits{}, &provider.Cache{DB: d}, slog.New(slog.DiscardHandler))
 	c.Sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	s := New(c, "bgg-secret")

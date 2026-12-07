@@ -5,12 +5,11 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/steam"
@@ -49,14 +48,7 @@ func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 }
 
 func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runner, *fakeOwned) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	q := &jobs.Queue{DB: d}

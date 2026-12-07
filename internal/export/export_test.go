@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // seed has two users. Alex (1) has one of everything, some of it trashed;
@@ -59,15 +60,7 @@ INSERT INTO saved_views (id, user_id, name, query) VALUES (95, 1, 'Games', 'type
 
 func testDB(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
-	d, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d, path := dbtest.MigratedFile(t)
 	if _, err := d.ExecContext(t.Context(), seed); err != nil {
 		t.Fatal(err)
 	}

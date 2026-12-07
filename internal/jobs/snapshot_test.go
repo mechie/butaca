@@ -9,18 +9,12 @@ import (
 	_ "time/tzdata"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 func newNightly(t *testing.T, clock *time.Time) *Nightly {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	return &Nightly{
 		DB: d, Dir: t.TempDir(), Hour: 3, Min: 30,
 		Retention: db.Retention{Daily: 3, Monthly: 0},

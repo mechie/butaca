@@ -4,26 +4,18 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
 )
 
 func TestInboxNewSeasons(t *testing.T) {
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
 	if err != nil {

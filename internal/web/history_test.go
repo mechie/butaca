@@ -1,11 +1,10 @@
 package web
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -16,14 +15,7 @@ import (
 // is marked hidden, and every operation on those tables, and every field
 // shown, has its words in the catalogs (whose parity another test checks).
 func TestHistoryInWords(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	p := i18n.For(i18n.Default)
 	need := func(id string) {
 		t.Helper()

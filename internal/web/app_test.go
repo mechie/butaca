@@ -7,14 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
@@ -560,14 +559,7 @@ func TestTemplateMessages(t *testing.T) {
 
 // "Today" is the user's date where their phone is, not the server's.
 func TestTimeZone(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",

@@ -2,11 +2,10 @@ package web
 
 import (
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -61,14 +60,7 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 // Settings save as they change, list providers A–Z, and leave the
 // version to the footer.
 func TestSettingsPage(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "9.9.9", Log: slog.New(slog.DiscardHandler),
 		Sources: []provider.Source{&fakeSource{}, manySource{}}})
 	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}

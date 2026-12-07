@@ -12,20 +12,13 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/store"
 )
 
 func TestCoverOnlyForItsEntries(t *testing.T) {
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	h := New(Config{DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Log: slog.New(slog.DiscardHandler),
 		Version: "test", Covers: cs, IDs: testIDs(t, d)})
@@ -90,14 +83,7 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 // when it loads.
 func TestCoverSizeOnEntry(t *testing.T) {
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
 	st := &store.Store{DB: d}
@@ -128,14 +114,7 @@ func TestCoverSizeOnEntry(t *testing.T) {
 // when the front is a ticket.
 func TestCollectionHandTint(t *testing.T) {
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
 	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
 	st := &store.Store{DB: d}

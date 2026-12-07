@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // upload posts a multipart form, with file (if any) as its image.
@@ -57,14 +57,7 @@ func testJPEG(t *testing.T, w, h int) []byte {
 }
 
 func newImagesClient(t *testing.T) (*client, *client, string) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	dir := t.TempDir()
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
 		Log: slog.New(slog.DiscardHandler), Covers: covers.New(dir, "", slog.New(slog.DiscardHandler))})
