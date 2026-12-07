@@ -12,6 +12,10 @@ func TestRematch(t *testing.T) {
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
 	alex.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "7"))
 	contains(t, "menu", alex.get(entry), `href="`+entry+`/match"`)
+	// Only the notes of a provider's work are the user's to edit: its
+	// title shows, read-only, and its release date doesn't.
+	contains(t, "edit", alex.get(entry+"/edit"), `name="title" value="Northbound"`, "readonly", `name="notes"`)
+	lacks(t, "edit", alex.get(entry+"/edit"), `name="release_y"`)
 
 	page := alex.get(entry + "/match?q=northbound&src=tmdb")
 	contains(t, "search", page, "Matched now", "Northbound Ferry", `name="work" value="102"`, `name="link"`,
