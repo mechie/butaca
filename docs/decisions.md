@@ -55,23 +55,11 @@ already-stored data through `butaca sql`, `butaca mcp` or a snapshot
 makes no TMDB requests, which the owner judged equivalent to opening an
 archived file. So no columns are blanked for it.
 
-### `butaca sql` is locked down in layers (2026-10-23)
-The flags are in the README. Why more than `mode=ro` and `query_only`:
-the driver spike showed those still allow `ATTACH` (which can create
-files and read other databases), and `VACUUM INTO` works on a read-only
-connection and writes a new file.
-
 ## Data and storage
 
-### SQLite through ncruces/go-sqlite3 (2026-10-23)
-Parity with modernc on every spike check (`research/infra.md`), a
-smaller dependency tree and a per-connection init hook. modernc stays the
-fallback; DSNs are identical.
-
 ### Snapshots (2026-10-23)
-- **`.sqlite3` files on a host bind mount**, from `VACUUM INTO`: rollback-
-  journal mode, so stock `sqlite3` opens one with no `-wal`/`-shm`. The
-  live database stays in a named volume (`research/infra.md`).
+- **`.sqlite3` files from `VACUUM INTO` on a host bind mount**; the live
+  database stays in a named volume (why: `research/infra.md`).
 - **On a wall-clock timer, not the jobs table**: a check once a minute
   (robust to sleep and DST) plus a catch-up at startup. It's a schedule,
   not a queue of work.
@@ -95,9 +83,13 @@ write path can forget it, a stock `sqlite3` shell included.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
   history can undo, the toast can.
-- **A rematch's or merge's moves are undone together** (the toast) or not
-  at all: alone, one would leave the rest behind. A pass's season picked
-  within the same show is the exception.
+- **A rematch's moves are undone together** (the toast) or not at all:
+  alone, one would leave the rest behind. A pass's season picked within
+  the same show is the exception.
+- **Merges have no Undo**: a rematch onto a work the user already has
+  merges two entries, and a person merge spans people, so neither fits
+  one entry's history. Both say what will move before anything does,
+  and the toast what moved.
 
 ### Entries, passes and scores (2026-10-23 to 2026-12-05)
 - **A show's seasons are works** with `parent_id`; only the show gets an
@@ -108,10 +100,10 @@ write path can forget it, a stock `sqlite3` shell included.
   latest pass isn't in progress or paused (a rewatch shows as one).
   Collections count what was ever finished (`v_library.finished`), so a
   rewatch doesn't take a work out of a series' progress.
-- **Scores are means.** A season given up on used to decide a whole show,
-  and a year's ranking showed a score from another year. Now an item
-  (the work, a season, or a whole-show pass) is scored by its latest
-  scored pass, an entry by the mean of its items', and a year by that
+- **Scores are means**, so a season given up on doesn't decide a whole
+  show, and a year's ranking shows that year's score. An item (the work,
+  a season, or a whole-show pass) is scored by its latest scored pass,
+  an entry by the mean of its items', and a year by that
   year's passes, where a list is a year's (rankings, the review, MCP's
   `year_summary`); Library, even filtered to a year, shows the entry's
   score. Board games keep the one score on the entry.
@@ -205,6 +197,8 @@ the views that read it to point at the renamed one.
 - **Catalog works are shared by provider ID**; custom works stay per add,
   and adding from a provider never reuses a custom work with the same ID.
 - **TMDB's season 0 ("Specials") is skipped.**
+- **Descriptions are read from the stored snapshot**: no column, backfill
+  or export change, and they go when TMDB data must.
 
 ### TMDB's age limit and the jobs table (2026-10-24)
 - **`jobs`** holds background work that must survive restarts, one
@@ -320,17 +314,6 @@ anime imports are slow.
 
 ## Imports and matching
 
-### The Keep import is retired (2026-12-07)
-The Keep import was a one-off migration of a history kept in Google Keep
-lists; it ran, so its code is gone, and the tag `keep-import-final`
-holds it and the decisions it followed. What it wrote stays live: it
-committed every work at once as a custom work, with what its line said
-in `works.metadata.keep`, and an entry `keep:work:<key>`
-(`docs/schema.md`), so the history was usable at once and matching came
-after. No scores were invented: sentiment stayed in notes, which quick
-rating shows beside the score picker. The demo library and tests write
-such history with `storetest.Add`.
-
 ### Matching imported works (2026-10-28)
 Imported custom works are matched afterwards (`internal/match`).
 - **One job per work**, so every request goes through the provider's
@@ -338,7 +321,7 @@ Imported custom works are matched afterwards (`internal/match`).
   works and entries) and is exported without candidates, since it holds
   the user's picks.
 - **Anime go to AniList** (see "Anime comes from AniList"); other shows
-  always go to review, in case the extraction missed an anime show.
+  always go to review, in case the import didn't mark an anime show.
 - **Scoring** (standard library only): a word-set ratio that doesn't
   treat a subset as a match ("Dune" vs "Dune Messiah"), adjusted by year
   and the imported creator; released over a year after the user first
@@ -346,7 +329,8 @@ Imported custom works are matched afterwards (`internal/match`).
 - **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from the
   same provider, so an identical title is accepted unless another work
   shares it (a remake), and a subtitle match needs the year or author. A
-  line the list hedged (`uncertain`) always goes to review.
+  match marked `uncertain` (a hedged import line, or a title an email
+  was taken out of) always goes to review.
 - **Accepting** merges into an existing provider work or converts the
   custom work in place. User data is never changed.
 - **The review queue shows no candidate covers**: covers are only
@@ -359,8 +343,8 @@ another work.
   one stays as it is, and nothing is merged into it: it was a different
   record.
 - **Seasons by number**; a pass on a season the new work lacks refuses
-  the move. Onto a work the user already has, the entries merge, with no
-  Undo: the results say so first, and the toast what moved.
+  the move. Onto a work the user already has, the entries merge (no
+  Undo: see "Undo goes through the change log").
 - Custom works go through the review queue instead.
 
 ### A custom work's type can be changed (2026-11-06)
@@ -410,7 +394,9 @@ One card at a time, a done or given-up pass (board games once played),
 newest first: freshest memories first. Unscored only; scored cards are a
 link where the unscored run out, not a checkbox on every visit. **Games
 also ask completion, books format**: imported lines rarely said either,
-and asking while scoring keeps the backfill to one pass.
+and asking while scoring keeps the backfill to one pass. **Notes show
+beside the picker**: imports invent no scores, so what a list said of a
+title stays in its notes.
 
 ### Android share target (2026-10-28)
 - **GET, not POST**: a plain navigation, so no cross-origin POST for
@@ -468,9 +454,10 @@ wrapping pills, which did three jobs and took several rows on a phone.
   the table at its top). htmx would be a dependency for what two
   attributes do; revisit if pages need more.
 - **A step with nothing to decide is skipped.**
+- **Settings save as they change**; Save buttons stay for no-JS.
 
 ### A saved form leaves the browser's history (2026-11-24)
-Back after Save used to reopen the form. app.js sends POST forms with a
+So Back after Save doesn't reopen the form, app.js sends POST forms with a
 `Butaca-Go` header; `seeOther` answers 204 with the next page in that
 header, and the page goes back to where the form was opened when it's
 just behind (Navigation API; else the form's entry is replaced). Nothing
@@ -490,8 +477,6 @@ resolve names as the server does and show new people before anything is
 saved.
 
 ### Forms over existing data show it and save what they show (2026-12-07)
-The done sheet hid the companion already on a pass and kept blank fields
-as they were, so the owner went elsewhere to check nothing was lost.
 - **A form that edits a record shows every field it can change,
   filled in, and saving stores exactly what's shown**: no keep-if-blank.
   A field it won't honour isn't shown (a provider work's release date).
@@ -502,8 +487,8 @@ as they were, so the owner went elsewhere to check nothing was lost.
 - **Anything that merges or overwrites says what will happen before
   saving and what happened after**: a confirm page or notice first,
   then a toast naming the result (`toast.Summary`), with Undo when the
-  entry's history can reverse it. Person merges and rematches that
-  merge have no Undo (they span people or entries), so they ask first.
+  entry's history can reverse it (merges can't: see "Undo goes through
+  the change log").
 
 ### The log sheet starts on today, and Start asks less (2026-12-04)
 - **Each date has a Today switch** that greys the picker in place. The
@@ -529,15 +514,10 @@ Where a type has two providers, "Search in" chips are checkboxes.
 - **A slow provider doesn't hold up the others** (ComicVine allows one
   request per 20 s): late results are appended, so rows don't move under
   a thumb.
-
-### Pages trimmed to what's used (2026-10-31)
-- **Search pictures come through Butaca** (`/add/thumb`), so the CSP
-  stays `'self'` and the phone only reaches Butaca. Links are
-  HMAC-signed with a per-start key, so the endpoint fetches only what a
-  search returned; nothing is saved.
-- **Descriptions are read from the stored snapshot**: no column, backfill
-  or export change, and they go when TMDB data must.
-- **Settings save as they change**; Save buttons stay for no-JS.
+- **Result pictures come through Butaca** (`/add/thumb`), so the CSP
+  stays `'self'` and the phone only reaches Butaca. Links are HMAC-signed
+  with a per-start key, so the endpoint fetches only what a search
+  returned; nothing is saved.
 
 ### Covers and photos are uploaded through one field (2026-12-05)
 - **One image field** for a custom title's cover and a person's photo;
@@ -592,8 +572,8 @@ filter.
   Rejected: a `style-src` nonce, more policy for no gain; a chart
   library, which breaks the no-JS rule, sets inline styles and adds a
   dependency.
-- **Runtimes, page counts and genres** (wanted): read them from
-  `works.metadata` at query time, showing coverage. Copying TMDB's into
+- **Runtimes, page counts and genres**, when built, are read from
+  `works.metadata` at query time, showing coverage: copying TMDB's into
   columns wouldn't escape its six-month limit.
 
 ### Catalan (2026-10-24, 2026-10-28)
@@ -615,8 +595,6 @@ filter.
   compare with the import's titles; fetches never follow the viewer.
 
 ### A demo library that shows every feature (2026-10-31)
-`internal/demo` is what UI and design work use, so it shows every
-feature, not only every page.
 - **Provider works are built, not fetched**: builders return what Fetch
   would, with a snapshot in the provider's response shape. Rejected:
   faking HTTP under the real clients, more machinery for the same
@@ -624,7 +602,6 @@ feature, not only every page.
   provider's `Describe`, catching shape drift.
 - **Imports, matching and Steam use the commands' store calls**, so their
   rows look real.
-- **Invented data only.**
 
 ## MCP
 
