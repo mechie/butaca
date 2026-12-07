@@ -1,5 +1,5 @@
 {{define "content"}}
-<h1 class="visually-hidden">{{t "nav.home"}}</h1>
+<h1 class="sr">{{t "nav.home"}}</h1>
 {{with .Data.ToReview}}<div class="nudge">{{icon "link"}}<span>{{tn "review.notice" .}}</span><a class="button small primary" href="/review">{{t "home.review"}}</a></div>{{end}}
 {{$type := .Data.Type}}
 {{if gt (len .Data.Types) 1}}

@@ -141,7 +141,7 @@
 
 {{if or .Data.Description $e.Notes .Data.Source .Data.AlsoOn}}
 <section class="card about">
-  <h2 class="visually-hidden">{{t "entry.about"}}</h2>
+  <h2 class="sr">{{t "entry.about"}}</h2>
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}
   {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description"><summary><span class="text">{{.}}</span>
@@ -336,7 +336,7 @@
 
 {{if not (and $recs $cols $tags $act)}}
 <section class="item-section add-tray">
-  <h2 class="visually-hidden">{{t "entry.add_more"}}</h2>
+  <h2 class="sr">{{t "entry.add_more"}}</h2>
   {{if not $recs}}{{template "add_recommendation" (dict "Label" (t "recommendations.add_chip") "F" $f)}}{{end}}
   {{if not $cols}}{{template "add_collection" $f}}{{end}}
   {{if not $tags}}{{template "add_tag" $f}}{{end}}

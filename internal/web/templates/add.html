@@ -4,7 +4,7 @@
 <form method="get" action="/add" class="add-search" data-local="/add/local">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
   <fieldset>
-    <legend class="visually-hidden">{{t "add.type"}}</legend>
+    <legend class="sr">{{t "add.type"}}</legend>
     <div class="chips type-strip">
     {{range $d.Types}}<label class="chip c-{{.}}"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
     </div>
