@@ -2,12 +2,15 @@ package i18n
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n/i18ntest"
 )
 
 func TestPrinter(t *testing.T) {
@@ -146,6 +149,17 @@ func TestCatalogs(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTestIDs(t *testing.T) {
+	ids, err := i18ntest.IDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(ids)
+	if want := slices.Sorted(maps.Keys(en)); !slices.Equal(ids, want) {
+		t.Errorf("i18ntest.IDs has %d IDs, the catalog %d", len(ids), len(want))
 	}
 }
 

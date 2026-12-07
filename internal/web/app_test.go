@@ -18,6 +18,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/i18n/i18ntest"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -137,8 +138,12 @@ func (c *client) checkCatalan(path string) {
 // test data and that Catalan translates differently, HTML-escaped.
 var englishOnly = sync.OnceValue(func() []string {
 	en, ca := i18n.For("en"), i18n.For("ca")
+	ids, err := i18ntest.IDs()
+	if err != nil {
+		panic(err)
+	}
 	var out []string
-	for _, id := range i18n.IDs() {
+	for _, id := range ids {
 		m := en.T(id)
 		if strings.Contains(m, "%") || len(m) < 12 || !strings.Contains(m, " ") || m == ca.T(id) {
 			continue

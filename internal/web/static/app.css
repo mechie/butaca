@@ -73,7 +73,6 @@
   --shadow-2: 0 6px 20px light-dark(rgb(60 40 20 / 0.18), rgb(0 0 0 / 0.35));
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-7: 28px;
   --r-xs: 5px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-sheet: 20px; --r-pill: 999px;
-  --radius: var(--r-md);
   --tap: 44px;
   /* The bottom bar's height; wide screens have a rail instead. */
   --bar: calc(76px + env(safe-area-inset-bottom));
@@ -697,7 +696,6 @@ html.more-js .pager [rel=prev] { display: none; }
 svg.art { display: block; max-width: 100%; height: auto; }
 .art .f-accent { fill: var(--accent); }
 .art .s-accent { stroke: var(--accent); }
-.art .s-accent-fg { stroke: var(--accent-fg); }
 .art .f-bg { fill: var(--bg); }
 .art .s-bg { stroke: var(--bg); }
 .art .f-card { fill: var(--card); }

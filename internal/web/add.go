@@ -58,7 +58,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, found.picked()), "Problem": found.Problem,
-		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r), "Pictures": s.Covers != nil}
+		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r)}
 	// A phone screen's worth of results at a time. Searches are cached,
 	// so another page costs no request.
 	pageNo := max(formInt(q, "page"), 1)
