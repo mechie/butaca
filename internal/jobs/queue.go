@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -17,7 +18,15 @@ type Queue struct {
 	DB  *sql.DB
 	Now func() time.Time // time.Now if nil
 
-	wake chan struct{}
+	wakeOnce sync.Once
+	wake     chan struct{}
+}
+
+// woken is the channel that wakes the runner, made on first use so a
+// job enqueued before Run starts is never missed or raced over.
+func (q *Queue) woken() chan struct{} {
+	q.wakeOnce.Do(func() { q.wake = make(chan struct{}, 1) })
+	return q.wake
 }
 
 func (q *Queue) now() time.Time {
@@ -49,11 +58,8 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 
 // poke wakes the runner, if one is waiting, to look for due jobs.
 func (q *Queue) poke() {
-	if q.wake == nil {
-		return
-	}
 	select {
-	case q.wake <- struct{}{}:
+	case q.woken() <- struct{}{}:
 	default:
 	}
 }
@@ -129,7 +135,6 @@ func retryDelay(attempts int) time.Duration {
 
 // Run works until ctx is done.
 func (r *Runner) Run(ctx context.Context) {
-	r.Queue.wake = make(chan struct{}, 1)
 	every := r.Every
 	if every == 0 {
 		every = time.Minute
@@ -150,7 +155,7 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-		case <-r.Queue.wake:
+		case <-r.Queue.woken():
 		}
 	}
 }
