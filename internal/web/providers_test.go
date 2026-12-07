@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -47,9 +48,9 @@ func TestSourceFor(t *testing.T) {
 			t.Errorf("%v: %q %v, want %q", c.w.ExternalIDs, got.URL, ok, c.want)
 		}
 	}
-	for id, p := range providers {
+	for _, p := range registry.All {
 		if p.Home == "" {
-			t.Errorf("%s has no home page", id)
+			t.Errorf("%s has no home page", p.ID)
 		}
 	}
 }
@@ -137,6 +138,31 @@ func TestSeriesURL(t *testing.T) {
 	} {
 		if got := seriesURL(tc.c); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}
+
+func TestResultPage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, typ, id, given, want string }{
+		{"tmdb", "movie", "438631", "", "https://www.themoviedb.org/movie/438631"},
+		{"tmdb", "show", "63639", "", "https://www.themoviedb.org/tv/63639"},
+		{"openlibrary", "book", "OL1001W", "", "https://openlibrary.org/works/OL1001W"},
+		{"anilist", "comic", "9001", "", "https://anilist.co/manga/9001"},
+		{"anilist", "movie", "9002", "", "https://anilist.co/anime/9002"},
+		{"comicvine", "comic", "4001", "", "https://comicvine.gamespot.com/volume/4050-4001/"},
+		{"podcastindex", "podcast", "5001", "", "https://podcastindex.org/podcast/5001"},
+		{"bgg", "board_game", "9001", "", "https://boardgamegeek.com/boardgame/9001"},
+		{"hardcover", "book", "28722", "", ""},
+		{"hardcover", "book", "28722", "https://hardcover.app/books/frankenstein", "https://hardcover.app/books/frankenstein"},
+		{"igdb", "game", "113112", "", ""},
+		{"igdb", "game", "113112", "javascript:alert(1)", ""},
+		{"openlibrary", "book", "a/b", "", "https://openlibrary.org/works/a%2Fb"},
+		{"wikidata", "show", "Q1", "", ""},
+		{"", "other", "1", "", ""},
+	} {
+		if got := resultPage(tc.source, tc.typ, tc.id, tc.given); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
 		}
 	}
 }

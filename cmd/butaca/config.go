@@ -5,11 +5,13 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 const usage = `usage: butaca <command> [flags]
@@ -91,25 +93,16 @@ type config struct {
 	SnapshotMin        int
 	LogLevel           slog.Level
 	Contact            string
-	TMDBToken          string
 	TMDBMaxAge         time.Duration // 0: no limit
-	HardcoverToken     string
-	IGDBClientID       string
-	IGDBClientSecret   string
-	ComicVineKey       string
-	PodcastIndexKey    string
-	PodcastIndexSecret string
-	BGGToken           string
-	SteamKey           string
-	SteamBase          string
-	TMDBBase           string
-	AniListBase        string
-	OpenLibraryBase    string
-	WikidataBase       string
-	MCPAddr            string // "": remote MCP off
-	MCPURL, AppURL     string
-	MCPLogins          []string
-	MCPRedirectURIs    []string
+	// ProviderEnv holds the providers' variables (provider.Info's Env
+	// and BaseEnv), by name.
+	ProviderEnv     map[string]string
+	SteamKey        string
+	SteamBase       string
+	MCPAddr         string // "": remote MCP off
+	MCPURL, AppURL  string
+	MCPLogins       []string
+	MCPRedirectURIs []string
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -123,29 +116,25 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return def
 	}
 	c := config{
-		DataDir:            get("BUTACA_DATA_DIR", "/data"),
-		BackupDir:          get("BUTACA_BACKUP_DIR", "/backups"),
-		Addr:               get("BUTACA_ADDR", "127.0.0.1:8080"),
-		Contact:            get("BUTACA_CONTACT", ""),
-		TMDBToken:          get("TMDB_READ_ACCESS_TOKEN", ""),
-		HardcoverToken:     get("HARDCOVER_API_KEY", ""),
-		IGDBClientID:       get("IGDB_CLIENT_ID", ""),
-		IGDBClientSecret:   get("IGDB_CLIENT_SECRET", ""),
-		ComicVineKey:       get("COMICVINE_API_KEY", ""),
-		PodcastIndexKey:    get("PODCASTINDEX_API_KEY", ""),
-		PodcastIndexSecret: get("PODCASTINDEX_API_SECRET", ""),
-		BGGToken:           get("BGG_TOKEN", ""),
-		SteamKey:           get("STEAM_API_KEY", ""),
-		SteamBase:          get("BUTACA_STEAM_API_BASE", ""),
-		TMDBBase:           get("BUTACA_TMDB_API_BASE", ""),
-		AniListBase:        get("BUTACA_ANILIST_API_BASE", ""),
-		OpenLibraryBase:    get("BUTACA_OPENLIBRARY_API_BASE", ""),
-		WikidataBase:       get("BUTACA_WIKIDATA_API_BASE", ""),
-		MCPAddr:            get("BUTACA_MCP_ADDR", ""),
-		MCPURL:             get("BUTACA_MCP_URL", ""),
-		AppURL:             get("BUTACA_APP_URL", ""),
-		MCPLogins:          list(getenv("BUTACA_MCP_LOGINS")),
-		MCPRedirectURIs:    list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
+		DataDir:         get("BUTACA_DATA_DIR", "/data"),
+		BackupDir:       get("BUTACA_BACKUP_DIR", "/backups"),
+		Addr:            get("BUTACA_ADDR", "127.0.0.1:8080"),
+		Contact:         get("BUTACA_CONTACT", ""),
+		ProviderEnv:     map[string]string{},
+		SteamKey:        get("STEAM_API_KEY", ""),
+		SteamBase:       get("BUTACA_STEAM_API_BASE", ""),
+		MCPAddr:         get("BUTACA_MCP_ADDR", ""),
+		MCPURL:          get("BUTACA_MCP_URL", ""),
+		AppURL:          get("BUTACA_APP_URL", ""),
+		MCPLogins:       list(getenv("BUTACA_MCP_LOGINS")),
+		MCPRedirectURIs: list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
+	}
+	for _, p := range registry.All {
+		for _, name := range slices.Concat(p.Env, []string{p.BaseEnv}) {
+			if v := get(name, ""); v != "" {
+				c.ProviderEnv[name] = v
+			}
+		}
 	}
 	days, err := strconv.Atoi(get("BUTACA_TMDB_MAX_AGE_DAYS", "180"))
 	if err != nil || days < 0 {
