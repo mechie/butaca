@@ -63,7 +63,7 @@ func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int6
 // ranked entries in order, then the others, best scored in that year
 // first.
 func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ string) (ranked, others []Row, err error) {
-	if !oneOf(typ, WorkTypes) {
+	if !slices.Contains(WorkTypes, typ) {
 		return nil, nil, ErrNotFound
 	}
 	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`

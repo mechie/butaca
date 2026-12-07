@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/provider"
@@ -100,7 +101,7 @@ func (s *server) collectionTrack(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	work, okWork := s.pathID(r, "work")
 	then := r.PostForm.Get("then")
-	if !ok || !okWork || !inList(then, []string{afterStart, afterDone, afterBacklog, afterNothing}) {
+	if !ok || !okWork || !slices.Contains([]string{afterStart, afterDone, afterBacklog, afterNothing}, then) {
 		s.notFound(w, r)
 		return
 	}

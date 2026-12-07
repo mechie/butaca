@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -80,7 +81,7 @@ func ValidHours(h float64) bool { return h >= 0 && h < MaxHours }
 const MaxHours = 1e6
 
 func (in *PassInput) validate() error {
-	if !oneOf(in.Status, Statuses) {
+	if !slices.Contains(Statuses, in.Status) {
 		return invalid("status", "error.status")
 	}
 	if in.Score < 0 || in.Score > 10 {
@@ -89,7 +90,7 @@ func (in *PassInput) validate() error {
 	if in.Finished.Before(in.Started) {
 		return invalid("finished", "error.finished_before_started")
 	}
-	if in.Completion != "" && !oneOf(in.Completion, Completions) {
+	if in.Completion != "" && !slices.Contains(Completions, in.Completion) {
 		return invalid("completion", "error.completion")
 	}
 	if !ValidHours(in.Hours) {
@@ -420,7 +421,7 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) erro
 	if f.Score < 0 || f.Score > 10 {
 		return invalid("score", "error.score")
 	}
-	if f.Completion != "" && !oneOf(f.Completion, Completions) {
+	if f.Completion != "" && !slices.Contains(Completions, f.Completion) {
 		return invalid("completion", "error.completion")
 	}
 	if !ValidHours(f.Hours) {
@@ -470,7 +471,7 @@ func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) erro
 // SetPassStatus changes a pass's status (e.g. pause it), leaving its
 // dates alone.
 func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status string) error {
-	if !oneOf(status, Statuses) {
+	if !slices.Contains(Statuses, status) {
 		return invalid("status", "error.status")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {

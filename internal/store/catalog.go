@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -154,7 +155,7 @@ func (s *Store) AddFromCatalog(ctx context.Context, userID int64, w CatalogWork,
 }
 
 func (w CatalogWork) complete() error {
-	if !oneOf(w.Type, WorkTypes) || w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
+	if !slices.Contains(WorkTypes, w.Type) || w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
 		return fmt.Errorf("catalog work incomplete: %+v", w)
 	}
 	return nil

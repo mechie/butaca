@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -107,7 +108,7 @@ type steamRow struct {
 func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	app, ok := pathInt(r, "app")
 	then := r.PostForm.Get("then")
-	if !ok || !inList(then, []string{afterStart, afterDone, afterBacklog}) {
+	if !ok || !slices.Contains([]string{afterStart, afterDone, afterBacklog}, then) {
 		s.notFound(w, r)
 		return
 	}

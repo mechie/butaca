@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ var funcStubs = template.FuncMap{
 	"format":    func(string) string { return "" },
 	"seq":       seq,
 	"dict":      dict,
-	"inList":    inList,
+	"inList":    func(v string, list []string) bool { return slices.Contains(list, v) },
 	"forTypes":  forTypes,
 	"fits":      filterFits,
 	"pct":       pct,
@@ -183,15 +184,6 @@ func dict(kv ...any) (map[string]any, error) {
 		m[k] = kv[i+1]
 	}
 	return m, nil
-}
-
-func inList(v string, list []string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 // page is what every template gets: the request's user and locale plus

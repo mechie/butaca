@@ -137,7 +137,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	}
 	var types []string
 	for _, t := range f.Types {
-		if oneOf(t, WorkTypes) {
+		if slices.Contains(WorkTypes, t) {
 			types = append(types, t)
 		}
 	}
@@ -154,7 +154,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		switch {
 		case st == "backlog":
 			statuses = append(statuses, "l.in_backlog = 1")
-		case oneOf(st, Statuses):
+		case slices.Contains(Statuses, st):
 			statuses = append(statuses, "l.status = ?")
 			statusArgs = append(statusArgs, st)
 		}
@@ -187,7 +187,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	if f.HoursMin > 0 {
 		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.hours >= ?)", f.HoursMin)
 	}
-	if oneOf(f.Completion, Completions) {
+	if slices.Contains(Completions, f.Completion) {
 		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.completion = ?)", f.Completion)
 	}
 	if f.City != "" {

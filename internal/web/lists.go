@@ -34,12 +34,12 @@ var filterTypes = map[string][]string{
 // filterFits reports whether the filter param applies to any of the
 // types picked (to all, with none picked).
 func filterFits(param string, picked []string) bool {
-	picked = slices.DeleteFunc(slices.Clone(picked), func(t string) bool { return !inList(t, store.WorkTypes) })
+	picked = slices.DeleteFunc(slices.Clone(picked), func(t string) bool { return !slices.Contains(store.WorkTypes, t) })
 	fits, ok := filterTypes[param]
 	if !ok || len(picked) == 0 {
 		return true
 	}
-	return slices.ContainsFunc(picked, func(t string) bool { return inList(t, fits) })
+	return slices.ContainsFunc(picked, func(t string) bool { return slices.Contains(fits, t) })
 }
 
 // forTypes is filterTypes[param] for a data-types attribute.
@@ -52,7 +52,7 @@ func forTypes(param string) string {
 // score range when only unscored entries are asked for.
 func (s *server) libraryFilter(q url.Values) store.Filter {
 	sort := q.Get("sort")
-	if !inList(sort, store.Sorts) {
+	if !slices.Contains(store.Sorts, sort) {
 		sort = "score"
 	}
 	// Scores, dates and years read best newest/highest first; titles A–Z.
@@ -302,7 +302,7 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 	}
 	f := s.libraryFilter(q)
 	for _, t := range q["type"] {
-		if inList(t, store.WorkTypes) {
+		if slices.Contains(store.WorkTypes, t) {
 			out = append(out, activeFilter{p.T("type." + t), withoutValue("type", t)})
 		}
 	}
@@ -310,7 +310,7 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 		switch {
 		case st == "backlog":
 			out = append(out, activeFilter{p.T("badge.backlog"), withoutValue("status", st)})
-		case inList(st, store.Statuses):
+		case slices.Contains(store.Statuses, st):
 			out = append(out, activeFilter{p.T("status." + st), withoutValue("status", st)})
 		}
 	}
@@ -363,7 +363,7 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 	if f.HoursMin > 0 {
 		out = append(out, activeFilter{p.T("library.chip_hours", p.Number(f.HoursMin)), without("hours_min")})
 	}
-	if f.Completion != "" && inList(f.Completion, store.Completions) {
+	if f.Completion != "" && slices.Contains(store.Completions, f.Completion) {
 		out = append(out, activeFilter{p.T("completion." + f.Completion), without("completion")})
 	}
 	flag(f.HasNotes, "library.has_notes", "notes")
@@ -433,7 +433,7 @@ func hoursMin(s string) float64 {
 
 func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 	typ := r.URL.Query().Get("type")
-	if !inList(typ, store.WorkTypes) {
+	if !slices.Contains(store.WorkTypes, typ) {
 		typ = ""
 	}
 	rows, err := s.store.Backlog(r.Context(), userID(r), typ, 0)

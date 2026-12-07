@@ -61,7 +61,7 @@ type PlayInput struct {
 }
 
 func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput) (int64, error) {
-	if !oneOf(in.Outcome, Outcomes) {
+	if !slices.Contains(Outcomes, in.Outcome) {
 		return 0, invalid("outcome", "error.outcome")
 	}
 	if err := checkNotes(in.Notes); err != nil {
