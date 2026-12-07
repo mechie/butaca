@@ -4,6 +4,9 @@
 //
 //	butaca-demo -db FILE [-login L]          add the sample library to L's,
 //	                                         with stand-in covers in covers/ beside FILE
+//	butaca-demo -db FILE -imported JSON [-login L]  add only the works in JSON (a list
+//	                                         of store.ImportedWork) to L's library,
+//	                                         as the Keep import left its history
 //	butaca-demo -proxy ADDR -to ADDR [-login L]  serve ADDR, forwarding to the app as L
 //
 // It is for local use only: the proxy lets anyone who reaches ADDR in as L.
@@ -11,6 +14,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,12 +36,13 @@ func main() {
 	login := flag.String("login", "demo@example.com", "login whose library gets the sample data, or that the proxy signs in as")
 	proxy := flag.String("proxy", "", "address to serve the header-adding proxy on, e.g. 127.0.0.1:8080")
 	to := flag.String("to", "", "with -proxy: the app's address, e.g. 127.0.0.1:8081")
+	imported := flag.String("imported", "", "with -db: a JSON file of imported works to add instead of the sample library")
 	flag.Parse()
 	var err error
 	switch {
 	case *dbPath != "" && *proxy == "":
-		err = seed(context.Background(), *dbPath, *login)
-	case *proxy != "" && *to != "" && *dbPath == "":
+		err = seed(context.Background(), *dbPath, *login, *imported)
+	case *proxy != "" && *to != "" && *dbPath == "" && *imported == "":
 		err = serveProxy(*proxy, *to, *login)
 	default:
 		flag.Usage()
@@ -49,7 +54,7 @@ func main() {
 	}
 }
 
-func seed(ctx context.Context, path, login string) error {
+func seed(ctx context.Context, path, login, imported string) error {
 	d, err := db.Open(ctx, path)
 	if err != nil {
 		return err
@@ -63,6 +68,9 @@ func seed(ctx context.Context, path, login string) error {
 	if err != nil {
 		return err
 	}
+	if imported != "" {
+		return addImported(ctx, s, u.ID, imported)
+	}
 	var n int
 	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM library_entries WHERE user_id = ?`, u.ID).Scan(&n); err != nil {
 		return err
@@ -75,6 +83,24 @@ func seed(ctx context.Context, path, login string) error {
 		return err
 	}
 	fmt.Println("seeded", path, "for", login)
+	return nil
+}
+
+func addImported(ctx context.Context, s *store.Store, userID int64, file string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var works []store.ImportedWork
+	if err := json.Unmarshal(b, &works); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	for _, w := range works {
+		if _, err := s.AddImported(ctx, userID, w); err != nil {
+			return fmt.Errorf("%s: %w", w.Title, err)
+		}
+	}
+	fmt.Println("added", len(works), "imported works")
 	return nil
 }
 

@@ -1,13 +1,9 @@
 package e2e
 
 import (
-	"bufio"
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +11,7 @@ import (
 )
 
 // fakeTMDB answers the searches and fetches the matching of the example
-// Keep lists needs, for invented works, so nothing leaves the machine. No
+// watch lists needs, for invented works, so nothing leaves the machine. No
 // posters: a cover download would go to TMDB's image host.
 func fakeTMDB(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -61,40 +57,19 @@ func fakeTMDB(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// importWatchLists commits the example Keep export's watch lists (a
-// movie and two shows) into the app's database with the CLI, as the
-// owner would.
-func (s *session) importWatchLists() {
-	s.t.Helper()
-	in, err := os.Open("../internal/keep/testdata/export.extracted.jsonl")
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	defer in.Close()
-	var watch []string
-	for sc := bufio.NewScanner(in); sc.Scan(); {
-		if strings.Contains(sc.Text(), `"ref":"keep:watch:`) {
-			watch = append(watch, sc.Text())
-		}
-	}
-	extracted := filepath.Join(s.t.TempDir(), "watch.jsonl")
-	if err := os.WriteFile(extracted, []byte(strings.Join(watch, "\n")+"\n"), 0o644); err != nil {
-		s.t.Fatal(err)
-	}
-	cmd := exec.Command(appBinary, "import", "keep", "-commit", "-kind", "watch", "-login", login,
-		"../internal/keep/testdata/export.json", extracted)
-	// Its own snapshot folder: the app's startup snapshot may have this
-	// second's name.
-	cmd.Env = append(append([]string(nil), s.env...), "BUTACA_BACKUP_DIR="+s.t.TempDir())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		s.t.Fatalf("import: %v\n%s", err, out)
-	}
-}
+// watchLists is the example history's watch lists (a movie and two
+// shows), as the Keep import left them.
+const watchLists = `[
+	{"Type": "movie", "Title": "Northbound", "Hints": {"key": "movie:northbound"},
+		"Passes": [{"Status": "done", "Finished": "2024", "Companions": ["Sam"]}]},
+	{"Type": "show", "Title": "Iron Garden", "Hints": {"key": "show:iron-garden"},
+		"Passes": [{"Status": "in_progress", "Ongoing": true, "Started": "2024"}]},
+	{"Type": "show", "Title": "Paper Moons", "Seasons": 2, "Hints": {"key": "show:paper-moons"},
+		"Passes": [{"Season": 1, "Status": "dropped", "Finished": "2024", "Notes": "gave up 2 eps in"}]}]`
 
 func TestReviewQueue(t *testing.T) {
 	tmdb := fakeTMDB(t)
-	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL))
-	s.importWatchLists()
+	s := start(t, withEnv("TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tmdb.URL), withImported(watchLists))
 
 	s.open("/review")
 	s.tapToLoad(`form[action="/review/match"] button`)

@@ -10,8 +10,8 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
@@ -40,22 +40,19 @@ func fakeAniList() *al.Fake {
 	)
 }
 
-func pass(season int, status, year string) keep.PlanPass {
-	p := keep.PlanPass{Season: season, Status: status, Started: year, Seen: []keep.Sighting{}}
+func pass(season int, status, year string) store.ImportedPass {
+	p := store.ImportedPass{Season: season, PassInput: store.PassInput{Status: status, Started: fuzzy.Date(year)}}
 	if status == "done" {
-		p.Finished = year
+		p.Finished = p.Started
 	}
 	return p
 }
 
-func animeWork(typ, key, title string, titles map[int]string, passes ...keep.PlanPass) keep.PlanWork {
-	w := keep.PlanWork{Key: typ + ":" + key, Type: typ, Title: title, Anime: true, SeasonTitles: titles,
-		Refs: []string{"keep:watch:2020:" + key}}
-	for i, p := range passes {
+func animeWork(typ, key, title string, titles map[int]string, passes ...store.ImportedPass) store.ImportedWork {
+	w := store.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title},
+		Hints: store.KeepHints{Key: typ + ":" + key, Anime: true, SeasonTitles: titles}, Passes: passes}
+	for _, p := range passes {
 		w.Seasons = max(w.Seasons, p.Season)
-		p.Ref = "keep:watch:" + p.Started + ":" + key
-		p.Order = i
-		w.Passes = append(w.Passes, p)
 	}
 	return w
 }
@@ -66,7 +63,7 @@ type animeSetup struct {
 	robin int64
 }
 
-func newAnimeSetup(t *testing.T, works ...keep.PlanWork) *animeSetup {
+func newAnimeSetup(t *testing.T, works ...store.ImportedWork) *animeSetup {
 	t.Helper()
 	ctx := t.Context()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
@@ -86,8 +83,10 @@ func newAnimeSetup(t *testing.T, works ...keep.PlanWork) *animeSetup {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ImportKeep(ctx, alex.ID, keep.Plan{Works: works}, nil, false); err != nil {
-		t.Fatal(err)
+	for _, w := range works {
+		if _, err := st.AddImported(ctx, alex.ID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
@@ -141,7 +140,7 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 }
 
 func TestAnimeBatches(t *testing.T) {
-	var works []keep.PlanWork
+	var works []store.ImportedWork
 	for i := range 12 {
 		works = append(works, animeWork("show", fmt.Sprintf("nothing-%d", i), fmt.Sprintf("Nothing %d", i), nil, pass(1, "done", "2020")))
 	}
@@ -238,9 +237,9 @@ func TestAnimeShowToReview(t *testing.T) {
 		animeWork("show", "long-river", "Long River", map[int]string{2: "Kaigan Arc", 3: "Epilogue"},
 			pass(1, "done", "2011"), pass(2, "done", "2013"), pass(3, "done", "2014")),
 		// The list wasn't sure: review, unwalked.
-		func() keep.PlanWork {
+		func() store.ImportedWork {
 			w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
-			w.Uncertain = true
+			w.Hints.Uncertain = true
 			return w
 		}(),
 	)
@@ -296,9 +295,9 @@ func TestAnimeShowToReview(t *testing.T) {
 }
 
 func TestAnimePickInReview(t *testing.T) {
-	s := newAnimeSetup(t, func() keep.PlanWork {
+	s := newAnimeSetup(t, func() store.ImportedWork {
 		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
-		w.Uncertain = true
+		w.Hints.Uncertain = true
 		return w
 	}())
 	ctx := t.Context()
@@ -346,9 +345,9 @@ func TestAnimePickInReview(t *testing.T) {
 
 	// A show the lists didn't split into seasons: once walked, the pick
 	// is all there was to decide.
-	s3 := newAnimeSetup(t, func() keep.PlanWork {
+	s3 := newAnimeSetup(t, func() store.ImportedWork {
 		w := animeWork("show", "whole", "Star Garden", nil, pass(0, "done", "2020"))
-		w.Uncertain = true
+		w.Hints.Uncertain = true
 		return w
 	}())
 	if _, err := s3.m.QueueAll(ctx, s3.user); err != nil {

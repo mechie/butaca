@@ -6,60 +6,59 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/antennapod"
-	"github.com/mechie/butaca/internal/keep"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
 )
 
-// The imports and syncs, through the same store calls the commands make:
-// a Keep import of older history (custom works, matched afterwards), an
-// AntennaPod import, the review queue in every state, and a Steam
-// library.
+// The imports and syncs: history the Keep import brought in (custom
+// works, matched afterwards), and, through the same store calls the
+// commands make, an AntennaPod import, the review queue in every state,
+// and a Steam library.
 
-// keepImport imports a small Keep plan: history from years before the
-// app, as keep.Assemble would plan it.
-func (sd *seeder) keepImport() {
-	y := func(n int) string { return fmt.Sprint(sd.yearsAgo(n)) }
-	ref := func(kind string, years, n int) string { return fmt.Sprintf("keep:%s:%s:demo%02d:0", kind, y(years), n) }
-	done := func(kind string, n, years int, companions ...string) keep.PlanPass {
-		r := ref(kind, years, n)
-		return keep.PlanPass{Status: "done", Started: y(years), Finished: y(years), Companions: companions, Ref: r, Order: n,
-			Seen: []keep.Sighting{{Year: sd.yearsAgo(years), Ref: r}}}
+// keepHistory adds history from years before the app, as the Keep import
+// left it.
+func (sd *seeder) keepHistory() {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	y := func(n int) fuzzy.Date { return fuzzy.Date(fmt.Sprint(sd.yearsAgo(n))) }
+	done := func(years int, companions ...string) []store.ImportedPass {
+		return []store.ImportedPass{{PassInput: store.PassInput{Status: "done", Started: y(years), Finished: y(years),
+			Companions: companions}}}
 	}
-	won := true
-	plan := keep.Plan{Works: []keep.PlanWork{
-		{Key: "movie:the-long-way-round", Type: "movie", Title: "The Long Way Round", Year: sd.yearsAgo(9),
-			Passes: []keep.PlanPass{done("movies", 1, 4, "A")}},
-		{Key: "book:winter-in-the-valley", Type: "book", Title: "Winter in the Valley", Year: sd.yearsAgo(6), Creator: "R. Okafor",
-			Series: "Valley Quartet", SeriesIndex: 1, Recommenders: []keep.Rec{{Person: "Sam"}},
-			Passes: []keep.PlanPass{done("books", 2, 5)}},
-		{Key: "show:harbour-watch", Type: "show", Title: "Harbour Watch", Seasons: 2,
-			Passes: []keep.PlanPass{
-				{Season: 1, Status: "done", Started: y(4), Finished: y(4), Ref: ref("shows", 4, 3), Order: 3},
-				{Season: 2, Status: "done", Started: y(3), Finished: y(3), Ref: ref("shows", 3, 3), Order: 3, Companions: []string{"S&J"}},
+	pass := func(season int, in store.PassInput) store.ImportedPass {
+		return store.ImportedPass{Season: season, PassInput: in}
+	}
+	entry := func(typ, title string) store.NewEntry { return store.NewEntry{Type: typ, Title: title} }
+	works := []store.ImportedWork{
+		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.KeepHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
+			Passes: done(4, "A")},
+		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.KeepHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
+			Creator: "R. Okafor", Series: "Valley Quartet", SeriesIndex: 1}, Recommenders: []string{"Sam"}, Passes: done(5)},
+		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.KeepHints{Key: "show:harbour-watch"},
+			Passes: []store.ImportedPass{
+				pass(1, store.PassInput{Status: "done", Started: y(4), Finished: y(4)}),
+				pass(2, store.PassInput{Status: "done", Started: y(3), Finished: y(3), Companions: []string{"S&J"}}),
 			}},
-		{Key: "game:ironbark", Type: "game", Title: "Ironbark",
-			Passes: []keep.PlanPass{{Status: "done", Started: y(3), Finished: y(3), Platform: "PC", Hours: 30, Completion: "beaten",
-				Ref: ref("games", 3, 4), Order: 4}}},
-		{Key: "board_game:lantern-lake", Type: "board_game", Title: "Lantern Lake",
-			Plays: []keep.PlanPlay{{Play: keep.Play{Date: y(4), Players: []string{"S&J"}, Outcome: "competitive", Won: &won},
-				Ref: ref("boardgames", 4, 5)}}},
-		{Key: "movie:sunday-rain", Type: "movie", Title: "Sunday Rain", Passes: []keep.PlanPass{done("movies", 6, 4)}},
-		{Key: "show:clockwork-moon", Type: "show", Title: "Clockwork Moon", Anime: true, Seasons: 2,
-			SeasonTitles: map[int]string{2: "The Silver Arc"},
-			Passes: []keep.PlanPass{
-				{Season: 1, Status: "done", Started: y(5), Finished: y(5), Ref: ref("anime", 5, 7), Order: 7},
-				{Season: 2, Status: "dropped", Started: y(4), Ref: ref("anime", 4, 7), Order: 7, Notes: "Lost track."},
+		{NewEntry: entry("game", "Ironbark"), Hints: store.KeepHints{Key: "game:ironbark"},
+			Passes: []store.ImportedPass{pass(0, store.PassInput{Status: "done", Started: y(3), Finished: y(3),
+				Platform: "PC", Hours: 30, Completion: "beaten"})}},
+		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.KeepHints{Key: "board_game:lantern-lake"},
+			Plays: []store.PlayInput{{Date: y(4), Outcome: "competitive", Played: true, IWon: true, Others: []string{"S&J"}}}},
+		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.KeepHints{Key: "movie:sunday-rain"}, Passes: done(4)},
+		{NewEntry: store.NewEntry{Type: "show", Title: "Clockwork Moon", Seasons: 2},
+			Hints: store.KeepHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
+			Passes: []store.ImportedPass{
+				pass(1, store.PassInput{Status: "done", Started: y(5), Finished: y(5)}),
+				pass(2, store.PassInput{Status: "dropped", Started: y(4), Notes: "Lost track."}),
 			}},
-		{Key: "movie:velvet-tide", Type: "movie", Title: "Velvet Tide", Passes: []keep.PlanPass{done("movies", 8, 6)}},
-		{Key: "movie:the-lighthouse-keeper", Type: "movie", Title: "Lighthouse Keeper", AltTitles: []string{"The Lighthouse Keeper"},
-			Passes: []keep.PlanPass{done("movies", 9, 6, "Alex")}},
-		{Key: "book:the-salt-road", Type: "book", Title: "The Salt Road", Creator: "Hedda Brink", Backlog: true,
-			BacklogOrder: [2]int{sd.yearsAgo(3), 10}},
-	}}
-	sd.do("importing from Keep", func() error {
-		_, err := sd.s.ImportKeep(sd.ctx, sd.u, plan, map[string][]string{"S&J": {"Sam", "Jordan"}}, false)
-		return err
-	})
+		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.KeepHints{Key: "movie:velvet-tide"}, Passes: done(6)},
+		{NewEntry: entry("movie", "Lighthouse Keeper"),
+			Hints: store.KeepHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
+		{NewEntry: store.NewEntry{Type: "book", Title: "The Salt Road", Backlog: true},
+			Hints: store.KeepHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
+	}
+	for _, w := range works {
+		sd.do("adding imported history", func() error { _, err := s.AddImported(ctx, u, w); return err })
+	}
 }
 
 // antennaPod imports three podcasts from a backup: one finished, one

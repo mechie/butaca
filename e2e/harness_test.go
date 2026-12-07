@@ -142,11 +142,10 @@ func findChrome() string {
 	return ""
 }
 
-// startApp runs `butaca serve` on a fresh database with its clock in zone
-// tz, and returns the URL of a proxy in front of it that signs requests
-// in as login, and the app's environment (for running other butaca
-// commands on the same database).
-func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []string) {
+// startApp runs `butaca serve` on a fresh database (seeded as c says)
+// with its clock in c.serverTZ, and returns the URL of a proxy in front
+// of it that signs requests in as login.
+func startApp(t *testing.T, c config) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -154,11 +153,21 @@ func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []stri
 			t.Fatal(err)
 		}
 	}
-	if seed {
-		out, err := exec.Command(demoBinary, "-db", filepath.Join(dir, "data", "butaca.db"), "-login", login).CombinedOutput()
-		if err != nil {
+	seed := func(args ...string) {
+		args = append([]string{"-db", filepath.Join(dir, "data", "butaca.db"), "-login", login}, args...)
+		if out, err := exec.Command(demoBinary, args...).CombinedOutput(); err != nil {
 			t.Fatalf("seeding: %v\n%s", err, out)
 		}
+	}
+	if c.seed {
+		seed()
+	}
+	if c.imported != "" {
+		file := filepath.Join(dir, "imported.json")
+		if err := os.WriteFile(file, []byte(c.imported), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		seed("-imported", file)
 	}
 	// A socket in the test's folder, not a port, so parallel tests can't
 	// pick the same address.
@@ -177,12 +186,12 @@ func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []stri
 		"BUTACA_OPENLIBRARY_API_BASE=" + closedURL,
 		"BUTACA_ANILIST_API_BASE=" + closedURL,
 		"BUTACA_WIKIDATA_API_BASE=" + closedURL,
-		"TZ=" + tz,
+		"TZ=" + c.serverTZ,
 	}
 	if dir := os.Getenv("GOCOVERDIR"); dir != "" {
 		cmd.Env = append(cmd.Env, "GOCOVERDIR="+dir)
 	}
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = append(cmd.Env, c.env...)
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -231,7 +240,7 @@ func startApp(t *testing.T, tz string, seed bool, env ...string) (string, []stri
 		r.Out.Header.Set("Accept-Language", "en")
 	}})
 	t.Cleanup(proxy.Close)
-	return proxy.URL, cmd.Env
+	return proxy.URL
 }
 
 type syncBuffer struct {
@@ -256,8 +265,7 @@ type session struct {
 	t    *testing.T
 	ctx  context.Context
 	base string
-	env  []string // the app's environment
-	taps int      // taps and clicks so far
+	taps int // taps and clicks so far
 
 	mu       sync.Mutex
 	problems []string // console errors, exceptions, CSP violations, error pages
@@ -267,6 +275,7 @@ type config struct {
 	serverTZ, browserTZ string
 	noJS                bool
 	seed                bool     // start with the demo library (internal/demo)
+	imported            string   // works to add first, as JSON (butaca-demo -imported)
 	env                 []string // extra app environment, KEY=value
 	width, height       int64    // the screen, in CSS pixels; 0: the default phone
 }
@@ -279,6 +288,12 @@ const closedURL = "http://127.0.0.1:9"
 func seeded(c *config) { c.seed = true }
 
 type option func(*config)
+
+// withImported starts the app with imported history in the login's
+// account: works as JSON, a list of store.ImportedWork.
+func withImported(works string) option {
+	return func(c *config) { c.imported = works }
+}
 
 // zones runs the server's clock in one zone and the browser in another.
 func zones(server, browser string) option {
@@ -314,11 +329,11 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base, env := startApp(t, c.serverTZ, c.seed, c.env...)
+	base := startApp(t, c)
 
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
-	s := &session{t: t, ctx: ctx, base: base, env: env}
+	s := &session{t: t, ctx: ctx, base: base}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
