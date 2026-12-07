@@ -65,7 +65,6 @@ components rather than new styles.
   request budgets Butaca uses (needed from M2).
 - `docs/research/infra.md`: why the deployment, storage and SQLite driver
   look the way they do.
-- `research/spike/`: driver spike (`go test ./...` there).
 
 ## Keep this repo publishable
 

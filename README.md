@@ -400,8 +400,7 @@ daily on its own (`.github/workflows/security.yml`), `make fuzz` weekly
 (`fuzz.yml`) over the parsers of outside input (`Fuzz*` tests; a failing input lands in
 the package's `testdata/fuzz/`, to commit with the fix), and Dependabot
 watches Go modules, Actions and images; see `SECURITY.md`. Tests never
-touch the network. `research/spike/` is a separate module with the SQLite
-driver comparison; it isn't part of the build.
+touch the network.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at

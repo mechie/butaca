@@ -14,12 +14,12 @@ GOVULNCHECK = $(TOOL) govulncheck
 # (here, the operator's flags; G703 still traces request paths). Any other
 # finding needs a "#nosec G### -- why" on its line.
 # gosec walks every folder itself rather than following Go's ./..., so it
-# skips dot folders as Go does (git worktrees under .claude/, say) and
-# research/ (the driver spike, its own module). It does scan e2e/, also
-# its own module, which e2e-lint leaves to it. -exclude-dir is a regexp
-# matched anywhere in a folder's path, hence the anchors.
+# skips dot folders as Go does (git worktrees under .claude/, say). It
+# does scan e2e/, its own module, which e2e-lint leaves to it.
+# -exclude-dir is a regexp matched anywhere in a folder's path, hence the
+# anchor.
 GOSEC = $(TOOL) gosec -quiet \
-	-exclude-dir='(^|/)\.[^./]' -exclude-dir='^research(/|$$)' \
+	-exclude-dir='(^|/)\.[^./]' \
 	-exclude=G101,G104,G304 \
 	-nosec-require-rules -nosec-require-justification
 
