@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -384,7 +385,9 @@ func TestQueryReadOnly(t *testing.T) {
 func TestLibraryServer(t *testing.T) {
 	t.Parallel()
 	_, d := seeded(t)
-	c := connect(t, library(t, d, "alex@example.com").NewServer("test"))
+	srv := library(t, d, "alex@example.com").NewServer("test")
+	srv.Log = slog.New(slog.DiscardHandler)
+	c := connect(t, srv)
 	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	if !strings.Contains(string(r.Result), `user_id = 1`) {
 		t.Errorf("instructions: %s", r.Result)
@@ -457,4 +460,23 @@ func TestOpaqueIDs(t *testing.T) {
 	call(t, l, "entry", `{"id":"12"}`, true)
 	// Robin's entry, by its opaque id: still not Alex's.
 	call(t, l, "entry", `{"id":"`+ids.Encode(18)+`"}`, true)
+}
+
+func TestScanByName(t *testing.T) {
+	t.Parallel()
+	_, d := seeded(t)
+	q := `SELECT 'a' AS entry_id, NULL AS title`
+	got, err := scan[struct{ Title, EntryID string }](t.Context(), d, q)
+	if err != nil || len(got) != 1 || got[0].EntryID != "a" || got[0].Title != "" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := scan[struct{ EntryID string }](t.Context(), d, q); err == nil {
+		t.Error("a column without a field: no error")
+	}
+	if _, err := scan[struct{ EntryID, Title, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a field without a column: no error")
+	}
+	if _, err := scan[struct{ EntryID, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a column matching no field: no error")
+	}
 }

@@ -135,10 +135,69 @@ func TestInboxSeries(t *testing.T) {
 	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())
 	contains(t, "emptied", c.get("/inbox"), "Nothing new")
 	coll := "/collections/" + c.id(salt.CollectionID)
-	contains(t, "unfollowed page", c.get(coll), "Not following", `name="follow" value="1"`)
+	contains(t, "unfollowed page", c.get(coll), `name="follow" value="0" checked`, "Not following", "Following")
 	c.post(coll+"/follow", form("follow", "1"))
 	contains(t, "followed again", c.get("/inbox"), "Salt Seas")
 	if w := c.req(http.MethodPost, "/inbox/series/"+c.id(salt.CollectionID+100)+"/skip", url.Values{}); w.Code != http.StatusNotFound {
 		t.Errorf("a missing series: %d", w.Code)
+	}
+}
+
+// "+ Collection" says whether the name joined a collection or started
+// one; "+ Tag" offers the tags there are.
+func TestCollectAndTagSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	a := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
+	b := c.post("/add", form("type", "book", "title", "Far Station", "then", "none"))
+	for _, step := range []struct{ entry, name, msg, title string }{
+		{a, " Orbit  books", "toast.collection_new", "Orbit books"},
+		{b, "orbit BOOKS", "toast.collected", "Orbit books"},
+		{b, "Orbit books", "toast.collected_already", "Orbit books"},
+	} {
+		w := c.req(http.MethodPost, step.entry+"/collections", form("name", step.name))
+		if v := toastValues(t, w); v.Get("m") != step.msg || v.Get("t") != step.title {
+			t.Errorf("collect %q: toast %v, want %s", step.name, v, step.msg)
+		}
+	}
+	c.post(a+"/tags", form("tag", "Cosy"))
+	c.post(b+"/tags", form("tag", "cosy"))
+	contains(t, "tag list", c.get(b), `list="my-tags"`, `<option value="Cosy">`, `href="/library?tag=`)
+	lacks(t, "tag list", c.get(b), ">cosy</a>")
+}
+
+// Taps that used to change things silently leave a toast: removing a
+// tag (with Undo), a season added by hand or a collection's title, and
+// "Still on it this year", which says when the year already counts.
+func TestQuietTapsSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "1", "then", "none"))
+	c.post(e+"/tags", form("tag", "cosy"))
+	untag := regexp.MustCompile(`action="(` + e + `/tags/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	w := c.req(http.MethodPost, untag, nil)
+	if v := toastValues(t, w); v.Get("m") != "toast.untagged" || v.Get("t") != "cosy" || v.Get("e") == "" {
+		t.Errorf("untag toast %v, want one with Undo", v)
+	}
+
+	c.post(e+"/seasons", form())
+	remove := regexp.MustCompile(`action="(` + e + `/seasons/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	if m := toastOf(t, c.req(http.MethodPost, remove, nil)); m != "toast.removed" {
+		t.Errorf("season removal toast %q", m)
+	}
+
+	c.post(e+"/log", form("status", "in_progress", "ongoing", "1", "started_y", "2025"))
+	if v := toastValues(t, c.req(http.MethodPost, e+"/still", nil)); v.Get("m") != "toast.still" || v.Get("s") != "2026" {
+		t.Errorf("still toast %v", v)
+	}
+	if m := toastOf(t, c.req(http.MethodPost, e+"/still", nil)); m != "toast.still_counted" {
+		t.Errorf("still again: toast %q", m)
+	}
+
+	c.post(e+"/collections", form("name", "Moons"))
+	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(c.get(e))[1]
+	out := regexp.MustCompile(`action="(` + coll + `/works/` + idRE + `/remove)"`).FindStringSubmatch(c.get(coll + "?edit=1"))[1]
+	if v := toastValues(t, c.req(http.MethodPost, out, nil)); v.Get("m") != "toast.removed" || v.Get("t") != "Paper Moons" {
+		t.Errorf("collection removal toast %v", v)
 	}
 }

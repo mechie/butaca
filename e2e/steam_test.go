@@ -49,7 +49,7 @@ func TestSteamInbox(t *testing.T) {
 	if got := s.value(`input[name=hours]`); got != "12.6" {
 		t.Errorf("hours on the log sheet = %q, want 12.6", got)
 	}
-	s.tapToLoad(`main form button.primary`)
+	s.tapToLoad(saveForm)
 	s.entryID()
 	s.wantText("header.item h1", "Lantern Drift")
 	s.open("/inbox?show=played")

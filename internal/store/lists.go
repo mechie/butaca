@@ -286,7 +286,7 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row, error) {
 	return queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ?1 AND l.status = 'in_progress' AND (?2 = '' OR l.type = ?2)
-		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l"), userID, typ)
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l")+`, l.entry_id`, userID, typ)
 }
 
 // HomeTypes returns the types the home screen has anything to show for
@@ -324,7 +324,7 @@ func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int
 func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error) {
 	return queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.type, ys.score DESC NULLS LAST, `+byTitle(ctx, "l"), year, userID, year)
+		ORDER BY l.type, ys.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, year, userID, year)
 }
 
 // Years returns the years that have anything in them, newest first.
@@ -361,19 +361,19 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 func (s *Store) PersonEntries(ctx context.Context, userID, personID int64) (recommended, together []Row, err error) {
 	recommended, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM recommendations WHERE person_id = ? AND deleted_at IS NULL)
-		ORDER BY l.score DESC NULLS LAST, `+byTitle(ctx, "l"), userID, personID)
+		ORDER BY l.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, userID, personID)
 	if err != nil {
 		return nil, nil, err
 	}
 	together, err = queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT p.entry_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE pp.person_id = ?)
-		ORDER BY l.last_year DESC NULLS LAST, `+byTitle(ctx, "l"), userID, personID)
+		ORDER BY l.last_year DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, userID, personID)
 	return recommended, together, err
 }
 
 // Cities returns the live-event cities the user has typed.
 func (s *Store) Cities(ctx context.Context, userID int64) ([]string, error) {
-	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT details ->> 'city' FROM v_passes WHERE user_id = ? AND details ->> 'city' IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
+	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT details ->> 'city' FROM v_passes WHERE user_id = ? AND details ->> 'city' IS NOT NULL ORDER BY 1 COLLATE NOCASE, 1`, userID)
 }
 
 // Formats and Platforms return the distinct values the user has typed,
@@ -385,7 +385,7 @@ func (s *Store) Formats(ctx context.Context, userID int64) ([]string, error) {
 // FormatsOf is the formats typed on passes of one type of work.
 func (s *Store) FormatsOf(ctx context.Context, userID int64, typ string) ([]string, error) {
 	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT p.format FROM v_passes p JOIN works w ON w.id = p.work_id
-		WHERE p.user_id = ? AND w.type = ? AND p.format IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID, typ)
+		WHERE p.user_id = ? AND w.type = ? AND p.format IS NOT NULL ORDER BY 1 COLLATE NOCASE, 1`, userID, typ)
 }
 
 func (s *Store) Platforms(ctx context.Context, userID int64) ([]string, error) {
@@ -393,5 +393,5 @@ func (s *Store) Platforms(ctx context.Context, userID int64) ([]string, error) {
 }
 
 func (s *Store) distinctPassField(ctx context.Context, userID int64, col string) ([]string, error) {
-	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT `+col+` FROM v_passes WHERE user_id = ? AND `+col+` IS NOT NULL ORDER BY 1 COLLATE NOCASE`, userID)
+	return queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT `+col+` FROM v_passes WHERE user_id = ? AND `+col+` IS NOT NULL ORDER BY 1 COLLATE NOCASE, 1`, userID)
 }

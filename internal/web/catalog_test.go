@@ -22,8 +22,9 @@ type fakeSource struct {
 	works map[string]provider.Work // fetched instead of fakeWorks'
 }
 
-func (f *fakeSource) ID() string      { return "tmdb" }
-func (f *fakeSource) Types() []string { return []string{"movie", "show"} }
+func (f *fakeSource) ID() string              { return "tmdb" }
+func (f *fakeSource) Types() []string         { return []string{"movie", "show"} }
+func (f *fakeSource) Status() provider.Status { return provider.Status{} }
 
 func (f *fakeSource) SearchesIn(lang string) bool { return lang == "ca" }
 
@@ -108,10 +109,17 @@ func TestSearchAndAdd(t *testing.T) {
 	contains(t, "search again", searched, "In your library", entry)
 	lacks(t, "search again", searched, `data-key="tmdb:201"`)
 
-	// Adding it again goes to the existing entry.
-	if again := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start")); again != entry {
-		t.Errorf("second add went to %s", again)
+	// Adding it again says it's there, and still does what was asked of
+	// the existing entry: its start sheet, or the backlog.
+	w := alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start"))
+	if again := w.Header().Get("Location"); !strings.HasPrefix(again, entry+"/start") || toastOf(t, w) != "toast.already_have" {
+		t.Errorf("second add went to %s, toast %s", again, toastOf(t, w))
 	}
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "backlog"))
+	if v := toastValues(t, w); w.Header().Get("Location") != entry || v.Get("s") != "added to the backlog" {
+		t.Errorf("second add to the backlog went to %s, toast %v", w.Header().Get("Location"), v)
+	}
+	contains(t, "backlogged again", alexC.get(entry), `class="pill">Backlog`)
 	// Another user gets their own entry for the same shared work.
 	theirs := robin.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "none"))
 	if theirs == entry {
@@ -128,7 +136,7 @@ func TestSearchAndAdd(t *testing.T) {
 	// Provider errors leave adding by hand open.
 	src.err = provider.ErrUnavailable
 	contains(t, "provider down", alexC.get("/add?type=movie&q=north"), "isn&#39;t answering", `<details id="by-hand" open>`)
-	w := alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start"))
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start"))
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "isn&#39;t answering") {
 		t.Errorf("fetch failure: %d", w.Code)
 	}
@@ -211,8 +219,9 @@ type listSource struct {
 	searches int
 }
 
-func (l *listSource) ID() string      { return l.id }
-func (l *listSource) Types() []string { return l.types }
+func (l *listSource) ID() string              { return l.id }
+func (l *listSource) Types() []string         { return l.types }
+func (l *listSource) Status() provider.Status { return provider.Status{} }
 func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	l.searches++
 	if l.panics {

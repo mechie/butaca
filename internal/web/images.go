@@ -116,3 +116,22 @@ func (s *server) photo(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Covers.ServeHTTP(w, r)
 }
+
+// cover serves a cover the user may see; any other name is not found, so
+// covers can't be walked to learn what other users have.
+func (s *server) cover(w http.ResponseWriter, r *http.Request) {
+	if s.Covers == nil {
+		s.notFound(w, r)
+		return
+	}
+	ok, err := s.store.CoverVisible(r.Context(), userID(r), covers.CoverOf(r.PathValue("name")))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	s.Covers.ServeHTTP(w, r)
+}

@@ -100,6 +100,8 @@ type seeder struct {
 	err    error
 	// entries maps each title added to its entry, for the covers.
 	entries map[string]int64
+	// persons maps each person added to their ID.
+	persons map[string]int64
 }
 
 // day is the date n days before now; month and year are the month or year
@@ -237,7 +239,7 @@ func (sd *seeder) collect(name, kind string, entries ...int64) int64 {
 		return err
 	})
 	for _, e := range entries {
-		sd.do("collecting", func() error { return sd.s.AddToCollection(sd.ctx, sd.u, col, e, 0) })
+		sd.do("collecting", func() error { return sd.s.CollectEntry(sd.ctx, sd.u, e, name, kind) })
 	}
 	return col
 }

@@ -61,10 +61,10 @@ func TestLocalizedTitles(t *testing.T) {
 	}
 
 	byTitle := Filter{Sort: "title"}
-	if got := titles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
 		t.Errorf("English library %v", got)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
 		t.Errorf("Catalan library %v", got)
 	}
 	// Search matches any title, whatever the language.
@@ -75,7 +75,7 @@ func TestLocalizedTitles(t *testing.T) {
 		c := i18n.WithLang(en, ctx.lang)
 		for q, want := range map[string]int{"rumb": 1, "northbound": 1, "lunas": 1, "a": 3} {
 			if rows := must[[]Row](t)(s.Library(c, alex, Filter{Query: q})); len(rows) != want {
-				t.Errorf("%s: %q found %v", ctx.name, q, titles(rows))
+				t.Errorf("%s: %q found %v", ctx.name, q, rowTitles(rows))
 			}
 		}
 	}
@@ -150,7 +150,7 @@ func TestLocalizedTitles(t *testing.T) {
 
 	// Collections and the Trash show it too.
 	col := must[int64](t)(s.CollectionByName(en, alex, "Trains", "custom"))
-	check(t, s.AddToCollection(en, alex, col, nb.EntryID, 1))
+	check(t, s.CollectEntry(en, alex, nb.EntryID, "Trains", "custom"))
 	if _, items := must2c(t)(s.Collection(ca, alex, col)); len(items) != 1 || items[0].Title != "Rumb al Nord" {
 		t.Errorf("Catalan collection %+v", items)
 	}
@@ -170,44 +170,6 @@ func TestLocalizedTitles(t *testing.T) {
 	}
 	if r := must[Row](t)(s.Row(ca, alex, nb.EntryID)); r.Title != "Northbound" {
 		t.Errorf("Catalan row after the drop %q", r.Title)
-	}
-}
-
-func TestAcceptMatchTitles(t *testing.T) {
-	t.Parallel()
-	s := newStore(t)
-	ctx := t.Context()
-	alex := user(t, s, "alex@example.com")
-	ms := importedMatches(t, s, alex)
-
-	// In place.
-	nb := ms["Northbound"]
-	must[AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, CatalogWork{
-		Type: "movie", Title: "Northbound", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101},
-		Metadata: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"},
-	}, "auto", 1))
-	if v := workTitles(t, s, nb.WorkID); v.String != `{"ca":"Rumb al Nord"}` {
-		t.Errorf("converted work's titles %v", v)
-	}
-	if e := must[Entry](t)(s.Entry(i18n.WithLang(ctx, "ca"), alex, nb.EntryID)); e.Work.Shown() != "Rumb al Nord" {
-		t.Errorf("Catalan title %q", e.Work.Shown())
-	}
-
-	// Merged into a work another user added before titles were fetched.
-	robin := user(t, s, "robin@example.com")
-	existing := must[Added](t)(s.AddFromCatalog(ctx, robin, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-	}, false))
-	pm := ms["Paper Moons"]
-	res := must[AcceptResult](t)(s.AcceptMatch(ctx, alex, pm.ID, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-		Titles: map[string]string{"ca": "Llunes de Paper"},
-	}, "user", 1))
-	if !res.Merged || res.WorkID != existing.WorkID {
-		t.Fatalf("not merged: %+v", res)
-	}
-	if v := workTitles(t, s, existing.WorkID); v.String != `{"ca":"Llunes de Paper"}` {
-		t.Errorf("merged work's titles %v", v)
 	}
 }
 

@@ -118,17 +118,6 @@ func (s *Shared) DropProviderData(ctx context.Context, workID int64) error {
 		titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID))
 }
 
-// UnrecordedOpenLibraryWorks returns live, top-level Open Library works
-// whose snapshot is only the search (fetched before Fetch kept the work's
-// record, which holds the description), oldest first, at most limit: for
-// the refresh's backfill.
-func (s *Shared) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.openlibrary'")+` FROM works
-		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
-		AND external_ids ->> '$.openlibrary' IS NOT NULL AND metadata IS NOT NULL AND metadata -> '$.work' IS NULL
-		ORDER BY id LIMIT ?`, limit)
-}
-
 // UntitledTMDBWorks returns live, top-level TMDB works with a snapshot
 // but no titles in other languages yet (added before they were fetched),
 // oldest first, at most limit: for the refresh's backfill. It doesn't

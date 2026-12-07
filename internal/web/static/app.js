@@ -1,18 +1,47 @@
 "use strict";
-// Butaca works without JavaScript. This script installs the service worker,
-// tells the server the device's time zone (in the "tz" cookie), so
-// "today" is the date where the user is, not where the server is, brings
-// a strip's current tab into view, floats what a tap just did (with its
-// Undo) above the tab bar, fits forms' fields to the types picked,
-// saves settings as they change, lets the rows of a backlog or a
-// year ranking be dragged (the buttons do the same without it), links
-// an item back to the list it was opened from, sends forms without
-// leaving them in the browser's history, turns fields that name people
-// into chips, asks for one of a form's fields when it needs one, shows
-// that a form is working, fades in covers as they download, redraws only the results of a search,
-// follows what's still under way (each has a link that does without it),
-// and slides folded sections open and shut (unless asked for less motion);
-// app.css crossfades from page to page.
+// Butaca works without JavaScript. This script installs the service
+// worker, tells the server the device's time zone (the "tz" cookie, so
+// "today" is where the user is), shows that a form is working and sends
+// it once, floats toasts with their Undo, fades covers in, slides
+// <details> open and shut, and centres scrolling strips on their current
+// tab, with arrows for a mouse; app.css crossfades from page to page.
+// The rest templates ask for with these attributes:
+//
+//   data-task          POST form done with once sent: Back skips it        form pages
+//                      (="page" when the form is the whole page)
+//   data-leave         Cancel link: back to where the form was opened      form pages
+//   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
+//   data-native        POST form the browser sends itself (leaves the app) consent
+//   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
+//   data-back          an item's back link: the last list this tab showed  entry
+//   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
+//   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
+//                      until it's gone                                     source_pending
+//   data-fallback      by-hand link, hidden while data-poll works          same pages, add
+//   data-more="id"     a "more results" link that appends to region id     add
+//   data-append        the list in a region that keeps its rows (by        add, review*, rematch
+//                      data-key) and gains new ones; data-joined text is
+//                      rewritten for the joined pages
+//   data-local="url"   Add's form: library matches as the title is typed   add
+//   data-similar="url" by-hand title: similar titles as it's typed         add
+//   data-for="type…"   shown only while Add's picked type is one of these  add
+//   data-type-hand     by-hand type question, hidden once Add has a type   add
+//                      (unless data-invalid)
+//   data-types="t…"    field hidden and not sent unless a picked type fits add, library
+//   data-needs="a b"   form not sent until one of those fields has a value entry
+//                      (data-needs-msg says so)
+//   data-count="url"   a filter sheet's button counts what it would show   library
+//   data-autosave      form sent on each change; its data-save buttons hide settings, rate
+//   data-reorder       list whose rows (data-id) drag, posting to data-move backlog, ranking
+//   data-reveal        tile grid: first tap on a cover reveals, second opens home
+//   data-today="date"  Today switch that fills and locks its date picker   date fields
+//   data-people="role" text field shown as chips (people_list's datalist   people fields
+//                      carries aliases, usual people and texts)
+//   data-image-field   cover or photo field framed before upload           image_field
+//   data-toast         a toast to float                                    layout, rate
+//
+// Translated text the script shows comes in data-* too (body, the
+// datalist, the image field); <html data-tz> is the zone a page was drawn in.
 (function () {
   var tz;
   try {
@@ -33,6 +62,12 @@
     }
   }
   var root = document.documentElement;
+  // Line icons drawn here; the paths are icons.go's.
+  var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
+  var lens = '<circle cx="11" cy="11" r="6.5"/>';
+  var icon = function (d, lead) {
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (lead || "") + '<path d="' + d + '"/></svg>';
+  };
   var each = function (list, f) {
     Array.prototype.slice.call(list).forEach(f);
   };
@@ -181,7 +216,7 @@
       b.className = "strip-arrow " + dir;
       b.tabIndex = -1;
       b.setAttribute("aria-hidden", "true");
-      b.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="' + (dir === "prev" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg>';
+      b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
       b.addEventListener("click", function () {
         strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
       });
@@ -460,7 +495,7 @@
       close.type = "button";
       close.className = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
-      close.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      close.innerHTML = icon(paths.close);
       var body = document.createElement("div");
       body.className = "sheet-body";
       each(main.childNodes, function (n) {
@@ -1004,9 +1039,6 @@
     anchor.classList.add("people-anchor");
     anchor.appendChild(pop);
 
-    var svg = function (d) {
-      return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
-    };
     var sync = function () {
       if (!anchor.classList.contains("field-chip")) input.placeholder = chosen.length ? "" : placeholder;
     };
@@ -1035,7 +1067,7 @@
         x.type = "button";
         x.className = "x";
         x.setAttribute("aria-label", list.dataset.remove.replace("{}", c.name));
-        x.innerHTML = svg("M6 6l12 12M18 6 6 18");
+        x.innerHTML = icon(paths.close);
         x.addEventListener("click", function () {
           chosen.splice(i, 1);
           drawChips();
@@ -1107,7 +1139,7 @@
         el.setAttribute("aria-selected", String(i === active));
         el.className = o.isNew ? "make" : "";
         if (o.isNew) {
-          el.innerHTML = svg("M12 5v14M5 12h14");
+          el.innerHTML = icon(paths.plus);
           el.appendChild(document.createTextNode(list.dataset.add.replace("{}", o.label)));
         } else {
           var who = document.createElement("span");
@@ -1340,11 +1372,11 @@
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", d.title);
-      box.innerHTML = '<span class="grab"></span><button type="button" class="close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
+      box.innerHTML = '<span class="grab"></span><button type="button" class="close">' + icon(paths.close) + '</button>' +
         '<div class="sheet-body"><h2></h2><canvas tabindex="0"></canvas><div class="zoom">' +
-        '<button type="button" data-z="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M16 16l4 4"/></svg></button>' +
+        '<button type="button" data-z="-1">' + icon("M8 11h6M16 16l4 4", lens) + '</button>' +
         '<input type="range" min="1" max="4" step="0.01" value="1">' +
-        '<button type="button" data-z="1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M11 8v6M16 16l4 4"/></svg></button></div></div>' +
+        '<button type="button" data-z="1">' + icon("M8 11h6M11 8v6M16 16l4 4", lens) + '</button></div></div>' +
         '<div class="panel-foot"><button type="button" class="link alt"></button><button type="button" class="primary"></button></div>';
       var close = box.querySelector(".close"), canvas = box.querySelector("canvas"), range = box.querySelector("input");
       var alt = box.querySelector(".alt"), done = box.querySelector(".primary");

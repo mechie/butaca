@@ -290,7 +290,7 @@ func seeded(c *config) { c.seed = true }
 type option func(*config)
 
 // withImported starts the app with imported history in the login's
-// account: works as JSON, a list of store.ImportedWork.
+// account: works as JSON, a list of storetest.ImportedWork.
 func withImported(works string) option {
 	return func(c *config) { c.imported = works }
 }
@@ -685,7 +685,7 @@ func (s *session) entryID() string {
 }
 
 // Same pattern as internal/web's tests: a message ID rendered as "[id]".
-var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
 // checkPage fails on untranslated messages.
 func (s *session) checkPage() {

@@ -1,7 +1,8 @@
-{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
 
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
+{{with .Data.OnIt}}<a class="notice" href="/passes/{{pid .ID}}/finish?back=/entries/{{pid $e.ID}}">{{icon "check"}}<span>{{t "log.on_it"}}</span></a>{{end}}
 {{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
@@ -39,26 +40,13 @@
   <label>{{t "pass.companions"}}
     <input name="companions" list="people" data-people="with" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
 
-  {{if eq $type "game"}}{{if not $start}}{{$c := $f.Get "completion"}}
-  <fieldset class="chips">
-    <legend class="label">{{t "pass.completion"}}</legend>
-    {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
-    {{range .Data.Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
-  </fieldset>
-  {{end}}
-  {{else if ne $type "board_game"}}{{$cur := $f.Get "format"}}
-  <fieldset class="chips formats{{if eq .Field "format"}} invalid{{end}}">
-    <legend class="label">{{t "pass.format"}}</legend>
-    {{if $cur}}<label class="chip"><input type="radio" name="format" value=""><span>{{t "format.none"}}</span></label>{{end}}
-    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
-    <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "pass.format_new"}}</span>
-      <input name="format_new" value="{{$f.Get "format_new"}}" size="8" placeholder="{{t "format.other"}}" autocomplete="off"></label>
-  </fieldset>
+  {{if eq $type "game"}}{{if not $start}}{{template "completion_chips" dict "Completions" .Data.Completions "Cur" ($f.Get "completion")}}{{end}}
+  {{else if ne $type "board_game"}}{{template "format_chips" dict "Formats" .Data.Formats "Form" $f "Invalid" (eq .Field "format")}}
   {{end}}
 
   <div class="extras">
   {{if not (or .Data.Pass $live)}}
-  {{template "pass_extra" dict "Name" "recommender" "Label" "pass.recommender" "Form" $f "List" "people" "People" "recommended"}}
+  {{template "pass_extra" dict "Name" "recommender" "Label" "pass.recommender" "Form" $f "List" "people" "People" "recommended" "Have" .Data.Recommenders}}
   {{end}}
   {{if eq $type "game"}}
   {{template "pass_extra" dict "Name" "platform" "Label" "pass.platform" "Form" $f "List" "platforms"}}
@@ -83,7 +71,7 @@
     <textarea name="notes" maxlength="{{maxNotes}}" rows="4">{{$f.Get "notes"}}</textarea></label>
 
   <div class="actions">
-    <button class="primary">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
+    <button class="primary" data-hook="save">{{if $start}}{{t "action.start"}}{{else}}{{t "action.save"}}{{end}}</button>
     <a class="button" href="{{with .Data.Back}}{{.}}{{else}}/entries/{{pid $e.ID}}{{end}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
@@ -93,11 +81,24 @@
 
 {{/* An optional detail of a pass: a + chip that opens into its field,
 open from the start when it has a value. dict: Name, Label, Form; Hint,
-List (a datalist's id), People (data-people), Invalid, Hours. */}}
+List (a datalist's id), People (data-people), Have (names it already
+has, which adding again won't repeat), Invalid, Hours. */}}
 {{define "pass_extra"}}{{$v := .Form.Get .Name}}
 <details class="extra"{{if or $v .Invalid}} open{{end}}>
   <summary class="field-chip add">{{icon "plus"}}{{t .Label}}</summary>
-  <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}</span>
+  <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}{{with .Have}} <span class="muted">{{t "pass.already" (names .)}}</span>{{end}}</span>
     <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Hours}} inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}"{{end}} autocomplete="off"></label>
 </details>
+{{end}}
+
+{{/* A pass's date, with a Today switch that stands for today's date
+while it's on. dict: Name, Label, Form, Page */}}
+{{define "pass_date"}}
+<fieldset class="date-field">
+  <legend>{{t .Label}}</legend>
+  <label class="switch">{{t "pass.today"}}<input type="checkbox" role="switch" name="{{.Name}}_today" value="1" data-today="{{.Page.Today}}"{{if eq (.Form.Get (printf "%s_today" .Name)) "1"}} checked{{end}}></label>
+  <fieldset class="date{{if eq .Page.Field .Name}} invalid{{end}}">
+    {{template "date_fields" .}}
+  </fieldset>
+</fieldset>
 {{end}}

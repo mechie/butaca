@@ -6,7 +6,7 @@
   <label>{{t "collections.kind"}}
     <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . ($.Form.Get "kind")}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
   <div class="actions">
-    <button class="primary">{{t "action.add"}}</button>
+    <button class="primary" data-hook="save">{{t "action.add"}}</button>
     <a class="button" href="/collections" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>

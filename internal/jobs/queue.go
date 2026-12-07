@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -17,7 +18,15 @@ type Queue struct {
 	DB  *sql.DB
 	Now func() time.Time // time.Now if nil
 
-	wake chan struct{}
+	wakeOnce sync.Once
+	wake     chan struct{}
+}
+
+// woken is the channel that wakes the runner, made on first use so a
+// job enqueued before Run starts is never missed or raced over.
+func (q *Queue) woken() chan struct{} {
+	q.wakeOnce.Do(func() { q.wake = make(chan struct{}, 1) })
+	return q.wake
 }
 
 func (q *Queue) now() time.Time {
@@ -41,13 +50,18 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO NOTHING`,
 		kind, key, string(b), db.Time(runAfter))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+	if err == nil {
+		q.poke()
 	}
 	return err
+}
+
+// poke wakes the runner, if one is waiting, to look for due jobs.
+func (q *Queue) poke() {
+	select {
+	case q.woken() <- struct{}{}:
+	default:
+	}
 }
 
 // Pending reports whether a job of this kind and key is waiting to run
@@ -68,11 +82,8 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET run_after = min(run_after, excluded.run_after)`,
 		kind, key, string(b), db.Time(q.now()))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+	if err == nil {
+		q.poke()
 	}
 	return err
 }
@@ -124,7 +135,6 @@ func retryDelay(attempts int) time.Duration {
 
 // Run works until ctx is done.
 func (r *Runner) Run(ctx context.Context) {
-	r.Queue.wake = make(chan struct{}, 1)
 	every := r.Every
 	if every == 0 {
 		every = time.Minute
@@ -145,7 +155,7 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-		case <-r.Queue.wake:
+		case <-r.Queue.woken():
 		}
 	}
 }

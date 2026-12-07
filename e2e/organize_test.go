@@ -28,7 +28,7 @@ func (s *session) logDone(typ, title string, score int, companions string) strin
 // confirmDelete taps the danger button of a confirmation page.
 func (s *session) confirmDelete() {
 	s.t.Helper()
-	s.tapToLoad(`main form button.danger`)
+	s.tapToLoad(`[data-hook=confirm]`)
 }
 
 // restore restores an item of kind with id from the Trash.
@@ -45,34 +45,34 @@ func TestSavedViews(t *testing.T) {
 
 	// Filter the library to movies and save that as a view.
 	s.open("/library")
-	s.tap(`form.filters details summary`)
-	s.wantText(`form.filters button.primary`, "Show 2 titles")
-	s.tap(`form.filters label.chip:has(input[name=type][value=movie]) span`)
+	s.tap(`form[action="/library"] details summary`)
+	s.wantText(`form[action="/library"] button[data-count]`, "Show 2 titles")
+	s.tap(`form[action="/library"] label:has(input[name=type][value=movie]) span`)
 	s.eventually("the filter sheet to count one title", func(context.Context) bool {
-		return s.text(`form.filters button.primary`) == "Show 1 title"
+		return s.text(`form[action="/library"] button[data-count]`) == "Show 1 title"
 	})
 	// A typed filter counts as it's typed, before the field is left.
-	s.typeIn(`form.filters input[name=score_min]`, "9")
+	s.typeIn(`form[action="/library"] input[name=score_min]`, "9")
 	s.eventually("the filter sheet to count no titles", func(context.Context) bool {
-		return s.text(`form.filters button.primary`) == "Show 0 titles"
+		return s.text(`form[action="/library"] button[data-count]`) == "Show 0 titles"
 	})
-	s.set(`form.filters input[name=score_min]`, "")
+	s.set(`form[action="/library"] input[name=score_min]`, "")
 	// So does Unscored only, on and off again.
-	s.tap(`form.filters input[name=unscored]`)
+	s.tap(`form[action="/library"] input[name=unscored]`)
 	s.eventually("Unscored only to count no titles", func(context.Context) bool {
-		return s.text(`form.filters button.primary`) == "Show 0 titles"
+		return s.text(`form[action="/library"] button[data-count]`) == "Show 0 titles"
 	})
-	s.tap(`form.filters input[name=unscored]`)
+	s.tap(`form[action="/library"] input[name=unscored]`)
 	s.eventually("the count back after Unscored only", func(context.Context) bool {
-		return s.text(`form.filters button.primary`) == "Show 1 title"
+		return s.text(`form[action="/library"] button[data-count]`) == "Show 1 title"
 	})
-	s.tapToLoad(`form.filters button.primary`)
+	s.tapToLoad(`form[action="/library"] button[data-count]`)
 	if s.count(row(film)) != 1 || s.count(row(book)) != 0 {
 		t.Fatalf("filtering to movies on %s: movie %d, book %d rows", s.path(), s.count(row(film)), s.count(row(book)))
 	}
-	s.tap(`details.save-view > summary`)
-	s.typeIn(`details.save-view input[name=name]`, "Films")
-	s.tapToLoad(`details.save-view button`)
+	s.tap(`[data-hook=save-view] > summary`)
+	s.typeIn(`[data-hook=save-view] input[name=name]`, "Films")
+	s.tapToLoad(`[data-hook=save-view] button`)
 	const view = "/library?type=movie"
 	if p := s.path(); p != view {
 		t.Errorf("after saving: %s, want %s", p, view)
@@ -82,7 +82,7 @@ func TestSavedViews(t *testing.T) {
 	if got := s.attr(chip, "aria-current"); got != "page" {
 		t.Errorf("the saved view's chip isn't current: aria-current = %q", got)
 	}
-	if s.count(`details.save-view`) != 0 {
+	if s.count(`[data-hook=save-view]`) != 0 {
 		t.Error("a saved view offers to save it again")
 	}
 
@@ -157,20 +157,20 @@ func TestCollections(t *testing.T) {
 	}
 
 	// Reorder and remove in edit mode.
-	s.tapToLoad(`a.button[href="` + here + `?edit=1"]`)
-	s.tapToLoad(`li.row:has(a.title[href="/entries/` + third + `"]) button[name=dir][value=up]`)
+	s.tapToLoad(`a[href="` + here + `?edit=1"]`)
+	s.tapToLoad(row(third) + ` button[name=dir][value=up]`)
 	if p := s.path(); p != here+"?edit=1" {
 		t.Errorf("after moving: %s, want %s?edit=1", p, here)
 	}
 	order("The Lantern Road", "The Last Lamp", "The Ember Gate")
-	s.tapToLoad(`li.row:has(a.title[href="/entries/` + first + `"]) form[action$="/remove"] button`)
+	s.tapToLoad(row(first) + ` form[action$="/remove"] button`)
 	order("The Last Lamp", "The Ember Gate")
 	s.wantText("header.top p.meta", "Series · 1 of 2 done")
 
 	// Rename and change the kind.
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
 	s.set(`form[action="`+here+`/edit"] select[name=kind]`, "franchise")
-	s.tapToLoad(`form[action="` + here + `/edit"] button.primary`)
+	s.tapToLoad(`form[action="` + here + `/edit"] [data-hook=save]`)
 	s.wantText("header.top h1", "Lantern Saga")
 	s.wantText("header.top p.meta", "Franchise · 1 of 2 done")
 
@@ -185,7 +185,7 @@ func TestCollections(t *testing.T) {
 
 	// Delete it, then restore it from the Trash.
 	s.open(here + "?edit=1")
-	s.tapToLoad(`a.danger[href="` + here + `/delete"]`)
+	s.tapToLoad(`a[href="` + here + `/delete"]`)
 	s.wantContains("main form p", "Lantern Saga")
 	s.confirmDelete()
 	if p := s.path(); p != "/collections" {
@@ -202,7 +202,7 @@ func TestCollections(t *testing.T) {
 	s.tap(`a.header-action[href="/collections/new"]`)
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
-	s.tapToLoad(`form[action="/collections"] button.primary`)
+	s.tapToLoad(`form[action="/collections"] [data-hook=save]`)
 	s.wantText("header.top h1", "Rainy Day Picks")
 	s.wantText("header.top p.meta", "Collection · 0 of 0 done")
 }
@@ -229,6 +229,10 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.open(alex + "?edit=1")
 	s.set(`form[action="`+alex+`/merge"] select[name=from]`, strings.TrimPrefix(dupe, "/people/"))
 	s.tapToLoad(`form[action="` + alex + `/merge"] button`)
+	// It asks first, saying what moves.
+	s.wantContains(`main form[action="`+alex+`/merge"] ul`, "1 pass together moves over")
+	s.tapToLoad(`main form[action="` + alex + `/merge"] [data-hook=confirm]`)
+	s.wantContains(`[data-toast]`, "Merged Alexander in · 1 pass")
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}

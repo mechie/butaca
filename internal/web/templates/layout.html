@@ -29,7 +29,7 @@
   {{- else}}<span></span>{{end}}
   {{- end}}
   {{- block "action" .}}{{end}}
-  <details class="menu more">
+  <details class="menu more" data-hook="more">
     <summary aria-label="{{t "nav.more"}}">{{icon "more"}}{{if .Waiting.Any}}<span class="dot"></span>{{end}}</summary>
     <nav aria-label="{{t "nav.more"}}">
       <span class="grab" aria-hidden="true"></span>
@@ -40,7 +40,7 @@
 </header>
 <main>
 {{with .Toast}}<div class="toast" role="status" data-toast>
-  <span>{{t .Msg .Title}}</span>
+  <span>{{t .Msg .Title}}{{with .Summary}} · {{.}}{{end}}</span>
   {{if .Entry}}<form method="post" action="/entries/{{pid .Entry}}/undo">
     <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
     <input type="hidden" name="back" value="{{$.URL.RequestURI}}">

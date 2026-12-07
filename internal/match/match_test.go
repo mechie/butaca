@@ -3,11 +3,9 @@ package match
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +20,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // fake is a provider whose catalog is a list of works; no network.
@@ -35,8 +34,9 @@ type fake struct {
 	searches []string
 }
 
-func (f *fake) ID() string      { return f.id }
-func (f *fake) Types() []string { return f.types }
+func (f *fake) ID() string              { return f.id }
+func (f *fake) Types() []string         { return f.types }
+func (f *fake) Status() provider.Status { return provider.Status{} }
 
 func (f *fake) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	f.mu.Lock()
@@ -97,7 +97,9 @@ func newSetup(t *testing.T) *setup {
 	if err != nil {
 		t.Fatal(err)
 	}
-	importExample(t, st, u.ID)
+	if err := storetest.AddExample(t.Context(), st, u.ID); err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	s := &setup{store: st, queue: q, user: u.ID,
@@ -124,25 +126,6 @@ func newSetup(t *testing.T) *setup {
 	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
-}
-
-// importExample adds the example imported history
-// (../store/testdata/imported.json) to a user's library.
-func importExample(t *testing.T, st *store.Store, userID int64) {
-	t.Helper()
-	b, err := os.ReadFile("../store/testdata/imported.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var works []store.ImportedWork
-	if err := json.Unmarshal(b, &works); err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range works {
-		if _, err := st.AddImported(t.Context(), userID, w); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 func (s *setup) runAll(t *testing.T) {
@@ -238,6 +221,33 @@ func TestMatchJobs(t *testing.T) {
 	// Queueing again adds nothing to do.
 	if n, err := s.m.QueueAll(ctx, s.user); err != nil || n != 0 {
 		t.Errorf("queued again: %d, %v", n, err)
+	}
+}
+
+// seriesFake is a fake whose works are all in one series.
+type seriesFake struct{ *fake }
+
+func (f seriesFake) Series(context.Context, string) (*provider.Series, error) {
+	return &provider.Series{Name: "Orbit Cycle"}, nil
+}
+
+func TestAcceptQueuesFollowUps(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	ctx := t.Context()
+	s.hc.works[0].ExternalIDs["hardcover_series"] = 77
+	hc := seriesFake{s.hc}
+	s.m.Sources = []provider.Source{s.tmdb, hc, s.ol, s.bgg}
+	s.m.Refresh.Sources = []provider.Source{hc}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if lo := s.byTitle(t)["book:the-long-orbit"]; lo.Status != store.MatchAccepted {
+		t.Fatalf("The Long Orbit %+v", lo)
+	}
+	if _, queued, err := s.queue.Latest(ctx, refresh.KindSeries, "series:hardcover:77"); err != nil || !queued {
+		t.Errorf("the accepted book's series wasn't queued: %v", err)
 	}
 }
 

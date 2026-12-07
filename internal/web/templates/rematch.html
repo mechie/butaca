@@ -1,4 +1,4 @@
-{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
 
 {{define "content"}}
 {{$e := .Data.Entry}}{{$d := .Data}}{{$here := printf "/entries/%s" (pid $e.ID)}}
@@ -27,7 +27,7 @@
     <li class="result" data-key="{{.Source}}:{{.ID}}">
       <details class="sheet-menu">
         <summary class="row">
-          {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
+          {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
           <span class="row-main">
             <span class="title">{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</span>
             <span class="meta">{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</span>
@@ -37,14 +37,7 @@
         <div class="panel">
           <span class="grab" aria-hidden="true"></span>
           <div class="panel-body preview">
-            <div class="sheet-head">
-              {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
-              <div>
-                <h2>{{.Title}}</h2>
-                <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
-              </div>
-            </div>
-            {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+            {{template "result_head" .}}
             {{if and $current $d.Entry.Work.CoverPath}}<p class="notice">{{t "rematch.is_current"}}</p>
             {{else}}
             {{if $current}}<p class="notice">{{t "rematch.no_cover"}}</p>{{else if .EntryID}}<p class="notice">{{t "rematch.merges"}}</p>{{end}}

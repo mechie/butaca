@@ -19,8 +19,9 @@ import (
 // seventh's is on a host covers refuse, so it can't be had.
 type manySource struct{}
 
-func (manySource) ID() string      { return "igdb" }
-func (manySource) Types() []string { return []string{"game"} }
+func (manySource) ID() string              { return "igdb" }
+func (manySource) Types() []string         { return []string{"game"} }
+func (manySource) Status() provider.Status { return provider.Status{} }
 func (manySource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	var out []provider.Candidate
 	for i := 1; i <= 7; i++ {

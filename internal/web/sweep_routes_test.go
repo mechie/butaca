@@ -1,0 +1,217 @@
+package web
+
+import "net/http"
+
+// sweepRoute is one registered route and how to call it.
+type sweepRoute struct {
+	pattern string
+	// ids selects one row of the user's IDs (?1 is the user ID): a column
+	// per path wildcard and per {placeholder} in form. Columns in rawCols
+	// are used as they are; the rest are row IDs, encoded and swapped.
+	ids string
+	// form is the POST body, or the GET query, with {column} placeholders.
+	form string
+	// want is the status of robin's own request; 0 means 200 for GET, 303
+	// for POST.
+	want int
+	// leaks says why this route may show row IDs as integers.
+	leaks string
+	// missing is, for a column that isn't a row ID, a value naming
+	// nothing; with it the column is swapped like a row ID.
+	missing map[string]string
+}
+
+// rawCols are wildcards and fields that aren't row IDs.
+var rawCols = map[string]bool{"year": true, "type": true, "format": true, "app": true, "name": true, "seed": true, "anilist1": true, "anilist2": true}
+
+// Queries for rows of the user's (?1) that sweepRoutes share.
+const (
+	anyEntry   = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	lastSeason = `SELECT e.id, s.id AS season FROM library_entries e JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL AND s.is_custom = 1
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND s.sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = s.parent_id AND o.deleted_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id AND p.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
+	showEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'show' AND w.created_by = ?1 ORDER BY e.id LIMIT 1`
+	gameEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'board_game' ORDER BY e.id LIMIT 1`
+	backlog2  = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
+		JOIN library_entries b ON b.user_id = a.user_id AND b.in_backlog = 1 AND b.deleted_at IS NULL AND b.id <> a.id JOIN works bw ON bw.id = b.work_id AND bw.type = aw.type
+		WHERE a.user_id = ?1 AND a.in_backlog = 1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
+	anyPass   = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
+	openPass  = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.status = 'in_progress' ORDER BY p.id LIMIT 1`
+	wholePass = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL AND w.type = 'show'
+			AND EXISTS (SELECT 1 FROM works s WHERE s.parent_id = w.id AND s.deleted_at IS NULL) ORDER BY p.id LIMIT 1`
+	wholeSplit = `SELECT p.id, s.id AS season FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL
+		WHERE e.user_id = ?1 AND s.created_by = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL AND p.season_work_id IS NULL ORDER BY p.id, s.sort_index LIMIT 1`
+	anyPlay   = `SELECT p.id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`
+	anyAct    = `SELECT a.id FROM activity a JOIN library_entries e ON e.id = a.entry_id WHERE e.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id LIMIT 1`
+	anyRec    = `SELECT r.id FROM recommendations r JOIN library_entries e ON e.id = r.entry_id WHERE e.user_id = ?1 AND r.deleted_at IS NULL ORDER BY r.id LIMIT 1`
+	entryTag  = `SELECT et.entry_id AS id, et.tag_id AS tag FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE t.user_id = ?1 AND t.deleted_at IS NULL ORDER BY 1, 2 LIMIT 1`
+	entryEdit = `SELECT c.row_id AS id, c.id AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'library_entries' AND c.op = 'update'
+		AND c.before ->> 'work_id' = c.after ->> 'work_id' ORDER BY c.id LIMIT 1`
+	anyView = `SELECT id FROM saved_views WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	anyColl = `SELECT id FROM collections WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	// A shared series only the user reads (sweepSeries), and its next entry.
+	ownSeries = `SELECT c.id FROM collections c WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %'
+		AND EXISTS (SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id WHERE cw.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY c.id LIMIT 1`
+	seriesNext = `SELECT cw.work_id AS id FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
+		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY 1 LIMIT 1`
+	// That next entry with its series.
+	seriesWork = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
+		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
+		ORDER BY 1 LIMIT 1`
+	collWork    = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
+	twoPeople   = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
+	anyPerson   = `SELECT id FROM people WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
+	trashed     = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NOT NULL AND merged_into IS NULL ORDER BY id LIMIT 1`
+	reviewItem  = `SELECT id FROM matches WHERE user_id = ?1 AND status = 'review' ORDER BY id LIMIT 1`
+	reviewFilm  = `SELECT id FROM matches WHERE user_id = ?1 AND status = 'review' AND json_extract(hints, '$.key') LIKE 'movie:%' ORDER BY id LIMIT 1`
+	reviewAnime = `SELECT id, json_extract(proposal, '$.seed') AS seed,
+		json_extract(proposal, '$.seasons[0].work_id') AS s1, json_extract(proposal, '$.seasons[0].anilist') AS anilist1,
+		json_extract(proposal, '$.seasons[1].work_id') AS s2, json_extract(proposal, '$.seasons[1].anilist') AS anilist2
+		FROM matches WHERE user_id = ?1 AND status = 'review' AND proposal IS NOT NULL ORDER BY id LIMIT 1`
+	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY id LIMIT 1`
+	ranked       = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
+	steamApp     = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
+	providerFilm = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+		AND w.type = 'movie' AND w.is_custom = 0 AND w.external_ids ->> '$.tmdb' IS NOT 101 ORDER BY e.id LIMIT 1`
+	photo = `SELECT photo_path AS name FROM people WHERE user_id = ?1 AND photo_path IS NOT NULL ORDER BY id LIMIT 1`
+	cover = `SELECT cover_path AS name FROM works w JOIN library_entries e ON e.work_id = w.id WHERE e.user_id = ?1 AND w.created_by = ?1 AND w.cover_path IS NOT NULL ORDER BY w.id LIMIT 1`
+)
+
+// sweepRoutes is every route the app registers, in routes.go's order.
+var sweepRoutes = []sweepRoute{
+	{pattern: "GET /{$}"},
+	{pattern: "GET /manifest.webmanifest"},
+	{pattern: "GET /sw.js"},
+	{pattern: "GET /offline"},
+
+	{pattern: "GET /add", form: "type=movie&q=Northbound&src=tmdb"},
+	{pattern: "GET /add/local", form: "type=movie&q=North"},
+	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020"},
+	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
+	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
+	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
+	{pattern: "GET /photos/{name}", ids: photo, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
+	{pattern: "GET /share", form: "text=https://www.themoviedb.org/movie/101"},
+	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101"},
+
+	{pattern: "GET /entries/{id}", ids: anyEntry},
+	{pattern: "GET /entries/{id}/edit", ids: anyEntry},
+	{pattern: "POST /entries/{id}/edit", ids: anyEntry, form: "title=Renamed&release_y=2020"},
+	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
+	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
+	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},
+	{pattern: "POST /entries/{id}/move", ids: backlog2, form: "before={before}&js=1", want: http.StatusNoContent},
+	{pattern: "POST /entries/{id}/score", ids: gameEntry, form: "score=7"},
+	{pattern: "POST /entries/{id}/seasons", ids: showEntry},
+	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},
+	{pattern: "GET /entries/{id}/log", ids: anyEntry},
+	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8"},
+	{pattern: "GET /entries/{id}/start", ids: gameEntry},
+	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again"},
+	{pattern: "POST /entries/{id}/still", ids: anyEntry},
+	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again"},
+	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026"},
+	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep"},
+	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
+	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
+	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
+	{pattern: "POST /entries/{id}/refresh", ids: providerFilm},
+	{pattern: "GET /entries/{id}/history", ids: anyEntry},
+	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
+	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
+	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
+	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam"},
+	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
+	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
+
+	{pattern: "GET /passes/{id}/edit", ids: anyPass},
+	{pattern: "POST /passes/{id}/edit", ids: anyPass, form: "status=done&finished_y=2026&score=6"},
+	{pattern: "GET /passes/{id}/delete", ids: anyPass},
+	{pattern: "POST /passes/{id}/delete", ids: anyPass},
+	{pattern: "GET /passes/{id}/finish", ids: openPass},
+	{pattern: "POST /passes/{id}/finish", ids: openPass, form: "score=9"},
+	{pattern: "POST /passes/{id}/status", ids: openPass, form: "status=paused"},
+	{pattern: "GET /passes/{id}/split", ids: wholePass},
+	{pattern: "POST /passes/{id}/split", ids: wholeSplit, form: "season={season}"},
+
+	{pattern: "GET /activity/{id}/delete", ids: anyAct},
+	{pattern: "POST /activity/{id}/delete", ids: anyAct},
+	{pattern: "GET /recommendations/{id}/delete", ids: anyRec},
+	{pattern: "POST /recommendations/{id}/delete", ids: anyRec},
+
+	{pattern: "GET /library", form: "status=done&type=movie"},
+	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone"},
+	{pattern: "GET /views/{id}/delete", ids: anyView},
+	{pattern: "POST /views/{id}/delete", ids: anyView},
+	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
+	{pattern: "POST /year/{year}/rank/{type}/{id}/add", ids: ranked},
+	{pattern: "POST /year/{year}/rank/{type}/{id}/remove", ids: ranked},
+	{pattern: "POST /year/{year}/rank/{type}/{id}/move", ids: ranked, form: "move=down"},
+	{pattern: "GET /backlog"},
+	{pattern: "GET /stats"},
+	{pattern: "GET /stats/all"},
+	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
+	{pattern: "GET /rate"},
+	{pattern: "POST /rate", form: "card=_p{pass}&score=7", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},
+
+	{pattern: "GET /collections"},
+	{pattern: "POST /collections", form: "name=Sweep&kind=custom"},
+	{pattern: "GET /collections/new"},
+	{pattern: "GET /collections/{id}", ids: anyColl},
+	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom"},
+	{pattern: "GET /collections/{id}/delete", ids: anyColl},
+	{pattern: "POST /collections/{id}/delete", ids: anyColl},
+	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},
+	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
+	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
+	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
+	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep"},
+
+	{pattern: "GET /people"},
+	{pattern: "POST /people", form: "name=Quinn"},
+	{pattern: "GET /people/new"},
+	{pattern: "GET /people/{id}", ids: anyPerson},
+	{pattern: "POST /people/{id}/edit", ids: anyPerson, form: "name=Renamed"},
+	{pattern: "GET /people/{id}/merge", ids: twoPeople, form: "from={from}"},
+	{pattern: "POST /people/{id}/merge", ids: twoPeople, form: "from={from}"},
+	{pattern: "GET /people/{id}/delete", ids: anyPerson},
+	{pattern: "POST /people/{id}/delete", ids: anyPerson},
+
+	{pattern: "GET /trash"},
+	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}"},
+
+	{pattern: "GET /review"},
+	{pattern: "POST /review/match"},
+	{pattern: "GET /review/{id}", ids: reviewItem},
+	{pattern: "POST /review/{id}/pick", ids: reviewFilm, form: "source=tmdb&work=101"},
+	{pattern: "POST /review/{id}/keep", ids: reviewItem},
+	{pattern: "POST /review/{id}/seasons", ids: reviewAnime, form: "seed={seed}&season_{s1}={anilist1}&season_{s2}={anilist2}"},
+
+	{pattern: "GET /settings"},
+	{pattern: "POST /settings", form: "locale=ca"},
+	{pattern: "POST /settings/steam", form: "steam_id="},
+	{pattern: "POST /settings/steam/sync"},
+	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
+
+	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s"},
+	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny"},
+
+	{pattern: "GET /steam", want: http.StatusSeeOther},
+	{pattern: "GET /inbox"},
+	{pattern: "POST /inbox/{id}/backlog", ids: anyEntry},
+	{pattern: "POST /inbox/{id}/skip", ids: anyEntry},
+	{pattern: "POST /inbox/series/{id}/track", ids: seriesNext, form: "then=backlog"},
+	{pattern: "POST /inbox/series/{id}/skip", ids: ownSeries},
+	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
+	{pattern: "POST /steam/{app}/track", ids: steamApp, form: "then=start"},
+	{pattern: "POST /steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
+
+	{pattern: "GET /export/{format}", ids: `SELECT 'json' AS format WHERE ?1`, leaks: "the export is the user's rows, keys and all"},
+
+	{pattern: "/"},
+}

@@ -334,9 +334,30 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // afterAdd goes where an add form's button says: logging it started or
-// finished, or to the entry (also when it was already there).
+// finished, or to the entry. A work already in the library says so, and
+// still gets what the button asked: the backlog, or its sheet.
 func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Added, then string) {
-	if added.Existed || (then != afterStart && then != afterDone) {
+	if added.Existed {
+		ctx, u := r.Context(), userID(r)
+		e, err := s.store.Entry(ctx, u, added.EntryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		t := toast{Msg: "toast.already_have", Title: e.Work.Shown()}
+		if then == afterBacklog {
+			t.Summary = reqCtx(ctx).printer.T("toast.already_backlogged")
+			if !e.InBacklog {
+				if err := s.store.SetBacklog(ctx, u, e.ID, true); err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				t.Summary = reqCtx(ctx).printer.T("toast.now_backlogged")
+			}
+		}
+		s.setToast(w, t)
+	}
+	if then != afterStart && then != afterDone {
 		seeOther(w, r, s.entryURL(added.EntryID))
 		return
 	}

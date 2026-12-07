@@ -149,7 +149,7 @@ func (s *Store) Recommenders(ctx context.Context, userID int64) ([]Recommender, 
 		count(cs.score), coalesce(sum(cs.score), 0)
 	FROM rec LEFT JOIN v_current_score cs ON cs.entry_id = rec.entry_id
 	GROUP BY rec.person_id
-	ORDER BY rec.person_id IS NULL, count(*) DESC, name COLLATE NOCASE`, userID)
+	ORDER BY rec.person_id IS NULL, count(*) DESC, name COLLATE NOCASE, rec.person_id`, userID)
 }
 
 type PersonRef struct {
@@ -178,5 +178,5 @@ func (s *Store) NewPeople(ctx context.Context, userID int64, year int) ([]Person
 	SELECT pe.id, pe.name FROM people pe JOIN f ON f.person_id = pe.id
 	WHERE pe.user_id = ? AND pe.deleted_at IS NULL AND f.year IS NOT NULL
 	GROUP BY pe.id HAVING min(f.year) = ?
-	ORDER BY pe.name COLLATE NOCASE`, userID, year)
+	ORDER BY pe.name COLLATE NOCASE, pe.id`, userID, year)
 }

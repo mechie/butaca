@@ -145,7 +145,7 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 		}, `SELECT coalesce(pp.person_id, 0), coalesce(pe.name, ''), pp.is_self, pp.is_winner, coalesce(pp.score, 0)
 			FROM play_players pp LEFT JOIN people pe ON pe.id = pp.person_id
 			WHERE pp.play_id = ? AND (pe.id IS NULL OR pe.deleted_at IS NULL)
-			ORDER BY pp.is_self DESC, pe.name COLLATE NOCASE`, plays[i].ID)
+			ORDER BY pp.is_self DESC, pe.name COLLATE NOCASE, pe.id`, plays[i].ID)
 		if err != nil {
 			return nil, err
 		}

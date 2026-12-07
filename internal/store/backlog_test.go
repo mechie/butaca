@@ -15,7 +15,7 @@ func TestBacklog(t *testing.T) {
 		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: typ, Title: title, Backlog: true}))
 	}
 	g1, b1, g2, g3 := add("game", "G1"), add("book", "B1"), add("game", "G2"), add("game", "G3")
-	games := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "game", 0))) }
+	games := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", 0))) }
 	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
 		t.Fatalf("initial %v", got)
 	}
@@ -61,13 +61,13 @@ func TestBacklog(t *testing.T) {
 		t.Errorf("reset: %v", got)
 	}
 	// The book stays where it was relative to everything.
-	all := titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0)))
+	all := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 0)))
 	if len(all) != 4 || !slices.Contains(all, "B1") {
 		t.Errorf("all %v", all)
 	}
 	// Across types, up and down step over every entry, and a drop can go
 	// above an entry of another type.
-	everything := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0))) }
+	everything := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 0))) }
 	check(t, s.MoveBacklog(ctx, u, b1, "", MoveTop))
 	check(t, s.MoveBacklog(ctx, u, b1, "", MoveDown))
 	if got := everything(); !slices.Equal(got, []string{"G3", "B1", "G1", "G2"}) {
@@ -120,7 +120,7 @@ func TestBacklogDuplicateKeys(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = 'n' WHERE user_id = ?`, u); err != nil {
 		t.Fatal(err)
 	}
-	books := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "book", 0))) }
+	books := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "book", 0))) }
 	check(t, s.MoveBacklog(ctx, u, c, "", MoveUp))
 	if got := books(); !slices.Equal(got, []string{"A", "C", "B"}) {
 		t.Errorf("up among equal keys: %v", got)

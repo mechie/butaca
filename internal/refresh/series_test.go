@@ -16,8 +16,9 @@ const tsFormat = "2006-01-02T15:04:05Z"
 // novella and an announced sequel.
 type fakeSeries struct{ reads int }
 
-func (f *fakeSeries) ID() string      { return "hardcover" }
-func (f *fakeSeries) Types() []string { return []string{"book"} }
+func (f *fakeSeries) ID() string              { return "hardcover" }
+func (f *fakeSeries) Types() []string         { return []string{"book"} }
+func (f *fakeSeries) Status() provider.Status { return provider.Status{} }
 func (f *fakeSeries) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }

@@ -12,6 +12,10 @@ func TestRematch(t *testing.T) {
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
 	alex.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "7"))
 	contains(t, "menu", alex.get(entry), `href="`+entry+`/match"`)
+	// Only the notes of a provider's work are the user's to edit: its
+	// title shows, read-only, and its release date doesn't.
+	contains(t, "edit", alex.get(entry+"/edit"), `name="title" value="Northbound"`, "readonly", `name="notes"`)
+	lacks(t, "edit", alex.get(entry+"/edit"), `name="release_y"`)
 
 	page := alex.get(entry + "/match?q=northbound&src=tmdb")
 	contains(t, "search", page, "Matched now", "Northbound Ferry", `name="work" value="102"`, `name="link"`,
@@ -42,6 +46,17 @@ func TestRematch(t *testing.T) {
 			!strings.Contains(w.Body.String(), "lead to a work of this type") {
 			t.Errorf("link %s: %d", link, w.Code)
 		}
+	}
+
+	// Onto a work already in the library: the entries merge, and the
+	// toast says into which and what moved.
+	other := alex.post("/add/catalog", form("source", "tmdb", "id", "102", "type", "movie", "then", "none"))
+	w = alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102"))
+	if loc := w.Header().Get("Location"); loc != other {
+		t.Errorf("merging rematch went to %s, want %s", loc, other)
+	}
+	if v := toastValues(t, w); v.Get("m") != "toast.merged_entry" || v.Get("t") != "Northbound Ferry" || v.Get("s") != "1 pass moved over" {
+		t.Errorf("merging rematch toast %v", v)
 	}
 
 	if w := robin.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102")); w.Code != http.StatusNotFound {

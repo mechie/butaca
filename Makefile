@@ -3,8 +3,7 @@
 # here rather than in the workflow.
 
 # The tools' versions are in tools/go.mod (go get -tool there to bump one).
-# `go tool` builds them with that module's Go and keeps the binaries, and
-# CI's cache key includes tools/go.sum, so a bump is rebuilt once.
+# `go tool` builds them with that module's Go and keeps the binaries.
 TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
 STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck

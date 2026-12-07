@@ -91,7 +91,7 @@ func (s *Source) query(ctx context.Context, endpoint, q string, ttl time.Duratio
 		if err != nil {
 			return nil, err
 		}
-		body, err := s.Client.Do(ctx, provider.Request{
+		body, err := s.Client.JSON(ctx, provider.Request{
 			Method: http.MethodPost, URL: s.Base + "/" + endpoint, Body: []byte(q),
 			Header: http.Header{
 				"Client-ID":     {s.ClientID},
@@ -100,18 +100,12 @@ func (s *Source) query(ctx context.Context, endpoint, q string, ttl time.Duratio
 				"Accept":        {"application/json"},
 			},
 			CacheKey: provider.BodyKey(endpoint, []byte(q)), TTL: ttl,
-		})
+		}, out)
 		var se *provider.StatusError
 		if errors.As(err, &se) && se.Status == http.StatusUnauthorized && attempt == 0 {
 			continue
 		}
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(body, out); err != nil {
-			return nil, fmt.Errorf("igdb: %w", err)
-		}
-		return body, nil
+		return body, err
 	}
 }
 

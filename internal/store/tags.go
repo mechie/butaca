@@ -13,7 +13,8 @@ type Tag struct {
 	Name string
 }
 
-// AddTag tags an entry, creating the tag if needed.
+// AddTag tags an entry with the tag of that name in any case, creating
+// it if there's none.
 func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) error {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
@@ -24,7 +25,8 @@ func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) 
 			return err
 		}
 		var tagID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM tags WHERE user_id = ? AND name = ? AND deleted_at IS NULL`, userID, name).Scan(&tagID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM tags WHERE user_id = ? AND name = ? COLLATE NOCASE AND deleted_at IS NULL
+			ORDER BY name = ? DESC, id LIMIT 1`, userID, name, name).Scan(&tagID)
 		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO tags (user_id, name) VALUES (?, ?)`, userID, name)
 			if err != nil {

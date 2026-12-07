@@ -15,17 +15,17 @@ import (
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
-func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) store.ImportedWork {
-	w := store.ImportedWork{NewEntry: store.NewEntry{Type: "show", Title: title},
+func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) storetest.ImportedWork {
+	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: "show", Title: title},
 		Hints: store.KeepHints{Key: "show:" + key, Anime: true, Uncertain: uncertain, SeasonTitles: titles}}
 	for _, n := range seasons {
 		year := fuzzy.Date(strconv.Itoa(2010 + n))
 		w.Seasons = max(w.Seasons, n)
-		w.Passes = append(w.Passes, store.ImportedPass{Season: n, PassInput: store.PassInput{Status: "done", Started: year, Finished: year}})
+		w.Passes = append(w.Passes, storetest.ImportedPass{Season: n, PassInput: store.PassInput{Status: "done", Started: year, Finished: year}})
 	}
 	return w
 }
@@ -39,7 +39,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []store.ImportedWork{
+	for _, w := range []storetest.ImportedWork{
 		// Its third season's name is like nothing on AniList: review.
 		animeShow("long-river", "Long River", false, map[int]string{2: "Kaigan Arc", 3: "Epilogue"}, 1, 2, 3),
 		// The list wasn't sure: review, with nothing walked.
@@ -47,7 +47,7 @@ func TestReviewAnimeShow(t *testing.T) {
 		// Logged as a whole: once picked, there's nothing left to ask.
 		animeShow("sky-garden", "Sky Garden", true, nil, 0),
 	} {
-		if _, err := st.AddImported(ctx, u.ID, w); err != nil {
+		if _, err := storetest.Add(ctx, st, u.ID, w); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -178,7 +178,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, al.New(al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01"))}
 	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
-	if err := q.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := q.Enqueue(ctx, match.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}

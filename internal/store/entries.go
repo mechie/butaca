@@ -97,12 +97,6 @@ func (n *NewEntry) validate() error {
 // AddEntry creates a custom work (with its seasons) and the user's entry
 // for it. A backlog entry goes to the bottom of the backlog.
 func (s *Store) AddEntry(ctx context.Context, userID int64, n NewEntry) (int64, error) {
-	return s.addEntry(ctx, userID, n, nil, "", "")
-}
-
-// addEntry is AddEntry with what an import brings: the work's metadata
-// (JSON, or nil), and the entry's source_ref and notes ("" for none).
-func (s *Store) addEntry(ctx context.Context, userID int64, n NewEntry, metadata any, ref, notes string) (int64, error) {
 	if err := n.validate(); err != nil {
 		return 0, err
 	}
@@ -116,9 +110,9 @@ func (s *Store) addEntry(ctx context.Context, userID int64, n NewEntry, metadata
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO works (type, title, original_title, release_date, external_ids, metadata, is_custom, created_by)
-				VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
-			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null(), string(ids), metadata, userID)
+			`INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom, created_by)
+				VALUES (?, ?, ?, ?, ?, 1, ?)`,
+			n.Type, n.Title, nullString(n.OriginalTitle), n.ReleaseDate.Null(), string(ids), userID)
 		if err != nil {
 			return err
 		}
@@ -140,8 +134,8 @@ func (s *Store) addEntry(ctx context.Context, userID int64, n NewEntry, metadata
 			key = k
 		}
 		res, err = tx.ExecContext(ctx,
-			`INSERT INTO library_entries (user_id, work_id, in_backlog, backlog_rank, source_ref, notes) VALUES (?, ?, ?, ?, ?, ?)`,
-			userID, workID, boolInt(n.Backlog), key, nullString(ref), nullString(notes))
+			`INSERT INTO library_entries (user_id, work_id, in_backlog, backlog_rank) VALUES (?, ?, ?, ?)`,
+			userID, workID, boolInt(n.Backlog), key)
 		if err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package refresh
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -132,6 +133,7 @@ func TestLinks(t *testing.T) {
 }
 
 // Adding an anime from AniList queues a linking run; other adds don't.
+// A TMDB show or film is checked for being anime instead.
 func TestLinksAfterAdd(t *testing.T) {
 	t.Parallel()
 	r, _, _, now := setup(t, nil)
@@ -146,8 +148,16 @@ func TestLinksAfterAdd(t *testing.T) {
 		}
 		return p
 	}
+	var moves []time.Time
+	r.AnimeMoves = func(_ context.Context, at time.Time) error {
+		moves = append(moves, at)
+		return nil
+	}
 	if err := r.AfterAdd(ctx, "tmdb", "show", 1); err != nil || pending() {
 		t.Fatalf("TMDB add queued links (%v)", err)
+	}
+	if want := now.Add(movesAfterAdd); len(moves) != 1 || !moves[0].Equal(want) {
+		t.Errorf("TMDB add's anime check: %v, want %v", moves, want)
 	}
 	if err := r.AfterAdd(ctx, "anilist", "comic", 1); err != nil || pending() {
 		t.Fatalf("manga add queued links (%v)", err)

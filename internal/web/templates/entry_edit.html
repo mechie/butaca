@@ -1,4 +1,4 @@
-{{define "heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
 
 {{define "content"}}
 {{$e := .Data.Entry}}
@@ -13,15 +13,15 @@
   {{if $e.Work.IsCustom}}
   {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Invalid" (eq .Field "type")}}
   <p class="muted">{{t "entry.type_hint"}}</p>
-  {{end}}
   {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+  {{end}}
   {{if eq $e.Work.Type "board_game"}}
   {{template "score_input" dict "Name" "score" "Value" (.Form.Get "score")}}
   {{end}}
   <label>{{t "entry.notes"}}
     <textarea name="notes" maxlength="{{maxNotes}}" rows="5">{{.Form.Get "notes"}}</textarea></label>
   <div class="actions">
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
     <a class="button" href="/entries/{{pid $e.ID}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
