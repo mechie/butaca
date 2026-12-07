@@ -13,12 +13,16 @@ var ErrSeasonMissing = errors.New("the new work lacks a season passes are on")
 
 // Rematched says what RematchEntry did.
 type Rematched struct {
-	EntryID    int64 // the entry now: the same one, or the one it merged into
-	WorkID     int64
-	Created    bool // the work is new to the catalog
-	Merged     bool // the user already had the new work: the entries merged
-	Same       bool // the entry was already on that work: nothing changed
-	NeedsCover bool // the work has no cover yet
+	EntryID int64 // the entry now: the same one, or the one it merged into
+	WorkID  int64
+	Created bool // the work is new to the catalog
+	Merged  bool // the user already had the new work: the entries merged
+	Moved   int  // on a merge: the passes and plays that moved over
+	// On a merge where both entries had a score: the one kept (the
+	// entry merged into's) and the one dropped.
+	KeptScore, DroppedScore int
+	Same                    bool // the entry was already on that work: nothing changed
+	NeedsCover              bool // the work has no cover yet
 }
 
 // RematchEntry moves the user's entry off the provider work it was
@@ -65,6 +69,16 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		other, err := liveEntry(ctx, tx, userID, res.WorkID)
 		switch {
 		case err == nil:
+			var kept, dropped sql.NullInt64
+			if err := tx.QueryRowContext(ctx, `SELECT
+				(SELECT count(*) FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL) + (SELECT count(*) FROM plays WHERE entry_id = ?1 AND deleted_at IS NULL),
+				(SELECT score FROM library_entries WHERE id = ?2), (SELECT score FROM library_entries WHERE id = ?1)`,
+				entryID, other).Scan(&res.Moved, &kept, &dropped); err != nil {
+				return err
+			}
+			if kept.Valid && dropped.Valid && kept.Int64 != dropped.Int64 {
+				res.KeptScore, res.DroppedScore = int(kept.Int64), int(dropped.Int64)
+			}
 			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
 				return err
 			}

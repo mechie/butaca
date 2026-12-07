@@ -1,0 +1,98 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string, error) {
+	var a struct {
+		Year int    `json:"year"`
+		Type string `json:"type"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return "", err
+	}
+	if a.Year < 1000 || a.Year > 2999 {
+		return "", errors.New("year must be between 1000 and 2999")
+	}
+	if err := checkEnum("type", a.Type, workTypes); err != nil {
+		return "", err
+	}
+	// Ranks count only entries that are live and in the year, as on the
+	// year page; position is per work type.
+	type row struct {
+		Type, Pos, EntryID, Title, Status, Ongoing, Score, Finished, Plays string
+	}
+	rows, err := scan[row](ctx, l.DB, `
+		WITH y AS (SELECT DISTINCT entry_id FROM v_entry_years WHERE year = ?1),
+		ranked AS (
+		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
+		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
+		  WHERE r.user_id = ?2 AND r.year = ?1 AND r.entry_id IN (SELECT entry_id FROM y))
+		SELECT l.type, rk.pos, l.entry_id, `+l.title()+` AS title, l.status, l.ongoing, ys.score,
+		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1) AS finished,
+		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1) AS plays
+		FROM v_library l LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
+		LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?1
+		WHERE l.user_id = ?2 AND l.entry_id IN (SELECT entry_id FROM y) AND (?3 = '' OR l.type = ?3)
+		ORDER BY l.type, rk.pos NULLS LAST, ys.score DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`,
+		a.Year, l.User.ID, a.Type)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return fmt.Sprintf("Nothing recorded in %d.", a.Year), nil
+	}
+	type group struct {
+		typ      string
+		rows     [][]string
+		statuses map[string]int
+		sum      float64
+		n        int
+	}
+	var groups []*group
+	for _, r := range rows {
+		if len(groups) == 0 || groups[len(groups)-1].typ != r.Type {
+			groups = append(groups, &group{typ: r.Type, statuses: map[string]int{}})
+		}
+		g := groups[len(groups)-1]
+		g.statuses[status(r.Status, "")]++
+		if s, err := strconv.ParseFloat(r.Score, 64); err == nil {
+			g.sum += s
+			g.n++
+		}
+		when := r.Finished
+		if r.Plays != "0" {
+			when = r.Plays + " plays"
+		}
+		g.rows = append(g.rows, []string{r.Pos, l.shown(r.EntryID), r.Title, status(r.Status, r.Ongoing), r.Score, when})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
+	for _, g := range groups {
+		fmt.Fprintf(&b, "%s: %d (", g.typ, len(g.rows))
+		for i, st := range slices.Sorted(maps.Keys(g.statuses)) {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			fmt.Fprintf(&b, "%s %d", st, g.statuses[st])
+		}
+		b.WriteString(")")
+		if g.n > 0 {
+			fmt.Fprintf(&b, ", average score %.1f of %d scored", g.sum/float64(g.n), g.n)
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range groups {
+		fmt.Fprintf(&b, "\n%s:\n", g.typ)
+		table(&b, []string{"rank", "entry", "title", "status", "score", "finished"}, g.rows)
+	}
+	return b.String(), nil
+}

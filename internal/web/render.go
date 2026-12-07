@@ -3,188 +3,16 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
-	"html/template"
-	"io/fs"
-	"math"
-	"mime"
 	"net/http"
 	"net/url"
-	"path"
-	"slices"
-	"strconv"
-	"strings"
 	"time"
 
-	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/markdown"
-	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 )
-
-// assetVersion changes whenever a static file does, so browsers that
-// cached the old one (for a day; see cacheStatic) fetch the new one.
-var assetVersion = hashStatic()
-
-func hashStatic() string {
-	h := sha256.New()
-	fs.WalkDir(staticFS, ".", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			b, _ := fs.ReadFile(staticFS, p)
-			h.Write([]byte(p))
-			h.Write(b)
-		}
-		return nil
-	})
-	return hex.EncodeToString(h.Sum(nil))[:12]
-}
-
-// Each page template is parsed together with the layout and the shared
-// partials into its own set, so every page can define "content".
-var pages = mustPages()
-
-// funcStubs lets templates parse; the real, locale-bound functions are
-// installed per request in render.
-var funcStubs = template.FuncMap{
-	"t":         func(string, ...any) string { return "" },
-	"tn":        func(string, int, ...any) string { return "" },
-	"date":      func(fuzzy.Date) string { return "" },
-	"passDates": func(string, fuzzy.Date, fuzzy.Date) string { return "" },
-	"num":       func(float64) string { return "" },
-	"month":     func(int) string { return "" },
-	"typ":       func(string) string { return "" },
-	"status":    func(string) string { return "" },
-	"format":    func(string) string { return "" },
-	"seq":       seq,
-	"dict":      dict,
-	"inList":    func(v string, list []string) bool { return slices.Contains(list, v) },
-	"forTypes":  forTypes,
-	"fits":      filterFits,
-	"pct":       pct,
-	"scale":     scale,
-	"fixed":     fixed,
-	"pid":       func(int64) string { return "" },
-	"icon":      icon,
-	"typeIcon":  typeIcon,
-	"json":      jsonText,
-	"list":      func(v ...string) []string { return v },
-	"add":       func(a, b int) int { return a + b },
-	"sub":       func(a, b int) int { return a - b },
-	"hue":       func(id int64) int64 { return id % 8 },
-	"shade":     shade,
-	"initial": func(name string) string {
-		for _, r := range name {
-			return strings.ToUpper(string(r))
-		}
-		return "?"
-	},
-	"rateKey":   func(store.RateKey) string { return "" },
-	"thumb":     covers.Thumb,
-	"coverSize": func(string) *covers.Size { return nil },
-	"tint":      func(string) string { return "" },
-	"photo":     func(int64) string { return "" },
-	"md":        markdown.Render,
-	"maxNotes":  func() int { return store.MaxNotes },
-}
-
-func mustPages() map[string]*template.Template {
-	base := template.Must(template.New("").Funcs(funcStubs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/art.html"))
-	names, err := fs.Glob(templateFS, "templates/*.html")
-	if err != nil {
-		panic(err)
-	}
-	out := map[string]*template.Template{}
-	for _, n := range names {
-		name := path.Base(n)
-		if name == "layout.html" || name == "partials.html" || name == "art.html" {
-			continue
-		}
-		out[strings.TrimSuffix(name, ".html")] = template.Must(template.Must(base.Clone()).ParseFS(templateFS, n))
-	}
-	return out
-}
-
-func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMap {
-	return template.FuncMap{
-		"pid":       ids.Encode,
-		"rateKey":   func(k store.RateKey) string { return rateKey(ids, k) },
-		"coverSize": cs.Size,
-		"tint":      cs.Tint,
-		"t":         p.T,
-		"tn":        p.N,
-		"date":      p.Date,
-		"passDates": p.PassDates,
-		"num":       p.Number,
-		"month":     p.MonthName,
-		"typ":       func(t string) string { return p.T("type." + t) },
-		"status":    func(s string) string { return p.T("status." + s) },
-		"format": func(f string) string {
-			if knownFormat(f) {
-				return p.T("format." + f)
-			}
-			return f
-		},
-	}
-}
-
-// jsonText writes v as JSON, for a data attribute app.js reads.
-func jsonText(v any) (string, error) {
-	b, err := json.Marshal(v)
-	return string(b), err
-}
-
-// pct is part/whole as a whole percentage, 0 when whole is 0.
-func pct(part, whole int) int {
-	if whole == 0 {
-		return 0
-	}
-	return (200*part + whole) / (2 * whole) // rounded half up
-}
-
-// scale is n as a share of most, in an SVG bar's 0–100 viewBox units.
-// Anything above zero stays visible.
-func scale(n, most int) string {
-	if n <= 0 || most <= 0 {
-		return "0"
-	}
-	return fixed(max(1, 100*float64(n)/float64(most)))
-}
-
-// fixed writes a number for an SVG attribute: a dot, two decimals at
-// most, whatever the locale.
-func fixed(f float64) string {
-	return strconv.FormatFloat(math.Round(f*100)/100, 'f', -1, 64)
-}
-
-func seq(from, to int) []int {
-	var out []int
-	for i := from; i <= to; i++ {
-		out = append(out, i)
-	}
-	return out
-}
-
-func dict(kv ...any) (map[string]any, error) {
-	if len(kv)%2 != 0 {
-		return nil, errors.New("dict: odd number of arguments")
-	}
-	m := map[string]any{}
-	for i := 0; i < len(kv); i += 2 {
-		k, ok := kv[i].(string)
-		if !ok {
-			return nil, errors.New("dict: key is not a string")
-		}
-		m[k] = kv[i+1]
-	}
-	return m, nil
-}
 
 // page is what every template gets: the request's user and locale plus
 // the handler's data.
@@ -354,126 +182,6 @@ func (s *server) formError(w http.ResponseWriter, r *http.Request, err error, na
 	s.renderPage(w, r, http.StatusUnprocessableEntity, name, p)
 }
 
-// redirect sends the browser on after a POST. back, if a local path from
-// the form, wins over def.
-func redirect(w http.ResponseWriter, r *http.Request, def string) {
-	to := def
-	if b := r.PostFormValue("back"); localPath(b) {
-		to = b
-	}
-	seeOther(w, r, to)
-}
-
-// queryBack is the page a link should go back to: the query's back if it
-// is a local path, else def. A page shows it as a link, so a crafted
-// back mustn't lead off the site.
-func queryBack(r *http.Request, def string) string {
-	if b := r.URL.Query().Get("back"); localPath(b) {
-		return b
-	}
-	return def
-}
-
-// goHeader marks a form app.js sent itself, and in the answer says which
-// page comes next: app.js goes there without leaving the form behind in
-// the browser's history.
-const goHeader = "Butaca-Go"
-
-// seeOther redirects to a page on this site, or else to the home page.
-// Every redirect but OAuth's goes through here, so a target built from a
-// request can't leave the site; gosec's G710 flags any that doesn't.
-func seeOther(w http.ResponseWriter, r *http.Request, to string) {
-	if !localPath(to) {
-		to = "/"
-	}
-	if r.Method == http.MethodPost && r.Header.Get(goHeader) != "" {
-		w.Header().Set(goHeader, to)
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- localPath checked to
-}
-
-// localPath says whether a redirect to p stays on this site. Browsers read
-// a backslash as a slash and drop tabs and newlines, so "/\evil.example"
-// and "/\t/evil.example" leave it like "//evil.example"; url.Parse refuses
-// control characters.
-func localPath(p string) bool {
-	_, err := url.Parse(p)
-	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
-}
-
-// pathID decodes a row's opaque ID (internal/pid) from the path.
-func (s *server) pathID(r *http.Request, name string) (int64, bool) {
-	return s.IDs.Decode(r.PathValue(name))
-}
-
-// pathInt reads a positive integer from the path that isn't one of our
-// IDs (a Steam app).
-func pathInt(r *http.Request, name string) (int64, bool) {
-	n, err := strconv.ParseInt(r.PathValue(name), 10, 64)
-	return n, err == nil && n > 0
-}
-
-// formInt reads an integer field; empty or invalid is 0.
-func formInt(v url.Values, name string) int {
-	n, _ := strconv.Atoi(strings.TrimSpace(v.Get(name)))
-	return n
-}
-
-// formHours reads a pass's hours: empty is 0, anything but a number of
-// hours is the field's error.
-func formHours(v url.Values, name string) (float64, error) {
-	h := strings.TrimSpace(v.Get(name))
-	if h == "" {
-		return 0, nil
-	}
-	n, err := i18n.ParseNumber(h)
-	if err != nil || !store.ValidHours(n) {
-		return 0, &store.ValidationError{Field: name, Msg: "error.hours"}
-	}
-	return n, nil
-}
-
-// formIntIn is formInt for a field with a range: outside it, or not a
-// number, is 0 (no filter).
-func formIntIn(v url.Values, name string, lo, hi int) int {
-	if n := formInt(v, name); n >= lo && n <= hi {
-		return n
-	}
-	return 0
-}
-
-// formID decodes a row's opaque ID from a form or query field; missing or
-// invalid is 0.
-func (s *server) formID(v url.Values, name string) int64 {
-	id, _ := s.IDs.Decode(strings.TrimSpace(v.Get(name)))
-	return id
-}
-
-// formDate reads a fuzzy date from the fields name_y, name_m and name_d.
-func formDate(v url.Values, name string) (fuzzy.Date, error) {
-	d, err := fuzzy.FromParts(v.Get(name+"_y"), v.Get(name+"_m"), v.Get(name+"_d"))
-	if err != nil {
-		return "", &store.ValidationError{Field: name, Msg: "error.date"}
-	}
-	return d, nil
-}
-
-// dateForm fills the y/m/d fields of a form from a date.
-func dateForm(v url.Values, name string, d fuzzy.Date) {
-	if d == "" {
-		return
-	}
-	v.Set(name+"_y", strconv.Itoa(d.Year()))
-	if m := d.Month(); m != 0 {
-		v.Set(name+"_m", strconv.Itoa(m))
-	}
-	if day := d.Day(); day != 0 {
-		v.Set(name+"_d", strconv.Itoa(day))
-	}
-}
-
 // reqContext is what the user middleware puts in the request context.
 type reqContext struct {
 	identity Identity
@@ -521,22 +229,6 @@ func (s *server) withUser(next http.Handler) http.Handler {
 	})
 }
 
-// maxUpload bounds a form that carries an image (a cover, a photo): the
-// largest image Butaca takes (covers' limit) and the form around it.
-const maxUpload = 21 << 20
-
-// parseForm reads a POST form into r.PostForm: up to 1 MB, or maxUpload
-// for one sent as multipart, whose files go to r.MultipartForm (on disk
-// past a few MB).
-func parseForm(w http.ResponseWriter, r *http.Request) error {
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
-		r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-		return r.ParseMultipartForm(4 << 20) // #nosec G120 -- the body is capped at maxUpload just above
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	return r.ParseForm()
-}
-
 func userID(r *http.Request) int64 { return reqCtx(r.Context()).user.ID }
 
 func (s *server) now() time.Time {
@@ -579,10 +271,13 @@ func (s *server) today(r *http.Request) time.Time {
 	return now
 }
 
-// shade picks one of a ticket's five shades for a title, the same one
-// each time, so titles without covers side by side look apart.
-func shade(title string) uint32 {
-	h := fnv.New32a()
-	h.Write([]byte(title))
-	return h.Sum32() % 5
+// confirm renders a confirmation page whose button posts to the same URL.
+func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
+	gone := ""
+	if r.URL.Path == back+"/delete" {
+		gone = back // the page itself goes
+	}
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
+		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back, "Gone": gone,
+	})
 }

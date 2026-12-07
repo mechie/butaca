@@ -402,16 +402,11 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 
 // reviewKeep keeps the work custom: it won't be matched again.
 func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.KeepCustom(ctx, u, id)
+	}); ok {
+		s.nextReview(w, r, id)
 	}
-	if err := s.store.KeepCustom(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.nextReview(w, r, id)
 }
 
 // nextReview goes on to the next work to review after done (which may

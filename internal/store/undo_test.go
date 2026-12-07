@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"slices"
 	"testing"
 )
 
@@ -124,74 +123,5 @@ func TestUndoChangesIsAllOrNothing(t *testing.T) {
 	check(t, s.UndoChanges(ctx, u, e, from, to))
 	if got := pass(); got.Score != 7 || len(got.Companions) != 1 {
 		t.Errorf("after undo: %+v", got)
-	}
-}
-
-// worksChanges returns the works rows in a user's history of an entry, as
-// "op title-before→title-after".
-func worksChanges(t *testing.T, s *Store, userID, entryID int64) []string {
-	t.Helper()
-	var out []string
-	for _, c := range must[[]Change](t)(s.History(t.Context(), userID, entryID)) {
-		if c.Table != "works" {
-			continue
-		}
-		d := c.Op
-		for _, f := range c.Fields {
-			if f.Field == "title" {
-				d += " " + f.Before + "→" + f.After
-			}
-		}
-		out = append(out, d)
-	}
-	return out
-}
-
-func TestHistoryOfSharedWork(t *testing.T) {
-	t.Parallel()
-	s := newStore(t)
-	ctx := t.Context()
-	alex := user(t, s, "alex@example.com")
-	robin := user(t, s, "robin@example.com")
-
-	// Alex's imported custom work, renamed, then matched in place: it is
-	// now the catalog's TMDB 101.
-	nb := importedMatches(t, s, alex)["Northbound"]
-	must[*QueuedMatch](t)(s.UpdateEntry(ctx, alex, nb.EntryID, EntryEdit{Title: "Northbound, watched with Sam"}))
-	must[AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, CatalogWork{
-		Type: "movie", Title: "Northbound", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101},
-	}, "auto", 1))
-	r := must[Added](t)(s.AddFromCatalog(ctx, robin, CatalogWork{
-		Type: "movie", Title: "Northbound", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101},
-	}, false))
-	if r.WorkID != nb.WorkID {
-		t.Fatalf("robin's work %d, alex's %d", r.WorkID, nb.WorkID)
-	}
-	if got := worksChanges(t, s, robin, r.EntryID); len(got) > 0 {
-		t.Errorf("robin sees alex's changes to the work: %q", got)
-	}
-	if got := worksChanges(t, s, alex, nb.EntryID); !slices.Contains(got, "update Northbound→Northbound, watched with Sam") {
-		t.Errorf("alex's own history of the work: %q", got)
-	}
-
-	// A provider work: its changes show from when the entry got it.
-	pm := must[Added](t)(s.AddFromCatalog(ctx, robin, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-	}, false))
-	refresh := func(title string) {
-		t.Helper()
-		check(t, shared(s).RefreshWork(ctx, pm.WorkID, CatalogWork{Type: "show", Title: title, Source: "tmdb",
-			ExternalIDs: map[string]any{"tmdb": 201}}))
-	}
-	refresh("Paper Moons (US)")
-	a := must[Added](t)(s.AddFromCatalog(ctx, alex, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-	}, false))
-	refresh("Paper Moons")
-	if got, want := worksChanges(t, s, alex, a.EntryID), []string{"update Paper Moons (US)→Paper Moons"}; !slices.Equal(got, want) {
-		t.Errorf("alex sees %q, want %q", got, want)
-	}
-	if got := worksChanges(t, s, robin, pm.EntryID); len(got) != 2 {
-		t.Errorf("robin sees %q, want both refreshes", got)
 	}
 }

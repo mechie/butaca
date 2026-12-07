@@ -5,24 +5,6 @@ import (
 	"testing"
 )
 
-func TestFoldTitle(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"The Lighthouse":        "lighthouse",
-		"L'Ombra del Vent":      "ombra del vent",
-		"Cel·la  Única!":        "cella unica",
-		"Els Pastorets":         "pastorets",
-		"A":                     "a",
-		"Ōkami: Remastered":     "okami remastered",
-		"Don't Starve":          "dont starve",
-		"Les Misérables (2012)": "miserables 2012",
-	} {
-		if got := foldTitle(in); got != want {
-			t.Errorf("foldTitle(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSimilar(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), t.Context()
@@ -42,7 +24,12 @@ func TestSimilar(t *testing.T) {
 	add("movie", "Orchards of the North", "")
 	add("movie", "Night Ferry", "El ferri de nit")
 	add("book", "Glass Orchard", "")
-	titles := func(typ, q string) []string {
+	add("movie", "Die Hard", "")
+	add("game", "Final Fantasy VII", "")
+	add("game", "Final Fantasy XIV", "")
+	add("movie", "Rocky III", "")
+	add("movie", "Rocky 3: Redux", "")
+	similar := func(typ, q string) []string {
 		t.Helper()
 		es, err := s.Similar(ctx, u, typ, q, 10)
 		if err != nil {
@@ -64,10 +51,18 @@ func TestSimilar(t *testing.T) {
 		{"movie", "orchard", []string{"Orchards of the North", "The Glass Orchard", "Glass Orchard: The Return"}},
 		{"movie", "ferri de nit", []string{"Night Ferry"}},
 		{"", "glass orchard", []string{"The Glass Orchard", "Glass Orchard", "Glass Orchard: The Return"}},
+		{"movie", "die", []string{"Die Hard"}},
+		{"movie", "the gla", []string{"The Glass Orchard", "Glass Orchard: The Return"}},
+		{"game", "VII", []string{"Final Fantasy VII"}},
+		{"game", "xiv", []string{"Final Fantasy XIV"}},
+		{"game", "final fantasy 7", []string{"Final Fantasy VII"}},
+		{"game", "final fantasy 14", []string{"Final Fantasy XIV"}},
+		{"movie", "rocky 3", []string{"Rocky III", "Rocky 3: Redux"}},
+		{"movie", "rocky iii", []string{"Rocky III", "Rocky 3: Redux"}},
 		{"movie", "gl", nil},
 		{"movie", "Lantern", nil},
 	} {
-		if got := titles(c.typ, c.q); !slices.Equal(got, c.want) {
+		if got := similar(c.typ, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("Similar(%q, %q) = %q, want %q", c.typ, c.q, got, c.want)
 		}
 	}

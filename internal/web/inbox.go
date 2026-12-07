@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -164,17 +165,11 @@ func (s *server) inboxSkip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string, change func(u, id int64) error) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(_ context.Context, u, id int64) error {
+		return s.withUndo(w, r, id, msg, func() error { return change(u, id) })
+	}); ok {
+		seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 	}
-	u := userID(r)
-	if err := s.withUndo(w, r, id, msg, func() error { return change(u, id) }); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 }
 
 // inboxSeriesTrack adds a series entry to the library. Starting or

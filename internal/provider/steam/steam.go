@@ -12,7 +12,6 @@ package steam
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -59,10 +58,6 @@ func (a *API) OwnedGames(ctx context.Context, steamID string) ([]Game, error) {
 		"key": {a.Key}, "steamid": {steamID}, "format": {"json"},
 		"include_appinfo": {"1"}, "include_played_free_games": {"1"},
 	}
-	body, err := a.Client.Do(ctx, provider.Request{URL: a.Base + "/IPlayerService/GetOwnedGames/v1/?" + q.Encode()})
-	if err != nil {
-		return nil, err
-	}
 	var resp struct {
 		Response struct {
 			GameCount *int `json:"game_count"`
@@ -74,8 +69,8 @@ func (a *API) OwnedGames(ctx context.Context, steamID string) ([]Game, error) {
 			} `json:"games"`
 		} `json:"response"`
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("steam: %w", err)
+	if _, err := a.Client.JSON(ctx, provider.Request{URL: a.Base + "/IPlayerService/GetOwnedGames/v1/?" + q.Encode()}, &resp); err != nil {
+		return nil, err
 	}
 	// A private profile gets {"response": {}}, with HTTP 200.
 	if resp.Response.GameCount == nil {

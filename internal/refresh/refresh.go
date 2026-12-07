@@ -27,13 +27,22 @@ const (
 	KindCover   = "cover"
 )
 
+// AniList is what refresh needs of anilist.Source.
+type AniList interface {
+	Walk(ctx context.Context, seed int64) (*anilist.Chain, error)
+	provider.Health
+}
+
 type Refresher struct {
 	Shared  *store.Shared
 	Queue   *jobs.Queue
 	Sources []provider.Source
 	Covers  *covers.Store // nil: no covers
 	// AniList walks anime shows' season chains; nil: no walks.
-	AniList *anilist.Source
+	AniList AniList
+	// AnimeMoves queues the check for anime among TMDB works to run at
+	// at (match.Matcher.QueueAnimeMoves); nil: no check.
+	AnimeMoves func(ctx context.Context, at time.Time) error
 	// Wikidata links anime works to TMDB and IMDb; nil: no links.
 	Wikidata *wikidata.Linker
 	Log      *slog.Logger
@@ -102,7 +111,7 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := r.QueueAnimeMoves(ctx, 0); err != nil {
+	if err := r.queueAnimeMoves(ctx, 0); err != nil {
 		return err
 	}
 	now := r.now()

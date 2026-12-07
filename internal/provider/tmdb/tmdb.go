@@ -64,19 +64,12 @@ func (s *Source) get(ctx context.Context, path string, q url.Values, ttl time.Du
 func (s *Source) getIn(ctx context.Context, lang, path string, q url.Values, ttl time.Duration, v any) (json.RawMessage, error) {
 	q.Set("language", lang)
 	u := s.Base + path + "?" + q.Encode()
-	body, err := s.Client.Do(ctx, provider.Request{
+	return s.Client.JSON(ctx, provider.Request{
 		URL:      u,
 		Header:   http.Header{"Authorization": {"Bearer " + s.Token}, "Accept": {"application/json"}},
 		CacheKey: path + "?" + q.Encode(), // the token is in a header, not the key
 		TTL:      ttl,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(body, v); err != nil {
-		return nil, fmt.Errorf("tmdb %s: %w", path, err)
-	}
-	return body, nil
+	}, v)
 }
 
 type result struct {
@@ -229,9 +222,7 @@ func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Cand
 	for _, loc := range slices.Sorted(maps.Keys(s.Locales)) {
 		var r result
 		if _, err := s.getIn(ctx, s.Locales[loc], "/"+ep+"/"+id, url.Values{}, fetchTTL, &r); err != nil {
-			if s.Client.Log != nil {
-				s.Client.Log.Warn("tmdb: localized title fetch failed", "lang", s.Locales[loc], "err", err)
-			}
+			s.Client.Log.Warn("tmdb: localized title fetch failed", "lang", s.Locales[loc], "err", err)
 			return nil
 		}
 		if t := r.candidate(typ).Title; t != "" && t != c.Title && (t != c.OriginalTitle || origLang == loc) {

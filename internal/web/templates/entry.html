@@ -1,7 +1,7 @@
 {{define "top"}}
 {{$e := .Data.Entry}}{{$here := printf "/entries/%s" (pid $e.ID)}}{{$active := .Data.Active}}
 <a class="back" href="/" data-back>{{icon "back"}}<span>{{t "nav.home"}}</span></a>
-<details class="menu item-menu">
+<details class="menu item-menu" data-hook="item-menu">
   <summary aria-label="{{t "entry.menu"}}">{{icon "more"}}</summary>
   <div class="pop">
     <a href="{{$here}}/edit">{{t "entry.edit"}}</a>
@@ -33,7 +33,7 @@
     <rect width="1" height="1" fill="url(#hero-tint)"/><rect class="wash" width="1" height="1"/>
   </svg>
   <header class="item">
-    {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}{{template "ph" dict "Class" "cover" "Type" $e.Work.Type "Title" $e.Work.Shown}}{{end}}
+    {{template "cover" dict "Class" "cover" "Path" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
       <h1>{{$e.Work.Shown}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
@@ -45,7 +45,7 @@
         {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
         {{with $e.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
-        <details class="sheet-menu change-score">
+        <details class="sheet-menu change-score" data-hook="change-score">
           <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
           <div class="panel">
             <span class="grab" aria-hidden="true"></span>
@@ -62,7 +62,7 @@
   </header>
 
   {{/* One main action, the one that fits where the item stands. */}}
-  <div class="main-actions">
+  <div class="main-actions" data-hook="main-actions">
   {{if eq $type "board_game"}}
   <details class="sheet-menu log-play" id="log-play">
     <summary class="button primary">{{icon "plus"}}{{t "plays.add"}}</summary>
@@ -105,7 +105,7 @@
           <input name="notes" maxlength="{{maxNotes}}" autocomplete="off"></label>
       </div>
       </div>
-      <div class="panel-foot"><button class="primary">{{t "plays.save"}}</button></div>
+      <div class="panel-foot"><button class="primary" data-hook="save">{{t "plays.save"}}</button></div>
     </form>
     </div>
   </details>
@@ -381,7 +381,7 @@
   <summary class="chip add">{{t "collections.add_chip"}}</summary>
   <form method="post" action="{{.Here}}/collections" class="inline-form">
     <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
-    <datalist id="my-collections">{{range .Page.Data.MyCollections}}<option value="{{.Name}}">{{end}}</datalist>
+    <datalist id="my-collections">{{range .Page.Data.MyCollections}}{{if not .Shared}}<option value="{{.Name}}">{{end}}{{end}}</datalist>
     <button class="small primary">{{t "action.add"}}</button>
   </form>
 </details>
@@ -391,7 +391,8 @@
 <details class="add-inline">
   <summary class="chip add">{{t "tags.add_chip"}}</summary>
   <form method="post" action="{{.Here}}/tags" class="inline-form">
-    <input name="tag" autocomplete="off" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
+    <input name="tag" autocomplete="off" list="my-tags" placeholder="{{t "tags.placeholder"}}" aria-label="{{t "tags.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
+    <datalist id="my-tags">{{range .Page.Data.MyTags}}<option value="{{.Name}}">{{end}}</datalist>
     <button class="small primary">{{t "action.add"}}</button>
   </form>
 </details>

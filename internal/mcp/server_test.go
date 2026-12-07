@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func (c *client) roundTrip(line string) testResponse {
 
 func echoServer() *Server {
 	return &Server{
-		Name: "test", Version: "1", Instructions: "Be brief.",
+		Name: "test", Version: "1", Instructions: "Be brief.", Log: slog.New(slog.DiscardHandler),
 		Tools: []Tool{
 			{Name: "echo", Description: "Echoes.", InputSchema: object(map[string]any{"s": map[string]any{"type": "string"}}),
 				Call: func(_ context.Context, args json.RawMessage) (string, error) {

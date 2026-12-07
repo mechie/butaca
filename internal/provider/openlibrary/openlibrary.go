@@ -76,17 +76,11 @@ func (d doc) candidate() provider.Candidate {
 func (s *Source) search(ctx context.Context, q string, limit int, ttl time.Duration) ([]doc, []byte, error) {
 	v := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}, "fields": {fields}}
 	path := "/search.json?" + v.Encode()
-	body, err := s.Client.Do(ctx, provider.Request{URL: s.Base + path, CacheKey: path, TTL: ttl})
-	if err != nil {
-		return nil, nil, err
-	}
 	var resp struct {
 		Docs []doc `json:"docs"`
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, nil, fmt.Errorf("openlibrary: %w", err)
-	}
-	return resp.Docs, body, nil
+	body, err := s.Client.JSON(ctx, provider.Request{URL: s.Base + path, CacheKey: path, TTL: ttl}, &resp)
+	return resp.Docs, body, err
 }
 
 // Search finds works (not editions) by title and author words.

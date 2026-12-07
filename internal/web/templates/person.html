@@ -26,12 +26,12 @@
       <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
     <label>{{t "form.notes"}}
       <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
   </form>
 </section>
 <section>
   <h2>{{t "people.merge"}}</h2>
-  <form method="post" action="{{$here}}/merge" class="stack">
+  <form method="get" action="{{$here}}/merge" class="stack">
     <label>{{t "people.merge_hint" $p.Name}}
       <select name="from" required>
         <option value="">—</option>
@@ -54,4 +54,13 @@
   <h2>{{t "people.together_heading"}}</h2>
   {{with .Data.Together}}{{template "rows" .}}{{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
 </section>
+{{end}}
+
+{{/* A list of library rows. */}}
+{{define "rows"}}
+<ul class="rows">
+{{range .}}
+  <li class="row">{{template "row_head" .}}</li>
+{{end}}
+</ul>
 {{end}}

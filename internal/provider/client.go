@@ -18,6 +18,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -195,6 +196,19 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 		if err := c.Cache.Put(ctx, c.Name, req.CacheKey, body, c.Now(), req.TTL); err != nil {
 			c.Log.Warn("provider cache write failed", "provider", c.Name, "err", err)
 		}
+	}
+	return body, nil
+}
+
+// JSON is Do decoding the body into out; it returns the body too, for
+// callers that store the response.
+func (c *Client) JSON(ctx context.Context, req Request, out any) ([]byte, error) {
+	body, err := c.Do(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
 	return body, nil
 }

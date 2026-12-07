@@ -31,7 +31,7 @@ func TestYearRanking(t *testing.T) {
 		t.Helper()
 		r, o, err := s.YearRanking(ctx, u, 2024, "book")
 		check(t, err)
-		return titles(r), titles(o)
+		return rowTitles(r), rowTitles(o)
 	}
 	want := func(what string, ranked, others []string) {
 		t.Helper()

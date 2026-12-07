@@ -5,7 +5,7 @@
 //	butaca-demo -db FILE [-login L]          add the sample library to L's,
 //	                                         with stand-in covers in covers/ beside FILE
 //	butaca-demo -db FILE -imported JSON [-login L]  add only the works in JSON (a list
-//	                                         of store.ImportedWork) to L's library,
+//	                                         of storetest.ImportedWork) to L's library,
 //	                                         as the Keep import left its history
 //	butaca-demo -proxy ADDR -to ADDR [-login L]  serve ADDR, forwarding to the app as L
 //
@@ -14,7 +14,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +28,7 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 func main() {
@@ -91,16 +91,11 @@ func addImported(ctx context.Context, s *store.Store, userID int64, file string)
 	if err != nil {
 		return err
 	}
-	var works []store.ImportedWork
-	if err := json.Unmarshal(b, &works); err != nil {
+	n, err := storetest.AddJSON(ctx, s, userID, b)
+	if err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
-	for _, w := range works {
-		if _, err := s.AddImported(ctx, userID, w); err != nil {
-			return fmt.Errorf("%s: %w", w.Title, err)
-		}
-	}
-	fmt.Println("added", len(works), "imported works")
+	fmt.Println("added", n, "imported works")
 	return nil
 }
 

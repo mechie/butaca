@@ -13,7 +13,6 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -84,7 +83,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	// Not anime.
 	drama := add(s.user, tmdbShow(5003, "Paper Moons", drama, "Season 1"))
 
-	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := s.queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s.runAll(t)
@@ -161,7 +160,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	}
 
 	// Nothing is proposed twice.
-	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := s.queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s.runAll(t)

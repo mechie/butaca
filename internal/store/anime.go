@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider/anilist"
 )
 
 // Anime shows come from AniList, one season per AniList entry; the
@@ -47,6 +48,35 @@ type AnimeChain struct {
 	// Open: the walk should run again (something is airing or unknown).
 	Open     bool
 	Snapshot json.RawMessage // stored as the show's metadata
+}
+
+// AnimeChainFrom turns a walked chain with seasons into what the store
+// keeps: seasons titled and numbered in order, the root naming the show,
+// the films, and the walk itself as the show's snapshot.
+func AnimeChainFrom(ch *anilist.Chain) (AnimeChain, error) {
+	if len(ch.Seasons) == 0 {
+		return AnimeChain{}, errors.New("anime chain without seasons")
+	}
+	snapshot, err := json.Marshal(ch)
+	if err != nil {
+		return AnimeChain{}, err
+	}
+	ac := AnimeChain{Open: ch.Open, Snapshot: snapshot}
+	for i, e := range ch.Seasons {
+		ce := chainEntry(e)
+		ce.Title = ch.SeasonTitle(i)
+		ac.Seasons = append(ac.Seasons, ce)
+	}
+	ac.Root = chainEntry(ch.Seasons[0])
+	for _, e := range ch.Films {
+		ac.Films = append(ac.Films, chainEntry(e))
+	}
+	return ac, nil
+}
+
+func chainEntry(e anilist.Entry) ChainEntry {
+	title, original := e.Titles()
+	return ChainEntry{AniList: e.ID, Mal: e.MalID, Title: title, OriginalTitle: original, ReleaseDate: e.Start}
 }
 
 // ChainApplied says what ApplyAnimeChain did.

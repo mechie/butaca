@@ -61,7 +61,7 @@ func TestQuickRating(t *testing.T) {
 	if s.count(card(game)) != 1 {
 		t.Fatalf("no card for the game (%s)", s.path())
 	}
-	s.tap(`article.rate-card label.chip:has(input[name=completion][value=beaten]) span`)
+	s.tap(`label:has(input[name=completion][value=beaten]) span`)
 	s.tapToLoad(`button[name=score][value="9"]`)
 	s.wantContains(".saved", "Lantern Keep: 9")
 	s.open("/entries/" + game)

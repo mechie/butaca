@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -399,5 +400,39 @@ func TestCheckOpenRedirect(t *testing.T) {
 	err := checkOpenRedirect(req("http://user:secret@cdn.example.net/a.png"), first)
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("error shows the password: %v", err)
+	}
+}
+
+func TestAllowedHosts(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		url      string
+		redirect bool
+		want     bool
+	}{
+		{"https://image.tmdb.org/t/p/w500/a.jpg", false, true},
+		{"https://images.igdb.com/a.jpg", false, true},
+		{"https://covers.openlibrary.org/b/id/1-L.jpg", false, true},
+		{"https://s4.anilist.co/a.jpg", false, true},
+		{"https://assets.hardcover.app/a.jpg", false, true},
+		{"https://comicvine.gamespot.com/a.jpg", false, true},
+		{"https://cf.geekdo-images.com/a.jpg", false, true},
+		{"http://image.tmdb.org/a.jpg", false, false},
+		{"https://example.com/a.jpg", false, false},
+		{"https://archive.org/a.jpg", false, false},
+		{"https://archive.org/a.jpg", true, true},
+		{"https://ia800100.us.archive.org/a.jpg", true, true},
+		{"https://evilarchive.org/a.jpg", true, false},
+	} {
+		u, err := url.Parse(c.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := allowed(u, c.redirect); got != c.want {
+			t.Errorf("%s (redirect %t): %t", c.url, c.redirect, got)
+		}
+	}
+	if !anyHost("podcastindex") || anyHost("tmdb") || anyHost("") {
+		t.Error("only Podcast Index's covers may come from any host")
 	}
 }

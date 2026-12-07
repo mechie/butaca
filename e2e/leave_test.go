@@ -30,12 +30,12 @@ func TestFormsLeaveHistory(t *testing.T) {
 	here := "/entries/" + id
 	s.open("/library")
 	home := s.behind()
-	s.tapToLoad(row(id) + ` a.title`)
+	s.tapToLoad(row(id) + ` ` + entryLink(id))
 	s.wantPlace("opened", here, home+1)
 
 	edit := func() {
-		s.tap(`details.item-menu > summary`)
-		s.tapToLoad(`details.item-menu a[href="` + here + `/edit"]`)
+		s.tap(`[data-hook=item-menu] > summary`)
+		s.tapToLoad(`[data-hook=item-menu] a[href="` + here + `/edit"]`)
 	}
 	edit()
 	s.set(`input[name=title]`, "Glass Orchard II")
@@ -44,7 +44,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.wantText("header.item h1", "Glass Orchard II")
 
 	edit()
-	s.tapToLoad(`main form a.button`)
+	s.tapToLoad(`main form a[data-leave]`)
 	s.wantPlace("cancelled", here, home+1)
 
 	// A form with something to fix stays, and is one step still.
@@ -59,9 +59,9 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.wantText("article.pass .dates", "Watched May 2025 – Jun 2025")
 
 	// Deleting a pass passes through its edit form and a question.
-	s.tapToLoad(`article.pass a.icon-button`)
-	s.tapToLoad(`main a.danger`)
-	s.tapToLoad(`main form button.danger`)
+	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
+	s.tapToLoad(`main a[href$="/delete"]`)
+	s.tapToLoad(`[data-hook=confirm]`)
 	s.wantPlace("pass deleted", here, home+1)
 	if n := s.count(passes); n != 0 {
 		t.Errorf("%d passes left", n)
@@ -74,9 +74,9 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.wantPlace("tagged", here, home+1)
 	s.wantContains(".tag", "cosy")
 
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`a.danger[href="` + here + `/delete"]`)
-	s.tapToLoad(`main form button.danger`)
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`a[href="` + here + `/delete"]`)
+	s.tapToLoad(`[data-hook=confirm]`)
 	s.wantPlace("deleted", "/library", home)
 	if s.count(row(id)) != 0 {
 		t.Error("the library still shows the deleted item")
@@ -89,9 +89,9 @@ func TestBackShowsChanges(t *testing.T) {
 	s.addByHand("movie", "Glass Orchard", "none", "")
 	id := s.entryID()
 	s.open("/library")
-	s.tapToLoad(row(id) + ` a.title`)
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`details.item-menu a[href$="/edit"]`)
+	s.tapToLoad(row(id) + ` ` + entryLink(id))
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`[data-hook=item-menu] a[href$="/edit"]`)
 	s.set(`input[name=title]`, "Glass Orchard II")
 	s.tapToLoad(saveForm)
 	s.history("back", "/library")
@@ -105,8 +105,8 @@ func TestBackShowsChanges(t *testing.T) {
 func TestFormOffline(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Glass Orchard", "none", "")
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`details.item-menu a[href$="/edit"]`)
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`[data-hook=item-menu] a[href$="/edit"]`)
 	s.set(`input[name=title]`, "Glass Orchard II")
 	step(s, "go offline", chromedp.Evaluate[bool](`(window.fetch = () => Promise.reject(new TypeError("offline")), true)`))
 	s.tap(saveForm)
@@ -147,7 +147,7 @@ func TestProviderMenu(t *testing.T) {
 	const label = ".source-pick > summary"
 	s.wantText(label, "TMDB")
 	s.tap(label)
-	s.tap(`.source-pick input[value=anilist]`)
+	s.tap(`input[name=src][value=anilist]`)
 	s.wantText(label, "TMDB +1")
 	s.tap("h1")
 	if s.count(".source-pick[open]") != 0 {

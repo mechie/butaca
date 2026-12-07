@@ -27,7 +27,7 @@ func TestPeopleChips(t *testing.T) {
 	for _, p := range twins {
 		s.open(p + "?edit=1")
 		s.typeIn(`input[name=aliases]`, "the twins")
-		s.tapToLoad(`form[action="` + p + `/edit"] button.primary`)
+		s.tapToLoad(`form[action="` + p + `/edit"] [data-hook=save]`)
 	}
 
 	s.addByHand("movie", "Night Ferry", "done", "")

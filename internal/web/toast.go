@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+
+	"github.com/mechie/butaca/internal/i18n"
 )
 
 // A toast says what a tap just did, with the way back. The handler sets
@@ -12,8 +15,9 @@ import (
 // it above the tab bar for a few seconds; without JavaScript it's a
 // notice at the top of the page.
 type toast struct {
-	Msg   string // message ID, with the title as its argument
-	Title string
+	Msg     string // message ID, with the title as its argument
+	Title   string
+	Summary string // what came of it, already in the user's language
 	// Entry and the changes From–To in its history are what Undo
 	// reverses; no Entry, no Undo.
 	Entry, From, To int64
@@ -21,10 +25,13 @@ type toast struct {
 
 const toastCookie = "toast"
 
-var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone"}
+var toastMessages = []string{"toast.done", "toast.moved", "toast.played", "toast.split", "toast.rematched", "toast.backlogged", "toast.added", "toast.skipped", "toast.series_skipped", "toast.unfollowed", "toast.refreshed", "toast.refresh_same", "toast.refresh_failed", "toast.refresh_gone", "toast.merged_person", "toast.merged_entry", "toast.recommended_already", "toast.collection_new", "toast.collected", "toast.collected_already", "toast.already_have", "toast.removed", "toast.untagged", "toast.still", "toast.still_counted", "toast.followed"}
 
 func (s *server) setToast(w http.ResponseWriter, t toast) {
 	v := url.Values{"m": {t.Msg}, "t": {t.Title}}
+	if t.Summary != "" {
+		v.Set("s", t.Summary)
+	}
 	if t.Entry != 0 {
 		v.Set("e", s.IDs.Encode(t.Entry))
 		v.Set("f", s.IDs.Encode(t.From))
@@ -55,7 +62,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	if err != nil || !slices.Contains(toastMessages, v.Get("m")) {
 		return nil
 	}
-	t := &toast{Msg: v.Get("m"), Title: v.Get("t")}
+	t := &toast{Msg: v.Get("m"), Title: v.Get("t"), Summary: v.Get("s")}
 	t.Entry, _ = s.IDs.Decode(v.Get("e"))
 	t.From, _ = s.IDs.Decode(v.Get("f"))
 	t.To, _ = s.IDs.Decode(v.Get("to"))
@@ -65,28 +72,47 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 // withUndo runs change, which changes entry, and leaves a toast (msg,
 // with the entry's title) whose Undo reverses it.
 func (s *server) withUndo(w http.ResponseWriter, r *http.Request, entry int64, msg string, change func() error) error {
+	t, err := s.undoToast(r, entry, msg, change)
+	if err == nil {
+		s.setToast(w, t)
+	}
+	return err
+}
+
+// undoToast runs change, which changes entry, and returns the toast
+// withUndo would leave, for the caller to add to. Its Entry is 0 when
+// change changed nothing.
+func (s *server) undoToast(r *http.Request, entry int64, msg string, change func() error) (toast, error) {
 	ctx, u := r.Context(), userID(r)
 	before, err := s.store.LastChange(ctx, u, entry)
 	if err != nil {
-		return err
+		return toast{}, err
 	}
 	if err := change(); err != nil {
-		return err
+		return toast{}, err
 	}
 	after, err := s.store.LastChange(ctx, u, entry)
 	if err != nil {
-		return err
+		return toast{}, err
 	}
 	e, err := s.store.Entry(ctx, u, entry)
 	if err != nil {
-		return err
+		return toast{}, err
 	}
 	t := toast{Msg: msg, Title: e.Work.Shown()}
 	if after > before {
 		t.Entry, t.From, t.To = entry, before+1, after
 	}
-	s.setToast(w, t)
-	return nil
+	return t, nil
+}
+
+// andList joins names as a sentence would: "Alex", "Alex and Sam",
+// "Alex, Sam and Jordan".
+func andList(p *i18n.Printer, names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return p.T("list.and", strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
 }
 
 // undoTap reverses what one tap did (its toast's Undo) and goes back to

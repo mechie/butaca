@@ -43,7 +43,7 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 	for _, name := range names {
 		viaAlias, err := queryList(ctx, tx, scanOne[int64], `SELECT a.person_id FROM person_aliases a
 			JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
-			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name`, userID, name)
+			WHERE a.user_id = ? AND a.alias = ? ORDER BY p.name, p.id`, userID, name)
 		if err != nil {
 			return nil, err
 		}
@@ -164,38 +164,100 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 	})
 }
 
+// MergeMoves is what merging person From into person Into would move:
+// the merge page says it before anything changes.
+type MergeMoves struct {
+	Into, From      Person
+	Passes          int  // passes with From, not already with Into
+	Plays           int  // plays with From
+	Recommendations int  // entries From recommended and Into didn't
+	NameAlias       bool // From's name becomes an alias of Into's
+	Photo           bool // From's photo, as Into has none
+}
+
+// MergePreview says what MergePeople(into, from) would do.
+func (s *Store) MergePreview(ctx context.Context, userID, into, from int64) (MergeMoves, error) {
+	var m MergeMoves
+	if into == from {
+		return m, invalid("merge", "error.merge_self")
+	}
+	var err error
+	if m.Into, err = s.Person(ctx, userID, into); err != nil {
+		return m, err
+	}
+	if m.From, err = s.Person(ctx, userID, from); err != nil {
+		return m, err
+	}
+	err = s.DB.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM pass_people pp JOIN v_passes p ON p.id = pp.pass_id WHERE pp.person_id = :from
+			AND NOT EXISTS (SELECT 1 FROM pass_people q WHERE q.pass_id = pp.pass_id AND q.person_id = :into)),
+		(SELECT count(*) FROM play_players pp JOIN plays pl ON pl.id = pp.play_id AND pl.deleted_at IS NULL
+			JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL WHERE pp.person_id = :from),
+		(SELECT count(DISTINCT r.entry_id) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id AND e.deleted_at IS NULL
+			WHERE r.person_id = :from AND r.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM recommendations q
+				WHERE q.entry_id = r.entry_id AND q.person_id = :into AND q.deleted_at IS NULL))`,
+		sql.Named("into", into), sql.Named("from", from)).Scan(&m.Passes, &m.Plays, &m.Recommendations)
+	m.NameAlias = !strings.EqualFold(m.From.Name, m.Into.Name)
+	m.Photo = m.Into.Photo == "" && m.From.Photo != ""
+	return m, err
+}
+
 // MergePeople folds person from into person into: their recommendations,
 // companionships, plays and aliases move over, from's name becomes an
-// alias, and from goes to the Trash marked as merged.
+// alias and their notes go after into's, and from goes to the Trash
+// marked as merged. Where both were there (a pass, a play), into's stays
+// and from's goes; a recommendation of an entry into also recommended
+// stays with from, out of sight.
 func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error {
 	if into == from {
 		return invalid("merge", "error.merge_self")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE id IN (?, ?) AND user_id = ? AND deleted_at IS NULL`,
-			into, from, userID).Scan(&n); err != nil {
+		var notes string
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce((SELECT CASE
+				WHEN coalesce(i.notes, '') = '' THEN coalesce(f.notes, '')
+				WHEN coalesce(f.notes, '') IN ('', i.notes) THEN i.notes ELSE i.notes || char(10) || char(10) || f.notes END
+				FROM people i, people f WHERE i.id = ?1 AND f.id = ?2), '')
+			FROM people WHERE id IN (?1, ?2) AND user_id = ?3 AND deleted_at IS NULL`,
+			into, from, userID).Scan(&n, &notes); err != nil {
 			return err
 		}
 		if n != 2 {
 			return ErrNotFound
 		}
+		if checkNotes(notes) != nil {
+			return invalid("merge", "error.merge_notes_long")
+		}
 		stmts := []string{
-			`UPDATE recommendations SET person_id = :into, updated_at = ` + nowSQL + ` WHERE person_id = :from`,
+			`UPDATE recommendations AS i SET
+				date = CASE WHEN i.date IS NULL OR f.date < i.date THEN f.date ELSE i.date END,
+				note = CASE WHEN coalesce(i.note, '') = '' THEN f.note
+					WHEN coalesce(f.note, '') IN ('', i.note) THEN i.note ELSE i.note || char(10) || f.note END,
+				updated_at = ` + nowSQL + `
+				FROM recommendations AS f WHERE f.entry_id = i.entry_id AND f.person_id = :from AND i.person_id = :into
+				AND f.deleted_at IS NULL AND i.deleted_at IS NULL
+				AND (coalesce(f.date, '') <> coalesce(i.date, '') OR coalesce(f.note, '') <> coalesce(i.note, ''))`,
+			`UPDATE recommendations SET person_id = :into, updated_at = ` + nowSQL + ` WHERE person_id = :from
+				AND entry_id NOT IN (SELECT entry_id FROM recommendations WHERE person_id = :into AND deleted_at IS NULL)`,
 			`INSERT OR IGNORE INTO pass_people (pass_id, person_id) SELECT pass_id, :into FROM pass_people WHERE person_id = :from`,
 			`DELETE FROM pass_people WHERE person_id = :from`,
+			`UPDATE play_players AS i SET is_winner = max(i.is_winner, f.is_winner), score = coalesce(i.score, f.score)
+				FROM play_players AS f WHERE f.play_id = i.play_id AND f.person_id = :from AND i.person_id = :into`,
 			`UPDATE play_players SET person_id = :into WHERE person_id = :from
 				AND NOT EXISTS (SELECT 1 FROM play_players q WHERE q.play_id = play_players.play_id AND q.person_id = :into)`,
+			`DELETE FROM play_players WHERE person_id = :from`,
 			`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) SELECT user_id, alias, :into FROM person_aliases WHERE person_id = :from`,
 			`DELETE FROM person_aliases WHERE person_id = :from`,
 			`INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id)
 				SELECT user_id, name, :into FROM people WHERE id = :from AND name <> (SELECT name FROM people WHERE id = :into) COLLATE NOCASE`,
 			`UPDATE people SET photo_path = (SELECT photo_path FROM people WHERE id = :from), updated_at = ` + nowSQL + `
 				WHERE id = :into AND photo_path IS NULL AND (SELECT photo_path FROM people WHERE id = :from) IS NOT NULL`,
+			`UPDATE people SET notes = nullif(:notes, ''), updated_at = ` + nowSQL + ` WHERE id = :into AND coalesce(notes, '') <> :notes`,
 			`UPDATE people SET merged_into = :into, deleted_at = ` + nowSQL + `, updated_at = ` + nowSQL + ` WHERE id = :from`,
 		}
 		for _, q := range stmts {
-			if _, err := tx.ExecContext(ctx, q, sql.Named("into", into), sql.Named("from", from)); err != nil {
+			if _, err := tx.ExecContext(ctx, q, sql.Named("into", into), sql.Named("from", from), sql.Named("notes", notes)); err != nil {
 				return err
 			}
 		}

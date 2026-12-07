@@ -251,7 +251,9 @@ func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, k
 		if err != nil {
 			return err
 		}
-		return addToCollection(ctx, tx, cid, workID, 0)
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+			VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, cid, workID)
+		return err
 	})
 }
 
@@ -308,38 +310,10 @@ func (s *Store) TrashCollection(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// AddToCollection puts the work of one of the user's entries at the end
-// of a collection (position 0) or at a given position. Adding it again
-// changes nothing.
-func (s *Store) AddToCollection(ctx context.Context, userID, collectionID, entryID int64, position int) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
-			return err
-		}
-		workID, _, err := entryWork(ctx, tx, userID, entryID)
-		if err != nil {
-			return err
-		}
-		return addToCollection(ctx, tx, collectionID, workID, position)
-	})
-}
-
-func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64, position int) error {
-	if position <= 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?`,
-			collectionID).Scan(&position); err != nil {
-			return err
-		}
-	}
-	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) VALUES (?, ?, ?)`,
-		collectionID, workID, position)
-	return err
-}
-
 // collectionOrder orders a collection's works (cw, w) as its page shows
 // them, so a move swaps the neighbours the viewer sees.
 func collectionOrder(ctx context.Context) string {
-	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w")
+	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w") + `, w.id`
 }
 
 func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {

@@ -13,8 +13,8 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Anime. Shows and films the lists marked as anime are searched on
@@ -25,7 +25,7 @@ import (
 // seasons, numbered as the lists had them, onto the chain's (MapSeasons).
 // The job accepts an unambiguous mapping on its own; otherwise the
 // proposal waits in review, where the user corrects it. See
-// docs/decisions.md, "Matching anime".
+// docs/decisions.md, "Anime comes from AniList".
 
 // Job kinds.
 const (
@@ -404,14 +404,14 @@ func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed 
 }
 
 // acceptAnime accepts a walked proposal: the show becomes the chain's
-// AniList show (store.AcceptAnimeMatch), and the covers it needs are
-// queued.
+// AniList show (store.AcceptAnimeMatch), and what it needs next is
+// queued (refresh.AfterAnimeMatch).
 func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p store.AnimeProposal, by string) (store.AcceptResult, error) {
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
 		return store.AcceptResult{}, err
 	}
-	ac, err := refresh.StoreChain(&ch)
+	ac, err := store.AnimeChainFrom(&ch)
 	if err != nil {
 		return store.AcceptResult{}, err
 	}
@@ -423,11 +423,9 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 	if err != nil {
 		return res, err
 	}
-	if m.Log != nil {
-		m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
-	}
+	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
 	if m.Refresh != nil {
-		if err := m.Refresh.AfterChain(ctx, applied, &ch); err != nil && m.Log != nil {
+		if err := m.Refresh.AfterAnimeMatch(ctx, applied, &ch); err != nil {
 			m.Log.Error("queueing after an anime chain", "work", res.WorkID, "err", err)
 		}
 	}
@@ -503,17 +501,9 @@ func seasonSimilarity(show, title string, e anilist.Entry) float64 {
 			continue
 		}
 		best = max(best, TitleSimilarity(title, t), TitleSimilarity(show+" "+title, t))
-		if sub := subtitle(t); sub != "" {
+		if sub := titles.Subtitle(t); sub != "" {
 			best = max(best, TitleSimilarity(title, sub))
 		}
 	}
 	return best
-}
-
-// subtitle is the title after a subtitle separator, or "".
-func subtitle(s string) string {
-	if main := mainTitle(s); main != "" {
-		return strings.TrimLeft(s[len(main):], ":-–— ")
-	}
-	return ""
 }

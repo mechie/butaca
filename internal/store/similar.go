@@ -4,7 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
+
+	"github.com/mechie/butaca/internal/titles"
 )
 
 // Similar returns the user's live entries whose title looks like title:
@@ -15,8 +16,8 @@ import (
 // first, at most limit. It looks at every title a work has (original,
 // the viewer's language), and asks no provider.
 func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, limit int) ([]Entry, error) {
-	q := foldTitle(title)
-	if len([]rune(q)) < 3 {
+	q := [2]string{titles.Fold(title), titles.Plain(title)}
+	if len([]rune(q[1])) < 3 {
 		return nil, nil
 	}
 	entries, err := queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
@@ -44,7 +45,7 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 		if a.rank != b.rank {
 			return a.rank - b.rank
 		}
-		return strings.Compare(foldTitle(a.e.Work.Shown()), foldTitle(b.e.Work.Shown()))
+		return strings.Compare(titles.Fold(a.e.Work.Shown()), titles.Fold(b.e.Work.Shown()))
 	})
 	var out []Entry
 	for _, h := range hits[:min(len(hits), limit)] {
@@ -53,75 +54,29 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 	return out, nil
 }
 
-// titleMatch ranks how well a work's title t matches the query (folded
-// q, raw raw): 0 the same, 1 one starts the other, 2 the same up to a
-// subtitle, 3 a word of t starts with q; -1 no match.
-func titleMatch(q, raw, t string) int {
-	c := foldTitle(t)
-	switch {
-	case c == "":
-		return -1
-	case c == q:
-		return 0
-	case strings.HasPrefix(c, q) || strings.HasPrefix(q, c+" "):
-		return 1
-	case foldTitle(mainTitle(t)) == foldTitle(mainTitle(raw)):
-		return 2
-	case strings.Contains(" "+c, " "+q):
-		return 3
-	}
-	return -1
-}
-
-// mainTitle is a title without its subtitle.
-func mainTitle(t string) string {
-	for _, sep := range []string{":", " - ", " – ", " — "} {
-		if i := strings.Index(t, sep); i > 0 {
-			t = t[:i]
+// titleMatch ranks how well a work's title t matches the query (q folded
+// and plain, raw as typed): 0 the same, 1 one starts the other, 2 the
+// same up to a subtitle, 3 a word of t starts with q; -1 no match. Folded
+// titles find "Final Fantasy VII" from "final fantasy 7"; plain ones find
+// it from "VII", and "The Lighthouse" from "the li", as they're typed.
+func titleMatch(q [2]string, raw, t string) int {
+	best := -1
+	for i, c := range [2]string{titles.Fold(t), titles.Plain(t)} {
+		r := -1
+		switch {
+		case c == "" || q[i] == "":
+		case c == q[i]:
+			r = 0
+		case strings.HasPrefix(c, q[i]) || strings.HasPrefix(q[i], c+" "):
+			r = 1
+		case titles.Fold(titles.Main(t)) == titles.Fold(titles.Main(raw)):
+			r = 2
+		case strings.Contains(" "+c, " "+q[i]):
+			r = 3
+		}
+		if r >= 0 && (best < 0 || r < best) {
+			best = r
 		}
 	}
-	return t
-}
-
-// articles are the leading words set aside: English, Catalan, Spanish.
-var articles = []string{"the", "a", "an", "el", "la", "els", "les", "un", "una", "los", "las"}
-
-// foldTitle lowers a title, takes the accents off its letters, turns
-// punctuation into spaces and drops a leading article.
-func foldTitle(t string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(t) {
-		if f, ok := accents[r]; ok {
-			b.WriteString(f)
-		} else if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		} else if r == '\'' || r == '’' {
-			b.WriteRune('\'')
-		} else {
-			b.WriteRune(' ')
-		}
-	}
-	words := strings.Fields(b.String())
-	if len(words) > 1 && slices.Contains(articles, words[0]) {
-		words = words[1:]
-	}
-	if len(words) > 0 && strings.HasPrefix(words[0], "l'") && len(words[0]) > 2 {
-		words[0] = words[0][2:]
-	}
-	return strings.ReplaceAll(strings.Join(words, " "), "'", "")
-}
-
-var accents = map[rune]string{}
-
-func init() {
-	for base, marked := range map[string]string{
-		"a": "àáâãäåā", "c": "çćč", "e": "èéêëēė", "i": "ìíîïī", "n": "ñń", "o": "òóôõöøō",
-		"u": "ùúûüū", "y": "ýÿ", "s": "śšß", "z": "źżž", "l": "ł", "ae": "æ", "oe": "œ",
-	} {
-		for _, r := range marked {
-			accents[r] = base
-		}
-	}
-	accents['ß'] = "ss"
-	accents['·'] = "" // Catalan l·l
+	return best
 }

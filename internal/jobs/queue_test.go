@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -189,5 +190,36 @@ func TestRetryDelay(t *testing.T) {
 	}
 	if retryDelay(1) != time.Minute || retryDelay(20) != 24*time.Hour {
 		t.Error(retryDelay(1), retryDelay(20))
+	}
+}
+
+func TestEnqueueWhileRunStarts(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const n = 20
+	done := make(chan struct{}, n)
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
+		"ok": func(context.Context, json.RawMessage) error {
+			done <- struct{}{}
+			return nil
+		},
+	}}
+	for i := range n {
+		go func() {
+			q.poke() // what Enqueue does last, without the database ordering it after Run's start
+			if err := q.Enqueue(ctx, "ok", fmt.Sprint(i), nil, time.Time{}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	go r.Run(ctx)
+	for range n {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a job enqueued while the runner started was left waiting")
+		}
 	}
 }

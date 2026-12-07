@@ -50,7 +50,7 @@ funneled, and the app's node never has the `funnel` attribute: the
 tailnet policy gives it to `tag:butaca-mcp` only.
 
 Why a second node rather than Funnel on port 8443 of the app's: `../decisions.md`,
-"Remote MCP through a Funnel node, Butaca as its own OAuth server".
+"Remote MCP: a Funnel node of its own, Butaca as the OAuth server".
 
 **Transport: Streamable HTTP, stateless.** Each `POST /mcp` carries one
 JSON-RPC message and gets `application/json` (or 202 for
