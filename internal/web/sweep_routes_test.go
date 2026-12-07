@@ -207,8 +207,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /inbox/series/{id}/track", ids: seriesNext, form: "then=backlog"},
 	{pattern: "POST /inbox/series/{id}/skip", ids: ownSeries},
 	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
-	{pattern: "POST /steam/{app}/track", ids: steamApp, form: "then=start"},
-	{pattern: "POST /steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
+	{pattern: "POST /inbox/steam/{app}/track", ids: steamApp, form: "then=start"},
+	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
 
 	{pattern: "GET /export/{format}", ids: `SELECT 'json' AS format WHERE ?1`, leaks: "the export is the user's rows, keys and all"},
 

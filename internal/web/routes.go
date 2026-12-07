@@ -132,8 +132,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /inbox/series/{id}/track", s.inboxSeriesTrack)
 	mux.HandleFunc("POST /inbox/series/{id}/skip", s.inboxSeriesSkip)
 	mux.HandleFunc("POST /inbox/series/{id}/unfollow", s.inboxSeriesUnfollow)
-	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
-	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
+	mux.HandleFunc("POST /inbox/steam/{app}/track", s.steamTrack)
+	mux.HandleFunc("POST /inbox/steam/{app}/ignore", s.steamIgnore)
 
 	mux.HandleFunc("GET /export/{format}", s.export)
 
