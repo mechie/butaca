@@ -19,23 +19,23 @@ What it does:
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
   Podcast Index, BoardGameGeek (board games). A slow background sweep
-  keeps anime and TV shows' seasons up to date. Wikidata links anime
-  to TMDB, so a TMDB link or search hit for an anime finds the AniList
-  show, and an anime added or matched from TMDB is moved to AniList
-  (or reviewed when its seasons don't line up). A wrong match is fixed
+  keeps anime and TV shows' seasons, and book and film series, up to
+  date. Wikidata links anime to TMDB, so a TMDB link or search hit for an
+  anime finds the AniList show, and an anime added or matched from TMDB
+  is moved to AniList (or reviewed when its seasons don't line up). A wrong match is fixed
   from the item's menu, by search or a pasted link; the same menu
   refreshes a title from its source, keeping what the source no longer
   sends. Titles added by hand take an uploaded cover.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
-- **Imports**: podcast history from AntennaPod (and, once, a history
-  kept in Google Keep), matched to providers afterwards through a review
-  queue, then quick-rating mode to backfill scores one card at a time
+- **Imports**: podcast history from AntennaPod, matched to providers
+  afterwards through a review queue, then quick-rating mode to backfill scores one card at a time
   (with games' completion and books' format); a Steam sync, with an
   inbox for picking which owned games to track and hours that follow
   Steam.
-- **Inbox**: new seasons of shows you'd finished, and Steam games you
-  played but don't track yet, to start, log, put on the backlog or skip.
+- **Inbox**: new seasons of shows you'd finished, new entries in series
+  you follow, and Steam games you played but don't track yet, to start,
+  log, put on the backlog or skip.
 - **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
   review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
@@ -46,7 +46,8 @@ What it does:
 - **Looks**: light and dark themes (Settings → Appearance, or the
   device's), with each title's cover tinting its page.
 
-Not yet: Catalan descriptions, a CSV import.
+Not yet: Catalan descriptions, a CSV import of the export, logging while
+offline, purging the Trash.
 
 ## Commands
 
@@ -136,13 +137,9 @@ cloud. The app itself is never public. Design and threat model:
 - **Tools**: `search_library`, `entry`, `year_summary`, `person` and
   `backlog`, as above. No `query` and no `schema`: raw SQL reads the whole
   file, every user's rows.
-- **Tokens**: access tokens last an hour; refresh tokens rotate on each
-  use, and a reused one revokes its connection. A connection ends after
-  30 days unused or 90 days after consent (then connect again). Tokens are
-  stored only as hashes.
-- **Limits**: 60 requests a minute per connection, 120 per user, one at a
-  time per user and two overall, 10 s per tool call; registrations (10 an
-  hour) and token requests (60 a minute) are capped overall.
+- **Tokens and limits**: a connection ends after 30 days unused or 90
+  days after consent (then connect again); token lifetimes and rate
+  limits are in [`docs/research/mcp.md`](docs/research/mcp.md).
 - **Operator**: `butaca mcp grants` lists every user's connections,
   `butaca mcp revoke ID` ends one.
 
@@ -354,99 +351,22 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Last done 2026-12-06 on a live Docker Desktop (WSL2) deployment, behind
-its Tailscale sidecar: stop, `docker compose run --rm --no-deps butaca
-snapshot` (with the app stopped, nothing written afterwards is lost),
-`restore` that file, start. Every table's row count and the export
-(apart from `exported_at`) matched the database it replaced. Repeat it
-after changes to the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
-the same steps on the demo library with every test run (the nightly
-job's snapshot, a later change, a lost cover, `restore`) and checks the
-export, every table's rows, the covers and old URLs come back exactly;
-what it can't cover is the deployment: volumes, owners and the image.
+Repeat it after changes to the deployment or to snapshots: stop the app,
+`docker compose run --rm --no-deps butaca snapshot` (with the app
+stopped, nothing written afterwards is lost), `restore` that file, start,
+and check every table's row count and the export (apart from
+`exported_at`) match the database it replaced. `TestRestoreDrill`
+(`cmd/butaca`) runs the same steps on the demo library with every test
+run (the nightly job's snapshot, a later change, a lost cover,
+`restore`) and checks the export, every table's rows, the covers and old
+URLs come back exactly; what it can't cover is the deployment: volumes,
+owners and the image.
 
 ## Development
 
-Go 1.27 and `make`. No CGO, no Node, no frontend build step.
-
-```
-make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
-make e2e     # the same for e2e/, then the browser tests
-make demo    # the app on an invented sample library, at http://127.0.0.1:8080
-make qa      # screenshots of every page, in four setups, into qa-shots/
-make cover   # coverage of the unit and browser tests together, into coverage/
-make fuzz    # each fuzz target for FUZZTIME (default 1m)
-```
-
-`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
-in the environment, calls each real provider once or twice to check its
-API still matches the fixtures; it never runs in CI.
-
-Run `make check` before a PR, and `make e2e` too when it touches the UI.
-CI runs the same targets; the `Makefile` has the commands and
-`tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
-the race detector with the flags that keep it fast. govulncheck also runs
-daily on its own (`.github/workflows/security.yml`), `make fuzz` weekly
-(`fuzz.yml`) over the parsers of outside input (`Fuzz*` tests; a failing input lands in
-the package's `testdata/fuzz/`, to commit with the fix), and Dependabot
-watches Go modules, Actions and images; see `SECURITY.md`. Tests never
-touch the network.
-
-Browser tests live in `e2e/`, a separate module. They build the app, run
-it on scratch data, and tap through the core flows in headless Chrome at
-phone size. `make e2e` runs `e2e/getchrome.sh`, which fetches the pinned
-Chrome for Testing headless shell that CI uses too (version and checksum
-at the script's top), plus any missing libraries, into
-`~/.cache/butaca-e2e` (no root).
-The tests use `BUTACA_E2E_CHROME`, else that copy, else Chrome or Chromium
-on `PATH`, and skip when none is found (CI fails instead). Chrome runs
-sandboxed unless `CI` or `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test
-saves a screenshot and the page's HTML under
-`$BUTACA_E2E_ARTIFACTS` (default: the temp dir's `butaca-e2e-artifacts`);
-CI uploads them. No test reaches a real provider: the keyless ones (Open
-Library, AniList) point at a closed local port unless a test starts a fake.
-
-`internal/demo` seeds an invented library that exercises every feature
-(provider works in each provider's own shape, history in every state,
-imports with the review queue, generated stand-in covers), with dates
-relative to today; `features` in `demo_test.go` lists what it must show.
-`cmd/butaca-demo` serves it behind the header-adding proxy `make demo`
-uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
-there, follows links until it has reached every GET route in
-`internal/web/routes.go` (or `tourSkip`), and fails on errors, sideways
-scrolling, unlabelled fields, images without alt text, pages without an
-`h1`, and tap targets under 44px (counting the hit areas in `app.css`,
-"Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also
-saves screenshots of each page per setup, and `report.txt`.
-
-Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
-hardening, migrations, change-log triggers, snapshots, restore),
-`internal/db/migrations` (numbered SQL files, embedded; what they define
-is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
-(every read and write the app makes, scoped to the signed-in user),
-`internal/fuzzy` (partial dates), `internal/markdown` (the Markdown notes are shown in), `internal/demo` (the sample library), `internal/rank` (backlog and year-ranking sort keys),
-`internal/i18n` (English and Catalan message catalogs and date/number
-formats; every UI string goes through it),
-`internal/provider` (the shared client every provider call goes through:
-pacing, backoff, circuit breaker, response cache) with one package per
-provider, `internal/covers` (cover downloads from allow-listed hosts, shrunk), `internal/web` (handlers, middleware,
-templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
-`internal/refresh` (background refreshes and cover retries),
-`internal/match` (matching imported works to providers),
-`internal/titles` (how titles and names are folded to be compared),
-`internal/antennapod` (reads AntennaPod backups),
-`internal/steamsync` (the Steam sync), `internal/sharelink` (what a
-shared link points at), `internal/export` (one user's data as JSON or
-CSV), `internal/mcp` (the MCP server), `internal/oauth` and
-`internal/remote` (remote MCP's OAuth server and public listener),
-`internal/pid` (the opaque row IDs in URLs).
-
-Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
-Each runs in its own transaction along with its `schema_migrations` row. A
-binary refuses to start on a database migrated by a newer version.
-`internal/db/testdata/upgrade/` holds the demo library at each schema
-version from 13 on; `TestUpgrades` migrates each to the newest schema and
-checks no row or exported value was lost.
+Go 1.27 and `make`; `make check` runs every check CI does. Tests, the
+demo library, migrations and which package holds what:
+[`docs/development.md`](docs/development.md).
 
 ## Dependencies
 
