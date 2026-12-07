@@ -27,6 +27,8 @@ func TestSimilar(t *testing.T) {
 	add("movie", "Die Hard", "")
 	add("game", "Final Fantasy VII", "")
 	add("game", "Final Fantasy XIV", "")
+	add("movie", "Rocky III", "")
+	add("movie", "Rocky 3: Redux", "")
 	similar := func(typ, q string) []string {
 		t.Helper()
 		es, err := s.Similar(ctx, u, typ, q, 10)
@@ -55,6 +57,8 @@ func TestSimilar(t *testing.T) {
 		{"game", "xiv", []string{"Final Fantasy XIV"}},
 		{"game", "final fantasy 7", []string{"Final Fantasy VII"}},
 		{"game", "final fantasy 14", []string{"Final Fantasy XIV"}},
+		{"movie", "rocky 3", []string{"Rocky III", "Rocky 3: Redux"}},
+		{"movie", "rocky iii", []string{"Rocky III", "Rocky 3: Redux"}},
 		{"movie", "gl", nil},
 		{"movie", "Lantern", nil},
 	} {
