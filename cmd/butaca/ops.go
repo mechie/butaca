@@ -63,12 +63,9 @@ func migrate(ctx context.Context, cfg config, log *slog.Logger, stdout io.Writer
 }
 
 func snapshot(ctx context.Context, cfg config, stdout io.Writer) error {
-	// Open would create a missing database; a snapshot of nothing is a
-	// mistake (wrong BUTACA_DATA_DIR), not a backup.
-	if _, err := os.Stat(cfg.dbPath()); err != nil {
-		return err
-	}
-	d, err := db.Open(ctx, cfg.dbPath())
+	// A snapshot of nothing is a mistake (wrong BUTACA_DATA_DIR), not a
+	// backup.
+	d, err := openExisting(ctx, cfg.dbPath())
 	if err != nil {
 		return err
 	}
@@ -84,6 +81,15 @@ func snapshot(ctx context.Context, cfg config, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "pruned", p)
 	}
 	return err
+}
+
+// openExisting opens the database at path, which db.Open would create if
+// it were missing.
+func openExisting(ctx context.Context, path string) (*sql.DB, error) {
+	if _, err := os.Stat(path); err != nil { // #nosec G703 -- the operator's own flag or config
+		return nil, err
+	}
+	return db.Open(ctx, path)
 }
 
 func restore(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {

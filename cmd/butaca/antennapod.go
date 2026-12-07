@@ -8,7 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -164,10 +164,10 @@ func antennapodRollback(ctx context.Context, cfg config, login string, stdout io
 // openForImport opens the database for an import, refusing one that
 // needs migrating, and snapshots it first unless dry.
 func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) (*sql.DB, error) {
-	if _, err := os.Stat(cfg.dbPath()); err != nil {
+	d, err := openExisting(ctx, cfg.dbPath())
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no database (run butaca migrate first): %w", err)
 	}
-	d, err := db.Open(ctx, cfg.dbPath())
 	if err != nil {
 		return nil, err
 	}
