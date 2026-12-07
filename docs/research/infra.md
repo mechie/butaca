@@ -60,7 +60,7 @@ encoded (the app decodes them).
   JSON, `VACUUM INTO`, read-only connections, concurrent writers with
   `_txlock=immediate` + `busy_timeout`, arm64 cross-compile with
   `CGO_ENABLED=0`). ncruces won on a smaller dependency tree and a clean
-  per-connection init hook; the decision is "SQLite driver =
+  per-connection init hook; the decision is "SQLite through
   ncruces/go-sqlite3" in `../decisions.md`.
 - **Found in the spike:** `mode=ro` + `query_only=1` still permits
   `ATTACH DATABASE`, which can create files and read other databases.

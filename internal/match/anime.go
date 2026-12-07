@@ -25,7 +25,7 @@ import (
 // seasons, numbered as the lists had them, onto the chain's (MapSeasons).
 // The job accepts an unambiguous mapping on its own; otherwise the
 // proposal waits in review, where the user corrects it. See
-// docs/decisions.md, "Matching anime".
+// docs/decisions.md, "Anime comes from AniList".
 
 // Job kinds.
 const (

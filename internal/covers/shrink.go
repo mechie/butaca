@@ -18,8 +18,8 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// Sizes covers are shrunk to (decision "Covers are shrunk to the sizes
-// pages show"). The cover is shown 7rem wide (.item .cover), the
+// Sizes covers are shrunk to (decision "Covers: small files, decoded
+// within a budget"). The cover is shown 7rem wide (.item .cover), the
 // thumbnail 3rem×4.5rem cropped to fill (.card .thumb); both have room
 // for 3× screens and larger text.
 const (
@@ -27,7 +27,7 @@ const (
 	thumbWidth, thumbHeight = 160, 240
 	jpegQuality             = 80
 	// maxPixels bounds the time an image can take, maxDecodedBytes the
-	// memory (decision "Cover decoding fits the container's memory").
+	// memory (same decision).
 	maxPixels       = 40_000_000
 	maxDecodedBytes = 44 << 20
 	// reduceTo is the longest side at which scaling starts; see reduce.
