@@ -13,12 +13,9 @@ this repo.
 v0.1.0 is the first release in daily use: the owner's history is
 imported and Butaca is their only library, so changes to the schema or to
 imported data must keep it intact (`TestUpgrades`, the restore drill).
-The spec's milestones M0–M4 are built, and most of M5 and M6: `README.md`
-lists what the app does and which package holds what. Not built yet:
-Catalan descriptions (titles are: `works.titles`, decision "Catalan
-titles from TMDB"), a CSV import of the export, offline
-capture. Remote MCP is built and opt-in but not deployed
-(`docs/research/mcp.md`).
+`README.md` lists what the app does and what isn't built yet;
+`docs/development.md` has the checks, the tests and which package holds
+what.
 
 Where things live that the package names don't say:
 
@@ -62,7 +59,7 @@ components rather than new styles.
 - `docs/schema.md`: the tables and views in plain words, with example
   queries. Keep it in step with the migrations (a test runs its examples).
 - `docs/research/providers.md`: metadata providers' limits, terms and the
-  request budgets Butaca uses (needed from M2).
+  request budgets Butaca uses.
 - `docs/research/infra.md`: why the deployment, storage and SQLite driver
   look the way they do.
 
