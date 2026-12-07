@@ -29,7 +29,6 @@ var en = map[string]string{
 	"action.log":            "Log",
 	"action.log_it":         "Log it",
 	"action.pause":          "Pause",
-	"action.change":         "Change",
 	"action.resume":         "Resume",
 	"action.start_again":    "Start again",
 	"action.log_another":    "Log another",
@@ -217,7 +216,6 @@ var en = map[string]string{
 	"seasons.walking":       "Finding the other seasons on AniList…",
 	"seasons.progress":      "%d/%d seasons",
 
-	"passes.title":              "History",
 	"action.add_plus":           "+ Add",
 	"activity.add_chip":         "+ Year",
 	"recommendations.add_chip":  "+ Recommended by",
@@ -324,7 +322,6 @@ var en = map[string]string{
 
 	"finish.title":         "Finished",
 	"finish.pick_score":    "How was it?",
-	"finish.no_score":      "No score",
 	"finish.no_score_long": "Save without a score",
 	"finish.date":          "Finished on",
 	"finish.hours":         "Hours",
@@ -363,7 +360,6 @@ var en = map[string]string{
 	"rate.none":            "Nothing finished matches these filters.",
 	"rate.rescore":         "Include scored",
 	"rate.unscored_only":   "Unscored",
-	"rate.start":           "Rate them",
 	"rate.year_link":       "Rate this year",
 
 	"share.title":               "Shared link",
@@ -371,11 +367,9 @@ var en = map[string]string{
 	"share.open":                "Open it",
 	"share.save_recommendation": "Save the recommendation",
 	"share.not_this":            "Not this one? Search",
-	"share.from":                "Shared:",
 	"share.pick":                "This one",
 
 	"recommendations.title":          "Recommended by",
-	"recommendations.add":            "Add a recommendation",
 	"recommendations.people":         "People",
 	"recommendations.free_text":      "Or something else",
 	"recommendations.free_text_hint": "a podcast, an award…",
@@ -404,7 +398,6 @@ var en = map[string]string{
 	"tags.placeholder":           "New tag",
 
 	"activity.title": "Also counted in",
-	"activity.add":   "Add a date",
 	"activity.date":  "When",
 
 	"library.title":            "Library",
@@ -428,9 +421,6 @@ var en = map[string]string{
 	"library.repeated":         "Consumed more than once",
 	"library.open_seasons":     "A season started but not finished",
 	"library.sort":             "Sort by",
-	"library.order":            "Order",
-	"library.desc":             "Highest / newest first",
-	"library.asc":              "Lowest / oldest first",
 	"library.count.one":        "%d title",
 	"library.count.other":      "%d titles",
 	"library.show.one":         "Show %d title",
@@ -912,7 +902,6 @@ var en = map[string]string{
 	// Whole-show passes
 	"whole.watched.one":   "Watched once",
 	"whole.watched.other": "Watched %d×",
-	"whole.span":          "%s – %s",
 	"split.title":         "Split into seasons",
 	"split.which":         "Which seasons did this watch cover?",
 	"split.hint":          "Each season you pick gets its own pass with these dates, score, companions and notes.",

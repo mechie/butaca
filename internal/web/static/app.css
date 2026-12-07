@@ -691,7 +691,6 @@ html.more-js .pager [rel=prev] { display: none; }
 svg.art { display: block; max-width: 100%; height: auto; }
 .art .f-accent { fill: var(--accent); }
 .art .s-accent { stroke: var(--accent); }
-.art .f-accent-fg { fill: var(--accent-fg); }
 .art .s-accent-fg { stroke: var(--accent-fg); }
 .art .f-bg { fill: var(--bg); }
 .art .s-bg { stroke: var(--bg); }
@@ -729,9 +728,9 @@ svg.art { display: block; max-width: 100%; height: auto; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a, .results .meta a,
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -815,8 +814,6 @@ span.thumb:not(.ph, .pic) { background: var(--bg); box-shadow: inset 0 0 0 1px v
 .score.add { color: var(--accent); }
 .score.add svg.icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .rank { font-size: 0.8125rem; font-weight: 700; color: var(--muted); min-width: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
-.group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: var(--s-7) 0 var(--s-3); }
-.group-head h2 { margin: 0; }
 /* A row that can be dragged (app.js adds the handle) keeps its handle in
    a column of its own, down the row's whole height, so a thumb finds it
    without landing on the title. */
@@ -873,7 +870,6 @@ button, .button {
 button.primary, .button.primary { min-height: 48px; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
 button.soft, .button.soft { border-color: transparent; background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 700; }
 button.danger, .button.danger { color: var(--danger); }
-button.secondary { color: var(--muted); }
 button.link, .button.link { border-color: transparent; padding: 0 var(--s-2); text-decoration: underline; text-underline-offset: 3px; }
 button.small, .button.small { min-height: 34px; padding: 0 var(--s-3); font-size: 0.8125rem; }
 button[disabled] { opacity: 0.4; cursor: default; }
@@ -938,7 +934,6 @@ nav.tabs { view-transition-name: tabs; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
 .actions form { display: inline; margin: 0; }
 .row > .actions { margin: var(--s-2) 0 0; }
-.edit-bar { padding: var(--s-2); border: 1px dashed var(--line-strong); border-radius: var(--r-lg); }
 
 form.stack, .stack, form.group { display: flex; flex-direction: column; gap: var(--s-5); }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; font-weight: 600; }
@@ -1142,11 +1137,6 @@ dl.hints dd { margin: 0; overflow-wrap: anywhere; }
 .shared-link { overflow-wrap: anywhere; }
 
 /* Covers, served from Butaca's own disk. */
-/* A card's picture, or an empty frame, in a column of its own, so its
-   title, details and buttons line up however long the title. */
-.card.pictured { display: grid; grid-template-columns: 3rem minmax(0, 1fr); column-gap: 0.75rem; align-items: start; }
-.card.pictured > * { grid-column: 2; order: 0; }
-.card.pictured > .thumb { grid-column: 1; grid-row: 1 / span 3; display: block; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: var(--r-xs); background: var(--surface); }
 .item::after { content: ""; display: block; clear: both; }
 .results .overview { margin: 0.2rem 0; font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
