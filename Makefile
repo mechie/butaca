@@ -44,7 +44,10 @@ fuzz:
 		done; \
 	done
 
+# No tracked file over 1 MB: a build output or dump swept in with the
+# sources (the largest real one is about 100 KB).
 lint:
+	test -z "$$(git ls-files -z | xargs -0 du -k | awk '$$1 > 1024' | tee /dev/stderr)"
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
 	go mod tidy -diff
 	cd tools && go mod tidy -diff

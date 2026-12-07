@@ -2,3 +2,8 @@
 private/
 qa-shots/
 coverage/
+/butaca
+/butaca-demo
+/cmd/butaca/butaca
+/cmd/butaca-demo/butaca-demo
+*.exe
