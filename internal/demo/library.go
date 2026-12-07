@@ -440,7 +440,8 @@ func (sd *seeder) games() {
 	sd.pass(tide, store.PassInput{Status: "done", Started: sd.day(290), Finished: sd.day(245), Score: 8, Completion: "beaten", Hours: 25.5, Platform: "Switch"})
 	lantern, _ := sd.catalog(igdbGame{ID: 9910003, Name: "Lantern Market", Released: fmt.Sprintf("%d-02-02", y(1)), Steam: 3910003,
 		Platforms: [][2]string{pc}, Summary: "Run a night market stall in a city of paper lanterns."}.work(), false)
-	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC"})
+	// Under way with someone, and scored already: the done sheet shows both.
+	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC", Score: 8, Companions: []string{"Alex"}})
 	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
 		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
 	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Platform: "PC"})

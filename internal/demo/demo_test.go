@@ -160,6 +160,8 @@ var features = []struct{ name, query string }{
 		JOIN works w ON w.id = cw.work_id WHERE c.external_ids ->> '$.tmdb_collection' IS NOT NULL AND w.release_date > date('now')`},
 	// Passes.
 	{"a pass in progress", `SELECT count(*) FROM v_passes WHERE status = 'in_progress' AND NOT ongoing`},
+	{"a pass in progress with a companion and a score (the done sheet shows them)", `SELECT count(*) FROM v_passes p
+		WHERE status = 'in_progress' AND score IS NOT NULL AND EXISTS (SELECT 1 FROM pass_people pp WHERE pp.pass_id = p.id)`},
 	{"an ongoing pass", `SELECT count(*) FROM v_passes WHERE ongoing`},
 	{"a paused pass", `SELECT count(*) FROM v_passes WHERE status = 'paused'`},
 	{"more stalled passes than Stats lists at first", `SELECT count(*) >= 5 FROM v_passes WHERE status = 'paused' AND CAST(substr(started, 1, 4) AS INT) <= (SELECT max(CAST(substr(started, 1, 4) AS INT)) FROM v_passes) - 3`},

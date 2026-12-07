@@ -1,6 +1,9 @@
 {{define "content"}}
-{{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}
+{{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}{{$score := .Form.Get "score"}}
 <form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" data-task="page" aria-labelledby="done-title">
+  {{/* Enter in a field saves the sheet as it shows, score included, not
+     with the first score button. */}}
+  <button hidden tabindex="-1" aria-hidden="true"></button>
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="sheet-head">
     {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
@@ -19,26 +22,19 @@
     <label class="field-chip add">{{icon "people"}}<span class="sr">{{t "finish.with_label"}}</span>
       <input name="with" list="people" data-people="with" value="{{.Form.Get "with"}}" placeholder="{{t "finish.with"}}" autocomplete="off"></label>
   </div>
-  {{if eq $type "game"}}{{$cur := .Form.Get "completion"}}
-  <fieldset class="chips">
-    <legend class="label">{{t "pass.completion"}}</legend>
-    {{range .Data.Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
-  </fieldset>
-  {{else if eq $type "book"}}{{$cur := .Form.Get "format"}}
-  <fieldset class="chips">
-    <legend class="label">{{t "pass.format"}}</legend>
-    {{range .Data.Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
-  </fieldset>
+  {{if eq $type "game"}}{{template "completion_chips" dict "Completions" .Data.Completions "Cur" (.Form.Get "completion")}}
+  {{else if eq $type "book"}}{{template "format_chips" dict "Formats" .Data.Formats "Form" .Form "Invalid" (eq .Field "format")}}
   {{end}}
   <label><span class="label">{{t "pass.notes"}}</span>
     <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">
-      {{range seq 1 10}}<button name="score" value="{{.}}">{{.}}</button>{{end}}
+      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq (printf "%d" .) $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
     </div>
   </fieldset>
   <button name="score" value="0" class="link">{{t "finish.no_score_long"}}</button>
+  <a class="button link" href="/passes/{{pid $p.ID}}/edit{{with .Data.Back}}?back={{.}}{{end}}">{{t "finish.all_details"}} ›</a>
 </form>
 {{template "people_list" .Data.People}}
 {{end}}

@@ -465,6 +465,38 @@ func TestBadHours(t *testing.T) {
 	contains(t, "hours saved", c.get(e), "4.5 h")
 }
 
+// The done sheet shows the pass as it is, and saves what it shows as it
+// shows it.
+func TestDoneSheet(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "10", "started_d", "20",
+		"companions", "Sam", "score", "7", "hours", "3", "completion", "beaten", "platform", "PC"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	edit := strings.TrimSuffix(finish, "/finish") + "/edit"
+	contains(t, "done sheet", c.get(finish+"?back=/"), `data-people="with" value="Sam"`, `value="7" aria-pressed="true"`,
+		`placeholder="Hours" value="3"`, `name="completion" value="beaten" checked`, `name="completion" value=""`,
+		`href="`+edit+`?back=%2f"`)
+
+	w := c.req(http.MethodPost, finish, form("finished", "2026-10-19", "score", "8"))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("finish before the start: %d", w.Code)
+	}
+	contains(t, "finish before the start", w.Body.String(), "It can&#39;t finish before it started.", `class="field-chip invalid"`)
+
+	// Its toast says who with and the score.
+	w = c.req(http.MethodPost, finish, form("finished", "2026-10-24", "with", "Sam, Jordan", "score", "7"))
+	if v := toastValues(t, w); v.Get("m") != "toast.done" || v.Get("s") != "with Sam and Jordan · 7" {
+		t.Errorf("done toast %v", v)
+	}
+	// Sam taken off, hours and completion cleared; the score tapped again.
+	c.post(finish, form("finished", "2026-10-24", "with", "", "hours", "", "completion", "", "notes", "", "score", "7"))
+	item := c.get(e)
+	contains(t, "after the done sheet", item, ">7<", "PC", "20 Oct 2026 – 24 Oct 2026")
+	lacks(t, "after the done sheet", item, ">Sam<", "3 h", "Beaten")
+}
+
 // Notes show their Markdown, escape everything else, and are capped by
 // characters, not bytes.
 func TestNotes(t *testing.T) {

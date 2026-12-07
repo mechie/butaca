@@ -135,6 +135,34 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	}
 }
 
+// The done sheet shows who it's with: a score keeps them, and taking
+// one off takes them off the pass.
+func TestDoneSheetCompanions(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Saltwater Static", "start", "")
+	s.typeIn(`input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	const chip = `.sheet .person-chip`
+	first := `article.pass:first-of-type`
+
+	s.tap(topDone)
+	s.wantText(chip, "Alex")
+	s.tapToLoad(`.sheet button[name=score][value="8"]`)
+	s.wantContains(`[data-toast]`, "with Alex · 8")
+	s.wantText(first+` .people`, "With Alex")
+
+	s.tapToLoad(startLink)
+	s.typeIn(`input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	s.tap(topDone)
+	s.wantText(chip, "Alex")
+	s.tap(chip + ` button.x`)
+	s.tapToLoad(`.sheet button[name=score][value="7"]`)
+	if n := s.count(first + ` .people`); n != 0 {
+		t.Errorf("the companion taken off on the done sheet is still on the pass")
+	}
+}
+
 func TestHomeQuickDone(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Saltwater Static", "start", "")
