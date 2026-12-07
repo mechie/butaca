@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -311,32 +312,32 @@ func likePattern(s string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 }
 
-// rows runs a query and returns its rows with every value as text, ""
+// eachRow runs a query and calls fn with each row's values as text, ""
 // for NULL.
-func (l *Library) rows(ctx context.Context, q string, args ...any) ([][]string, error) {
-	rs, err := l.DB.QueryContext(ctx, q, args...)
+func eachRow(ctx context.Context, d *sql.DB, q string, args []any, fn func(cols, row []string) error) error {
+	rs, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rs.Close()
 	cols, err := rs.Columns()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out [][]string
 	vals := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
+	row := make([]string, len(cols))
 	for rs.Next() {
 		if err := rs.Scan(ptrs...); err != nil {
-			return nil, err
+			return err
 		}
-		row := make([]string, len(cols))
 		for i, v := range vals {
 			switch v := v.(type) {
 			case nil:
+				row[i] = ""
 			case []byte:
 				row[i] = string(v)
 			case string:
@@ -345,9 +346,55 @@ func (l *Library) rows(ctx context.Context, q string, args ...any) ([][]string, 
 				row[i] = db.CellText(v)
 			}
 		}
-		out = append(out, row)
+		if err := fn(cols, row); err != nil {
+			return err
+		}
 	}
-	return out, rs.Err()
+	return rs.Err()
+}
+
+// scan runs a query and reads each row into a T, a struct of string
+// fields named after the columns (EntryID for entry_id). A column
+// without a field, or a field without a column, is an error, so a
+// changed SELECT can't mislabel what a tool shows.
+func scan[T any](ctx context.Context, d *sql.DB, q string, args ...any) ([]T, error) {
+	typ := reflect.TypeFor[T]()
+	var out []T
+	var fields []int
+	err := eachRow(ctx, d, q, args, func(cols, row []string) error {
+		if fields == nil {
+			if len(cols) != typ.NumField() {
+				return fmt.Errorf("%s has %d fields for %d columns", typ, typ.NumField(), len(cols))
+			}
+			for _, c := range cols {
+				f, ok := typ.FieldByNameFunc(func(name string) bool {
+					return strings.EqualFold(name, strings.ReplaceAll(c, "_", ""))
+				})
+				if !ok || slices.Contains(fields, f.Index[0]) {
+					return fmt.Errorf("%s has no field for column %s", typ, c)
+				}
+				fields = append(fields, f.Index[0])
+			}
+		}
+		var r T
+		v := reflect.ValueOf(&r).Elem()
+		for i, s := range row {
+			v.Field(fields[i]).SetString(s)
+		}
+		out = append(out, r)
+		return nil
+	})
+	return out, err
+}
+
+// column runs a one-column query and returns its values.
+func column(ctx context.Context, d *sql.DB, q string, args ...any) ([]string, error) {
+	var out []string
+	err := eachRow(ctx, d, q, args, func(_, row []string) error {
+		out = append(out, row[0])
+		return nil
+	})
+	return out, err
 }
 
 // table writes rows as tab-separated lines under a header, with newlines
@@ -457,9 +504,13 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	case "added":
 		order = "l.added_at DESC, l.entry_id DESC"
 	}
-	rows, err := l.rows(ctx, `
-		SELECT l.entry_id, `+l.title()+`, l.type, l.release_year, l.status, l.ongoing, l.score,
-		       l.first_year, l.last_year, l.in_backlog, count(*) OVER ()
+	type row struct {
+		EntryID, Title, Type, ReleaseYear, Status, Ongoing, Score string
+		FirstYear, LastYear, InBacklog, Total                     string
+	}
+	rows, err := scan[row](ctx, l.DB, `
+		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.release_year, l.status, l.ongoing, l.score,
+		       l.first_year, l.last_year, l.in_backlog, count(*) OVER () AS total
 		FROM v_library l
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY `+order+`
@@ -473,14 +524,14 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	out := make([][]string, len(rows))
 	for i, r := range rows {
 		backlog := ""
-		if r[9] == "1" {
+		if r.InBacklog == "1" {
 			backlog = "yes"
 		}
-		out[i] = []string{l.shown(r[0]), r[1], r[2], r[3], status(r[4], r[5]), r[6], span(r[7], r[8]), backlog}
+		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog}
 	}
 	var b strings.Builder
 	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog"}, out)
-	footer(&b, len(rows), rows[0][10], "entries")
+	footer(&b, len(rows), rows[0].Total, "entries")
 	return b.String(), nil
 }
 
@@ -508,19 +559,25 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 			return "", err
 		}
 	}
-	cols := `l.entry_id, ` + l.title() + `, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
-		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id, substr(l.added_at, 1, 10), l.title`
-	var rows [][]string
+	type row struct {
+		EntryID, Title, Type, ReleaseYear, OriginalTitle, Status, Ongoing, Score string
+		PassCount, SeasonsTotal, SeasonsDone, InBacklog, Notes, Tags, WorkID     string
+		Added, CanonicalTitle                                                    string
+	}
+	cols := `l.entry_id, ` + l.title() + ` AS title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
+		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id,
+		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title`
+	var rows []row
 	var err error
 	switch t := strings.TrimSpace(a.Title); {
 	case entryID != 0:
-		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
+		rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
 	case t != "":
-		rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+		rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
 			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
 			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t)
 		if err == nil && len(rows) == 0 {
-			rows, err = l.rows(ctx, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+			rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
 				AND `+titleLike+`
 				ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t), likePattern(t))
 		}
@@ -538,7 +595,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		b.WriteString("Several entries match; call entry again with an id.\n")
 		out := make([][]string, 0, len(rows))
 		for _, r := range rows[:min(len(rows), 20)] {
-			out = append(out, []string{l.shown(r[0]), r[1], r[2], r[3]})
+			out = append(out, []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear})
 		}
 		table(&b, []string{"entry", "title", "type", "released"}, out)
 		if len(rows) > 20 {
@@ -547,11 +604,11 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		return b.String(), nil
 	}
 	e := rows[0]
-	id := e[0]
+	id := e.EntryID
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s (%s", db.CellText(e[1]), e[2])
-	if e[3] != "" {
-		fmt.Fprintf(&b, ", %s", e[3])
+	fmt.Fprintf(&b, "%s (%s", db.CellText(e.Title), e.Type)
+	if e.ReleaseYear != "" {
+		fmt.Fprintf(&b, ", %s", e.ReleaseYear)
 	}
 	fmt.Fprintf(&b, "), entry %s\n", l.shown(id))
 	line := func(k, v string) {
@@ -559,25 +616,25 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 			fmt.Fprintf(&b, "%s: %s\n", k, db.CellText(v))
 		}
 	}
-	if e[16] != e[1] {
-		line("title in English", e[16]) // the canonical one, when another is shown
+	if e.CanonicalTitle != e.Title {
+		line("title in English", e.CanonicalTitle) // the canonical one, when another is shown
 	}
-	line("original title", e[4])
-	line("status", status(e[5], e[6]))
-	line("score", e[7])
-	line("passes", e[8])
-	if e[9] != "" && e[9] != "0" {
-		line("seasons done", e[10]+" of "+e[9])
+	line("original title", e.OriginalTitle)
+	line("status", status(e.Status, e.Ongoing))
+	line("score", e.Score)
+	line("passes", e.PassCount)
+	if e.SeasonsTotal != "" && e.SeasonsTotal != "0" {
+		line("seasons done", e.SeasonsDone+" of "+e.SeasonsTotal)
 	}
-	if e[11] == "1" {
+	if e.InBacklog == "1" {
 		line("in backlog", "yes")
 	}
-	line("added", e[15])
-	line("tags", e[13])
-	line("notes", cut(e[12], maxNotes))
+	line("added", e.Added)
+	line("tags", e.Tags)
+	line("notes", cut(e.Notes, maxNotes))
 
-	recs, err := l.rows(ctx, `
-		SELECT coalesce(pe.name, r.free_text, '?'), r.date, r.note
+	recs, err := scan[struct{ Name, Date, Note string }](ctx, l.DB, `
+		SELECT coalesce(pe.name, r.free_text, '?') AS name, r.date, r.note
 		FROM recommendations r LEFT JOIN people pe ON pe.id = r.person_id AND pe.deleted_at IS NULL
 		WHERE r.entry_id = ? AND r.deleted_at IS NULL ORDER BY r.id`, id)
 	if err != nil {
@@ -585,9 +642,9 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	var parts []string
 	for _, r := range recs {
-		s := r[0]
+		s := r.Name
 		var extra []string
-		for _, x := range r[1:] {
+		for _, x := range []string{r.Date, r.Note} {
 			if x != "" {
 				extra = append(extra, x)
 			}
@@ -599,17 +656,17 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	line("recommended by", strings.Join(parts, ", "))
 
-	colls, err := l.rows(ctx, `
+	colls, err := column(ctx, l.DB, `
 		SELECT c.name || ' (' || c.kind || ')'
 		FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
 		WHERE cw.work_id = ? AND c.deleted_at IS NULL AND (c.user_id = ? OR c.user_id IS NULL)
-		ORDER BY c.name, c.id`, e[14], l.User.ID)
+		ORDER BY c.name, c.id`, e.WorkID, l.User.ID)
 	if err != nil {
 		return "", err
 	}
-	line("collections", joinFirst(colls))
+	line("collections", strings.Join(colls, ", "))
 
-	acts, err := l.rows(ctx, `
+	acts, err := column(ctx, l.DB, `
 		SELECT DISTINCT date FROM activity
 		WHERE entry_id = ?1 AND deleted_at IS NULL AND (coalesce(note, '') <> '' OR year NOT IN (
 			SELECT year FROM v_entry_years WHERE entry_id = ?1 AND via IN ('started', 'finished', 'play')))
@@ -617,20 +674,26 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if err != nil {
 		return "", err
 	}
-	line("also counted in", joinFirst(acts))
+	line("also counted in", strings.Join(acts, ", "))
 
-	plays, err := l.rows(ctx, `SELECT count(*), min(date), max(date) FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, id)
+	plays, err := scan[struct{ Count, First, Last string }](ctx, l.DB,
+		`SELECT count(*) AS count, min(date) AS first, max(date) AS last FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, id)
 	if err != nil {
 		return "", err
 	}
-	if p := plays[0]; p[0] != "0" {
-		line("plays", p[0]+" ("+span(p[1], p[2])+")")
+	if p := plays[0]; p.Count != "0" {
+		line("plays", p.Count+" ("+span(p.First, p.Last)+")")
 	}
 
-	passes, err := l.rows(ctx, `
+	type pass struct {
+		ID, SortIndex, Status, Ongoing, IsRepeat, Started, Finished, Score string
+		Companions, Format, Platform, Completion, Hours, Progress          string
+		Details, Notes                                                     string
+	}
+	passes, err := scan[pass](ctx, l.DB, `
 		SELECT p.id, s.sort_index, p.status, p.ongoing, p.is_repeat, p.started, p.finished, p.score,
 		  (SELECT group_concat(name, ', ') FROM (SELECT pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
-		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name)),
+		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name)) AS companions,
 		  p.format, p.platform, p.completion, p.hours, p.progress, p.details, p.notes
 		FROM v_passes p LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.entry_id = ?
@@ -641,31 +704,25 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if len(passes) > 0 {
 		out := make([][]string, len(passes))
 		for i, p := range passes {
-			st := status(p[2], p[3])
-			if p[4] == "1" {
+			st := status(p.Status, p.Ongoing)
+			if p.IsRepeat == "1" {
 				st += " (repeat)"
 			}
 			var det []string
-			for j, k := range []string{"format", "platform", "completion", "hours", "progress"} {
-				if v := p[9+j]; v != "" {
-					det = append(det, k+"="+v)
+			for _, kv := range [][2]string{{"format", p.Format}, {"platform", p.Platform}, {"completion", p.Completion},
+				{"hours", p.Hours}, {"progress", p.Progress}} {
+				if kv[1] != "" {
+					det = append(det, kv[0]+"="+kv[1])
 				}
 			}
-			det = append(det, detailsText(p[14])...)
-			out[i] = []string{l.shown(p[0]), p[1], st, p[5], p[6], p[7], p[8], strings.Join(det, "; "), cut(p[15], maxNotes)}
+			det = append(det, detailsText(p.Details)...)
+			out[i] = []string{l.shown(p.ID), p.SortIndex, st, p.Started, p.Finished, p.Score, p.Companions,
+				strings.Join(det, "; "), cut(p.Notes, maxNotes)}
 		}
 		b.WriteString("passes:\n")
 		table(&b, []string{"pass", "season", "status", "started", "finished", "score", "with", "details", "notes"}, out)
 	}
 	return b.String(), nil
-}
-
-func joinFirst(rows [][]string) string {
-	vals := make([]string, len(rows))
-	for i, r := range rows {
-		vals[i] = r[0]
-	}
-	return strings.Join(vals, ", ")
 }
 
 // detailsText flattens a pass's details JSON (city, venue, performers)
@@ -710,15 +767,18 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 	}
 	// Ranks count only entries that are live and in the year, as on the
 	// year page; position is per work type.
-	rows, err := l.rows(ctx, `
+	type row struct {
+		Type, Pos, EntryID, Title, Status, Ongoing, Score, Finished, Plays string
+	}
+	rows, err := scan[row](ctx, l.DB, `
 		WITH y AS (SELECT DISTINCT entry_id FROM v_entry_years WHERE year = ?1),
 		ranked AS (
 		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
 		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id
 		  WHERE r.user_id = ?2 AND r.year = ?1 AND r.entry_id IN (SELECT entry_id FROM y))
-		SELECT l.type, rk.pos, l.entry_id, `+l.title()+`, l.status, l.ongoing, ys.score,
-		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1),
-		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1)
+		SELECT l.type, rk.pos, l.entry_id, `+l.title()+` AS title, l.status, l.ongoing, ys.score,
+		  (SELECT max(p.finished) FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year = ?1) AS finished,
+		  (SELECT count(*) FROM plays pl WHERE pl.entry_id = l.entry_id AND pl.deleted_at IS NULL AND pl.year = ?1) AS plays
 		FROM v_library l LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
 		LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?1
 		WHERE l.user_id = ?2 AND l.entry_id IN (SELECT entry_id FROM y) AND (?3 = '' OR l.type = ?3)
@@ -739,20 +799,20 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 	}
 	var groups []*group
 	for _, r := range rows {
-		if len(groups) == 0 || groups[len(groups)-1].typ != r[0] {
-			groups = append(groups, &group{typ: r[0], statuses: map[string]int{}})
+		if len(groups) == 0 || groups[len(groups)-1].typ != r.Type {
+			groups = append(groups, &group{typ: r.Type, statuses: map[string]int{}})
 		}
 		g := groups[len(groups)-1]
-		g.statuses[status(r[4], "")]++
-		if s, err := strconv.ParseFloat(r[6], 64); err == nil {
+		g.statuses[status(r.Status, "")]++
+		if s, err := strconv.ParseFloat(r.Score, 64); err == nil {
 			g.sum += s
 			g.n++
 		}
-		when := r[7]
-		if r[8] != "0" {
-			when = r[8] + " plays"
+		when := r.Finished
+		if r.Plays != "0" {
+			when = r.Plays + " plays"
 		}
-		g.rows = append(g.rows, []string{r[1], l.shown(r[2]), r[3], status(r[4], r[5]), r[6], when})
+		g.rows = append(g.rows, []string{r.Pos, l.shown(r.EntryID), r.Title, status(r.Status, r.Ongoing), r.Score, when})
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
@@ -793,13 +853,13 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	if err := checkEnum("type", a.Type, workTypes); err != nil {
 		return "", err
 	}
-	people, err := l.rows(ctx, `
+	people, err := scan[person](ctx, l.DB, `
 		SELECT id, name, notes FROM people
 		WHERE user_id = ?1 AND deleted_at IS NULL AND (name = ?2 COLLATE NOCASE
 		  OR id IN (SELECT person_id FROM person_aliases WHERE user_id = ?1 AND alias = ?2))
 		ORDER BY name COLLATE NOCASE, id`, l.User.ID, name)
 	if err == nil && len(people) == 0 {
-		people, err = l.rows(ctx, `
+		people, err = scan[person](ctx, l.DB, `
 			SELECT id, name, notes FROM people
 			WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\'
 			ORDER BY name COLLATE NOCASE, id`, l.User.ID, likePattern(name))
@@ -808,7 +868,7 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 		return "", err
 	}
 	if len(people) == 0 {
-		known, err := l.rows(ctx, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
+		known, err := column(ctx, l.DB, `SELECT name FROM people WHERE user_id = ? AND deleted_at IS NULL
 			ORDER BY name COLLATE NOCASE, id LIMIT 101`, l.User.ID)
 		if err != nil {
 			return "", err
@@ -816,7 +876,7 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 		if len(known) == 0 {
 			return "", errors.New("no people recorded")
 		}
-		msg := "no person matches " + strconv.Quote(name) + "; known people: " + joinFirst(known[:min(len(known), 100)])
+		msg := "no person matches " + strconv.Quote(name) + "; known people: " + strings.Join(known[:min(len(known), 100)], ", ")
 		if len(known) > 100 {
 			msg += ", …"
 		}
@@ -839,22 +899,24 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 	return b.String(), nil
 }
 
-func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []string, typ string, year int) error {
-	id := p[0]
-	aliases, err := l.rows(ctx, `SELECT alias FROM person_aliases WHERE user_id = ? AND person_id = ? ORDER BY alias`, l.User.ID, id)
+type person struct{ ID, Name, Notes string }
+
+func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p person, typ string, year int) error {
+	id := p.ID
+	aliases, err := column(ctx, l.DB, `SELECT alias FROM person_aliases WHERE user_id = ? AND person_id = ? ORDER BY alias`, l.User.ID, id)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(b, "%s (person %s)\n", db.CellText(p[1]), l.shown(id))
+	fmt.Fprintf(b, "%s (person %s)\n", db.CellText(p.Name), l.shown(id))
 	if len(aliases) > 0 {
-		fmt.Fprintf(b, "aliases: %s\n", db.CellText(joinFirst(aliases)))
+		fmt.Fprintf(b, "aliases: %s\n", db.CellText(strings.Join(aliases, ", ")))
 	}
-	if p[2] != "" {
-		fmt.Fprintf(b, "notes: %s\n", db.CellText(cut(p[2], maxNotes)))
+	if p.Notes != "" {
+		fmt.Fprintf(b, "notes: %s\n", db.CellText(cut(p.Notes, maxNotes)))
 	}
 
-	recs, err := l.rows(ctx, `
-		SELECT l.entry_id, `+l.title()+`, l.type, l.status, l.ongoing, l.score
+	recs, err := scan[struct{ EntryID, Title, Type, Status, Ongoing, Score string }](ctx, l.DB, `
+		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.status, l.ongoing, l.score
 		FROM v_library l
 		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2) AND l.entry_id IN (
 		  SELECT r.entry_id FROM recommendations r WHERE r.person_id = ?3 AND r.deleted_at IS NULL)
@@ -865,11 +927,11 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 	sum, n := 0.0, 0
 	out := make([][]string, len(recs))
 	for i, r := range recs {
-		if s, err := strconv.ParseFloat(r[5], 64); err == nil {
+		if s, err := strconv.ParseFloat(r.Score, 64); err == nil {
 			sum += s
 			n++
 		}
-		out[i] = []string{l.shown(r[0]), r[1], r[2], status(r[3], r[4]), r[5]}
+		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, status(r.Status, r.Ongoing), r.Score}
 	}
 	fmt.Fprintf(b, "recommended: %d", len(recs))
 	if n > 0 {
@@ -882,14 +944,14 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 
 	// Years come from the shared passes only: v_entry_years rows carry
 	// the pass that put the entry in the year.
-	shared, err := l.rows(ctx, `
+	shared, err := scan[struct{ EntryID, Title, Type, Score, Years string }](ctx, l.DB, `
 		WITH yrs AS (
 		  SELECT y.entry_id, group_concat(y.year, ', ') AS years, max(y.year) AS last
 		  FROM (SELECT DISTINCT y.entry_id, y.year FROM v_entry_years y
 		        JOIN pass_people pp ON pp.pass_id = y.pass_id
 		        WHERE pp.person_id = ?3 ORDER BY y.entry_id, y.year) y
 		  GROUP BY y.entry_id)
-		SELECT l.entry_id, `+l.title()+`, l.type, l.score, yrs.years
+		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.score, yrs.years
 		FROM v_library l LEFT JOIN yrs ON yrs.entry_id = l.entry_id
 		WHERE l.user_id = ?1 AND (?2 = '' OR l.type = ?2)
 		  AND EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id
@@ -906,22 +968,23 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p []strin
 		fmt.Fprintf(b, "with them: %d\n", len(shared))
 	}
 	if len(shared) > 0 {
-		for _, r := range shared {
-			r[0] = l.shown(r[0])
+		out := make([][]string, len(shared))
+		for i, r := range shared {
+			out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.Score, r.Years}
 		}
-		table(b, []string{"entry", "title", "type", "score", "years"}, shared)
+		table(b, []string{"entry", "title", "type", "score", "years"}, out)
 	}
 
-	plays, err := l.rows(ctx, `
-		SELECT count(*), sum(pp.is_winner) FROM play_players pp
+	plays, err := scan[struct{ Count, Won string }](ctx, l.DB, `
+		SELECT count(*) AS count, sum(pp.is_winner) AS won FROM play_players pp
 		JOIN plays pl ON pl.id = pp.play_id AND pl.deleted_at IS NULL
 		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
 		WHERE pp.person_id = ?1 AND e.user_id = ?2 AND (?3 = 0 OR pl.year = ?3)`, id, l.User.ID, year)
 	if err != nil {
 		return err
 	}
-	if plays[0][0] != "0" {
-		fmt.Fprintf(b, "board game plays together: %s (they won %s)\n", plays[0][0], plays[0][1])
+	if p := plays[0]; p.Count != "0" {
+		fmt.Fprintf(b, "board game plays together: %s (they won %s)\n", p.Count, p.Won)
 	}
 	return nil
 }
@@ -941,9 +1004,12 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 	if err := checkEnum("type", a.Type, workTypes); err != nil {
 		return "", err
 	}
-	rows, err := l.rows(ctx, `
-		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id), l.entry_id, `+l.title()+`, l.type, l.release_year,
-		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10), count(*) OVER ()
+	type row struct {
+		Pos, EntryID, Title, Type, ReleaseYear, Status, Ongoing, Recommenders, Added, Total string
+	}
+	rows, err := scan[row](ctx, l.DB, `
+		SELECT row_number() OVER (ORDER BY l.backlog_rank, l.entry_id) AS pos, l.entry_id, `+l.title()+` AS title, l.type, l.release_year,
+		  l.status, l.ongoing, l.recommenders, substr(l.added_at, 1, 10) AS added, count(*) OVER () AS total
 		FROM v_library l
 		WHERE l.user_id = ?1 AND l.in_backlog = 1 AND (?2 = '' OR l.type = ?2)
 		ORDER BY l.backlog_rank, l.entry_id
@@ -957,14 +1023,14 @@ func (l *Library) backlog(ctx context.Context, raw json.RawMessage) (string, err
 	out := make([][]string, len(rows))
 	for i, r := range rows {
 		st := ""
-		if r[5] != "" {
-			st = status(r[5], r[6])
+		if r.Status != "" {
+			st = status(r.Status, r.Ongoing)
 		}
-		out[i] = []string{r[0], l.shown(r[1]), r[2], r[3], r[4], st, r[7], r[8]}
+		out[i] = []string{r.Pos, l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, st, r.Recommenders, r.Added}
 	}
 	var b strings.Builder
 	table(&b, []string{"#", "entry", "title", "type", "released", "status", "recommended by", "added"}, out)
-	footer(&b, len(rows), rows[0][9], "in the backlog")
+	footer(&b, len(rows), rows[0].Total, "in the backlog")
 	return b.String(), nil
 }
 

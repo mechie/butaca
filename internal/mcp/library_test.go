@@ -458,3 +458,22 @@ func TestOpaqueIDs(t *testing.T) {
 	// Robin's entry, by its opaque id: still not Alex's.
 	call(t, l, "entry", `{"id":"`+ids.Encode(18)+`"}`, true)
 }
+
+func TestScanByName(t *testing.T) {
+	t.Parallel()
+	_, d := seeded(t)
+	q := `SELECT 'a' AS entry_id, NULL AS title`
+	got, err := scan[struct{ Title, EntryID string }](t.Context(), d, q)
+	if err != nil || len(got) != 1 || got[0].EntryID != "a" || got[0].Title != "" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := scan[struct{ EntryID string }](t.Context(), d, q); err == nil {
+		t.Error("a column without a field: no error")
+	}
+	if _, err := scan[struct{ EntryID, Title, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a field without a column: no error")
+	}
+	if _, err := scan[struct{ EntryID, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a column matching no field: no error")
+	}
+}
