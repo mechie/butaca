@@ -165,3 +165,39 @@ func TestCollectAndTagSay(t *testing.T) {
 	contains(t, "tag list", c.get(b), `list="my-tags"`, `<option value="Cosy">`, `href="/library?tag=`)
 	lacks(t, "tag list", c.get(b), ">cosy</a>")
 }
+
+// Taps that used to change things silently leave a toast: removing a
+// tag (with Undo), a season added by hand or a collection's title, and
+// "Still on it this year", which says when the year already counts.
+func TestQuietTapsSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "1", "then", "none"))
+	c.post(e+"/tags", form("tag", "cosy"))
+	untag := regexp.MustCompile(`action="(` + e + `/tags/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	w := c.req(http.MethodPost, untag, nil)
+	if v := toastValues(t, w); v.Get("m") != "toast.untagged" || v.Get("t") != "cosy" || v.Get("e") == "" {
+		t.Errorf("untag toast %v, want one with Undo", v)
+	}
+
+	c.post(e+"/seasons", form())
+	remove := regexp.MustCompile(`action="(` + e + `/seasons/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	if m := toastOf(t, c.req(http.MethodPost, remove, nil)); m != "toast.removed" {
+		t.Errorf("season removal toast %q", m)
+	}
+
+	c.post(e+"/log", form("status", "in_progress", "ongoing", "1", "started_y", "2025"))
+	if v := toastValues(t, c.req(http.MethodPost, e+"/still", nil)); v.Get("m") != "toast.still" || v.Get("s") != "2026" {
+		t.Errorf("still toast %v", v)
+	}
+	if m := toastOf(t, c.req(http.MethodPost, e+"/still", nil)); m != "toast.still_counted" {
+		t.Errorf("still again: toast %q", m)
+	}
+
+	c.post(e+"/collections", form("name", "Moons"))
+	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(c.get(e))[1]
+	out := regexp.MustCompile(`action="(` + coll + `/works/` + idRE + `/remove)"`).FindStringSubmatch(c.get(coll + "?edit=1"))[1]
+	if v := toastValues(t, c.req(http.MethodPost, out, nil)); v.Get("m") != "toast.removed" || v.Get("t") != "Paper Moons" {
+		t.Errorf("collection removal toast %v", v)
+	}
+}

@@ -196,9 +196,19 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	_, items, err := s.store.Collection(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.store.RemoveFromCollection(r.Context(), userID(r), id, work); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for _, it := range items {
+		if it.WorkID == work {
+			s.setToast(w, toast{Msg: "toast.removed", Title: it.Title})
+		}
 	}
 	seeOther(w, r, s.collectionURL(id)+"?edit=1")
 }
