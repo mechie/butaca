@@ -1,11 +1,9 @@
 package web
 
 import (
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +13,7 @@ import (
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // reviewSetup imports the example history for alex and runs the
@@ -28,18 +27,8 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile("../store/testdata/imported.json")
-	if err != nil {
+	if err := storetest.AddExample(ctx, st, u.ID); err != nil {
 		t.Fatal(err)
-	}
-	var works []store.ImportedWork
-	if err := json.Unmarshal(b, &works); err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range works {
-		if _, err := st.AddImported(ctx, u.ID, w); err != nil {
-			t.Fatal(err)
-		}
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}

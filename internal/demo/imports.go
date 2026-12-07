@@ -8,6 +8,7 @@ import (
 	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // The imports and syncs: history the Keep import brought in (custom
@@ -20,33 +21,33 @@ import (
 func (sd *seeder) keepHistory() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
 	y := func(n int) fuzzy.Date { return fuzzy.Date(fmt.Sprint(sd.yearsAgo(n))) }
-	done := func(years int, companions ...string) []store.ImportedPass {
-		return []store.ImportedPass{{PassInput: store.PassInput{Status: "done", Started: y(years), Finished: y(years),
+	done := func(years int, companions ...string) []storetest.ImportedPass {
+		return []storetest.ImportedPass{{PassInput: store.PassInput{Status: "done", Started: y(years), Finished: y(years),
 			Companions: companions}}}
 	}
-	pass := func(season int, in store.PassInput) store.ImportedPass {
-		return store.ImportedPass{Season: season, PassInput: in}
+	pass := func(season int, in store.PassInput) storetest.ImportedPass {
+		return storetest.ImportedPass{Season: season, PassInput: in}
 	}
 	entry := func(typ, title string) store.NewEntry { return store.NewEntry{Type: typ, Title: title} }
-	works := []store.ImportedWork{
+	works := []storetest.ImportedWork{
 		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.KeepHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
 			Passes: done(4, "A")},
 		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.KeepHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
 			Creator: "R. Okafor", Series: "Valley Quartet", SeriesIndex: 1}, Recommenders: []string{"Sam"}, Passes: done(5)},
 		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.KeepHints{Key: "show:harbour-watch"},
-			Passes: []store.ImportedPass{
+			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(4), Finished: y(4)}),
 				pass(2, store.PassInput{Status: "done", Started: y(3), Finished: y(3), Companions: []string{"S&J"}}),
 			}},
 		{NewEntry: entry("game", "Ironbark"), Hints: store.KeepHints{Key: "game:ironbark"},
-			Passes: []store.ImportedPass{pass(0, store.PassInput{Status: "done", Started: y(3), Finished: y(3),
+			Passes: []storetest.ImportedPass{pass(0, store.PassInput{Status: "done", Started: y(3), Finished: y(3),
 				Platform: "PC", Hours: 30, Completion: "beaten"})}},
 		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.KeepHints{Key: "board_game:lantern-lake"},
 			Plays: []store.PlayInput{{Date: y(4), Outcome: "competitive", Played: true, IWon: true, Others: []string{"S&J"}}}},
 		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.KeepHints{Key: "movie:sunday-rain"}, Passes: done(4)},
 		{NewEntry: store.NewEntry{Type: "show", Title: "Clockwork Moon", Seasons: 2},
 			Hints: store.KeepHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
-			Passes: []store.ImportedPass{
+			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(5), Finished: y(5)}),
 				pass(2, store.PassInput{Status: "dropped", Started: y(4), Notes: "Lost track."}),
 			}},
@@ -57,7 +58,7 @@ func (sd *seeder) keepHistory() {
 			Hints: store.KeepHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
 	}
 	for _, w := range works {
-		sd.do("adding imported history", func() error { _, err := s.AddImported(ctx, u, w); return err })
+		sd.do("adding imported history", func() error { _, err := storetest.Add(ctx, s, u, w); return err })
 	}
 }
 

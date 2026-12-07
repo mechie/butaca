@@ -125,3 +125,17 @@ func TestRematchShow(t *testing.T) {
 		t.Errorf("passes on seasons %v of the new show", got)
 	}
 }
+
+type passRow struct {
+	ID, Entry, Season int64
+	Status, Notes     string
+}
+
+func entryPasses(t *testing.T, s *Store, entryID int64) []passRow {
+	t.Helper()
+	return must[[]passRow](t)(queryList(t.Context(), s.DB, func(r scanner) (passRow, error) {
+		var p passRow
+		return p, r.Scan(&p.ID, &p.Entry, &p.Season, &p.Status, &p.Notes)
+	}, `SELECT id, entry_id, coalesce(season_work_id, 0), status, coalesce(notes, '') FROM passes
+		WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`, entryID))
+}
