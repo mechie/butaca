@@ -55,11 +55,15 @@ relative to today; `features` in `demo_test.go` lists what it must show.
 `cmd/butaca-demo` serves it behind the header-adding proxy `make demo`
 uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
 there, follows links until it has reached every GET route in
-`internal/web/routes.go` (or `tourSkip`), and fails on errors, sideways
-scrolling, unlabelled fields, images without alt text, pages without an
-`h1`, and tap targets under 44px (counting the hit areas in `app.css`,
-"Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also
-saves screenshots of each page per setup, and `report.txt`.
+`internal/web/routes.go` (or `tourSkip`), plus the states in
+`tourStates`, and on each page opens every sheet, menu and fold in turn.
+It runs with fake TMDB and Steam servers and remote MCP on, and tours a
+second, empty library and the 403, 404 and 500 pages. It fails on
+errors, sideways scrolling, unlabelled fields, images without alt text,
+pages without an `h1`, and tap targets under 44px (counting the hit
+areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
+`make qa` sets) it also saves screenshots per setup (`page~sheet.png`
+for what it opened), and `report.txt`.
 
 ## Migrations
 
