@@ -1,17 +1,14 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -25,8 +22,9 @@ type fakeSource struct {
 	works map[string]provider.Work // fetched instead of fakeWorks'
 }
 
-func (f *fakeSource) ID() string      { return "tmdb" }
-func (f *fakeSource) Types() []string { return []string{"movie", "show"} }
+func (f *fakeSource) ID() string              { return "tmdb" }
+func (f *fakeSource) Types() []string         { return []string{"movie", "show"} }
+func (f *fakeSource) Status() provider.Status { return provider.Status{} }
 
 func (f *fakeSource) SearchesIn(lang string) bool { return lang == "ca" }
 
@@ -77,26 +75,13 @@ func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 }
 
 func newCatalogClient(t *testing.T, src *fakeSource) (*client, *client, *sql.DB) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: []provider.Source{src},
-	})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
-	return a, a.as("robin@example.com"), d
+	d := dbtest.Migrated(t)
+	a := newApp(t, d, withSources(src))
+	return a, a.as(robin), d
 }
 
 func TestSearchAndAdd(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{}
 	alexC, robin, d := newCatalogClient(t, src)
 
@@ -124,10 +109,17 @@ func TestSearchAndAdd(t *testing.T) {
 	contains(t, "search again", searched, "In your library", entry)
 	lacks(t, "search again", searched, `data-key="tmdb:201"`)
 
-	// Adding it again goes to the existing entry.
-	if again := alexC.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start")); again != entry {
-		t.Errorf("second add went to %s", again)
+	// Adding it again says it's there, and still does what was asked of
+	// the existing entry: its start sheet, or the backlog.
+	w := alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "start"))
+	if again := w.Header().Get("Location"); !strings.HasPrefix(again, entry+"/start") || toastOf(t, w) != "toast.already_have" {
+		t.Errorf("second add went to %s, toast %s", again, toastOf(t, w))
 	}
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "backlog"))
+	if v := toastValues(t, w); w.Header().Get("Location") != entry || v.Get("s") != "added to the backlog" {
+		t.Errorf("second add to the backlog went to %s, toast %v", w.Header().Get("Location"), v)
+	}
+	contains(t, "backlogged again", alexC.get(entry), `class="pill">Backlog`)
 	// Another user gets their own entry for the same shared work.
 	theirs := robin.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "none"))
 	if theirs == entry {
@@ -144,7 +136,7 @@ func TestSearchAndAdd(t *testing.T) {
 	// Provider errors leave adding by hand open.
 	src.err = provider.ErrUnavailable
 	contains(t, "provider down", alexC.get("/add?type=movie&q=north"), "isn&#39;t answering", `<details id="by-hand" open>`)
-	w := alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start"))
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start"))
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "isn&#39;t answering") {
 		t.Errorf("fetch failure: %d", w.Code)
 	}
@@ -164,6 +156,7 @@ func TestSearchAndAdd(t *testing.T) {
 // on the add page and sees TMDB's Catalan title everywhere but in edit
 // forms; one in English sees the canonical title.
 func TestCatalanTitles(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{}
 	alexC, _, _ := newCatalogClient(t, src)
 	ca := *alexC
@@ -201,6 +194,7 @@ func TestCatalanTitles(t *testing.T) {
 // its scores compare against the import's titles, then shows the results
 // with their Catalan titles to a viewer in Catalan.
 func TestReviewSearchInCatalan(t *testing.T) {
+	t.Parallel()
 	alexC, _, st, alexID := reviewSetup(t)
 	ca, en := *alexC, *alexC
 	ca.lang, en.lang = "ca", "en"
@@ -225,8 +219,9 @@ type listSource struct {
 	searches int
 }
 
-func (l *listSource) ID() string      { return l.id }
-func (l *listSource) Types() []string { return l.types }
+func (l *listSource) ID() string              { return l.id }
+func (l *listSource) Types() []string         { return l.types }
+func (l *listSource) Status() provider.Status { return provider.Status{} }
 func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	l.searches++
 	if l.panics {
@@ -243,6 +238,7 @@ func (l *listSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 // results, and one failing leaves the rest's. Each result links to its
 // page at its provider.
 func TestSearchSources(t *testing.T) {
+	t.Parallel()
 	tmdb := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"},
 		{Source: "tmdb", ID: "102", Type: "movie", Title: "Northbound Again"},
@@ -250,17 +246,8 @@ func TestSearchSources(t *testing.T) {
 	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"},
 	}}
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{tmdb, ani}})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, withSources(tmdb, ani))
 
 	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" target="_blank" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
 	page := c.get("/add?type=movie")
@@ -293,27 +280,19 @@ func TestSearchSources(t *testing.T) {
 }
 
 func TestLikelyEntry(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	d := dbtest.Migrated(t)
 	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "1", Type: "movie", Title: "Paper Moons", ReleaseDate: "2022"},
 		{Source: "anilist", ID: "2", Type: "movie", Title: "Paper Moons", ReleaseDate: "1990"},
 		{Source: "anilist", ID: "3", Type: "movie", Title: "Paper Moons: The Return", ReleaseDate: "2022"},
 		{Source: "anilist", ID: "4", Type: "movie", Title: "Harbor", ReleaseDate: "2020"},
 	}}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{ani}})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	c := newApp(t, d, withSources(ani))
 	moons := c.post("/add", form("type", "movie", "title", "Paper Moons", "release_y", "2021", "then", "none"))
 
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(t.Context(), alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,27 +327,21 @@ func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.
 }
 
 func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	const grace = 100 * time.Millisecond
+	d := dbtest.Migrated(t)
 	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
 	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{fast, slow}})
+	c := newApp(t, d, withSources(fast, slow), func(c *Config) { c.SearchGrace = grace })
 	// One language: each is its own search, and get would fetch both.
-	c := &client{t: t, h: h, login: alex, lang: "en", ids: testIDs(t, d)}
+	c.lang = "en"
 
 	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
 	began := time.Now()
 	body := c.get(page)
-	if took := time.Since(began); took > searchGrace+2*time.Second {
+	if took := time.Since(began); took > grace+2*time.Second {
 		t.Errorf("waited %s for the slow provider", took)
 	}
 	contains(t, "while it searches", body, "Northbound", "AniList is still searching", `data-poll="search-status search-results"`, "Check again", "src=anilist")

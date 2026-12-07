@@ -1,6 +1,7 @@
 package refresh
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -39,11 +40,12 @@ func fakeWikidata(t *testing.T) (*wikidata.Linker, *[]string) {
 }
 
 func TestLinks(t *testing.T) {
+	t.Parallel()
 	r, st, d, now := setup(t, nil)
 	linker, queries := fakeWikidata(t)
 	r.Wikidata = linker
 	ctx := t.Context()
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestLinks(t *testing.T) {
 	if entry, _ := st.CatalogEntry(ctx, u.ID, "movie", "tmdb", "5001"); entry != 0 {
 		t.Error("a show's TMDB TV ID matched a film")
 	}
-	if w, err := st.Work(ctx, show, "tmdb"); err != nil || w.SourceID != "" {
+	if w, err := (&store.Shared{DB: st.DB}).Work(ctx, show, "tmdb"); err != nil || w.SourceID != "" {
 		t.Errorf("the linked show looks like TMDB's: %+v, %v", w, err)
 	}
 
@@ -131,7 +133,9 @@ func TestLinks(t *testing.T) {
 }
 
 // Adding an anime from AniList queues a linking run; other adds don't.
+// A TMDB show or film is checked for being anime instead.
 func TestLinksAfterAdd(t *testing.T) {
+	t.Parallel()
 	r, _, _, now := setup(t, nil)
 	linker, _ := fakeWikidata(t)
 	r.Wikidata = linker
@@ -144,8 +148,16 @@ func TestLinksAfterAdd(t *testing.T) {
 		}
 		return p
 	}
+	var moves []time.Time
+	r.AnimeMoves = func(_ context.Context, at time.Time) error {
+		moves = append(moves, at)
+		return nil
+	}
 	if err := r.AfterAdd(ctx, "tmdb", "show", 1); err != nil || pending() {
 		t.Fatalf("TMDB add queued links (%v)", err)
+	}
+	if want := now.Add(movesAfterAdd); len(moves) != 1 || !moves[0].Equal(want) {
+		t.Errorf("TMDB add's anime check: %v, want %v", moves, want)
 	}
 	if err := r.AfterAdd(ctx, "anilist", "comic", 1); err != nil || pending() {
 		t.Fatalf("manga add queued links (%v)", err)

@@ -9,18 +9,12 @@ import (
 	_ "time/tzdata"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 func newNightly(t *testing.T, clock *time.Time) *Nightly {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	return &Nightly{
 		DB: d, Dir: t.TempDir(), Hour: 3, Min: 30,
 		Retention: db.Retention{Daily: 3, Monthly: 0},
@@ -39,6 +33,7 @@ func count(t *testing.T, n *Nightly) int {
 }
 
 func TestNightly(t *testing.T) {
+	t.Parallel()
 	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
 	n := newNightly(t, &clock)
 
@@ -46,8 +41,8 @@ func TestNightly(t *testing.T) {
 	if got := count(t, n); got != 1 {
 		t.Fatalf("no catch-up snapshot at start: %d", got)
 	}
-	if want := time.Date(2026, 10, 25, 3, 30, 0, 0, time.UTC); !n.Next().Equal(want) {
-		t.Errorf("next %v, want %v", n.Next(), want)
+	if want := time.Date(2026, 10, 25, 3, 30, 0, 0, time.UTC); !n.next.Equal(want) {
+		t.Errorf("next %v, want %v", n.next, want)
 	}
 
 	// Restarting soon after doesn't take another.
@@ -74,6 +69,7 @@ func TestNightly(t *testing.T) {
 }
 
 func TestNightlyAfterSleep(t *testing.T) {
+	t.Parallel()
 	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
 	n := newNightly(t, &clock)
 	n.Start(t.Context())
@@ -84,12 +80,13 @@ func TestNightlyAfterSleep(t *testing.T) {
 	if got := count(t, n); got != 2 {
 		t.Errorf("%d snapshots, want 2", got)
 	}
-	if want := time.Date(2026, 10, 28, 3, 30, 0, 0, time.UTC); !n.Next().Equal(want) {
-		t.Errorf("next %v, want %v", n.Next(), want)
+	if want := time.Date(2026, 10, 28, 3, 30, 0, 0, time.UTC); !n.next.Equal(want) {
+		t.Errorf("next %v, want %v", n.next, want)
 	}
 }
 
 func TestNextAfterDST(t *testing.T) {
+	t.Parallel()
 	loc, err := time.LoadLocation("America/Chicago")
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +100,7 @@ func TestNextAfterDST(t *testing.T) {
 }
 
 func TestParseClock(t *testing.T) {
+	t.Parallel()
 	if h, m, err := ParseClock("03:30"); err != nil || h != 3 || m != 30 {
 		t.Errorf("got %d:%d %v", h, m, err)
 	}
@@ -114,6 +112,7 @@ func TestParseClock(t *testing.T) {
 }
 
 func TestMirrorCovers(t *testing.T) {
+	t.Parallel()
 	src, dst := t.TempDir(), filepath.Join(t.TempDir(), "covers")
 	write := func(dir, name, body string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {

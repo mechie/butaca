@@ -1,8 +1,10 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
@@ -22,7 +24,7 @@ var inboxFilters = append([]string{inboxAll, inboxSeasons, inboxComing}, steamFi
 const inboxPreview = 3
 
 func inboxFilter(v string) string {
-	if inList(v, inboxFilters) {
+	if slices.Contains(inboxFilters, v) {
 		return v
 	}
 	return inboxAll
@@ -38,7 +40,7 @@ func inboxURL(filter string) string {
 // steamRedirect sends the old Steam inbox's links to the inbox.
 func (s *server) steamRedirect(w http.ResponseWriter, r *http.Request) {
 	show := r.URL.Query().Get("show")
-	if !inList(show, []string{store.SteamUnplayed, store.SteamIgnored}) {
+	if !slices.Contains([]string{store.SteamUnplayed, store.SteamIgnored}, show) {
 		show = store.SteamPlayed
 	}
 	seeOther(w, r, inboxURL(show))
@@ -72,7 +74,7 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	hasSteam := st.SteamID != ""
-	if !hasSteam && inList(filter, steamFilters) {
+	if !hasSteam && slices.Contains(steamFilters, filter) {
 		filter = inboxAll
 	}
 	today := fuzzy.DayOf(s.today(r))
@@ -103,7 +105,7 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		}
 	}
 	var games []steamRow
-	if hasSteam && (filter == inboxAll || inList(filter, steamFilters)) {
+	if hasSteam && (filter == inboxAll || slices.Contains(steamFilters, filter)) {
 		steamFilter := filter
 		if filter == inboxAll {
 			steamFilter = store.SteamPlayed
@@ -163,17 +165,11 @@ func (s *server) inboxSkip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string, change func(u, id int64) error) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(_ context.Context, u, id int64) error {
+		return s.withUndo(w, r, id, msg, func() error { return change(u, id) })
+	}); ok {
+		seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 	}
-	u := userID(r)
-	if err := s.withUndo(w, r, id, msg, func() error { return change(u, id) }); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
 }
 
 // inboxSeriesTrack adds a series entry to the library. Starting or
@@ -182,7 +178,7 @@ func (s *server) inboxChange(w http.ResponseWriter, r *http.Request, msg string,
 func (s *server) inboxSeriesTrack(w http.ResponseWriter, r *http.Request) {
 	work, ok := s.pathID(r, "id")
 	then := r.PostForm.Get("then")
-	if !ok || !inList(then, []string{afterStart, afterDone, afterBacklog}) {
+	if !ok || !slices.Contains([]string{afterStart, afterDone, afterBacklog}, then) {
 		s.notFound(w, r)
 		return
 	}

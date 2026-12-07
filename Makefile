@@ -3,8 +3,7 @@
 # here rather than in the workflow.
 
 # The tools' versions are in tools/go.mod (go get -tool there to bump one).
-# `go tool` builds them with that module's Go and keeps the binaries, and
-# CI's cache key includes tools/go.sum, so a bump is rebuilt once.
+# `go tool` builds them with that module's Go and keeps the binaries.
 TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
 STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck
@@ -14,12 +13,12 @@ GOVULNCHECK = $(TOOL) govulncheck
 # (here, the operator's flags; G703 still traces request paths). Any other
 # finding needs a "#nosec G### -- why" on its line.
 # gosec walks every folder itself rather than following Go's ./..., so it
-# skips dot folders as Go does (git worktrees under .claude/, say) and
-# research/ (the driver spike, its own module). It does scan e2e/, also
-# its own module, which e2e-lint leaves to it. -exclude-dir is a regexp
-# matched anywhere in a folder's path, hence the anchors.
+# skips dot folders as Go does (git worktrees under .claude/, say). It
+# does scan e2e/, its own module, which e2e-lint leaves to it.
+# -exclude-dir is a regexp matched anywhere in a folder's path, hence the
+# anchor.
 GOSEC = $(TOOL) gosec -quiet \
-	-exclude-dir='(^|/)\.[^./]' -exclude-dir='^research(/|$$)' \
+	-exclude-dir='(^|/)\.[^./]' \
 	-exclude=G101,G104,G304 \
 	-nosec-require-rules -nosec-require-justification
 

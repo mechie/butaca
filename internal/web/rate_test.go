@@ -20,6 +20,7 @@ func cardKey(t *testing.T, page string) string {
 }
 
 func TestQuickRating(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	log := func(typ, title string, f url.Values) string {
 		e := c.post("/add", form("type", typ, "title", title, "then", "none"))
@@ -105,6 +106,7 @@ func TestQuickRating(t *testing.T) {
 // A game's card asks for its completion and a book's for its format,
 // saved with the score or with Skip; other cards ask nothing more.
 func TestQuickRatingAsks(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	log := func(typ, title string, f url.Values) string {
 		e := c.post("/add", form("type", typ, "title", title, "then", "none"))

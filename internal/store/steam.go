@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"math"
 	"strconv"
 	"time"
@@ -54,10 +53,7 @@ func ts(t time.Time) any {
 func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 	var id sql.NullString
 	err := s.DB.QueryRowContext(ctx, `SELECT steam_id FROM users WHERE id = ?`, userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return id.String, err
+	return id.String, notFound(err)
 }
 
 // SetSteamID stores the user's SteamID64 (already validated); "" clears
@@ -69,11 +65,8 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 
 // SteamUserIDs lists the users who have set a Steam ID, for the daily
 // sync. It's the one Steam method that isn't about a single user.
-func (s *Store) SteamUserIDs(ctx context.Context) ([]int64, error) {
-	return queryList(ctx, s.DB, func(r scanner) (int64, error) {
-		var id int64
-		return id, r.Scan(&id)
-	}, `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
+func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
+	return queryList(ctx, s.DB, scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
 }
 
 // SaveSteamGames records a sync: new games are added, known ones get
@@ -101,10 +94,7 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 // SteamToMatch returns the user's apps IGDB hasn't been asked about, or
 // that it had no game for before recheck.
 func (s *Store) SteamToMatch(ctx context.Context, userID int64, recheck time.Time) ([]int64, error) {
-	return queryList(ctx, s.DB, func(r scanner) (int64, error) {
-		var id int64
-		return id, r.Scan(&id)
-	}, `SELECT app_id FROM steam_games WHERE user_id = ?
+	return queryList(ctx, s.DB, scanOne[int64], `SELECT app_id FROM steam_games WHERE user_id = ?
 		AND (matched_at IS NULL OR (igdb_id IS NULL AND matched_at < ?)) ORDER BY app_id`, userID, ts(recheck))
 }
 
@@ -140,10 +130,6 @@ func (l steamLinks) entry(appID, igdbID int64) int64 {
 		return l.byIGDB[igdbID]
 	}
 	return 0
-}
-
-type querier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 func loadSteamLinks(ctx context.Context, q querier, userID int64) (steamLinks, error) {
@@ -270,11 +256,8 @@ func (s *Store) SteamSummary(ctx context.Context, userID int64) (SteamSummary, e
 // SteamGame returns one of the user's Steam games.
 func (s *Store) SteamGame(ctx context.Context, userID, appID int64) (SteamGame, error) {
 	g, err := scanSteamGame(s.DB.QueryRowContext(ctx, `SELECT `+steamGameCols+` FROM steam_games WHERE user_id = ? AND app_id = ?`, userID, appID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return g, ErrNotFound
-	}
 	if err != nil {
-		return g, err
+		return g, notFound(err)
 	}
 	links, err := loadSteamLinks(ctx, s.DB, userID)
 	g.EntryID = links.entry(g.AppID, g.IGDBID)

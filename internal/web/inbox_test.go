@@ -1,31 +1,21 @@
 package web
 
 import (
-	"bytes"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
 )
 
 func TestInboxNewSeasons(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +51,7 @@ func TestInboxNewSeasons(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "Saltmarsh Radio", "S3 aired", "The Lamplighters", "S2 announced",
@@ -100,6 +87,7 @@ func TestInboxNewSeasons(t *testing.T) {
 }
 
 func TestHead(t *testing.T) {
+	t.Parallel()
 	rows := []int{1, 2, 3, 4, 5}
 	if got := head(rows, inboxPreview); len(got) != inboxPreview {
 		t.Errorf("head of 5: %v", got)

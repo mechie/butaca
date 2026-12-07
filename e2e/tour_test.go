@@ -62,6 +62,31 @@ var tourEntries = []string{
 	"Velvet Tide", "Small Hours", "Museum of Small Things", "The Unfinished Map", "Winter in the Valley", "Clockwork Moon",
 }
 
+// tourDone are demo titles under way whose done sheet the tour visits
+// too: the crawl's first is a bare one, and this one shows a companion,
+// a score and a game's details.
+var tourDone = []string{"Lantern Market"}
+
+// doneSheets finds the done sheet of each of tourDone, from its entry.
+func (s *session) doneSheets() []string {
+	s.t.Helper()
+	var out []string
+	for _, title := range tourDone {
+		s.open("/library?q=" + url.QueryEscape(title))
+		entry := step(s, "entry of "+title, chromedp.Evaluate[string](`[...document.querySelectorAll("a[href^='/entries/']")]
+			.map(a => a.getAttribute("href")).find(h => /^\/entries\/[a-z2-7]+$/.test(h)) || ""`))
+		if entry == "" {
+			s.t.Errorf("tour: no entry for %s", title)
+			continue
+		}
+		s.open(entry)
+		if done := s.attr(topDone, "href"); done != "" {
+			out = append(out, done)
+		}
+	}
+	return out
+}
+
 type tourSetup struct {
 	name          string
 	width, height int64
@@ -94,7 +119,7 @@ func TestTour(t *testing.T) {
 				s.open("/settings")
 				s.tapToLoad("input[name=locale][value=" + setup.locale + "] + span")
 			}
-			pages := s.crawl(routes)
+			pages := append(s.crawl(routes), s.doneSheets()...)
 			for _, p := range pages {
 				s.tourPage(setup, p, shots, &rep)
 			}
@@ -117,6 +142,34 @@ func TestTour(t *testing.T) {
 		}
 		t.Logf("screenshots and report.txt in %s", shots)
 	})
+}
+
+// The tour's Add has a type picked, which hides Add by hand's type
+// chips; a fresh one shows them, at their narrowest: in a sheet, on the
+// smallest phone, picked (in bold).
+func TestTypeChipsFit(t *testing.T) {
+	for _, locale := range []string{"en", "ca"} {
+		t.Run(locale, func(t *testing.T) {
+			s := start(t)
+			s.emulate(tourSetup{name: "small-phone-" + locale, width: 320, height: 640, mobile: true, locale: locale})
+			if locale != "en" {
+				s.open("/settings")
+				s.tapToLoad("input[name=locale][value=" + locale + "] + span")
+			}
+			s.open("/add")
+			s.tap("#by-hand > summary")
+			types := step(s, "the types", chromedp.Evaluate[[]string](`[...document.querySelectorAll("#by-hand input[name=type]")].map(i => i.value)`))
+			if len(types) == 0 {
+				t.Fatal("Add by hand has no type chips")
+			}
+			for _, typ := range types {
+				s.tap("#by-hand input[name=type][value=" + typ + "] + span")
+				if got := step(s, "measure "+typ, chromedp.Evaluate[[]string](spillsScript)); len(got) > 0 {
+					t.Errorf("%s picked: text out of its box: %v", typ, got)
+				}
+			}
+		})
+	}
 }
 
 // getRoutes reads the GET page routes from the app's route table, so a
@@ -147,8 +200,8 @@ func routeRegexp(route string) *regexp.Regexp {
 	return regexp.MustCompile("^" + regexp.MustCompile(`\\\{[a-z]+\\\}`).ReplaceAllString(regexp.QuoteMeta(route), `[^/]+`) + "$")
 }
 
-// crawl follows links from the home page until it has one URL for every
-// route, plus tourExtra and an entry page for each of tourEntries. IDs
+// crawl follows links (and forms that pick from a list) from the home
+// page until it has one URL for every route, plus tourExtra and an entry page for each of tourEntries. IDs
 // come from links, never from guesses.
 func (s *session) crawl(routes []string) []string {
 	s.t.Helper()
@@ -180,7 +233,16 @@ func (s *session) crawl(routes []string) []string {
 		// (getAttribute, not .href: SVG links' href isn't a string.)
 		links := step(s, "links on "+u, chromedp.Evaluate[[]string](`[...document.querySelectorAll("a[href]")]
 			.map(a => URL.parse(a.getAttribute("href"), location.href)).filter(l => l && l.origin === location.origin)
-			.map(l => l.pathname + l.search)`))
+			.map(l => l.pathname + l.search)
+			.concat([...document.querySelectorAll("form[method=get]:has(select[required])")].map(f => {
+				// A form that picks one of a list (a person to merge): its first pick.
+				const d = new FormData(f);
+				for (const s of f.querySelectorAll("select[required]")) {
+					const o = [...s.options].find(o => o.value);
+					if (o) d.set(s.name, o.value);
+				}
+				return new URL(f.getAttribute("action"), location.href).pathname + "?" + new URLSearchParams(d);
+			}))`))
 		if strings.HasPrefix(u, "/library?q=") && len(links) > 0 {
 			// The first result of a title search: that title's entry.
 			for _, l := range links {
@@ -255,6 +317,7 @@ type audit struct {
 	NoAlt     int      `json:"noAlt"`
 	H1        bool     `json:"h1"`
 	Small     []string `json:"small"`
+	Spills    []string `json:"spills"`
 }
 
 // tourScript measures the page. Tap targets: links, buttons, fields,
@@ -310,7 +373,35 @@ var tourScript = `(() => {
 		noAlt: [...document.querySelectorAll("img")].filter(i => !i.hasAttribute("alt")).length,
 		h1: !!document.querySelector("h1"),
 		small: [...small],
+		spills: ` + spillsScript + `,
 	};
+})()`
+
+// spillsScript lists text that sticks out of the sides of the box it sits
+// in (the nearest element with a border, background or shadow), as a word
+// too long for a chip. Text an overflow rule clips or scrolls is meant to.
+var spillsScript = `(() => {
+	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+	const name = el => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+	const boxed = cs => parseFloat(cs.borderLeftWidth) > 0 || cs.backgroundColor !== "rgba(0, 0, 0, 0)" || cs.boxShadow !== "none";
+	const spills = [];
+	const range = document.createRange();
+	for (const el of document.body.querySelectorAll("*")) {
+		const texts = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+		if (!texts.length || el.closest("svg") || !visible(el)) continue;
+		let box = el, cs = getComputedStyle(el);
+		while (box !== document.body && cs.overflowX === "visible" && !boxed(cs)) cs = getComputedStyle(box = box.parentElement);
+		if (box === document.body || cs.overflowX !== "visible") continue;
+		const b = box.getBoundingClientRect();
+		const left = b.left + parseFloat(cs.borderLeftWidth), right = b.right - parseFloat(cs.borderRightWidth);
+		let over = 0;
+		for (const t of texts) {
+			range.selectNodeContents(t);
+			for (const r of range.getClientRects()) if (r.width > 0) over = Math.max(over, left - r.left, r.right - right);
+		}
+		if (over > 0.5) spills.push(el.tagName.toLowerCase() + ' "' + name(el) + '" by ' + Math.ceil(over) + "px");
+	}
+	return spills;
 })()`
 
 // tourPage opens one page, checks it, and saves its screenshots.
@@ -336,6 +427,9 @@ func (s *session) auditPage(setup tourSetup, path, shots string, rep *report) {
 	}
 	if !a.H1 {
 		s.t.Errorf("%s: no h1", where)
+	}
+	if len(a.Spills) > 0 {
+		s.t.Errorf("%s: text out of its box: %v", where, a.Spills)
 	}
 	if len(a.Small) > 0 {
 		if strictTapTargets {
@@ -397,6 +491,9 @@ func (r *report) add(setup, path string, a audit) {
 	}
 	for _, sm := range a.Small {
 		f = append(f, "  small tap target: "+sm)
+	}
+	for _, sp := range a.Spills {
+		f = append(f, "  spills out of its box: "+sp)
 	}
 	if len(f) > 0 {
 		r.lines[setup] = append(r.lines[setup], path+"\n"+strings.Join(f, "\n"))

@@ -71,6 +71,7 @@ func aniIDs(rows []seasonRow) []int64 {
 }
 
 func TestApplyAnimeChain(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -81,7 +82,7 @@ func TestApplyAnimeChain(t *testing.T) {
 	}
 	pass := must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: a.Season, Status: "done", Finished: "2024"}))
 
-	res := must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12}, 20)))
+	res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12}, 20)))
 	if res.ShowID != a.WorkID || !res.NeedsCover || len(res.Merged) != 0 || res.Unfetched[20] == 0 {
 		t.Fatalf("%+v", res)
 	}
@@ -109,8 +110,8 @@ func TestApplyAnimeChain(t *testing.T) {
 		t.Errorf("all collections %+v, want the shared one", all)
 	}
 	// A shared collection shows its works' covers, in the library or not.
-	must[string](t)(s.SetCover(ctx, items[0].WorkID, "show.jpg"))
-	must[string](t)(s.SetCover(ctx, items[1].WorkID, "film.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, items[0].WorkID, "show.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, items[1].WorkID, "film.jpg"))
 	if _, items = must2c(t)(s.Collection(ctx, u, cs[0].ID)); items[0].CoverPath != "show.jpg" || items[1].CoverPath != "film.jpg" {
 		t.Errorf("collection covers %q, %q", items[0].CoverPath, items[1].CoverPath)
 	}
@@ -133,14 +134,14 @@ func TestApplyAnimeChain(t *testing.T) {
 
 	// A walk again, with a new season and the same film: nothing doubles,
 	// and the film is still to fetch until it has a snapshot.
-	must[string](t)(s.SetCover(ctx, a.WorkID, "1.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, a.WorkID, "1.jpg"))
 	film := res.Unfetched[20]
-	res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20)))
+	res = must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20)))
 	if res.NeedsCover || len(res.Unfetched) != 1 || res.Unfetched[20] != film {
 		t.Errorf("second walk %+v", res)
 	}
-	check(t, s.RefreshWork(ctx, film, CatalogWork{Title: "Title 20", ExternalIDs: map[string]any{"anilist": 20}, Metadata: json.RawMessage(`{"Media":{}}`)}))
-	if res = must[ChainApplied](t)(s.ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20))); len(res.Unfetched) != 0 {
+	check(t, shared(s).RefreshWork(ctx, film, CatalogWork{Title: "Title 20", ExternalIDs: map[string]any{"anilist": 20}, Metadata: json.RawMessage(`{"Media":{}}`)}))
+	if res = must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20))); len(res.Unfetched) != 0 {
 		t.Errorf("fetched film still to fetch: %+v", res)
 	}
 	if got := aniIDs(showSeasons(t, s, a.WorkID)); !slices.Equal(got, []int64{10, 11, 12, 13}) {
@@ -160,13 +161,14 @@ func must2c(t *testing.T) func(Collection, []CollectionItem, error) (Collection,
 }
 
 func TestApplyAnimeChainMerges(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, sam := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
 	// Alex's show, walked: two seasons, plus one added by hand.
 	show := anime(t, s, alex, 10)
-	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
-	must[string](t)(s.SetCover(ctx, show.WorkID, "1.jpg"))
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
+	must[string](t)(shared(s).SetCover(ctx, show.WorkID, "1.jpg"))
 	check(t, s.AddSeason(ctx, alex, show.EntryID))
 	setNotes(t, s, show.EntryID, "great")
 
@@ -191,7 +193,7 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 		VALUES ('show', 'dup', ?, 2, '{"anilist": 11}') RETURNING id`, prov.WorkID).Scan(&dup))
 	dupPass := must[int64](t)(s.AddPass(ctx, sam, prov.EntryID, PassInput{SeasonID: dup, Status: "done", Finished: "2025"}))
 
-	res := must[ChainApplied](t)(s.ApplyAnimeChain(ctx, prov.WorkID, chain([]int64{10, 11, 12})))
+	res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, prov.WorkID, chain([]int64{10, 11, 12})))
 	if res.ShowID != show.WorkID || !slices.Equal(res.Merged, []int64{prov.WorkID}) || res.NeedsCover {
 		t.Fatalf("%+v", res)
 	}
@@ -239,14 +241,15 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 }
 
 func TestAnimeShowsToWalk(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
 	open, closed, fresh := anime(t, s, u, 10), anime(t, s, u, 30), anime(t, s, u, 50)
 	c := chain([]int64{10})
 	c.Open = true
-	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, open.WorkID, c))
-	must[ChainApplied](t)(s.ApplyAnimeChain(ctx, closed.WorkID, chain([]int64{30})))
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, open.WorkID, c))
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, closed.WorkID, chain([]int64{30})))
 	later, earlier := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
 	ids := func(ws []WorkRef) []int64 {
 		var out []int64
@@ -256,25 +259,25 @@ func TestAnimeShowsToWalk(t *testing.T) {
 		return out
 	}
 	// Open shows are due sooner than the rest; never walked comes first.
-	got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, later, earlier))
+	got := must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, later, earlier))
 	if !slices.Equal(ids(got), []int64{fresh.WorkID, open.WorkID}) || got[1].SourceID != "10" {
 		t.Errorf("open due: %+v", got)
 	}
-	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, later, later))); !slices.Equal(got, []int64{fresh.WorkID, open.WorkID, closed.WorkID}) {
+	if got := ids(must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, later, later))); !slices.Equal(got, []int64{fresh.WorkID, open.WorkID, closed.WorkID}) {
 		t.Errorf("all due: %v", got)
 	}
 	// Walked just now: only the one never walked is due.
-	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
+	if got := ids(must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
 		t.Errorf("none due: %v", got)
 	}
 	// A walk that changed nothing still counts as one.
-	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Films":[{"id":50,"description":"About 50."}]}`), false))
-	if got := must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
+	check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Films":[{"id":50,"description":"About 50."}]}`), false))
+	if got := must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
 		t.Errorf("after a snapshot: %+v", got)
 	}
 	// Walked before walks fetched descriptions: due again.
-	check(t, s.SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Seasons":[{"id":50}]}`), false))
-	if got := ids(must[[]WorkRef](t)(s.AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
+	check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Seasons":[{"id":50}]}`), false))
+	if got := ids(must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
 		t.Errorf("walked without descriptions: %v", got)
 	}
 }

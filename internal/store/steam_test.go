@@ -16,6 +16,7 @@ func appIDs(gs []SteamGame) []int64 {
 }
 
 func TestSteamID(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	a, b := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -26,19 +27,20 @@ func TestSteamID(t *testing.T) {
 	if id := must[string](t)(s.SteamID(ctx, b)); id != "" {
 		t.Errorf("other user's id %q", id)
 	}
-	if got := must[[]int64](t)(s.SteamUserIDs(ctx)); !slices.Equal(got, []int64{a}) {
+	if got := must[[]int64](t)(shared(s).SteamUserIDs(ctx)); !slices.Equal(got, []int64{a}) {
 		t.Errorf("users %v", got)
 	}
 	if err := s.SetSteamID(ctx, b, "not-an-id"); err == nil {
 		t.Error("schema accepted a bad Steam ID")
 	}
 	check(t, s.SetSteamID(ctx, a, ""))
-	if got := must[[]int64](t)(s.SteamUserIDs(ctx)); len(got) != 0 {
+	if got := must[[]int64](t)(shared(s).SteamUserIDs(ctx)); len(got) != 0 {
 		t.Errorf("after clearing: %v", got)
 	}
 }
 
 func TestSteamInbox(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -131,6 +133,7 @@ func TestSteamInbox(t *testing.T) {
 }
 
 func TestSyncSteamHours(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

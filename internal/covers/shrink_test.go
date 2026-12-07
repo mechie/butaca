@@ -73,6 +73,7 @@ var (
 )
 
 func TestShrinkSizes(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name         string
 		w, h         int
@@ -98,6 +99,7 @@ func TestShrinkSizes(t *testing.T) {
 
 // Transparency is flattened onto white.
 func TestShrinkFlattens(t *testing.T) {
+	t.Parallel()
 	cover, _, err := Shrink(encodePNG(solid(40, 60, color.NRGBA{0, 0, 0, 0})))
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +112,7 @@ func TestShrinkFlattens(t *testing.T) {
 
 // A JPEG that already fits keeps its bytes when they're smaller.
 func TestShrinkKeepsSmallJPEG(t *testing.T) {
+	t.Parallel()
 	small := encodeJPEG(t, solid(264, 352, red), 40)
 	cover, _, err := Shrink(small)
 	if err != nil {
@@ -121,6 +124,7 @@ func TestShrinkKeepsSmallJPEG(t *testing.T) {
 }
 
 func TestShrinkRefuses(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string][]byte{
 		"HTML":  []byte("<html>not an image</html>"),
 		"empty": nil,
@@ -156,6 +160,7 @@ func withOrientation(jpg []byte, o byte, order string) []byte {
 // A photo stored sideways, red on the left and blue on the right, is
 // turned the way its EXIF tag says.
 func TestShrinkOrientation(t *testing.T) {
+	t.Parallel()
 	img := solid(600, 300, blue)
 	draw.Draw(img, image.Rect(0, 0, 300, 300), image.NewUniform(red), image.Point{}, draw.Src)
 	jpg := encodeJPEG(t, img, 90)
@@ -189,6 +194,7 @@ func TestShrinkOrientation(t *testing.T) {
 }
 
 func TestOrientAll(t *testing.T) {
+	t.Parallel()
 	// 2×1: red at (0,0), blue at (1,0). Where red ends up, per orientation.
 	src := solid(2, 1, blue)
 	src.Set(0, 0, red)
@@ -231,6 +237,7 @@ var (
 )
 
 func TestJPEGBytesPerPixel(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		body []byte
 		want float64
@@ -259,6 +266,7 @@ func TestJPEGBytesPerPixel(t *testing.T) {
 }
 
 func TestDecodedBytes(t *testing.T) {
+	t.Parallel()
 	interlaced := make([]byte, 29)
 	interlaced[28] = 1
 	for name, c := range map[string]struct {
@@ -299,6 +307,7 @@ func pngHeader(w, h uint32) []byte {
 // The survey's largest cover (docs/research/covers.md) stays within the
 // budget; the same size saved another way doesn't.
 func TestShrinkMemoryBudget(t *testing.T) {
+	t.Parallel()
 	survey := image.Config{ColorModel: color.YCbCrModel, Width: 6478, Height: 4673}
 	if need := decodedBytes(survey, "jpeg", jpegHeader(0xc0, 6478, 4673, false, ycbcr420...)); need > maxDecodedBytes {
 		t.Errorf("a 30-megapixel JPEG takes %d bytes", need)
@@ -354,6 +363,7 @@ func TestShrinkBoundsScaler(t *testing.T) {
 }
 
 func TestReduce(t *testing.T) {
+	t.Parallel()
 	// 5×3 by 2: blocks of 2×2, 1×2 on the right, 2×1 and 1×1 along the bottom.
 	src := image.NewNRGBA(image.Rect(10, 20, 15, 23))
 	draw.Draw(src, src.Rect, image.NewUniform(color.NRGBA{100, 100, 100, 255}), image.Point{}, draw.Src)
@@ -388,6 +398,7 @@ func TestReduce(t *testing.T) {
 // A JPEG's own bytes are kept only if the original fits, not what it was
 // reduced to on the way.
 func TestShrinkKeepsOnlyOriginalsThatFit(t *testing.T) {
+	t.Parallel()
 	big := encodeJPEG(t, solid(800, 1600, red), 1)
 	cover, _, err := Shrink(big)
 	if err != nil {
@@ -400,6 +411,7 @@ func TestShrinkKeepsOnlyOriginalsThatFit(t *testing.T) {
 
 // A large sideways photo is reduced and then turned.
 func TestShrinkOrientsLargeImages(t *testing.T) {
+	t.Parallel()
 	img := solid(3200, 1600, blue)
 	draw.Draw(img, image.Rect(0, 0, 1600, 1600), image.NewUniform(red), image.Point{}, draw.Src)
 	cover, _, err := Shrink(withOrientation(encodeJPEG(t, img, 90), 6, "MM"))

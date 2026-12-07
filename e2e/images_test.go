@@ -50,7 +50,7 @@ func (s *session) shot(name string) {
 const (
 	imageInput = `.image-field input[name=image]`
 	framerDone = `.framer .panel-foot .primary`
-	editSave   = `form[enctype="multipart/form-data"] button.primary`
+	editSave   = `form[enctype="multipart/form-data"] [data-hook=save]`
 )
 
 // A custom title's cover: picked, framed (it isn't 2:3), shown before
@@ -83,10 +83,10 @@ func TestCustomCover(t *testing.T) {
 	}
 
 	s.open(entry + "/edit")
-	s.tap(`.image-menu > summary`)
+	s.tap(`[data-hook=image-menu] > summary`)
 	s.settle()
 	s.shot("cover-menu")
-	s.tap(`.image-menu label.remove`)
+	s.tap(`label:has(input[name=image_remove])`)
 	if s.count(`.image-field.removing`) != 1 {
 		t.Error("Remove didn't mark the cover")
 	}
@@ -95,8 +95,8 @@ func TestCustomCover(t *testing.T) {
 	if s.count(`.image-field.removing`) != 0 || s.count(`input[name=image_remove]:checked`) != 0 {
 		t.Error("Keep it didn't take Remove back")
 	}
-	s.tap(`.image-menu > summary`)
-	s.tap(`.image-menu label.remove`)
+	s.tap(`[data-hook=image-menu] > summary`)
+	s.tap(`label:has(input[name=image_remove])`)
 	s.tapToLoad(editSave)
 	if s.count(`header.item img.cover`) != 0 {
 		t.Error("the cover is still there")
@@ -109,8 +109,18 @@ func TestPersonPhoto(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/people")
 	s.shot("people")
-	jordan := step(s, "find Jordan", chromedp.Evaluate[string](
-		`[...document.querySelectorAll(".row a.title")].find(a => a.textContent === "Jordan").getAttribute("href")`))
+	// The person whose edit form holds the name Jordan.
+	jordan := step(s, "find Jordan", chromedp.Evaluate[string](`(async () => {
+		for (const a of document.querySelectorAll('main a[href^="/people/"]')) {
+			const page = await (await fetch(a.getAttribute("href") + "?edit=1")).text();
+			const name = new DOMParser().parseFromString(page, "text/html").querySelector("input[name=name]");
+			if (name && name.value === "Jordan") return a.getAttribute("href");
+		}
+		return "";
+	})()`, chromedp.EvalAwaitPromise))
+	if jordan == "" {
+		t.Fatal("no Jordan on People")
+	}
 	s.open(jordan + "?edit=1")
 	s.shot("photo-empty")
 	step(s, "pick a photo", chromedp.SetUploadFiles(imageInput, []string{picture(t, 900, 600)}))

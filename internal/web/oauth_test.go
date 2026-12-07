@@ -1,42 +1,29 @@
 package web
 
 import (
-	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/oauth"
 )
 
 // The consent page and the Settings section render in both languages;
 // the whole flow is tested end to end in internal/remote.
 func TestConsentAndConnectionsPages(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	now := func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
+	t.Parallel()
+	d := dbtest.Migrated(t)
 	auth, err := oauth.New(oauth.Config{
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
-		AllowedLogins: []string{alex}, MCPLogins: []string{alex}, Now: now,
+		AllowedLogins: []string{alex}, MCPLogins: []string{alex}, Now: testNow,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	ids := testIDs(t, d)
-	c := &client{t: t, login: alex, ids: ids, h: New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now, OAuth: auth})}
+	c := newApp(t, d, func(c *Config) { c.OAuth = auth })
 
 	contains(t, "settings", c.get("/settings"), "Claude connections", "https://butaca-mcp.example.ts.net/mcp", "No connections.")
 
@@ -72,7 +59,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 
 	// Without remote MCP configured, there is no consent page and no section.
-	off := &client{t: t, login: alex, h: New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: log, Version: "test", Now: now})}
+	off := newApp(t, d)
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 		t.Errorf("consent page with remote MCP off: %d", w.Code)
 	}

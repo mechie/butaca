@@ -17,48 +17,42 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"golang.org/x/sync/semaphore"
 )
 
-// Hosts are the image hosts covers may come from. Anything else is
-// refused, so data from a provider can't make the server fetch arbitrary
-// URLs.
-var Hosts = map[string]bool{
-	"image.tmdb.org":         true,
-	"images.igdb.com":        true,
-	"covers.openlibrary.org": true,
-	"s4.anilist.co":          true,
-	"assets.hardcover.app":   true,
-	"comicvine.gamespot.com": true,
-	"cf.geekdo-images.com":   true,
-}
-
-// archiveHost reports whether an allowed host may redirect to h: Open
-// Library serves covers through archive.org, which redirects again to a
-// mirror (ia800100.us.archive.org).
-func archiveHost(h string) bool {
-	return h == "archive.org" || strings.HasSuffix(h, ".archive.org")
-}
-
+// Covers come only from the image hosts the providers name
+// (provider.Info.CoverHosts), and redirects only lead to those or their
+// mirrors. Anything else is refused, so data from a provider can't make
+// the server fetch arbitrary URLs.
 func allowed(u *url.URL, redirect bool) bool {
 	if u.Scheme != "https" {
 		return false
 	}
 	h := u.Hostname()
-	return Hosts[h] || (redirect && archiveHost(h))
+	for _, p := range registry.All {
+		if slices.Contains(p.CoverHosts, h) {
+			return true
+		}
+		if redirect && slices.ContainsFunc(p.CoverMirrors, func(m string) bool { return h == m || strings.HasSuffix(h, "."+m) }) {
+			return true
+		}
+	}
+	return false
 }
 
-// OpenSources are providers whose covers live on arbitrary hosts (a
-// podcast's artwork is wherever its feed says). Their covers may come from
-// any https host, but only over connections to public IP addresses, so a
-// feed can't point Butaca at the tailnet, the LAN or the host itself.
-var OpenSources = map[string]bool{"podcastindex": true}
+// anyHost reports whether a provider's covers may come from any https
+// host (provider.Info.AnyCoverHost), though only over connections to
+// public IP addresses, so a feed can't point Butaca at the tailnet, the
+// LAN or the host itself.
+func anyHost(source string) bool { return registry.Lookup(source).AnyCoverHost }
 
 // publicIP reports whether ip is on the public internet: not loopback,
 // private, link-local, multicast, unspecified, or CGNAT (100.64.0.0/10,
@@ -93,7 +87,8 @@ var hostLimits = provider.Limits{Interval: 500 * time.Millisecond, MaxInFlight: 
 // A slot covers an image from before its download until it's shrunk, across
 // all hosts: bodies waiting to decode are what a burst of covers would
 // otherwise pile up in memory. slotHold keeps a slow or rate-limited host
-// from keeping one (decision "Cover decoding fits the container's memory").
+// from keeping one (decision "Covers: small files, decoded within a
+// budget").
 // Bodies share maxBytes between them, whatever the slots: a cover may be that
 // big, but then it's the only one in memory. One of unknown size counts as
 // maxBytes.
@@ -181,7 +176,7 @@ func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 }
 
 // Download fetches rawURL and saves it under a new name, which it returns.
-// source is the provider the URL came from (see OpenSources).
+// source is the provider the URL came from (see anyHost).
 func (s *Store) Download(ctx context.Context, rawURL, source string) (string, error) {
 	ctx, release, err := s.takeSlot(ctx)
 	if err != nil {
@@ -236,7 +231,7 @@ func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, 
 	if err == nil && u.Scheme == "http" {
 		u.Scheme = "https"
 	}
-	open := OpenSources[source]
+	open := anyHost(source)
 	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
 		return nil, done, fmt.Errorf("%w: %q", ErrHost, rawURL)
 	}

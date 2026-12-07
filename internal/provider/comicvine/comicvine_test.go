@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -34,14 +33,7 @@ func fake(t *testing.T) *Source {
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cache := &provider.Cache{DB: d}
 	s := New(func(name string) *provider.Client {
 		return provider.NewClient(name, "Butaca/test", provider.Limits{}, cache, slog.New(slog.DiscardHandler))
@@ -51,6 +43,7 @@ func fake(t *testing.T) *Source {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	got, err := s.Search(t.Context(), "comic", "lantern city")
 	if err != nil {
@@ -74,6 +67,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	w, err := s.Fetch(t.Context(), "comic", "4001")
 	if err != nil {
@@ -96,6 +90,7 @@ func TestFetch(t *testing.T) {
 // ComicVine reports errors with HTTP 200: one is never served from the
 // cache, while a missing volume is.
 func TestErrorsNotCached(t *testing.T) {
+	t.Parallel()
 	s := fake(t)
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

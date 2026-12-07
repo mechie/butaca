@@ -99,7 +99,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 // slug). src is nil when no configured source knows it.
 func (s *server) resolveLink(ctx context.Context, l sharelink.Link) (src provider.Source, typ, id string) {
 	src = s.source(l.Source)
-	if !l.Recognized() || src == nil || (l.Type != "" && !inList(l.Type, src.Types())) {
+	if !l.Recognized() || src == nil || (l.Type != "" && !slices.Contains(src.Types(), l.Type)) {
 		return nil, "", ""
 	}
 	if l.Kind == sharelink.KindID {
@@ -114,7 +114,7 @@ func (s *server) resolveLink(ctx context.Context, l sharelink.Link) (src provide
 		s.Log.Warn("resolving link failed", "provider", src.ID(), "kind", l.Kind, "err", err)
 		return nil, "", ""
 	}
-	if !inList(typ, src.Types()) {
+	if !slices.Contains(src.Types(), typ) {
 		return nil, "", ""
 	}
 	return src, typ, id
@@ -132,7 +132,7 @@ func topRecommenders(people []store.PersonSummary) []store.PersonSummary {
 // animation (by TMDB's genres, language and country) asks Wikidata.
 func (s *server) animeFor(ctx context.Context, source, typ, id string, w *provider.Work) (provider.Source, string) {
 	al := s.source("anilist")
-	if source != "tmdb" || s.Wikidata == nil || al == nil || !inList(typ, al.Types()) || !tmdbAnime(w.Raw) {
+	if source != "tmdb" || s.Wikidata == nil || al == nil || !slices.Contains(al.Types(), typ) || !tmdbAnime(w.Raw) {
 		return nil, ""
 	}
 	alID, err := s.Wikidata.AniListFor(ctx, typ, id)
@@ -188,7 +188,7 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	typ, id := f.Get("type"), f.Get("id")
 	src := s.source(f.Get("source"))
-	if src == nil || !inList(typ, src.Types()) || id == "" {
+	if src == nil || !slices.Contains(src.Types(), typ) || id == "" {
 		s.notFound(w, r)
 		return
 	}

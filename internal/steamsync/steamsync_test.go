@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/store"
@@ -45,16 +44,9 @@ func (f *fakeIGDB) SteamGames(_ context.Context, apps []int64) (map[int64]int64,
 
 func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +57,7 @@ func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 	fi := &fakeIGDB{known: map[int64]int64{10: 7010}}
 	log := slog.New(slog.DiscardHandler)
 	q := &jobs.Queue{DB: d}
-	s := &Syncer{Store: st, Queue: q, Steam: fs, IGDB: fi, Log: log}
+	s := &Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Steam: fs, IGDB: fi, Log: log}
 	return s, fs, fi, &jobs.Runner{Queue: q, Handlers: s.Handlers(), Log: log}, u.ID
 }
 
@@ -83,6 +75,7 @@ func runAll(t *testing.T, r *jobs.Runner) {
 }
 
 func TestSync(t *testing.T) {
+	t.Parallel()
 	s, fs, fi, r, u := setup(t)
 	ctx := t.Context()
 	// No Steam ID: nothing scheduled.
@@ -141,6 +134,7 @@ func TestSync(t *testing.T) {
 }
 
 func TestSyncFailures(t *testing.T) {
+	t.Parallel()
 	s, fs, fi, r, u := setup(t)
 	ctx := t.Context()
 	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {

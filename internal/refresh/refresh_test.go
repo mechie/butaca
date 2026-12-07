@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -24,8 +24,9 @@ type fakeTMDB struct {
 	fresh   bool
 }
 
-func (f *fakeTMDB) ID() string      { return "tmdb" }
-func (f *fakeTMDB) Types() []string { return []string{"show"} }
+func (f *fakeTMDB) ID() string              { return "tmdb" }
+func (f *fakeTMDB) Types() []string         { return []string{"show"} }
+func (f *fakeTMDB) Status() provider.Status { return provider.Status{} }
 func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }
@@ -49,18 +50,11 @@ func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, e
 
 func setup(t *testing.T, src *fakeTMDB) (*Refresher, *store.Store, *sql.DB, *time.Time) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	now := time.Now().UTC()
 	st := &store.Store{DB: d}
 	r := &Refresher{
-		Store: st, Queue: &jobs.Queue{DB: d, Now: func() time.Time { return now }},
+		Shared: &store.Shared{DB: d}, Queue: &jobs.Queue{DB: d, Now: func() time.Time { return now }},
 		Covers: covers.New(t.TempDir(), "test", slog.New(slog.DiscardHandler)),
 		Log:    slog.New(slog.DiscardHandler), MaxAge: map[string]time.Duration{"tmdb": 180 * 24 * time.Hour},
 		Lead: 30 * 24 * time.Hour, Now: func() time.Time { return now },
@@ -73,7 +67,7 @@ func setup(t *testing.T, src *fakeTMDB) (*Refresher, *store.Store, *sql.DB, *tim
 
 func addShow(t *testing.T, st *store.Store, d *sql.DB, tmdbID, ageDays int) store.Added {
 	t.Helper()
-	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +104,7 @@ func runJobs(t *testing.T, r *Refresher) {
 }
 
 func TestRefreshBeforeTheCap(t *testing.T) {
+	t.Parallel()
 	src := &fakeTMDB{}
 	r, st, d, now := setup(t, src)
 	addShow(t, st, d, 200, 10)
@@ -144,12 +139,13 @@ func TestRefreshBeforeTheCap(t *testing.T) {
 }
 
 func TestDropPastTheCap(t *testing.T) {
+	t.Parallel()
 	r, st, d, _ := setup(t, nil) // TMDB not configured: nothing can refresh
 	a := addShow(t, st, d, 201, 200)
 	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
 	cover := filepath.Join(r.Covers.Dir, name)
 	os.WriteFile(cover, []byte("jpg"), 0o600)
-	if _, err := st.SetCover(t.Context(), a.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(t.Context(), a.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.Exec(`UPDATE works SET titles = '{"ca":"Llunes de Paper"}' WHERE id = ?`, a.WorkID); err != nil {
@@ -174,6 +170,7 @@ func TestDropPastTheCap(t *testing.T) {
 }
 
 func TestProviderDeletedWork(t *testing.T) {
+	t.Parallel()
 	src := &fakeTMDB{gone: true}
 	r, st, d, now := setup(t, src)
 	a := addShow(t, st, d, 201, 170)

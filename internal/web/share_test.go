@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,12 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
 )
@@ -49,22 +46,8 @@ func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB)
 
 func newShareClientWith(t *testing.T, linker *wikidata.Linker, sources ...provider.Source) (*client, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Wikidata: linker,
-	})
-	return &client{t: t, h: h, login: alex, ids: testIDs(t, d)}, d
+	d := dbtest.Migrated(t)
+	return newApp(t, d, withSources(sources...), func(c *Config) { c.Wikidata = linker }), d
 }
 
 func count(t *testing.T, d *sql.DB, query string, args ...any) int {
@@ -92,6 +75,7 @@ func shareGet(c *client, q url.Values) (string, string) {
 }
 
 func TestShareManifest(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	var m struct {
 		ShareTarget struct {
@@ -109,6 +93,7 @@ func TestShareManifest(t *testing.T) {
 }
 
 func TestShareRecognized(t *testing.T) {
+	t.Parallel()
 	src := &shareSource{}
 	alexC, d := newShareClient(t, src)
 	robin := alexC.as("robin@example.com")
@@ -161,10 +146,11 @@ func TestShareRecognized(t *testing.T) {
 	if loc := alexC.post(entry+"/recommendations", form("free_text", "a podcast")); loc != entry {
 		t.Errorf("recommendation went to %s", loc)
 	}
-	// Recommenders picked as chips count with anyone typed in.
+	// Recommenders picked as chips count with anyone typed in; Sam, who
+	// recommended it already, isn't added twice.
 	alexC.post(entry+"/recommendations", form("person", "Sam", "people", "Kit"))
-	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN people p ON p.id = r.person_id WHERE p.name IN ('Sam', 'Kit')`); n != 3 {
-		t.Errorf("%d recommendations by Sam or Kit, want 3", n)
+	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN people p ON p.id = r.person_id WHERE p.name IN ('Sam', 'Kit')`); n != 2 {
+		t.Errorf("%d recommendations by Sam or Kit, want 2", n)
 	}
 	// Started from a share: logged as started, not in the backlog.
 	started := alexC.post("/share", form("source", "tmdb", "type", "show", "id", "201", "then", "start", "person", "Jo"))
@@ -191,8 +177,8 @@ func TestShareRecognized(t *testing.T) {
 		t.Errorf("%d people, want alex's Sam, Jo and Kit and robin's Sam", n)
 	}
 	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN users u ON u.id = e.user_id
-		WHERE u.auth_subject = ?`, alex); n != 6 {
-		t.Errorf("alex has %d recommendations, want 6", n)
+		WHERE u.auth_subject = ?`, alex); n != 5 {
+		t.Errorf("alex has %d recommendations, want 5", n)
 	}
 
 	// Bad saves are refused.
@@ -211,6 +197,7 @@ func TestShareRecognized(t *testing.T) {
 }
 
 func TestShareUnrecognized(t *testing.T) {
+	t.Parallel()
 	src := &shareSource{}
 	c, d := newShareClient(t, src)
 
@@ -265,8 +252,9 @@ func TestShareUnrecognized(t *testing.T) {
 
 type bggSource struct{ fetches int }
 
-func (b *bggSource) ID() string      { return "bgg" }
-func (b *bggSource) Types() []string { return []string{"board_game"} }
+func (b *bggSource) ID() string              { return "bgg" }
+func (b *bggSource) Types() []string         { return []string{"board_game"} }
+func (b *bggSource) Status() provider.Status { return provider.Status{} }
 
 var harborMasters = provider.Work{Candidate: provider.Candidate{Source: "bgg", ID: "12345", Type: "board_game",
 	Title: "Harbor Masters", ReleaseDate: "2019", Hint: "Mara Quill"},
@@ -288,6 +276,7 @@ func (b *bggSource) Fetch(ctx context.Context, typ, id string) (*provider.Work, 
 // With BGG configured, a BoardGameGeek link is a known work. A custom
 // work that kept the same BGG ID (added by hand) stays its owner's.
 func TestShareBGG(t *testing.T) {
+	t.Parallel()
 	src := &bggSource{}
 	alexC, d := newShareClient(t, src)
 	robin := alexC.as("robin@example.com")
@@ -334,8 +323,9 @@ func (a *animeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, 
 // aniListShows is a fake AniList with one anime show's first season.
 type aniListShows struct{ fetches int }
 
-func (a *aniListShows) ID() string      { return "anilist" }
-func (a *aniListShows) Types() []string { return []string{"comic", "show", "movie"} }
+func (a *aniListShows) ID() string              { return "anilist" }
+func (a *aniListShows) Types() []string         { return []string{"comic", "show", "movie"} }
+func (a *aniListShows) Status() provider.Status { return provider.Status{} }
 func (a *aniListShows) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }
@@ -372,6 +362,7 @@ func fakeWikidata(t *testing.T) (*wikidata.Linker, *int) {
 // An anime shared as a TMDB link is offered as AniList's show, through
 // Wikidata; other TMDB links don't ask Wikidata.
 func TestShareAnimeFromTMDB(t *testing.T) {
+	t.Parallel()
 	linker, queries := fakeWikidata(t)
 	al := &aniListShows{}
 	c, d := newShareClientWith(t, linker, &animeTMDB{}, al)

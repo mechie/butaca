@@ -38,12 +38,13 @@ type Matcher interface {
 }
 
 type Syncer struct {
-	Store *store.Store
-	Queue *jobs.Queue
-	Steam Owned
-	IGDB  Matcher // nil: games stay unmatched and are tracked as custom works
-	Log   *slog.Logger
-	Now   func() time.Time
+	Store  *store.Store
+	Shared *store.Shared
+	Queue  *jobs.Queue
+	Steam  Owned
+	IGDB   Matcher // nil: games stay unmatched and are tracked as custom works
+	Log    *slog.Logger
+	Now    func() time.Time
 }
 
 func (s *Syncer) now() time.Time {
@@ -66,7 +67,7 @@ func (s *Syncer) Handlers() map[string]jobs.Handler {
 
 // Schedule queues a sync for every user with a Steam ID. Run it daily.
 func (s *Syncer) Schedule(ctx context.Context) error {
-	users, err := s.Store.SteamUserIDs(ctx)
+	users, err := s.Shared.SteamUserIDs(ctx)
 	if err != nil {
 		return err
 	}

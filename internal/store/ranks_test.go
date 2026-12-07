@@ -10,6 +10,7 @@ import (
 )
 
 func TestYearRanking(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -30,7 +31,7 @@ func TestYearRanking(t *testing.T) {
 		t.Helper()
 		r, o, err := s.YearRanking(ctx, u, 2024, "book")
 		check(t, err)
-		return titles(r), titles(o)
+		return rowTitles(r), rowTitles(o)
 	}
 	want := func(what string, ranked, others []string) {
 		t.Helper()
@@ -151,6 +152,7 @@ func TestYearRanking(t *testing.T) {
 // mean of its seasons; elsewhere a show is the mean of its seasons' latest
 // scores.
 func TestYearScores(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

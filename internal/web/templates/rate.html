@@ -24,7 +24,7 @@
 {{with $q.Card}}{{$asks := .Asks}}
 <div class="to-go"><span class="muted">{{tn "rate.left" $q.Left}}</span>{{template "bar" (dict "N" (sub $q.Total $q.Left) "Max" $q.Total "Track" $q.Total "Class" "done-fill")}}</div>
 <article class="card rate-card">
-  {{with .CoverPath}}<img class="rate-cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}{{template "ph" dict "Class" "rate-cover" "Type" .Type "Title" .Title}}{{end}}
+  {{template "cover" dict "Class" "rate-cover" "Path" .CoverPath "Type" .Type "Title" .Title}}
   <h2><a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
   {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
   <p class="meta">

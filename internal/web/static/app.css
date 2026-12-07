@@ -1,6 +1,9 @@
 /* Butaca ("Matinee"): mobile-first, one hand, no build step. Each token
    is light-dark(light, dark): the theme follows the device unless the
-   user picked one in Settings (data-theme on <html>). */
+   user picked one in Settings (data-theme on <html>).
+   Small phones have two tiers: narrow, (max-width: 380px), up to the
+   360-375px phones; and very narrow, (max-width: 340px), the 320px ones.
+   Media queries can't read variables, so new rules repeat these. */
 @font-face {
   font-family: Figtree; font-style: normal; font-weight: 300 900; font-display: swap;
   src: url(/static/fonts/figtree-latin.woff2) format("woff2");
@@ -123,7 +126,7 @@ header.top {
 header.top h1 { margin: 0; min-width: 0; }
 header.top > .header-action { margin-left: auto; white-space: nowrap; }
 header.top > .header-action svg.icon { width: 16px; height: 16px; }
-/* On the narrowest phones it's just its +. */
+/* On narrow phones it's just its +. */
 @media (max-width: 380px) {
   header.top > .header-action { width: var(--tap); padding: 0; justify-content: center; }
   header.top > .header-action > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -208,7 +211,10 @@ form.done { display: flex; flex-direction: column; gap: var(--s-4); }
 .extra[open] { order: -1; flex-basis: 100%; }
 .extra[open] > summary { display: none; }
 legend.how { font-size: 1.125rem; font-weight: 700; margin-bottom: 10px; }
-form.done > button.link { align-self: center; }
+form.done > .link { align-self: center; }
+/* What a confirm page says will happen, one short line each. */
+.confirm-lines { display: grid; gap: var(--s-1); margin: 0; padding-left: 1.25em; }
+.confirm-text > p:not(:last-child) { margin-bottom: var(--s-2); }
 
 /* The bottom bar: four places and Add, raised, in the middle. */
 nav.tabs {
@@ -678,7 +684,7 @@ html.more-js .pager [rel=prev] { display: none; }
 .empty-icon { width: 64px; height: 64px; border-radius: 50%; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .empty .button { width: 100%; max-width: 20rem; }
 .empty svg.art { width: 240px; }
-@media (max-width: 359px) { .empty svg.art { width: 200px; } }
+@media (max-width: 340px) { .empty svg.art { width: 200px; } }
 /* An error page: the same column, with the status over the sentence. */
 .error-page { gap: var(--s-5); padding-top: var(--s-7); }
 .error-page .label { margin: 0 0 var(--s-2); }
@@ -691,7 +697,6 @@ html.more-js .pager [rel=prev] { display: none; }
 svg.art { display: block; max-width: 100%; height: auto; }
 .art .f-accent { fill: var(--accent); }
 .art .s-accent { stroke: var(--accent); }
-.art .f-accent-fg { fill: var(--accent-fg); }
 .art .s-accent-fg { stroke: var(--accent-fg); }
 .art .f-bg { fill: var(--bg); }
 .art .s-bg { stroke: var(--bg); }
@@ -729,9 +734,9 @@ svg.art { display: block; max-width: 100%; height: auto; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .also-on a, .results .meta a,
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -777,9 +782,9 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .also-on a::bef
 .row > :is(.score, .trail), .row.trailing > :last-child { grid-column: 5; grid-row: 1; margin-left: var(--s-3); align-self: center; }
 .trail { display: flex; align-items: center; gap: var(--s-1); }
 .row-main { display: flex; flex-direction: column; justify-content: center; }
-/* On the narrowest phones a backlog row's Start and menu go under its
-   title, which would otherwise get a letter or two. */
-@media (max-width: 359px) {
+/* On narrow phones a backlog row's Start and menu go under its title,
+   which would otherwise get a letter or two. */
+@media (max-width: 380px) {
   ol.backlog .row > .row-main { grid-column: 4 / 6; }
   ol.backlog .row > .thumb { grid-row: 1 / span 2; align-self: start; }
   ol.backlog .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
@@ -815,8 +820,6 @@ span.thumb:not(.ph, .pic) { background: var(--bg); box-shadow: inset 0 0 0 1px v
 .score.add { color: var(--accent); }
 .score.add svg.icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .rank { font-size: 0.8125rem; font-weight: 700; color: var(--muted); min-width: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
-.group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin: var(--s-7) 0 var(--s-3); }
-.group-head h2 { margin: 0; }
 /* A row that can be dragged (app.js adds the handle) keeps its handle in
    a column of its own, down the row's whole height, so a thumb finds it
    without landing on the title. */
@@ -873,7 +876,6 @@ button, .button {
 button.primary, .button.primary { min-height: 48px; background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
 button.soft, .button.soft { border-color: transparent; background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 700; }
 button.danger, .button.danger { color: var(--danger); }
-button.secondary { color: var(--muted); }
 button.link, .button.link { border-color: transparent; padding: 0 var(--s-2); text-decoration: underline; text-underline-offset: 3px; }
 button.small, .button.small { min-height: 34px; padding: 0 var(--s-3); font-size: 0.8125rem; }
 button[disabled] { opacity: 0.4; cursor: default; }
@@ -938,7 +940,6 @@ nav.tabs { view-transition-name: tabs; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-3) 0; }
 .actions form { display: inline; margin: 0; }
 .row > .actions { margin: var(--s-2) 0 0; }
-.edit-bar { padding: var(--s-2); border: 1px dashed var(--line-strong); border-radius: var(--r-lg); }
 
 form.stack, .stack, form.group { display: flex; flex-direction: column; gap: var(--s-5); }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 0.875rem; font-weight: 600; }
@@ -1110,11 +1111,16 @@ nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
    language and width, each type with its chart colour. */
 .chips.types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--s-2); }
 .types .chip span { width: 100%; padding: 0 0.55rem; line-height: 1.15; white-space: normal; hyphens: auto; overflow-wrap: break-word; }
-@media (max-width: 360px) { .types .chip span { gap: 0.3rem; padding: 0 0.35rem; font-size: 0.8125rem; } }
+@media (max-width: 380px) { .types .chip span { gap: 0.3rem; padding: 0 0.35rem; font-size: 0.8125rem; } }
 .types .chip span::before {
   content: ""; flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--c);
 }
 .types .chip input:checked + span::before { box-shadow: 0 0 0 1.5px var(--bg); }
+@media (max-width: 340px) {
+  .chips.types { column-gap: var(--s-1); }
+  .types .chip span { gap: 0.25rem; padding: 0 0.25rem; font-size: 0.75rem; }
+  .types .chip span::before { width: 6px; height: 6px; border-radius: 2px; }
+}
 .c-movie { --c: var(--c-movie); }
 .c-show { --c: var(--c-show); }
 .c-book { --c: var(--c-book); }
@@ -1142,11 +1148,6 @@ dl.hints dd { margin: 0; overflow-wrap: anywhere; }
 .shared-link { overflow-wrap: anywhere; }
 
 /* Covers, served from Butaca's own disk. */
-/* A card's picture, or an empty frame, in a column of its own, so its
-   title, details and buttons line up however long the title. */
-.card.pictured { display: grid; grid-template-columns: 3rem minmax(0, 1fr); column-gap: 0.75rem; align-items: start; }
-.card.pictured > * { grid-column: 2; order: 0; }
-.card.pictured > .thumb { grid-column: 1; grid-row: 1 / span 3; display: block; width: 3rem; height: 4.5rem; object-fit: cover; border-radius: var(--r-xs); background: var(--surface); }
 .item::after { content: ""; display: block; clear: both; }
 .results .overview { margin: 0.2rem 0; font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1263,7 +1264,7 @@ a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
 .headline > * { position: relative; }
 .headline > svg.art { position: absolute; right: -12px; top: 0; }
 .headline:has(> svg.art) { min-height: 150px; flex-direction: column; align-items: flex-start; justify-content: center; }
-@media (max-width: 339px) {
+@media (max-width: 380px) {
   .headline > svg.art { display: none; }
   .headline:has(> svg.art) { min-height: 0; }
 }

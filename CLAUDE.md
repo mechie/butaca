@@ -13,12 +13,9 @@ this repo.
 v0.1.0 is the first release in daily use: the owner's history is
 imported and Butaca is their only library, so changes to the schema or to
 imported data must keep it intact (`TestUpgrades`, the restore drill).
-The spec's milestones M0–M4 are built, and most of M5 and M6: `README.md`
-lists what the app does and which package holds what. Not built yet:
-Catalan descriptions (titles are: `works.titles`, decision "Catalan
-titles from TMDB"), a CSV import of the export, offline
-capture. Remote MCP is built and opt-in but not deployed
-(`docs/research/mcp.md`).
+`README.md` lists what the app does and what isn't built yet;
+`docs/development.md` has the checks, the tests and which package holds
+what.
 
 Where things live that the package names don't say:
 
@@ -62,10 +59,9 @@ components rather than new styles.
 - `docs/schema.md`: the tables and views in plain words, with example
   queries. Keep it in step with the migrations (a test runs its examples).
 - `docs/research/providers.md`: metadata providers' limits, terms and the
-  request budgets Butaca uses (needed from M2).
+  request budgets Butaca uses.
 - `docs/research/infra.md`: why the deployment, storage and SQLite driver
   look the way they do.
-- `research/spike/`: driver spike (`go test ./...` there).
 
 ## Keep this repo publishable
 
@@ -97,12 +93,16 @@ When in doubt, put it in `private/`.
 - **No tap looks dead.** With JavaScript, forms show they're working on
   their own; a search that keeps most of the page redraws its regions
   (`data-swap`), and anything under way refreshes itself (`data-poll`,
-  with its by-hand link marked `data-fallback`). Skip a step that has
-  nothing to decide rather than showing it. Links to other sites take
+  with its by-hand link marked `data-fallback`). Every attribute app.js
+  reads is in the table at its top. Skip a step that has nothing to
+  decide rather than showing it. Links to other sites take
   `target="_blank" rel="noreferrer"` (the route sweep checks).
+- **Forms show what they change.** A form over existing data is filled
+  with it and saves what it shows; merges and overwrites say what they
+  will do and did (decision "Forms over existing data show it and save
+  what they show").
 - **Saved forms don't stay behind Back.** app.js sends POST forms; mark a
-  page that is one form `data-task="page"` and its Cancel `data-leave`
-  (decision "A saved form leaves the browser's history").
+  page that is one form `data-task="page"` and its Cancel `data-leave`.
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
   the English message to `internal/i18n/en.go` and its Catalan
   translation to `ca.go` (tests fail on unknown IDs, on an ID missing
@@ -111,14 +111,16 @@ When in doubt, put it in `private/`.
 - **gosec runs in `make lint`.** Fix a finding, or mark a false positive with
   `// #nosec G### -- why` on its line (the rule and reason are required).
   Redirect with `seeOther` (or `redirect`), never `http.Redirect`.
-- **Every store method takes the user ID** and scopes its query by it,
-  including lookups by ID from a URL. `TestStoreMethodsTakeUserID` lists
-  the exceptions (background jobs on shared works) with why each is safe.
+- **Every `store.Store` method takes the user ID** and scopes its query
+  by it, including lookups by ID from a URL (`TestStoreMethodsTakeUserID`).
+  What no user owns (shared works for background jobs, the users
+  themselves) is on `store.Shared`, each method listed in that test with
+  why it's safe; handlers pass it only IDs the store gave them.
 - **Row IDs never leave as integers.** Templates write `{{pid .ID}}`;
   handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
   friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs
   (TMDB, AniList, Steam) stay as they are.
-- **A new route gets a line in `sweepRoutes`** (`internal/web/sweep_test.go`):
+- **A new route gets a line in `sweepRoutes`** (`internal/web/sweep_routes_test.go`):
   how to call it on the demo library. The sweep then checks it as another
   user (their IDs in the path or form act like missing ones; path IDs
   404), that a GET or a 404 writes nothing, and that no row ID or `back`
@@ -135,7 +137,8 @@ When in doubt, put it in `private/`.
 - **Checks before a PR**: `make check`, plus `make e2e` (browser tests)
   for UI changes; CI runs the same targets. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on
-  text.
+  text or style classes. Where none fits (a menu's `<summary>`, a form
+  page's save button), the template gives the element `data-hook="…"`.
 - **Keep the demo library complete.** `internal/demo` is what UI and
   design work rely on, so treat it like the e2e tests: a change that
   adds a feature, a state or something a page shows adds data that shows

@@ -194,10 +194,7 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 // Match returns one of the user's match rows.
 func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error) {
 	m, err := scanMatch(s.DB.QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, ErrNotFound
-	}
-	return m, err
+	return m, notFound(err)
 }
 
 // Matches returns the user's match rows with this status, oldest first.
@@ -272,16 +269,12 @@ type AcceptResult struct {
 // match) or "user" (from the review queue).
 func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w CatalogWork, by string, score float64) (AcceptResult, error) {
 	var res AcceptResult
-	if w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
-		return res, fmt.Errorf("catalog work incomplete: %+v", w)
+	if err := w.identified(); err != nil {
+		return res, err
 	}
-	open := []string{MatchPending}
-	switch by {
-	case "auto":
-	case "user":
-		open = append(open, MatchReview, MatchFailed)
-	default:
-		return res, fmt.Errorf("accepted by %q", by)
+	open, err := openStatuses(by)
+	if err != nil {
+		return res, err
 	}
 	ids, err := json.Marshal(w.ExternalIDs)
 	if err != nil {
@@ -291,8 +284,7 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	if err != nil {
 		return res, err
 	}
-	openJSON, _ := json.Marshal(open)
-	srcID := fmt.Sprint(w.ExternalIDs[w.Source])
+	srcID := w.sourceID()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var workID, entryID int64
 		var typ string
@@ -301,12 +293,9 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, string(openJSON)).Scan(&workID, &typ, &entryID, &moving)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving)
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if w.Type != "" && w.Type != typ {
 			return fmt.Errorf("match %d: a %s can't become a %s", matchID, typ, w.Type)
@@ -319,10 +308,7 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 				return err
 			}
 		}
-		var target int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM works
-			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
-			ORDER BY id LIMIT 1`, typ, "$."+w.Source, srcID).Scan(&target)
+		target, err := providerWork(ctx, tx, typ, w.Source, srcID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			target = workID
@@ -351,13 +337,12 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			}
 		}
 		res.WorkID = target
-		var cover string
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, ''), (SELECT id FROM library_entries
-			WHERE user_id = ? AND work_id = works.id AND deleted_at IS NULL) FROM works WHERE id = ?`,
-			userID, target).Scan(&cover, &res.EntryID); err != nil {
+		if res.EntryID, err = liveEntry(ctx, tx, userID, target); err != nil {
 			return err
 		}
-		res.NeedsCover = cover == ""
+		if err := needsCover(ctx, tx, target, &res.NeedsCover); err != nil {
+			return err
+		}
 		if moving {
 			if err := closeMoves(ctx, tx, workID, matchID, w.Source, srcID, by, target); err != nil {
 				return err
@@ -368,6 +353,22 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			w.Source, srcID, score, by, target, matchID))
 	})
 	return res, err
+}
+
+// openStatuses are the statuses, as a JSON array, of the matches an
+// accept by by may decide: the matching job ("auto") only pending ones,
+// the user ("user") those in review or failed too.
+func openStatuses(by string) (string, error) {
+	open := []string{MatchPending}
+	switch by {
+	case "auto":
+	case "user":
+		open = append(open, MatchReview, MatchFailed)
+	default:
+		return "", fmt.Errorf("accepted by %q", by)
+	}
+	b, err := json.Marshal(open)
+	return string(b), err
 }
 
 // convertCustom turns a custom work into the provider work w: titles,

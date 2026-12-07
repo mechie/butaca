@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -284,11 +285,71 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 	return v
 }
 
-// historyOps are the operations change_log records on a table: soft
-// deletes go to the Trash and back, and only then is a row purged.
-func historyOps(softDelete bool) []string {
-	if softDelete {
-		return []string{"insert", "update", "delete", "restore", "purge"}
+func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
 	}
-	return []string{"insert", "delete"}
+	e, err := s.store.Entry(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	changes, err := s.store.History(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)})
+}
+
+func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	change, ok2 := s.pathID(r, "change")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	changes, err := s.store.History(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(changes, func(c store.Change) bool { return c.ID == change && c.Undoable })
+	if i < 0 {
+		s.notFound(w, r)
+		return
+	}
+	c, pr := changes[i], reqCtx(r.Context()).printer
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
+		"Message": "confirm.undo", "Label": describeChange(pr, c).Text,
+		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
+		"Button": "history.undo",
+	})
+}
+
+func (s *server) undo(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	change, ok2 := s.pathID(r, "change")
+	if !ok || !ok2 {
+		s.notFound(w, r)
+		return
+	}
+	if err := s.store.UndoChange(r.Context(), userID(r), id, change); err != nil {
+		s.undoFailed(w, r, id, err)
+		return
+	}
+	seeOther(w, r, s.entryURL(id)+"/history")
+}
+
+// undoFailed shows the entry's history with why an undo was refused.
+func (s *server) undoFailed(w http.ResponseWriter, r *http.Request, id int64, err error) {
+	e, eerr := s.store.Entry(r.Context(), userID(r), id)
+	changes, herr := s.store.History(r.Context(), userID(r), id)
+	if eerr != nil || herr != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
 }

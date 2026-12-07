@@ -1,15 +1,12 @@
 package refresh
 
 import (
-	"context"
 	"database/sql"
-	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/provider"
-	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -67,10 +64,11 @@ func TestSweepAiringShows(t *testing.T) {
 // Ended shows in someone's library are fetched again monthly: a cancelled
 // show can come back.
 func TestSweepEndedShows(t *testing.T) {
-	r, _, d, now := setup(t, &fakeTMDB{})
-	stale := addShow(t, r.Store, d, 211, 40)
-	fresh := addShow(t, r.Store, d, 212, 20)
-	unwatched := addShow(t, r.Store, d, 213, 40)
+	t.Parallel()
+	r, st, d, now := setup(t, &fakeTMDB{})
+	stale := addShow(t, st, d, 211, 40)
+	fresh := addShow(t, st, d, 212, 20)
+	unwatched := addShow(t, st, d, 213, 40)
 	if _, err := d.Exec(`UPDATE works SET metadata = '{"in_production":false,"status":"Ended"}' WHERE parent_id IS NULL`); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +110,7 @@ func TestSweepBackfillsTitles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := st.UntitledTMDBWorks(ctx, 10)
+	got, err := (&store.Shared{DB: st.DB}).UntitledTMDBWorks(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,66 +146,13 @@ func TestSweepBackfillsTitles(t *testing.T) {
 	if titles != `{"ca":"Llunes de Paper"}` {
 		t.Errorf("titles after the backfill: %q", titles)
 	}
-	if got, _ := st.UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
+	if got, _ := (&store.Shared{DB: st.DB}).UntitledTMDBWorks(ctx, 10); len(got) != 1 || got[0].ID != untitled[2] {
 		t.Errorf("still untitled: %+v", got)
 	}
 }
 
-// fakeOpenLibrary fetches every book with its record.
-type fakeOpenLibrary struct{}
-
-func (fakeOpenLibrary) ID() string      { return "openlibrary" }
-func (fakeOpenLibrary) Types() []string { return []string{"book"} }
-func (fakeOpenLibrary) Search(context.Context, string, string) ([]provider.Candidate, error) {
-	return nil, nil
-}
-
-func (fakeOpenLibrary) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
-	return &provider.Work{
-		Candidate:   provider.Candidate{Source: "openlibrary", ID: id, Type: typ, Title: "Book " + id},
-		ExternalIDs: map[string]any{"openlibrary": id},
-		Raw:         []byte(`{"search":{"docs":[]},"work":{"description":"About ` + id + `."}}`),
-	}, nil
-}
-
-// Open Library works fetched before Fetch kept the record are fetched
-// again, once.
-func TestSweepBackfillsOpenLibraryRecords(t *testing.T) {
-	r, st, d, _ := setup(t, nil)
-	r.Sources = []provider.Source{fakeOpenLibrary{}}
-	ctx := t.Context()
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	book := func(id, meta string) int64 {
-		a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "book", Title: id, Source: "openlibrary",
-			ExternalIDs: map[string]any{"openlibrary": id}, Metadata: json.RawMessage(meta)}, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a.WorkID
-	}
-	old := book("OL1W", `{"numFound":1,"docs":[{"key":"/works/OL1W"}]}`)
-	book("OL2W", `{"search":{"docs":[]},"work":{}}`)
-	if err := r.Schedule(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := queryJobs(d, KindRefresh); len(got) != 1 || got[workKey(old)] == "" {
-		t.Fatalf("queued %v, want only work %d", got, old)
-	}
-	runJobs(t, r)
-	var meta string
-	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, old).Scan(&meta)
-	if got := openlibrary.Describe(json.RawMessage(meta)); got != "About OL1W." {
-		t.Errorf("description after the backfill: %q", got)
-	}
-	if got, _ := st.UnrecordedOpenLibraryWorks(ctx, 10); len(got) != 0 {
-		t.Errorf("still to fetch: %+v", got)
-	}
-}
-
 func TestSweepSkipsBrokenSource(t *testing.T) {
+	t.Parallel()
 	r, st, d, _ := setup(t, nil)
 	r.Sources = []provider.Source{&brokenTMDB{}}
 	a := addShow(t, st, d, 201, 8)

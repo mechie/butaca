@@ -116,7 +116,7 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, e store.Entry, 
 		seeOther(w, r, s.entryURL(id))
 		return
 	}
-	if err := s.store.RefreshWork(ctx, e.Work.ID, store.CatalogFrom(e.Work.Type, src.ID(), work)); err != nil {
+	if err := s.shared.RefreshWork(ctx, e.Work.ID, store.CatalogFrom(e.Work.Type, src.ID(), work)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -156,7 +156,7 @@ func (s *server) replaceCover(ctx context.Context, workID int64, old string, wor
 		s.removeCover(workID, name)
 		return false
 	}
-	prev, err := s.store.SetCover(ctx, workID, name)
+	prev, err := s.shared.SetCover(ctx, workID, name)
 	if err != nil {
 		s.Log.Error("saving cover", "work", workID, "err", err)
 		s.removeCover(workID, name)

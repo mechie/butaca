@@ -24,7 +24,7 @@
   <ul class="bars years">
     {{- range .}}{{$y := .Year}}
     <li>
-      <div class="bar-head"><a href="/stats/{{$y}}">{{$y}}</a><span class="n">{{tn "stats.items" .Total}}{{if eq $y $d.Today}} {{t "stats.so_far"}}{{end}}</span></div>
+      <div class="bar-head"><a href="/stats/{{$y}}">{{$y}}</a><span class="n">{{if eq $y $d.Today}}{{tn "stats.items_so_far" .Total}}{{else}}{{tn "stats.items" .Total}}{{end}}</span></div>
       <svg class="bar stacked" viewBox="0 0 100 10" preserveAspectRatio="none" role="group" aria-label="{{$y}}: {{range $i, $s := .Segments}}{{if $i}}, {{end}}{{t (printf "stats.type.%s" .Type)}} {{.N}}{{end}}">
         {{- range .Segments}}<a href="/library?type={{.Type}}&year_from={{$y}}&year_to={{$y}}" aria-label="{{t (printf "stats.type.%s" .Type)}}: {{.N}}"><rect class="t-{{.Type}}" x="{{fixed .X}}" width="{{fixed .W}}" height="10"/></a>{{end -}}
       </svg>

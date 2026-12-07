@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/bgg"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -28,16 +28,9 @@ import (
 
 func newStore(t *testing.T) (*store.Store, int64) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	s := &store.Store{DB: d}
-	u, err := s.EnsureUser(t.Context(), "demo@example.com", "Demo")
+	u, err := (&store.Shared{DB: s.DB}).EnsureUser(t.Context(), "demo@example.com", "Demo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +64,7 @@ func dump(t *testing.T, s *store.Store) string {
 }
 
 func TestSeed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	a, ua := newStore(t)
 	if err := Seed(t.Context(), a, ua, now, ""); err != nil {
@@ -166,6 +160,8 @@ var features = []struct{ name, query string }{
 		JOIN works w ON w.id = cw.work_id WHERE c.external_ids ->> '$.tmdb_collection' IS NOT NULL AND w.release_date > date('now')`},
 	// Passes.
 	{"a pass in progress", `SELECT count(*) FROM v_passes WHERE status = 'in_progress' AND NOT ongoing`},
+	{"a pass in progress with a companion and a score (the done sheet shows them)", `SELECT count(*) FROM v_passes p
+		WHERE status = 'in_progress' AND score IS NOT NULL AND EXISTS (SELECT 1 FROM pass_people pp WHERE pp.pass_id = p.id)`},
 	{"an ongoing pass", `SELECT count(*) FROM v_passes WHERE ongoing`},
 	{"a paused pass", `SELECT count(*) FROM v_passes WHERE status = 'paused'`},
 	{"more stalled passes than Stats lists at first", `SELECT count(*) >= 5 FROM v_passes WHERE status = 'paused' AND CAST(substr(started, 1, 4) AS INT) <= (SELECT max(CAST(substr(started, 1, 4) AS INT)) FROM v_passes) - 3`},
@@ -238,7 +234,8 @@ var features = []struct{ name, query string }{
 	{"an alias for a group", `SELECT count(*) FROM (SELECT alias FROM person_aliases GROUP BY alias HAVING count(*) > 1)`},
 	{"a group that usually comes along (its alias suggested first)", `SELECT count(*) FROM (SELECT pp.pass_id FROM pass_people pp
 		JOIN person_aliases a ON a.person_id = pp.person_id AND a.alias = 'the twins' GROUP BY pp.pass_id HAVING count(*) = 2) HAVING count(*) >= 2`},
-	{"a merged person", `SELECT count(*) FROM people WHERE merged_into IS NOT NULL`},
+	{"a merged person, whose notes the other kept", `SELECT count(*) FROM people f JOIN people i ON i.id = f.merged_into
+		WHERE f.notes IS NOT NULL AND instr(i.notes, f.notes) > 0`},
 	{"this year's ranking", `SELECT count(*) FROM year_ranks WHERE year = 2026`},
 	{"saved views", `SELECT count(*) - 1 FROM saved_views`},
 	{"an edit to undo", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update' AND json_extract(after, '$.notes') IS NOT NULL`},
@@ -252,7 +249,7 @@ var features = []struct{ name, query string }{
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
 	{"a play in the Trash", `SELECT count(*) FROM plays WHERE deleted_at IS NOT NULL`},
 	// Imports, matching, Steam.
-	{"a Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
+	{"history from the Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
 	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},
 	{"a match pending", `SELECT count(*) FROM matches WHERE status = 'pending'`},
 	{"matches in review", `SELECT count(*) - 1 FROM matches WHERE status = 'review'`},
@@ -281,6 +278,7 @@ var features = []struct{ name, query string }{
 }
 
 func TestSeedFeatures(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	if err := Seed(t.Context(), s, u, now, ""); err != nil {
@@ -306,6 +304,7 @@ func TestSeedFeatures(t *testing.T) {
 // entry pages show the descriptions the seed wrote. All of them, but
 // the TMDB film left without one.
 func TestSeedDescriptions(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
 		t.Fatal(err)
@@ -356,6 +355,7 @@ func TestSeedDescriptions(t *testing.T) {
 // shape's size as a download would be, recorded on their works; podcasts
 // get none.
 func TestSeedCovers(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	dir := filepath.Join(t.TempDir(), "covers")
 	if err := Seed(t.Context(), s, u, time.Now(), dir); err != nil {

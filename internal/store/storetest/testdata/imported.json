@@ -1,0 +1,18 @@
+[
+  {"Type": "board_game", "Title": "Harbor Lights",
+    "Hints": {"key": "board_game:harbor-lights", "doubts": ["\"crew\" may be a group alias; \"lost\" read as a competitive loss"]},
+    "Plays": [
+      {"Date": "2025-01-10", "Outcome": "competitive", "Played": true, "IWon": true, "MyScore": 82, "Others": ["Sam", "Jordan"]},
+      {"Date": "2025", "Outcome": "competitive", "Played": true, "Others": ["crew"]}
+    ]},
+  {"Type": "book", "Title": "Salt and Static", "Hints": {"key": "book:salt-and-static"},
+    "Passes": [{"Status": "done", "Finished": "2025", "Format": "audio", "IsRepeat": true}]},
+  {"Type": "book", "Title": "The Long Orbit", "Hints": {"key": "book:the-long-orbit"}, "Recommenders": ["Jordan"],
+    "Passes": [{"Status": "in_progress", "Started": "2025"}]},
+  {"Type": "movie", "Title": "Northbound", "Hints": {"key": "movie:northbound"},
+    "Passes": [{"Status": "done", "Finished": "2024", "Companions": ["Sam"]}]},
+  {"Type": "show", "Title": "Iron Garden", "Hints": {"key": "show:iron-garden"},
+    "Passes": [{"Status": "in_progress", "Ongoing": true, "Started": "2024"}]},
+  {"Type": "show", "Title": "Paper Moons", "Seasons": 2, "Hints": {"key": "show:paper-moons"},
+    "Passes": [{"Season": 1, "Status": "dropped", "Finished": "2024", "Notes": "gave up 2 eps in"}]}
+]

@@ -13,12 +13,16 @@ var ErrSeasonMissing = errors.New("the new work lacks a season passes are on")
 
 // Rematched says what RematchEntry did.
 type Rematched struct {
-	EntryID    int64 // the entry now: the same one, or the one it merged into
-	WorkID     int64
-	Created    bool // the work is new to the catalog
-	Merged     bool // the user already had the new work: the entries merged
-	Same       bool // the entry was already on that work: nothing changed
-	NeedsCover bool // the work has no cover yet
+	EntryID int64 // the entry now: the same one, or the one it merged into
+	WorkID  int64
+	Created bool // the work is new to the catalog
+	Merged  bool // the user already had the new work: the entries merged
+	Moved   int  // on a merge: the passes and plays that moved over
+	// On a merge where both entries had a score: the one kept (the
+	// entry merged into's) and the one dropped.
+	KeptScore, DroppedScore int
+	Same                    bool // the entry was already on that work: nothing changed
+	NeedsCover              bool // the work has no cover yet
 }
 
 // RematchEntry moves the user's entry off the provider work it was
@@ -39,11 +43,8 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e
 			JOIN works w ON w.id = e.work_id AND w.is_custom = 0 AND w.parent_id IS NULL
 			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&old, &typ)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if w.Type != typ {
 			return fmt.Errorf("entry %d: a %s can't become a %s", entryID, typ, w.Type)
@@ -65,16 +66,24 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID); err != nil {
 			return err
 		}
-		var other int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, res.WorkID).Scan(&other)
+		other, err := liveEntry(ctx, tx, userID, res.WorkID)
 		switch {
 		case err == nil:
+			var kept, dropped sql.NullInt64
+			if err := tx.QueryRowContext(ctx, `SELECT
+				(SELECT count(*) FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL) + (SELECT count(*) FROM plays WHERE entry_id = ?1 AND deleted_at IS NULL),
+				(SELECT score FROM library_entries WHERE id = ?2), (SELECT score FROM library_entries WHERE id = ?1)`,
+				entryID, other).Scan(&res.Moved, &kept, &dropped); err != nil {
+				return err
+			}
+			if kept.Valid && dropped.Valid && kept.Int64 != dropped.Int64 {
+				res.KeptScore, res.DroppedScore = int(kept.Int64), int(dropped.Int64)
+			}
 			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
 				return err
 			}
 			res.EntryID, res.Merged = other, true
-		case errors.Is(err, sql.ErrNoRows):
+		case errors.Is(err, ErrNotFound):
 			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
 				res.WorkID, entryID); err != nil {
 				return err

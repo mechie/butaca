@@ -4,19 +4,19 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // An invented AniList: Star Garden (two seasons, a film, a third
@@ -40,22 +40,19 @@ func fakeAniList() *al.Fake {
 	)
 }
 
-func pass(season int, status, year string) keep.PlanPass {
-	p := keep.PlanPass{Season: season, Status: status, Started: year, Seen: []keep.Sighting{}}
+func pass(season int, status, year string) storetest.ImportedPass {
+	p := storetest.ImportedPass{Season: season, PassInput: store.PassInput{Status: status, Started: fuzzy.Date(year)}}
 	if status == "done" {
-		p.Finished = year
+		p.Finished = p.Started
 	}
 	return p
 }
 
-func animeWork(typ, key, title string, titles map[int]string, passes ...keep.PlanPass) keep.PlanWork {
-	w := keep.PlanWork{Key: typ + ":" + key, Type: typ, Title: title, Anime: true, SeasonTitles: titles,
-		Refs: []string{"keep:watch:2020:" + key}}
-	for i, p := range passes {
+func animeWork(typ, key, title string, titles map[int]string, passes ...storetest.ImportedPass) storetest.ImportedWork {
+	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title},
+		Hints: store.KeepHints{Key: typ + ":" + key, Anime: true, SeasonTitles: titles}, Passes: passes}
+	for _, p := range passes {
 		w.Seasons = max(w.Seasons, p.Season)
-		p.Ref = "keep:watch:" + p.Started + ":" + key
-		p.Order = i
-		w.Passes = append(w.Passes, p)
 	}
 	return w
 }
@@ -66,35 +63,30 @@ type animeSetup struct {
 	robin int64
 }
 
-func newAnimeSetup(t *testing.T, works ...keep.PlanWork) *animeSetup {
+func newAnimeSetup(t *testing.T, works ...storetest.ImportedWork) *animeSetup {
 	t.Helper()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	alex, err := st.EnsureUser(ctx, "alex@example.com", "")
+	alex, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	robin, err := st.EnsureUser(ctx, "robin@example.com", "")
+	robin, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "robin@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ImportKeep(ctx, alex.ID, keep.Plan{Works: works}, nil, false); err != nil {
-		t.Fatal(err)
+	for _, w := range works {
+		if _, err := storetest.Add(ctx, st, alex.ID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	s := &animeSetup{setup: &setup{store: st, queue: q, user: alex.ID}, al: fakeAniList(), robin: robin.ID}
 	s.tmdb = &fake{id: "tmdb", types: []string{"movie", "show"}}
-	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
-	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.al}, Refresh: r, Log: log}
+	r := &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
+	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.al}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
 }
@@ -141,7 +133,8 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 }
 
 func TestAnimeBatches(t *testing.T) {
-	var works []keep.PlanWork
+	t.Parallel()
+	var works []storetest.ImportedWork
 	for i := range 12 {
 		works = append(works, animeWork("show", fmt.Sprintf("nothing-%d", i), fmt.Sprintf("Nothing %d", i), nil, pass(1, "done", "2020")))
 	}
@@ -170,6 +163,7 @@ func TestAnimeBatches(t *testing.T) {
 }
 
 func TestAnimeShowAutoAccepted(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		// Numbered as AniList numbers it: by number.
 		animeWork("show", "star-garden", "Star Garden", nil,
@@ -232,15 +226,16 @@ func TestAnimeShowAutoAccepted(t *testing.T) {
 }
 
 func TestAnimeShowToReview(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		// Season 3 has a title nothing in the chain is like, and AniList
 		// has two seasons: review, with a proposal.
 		animeWork("show", "long-river", "Long River", map[int]string{2: "Kaigan Arc", 3: "Epilogue"},
 			pass(1, "done", "2011"), pass(2, "done", "2013"), pass(3, "done", "2014")),
 		// The list wasn't sure: review, unwalked.
-		func() keep.PlanWork {
+		func() storetest.ImportedWork {
 			w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
-			w.Uncertain = true
+			w.Hints.Uncertain = true
 			return w
 		}(),
 	)
@@ -296,9 +291,10 @@ func TestAnimeShowToReview(t *testing.T) {
 }
 
 func TestAnimePickInReview(t *testing.T) {
-	s := newAnimeSetup(t, func() keep.PlanWork {
+	t.Parallel()
+	s := newAnimeSetup(t, func() storetest.ImportedWork {
 		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
-		w.Uncertain = true
+		w.Hints.Uncertain = true
 		return w
 	}())
 	ctx := t.Context()
@@ -331,9 +327,13 @@ func TestAnimePickInReview(t *testing.T) {
 		len(m.Proposal.Seasons) != 2 || m.Proposal.Seasons[1].AniList != 9102 {
 		t.Fatalf("after the walk %+v", m.Proposal)
 	}
-	// Accepted as proposed.
+	// Accepted as proposed, with its links to look up soon.
+	s.m.Refresh.Wikidata = wikidataKnows(t)
 	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, sg.ID, 9102, nil); err != nil {
 		t.Fatal(err)
+	}
+	if linking, _ := s.queue.Pending(ctx, refresh.KindLinks, "anime"); !linking {
+		t.Error("no Wikidata links queued")
 	}
 	m, _ = s.store.Match(ctx, s.user, sg.ID)
 	if m.Status != store.MatchAccepted || m.SourceID != "9102" || m.Score != 0.8 {
@@ -346,9 +346,9 @@ func TestAnimePickInReview(t *testing.T) {
 
 	// A show the lists didn't split into seasons: once walked, the pick
 	// is all there was to decide.
-	s3 := newAnimeSetup(t, func() keep.PlanWork {
+	s3 := newAnimeSetup(t, func() storetest.ImportedWork {
 		w := animeWork("show", "whole", "Star Garden", nil, pass(0, "done", "2020"))
-		w.Uncertain = true
+		w.Hints.Uncertain = true
 		return w
 	}())
 	if _, err := s3.m.QueueAll(ctx, s3.user); err != nil {
@@ -384,6 +384,7 @@ func TestAnimePickInReview(t *testing.T) {
 }
 
 func TestAnimeMergesIntoCatalog(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t,
 		animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "in_progress", "2021")),
 		animeWork("movie", "star-garden-movie", "Star Garden: The Movie", nil, pass(0, "done", "2021")),
@@ -398,11 +399,11 @@ func TestAnimeMergesIntoCatalog(t *testing.T) {
 	}
 	ch, _ := s.al.Walk(ctx, 9101)
 	s.al.Walks = nil
-	ac, err := refresh.StoreChain(ch)
+	ac, err := store.AnimeChainFrom(ch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := s.store.ApplyAnimeChain(ctx, a.WorkID, ac)
+	applied, err := (&store.Shared{DB: s.store.DB}).ApplyAnimeChain(ctx, a.WorkID, ac)
 	if err != nil || applied.ShowID != a.WorkID {
 		t.Fatalf("robin's walk: %+v, %v", applied, err)
 	}
@@ -446,6 +447,7 @@ func TestAnimeMergesIntoCatalog(t *testing.T) {
 }
 
 func TestMapSeasons(t *testing.T) {
+	t.Parallel()
 	ch := anilist.Build(fakeAniList().Entries, 9201, false)
 	keepSeason := func(id int64, n int, title string, passes int) store.KeepSeason {
 		k := store.KeepSeason{WorkID: id, Number: n, Title: title}

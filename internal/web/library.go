@@ -1,0 +1,462 @@
+package web
+
+import (
+	"cmp"
+	"errors"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// filterTypes are the library filters that only make sense for some
+// types, by query parameter. With types picked, the others are hidden
+// (app.js) and ignored.
+var filterTypes = map[string][]string{
+	"finished":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
+	"format":       {"movie", "show", "book", "comic", "podcast", "live_event", "other"},
+	"platform":     {"game"},
+	"hours_min":    {"game"},
+	"completion":   {"game"},
+	"city":         {"live_event"},
+	"repeated":     {"movie", "show", "book", "comic", "game", "podcast", "live_event", "other"},
+	"open_seasons": {"show"},
+}
+
+// filterFits reports whether the filter param applies to any of the
+// types picked (to all, with none picked).
+func filterFits(param string, picked []string) bool {
+	picked = slices.DeleteFunc(slices.Clone(picked), func(t string) bool { return !slices.Contains(store.WorkTypes, t) })
+	fits, ok := filterTypes[param]
+	if !ok || len(picked) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(picked, func(t string) bool { return slices.Contains(fits, t) })
+}
+
+// forTypes is filterTypes[param] for a data-types attribute.
+func forTypes(param string) string {
+	return strings.Join(filterTypes[param], " ")
+}
+
+// libraryFilter reads the library's filters from the query string.
+// Filters that don't fit the types picked are dropped, and so is the
+// score range when only unscored entries are asked for.
+func (s *server) libraryFilter(q url.Values) store.Filter {
+	sort := q.Get("sort")
+	if !slices.Contains(store.Sorts, sort) {
+		sort = "score"
+	}
+	// Scores, dates and years read best newest/highest first; titles A–Z.
+	desc := sort != "title"
+	if d := q.Get("dir"); d == "asc" {
+		desc = false
+	} else if d == "desc" {
+		desc = true
+	}
+	f := store.Filter{
+		Types:        q["type"],
+		Statuses:     q["status"],
+		YearFrom:     formIntIn(q, "year_from", 1, 9999),
+		YearTo:       formIntIn(q, "year_to", 1, 9999),
+		FinishedFrom: formIntIn(q, "finished_from", 1, 9999),
+		FinishedTo:   formIntIn(q, "finished_to", 1, 9999),
+		ScoreMin:     formIntIn(q, "score_min", 1, 10),
+		ScoreMax:     formIntIn(q, "score_max", 1, 10),
+		Unscored:     q.Get("unscored") == "1",
+		Format:       strings.TrimSpace(q.Get("format")),
+		Platform:     strings.TrimSpace(q.Get("platform")),
+		City:         strings.TrimSpace(q.Get("city")),
+		HoursMin:     hoursMin(q.Get("hours_min")),
+		Completion:   q.Get("completion"),
+		TagID:        s.formID(q, "tag"),
+		Recommender:  s.formID(q, "recommender"),
+		Companion:    s.formID(q, "companion"),
+		HasNotes:     q.Get("notes") == "1",
+		Repeated:     q.Get("repeated") == "1",
+		OpenSeasons:  q.Get("open_seasons") == "1",
+		Query:        q.Get("q"),
+		Sort:         sort,
+		Desc:         desc,
+	}
+	fits := func(param string) bool { return filterFits(param, f.Types) }
+	if !fits("finished") {
+		f.FinishedFrom, f.FinishedTo = 0, 0
+	}
+	if !fits("format") {
+		f.Format = ""
+	}
+	if !fits("platform") {
+		f.Platform = ""
+	}
+	if !fits("hours_min") {
+		f.HoursMin = 0
+	}
+	if !fits("completion") {
+		f.Completion = ""
+	}
+	if !fits("city") {
+		f.City = ""
+	}
+	if !fits("repeated") {
+		f.Repeated = false
+	}
+	if !fits("open_seasons") {
+		f.OpenSeasons = false
+	}
+	if f.Unscored {
+		f.ScoreMin, f.ScoreMax = 0, 0
+	}
+	return f
+}
+
+// viewParams are the library's query parameters a saved view keeps.
+var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
+	"score_min", "score_max", "unscored", "format", "platform", "city", "hours_min", "completion",
+	"tag", "recommender", "companion", "notes", "repeated", "open_seasons", "sort", "dir"}
+
+// viewQuery is the canonical form of a library query: known parameters
+// with a value, the default sort and order left out, keys sorted. Two
+// queries showing the same view give the same string.
+func (s *server) viewQuery(q url.Values) string {
+	f := s.libraryFilter(q)
+	out := url.Values{}
+	for _, k := range viewParams {
+		for _, v := range q[k] {
+			if v = strings.TrimSpace(v); v != "" {
+				out.Add(k, v)
+			}
+		}
+	}
+	out.Del("sort")
+	out.Del("dir")
+	if f.Sort != "score" {
+		out.Set("sort", f.Sort)
+	}
+	if f.Desc != (f.Sort != "title") {
+		out.Set("dir", map[bool]string{true: "desc", false: "asc"}[f.Desc])
+	}
+	return out.Encode()
+}
+
+// savedView is a saved view as the library page shows it.
+type savedView struct {
+	store.SavedView
+	URL     string
+	Current bool // it's the view on screen
+}
+
+func (s *server) library(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
+	q := r.URL.Query()
+	f := s.libraryFilter(q)
+	rows, err := s.store.Library(ctx, u, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The filter sheet's "Show N titles", as the filters change.
+	if q.Get("count") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(reqCtx(ctx).printer.N("library.show", len(rows)))) // #nosec G705 -- plain text from the catalog and a number
+		return
+	}
+	saved, err := s.store.SavedViews(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	query := s.viewQuery(q)
+	var views []savedView
+	var current *savedView
+	for _, v := range saved {
+		views = append(views, savedView{SavedView: v, URL: "/library?" + v.Query, Current: v.Query == query})
+		if v.Query == query {
+			current = &views[len(views)-1]
+		}
+	}
+	people, err := s.store.People(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tags, err := s.store.Tags(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	formats, err := s.store.Formats(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	platforms, err := s.store.Platforms(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cities, err := s.store.Cities(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	active := s.activeFilters(r, q, people, tags)
+	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
+		"Groups": groupRows(rows, f.Sort == "type"), "Count": len(rows), "Ranked": f.Sort == "score" && f.Desc,
+		"Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
+		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Completions": store.Completions,
+		"Sorts": sortLinks(q, f), "Active": active, "Views": views, "Current": current, "Query": query,
+	}})
+}
+
+// libraryParams keeps the library's own parameters of q.
+func libraryParams(q url.Values) url.Values {
+	out := url.Values{}
+	for _, k := range viewParams {
+		if v, ok := q[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// rowGroup is a run of library rows: all of them, or one type's.
+type rowGroup struct {
+	Type string // "" when not grouped
+	Rows []store.Row
+}
+
+func groupRows(rows []store.Row, byType bool) []rowGroup {
+	if !byType {
+		return []rowGroup{{Rows: rows}}
+	}
+	var out []rowGroup
+	for _, r := range rows {
+		if len(out) == 0 || out[len(out)-1].Type != r.Type {
+			out = append(out, rowGroup{Type: r.Type})
+		}
+		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
+	}
+	return out
+}
+
+// sortLink is one choice of the library's Sort menu.
+type sortLink struct {
+	Sort    string
+	Desc    bool
+	URL     string
+	Current bool
+}
+
+// sortLinks offers each order in its natural direction, and the current
+// one flipped too.
+func sortLinks(q url.Values, f store.Filter) []sortLink {
+	q = libraryParams(q)
+	var out []sortLink
+	add := func(sort string, desc bool) {
+		v := maps.Clone(q)
+		v.Set("sort", sort)
+		v.Set("dir", map[bool]string{true: "desc", false: "asc"}[desc])
+		out = append(out, sortLink{Sort: sort, Desc: desc, URL: "/library?" + v.Encode(), Current: sort == f.Sort && desc == f.Desc})
+	}
+	for _, so := range store.Sorts {
+		natural := so != "title"
+		add(so, natural)
+		if so == f.Sort && f.Desc != natural && so != "type" {
+			add(so, !natural)
+		}
+	}
+	return out
+}
+
+// activeFilter is a filter in force, as a chip that removes it.
+type activeFilter struct {
+	Label  string
+	Remove string // the library without it
+}
+
+// activeFilters lists the filters q sets, each with its own removal.
+func (s *server) activeFilters(r *http.Request, q url.Values, people []store.PersonSummary, tags []store.Tag) []activeFilter {
+	p := reqCtx(r.Context()).printer
+	q = libraryParams(q)
+	var out []activeFilter
+	without := func(keys ...string) string {
+		v := maps.Clone(q)
+		for _, k := range keys {
+			v.Del(k)
+		}
+		return "/library?" + v.Encode()
+	}
+	withoutValue := func(key, val string) string {
+		v := maps.Clone(q)
+		v[key] = slices.DeleteFunc(slices.Clone(v[key]), func(x string) bool { return x == val })
+		return "/library?" + v.Encode()
+	}
+	f := s.libraryFilter(q)
+	for _, t := range q["type"] {
+		if slices.Contains(store.WorkTypes, t) {
+			out = append(out, activeFilter{p.T("type." + t), withoutValue("type", t)})
+		}
+	}
+	for _, st := range q["status"] {
+		switch {
+		case st == "backlog":
+			out = append(out, activeFilter{p.T("badge.backlog"), withoutValue("status", st)})
+		case slices.Contains(store.Statuses, st):
+			out = append(out, activeFilter{p.T("status." + st), withoutValue("status", st)})
+		}
+	}
+	span := func(label string, from, to int, keys ...string) {
+		if from == 0 && to == 0 {
+			return
+		}
+		var v string
+		switch {
+		case from == to || to == 0:
+			v = strconv.Itoa(from)
+			if to == 0 {
+				v += "–"
+			}
+		case from == 0:
+			v = "–" + strconv.Itoa(to)
+		default:
+			v = strconv.Itoa(from) + "–" + strconv.Itoa(to)
+		}
+		out = append(out, activeFilter{p.T(label) + " " + v, without(keys...)})
+	}
+	span("library.consumed_in", f.YearFrom, f.YearTo, "year_from", "year_to")
+	span("library.finished_in", f.FinishedFrom, f.FinishedTo, "finished_from", "finished_to")
+	span("score.label", f.ScoreMin, f.ScoreMax, "score_min", "score_max")
+	flag := func(on bool, label, key string) {
+		if on {
+			out = append(out, activeFilter{p.T(label), without(key)})
+		}
+	}
+	flag(f.Unscored, "library.unscored_chip", "unscored")
+	person := func(id int64, label, key string) {
+		for _, pe := range people {
+			if pe.ID == id && id != 0 {
+				out = append(out, activeFilter{p.T(label, pe.Name), without(key)})
+			}
+		}
+	}
+	person(f.Recommender, "library.chip_recommended", "recommender")
+	person(f.Companion, "library.chip_with", "companion")
+	for _, tg := range tags {
+		if tg.ID == f.TagID && f.TagID != 0 {
+			out = append(out, activeFilter{"#" + tg.Name, without("tag")})
+		}
+	}
+	for _, x := range []struct{ val, key string }{{f.Format, "format"}, {f.Platform, "platform"}, {f.City, "city"}} {
+		if x.val != "" {
+			out = append(out, activeFilter{x.val, without(x.key)})
+		}
+	}
+	if f.HoursMin > 0 {
+		out = append(out, activeFilter{p.T("library.chip_hours", p.Number(f.HoursMin)), without("hours_min")})
+	}
+	if f.Completion != "" && slices.Contains(store.Completions, f.Completion) {
+		out = append(out, activeFilter{p.T("completion." + f.Completion), without("completion")})
+	}
+	flag(f.HasNotes, "library.has_notes", "notes")
+	flag(f.Repeated, "library.repeated", "repeated")
+	flag(f.OpenSeasons, "library.open_seasons", "open_seasons")
+	return out
+}
+
+func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.PostFormValue("query"))
+	if err != nil {
+		s.fail(w, r, &store.ValidationError{Field: "query", Msg: "error.required"})
+		return
+	}
+	query := s.viewQuery(q)
+	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
+		var v *store.ValidationError
+		if !errors.As(err, &v) {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusUnprocessableEntity, "message", "library", "views.title",
+			map[string]any{"Message": v.Msg, "Back": "/library?" + query})
+		return
+	}
+	seeOther(w, r, "/library?"+query)
+}
+
+func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	v, err := s.store.SavedView(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.confirm(w, r, "confirm.delete_view", v.Name, "/library?"+v.Query)
+}
+
+func (s *server) viewDelete(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	v, err := s.store.SavedView(r.Context(), userID(r), id)
+	if err == nil {
+		err = s.store.DeleteView(r.Context(), userID(r), id)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	seeOther(w, r, "/library?"+v.Query)
+}
+
+func hoursMin(s string) float64 {
+	h, err := i18n.ParseNumber(s)
+	if err != nil || h < 0 {
+		return 0
+	}
+	return h
+}
+
+func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
+	typ := r.URL.Query().Get("type")
+	if !slices.Contains(store.WorkTypes, typ) {
+		typ = ""
+	}
+	rows, err := s.store.Backlog(r.Context(), userID(r), typ, 0)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	counts, err := s.store.BacklogCounts(r.Context(), userID(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The strip lists the types with something waiting, and the one being
+	// shown even once it's empty, so the page never loses its own tab.
+	total, found := 0, typ == ""
+	for _, c := range counts {
+		total += c.Count
+		found = found || c.Type == typ
+	}
+	if !found {
+		counts = append(counts, store.TypeCount{Type: typ})
+		slices.SortFunc(counts, func(a, b store.TypeCount) int {
+			return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
+		})
+	}
+	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", map[string]any{
+		"Rows": rows, "Type": typ, "Counts": counts, "Total": total,
+	})
+}

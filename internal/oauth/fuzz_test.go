@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // These endpoints face the internet, through the Funnel sidecar.
@@ -29,14 +28,7 @@ const (
 
 func fuzzServer(f *testing.F) *Server {
 	f.Helper()
-	d, err := db.Open(f.Context(), filepath.Join(f.TempDir(), "butaca.db"))
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(f.Context(), d, db.Migrations); err != nil {
-		f.Fatal(err)
-	}
+	d := dbtest.Migrated(f)
 	if _, err := d.Exec(`INSERT INTO users (id, display_name, auth_subject) VALUES (1, 'Alex', 'alex@example.com')`); err != nil {
 		f.Fatal(err)
 	}

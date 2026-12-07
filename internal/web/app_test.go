@@ -1,22 +1,25 @@
 package web
 
 import (
+	"database/sql"
 	"html/template"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -30,9 +33,33 @@ type client struct {
 	ids   *pid.Codec // the app's, for IDs a test knows by number
 }
 
+const robin = "robin@example.com"
+
+// testNow is where the app's clock stands in tests.
+func testNow() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
+
+// newApp serves the app on d to alex and robin at testNow, as alex; opts
+// change the rest of its Config.
+func newApp(t *testing.T, d *sql.DB, opts ...func(*Config)) *client {
+	t.Helper()
+	cfg := Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, robin}, Version: "test", Now: testNow,
+		Log: slog.New(slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	return &client{t: t, h: New(cfg), login: alex, ids: cfg.IDs}
+}
+
 func newClient(t *testing.T) *client {
-	h, _, ids := newTestIDs(t, alex, "robin@example.com")
-	return &client{t: t, h: h, login: alex, ids: ids}
+	return newApp(t, dbtest.Migrated(t))
+}
+
+func withSources(sources ...provider.Source) func(*Config) {
+	return func(c *Config) { c.Sources = sources }
+}
+
+func withCovers(dir string) func(*Config) {
+	return func(c *Config) { c.Covers = covers.New(dir, "", slog.New(slog.DiscardHandler)) }
 }
 
 const idRE = `[a-z2-7]{13}`
@@ -121,7 +148,7 @@ var englishOnly = sync.OnceValue(func() []string {
 	return out
 })
 
-var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]+\]`)
+var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
 func checkMessages(t *testing.T, path, body string) {
 	t.Helper()
@@ -167,6 +194,7 @@ func lacks(t *testing.T, what, body string, unwanted ...string) {
 }
 
 func TestCoreLoop(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "empty home", c.get("/"), "Nothing in progress.")
 
@@ -223,6 +251,7 @@ func TestCoreLoop(t *testing.T) {
 }
 
 func TestEditType(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	contains(t, "custom work's edit form", c.get(entry+"/edit"), `name="type" value="show"`)
@@ -240,6 +269,7 @@ func TestEditType(t *testing.T) {
 }
 
 func TestEditAndTrash(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
@@ -281,6 +311,7 @@ func TestEditAndTrash(t *testing.T) {
 }
 
 func TestSimilarInLibrary(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	tide := c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
 	// Adding it by hand shows what's like it, and doesn't stand in the way.
@@ -292,6 +323,7 @@ func TestSimilarInLibrary(t *testing.T) {
 }
 
 func TestBacklogPage(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	a := c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
 	c.post("/add", form("type", "game", "title", "Starfall Tactics", "then", "backlog"))
@@ -347,6 +379,7 @@ func TestBacklogPage(t *testing.T) {
 }
 
 func TestShowSeasons(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
 	item := c.get(entry)
@@ -374,11 +407,18 @@ func TestShowSeasons(t *testing.T) {
 }
 
 func TestPeoplePages(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(e+"/log", form("status", "done", "finished_y", "2024", "score", "8", "companions", "Sam"))
 	c.post(e+"/recommendations", form("people", "Sam"))
 	c.post(e+"/recommendations", form("free_text", "a podcast episode"))
+	// The same again adds nothing, and says so; the log sheet lists them.
+	w := c.req(http.MethodPost, e+"/recommendations", form("people", "sam", "free_text", "A podcast episode"))
+	if v := toastValues(t, w); v.Get("m") != "toast.recommended_already" || v.Get("t") != "Sam and a podcast episode" {
+		t.Errorf("recommending again: toast %v", v)
+	}
+	contains(t, "log sheet", c.get(e+"/log"), "(already: Sam and a podcast episode)")
 	p := c.post("/people", form("name", "Samm"))
 	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew"))
 	people := c.get("/people")
@@ -389,9 +429,21 @@ func TestPeoplePages(t *testing.T) {
 	sam := "/people/" + samLink[1]
 	page := c.get(sam)
 	contains(t, "person", page, "Northbound", "Average score 8 over 1 scored")
-	// Merge the typo into Sam.
-	c.post(sam+"/merge", form("from", strings.TrimPrefix(p, "/people/")))
-	contains(t, "after merge", c.get(sam), "Samm", "crew")
+	// Merge the typo into Sam: the edit page's form asks first, saying
+	// what moves, then the toast says what did.
+	from := strings.TrimPrefix(p, "/people/")
+	contains(t, "merge form", c.get(sam+"?edit=1"), `<form method="get" action="`+sam+`/merge"`)
+	e2 := c.post("/add", form("type", "movie", "title", "Southbound", "then", "none"))
+	c.post(e2+"/log", form("status", "done", "finished_y", "2024", "companions", "Samm"))
+	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew", "notes", "From the *ferry*."))
+	contains(t, "merge confirm", c.get(sam+"/merge?from="+from), "Merge Samm into Sam?", "1 pass together moves over",
+		"2 aliases move over", "&#34;Samm&#34; becomes an alias", "Their notes go after Sam&#39;s:", "<em>ferry</em>",
+		`name="from" value="`+from+`"`, `href="`+sam+`" data-leave`)
+	w = c.req(http.MethodPost, sam+"/merge", form("from", from))
+	if v := toastValues(t, w); v.Get("m") != "toast.merged_person" || v.Get("t") != "Samm" || v.Get("s") != "1 pass" {
+		t.Errorf("merge toast %v", v)
+	}
+	contains(t, "after merge", c.get(sam), "Samm", "crew", "Southbound", "<em>ferry</em>")
 	lacks(t, "people after merge", c.get("/people"), ">Samm<")
 	contains(t, "item recommendations", c.get(e), "a podcast episode")
 }
@@ -399,6 +451,7 @@ func TestPeoplePages(t *testing.T) {
 // Hours that aren't a number of hours are the field's error, on the log
 // sheet and on the done sheet, which comes back with what was typed.
 func TestBadHours(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
 	for _, h := range []string{"lots", "nan", "inf", "-1", "1e7"} {
@@ -430,9 +483,44 @@ func TestBadHours(t *testing.T) {
 	contains(t, "hours saved", c.get(e), "4.5 h")
 }
 
+// The done sheet shows the pass as it is, and saves what it shows as it
+// shows it.
+func TestDoneSheet(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "10", "started_d", "20",
+		"companions", "Sam", "score", "7", "hours", "3", "completion", "beaten", "platform", "PC"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	edit := strings.TrimSuffix(finish, "/finish") + "/edit"
+	contains(t, "log sheet while it's under way", c.get(e+"/log?status=done"), `<a class="notice" href="`+finish+`?back=`+e+`">`,
+		"You&#39;re on this now — finish it")
+	contains(t, "done sheet", c.get(finish+"?back=/"), `data-people="with" value="Sam"`, `value="7" aria-pressed="true"`,
+		`placeholder="Hours" value="3"`, `name="completion" value="beaten" checked`, `name="completion" value=""`,
+		`href="`+edit+`?back=%2f"`)
+
+	w := c.req(http.MethodPost, finish, form("finished", "2026-10-19", "score", "8"))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("finish before the start: %d", w.Code)
+	}
+	contains(t, "finish before the start", w.Body.String(), "It can&#39;t finish before it started.", `class="field-chip invalid"`)
+
+	// Its toast says who with and the score.
+	w = c.req(http.MethodPost, finish, form("finished", "2026-10-24", "with", "Sam, Jordan", "score", "7"))
+	if v := toastValues(t, w); v.Get("m") != "toast.done" || v.Get("s") != "with Sam and Jordan · 7" {
+		t.Errorf("done toast %v", v)
+	}
+	// Sam taken off, hours and completion cleared; the score tapped again.
+	c.post(finish, form("finished", "2026-10-24", "with", "", "hours", "", "completion", "", "notes", "", "score", "7"))
+	item := c.get(e)
+	contains(t, "after the done sheet", item, ">7<", "PC", "20 Oct 2026 – 24 Oct 2026")
+	lacks(t, "after the done sheet", item, ">Sam<", "3 h", "Beaten")
+}
+
 // Notes show their Markdown, escape everything else, and are capped by
 // characters, not bytes.
 func TestNotes(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Dune Drift", "then", "none")), "/log?status=done")
 	c.post(e+"/log", form("status", "done", "notes", "**Loved** it, ||the ending||.\n- see https://example.com/review\n<script>alert(1)</script> [x](javascript:alert(1))"))
@@ -450,6 +538,7 @@ func TestNotes(t *testing.T) {
 }
 
 func TestLocale(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
@@ -477,6 +566,7 @@ func TestLocale(t *testing.T) {
 }
 
 func TestNotFound(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	for _, p := range []string{"/nope", "/entries/" + c.id(999), "/entries/abc", "/passes/" + c.id(1) + "/edit", "/people/" + c.id(5), "/year/12"} {
 		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
@@ -488,6 +578,7 @@ func TestNotFound(t *testing.T) {
 // The illustrated empty states: Home with nothing under way (on All
 // only), an empty backlog, and a Library search that matches nothing.
 func TestEmptyStateArt(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "home", c.get("/"), `<svg class="art"`, "Nothing in progress.")
 	lacks(t, "home, one type", c.get("/?type=movie"), `<svg class="art"`)
@@ -497,6 +588,7 @@ func TestEmptyStateArt(t *testing.T) {
 }
 
 func TestPWA(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png",
 		`"purpose":"monochrome"`, `"src":"/static/icon-mono-512.png"`, `"theme_color":"#a8233a"`)
@@ -514,6 +606,7 @@ func TestPWA(t *testing.T) {
 // Every message ID a template names exists in the English catalog, as do
 // the IDs built from stored values.
 func TestTemplateMessages(t *testing.T) {
+	t.Parallel()
 	p := i18n.For(i18n.Default)
 	re := regexp.MustCompile(`\b(t|tn) "([a-z_.0-9]+)"`)
 	files, _ := fs.Glob(templateFS, "templates/*.html")
@@ -560,14 +653,8 @@ func TestTemplateMessages(t *testing.T) {
 
 // "Today" is the user's date where their phone is, not the server's.
 func TestTimeZone(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	d := dbtest.Migrated(t)
 	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test",
@@ -608,6 +695,7 @@ func TestTimeZone(t *testing.T) {
 }
 
 func TestBoardGamePlays(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
 	item := c.get(e)
@@ -653,6 +741,7 @@ func TestBoardGamePlays(t *testing.T) {
 // Starting asks only what's known at the start. A date's Today switch
 // fills its picker, and what the picker sends is what's saved.
 func TestStartSheet(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Copper Kite", "then", "start")), "/start")
 	sheet := c.get(e + "/start")
@@ -675,6 +764,7 @@ func TestStartSheet(t *testing.T) {
 }
 
 func TestLiveEvent(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/log?status=done")
 	// Never started: logged on one date, with no status to pick.
@@ -691,6 +781,7 @@ func TestLiveEvent(t *testing.T) {
 }
 
 func TestSavedViews(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
 	c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "backlog"))
@@ -728,6 +819,7 @@ func TestSavedViews(t *testing.T) {
 }
 
 func TestUndo(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
@@ -763,6 +855,7 @@ func TestUndo(t *testing.T) {
 }
 
 func TestCollectionsPages(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	one := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
 	two := c.post("/add", form("type", "book", "title", "Orbit's End", "then", "none"))
@@ -799,6 +892,7 @@ func TestCollectionsPages(t *testing.T) {
 }
 
 func TestLibraryGroupsAndCounts(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.post("/add", form("type", "game", "title", "Copper Kite", "then", "backlog"))
 	c.post("/add", form("type", "book", "title", "Ash Garden", "then", "backlog"))

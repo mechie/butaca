@@ -17,6 +17,7 @@ func workTitles(t *testing.T, s *Store, workID int64) sql.NullString {
 }
 
 func TestCatalogFrom(t *testing.T) {
+	t.Parallel()
 	w := &provider.Work{
 		Candidate:   provider.Candidate{Title: "Paper Moons", OriginalTitle: "Lunas de Papel", ReleaseDate: "2022-04-01"},
 		ExternalIDs: map[string]any{"tmdb": 201}, Raw: []byte(`{"id":201}`),
@@ -35,6 +36,7 @@ func TestCatalogFrom(t *testing.T) {
 // sees, sorts and finds by; an English one sees the canonical title, and
 // finds the work by either.
 func TestLocalizedTitles(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	alex := user(t, s, "alex@example.com")
 	en := t.Context()
@@ -59,10 +61,10 @@ func TestLocalizedTitles(t *testing.T) {
 	}
 
 	byTitle := Filter{Sort: "title"}
-	if got := titles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(en, alex, byTitle))); !slices.Equal(got, []string{"Northbound", "Paper Moons", "Salt and Static"}) {
 		t.Errorf("English library %v", got)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ca, alex, byTitle))); !slices.Equal(got, []string{"Paper Moons", "Rumb al Nord", "Salt and Static"}) {
 		t.Errorf("Catalan library %v", got)
 	}
 	// Search matches any title, whatever the language.
@@ -73,7 +75,7 @@ func TestLocalizedTitles(t *testing.T) {
 		c := i18n.WithLang(en, ctx.lang)
 		for q, want := range map[string]int{"rumb": 1, "northbound": 1, "lunas": 1, "a": 3} {
 			if rows := must[[]Row](t)(s.Library(c, alex, Filter{Query: q})); len(rows) != want {
-				t.Errorf("%s: %q found %v", ctx.name, q, titles(rows))
+				t.Errorf("%s: %q found %v", ctx.name, q, rowTitles(rows))
 			}
 		}
 	}
@@ -132,10 +134,10 @@ func TestLocalizedTitles(t *testing.T) {
 	check2(pm.WorkID, `{"ca":"Llunes de Paper"}`)
 
 	// A refresh sets them when it has them, and leaves them otherwise.
-	check(t, s.RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201},
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201},
 		Titles: map[string]string{"ca": "Les Llunes de Paper"}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
-	check(t, s.RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201}}))
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
 
 	// Not logged: change_log rows are kept forever, TMDB data isn't.
@@ -148,7 +150,7 @@ func TestLocalizedTitles(t *testing.T) {
 
 	// Collections and the Trash show it too.
 	col := must[int64](t)(s.CollectionByName(en, alex, "Trains", "custom"))
-	check(t, s.AddToCollection(en, alex, col, nb.EntryID, 1))
+	check(t, s.CollectEntry(en, alex, nb.EntryID, "Trains", "custom"))
 	if _, items := must2c(t)(s.Collection(ca, alex, col)); len(items) != 1 || items[0].Title != "Rumb al Nord" {
 		t.Errorf("Catalan collection %+v", items)
 	}
@@ -162,7 +164,7 @@ func TestLocalizedTitles(t *testing.T) {
 	check(t, s.Restore(ca, alex, "entry", nb.EntryID))
 
 	// Dropped with the snapshot.
-	check(t, s.DropProviderData(en, nb.WorkID))
+	check(t, shared(s).DropProviderData(en, nb.WorkID))
 	if v := workTitles(t, s, nb.WorkID); v.Valid {
 		t.Errorf("titles after the drop: %v", v)
 	}
@@ -171,46 +173,10 @@ func TestLocalizedTitles(t *testing.T) {
 	}
 }
 
-func TestAcceptMatchTitles(t *testing.T) {
-	s := newStore(t)
-	ctx := t.Context()
-	alex := user(t, s, "alex@example.com")
-	ms := importedMatches(t, s, alex)
-
-	// In place.
-	nb := ms["Northbound"]
-	must[AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, CatalogWork{
-		Type: "movie", Title: "Northbound", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 101},
-		Metadata: []byte(`{"id":101}`), Titles: map[string]string{"ca": "Rumb al Nord"},
-	}, "auto", 1))
-	if v := workTitles(t, s, nb.WorkID); v.String != `{"ca":"Rumb al Nord"}` {
-		t.Errorf("converted work's titles %v", v)
-	}
-	if e := must[Entry](t)(s.Entry(i18n.WithLang(ctx, "ca"), alex, nb.EntryID)); e.Work.Shown() != "Rumb al Nord" {
-		t.Errorf("Catalan title %q", e.Work.Shown())
-	}
-
-	// Merged into a work another user added before titles were fetched.
-	robin := user(t, s, "robin@example.com")
-	existing := must[Added](t)(s.AddFromCatalog(ctx, robin, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-	}, false))
-	pm := ms["Paper Moons"]
-	res := must[AcceptResult](t)(s.AcceptMatch(ctx, alex, pm.ID, CatalogWork{
-		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
-		Titles: map[string]string{"ca": "Llunes de Paper"},
-	}, "user", 1))
-	if !res.Merged || res.WorkID != existing.WorkID {
-		t.Fatalf("not merged: %+v", res)
-	}
-	if v := workTitles(t, s, existing.WorkID); v.String != `{"ca":"Llunes de Paper"}` {
-		t.Errorf("merged work's titles %v", v)
-	}
-}
-
 // TestShownTitleSQL: the localized expression only for a supported,
 // non-default language.
 func TestShownTitleSQL(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for lang, want := range map[string]string{
 		"":                           "w.title",

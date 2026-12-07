@@ -13,7 +13,6 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/wikidata"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -51,6 +50,7 @@ func wikidataKnows(t *testing.T) *wikidata.Linker {
 }
 
 func TestAnimeMovedOffTMDB(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t)
 	s.m.Wikidata = wikidataKnows(t)
 	ctx := t.Context()
@@ -83,7 +83,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	// Not anime.
 	drama := add(s.user, tmdbShow(5003, "Paper Moons", drama, "Season 1"))
 
-	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := s.queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s.runAll(t)
@@ -105,7 +105,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"done 2021"}) {
 		t.Errorf("Star Garden passes %v", passes)
 	}
-	if w, err := s.store.Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
+	if w, err := (&store.Shared{DB: s.store.DB}).Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
 		t.Errorf("Star Garden still refreshes from TMDB: %+v, %v", w, err)
 	}
 
@@ -160,11 +160,11 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	}
 
 	// Nothing is proposed twice.
-	if err := s.queue.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	if err := s.queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s.runAll(t)
-	moves, err := s.store.QueueAnimeMoves(ctx, 10)
+	moves, err := (&store.Shared{DB: s.store.DB}).QueueAnimeMoves(ctx, 10)
 	if err != nil || len(moves) != 0 {
 		t.Errorf("moves again: %+v, %v", moves, err)
 	}

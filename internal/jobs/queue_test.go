@@ -4,29 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 func testQueue(t *testing.T) (*Queue, *time.Time) {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	return &Queue{DB: d, Now: func() time.Time { return now }}, &now
 }
 
 func TestQueue(t *testing.T) {
+	t.Parallel()
 	q, now := testQueue(t)
 	ctx := t.Context()
 	var got []int
@@ -113,6 +107,7 @@ func TestQueue(t *testing.T) {
 // A job that kills the process never gets to report back. Its attempts still
 // count and it still waits between them, so restarts can't loop on it.
 func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
+	t.Parallel()
 	q, now := testQueue(t)
 	ctx := t.Context()
 	runs := 0
@@ -153,6 +148,7 @@ func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
 
 // Stopping the server isn't the job's fault: it costs no attempt or wait.
 func TestShutdownLeavesTheJobAsItWas(t *testing.T) {
+	t.Parallel()
 	q, _ := testQueue(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -183,6 +179,7 @@ func TestShutdownLeavesTheJobAsItWas(t *testing.T) {
 }
 
 func TestRetryDelay(t *testing.T) {
+	t.Parallel()
 	prev := time.Duration(0)
 	for a := 1; a <= 12; a++ {
 		d := retryDelay(a)
@@ -193,5 +190,36 @@ func TestRetryDelay(t *testing.T) {
 	}
 	if retryDelay(1) != time.Minute || retryDelay(20) != 24*time.Hour {
 		t.Error(retryDelay(1), retryDelay(20))
+	}
+}
+
+func TestEnqueueWhileRunStarts(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const n = 20
+	done := make(chan struct{}, n)
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
+		"ok": func(context.Context, json.RawMessage) error {
+			done <- struct{}{}
+			return nil
+		},
+	}}
+	for i := range n {
+		go func() {
+			q.poke() // what Enqueue does last, without the database ordering it after Run's start
+			if err := q.Enqueue(ctx, "ok", fmt.Sprint(i), nil, time.Time{}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	go r.Run(ctx)
+	for range n {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a job enqueued while the runner started was left waiting")
+		}
 	}
 }

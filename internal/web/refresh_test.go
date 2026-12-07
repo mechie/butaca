@@ -14,6 +14,13 @@ import (
 
 func toastOf(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
+	return toastValues(t, w).Get("m")
+}
+
+// toastValues is the toast a response leaves: m its message, t its
+// title, s its summary.
+func toastValues(t *testing.T, w *httptest.ResponseRecorder) url.Values {
+	t.Helper()
 	for _, c := range w.Result().Cookies() {
 		if c.Name != toastCookie || c.MaxAge < 0 {
 			continue
@@ -26,12 +33,13 @@ func toastOf(t *testing.T, w *httptest.ResponseRecorder) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.Get("m")
+		return v
 	}
-	return ""
+	return url.Values{}
 }
 
 func TestRefresh(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{works: map[string]provider.Work{}}
 	alex, robin, _ := newCatalogClient(t, src)
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))

@@ -12,26 +12,19 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/store"
 )
 
 func TestCoverOnlyForItsEntries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex, "robin@example.com"}, Log: slog.New(slog.DiscardHandler),
-		Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +42,10 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cs.Dir, thumb), []byte("\xff\xd8\xff"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, added.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
 
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	// The entry page gives the cover's size when it can read it (this
 	// file is only a JPEG's first bytes, so it can't), and the page still
 	// renders.
@@ -89,19 +81,13 @@ func TestCoverOnlyForItsEntries(t *testing.T) {
 // A cover's width and height go on its img, so the page doesn't shift
 // when it loads.
 func TestCoverSizeOnEntry(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +101,9 @@ func TestCoverSizeOnEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, added.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, added.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, `src="/covers/`+name+`" width="400" height="285"`) {
 		t.Error("entry page without the cover's size")
 	}
@@ -127,19 +112,13 @@ func TestCoverSizeOnEntry(t *testing.T) {
 // A collection's hand casts its front cover's tint, or its type's colour
 // when the front is a ticket.
 func TestCollectionHandTint(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	cs := covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", Covers: cs, IDs: testIDs(t, d)})
+	c := newApp(t, d, func(c *Config) { c.Covers = cs })
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,11 +127,7 @@ func TestCollectionHandTint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := st.CollectionByName(ctx, u.ID, collection, "series")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := st.AddToCollection(ctx, u.ID, c, e, 0); err != nil {
+		if err := st.CollectEntry(ctx, u.ID, e, collection, "series"); err != nil {
 			t.Fatal(err)
 		}
 		return e
@@ -179,11 +154,10 @@ func TestCollectionHandTint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetCover(ctx, e.Work.ID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(ctx, e.Work.ID, name); err != nil {
 		t.Fatal(err)
 	}
 
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	body := c.get("/collections")
 	tint := cs.Tint(name)
 	if tint == "" {

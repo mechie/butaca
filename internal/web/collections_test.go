@@ -1,17 +1,13 @@
 package web
 
 import (
-	"bytes"
-	"log/slog"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -21,17 +17,11 @@ import (
 // its entries; the user's own collection of it doesn't. The entries the
 // user hasn't added open Add's sheet, whose buttons add them from here.
 func TestSharedSeries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +36,11 @@ func TestSharedSeries(t *testing.T) {
 	m := func(id, n, title string) provider.SeriesMember {
 		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title}}
 	}
-	if _, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Slug: "orbit-cycle",
+	if _, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Slug: "orbit-cycle",
 		Members: []provider.SeriesMember{m("501", "1", "The Long Orbit"), m("514", "1.5", "Between Stations"), m("520", "2", "Far Station")}}); err != nil {
 		t.Fatal(err)
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	list := c.get("/collections")
 	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 3 done", "Orbit books", "Series · 0 of 1 done")
@@ -95,17 +82,11 @@ func TestSharedSeries(t *testing.T) {
 // entry, Skip and Stop following take the series away, its page follows
 // it again.
 func TestInboxSeries(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,22 +106,19 @@ func TestInboxSeries(t *testing.T) {
 	m := func(id, n, title, rel string) provider.SeriesMember {
 		return provider.SeriesMember{Number: n, Candidate: provider.Candidate{Source: "hardcover", ID: id, Type: "book", Title: title, ReleaseDate: fuzzy.Date(rel)}}
 	}
-	orbit, err := st.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+	orbit, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
 		m("501", "1", "The Long Orbit", "2024-01-01"), m("511", "1.5", "Between Stations", "2026-02-01"), m("502", "2", "Wide Orbit", "2026-05-01"),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt, err := st.ApplySeries(ctx, "hardcover", "88", &provider.Series{Name: "Salt Roads", Members: []provider.SeriesMember{
+	salt, err := (&store.Shared{DB: st.DB}).ApplySeries(ctx, "hardcover", "88", &provider.Series{Name: "Salt Roads", Members: []provider.SeriesMember{
 		m("601", "1", "Salt Roads", "2023-01-01"), m("602", "2", "Salt Seas", ""),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "New in series", "Between Stations", "No. 1.5 · out ", "1 more · Orbit Cycle",
@@ -157,10 +135,69 @@ func TestInboxSeries(t *testing.T) {
 	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())
 	contains(t, "emptied", c.get("/inbox"), "Nothing new")
 	coll := "/collections/" + c.id(salt.CollectionID)
-	contains(t, "unfollowed page", c.get(coll), "Not following", `name="follow" value="1"`)
+	contains(t, "unfollowed page", c.get(coll), `name="follow" value="0" checked`, "Not following", "Following")
 	c.post(coll+"/follow", form("follow", "1"))
 	contains(t, "followed again", c.get("/inbox"), "Salt Seas")
 	if w := c.req(http.MethodPost, "/inbox/series/"+c.id(salt.CollectionID+100)+"/skip", url.Values{}); w.Code != http.StatusNotFound {
 		t.Errorf("a missing series: %d", w.Code)
+	}
+}
+
+// "+ Collection" says whether the name joined a collection or started
+// one; "+ Tag" offers the tags there are.
+func TestCollectAndTagSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	a := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
+	b := c.post("/add", form("type", "book", "title", "Far Station", "then", "none"))
+	for _, step := range []struct{ entry, name, msg, title string }{
+		{a, " Orbit  books", "toast.collection_new", "Orbit books"},
+		{b, "orbit BOOKS", "toast.collected", "Orbit books"},
+		{b, "Orbit books", "toast.collected_already", "Orbit books"},
+	} {
+		w := c.req(http.MethodPost, step.entry+"/collections", form("name", step.name))
+		if v := toastValues(t, w); v.Get("m") != step.msg || v.Get("t") != step.title {
+			t.Errorf("collect %q: toast %v, want %s", step.name, v, step.msg)
+		}
+	}
+	c.post(a+"/tags", form("tag", "Cosy"))
+	c.post(b+"/tags", form("tag", "cosy"))
+	contains(t, "tag list", c.get(b), `list="my-tags"`, `<option value="Cosy">`, `href="/library?tag=`)
+	lacks(t, "tag list", c.get(b), ">cosy</a>")
+}
+
+// Taps that used to change things silently leave a toast: removing a
+// tag (with Undo), a season added by hand or a collection's title, and
+// "Still on it this year", which says when the year already counts.
+func TestQuietTapsSay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "1", "then", "none"))
+	c.post(e+"/tags", form("tag", "cosy"))
+	untag := regexp.MustCompile(`action="(` + e + `/tags/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	w := c.req(http.MethodPost, untag, nil)
+	if v := toastValues(t, w); v.Get("m") != "toast.untagged" || v.Get("t") != "cosy" || v.Get("e") == "" {
+		t.Errorf("untag toast %v, want one with Undo", v)
+	}
+
+	c.post(e+"/seasons", form())
+	remove := regexp.MustCompile(`action="(` + e + `/seasons/` + idRE + `/remove)"`).FindStringSubmatch(c.get(e))[1]
+	if m := toastOf(t, c.req(http.MethodPost, remove, nil)); m != "toast.removed" {
+		t.Errorf("season removal toast %q", m)
+	}
+
+	c.post(e+"/log", form("status", "in_progress", "ongoing", "1", "started_y", "2025"))
+	if v := toastValues(t, c.req(http.MethodPost, e+"/still", nil)); v.Get("m") != "toast.still" || v.Get("s") != "2026" {
+		t.Errorf("still toast %v", v)
+	}
+	if m := toastOf(t, c.req(http.MethodPost, e+"/still", nil)); m != "toast.still_counted" {
+		t.Errorf("still again: toast %q", m)
+	}
+
+	c.post(e+"/collections", form("name", "Moons"))
+	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(c.get(e))[1]
+	out := regexp.MustCompile(`action="(` + coll + `/works/` + idRE + `/remove)"`).FindStringSubmatch(c.get(coll + "?edit=1"))[1]
+	if v := toastValues(t, c.req(http.MethodPost, out, nil)); v.Get("m") != "toast.removed" || v.Get("t") != "Paper Moons" {
+		t.Errorf("collection removal toast %v", v)
 	}
 }

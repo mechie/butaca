@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -141,11 +142,8 @@ func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Co
 func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, []CollectionItem, error) {
 	c, err := scanCollection(s.DB.QueryRowContext(ctx, collectionSelect+`
 		WHERE c.id = ?2 AND `+visibleCollection+` AND c.deleted_at IS NULL`, userID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, nil, ErrNotFound
-	}
 	if err != nil {
-		return c, nil, err
+		return c, nil, notFound(err)
 	}
 	items, err := queryList(ctx, s.DB, func(r scanner) (CollectionItem, error) {
 		var it CollectionItem
@@ -253,7 +251,9 @@ func (s *Store) CollectEntry(ctx context.Context, userID, entryID int64, name, k
 		if err != nil {
 			return err
 		}
-		return addToCollection(ctx, tx, cid, workID, 0)
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position)
+			VALUES (?1, ?2, (SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?1))`, cid, workID)
+		return err
 	})
 }
 
@@ -262,7 +262,7 @@ func collectionByName(ctx context.Context, tx *sql.Tx, userID int64, name, kind 
 	if name == "" {
 		return 0, invalid("name", "error.required")
 	}
-	if !oneOf(kind, CollectionKinds) {
+	if !slices.Contains(CollectionKinds, kind) {
 		return 0, invalid("kind", "error.collection_kind")
 	}
 	var id int64
@@ -283,7 +283,7 @@ func (s *Store) UpdateCollection(ctx context.Context, userID, id int64, name, ki
 	if name == "" {
 		return invalid("name", "error.required")
 	}
-	if !oneOf(kind, CollectionKinds) {
+	if !slices.Contains(CollectionKinds, kind) {
 		return invalid("kind", "error.collection_kind")
 	}
 	if err := checkNotes(notes); err != nil {
@@ -310,38 +310,10 @@ func (s *Store) TrashCollection(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// AddToCollection puts the work of one of the user's entries at the end
-// of a collection (position 0) or at a given position. Adding it again
-// changes nothing.
-func (s *Store) AddToCollection(ctx context.Context, userID, collectionID, entryID int64, position int) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
-			return err
-		}
-		workID, _, err := entryWork(ctx, tx, userID, entryID)
-		if err != nil {
-			return err
-		}
-		return addToCollection(ctx, tx, collectionID, workID, position)
-	})
-}
-
-func addToCollection(ctx context.Context, tx *sql.Tx, collectionID, workID int64, position int) error {
-	if position <= 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position), 0) + 1 FROM collection_works WHERE collection_id = ?`,
-			collectionID).Scan(&position); err != nil {
-			return err
-		}
-	}
-	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) VALUES (?, ?, ?)`,
-		collectionID, workID, position)
-	return err
-}
-
 // collectionOrder orders a collection's works (cw, w) as its page shows
 // them, so a move swaps the neighbours the viewer sees.
 func collectionOrder(ctx context.Context) string {
-	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w")
+	return `cw.position IS NULL, cw.position, w.release_date, ` + shownTitle(ctx, "w") + `, w.id`
 }
 
 func (s *Store) RemoveFromCollection(ctx context.Context, userID, collectionID, workID int64) error {
@@ -361,7 +333,7 @@ func (s *Store) MoveInCollection(ctx context.Context, userID, collectionID, work
 		if err := ownCollection(ctx, tx, userID, collectionID); err != nil {
 			return err
 		}
-		ids, err := queryList(ctx, tx, scanID, `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
+		ids, err := queryList(ctx, tx, scanOne[int64], `SELECT cw.work_id FROM collection_works cw JOIN works w ON w.id = cw.work_id
 			WHERE cw.collection_id = ? ORDER BY `+collectionOrder(ctx), collectionID)
 		if err != nil {
 			return err

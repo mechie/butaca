@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // Queue is the jobs table. One Runner per process works through it.
@@ -15,10 +18,16 @@ type Queue struct {
 	DB  *sql.DB
 	Now func() time.Time // time.Now if nil
 
-	wake chan struct{}
+	wakeOnce sync.Once
+	wake     chan struct{}
 }
 
-const tsLayout = "2006-01-02T15:04:05Z"
+// woken is the channel that wakes the runner, made on first use so a
+// job enqueued before Run starts is never missed or raced over.
+func (q *Queue) woken() chan struct{} {
+	q.wakeOnce.Do(func() { q.wake = make(chan struct{}, 1) })
+	return q.wake
+}
 
 func (q *Queue) now() time.Time {
 	if q.Now != nil {
@@ -40,14 +49,19 @@ func (q *Queue) Enqueue(ctx context.Context, kind, key string, payload any, runA
 	}
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO NOTHING`,
-		kind, key, string(b), runAfter.UTC().Format(tsLayout))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+		kind, key, string(b), db.Time(runAfter))
+	if err == nil {
+		q.poke()
 	}
 	return err
+}
+
+// poke wakes the runner, if one is waiting, to look for due jobs.
+func (q *Queue) poke() {
+	select {
+	case q.woken() <- struct{}{}:
+	default:
+	}
 }
 
 // Pending reports whether a job of this kind and key is waiting to run
@@ -67,12 +81,9 @@ func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) e
 	}
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
 		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET run_after = min(run_after, excluded.run_after)`,
-		kind, key, string(b), q.now().UTC().Format(tsLayout))
-	if err == nil && q.wake != nil {
-		select {
-		case q.wake <- struct{}{}:
-		default:
-		}
+		kind, key, string(b), db.Time(q.now()))
+	if err == nil {
+		q.poke()
 	}
 	return err
 }
@@ -124,7 +135,6 @@ func retryDelay(attempts int) time.Duration {
 
 // Run works until ctx is done.
 func (r *Runner) Run(ctx context.Context) {
-	r.Queue.wake = make(chan struct{}, 1)
 	every := r.Every
 	if every == 0 {
 		every = time.Minute
@@ -145,7 +155,7 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-		case <-r.Queue.wake:
+		case <-r.Queue.woken():
 		}
 	}
 }
@@ -166,7 +176,7 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 	)
 	err := q.DB.QueryRowContext(ctx, `SELECT id, kind, payload, attempts, run_after FROM jobs
 		WHERE done_at IS NULL AND run_after <= ? ORDER BY run_after, id LIMIT 1`,
-		now.UTC().Format(tsLayout)).Scan(&id, &kind, &payload, &attempts, &runAfter)
+		db.Time(now)).Scan(&id, &kind, &payload, &attempts, &runAfter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -182,11 +192,11 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 		err = fmt.Errorf("the process stopped during all %d attempts", attempts)
 		r.Log.Warn("jobs: giving up", "kind", kind, "id", id, "attempts", attempts, "err", err)
 		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, last_error = ? WHERE id = ?`,
-			now.UTC().Format(tsLayout), err.Error(), id)
+			db.Time(now), err.Error(), id)
 		return true, err
 	}
 	attempts++
-	retryAt := func() string { return q.now().Add(retryDelay(attempts)).UTC().Format(tsLayout) }
+	retryAt := func() string { return db.Time(q.now().Add(retryDelay(attempts))) }
 	if _, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts, retryAt(), id); err != nil {
 		return false, err
 	}
@@ -201,7 +211,7 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 		_, undoErr := q.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts-1, runAfter, id)
 		return false, errors.Join(ctx.Err(), undoErr)
 	}
-	ts := q.now().UTC().Format(tsLayout)
+	ts := db.Time(q.now())
 	var perm permanent
 	switch {
 	case err == nil:
@@ -219,7 +229,7 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 // Prune deletes jobs finished more than a month ago.
 func (q *Queue) Prune(ctx context.Context) (int64, error) {
 	res, err := q.DB.ExecContext(ctx, `DELETE FROM jobs WHERE done_at IS NOT NULL AND done_at < ?`,
-		q.now().Add(-30*24*time.Hour).UTC().Format(tsLayout))
+		db.Time(q.now().Add(-30*24*time.Hour)))
 	if err != nil {
 		return 0, err
 	}

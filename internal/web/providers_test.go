@@ -2,12 +2,11 @@ package web
 
 import (
 	"encoding/json"
-	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -21,6 +20,7 @@ func testWork(t *testing.T, typ, ids string) store.Work {
 }
 
 func TestSourceFor(t *testing.T) {
+	t.Parallel()
 	work := func(typ, ids string) store.Work { return testWork(t, typ, ids) }
 	cases := []struct {
 		w    store.Work
@@ -48,14 +48,15 @@ func TestSourceFor(t *testing.T) {
 			t.Errorf("%v: %q %v, want %q", c.w.ExternalIDs, got.URL, ok, c.want)
 		}
 	}
-	for id, p := range providers {
+	for _, p := range registry.All {
 		if p.Home == "" {
-			t.Errorf("%s has no home page", id)
+			t.Errorf("%s has no home page", p.ID)
 		}
 	}
 }
 
 func TestAlsoOn(t *testing.T) {
+	t.Parallel()
 	work := func(typ, ids, links string) store.Work {
 		w := testWork(t, typ, ids)
 		if err := json.Unmarshal([]byte(links), &w.Links); err != nil {
@@ -104,18 +105,12 @@ func TestAlsoOn(t *testing.T) {
 // A description is read from the stored snapshot whether or not its
 // provider is configured now (here, none is).
 func TestDescriptionWithoutSource(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", IDs: testIDs(t, d)})
+	d := dbtest.Migrated(t)
+	c := newApp(t, d)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,13 +119,13 @@ func TestDescriptionWithoutSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, "Race the tide.\nBuild piers.") {
 		t.Error("no description from the snapshot of a provider that isn't configured")
 	}
 }
 
 func TestSeriesURL(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		c    store.Collection
 		want string
@@ -143,6 +138,31 @@ func TestSeriesURL(t *testing.T) {
 	} {
 		if got := seriesURL(tc.c); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}
+
+func TestResultPage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, typ, id, given, want string }{
+		{"tmdb", "movie", "438631", "", "https://www.themoviedb.org/movie/438631"},
+		{"tmdb", "show", "63639", "", "https://www.themoviedb.org/tv/63639"},
+		{"openlibrary", "book", "OL1001W", "", "https://openlibrary.org/works/OL1001W"},
+		{"anilist", "comic", "9001", "", "https://anilist.co/manga/9001"},
+		{"anilist", "movie", "9002", "", "https://anilist.co/anime/9002"},
+		{"comicvine", "comic", "4001", "", "https://comicvine.gamespot.com/volume/4050-4001/"},
+		{"podcastindex", "podcast", "5001", "", "https://podcastindex.org/podcast/5001"},
+		{"bgg", "board_game", "9001", "", "https://boardgamegeek.com/boardgame/9001"},
+		{"hardcover", "book", "28722", "", ""},
+		{"hardcover", "book", "28722", "https://hardcover.app/books/frankenstein", "https://hardcover.app/books/frankenstein"},
+		{"igdb", "game", "113112", "", ""},
+		{"igdb", "game", "113112", "javascript:alert(1)", ""},
+		{"openlibrary", "book", "a/b", "", "https://openlibrary.org/works/a%2Fb"},
+		{"wikidata", "show", "Q1", "", ""},
+		{"", "other", "1", "", ""},
+	} {
+		if got := resultPage(tc.source, tc.typ, tc.id, tc.given); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
 		}
 	}
 }

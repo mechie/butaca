@@ -21,6 +21,7 @@ func isBlue(c color.Color) bool {
 }
 
 func TestShrinkFramed(t *testing.T) {
+	t.Parallel()
 	body := encodeJPEG(t, halves(900, 600), 95)
 	cover, thumb, err := ShrinkFramed(body, &Frame{X: 0.5, Y: 0, W: 0.5, H: 1})
 	if err != nil {
@@ -41,6 +42,7 @@ func TestShrinkFramed(t *testing.T) {
 }
 
 func TestShrinkPhoto(t *testing.T) {
+	t.Parallel()
 	body := encodeJPEG(t, halves(1200, 800), 95)
 	p, err := ShrinkPhoto(body, nil)
 	if err != nil {

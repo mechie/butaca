@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/pid"
 )
 
@@ -17,14 +19,7 @@ import (
 // internal/db/testdata (users 1 and 2), and a read-only connection to it.
 func seeded(t *testing.T) (string, *sql.DB) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
-	rw, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	rw, path := dbtest.MigratedFile(t)
 	for _, f := range []string{"seed.sql", "seed_steam.sql", "seed_matches.sql"} {
 		b, err := os.ReadFile(filepath.Join("..", "db", "testdata", f))
 		if err != nil {
@@ -82,6 +77,7 @@ func wantLines(t *testing.T, got string, want ...string) {
 }
 
 func TestFindUser(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	if u, err := FindUser(t.Context(), d, "ROBIN@example.com"); err != nil || u.ID != 2 || u.DisplayName != "Robin" {
 		t.Errorf("by login: %+v %v", u, err)
@@ -95,6 +91,7 @@ func TestFindUser(t *testing.T) {
 }
 
 func TestSearchLibrary(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -138,6 +135,7 @@ func TestSearchLibrary(t *testing.T) {
 }
 
 func TestEntry(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -170,6 +168,7 @@ func TestEntry(t *testing.T) {
 }
 
 func TestYearSummary(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -195,6 +194,7 @@ func TestYearSummary(t *testing.T) {
 }
 
 func TestPerson(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -228,6 +228,7 @@ func TestPerson(t *testing.T) {
 }
 
 func TestBacklog(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	got := call(t, l, "backlog", `{"type":"game"}`, false)
@@ -247,6 +248,7 @@ func TestBacklog(t *testing.T) {
 // The task tools never show another user's rows: Robin shares works and a
 // person's name with Alex.
 func TestUserScoping(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "robin@example.com")
 	if got := call(t, l, "search_library", `{}`, false); got != "entry\ttitle\ttype\treleased\tstatus\tscore\tconsumed\tbacklog\n18\tNorthbound\tmovie\t2024\tdone\t2\t2024\t\n1 entries.\n" {
@@ -275,6 +277,7 @@ func TestUserScoping(t *testing.T) {
 }
 
 func TestQuery(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
@@ -318,6 +321,7 @@ func TestQuery(t *testing.T) {
 // Nothing reaching the query tool can write to the database, change its
 // settings or reach another file.
 func TestQueryReadOnly(t *testing.T) {
+	t.Parallel()
 	path, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	dir := filepath.Dir(path)
@@ -379,8 +383,11 @@ func TestQueryReadOnly(t *testing.T) {
 
 // The library over the protocol, end to end.
 func TestLibraryServer(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
-	c := connect(t, library(t, d, "alex@example.com").NewServer("test"))
+	srv := library(t, d, "alex@example.com").NewServer("test")
+	srv.Log = slog.New(slog.DiscardHandler)
+	c := connect(t, srv)
 	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	if !strings.Contains(string(r.Result), `user_id = 1`) {
 		t.Errorf("instructions: %s", r.Result)
@@ -404,6 +411,7 @@ func TestLibraryServer(t *testing.T) {
 // TestTitlesInUserLanguage: titles follow the user's language setting,
 // and a title in any language finds the entry.
 func TestTitlesInUserLanguage(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	if l.User.Lang != "" {
@@ -432,6 +440,7 @@ func TestTitlesInUserLanguage(t *testing.T) {
 // TestOpaqueIDs: with a codec (remote MCP), the tools show and take
 // opaque IDs, and a plain row ID is refused.
 func TestOpaqueIDs(t *testing.T) {
+	t.Parallel()
 	_, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 	ids, err := pid.Load(t.Context(), d)
@@ -451,4 +460,23 @@ func TestOpaqueIDs(t *testing.T) {
 	call(t, l, "entry", `{"id":"12"}`, true)
 	// Robin's entry, by its opaque id: still not Alex's.
 	call(t, l, "entry", `{"id":"`+ids.Encode(18)+`"}`, true)
+}
+
+func TestScanByName(t *testing.T) {
+	t.Parallel()
+	_, d := seeded(t)
+	q := `SELECT 'a' AS entry_id, NULL AS title`
+	got, err := scan[struct{ Title, EntryID string }](t.Context(), d, q)
+	if err != nil || len(got) != 1 || got[0].EntryID != "a" || got[0].Title != "" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := scan[struct{ EntryID string }](t.Context(), d, q); err == nil {
+		t.Error("a column without a field: no error")
+	}
+	if _, err := scan[struct{ EntryID, Title, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a field without a column: no error")
+	}
+	if _, err := scan[struct{ EntryID, Type string }](t.Context(), d, q); err == nil {
+		t.Error("a column matching no field: no error")
+	}
 }

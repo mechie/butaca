@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/provider/anilist"
 )
 
 // Anime shows come from AniList, one season per AniList entry; the
@@ -49,6 +50,35 @@ type AnimeChain struct {
 	Snapshot json.RawMessage // stored as the show's metadata
 }
 
+// AnimeChainFrom turns a walked chain with seasons into what the store
+// keeps: seasons titled and numbered in order, the root naming the show,
+// the films, and the walk itself as the show's snapshot.
+func AnimeChainFrom(ch *anilist.Chain) (AnimeChain, error) {
+	if len(ch.Seasons) == 0 {
+		return AnimeChain{}, errors.New("anime chain without seasons")
+	}
+	snapshot, err := json.Marshal(ch)
+	if err != nil {
+		return AnimeChain{}, err
+	}
+	ac := AnimeChain{Open: ch.Open, Snapshot: snapshot}
+	for i, e := range ch.Seasons {
+		ce := chainEntry(e)
+		ce.Title = ch.SeasonTitle(i)
+		ac.Seasons = append(ac.Seasons, ce)
+	}
+	ac.Root = chainEntry(ch.Seasons[0])
+	for _, e := range ch.Films {
+		ac.Films = append(ac.Films, chainEntry(e))
+	}
+	return ac, nil
+}
+
+func chainEntry(e anilist.Entry) ChainEntry {
+	title, original := e.Titles()
+	return ChainEntry{AniList: e.ID, Mal: e.MalID, Title: title, OriginalTitle: original, ReleaseDate: e.Start}
+}
+
 // ChainApplied says what ApplyAnimeChain did.
 type ChainApplied struct {
 	ShowID     int64 // the show the chain now lives in; 0 if there was none
@@ -67,7 +97,7 @@ type ChainApplied struct {
 // renumbered in chain order; seasons the chain doesn't name stay, after
 // them (passes may point at them). Films become movie works, shared like
 // any provider work, in a shared collection with the show.
-func (s *Store) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain) (ChainApplied, error) {
+func (s *Shared) ApplyAnimeChain(ctx context.Context, showID int64, ch AnimeChain) (ChainApplied, error) {
 	var res ChainApplied
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -227,7 +257,7 @@ func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChai
 // SetAnimeChainSnapshot records a walk that changed nothing (the picked
 // entry turned out not to be a season of its chain), so the show is only
 // walked again if the chain is open.
-func (s *Store) SetAnimeChainSnapshot(ctx context.Context, showID int64, snapshot json.RawMessage, open bool) error {
+func (s *Shared) SetAnimeChainSnapshot(ctx context.Context, showID int64, snapshot json.RawMessage, open bool) error {
 	meta, err := json.Marshal(map[string]any{"anilist_chain": snapshot, "open": open})
 	if err != nil {
 		return err
@@ -294,11 +324,8 @@ func jsonValues(m map[int64]int64) string {
 // before openCutoff with something still open (airing, announced,
 // unknown), before allCutoff at all, or before walks fetched
 // descriptions. SourceID is the AniList ID each is keyed by.
-func (s *Store) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (WorkRef, error) {
-		var w WorkRef
-		return w, r.Scan(&w.ID, &w.Type, &w.SourceID, &w.Cover)
-	}, `SELECT id, type, CAST(external_ids ->> '$.anilist' AS TEXT), coalesce(cover_path, '') FROM works
+func (s *Shared) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.anilist' IS NOT NULL
 		AND (metadata ->> '$.anilist_chain' IS NULL

@@ -99,7 +99,7 @@
 {{end}}
 
 {{define "result_row"}}{{with .R}}
-{{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
+{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
 <span class="row-main">
   {{if $.Href}}<a class="title" href="{{$.Href}}">{{else}}<span class="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
   {{with .Overview}}<span class="overview">{{.}}</span>{{end}}

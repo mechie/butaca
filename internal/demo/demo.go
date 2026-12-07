@@ -6,9 +6,10 @@
 // It is meant to exercise every feature: most works look as if added
 // from a provider (catalog.go: descriptions, links elsewhere, Catalan
 // titles, seasons), some are custom, and the rest of the library comes
-// from the imports and syncs (a Keep import and its review queue, an
-// AntennaPod import, a Steam library). demo_test.go lists what must be
-// there; a new feature adds its data here and a line there.
+// from the imports and syncs (history the Keep import brought in and its
+// review queue, an AntennaPod import, a Steam library). demo_test.go
+// lists what must be there; a new feature adds its data here and a line
+// there.
 package demo
 
 import (
@@ -30,7 +31,7 @@ import (
 // user in the same database gets a library of their own (the route sweep
 // in internal/web seeds two).
 func Seed(ctx context.Context, s *store.Store, userID int64, now time.Time, coversDir string) error {
-	sd := &seeder{ctx: ctx, s: s, u: userID, now: now, entries: map[string]int64{}}
+	sd := &seeder{ctx: ctx, s: s, shared: &store.Shared{DB: s.DB}, u: userID, now: now, entries: map[string]int64{}}
 	sd.run()
 	if coversDir != "" {
 		sd.covers(coversDir)
@@ -66,7 +67,7 @@ func (sd *seeder) covers(dir string) {
 			if err != nil {
 				return err
 			}
-			_, err = sd.s.SetCover(sd.ctx, work, name)
+			_, err = sd.shared.SetCover(sd.ctx, work, name)
 			return err
 		})
 	}
@@ -91,13 +92,16 @@ func (sd *seeder) coverWork(title string) (int64, error) {
 // seeder keeps the first error and skips every call after it, so run
 // reads as a list of what gets added.
 type seeder struct {
-	ctx context.Context
-	s   *store.Store
-	u   int64
-	now time.Time
-	err error
+	ctx    context.Context
+	s      *store.Store
+	shared *store.Shared
+	u      int64
+	now    time.Time
+	err    error
 	// entries maps each title added to its entry, for the covers.
 	entries map[string]int64
+	// persons maps each person added to their ID.
+	persons map[string]int64
 }
 
 // day is the date n days before now; month and year are the month or year
@@ -156,7 +160,7 @@ func (sd *seeder) series(source string, id int64, read func() (*provider.Series,
 		return
 	}
 	sd.do("reading a series", func() error {
-		_, err := sd.s.ApplySeries(sd.ctx, source, strconv.FormatInt(id, 10), sr)
+		_, err := sd.shared.ApplySeries(sd.ctx, source, strconv.FormatInt(id, 10), sr)
 		return err
 	})
 }
@@ -171,7 +175,7 @@ func (sd *seeder) fetched(cw catalogWork) {
 		if err != nil {
 			return err
 		}
-		return sd.s.RefreshWork(sd.ctx, id, cw.CatalogWork)
+		return sd.shared.RefreshWork(sd.ctx, id, cw.CatalogWork)
 	})
 }
 
@@ -235,7 +239,7 @@ func (sd *seeder) collect(name, kind string, entries ...int64) int64 {
 		return err
 	})
 	for _, e := range entries {
-		sd.do("collecting", func() error { return sd.s.AddToCollection(sd.ctx, sd.u, col, e, 0) })
+		sd.do("collecting", func() error { return sd.s.CollectEntry(sd.ctx, sd.u, e, name, kind) })
 	}
 	return col
 }
@@ -266,7 +270,7 @@ func (sd *seeder) run() {
 	sd.events()
 	sd.boardGames()
 	sd.backlog()
-	sd.keepImport()
+	sd.keepHistory()
 	sd.antennaPod()
 	sd.matches()
 	sd.steam()

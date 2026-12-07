@@ -19,22 +19,23 @@ What it does:
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
   Podcast Index, BoardGameGeek (board games). A slow background sweep
-  keeps anime and TV shows' seasons up to date. Wikidata links anime
-  to TMDB, so a TMDB link or search hit for an anime finds the AniList
-  show, and an anime added or matched from TMDB is moved to AniList
-  (or reviewed when its seasons don't line up). A wrong match is fixed
+  keeps anime and TV shows' seasons, and book and film series, up to
+  date. Wikidata links anime to TMDB, so a TMDB link or search hit for an
+  anime finds the AniList show, and an anime added or matched from TMDB
+  is moved to AniList (or reviewed when its seasons don't line up). A wrong match is fixed
   from the item's menu, by search or a pasted link; the same menu
   refreshes a title from its source, keeping what the source no longer
   sends. Titles added by hand take an uploaded cover.
 - **Other types**: board game plays with win rates; live events with
   venue, city and performers.
-- **Imports**: the Google Keep history (below), matched to providers
-  afterwards through a review queue, then quick-rating mode to backfill
-  scores one card at a time (with games' completion and books' format);
-  podcast history from AntennaPod; a Steam sync, with an inbox for
-  picking which owned games to track and hours that follow Steam.
-- **Inbox**: new seasons of shows you'd finished, and Steam games you
-  played but don't track yet, to start, log, put on the backlog or skip.
+- **Imports**: podcast history from AntennaPod, matched to providers
+  afterwards through a review queue, then quick-rating mode to backfill scores one card at a time
+  (with games' completion and books' format); a Steam sync, with an
+  inbox for picking which owned games to track and hours that follow
+  Steam.
+- **Inbox**: new seasons of shows you'd finished, new entries in series
+  you follow, and Steam games you played but don't track yet, to start,
+  log, put on the backlog or skip.
 - **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
   review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
@@ -45,34 +46,22 @@ What it does:
 - **Looks**: light and dark themes (Settings → Appearance, or the
   device's), with each title's cover tinting its page.
 
-Not yet: Catalan descriptions, a CSV import.
+Not yet: Catalan descriptions, a CSV import of the export, logging while
+offline, purging the Trash.
 
 ## Commands
 
 ```
 butaca serve        run the app (applies pending migrations first)
-butaca migrate      apply pending migrations
+butaca sql QUERY    run one read-only query and print the rows
+butaca mcp          serve the library read-only to Claude (MCP over stdio)
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
-butaca sql QUERY    run one read-only query; -json for JSON, -db FILE for a snapshot, -timeout D (30s)
-butaca mcp [-login L] [-db FILE] [-timeout D]  serve L's library read-only to Claude (MCP over stdio); -timeout 10s
-butaca mcp grants [-all] [-db FILE]   list remote MCP connections (OAuth grants) of every user
-butaca mcp revoke [-db FILE] ID       end one at once
-butaca restore [-force] FILE  replace the database with a snapshot (app must be stopped; -force after a crash)
-butaca import keep -lines EXPORT  print a Keep export's lines as JSON (migration step 1)
-butaca import keep -check [-kind KIND] EXPORT EXTRACTED...  validate the extraction (step 2) against the export
-butaca import keep -plan EXPORT EXTRACTED...   dry run: what the import would make of it
-butaca import keep -commit -login L [-people F] [-dry-run] [-all] EXPORT EXTRACTED...  import into L's library
-butaca import keep -reconcile -login L [-all] EXPORT EXTRACTED...  what became of every line: imported, merged, skipped, failed
-butaca import keep -rollback -login L          trash everything a Keep import created
-butaca import keep -match -login L             queue L's imported works for matching (the app does it; /review)
-butaca import antennapod -plan BACKUP          what an AntennaPod backup says: podcasts, years, status (JSON)
-butaca import antennapod -login L [-dry-run] BACKUP  import L's podcast history from it
-butaca import antennapod -rollback -login L    trash what AntennaPod imports added
-butaca import antennapod -match -login L       same as import keep -match (both imports' works)
-butaca export -login L [-format json|csv] [-o FILE] [-db FILE]  L's data as JSON, or a zip of one CSV per table
-butaca healthcheck  exit 0 if the running app reports healthy
-butaca version
+butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
 ```
+
+`butaca help` lists every command, flag and environment variable;
+`butaca <command> -h` explains one command.
 
 In the container: `docker exec butaca butaca sql "SELECT * FROM v_library"`.
 [`docs/schema.md`](docs/schema.md) describes the tables and views, with
@@ -148,13 +137,9 @@ cloud. The app itself is never public. Design and threat model:
 - **Tools**: `search_library`, `entry`, `year_summary`, `person` and
   `backlog`, as above. No `query` and no `schema`: raw SQL reads the whole
   file, every user's rows.
-- **Tokens**: access tokens last an hour; refresh tokens rotate on each
-  use, and a reused one revokes its connection. A connection ends after
-  30 days unused or 90 days after consent (then connect again). Tokens are
-  stored only as hashes.
-- **Limits**: 60 requests a minute per connection, 120 per user, one at a
-  time per user and two overall, 10 s per tool call; registrations (10 an
-  hour) and token requests (60 a minute) are capped overall.
+- **Tokens and limits**: a connection ends after 30 days unused or 90
+  days after consent (then connect again); token lifetimes and rate
+  limits are in [`docs/research/mcp.md`](docs/research/mcp.md).
 - **Operator**: `butaca mcp grants` lists every user's connections,
   `butaca mcp revoke ID` ends one.
 
@@ -171,9 +156,7 @@ people's photos go there too, as 320 px squares.
 | `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
 | `BUTACA_BACKUP_DIR` | `/backups` | Snapshots go here. |
 | `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (the compose setup), or `host:port`. Anything that can connect can claim any login, so a TCP port beyond loopback is refused. |
-| `BUTACA_INSECURE_TCP` | (off) | `1` lets `BUTACA_ADDR` be a TCP port beyond loopback anyway, with a warning at startup. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
-| `BUTACA_LOG_LEVEL` | `info` | `debug` also logs successful health checks. |
 | `TZ` | UTC | Time zone for snapshot names, the schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` | (none) | An email put in provider User-Agents; raises Open Library's rate limit. |
 | `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read token; enables movie and show search. |
@@ -184,18 +167,15 @@ people's photos go there too, as 320 px squares.
 | `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Enable podcast search on Podcast Index. |
 | `BGG_TOKEN` | (none) | BoardGameGeek application token (boardgamegeek.com/applications); enables board game search. |
 | `STEAM_API_KEY` | (none) | Steam Web API key; enables the Steam sync. Each user then sets their own SteamID64 in Settings (their profile's game details must be public). With IGDB configured, owned games are matched to IGDB by app ID. |
-| `BUTACA_TMDB_API_BASE` | `https://api.themoviedb.org/3` | Where TMDB's API is; only the browser tests change it, to a fake server. |
-| `BUTACA_STEAM_API_BASE` | `https://api.steampowered.com` | Where the Steam Web API is; only the browser tests change it, to a fake server. |
-| `BUTACA_ANILIST_API_BASE` | `https://graphql.anilist.co` | Where AniList's GraphQL API is; only the browser tests change it, to a fake server. |
-| `BUTACA_OPENLIBRARY_API_BASE` | `https://openlibrary.org` | Where Open Library is; only the browser tests change it, to a closed local address. |
-| `BUTACA_WIKIDATA_API_BASE` | `https://query.wikidata.org/sparql` | Where Wikidata's query service is (it links anime to TMDB; no key, always on); only the browser tests change it, to a closed local address. |
 | `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
 | `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
 | `BUTACA_MCP_LOGINS` | (none) | Comma-separated logins that may connect remotely; each must also be in `BUTACA_ALLOWED_LOGINS`. Empty: nobody. |
 | `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth redirect URIs clients may register: Claude's callback. |
 
-A type without a configured provider is added by hand.
+A type without a configured provider is added by hand. `butaca help`
+lists the rest: `BUTACA_LOG_LEVEL`, `BUTACA_INSECURE_TCP`, and the
+provider addresses only tests change.
 
 ## Security model
 
@@ -314,9 +294,9 @@ users too) and allow shared users only the app's port:
    `butaca/tailscale-mcp.env`; copy
    [`deploy/tailscale/serve-mcp.json`](deploy/tailscale/serve-mcp.json)
    into `butaca/serve-mcp/serve.json`.
-3. Add the `BUTACA_MCP_*` and `BUTACA_APP_URL` settings, the
-   `butaca-mcp-sock` mount and the `butaca-mcp-ts` service from
-   [`compose.example.yml`](compose.example.yml). Use 0.1.0 or later: it
+3. Add [`compose.mcp.example.yml`](compose.mcp.example.yml) on top of
+   your stack (`docker compose -f ... -f ...`, or copy its settings,
+   mount and `butaca-mcp-ts` service in). Use 0.1.0 or later: it
    creates `/run/butaca-mcp` owned by Butaca's user, which the new volume
    inherits.
 4. `docker compose up -d butaca butaca-mcp-ts`. Check from outside the
@@ -371,100 +351,22 @@ hand once you're happy with the restore.
 
 ### Restore drill
 
-Last done 2026-12-06 on a live Docker Desktop (WSL2) deployment, behind
-its Tailscale sidecar: stop, `docker compose run --rm --no-deps butaca
-snapshot` (with the app stopped, nothing written afterwards is lost),
-`restore` that file, start. Every table's row count and the export
-(apart from `exported_at`) matched the database it replaced. Repeat it
-after changes to the deployment or to snapshots. `TestRestoreDrill` (`cmd/butaca`) runs
-the same steps on the demo library with every test run (the nightly
-job's snapshot, a later change, a lost cover, `restore`) and checks the
-export, every table's rows, the covers and old URLs come back exactly;
-what it can't cover is the deployment: volumes, owners and the image.
+Repeat it after changes to the deployment or to snapshots: stop the app,
+`docker compose run --rm --no-deps butaca snapshot` (with the app
+stopped, nothing written afterwards is lost), `restore` that file, start,
+and check every table's row count and the export (apart from
+`exported_at`) match the database it replaced. `TestRestoreDrill`
+(`cmd/butaca`) runs the same steps on the demo library with every test
+run (the nightly job's snapshot, a later change, a lost cover,
+`restore`) and checks the export, every table's rows, the covers and old
+URLs come back exactly; what it can't cover is the deployment: volumes,
+owners and the image.
 
 ## Development
 
-Go 1.27 and `make`. No CGO, no Node, no frontend build step.
-
-```
-make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
-make e2e     # the same for e2e/, then the browser tests
-make demo    # the app on an invented sample library, at http://127.0.0.1:8080
-make qa      # screenshots of every page, in four setups, into qa-shots/
-make cover   # coverage of the unit and browser tests together, into coverage/
-make fuzz    # each fuzz target for FUZZTIME (default 1m)
-```
-
-`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
-in the environment, calls each real provider once or twice to check its
-API still matches the fixtures; it never runs in CI.
-
-Run `make check` before a PR, and `make e2e` too when it touches the UI.
-CI runs the same targets; the `Makefile` has the commands and
-`tools/go.mod` the tool versions. Plain `go test ./...` is fine while working; `make test` adds
-the race detector with the flags that keep it fast. govulncheck also runs
-daily on its own (`.github/workflows/security.yml`), `make fuzz` weekly
-(`fuzz.yml`) over the parsers of outside input (`Fuzz*` tests; a failing input lands in
-the package's `testdata/fuzz/`, to commit with the fix), and Dependabot
-watches Go modules, Actions and images; see `SECURITY.md`. Tests never
-touch the network. `research/spike/` is a separate module with the SQLite
-driver comparison; it isn't part of the build.
-
-Browser tests live in `e2e/`, a separate module. They build the app, run
-it on scratch data, and tap through the core flows in headless Chrome at
-phone size. `make e2e` runs `e2e/getchrome.sh`, which fetches the pinned
-Chrome for Testing headless shell that CI uses too (version and checksum
-at the script's top), plus any missing libraries, into
-`~/.cache/butaca-e2e` (no root).
-The tests use `BUTACA_E2E_CHROME`, else that copy, else Chrome or Chromium
-on `PATH`, and skip when none is found (CI fails instead). Chrome runs
-sandboxed unless `CI` or `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test
-saves a screenshot and the page's HTML under
-`$BUTACA_E2E_ARTIFACTS` (default: the temp dir's `butaca-e2e-artifacts`);
-CI uploads them. No test reaches a real provider: the keyless ones (Open
-Library, AniList) point at a closed local port unless a test starts a fake.
-
-`internal/demo` seeds an invented library that exercises every feature
-(provider works in each provider's own shape, history in every state,
-imports with the review queue, generated stand-in covers), with dates
-relative to today; `features` in `demo_test.go` lists what it must show.
-`cmd/butaca-demo` serves it behind the header-adding proxy `make demo`
-uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
-there, follows links until it has reached every GET route in
-`internal/web/routes.go` (or `tourSkip`), and fails on errors, sideways
-scrolling, unlabelled fields, images without alt text, pages without an
-`h1`, and tap targets under 44px (counting the hit areas in `app.css`,
-"Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also
-saves screenshots of each page per setup, and `report.txt`.
-
-Layout: `cmd/butaca` (subcommands), `internal/db` (open, read-only
-hardening, migrations, change-log triggers, snapshots, restore),
-`internal/db/migrations` (numbered SQL files, embedded; what they define
-is described in [`docs/schema.md`](docs/schema.md)), `internal/store`
-(every read and write the app makes, scoped to the signed-in user),
-`internal/fuzzy` (partial dates), `internal/markdown` (the Markdown notes are shown in), `internal/demo` (the sample library), `internal/rank` (backlog and year-ranking sort keys),
-`internal/i18n` (English and Catalan message catalogs and date/number
-formats; every UI string goes through it),
-`internal/provider` (the shared client every provider call goes through:
-pacing, backoff, circuit breaker, response cache) with one package per
-provider, `internal/covers` (cover downloads from allow-listed hosts, shrunk), `internal/web` (handlers, middleware,
-templates, static files), `internal/jobs` (nightly snapshot; the job queue and its runner),
-`internal/refresh` (background refreshes and cover retries),
-`internal/keep` (reads Google Keep exports for the migration),
-`internal/match` (matching imported works to providers),
-`internal/antennapod` (reads AntennaPod backups),
-`internal/steamsync` (the Steam sync), `internal/sharelink` (what a
-shared link points at), `internal/export` (one user's data as JSON or
-CSV), `internal/mcp` (the MCP server), `internal/oauth` and
-`internal/remote` (remote MCP's OAuth server and public listener),
-`internal/pid` (the opaque row IDs in URLs).
-
-Migrations are `NNNN_name.sql` files numbered from `0001` with no gaps.
-Each runs in its own transaction along with its `schema_migrations` row. A
-binary refuses to start on a database migrated by a newer version.
-`internal/db/testdata/upgrade/` holds the demo library at each schema
-version from 13 on; `TestUpgrades` migrates each to the newest schema and
-checks no row or exported value was lost.
+Go 1.27 and `make`; `make check` runs every check CI does. Tests, the
+demo library, migrations and which package holds what:
+[`docs/development.md`](docs/development.md).
 
 ## Dependencies
 

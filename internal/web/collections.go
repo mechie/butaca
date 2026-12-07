@@ -1,8 +1,11 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/provider"
@@ -82,8 +85,9 @@ func (s *server) absentResults(r *http.Request, c store.Collection, items []stor
 		if n := numbers[a.Work.ID]; n != "" {
 			res.Hint = printer.T("collections.number", n)
 		}
-		if l, ok := sourceFor(a.Work); ok {
-			res.Source, res.Page = l.Provider, l.URL
+		res.Source = workSource(a.Work)
+		if l, ok := sourceFor(a.Work); ok && l.Provider == res.Source {
+			res.Page = l.URL
 		}
 		if a.Work.CoverPath != "" {
 			res.Thumb = "/covers/" + covers.Thumb(a.Work.CoverPath)
@@ -100,7 +104,7 @@ func (s *server) collectionTrack(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	work, okWork := s.pathID(r, "work")
 	then := r.PostForm.Get("then")
-	if !ok || !okWork || !inList(then, []string{afterStart, afterDone, afterBacklog, afterNothing}) {
+	if !ok || !okWork || !slices.Contains([]string{afterStart, afterDone, afterBacklog, afterNothing}, then) {
 		s.notFound(w, r)
 		return
 	}
@@ -164,16 +168,11 @@ func (s *server) collectionDeleteConfirm(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *server) collectionDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.TrashCollection(ctx, u, id)
+	}); ok {
+		seeOther(w, r, "/collections")
 	}
-	if err := s.store.TrashCollection(r.Context(), userID(r), id); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, "/collections")
 }
 
 func (s *server) collectionMove(w http.ResponseWriter, r *http.Request) {
@@ -197,37 +196,76 @@ func (s *server) collectionRemove(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	_, items, err := s.store.Collection(r.Context(), userID(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.store.RemoveFromCollection(r.Context(), userID(r), id, work); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for _, it := range items {
+		if it.WorkID == work {
+			s.setToast(w, toast{Msg: "toast.removed", Title: it.Title})
+		}
 	}
 	seeOther(w, r, s.collectionURL(id)+"?edit=1")
 }
 
 // entryCollect adds an entry's work to a collection named on the item
-// page, creating the collection (as a series) if it's new.
+// page, creating the collection (as a series) if it's new; its toast
+// says which happened.
 func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.CollectEntry(r.Context(), userID(r), id, r.PostFormValue("name"), "series"); err != nil {
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	name := strings.Join(strings.Fields(r.PostFormValue("name")), " ")
+	t := toast{Msg: "toast.collection_new", Title: name}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if i := slices.IndexFunc(mine, func(c store.Collection) bool { return !c.Shared && strings.EqualFold(c.Name, name) }); i >= 0 {
+		t = toast{Msg: "toast.collected", Title: mine[i].Name}
+		in, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if slices.ContainsFunc(in, func(c store.Collection) bool { return c.ID == mine[i].ID }) {
+			t.Msg = "toast.collected_already"
+		}
+	}
+	if err := s.store.CollectEntry(ctx, u, id, name, "series"); err != nil {
+		s.entryFormError(w, r, id, err)
+		return
+	}
+	s.setToast(w, t)
 	seeOther(w, r, s.entryURL(id))
 }
 
 func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
+	follow := r.PostForm.Get("follow") == "1"
+	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
+		return s.store.FollowSeries(ctx, u, id, follow)
+	}); ok {
+		if c, _, err := s.store.Collection(r.Context(), userID(r), id); err == nil {
+			msg := "toast.unfollowed"
+			if follow {
+				msg = "toast.followed"
+			}
+			s.setToast(w, toast{Msg: msg, Title: c.Name})
+		}
+		seeOther(w, r, s.collectionURL(id))
 	}
-	if err := s.store.FollowSeries(r.Context(), userID(r), id, r.PostForm.Get("follow") == "1"); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	seeOther(w, r, s.collectionURL(id))
 }

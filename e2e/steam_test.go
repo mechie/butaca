@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 // fakeSteam answers GetOwnedGames for one invented account, so the app's
@@ -38,17 +37,7 @@ func TestSteamInbox(t *testing.T) {
 
 	// The sync runs in the background; it takes a moment.
 	track := `form[action="/steam/101/track"]`
-	deadline := time.Now().Add(stepTimeout)
-	for {
-		s.open("/inbox?show=played")
-		if s.count(track) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the synced games never reached the inbox")
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	s.reloadUntil("the synced games to reach the inbox", "/inbox?show=played", func() bool { return s.count(track) > 0 })
 	s.wantContains(`li.row:has(`+track+`)`, "Lantern Drift")
 	if s.count(`form[action="/steam/103/track"]`) != 0 {
 		t.Error("a never-played game is in the played list")
@@ -60,7 +49,7 @@ func TestSteamInbox(t *testing.T) {
 	if got := s.value(`input[name=hours]`); got != "12.6" {
 		t.Errorf("hours on the log sheet = %q, want 12.6", got)
 	}
-	s.tapToLoad(`main form button.primary`)
+	s.tapToLoad(saveForm)
 	s.entryID()
 	s.wantText("header.item h1", "Lantern Drift")
 	s.open("/inbox?show=played")

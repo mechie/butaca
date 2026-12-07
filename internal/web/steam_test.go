@@ -1,16 +1,13 @@
 package web
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/steam"
@@ -20,8 +17,9 @@ import (
 
 type fakeGames struct{}
 
-func (fakeGames) ID() string      { return "igdb" }
-func (fakeGames) Types() []string { return []string{"game"} }
+func (fakeGames) ID() string              { return "igdb" }
+func (fakeGames) Types() []string         { return []string{"game"} }
+func (fakeGames) Status() provider.Status { return provider.Status{} }
 func (fakeGames) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }
@@ -49,31 +47,16 @@ func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 }
 
 func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runner, *fakeOwned) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&logs, nil))
-	q := &jobs.Queue{DB: d}
 	owned := &fakeOwned{}
-	var syncer *steamsync.Syncer
 	var runner *jobs.Runner
-	if withSteam {
-		syncer = &steamsync.Syncer{Store: &store.Store{DB: d}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: log}
-		runner = &jobs.Runner{Queue: q, Handlers: syncer.Handlers(), Log: log}
-	}
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: []provider.Source{fakeGames{}}, Steam: syncer,
+	a := newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(c *Config) {
+		if withSteam {
+			q := &jobs.Queue{DB: c.DB}
+			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log}
+			runner = &jobs.Runner{Queue: q, Handlers: c.Steam.Handlers(), Log: c.Log}
+		}
 	})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
-	return a, a.as("robin@example.com"), runner, owned
+	return a, a.as(robin), runner, owned
 }
 
 func runJobs(t *testing.T, r *jobs.Runner) {
@@ -90,6 +73,7 @@ func runJobs(t *testing.T, r *jobs.Runner) {
 }
 
 func TestSteamSettings(t *testing.T) {
+	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
 	page := c.get("/settings")
 	contains(t, "settings", page, `action="/settings/steam"`, `name="steam_id"`)
@@ -126,6 +110,7 @@ func TestSteamSettings(t *testing.T) {
 }
 
 func TestSteamDisabled(t *testing.T) {
+	t.Parallel()
 	c, _, _, _ := newSteamClient(t, false)
 	page := c.get("/settings")
 	lacks(t, "settings without a key", page, `name="steam_id"`)
@@ -138,6 +123,7 @@ func TestSteamDisabled(t *testing.T) {
 }
 
 func TestSteamInbox(t *testing.T) {
+	t.Parallel()
 	c, robin, r, _ := newSteamClient(t, true)
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)

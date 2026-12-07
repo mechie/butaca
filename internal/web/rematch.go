@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -106,7 +107,7 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if src == nil || workID == "" || !inList(typ, src.Types()) {
+	if src == nil || workID == "" || !slices.Contains(src.Types(), typ) {
 		s.notFound(w, r)
 		return
 	}
@@ -142,6 +143,26 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.NeedsCover {
 		s.fetchCovers(ctx, store.Added{WorkID: res.WorkID}, work)
+	}
+	if res.Merged {
+		e, err := s.store.Entry(ctx, u, res.EntryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		pr := reqCtx(ctx).printer
+		var said []string
+		if res.Moved > 0 {
+			moved := "toast.passes_moved"
+			if e.Work.Type == "board_game" {
+				moved = "toast.plays_moved"
+			}
+			said = append(said, pr.N(moved, res.Moved))
+		}
+		if res.KeptScore != 0 {
+			said = append(said, pr.T("toast.score_kept", res.KeptScore, res.DroppedScore))
+		}
+		s.setToast(w, toast{Msg: "toast.merged_entry", Title: e.Work.Shown(), Summary: strings.Join(said, " · ")})
 	}
 	if !res.Same && !res.Merged {
 		after, err := s.store.LastChange(ctx, u, id)

@@ -4,63 +4,35 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
-// reviewSetup imports the example Keep lists for alex and runs the
+// reviewSetup imports the example history for alex and runs the
 // matching jobs against the fake TMDB.
 func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID int64) {
 	t.Helper()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st = &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open("../keep/testdata/export.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	notes, err := keep.ReadNotes(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := os.Open("../keep/testdata/export.extracted.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	recs, err := keep.ReadExtracted(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.ImportKeep(ctx, u.ID, keep.Assemble(keep.Parse(notes).Lines, recs), nil, false); err != nil {
+	if err := storetest.AddExample(ctx, st, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
-	m := &match.Matcher{Store: st, Queue: q, Sources: []provider.Source{&fakeSource{}}, Log: log}
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{&fakeSource{}}, Log: log}
 	if _, err := m.QueueAll(ctx, u.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +50,7 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	if _, err := m.Accept(ctx, u.ID, matchID(t, st, u.ID, "show:paper-moons"), "tmdb", "201", "user", 1); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: []provider.Source{&fakeSource{}}, Matcher: m,
-	})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	a := newApp(t, d, withSources(&fakeSource{}), func(c *Config) { c.Matcher = m })
 	return a, a.as("robin@example.com"), st, u.ID
 }
 
@@ -105,6 +72,7 @@ func matchID(t *testing.T, st *store.Store, userID int64, key string) int64 {
 }
 
 func TestReviewQueue(t *testing.T) {
+	t.Parallel()
 	alexC, robin, st, alexID := reviewSetup(t)
 
 	// Northbound matched on its own and Paper Moons by a pick; Iron
@@ -185,6 +153,7 @@ func TestReviewQueue(t *testing.T) {
 }
 
 func TestTypeChangeSearchesAgain(t *testing.T) {
+	t.Parallel()
 	c, _, st, u := reviewSetup(t)
 	ctx := t.Context()
 	inReview, err := st.Matches(ctx, u, store.MatchReview, 100)

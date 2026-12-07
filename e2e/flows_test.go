@@ -19,11 +19,14 @@ import (
 // Selectors shared by the flows.
 const (
 	addForm  = `form[method=post][action="/add"]`
-	saveForm = `main form button.primary` // the one primary button of a form page
+	saveForm = `main [data-hook=save]` // the one save button of a form page
 )
 
+// entryLink is a link to entry id itself (a row's or tile's title).
+func entryLink(id string) string { return `a[href="/entries/` + id + `"]` }
+
 // row is a library-style row linking to entry id.
-func row(id string) string { return fmt.Sprintf(`li.row:has(a.title[href="/entries/%s"])`, id) }
+func row(id string) string { return `li:has(` + entryLink(id) + `)` }
 
 // addByHand adds a work through the add page's by-hand form and taps the
 // "then" button (start, done, backlog or none). release is a year or "".
@@ -35,7 +38,7 @@ func (s *session) addByHand(typ, title, then, release string) {
 	s.tap(`.type-strip label:has(input[value=` + typ + `]) span`)
 	s.tap(`details:has(> ` + addForm + `) > summary`)
 	if s.count(addForm+` [data-type-hand]:not([hidden])`) == 1 {
-		s.tap(addForm + ` label.chip:has(input[value=` + typ + `]) span`)
+		s.tap(addForm + ` label:has(input[value=` + typ + `]) span`)
 	}
 	s.typeIn(addForm+` input[name=title]`, title)
 	if release != "" {
@@ -46,7 +49,7 @@ func (s *session) addByHand(typ, title, then, release string) {
 
 // scoreChip is the log sheet's score n.
 func scoreChip(n int) string {
-	return fmt.Sprintf(`fieldset.scores label.chip:has(input[value="%d"]) span`, n)
+	return fmt.Sprintf(`label:has(input[name=score][value="%d"]) span`, n)
 }
 
 func TestHomeAndTabs(t *testing.T) {
@@ -78,8 +81,8 @@ func TestHomeAndTabs(t *testing.T) {
 		t.Error("the service worker doesn't control the page")
 	}
 	for _, p := range []string{"/people", "/trash", "/settings"} {
-		s.tap(`details.menu summary`)
-		s.tapToLoad(`details.menu a[href="` + p + `"]`)
+		s.tap(`[data-hook=more] > summary`)
+		s.tapToLoad(`[data-hook=more] a[href="` + p + `"]`)
 		if got := s.path(); got != p {
 			t.Errorf("menu link %s went to %s", p, got)
 		}
@@ -132,6 +135,34 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	}
 }
 
+// The done sheet shows who it's with: a score keeps them, and taking
+// one off takes them off the pass.
+func TestDoneSheetCompanions(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Saltwater Static", "start", "")
+	s.typeIn(`input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	const chip = `.sheet .person-chip`
+	first := `article.pass:first-of-type`
+
+	s.tap(topDone)
+	s.wantText(chip, "Alex")
+	s.tapToLoad(`.sheet button[name=score][value="8"]`)
+	s.wantContains(`[data-toast]`, "with Alex · 8")
+	s.wantText(first+` .people`, "With Alex")
+
+	s.tapToLoad(startLink)
+	s.typeIn(`input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	s.tap(topDone)
+	s.wantText(chip, "Alex")
+	s.tap(chip + ` button.x`)
+	s.tapToLoad(`.sheet button[name=score][value="7"]`)
+	if n := s.count(first + ` .people`); n != 0 {
+		t.Errorf("the companion taken off on the done sheet is still on the pass")
+	}
+}
+
 func TestHomeQuickDone(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Saltwater Static", "start", "")
@@ -144,10 +175,10 @@ func TestHomeQuickDone(t *testing.T) {
 	// Home: a tap shows the cover's title and its done button, which
 	// opens the done sheet over home; a score saves it.
 	s.open("/")
-	tile := `li.tile:has(a.art[href="/entries/` + id + `"])`
+	tile := `li.tile:has(` + entryLink(id) + `)`
 	before := s.taps
-	s.tap(tile + ` a.art`)
-	s.tap(tile + ` a.tile-done`)
+	s.tap(tile + ` ` + entryLink(id))
+	s.tap(tile + ` a[href*="/finish"]`)
 	s.tapToLoad(`.sheet button[name=score][value="9"]`)
 	if taps := s.taps - before; taps > 3 {
 		t.Errorf("marking done with a score took %d taps, want at most 3", taps)
@@ -180,7 +211,7 @@ func TestPauseThenFinish(t *testing.T) {
 	s.open(here)
 	s.tapToLoad(`form[action$="/status"]:has(input[name=status][value=paused]) button`)
 	s.open("/")
-	if s.count(`li.tile:has(a.art[href="`+here+`"])`) != 0 {
+	if s.count(`li.tile:has(a[href="`+here+`"])`) != 0 {
 		t.Error("a paused book is still in progress on home")
 	}
 
@@ -194,7 +225,7 @@ func TestPauseThenFinish(t *testing.T) {
 	if n := s.count(`a[href$="/start"]`); n != 0 {
 		t.Errorf("a paused item offers starting another pass (%d)", n)
 	}
-	s.tap(`.main-actions a.button[href^="/passes/"][href*="/finish?back="]`)
+	s.tap(topDone)
 	s.tapToLoad(`.sheet button[name=score][value="6"]`)
 	if p := s.path(); p != here {
 		t.Errorf("after finishing: %s, want %s", p, here)
@@ -221,14 +252,14 @@ func TestBacklogOrder(t *testing.T) {
 		for _, id := range want {
 			titles = append(titles, names[id])
 		}
-		if got := s.texts(`ol.backlog li.row a.title`); !slices.Equal(got, titles) {
+		if got := s.texts(`ol[data-reorder] li.row a.title`); !slices.Equal(got, titles) {
 			t.Errorf("backlog on %s: %q, want %q", s.path(), got, titles)
 		}
 	}
 	move := func(id, how string) {
 		t.Helper()
-		s.tap(`ol.backlog ` + row(id) + ` details.row-menu > summary`)
-		s.tapToLoad(`ol.backlog ` + row(id) + ` button[value=` + how + `]`)
+		s.tap(`ol[data-reorder] ` + row(id) + ` [data-hook=row-menu] > summary`)
+		s.tapToLoad(`ol[data-reorder] ` + row(id) + ` button[value=` + how + `]`)
 		if p := s.path(); p != "/backlog?type=game" {
 			t.Errorf("after moving: %s", p)
 		}
@@ -316,7 +347,7 @@ func TestBacklogDrag(t *testing.T) {
 		for _, id := range want {
 			titles = append(titles, names[id])
 		}
-		if got := s.texts(`ol.backlog li.row a.title`); !slices.Equal(got, titles) {
+		if got := s.texts(`ol[data-reorder] li.row a.title`); !slices.Equal(got, titles) {
 			t.Errorf("backlog: %q, want %q", got, titles)
 		}
 	}
@@ -332,7 +363,7 @@ func TestBacklogDrag(t *testing.T) {
 	}
 
 	s.open("/backlog?type=game")
-	if n := s.count(`ol.backlog .handle`); n != 3 {
+	if n := s.count(`ol[data-reorder] .handle`); n != 3 {
 		t.Fatalf("%d drag handles, want 3", n)
 	}
 	s.dragRow(c, a, 0.25) // to the top
@@ -357,15 +388,15 @@ func TestPeopleCompanionsAndAliases(t *testing.T) {
 	first := s.entryID()
 	s.wantText("article.pass .people", "With Alex Sam")
 
-	s.tapToLoad(`article.pass .people a:first-of-type`)
+	s.tapToLoad(`#watches article a[href^="/people/"]`)
 	s.wantText("header.top h1", "Alex")
 	alex := s.path()
 	s.wantText(`section:has(h2) `+row(first)+` a.title`, "Harbor Lights")
 
 	// An alias, then a pass that names Alex only by it.
-	s.tapToLoad(`a.button[href="` + alex + `?edit=1"]`)
+	s.tapToLoad(`a[href="` + alex + `?edit=1"]`)
 	s.typeIn(`input[name=aliases]`, "Al")
-	s.tapToLoad(`form[action="` + alex + `/edit"] button.primary`)
+	s.tapToLoad(`form[action="` + alex + `/edit"] [data-hook=save]`)
 	s.wantContains("header.top p.meta", "Also Al")
 
 	s.addByHand("movie", "Night Ferry", "done", "")
@@ -394,11 +425,11 @@ func TestEditDeleteRestore(t *testing.T) {
 	s.addByHand("movie", "Glass Orchard", "none", "")
 	id := s.entryID()
 	here := "/entries/" + id
-	s.tap(`details.item-menu > summary`)
-	if h := s.numbers(`[...document.querySelectorAll("details.item-menu .pop a")].map(a => a.getBoundingClientRect().height)`); len(h) == 0 || slices.Min(h) < 44 {
+	s.tap(`[data-hook=item-menu] > summary`)
+	if h := s.numbers(`[...document.querySelectorAll("[data-hook=item-menu] a")].map(a => a.getBoundingClientRect().height)`); len(h) == 0 || slices.Min(h) < 44 {
 		s.t.Errorf("item menu links are %v px tall, want rows of at least 44", h)
 	}
-	s.tapToLoad(`details.item-menu a[href="` + here + `/edit"]`)
+	s.tapToLoad(`[data-hook=item-menu] a[href="` + here + `/edit"]`)
 	const renamed = "Glass Orchard (Extended)"
 	s.set(`input[name=title]`, renamed)
 	s.typeIn(`textarea[name=notes]`, "Watched the long cut with Sam.")
@@ -406,10 +437,10 @@ func TestEditDeleteRestore(t *testing.T) {
 	s.wantText("header.item h1", renamed)
 	s.wantText(".about .notes", "Watched the long cut with Sam.")
 
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`a.danger[href="` + here + `/delete"]`)
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`a[href="` + here + `/delete"]`)
 	s.wantContains("main form p", renamed)
-	s.tapToLoad(`main form button.danger`)
+	s.tapToLoad(`[data-hook=confirm]`)
 	if p := s.path(); p != "/library" {
 		t.Errorf("after deleting: %s, want /library", p)
 	}
@@ -475,17 +506,17 @@ func TestBoardGamePlays(t *testing.T) {
 		t.Helper()
 		s.tap(`details:has(` + form + `) summary`)
 		s.set(form+` input[name=date]`, date)
-		s.tap(form + ` label.chip:has(input[value=` + outcome + `]) span`)
+		s.tap(form + ` label:has(input[value=` + outcome + `]) span`)
 		for _, name := range toggle {
-			s.tap(form + ` label.who:has(input[name=player][value="` + name + `"])`)
+			s.tap(form + ` label:has(input[name=player][value="` + name + `"])`)
 		}
 		for _, w := range won {
-			s.tap(form + ` label.won:has(input[name=` + w + `])`)
+			s.tap(form + ` label:has(input[name=` + w + `])`)
 		}
 		if typed != "" {
 			s.typeIn(form+` input[name=players]`, typed)
 		}
-		s.tapToLoad(form + ` button.primary`)
+		s.tapToLoad(form + ` [data-hook=save]`)
 	}
 	play("2025-05-10", "competitive", nil, "Alex, Sam", "won")
 
@@ -499,11 +530,11 @@ func TestBoardGamePlays(t *testing.T) {
 	if got := s.count(form + ` input[name=player]:checked`); got != 2 {
 		t.Errorf("%d player rows start included, want Alex and Sam", got)
 	}
-	s.tap(form + ` label.chip:has(input[value=coop_loss]) span`)
+	s.tap(form + ` label:has(input[value=coop_loss]) span`)
 	if n := shownWon(); n != 0 {
 		t.Errorf("%d Won toggles shown for a co-op play", n)
 	}
-	s.tap(form + ` label.chip:has(input[value=competitive]) span`)
+	s.tap(form + ` label:has(input[value=competitive]) span`)
 	if n := shownWon(); n != 4 {
 		t.Errorf("%d Won toggles shown for a competitive play, want 4 (me, two rows, someone else)", n)
 	}
@@ -535,7 +566,7 @@ func TestBoardGamePlays(t *testing.T) {
 	del := lost + ` a[href^="/plays/"]`
 	playID := strings.Split(s.attr(del, "href"), "/")[2]
 	s.tapToLoad(del)
-	s.tapToLoad(`main form button.danger`)
+	s.tapToLoad(`[data-hook=confirm]`)
 	if p := s.path(); p != here {
 		t.Errorf("after deleting the play: %s, want %s", p, here)
 	}
@@ -621,8 +652,8 @@ func TestWorksWithoutJavaScript(t *testing.T) {
 	// Without scripts a cover is a link to its page, and Done there is
 	// the finish page.
 	s.open("/")
-	s.tapToLoad(`li.tile a.art[href="/entries/` + id + `"]`)
-	s.tapToLoad(`a.button.primary[href*="/finish"]`)
+	s.tapToLoad(`li.tile ` + entryLink(id))
+	s.tapToLoad(topActions + ` a[href*="/finish"]`)
 	s.tapToLoad(`button[name=score][value="7"]`)
 	s.open("/library")
 	s.wantText(row(id)+" .score", "7")
@@ -640,12 +671,12 @@ func TestBackLink(t *testing.T) {
 	s.addByHand("game", "Moss Garden", "backlog", "")
 	id := s.entryID()
 	s.open("/backlog?type=game")
-	s.tapToLoad(row(id) + ` a.title`)
+	s.tapToLoad(row(id) + ` ` + entryLink(id))
 	back := `a.back[href="/backlog?type=game"]`
 	s.wantText(back, "Backlog")
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`details.item-menu a[href="/entries/` + id + `/history"]`)
-	s.tapToLoad(`header a.back[href="/entries/` + id + `"]`)
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`[data-hook=item-menu] a[href="/entries/` + id + `/history"]`)
+	s.tapToLoad(`header a[href="/entries/` + id + `"]`)
 	s.tapToLoad(back)
 	if p := s.path(); p != "/backlog?type=game" {
 		t.Errorf("back to %s", p)

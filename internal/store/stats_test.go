@@ -38,6 +38,7 @@ INSERT INTO play_players (play_id, person_id, is_self, is_winner) VALUES
 // tests check 2025 and earlier, and lifetime totals.
 
 func TestVolume(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	v := must[Volume](t)(s.Volume(t.Context(), 1))
 	y := v.Year(2024)
@@ -79,6 +80,7 @@ func names(cs []Companion) []string {
 }
 
 func TestCompanions(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
 	c := must[Companions](t)(s.Companions(ctx, 1, "", 0, 10))
@@ -112,6 +114,7 @@ func TestCompanions(t *testing.T) {
 }
 
 func TestRecommenders(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	got := must[[]Recommender](t)(s.Recommenders(t.Context(), 1))
 	want := []Recommender{
@@ -137,6 +140,7 @@ func TestRecommenders(t *testing.T) {
 }
 
 func TestRepeats(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
 	years, all, err := s.RepeatShares(ctx, 1)
@@ -150,20 +154,10 @@ func TestRepeats(t *testing.T) {
 			t.Errorf("year %+v", y)
 		}
 	}
-	most := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 0, 10))
-	// Northbound's mark adds no time: its earlier pass is the one it means.
-	if len(most) != 2 || most[0].Title != "Northbound" || most[0].Times != 2 || most[1].Title != "Salt and Static" || most[1].Times != 2 {
-		t.Errorf("most repeated %+v", most)
-	}
-	if y := must[[]Repeated](t)(s.MostRepeated(ctx, 1, 2025, 10)); len(y) != 1 || y[0].Title != "Northbound" {
-		t.Errorf("2025: %+v", y)
-	}
-	if y := must[[]Repeated](t)(s.MostRepeated(ctx, 2, 0, 10)); len(y) != 0 {
-		t.Errorf("other user: %+v", y)
-	}
 }
 
 func TestBoardGameStats(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	b := must[BoardGames](t)(s.BoardGames(t.Context(), 1, 0))
 	if b.Plays != 7 || b.Unfinished != 1 {
@@ -188,6 +182,7 @@ func TestBoardGameStats(t *testing.T) {
 }
 
 func TestScoreStats(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
 	cov := must[[]Coverage](t)(s.ScoreCoverage(ctx, 1, 0))
@@ -214,6 +209,7 @@ func TestScoreStats(t *testing.T) {
 }
 
 func TestBacklogAndStalled(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
 	if b := must[[]TypeCount](t)(s.BacklogCounts(ctx, 1)); !slices.Equal(b, []TypeCount{{Type: "game", Count: 2}}) {
@@ -243,6 +239,7 @@ func TestBacklogAndStalled(t *testing.T) {
 }
 
 func TestNewPeople(t *testing.T) {
+	t.Parallel()
 	s := statsStore(t)
 	for year, want := range map[int][]string{2023: nil, 2024: {"Sam"}, 2025: {"Jordan", "Riley"}} {
 		var got []string

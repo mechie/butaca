@@ -161,8 +161,6 @@ type tokenError struct {
 	internalErr error
 }
 
-func (e *tokenError) Error() string { return e.code + ": " + e.desc }
-
 func invalidGrant(desc string) *tokenError {
 	return &tokenError{status: http.StatusBadRequest, code: "invalid_grant", desc: desc}
 }

@@ -11,6 +11,7 @@ import (
 )
 
 func TestResolve(t *testing.T) {
+	t.Parallel()
 	s, f := fake(t)
 	var queries []string
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

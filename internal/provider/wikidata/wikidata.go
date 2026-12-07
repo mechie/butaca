@@ -11,7 +11,6 @@ package wikidata
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -189,13 +188,6 @@ func (l *Linker) query(ctx context.Context, q string, ttl time.Duration) ([]map[
 	h := http.Header{}
 	h.Set("Content-Type", "application/x-www-form-urlencoded")
 	h.Set("Accept", "application/sparql-results+json")
-	resp, err := l.Client.Do(ctx, provider.Request{
-		Method: http.MethodPost, URL: l.Endpoint, Header: h, Body: body,
-		CacheKey: provider.BodyKey(l.Endpoint, body), TTL: ttl,
-	})
-	if err != nil {
-		return nil, err
-	}
 	var res struct {
 		Results struct {
 			Bindings []map[string]struct {
@@ -203,8 +195,11 @@ func (l *Linker) query(ctx context.Context, q string, ttl time.Duration) ([]map[
 			} `json:"bindings"`
 		} `json:"results"`
 	}
-	if err := json.Unmarshal(resp, &res); err != nil {
-		return nil, fmt.Errorf("wikidata: %w", err)
+	if _, err := l.Client.JSON(ctx, provider.Request{
+		Method: http.MethodPost, URL: l.Endpoint, Header: h, Body: body,
+		CacheKey: provider.BodyKey(l.Endpoint, body), TTL: ttl,
+	}, &res); err != nil {
+		return nil, err
 	}
 	out := make([]map[string]string, len(res.Results.Bindings))
 	for i, b := range res.Results.Bindings {

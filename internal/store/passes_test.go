@@ -7,10 +7,11 @@ import (
 )
 
 func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
-	u := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex")).ID
-	other := must[User](t)(s.EnsureUser(ctx, "sam@example.com", "Sam")).ID
+	u := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", "Alex")).ID
+	other := must[User](t)(shared(s).EnsureUser(ctx, "sam@example.com", "Sam")).ID
 	movie := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
 	isRepeat := func(id int64) bool { return must[Pass](t)(s.Pass(ctx, u, id)).IsRepeat }
 
@@ -85,9 +86,10 @@ func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
 }
 
 func TestStoredRepeatMarkAfterEarlierPassReadsUnmarked(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
-	u := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex")).ID
+	u := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", "Alex")).ID
 	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Night Ferry", Seasons: 1}))
 	s1 := must[Entry](t)(s.Entry(ctx, u, show)).Seasons[0].ID
 	first := must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: s1, Status: "done", Finished: "2021", IsRepeat: true}))

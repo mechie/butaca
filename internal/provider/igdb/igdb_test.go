@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -67,14 +66,7 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	log := slog.New(slog.DiscardHandler)
 	s := New(provider.NewClient("igdb", "Butaca/test", provider.Limits{}, nil, log),
 		provider.NewClient("twitch", "Butaca/test", provider.Limits{}, nil, log),
@@ -84,6 +76,7 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 }
 
 func TestSearchAndToken(t *testing.T) {
+	t.Parallel()
 	s, f := fake(t)
 	got, err := s.Search(t.Context(), "game", `Tide "breaker"`)
 	if err != nil {
@@ -118,6 +111,7 @@ func TestSearchAndToken(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t)
 	w, err := s.Fetch(t.Context(), "game", "7001")
 	if err != nil {
@@ -138,6 +132,7 @@ func TestFetch(t *testing.T) {
 }
 
 func TestSteamGames(t *testing.T) {
+	t.Parallel()
 	s, f := fake(t)
 	apps := make([]int64, 0, 501)
 	for i := range int64(501) {

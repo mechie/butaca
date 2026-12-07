@@ -1,6 +1,7 @@
-// Package store reads and writes Butaca's data. Every method takes the
-// acting user and only touches that user's rows (works are shared), so an
-// ID from a URL can't reach someone else's data. Writes run in one
+// Package store reads and writes Butaca's data. Every Store method takes
+// the acting user and only touches that user's rows (works are shared), so
+// an ID from a URL can't reach someone else's data; Shared holds what no
+// user owns, for background jobs. Writes run in one
 // transaction each; the database's triggers add the change log.
 package store
 
@@ -11,10 +12,23 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
-// Store is the data layer over an open database.
+// Store is the data layer over an open database, acting for one user:
+// every method takes the user's ID and touches only what's theirs (or
+// shared works through their entries).
 type Store struct {
+	DB *sql.DB
+}
+
+// Shared reads and writes what is no one user's: the catalog of provider
+// works, the collections that come from provider series, and the users
+// themselves. Its methods take no user ID, for the background jobs and
+// for the few request handlers that pass it only IDs the store gave them
+// (a work they just added or refreshed, the signed-in login).
+type Shared struct {
 	DB *sql.DB
 }
 
@@ -46,7 +60,7 @@ func checkNotes(notes string) error {
 const nowSQL = `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
 
 // tsLayout formats a time as the database's UTC timestamps.
-const tsLayout = "2006-01-02T15:04:05Z"
+const tsLayout = db.TimeLayout
 
 var (
 	WorkTypes   = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}
@@ -54,17 +68,12 @@ var (
 	Completions = []string{"beaten", "100%", "endless"}
 )
 
-func oneOf(v string, set []string) bool {
-	for _, s := range set {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error { return inTx(ctx, s.DB, fn) }
 
-func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+func (s *Shared) tx(ctx context.Context, fn func(*sql.Tx) error) error { return inTx(ctx, s.DB, fn) }
+
+func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -76,6 +85,14 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 }
 
 // mustAffect turns "no row matched" into ErrNotFound.
+// notFound is err, with no rows as ErrNotFound.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
 func mustAffect(res sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -141,7 +158,7 @@ type User struct {
 
 // EnsureUser returns the user with this login, creating it on first
 // sight, and keeps the display name in step with Tailscale's.
-func (s *Store) EnsureUser(ctx context.Context, login, name string) (User, error) {
+func (s *Shared) EnsureUser(ctx context.Context, login, name string) (User, error) {
 	if name == "" {
 		name, _, _ = strings.Cut(login, "@")
 	}
@@ -193,9 +210,20 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-func queryList[T any](ctx context.Context, q interface {
+// scanOne scans a row of one column.
+func scanOne[T any](r scanner) (T, error) {
+	var v T
+	return v, r.Scan(&v)
+}
+
+// querier is a *sql.DB or *sql.Tx.
+type querier interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func queryList[T any](ctx context.Context, q querier, scan func(scanner) (T, error), query string, args ...any) ([]T, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w\n%s", err, query)

@@ -1,0 +1,62 @@
+# Remote MCP (Claude on the phone; docs/research/mcp.md), on top of
+# compose.example.yml: docker compose -f compose.yml -f compose.mcp.yml.
+#
+# A second sidecar, butaca-mcp-ts, is its own node with Tailscale Funnel
+# on, publishing to the internet a second socket on which Butaca serves
+# only /mcp and the OAuth routes. It mounts only that socket's volume,
+# never the app's, and has a network of its own.
+
+# The internet can fill the MCP side's logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  butaca:
+    environment:
+      - BUTACA_MCP_ADDR=unix:/run/butaca-mcp/mcp.sock
+      - BUTACA_MCP_URL=https://butaca-mcp.<tailnet>.ts.net # the second sidecar's name
+      - BUTACA_APP_URL=https://butaca.<tailnet>.ts.net # where users consent, on the tailnet
+      - BUTACA_MCP_LOGINS=<tailnet login> # who may connect from Claude; a subset of BUTACA_ALLOWED_LOGINS
+    volumes:
+      - butaca-mcp-sock:/run/butaca-mcp # remote MCP's socket, for the Funnel sidecar
+
+  butaca-mcp-ts:
+    image: tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
+    container_name: butaca-mcp-ts
+    hostname: butaca-mcp
+    restart: unless-stopped
+    depends_on:
+      - butaca
+    env_file: ./butaca/tailscale-mcp.env # TS_AUTHKEY=tskey-auth-... for tag:butaca-mcp; only used on first login
+    environment:
+      - TS_HOSTNAME=butaca-mcp
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_AUTH_ONCE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+      - TS_ENABLE_HEALTH_CHECK=true
+      - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
+    volumes:
+      - butaca-mcp-ts-state:/var/lib/tailscale
+      - ./butaca/serve-mcp:/config:ro # a folder holding serve.json (a copy of deploy/tailscale/serve-mcp.json)
+      - butaca-mcp-sock:/run/butaca-mcp # only the MCP socket: never butaca-sock
+    networks:
+      - butaca-mcp-ts # its own: it takes traffic from the internet
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+
+volumes:
+  butaca-mcp-ts-state:
+  butaca-mcp-sock:
+
+networks:
+  butaca-mcp-ts:

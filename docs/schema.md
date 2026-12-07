@@ -34,7 +34,7 @@ task-shaped tools to Claude (see the README).
 | Table | One row per | Notes |
 | --- | --- | --- |
 | `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response. `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. `created_by`: the user who entered a custom work (or its show), kept after a match brings it into the catalog; its `change_log` rows are that user's. NULL for provider works. Not exported. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. A season added by hand and taken back (the last one, with nothing logged) has `deleted_at` alone. `links`: the work's IDs at other sites, found through Wikidata, JSON lists by site (`{"wikidata": ["Q1"], "tmdb": [46195], "imdb": ["tt1"]}`; a show's `tmdb` are TMDB TV IDs), never its source; `links_at`: when Wikidata was last asked (AniList anime only so far). Not audited, not exported. |
-| `library_entries` | user × work | `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). `news_seen_at`: when the user last skipped the entry's news in the inbox (a show's new seasons); NULL: never. |
+| `library_entries` | user × work | One live entry per user and work. `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). `news_seen_at`: when the user last skipped the entry's news in the inbox (a show's new seasons); NULL: never. |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
 | `activity` | dated sighting of an entry | "Watched some of it in 2024": counts the entry in that year. Imports write one per sighting, so most repeat a year a pass starts or finishes in; the item page ("Also counted in") and MCP list only the rest. |
@@ -55,10 +55,13 @@ task-shaped tools to Claude (see the README).
 | `oauth_clients`, `oauth_grants`, `oauth_codes`, `oauth_tokens` | remote MCP client; user's consent to it; authorization code; access or refresh token | Remote MCP's OAuth server (`internal/oauth`). A grant is one connection in Settings: `user_id`, `client_id`, `resource` (the MCP URL its tokens work for), `created_at` (consent), `expires_at` (consent + 90 days), `used_at` (last refresh; 30 days idle ends it), `revoked_at` with `revoked_by` (`user`, `operator`, `client`, `reuse` of a spent code or refresh token, `access` when the login lost remote access). Codes and tokens are stored as SHA-256 `hash`es only; a refresh token's `used_at` is set when it is rotated out. Not audited, not exported; expired codes and tokens, and clients that never got a grant, are pruned daily, grants never. |
 
 Imported rows carry `source_ref` (where they came from) and, for entries
-and passes, `source_order` (position in the source list). Keep import rows
-start `keep:`; AntennaPod import rows are `antennapod:<feed URL>` (the
-entry it created, the podcast's pass) and `antennapod:<feed URL>#<year>`
-(an activity row per year listened).
+and passes, `source_order` (position in the source list). Rows from the
+Keep import (a one-off migration, since retired) start `keep:`: an entry
+is `keep:work:<item key>` (what matching looks for), its passes, activity
+rows and plays name the list line they came from, and a recommendation is
+`keep:work:<item key>#rec:<person>`. AntennaPod import rows are
+`antennapod:<feed URL>` (the entry it created, the podcast's pass) and
+`antennapod:<feed URL>#<year>` (an activity row per year listened).
 
 ## Views
 

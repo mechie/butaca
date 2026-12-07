@@ -16,10 +16,9 @@ import (
 // cancelled show can come back). Series (Hardcover's, TMDB collections)
 // of works in someone's library are read again weekly while an entry is
 // undated or to come, monthly otherwise (series.go). Films, books and games
-// themselves don't change enough to spend requests on. TMDB works added before titles in other languages
-// were fetched, and Open Library works before descriptions were, get an
-// ordinary refresh too, a bounded number a day, until none are left
-// (titlesBackfill, "openlibrary").
+// themselves don't change enough to spend requests on. TMDB works with
+// no titles in other languages yet get an ordinary refresh too, a
+// bounded number a day (titlesBackfill).
 //
 // Each source gets a small, steady slice of its budget: at most one job
 // per its interval, spread over the day, so background work never comes
@@ -39,8 +38,6 @@ var sweepEvery = map[string]time.Duration{
 	"tmdb":    5 * time.Minute,  // ≤ 288 refreshes a day
 	// TMDB works with no titles in other languages yet: 2 requests each.
 	titlesBackfill: 24 * time.Hour / 200, // ≤ 200 refreshes a day
-	// Open Library works with no record yet: 2 requests each.
-	"openlibrary": 24 * time.Hour / 100, // ≤ 100 refreshes a day
 	// Series: 1 request each, plus a fetch of each new entry (series.go).
 	seriesSlice("hardcover"): 10 * time.Minute, // ≤ 144 a day
 	seriesSlice("tmdb"):      30 * time.Minute, // ≤ 48 a day
@@ -52,7 +49,7 @@ const titlesBackfill = "tmdb-titles"
 func (r *Refresher) sweep(ctx context.Context) error {
 	now := r.now()
 	if r.AniList != nil && r.available(r.AniList) {
-		shows, err := r.Store.AnimeShowsToWalk(ctx, now.Add(-animeOpenEvery), now.Add(-animeAllEvery))
+		shows, err := r.Shared.AnimeShowsToWalk(ctx, now.Add(-animeOpenEvery), now.Add(-animeAllEvery))
 		if err != nil {
 			return err
 		}
@@ -64,7 +61,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		}
 	}
 	if src := r.source("tmdb"); src != nil && r.available(src) {
-		shows, err := r.Store.TMDBShowsToRefresh(ctx, now.Add(-airingEvery), now.Add(-endedEvery))
+		shows, err := r.Shared.TMDBShowsToRefresh(ctx, now.Add(-airingEvery), now.Add(-endedEvery))
 		if err != nil {
 			return err
 		}
@@ -74,7 +71,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		untitled, err := r.Store.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
+		untitled, err := r.Shared.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
 		if err != nil {
 			return err
 		}
@@ -85,22 +82,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := r.sweepSeries(ctx); err != nil {
-		return err
-	}
-	if src := r.source("openlibrary"); src != nil && r.available(src) {
-		works, err := r.Store.UnrecordedOpenLibraryWorks(ctx, int(24*time.Hour/sweepEvery["openlibrary"]))
-		if err != nil {
-			return err
-		}
-		err = spread(ctx, r, "openlibrary", works, func(w store.WorkRef) (string, string, any) {
-			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "openlibrary"}
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.sweepSeries(ctx)
 }
 
 // spread queues jobs for the first items that fit in a day of a slice
@@ -121,9 +103,7 @@ func spread[T any](ctx context.Context, r *Refresher, slice string, items []T, j
 	return nil
 }
 
-// available reports whether a source's breaker is closed. Sources that
-// can't tell are assumed fine.
-func (r *Refresher) available(src any) bool {
-	s, ok := src.(interface{ Status() provider.Status })
-	return !ok || s.Status().BrokenUntil.IsZero()
+// available reports whether a source's breaker is closed.
+func (r *Refresher) available(src provider.Health) bool {
+	return src.Status().BrokenUntil.IsZero()
 }

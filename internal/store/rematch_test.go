@@ -7,6 +7,7 @@ import (
 )
 
 func TestRematchEntry(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
@@ -56,7 +57,7 @@ func TestRematchEntry(t *testing.T) {
 	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.Created || !again.NeedsCover {
 		t.Errorf("rematched to the same work %+v", again)
 	}
-	must[string](t)(s.SetCover(ctx, res.WorkID, "cover.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, res.WorkID, "cover.jpg"))
 	if again := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901"))); !again.Same || again.NeedsCover {
 		t.Errorf("rematched to the same work, which has a cover %+v", again)
 	}
@@ -71,7 +72,7 @@ func TestRematchEntry(t *testing.T) {
 	// Onto a work the user already has: the entries merge.
 	had := must[Added](t)(s.AddFromCatalog(ctx, alex, book("901"), true))
 	res = must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, book("901")))
-	if !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID {
+	if !res.Merged || res.EntryID != had.EntryID || res.WorkID != had.WorkID || res.Moved != 1 || res.KeptScore != 0 {
 		t.Errorf("merged %+v", res)
 	}
 	if got := entryPasses(t, s, had.EntryID); len(got) != 1 || got[0].Status != "done" {
@@ -89,6 +90,7 @@ func TestRematchEntry(t *testing.T) {
 }
 
 func TestRematchShow(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")
@@ -122,4 +124,18 @@ func TestRematchShow(t *testing.T) {
 	if !slices.Equal(got, []int{1, 3}) {
 		t.Errorf("passes on seasons %v of the new show", got)
 	}
+}
+
+type passRow struct {
+	ID, Entry, Season int64
+	Status, Notes     string
+}
+
+func entryPasses(t *testing.T, s *Store, entryID int64) []passRow {
+	t.Helper()
+	return must[[]passRow](t)(queryList(t.Context(), s.DB, func(r scanner) (passRow, error) {
+		var p passRow
+		return p, r.Scan(&p.ID, &p.Entry, &p.Season, &p.Status, &p.Notes)
+	}, `SELECT id, entry_id, coalesce(season_work_id, 0), status, coalesce(notes, '') FROM passes
+		WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`, entryID))
 }

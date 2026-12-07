@@ -1,11 +1,10 @@
 package web
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -16,14 +15,8 @@ import (
 // is marked hidden, and every operation on those tables, and every field
 // shown, has its words in the catalogs (whose parity another test checks).
 func TestHistoryInWords(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	d := dbtest.Migrated(t)
 	p := i18n.For(i18n.Default)
 	need := func(id string) {
 		t.Helper()
@@ -97,6 +90,7 @@ func TestHistoryInWords(t *testing.T) {
 
 // A change reads as words, with values the way the app shows them.
 func TestDescribeChange(t *testing.T) {
+	t.Parallel()
 	p := i18n.For(i18n.Default)
 	l := describeChange(p, store.Change{ID: 7, Table: "passes", Op: "update", Undoable: true, Fields: []store.FieldChange{
 		{Field: "score", Before: "7", After: "9"},
@@ -120,4 +114,13 @@ func TestDescribeChange(t *testing.T) {
 	if l := describeChange(p, store.Change{Table: "pass_people", Op: "insert", Label: "Alex"}); l.Text != "With Alex" {
 		t.Errorf("companion: %q", l.Text)
 	}
+}
+
+// historyOps are the operations change_log records on a table: soft
+// deletes go to the Trash and back, and only then is a row purged.
+func historyOps(softDelete bool) []string {
+	if softDelete {
+		return []string{"insert", "update", "delete", "restore", "purge"}
+	}
+	return []string{"insert", "delete"}
 }

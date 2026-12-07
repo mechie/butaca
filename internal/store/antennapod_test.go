@@ -1,6 +1,7 @@
 package store
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -37,6 +38,7 @@ func podcastYears(t *testing.T, s *Store, userID int64, year int) map[string]boo
 }
 
 func TestImportAntennaPod(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -66,7 +68,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if dry.NewEntries != 3 || dry.NewPasses != 4 || dry.NewYears != 6 {
 		t.Errorf("dry run %+v", dry)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); len(got) != 2 {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); len(got) != 2 {
 		t.Fatalf("dry run wrote: %v", got)
 	}
 
@@ -81,7 +83,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if want := map[string]string{
 		"Harbor Talk": "title/new", "The Lighthouse Case": "new/new", "Night Signals": "title/kept",
 		"Small Hours": "catalog/new", "Members Hour": "new/new",
-	}; !mapsEqual(found, want) {
+	}; !maps.Equal(found, want) {
 		t.Errorf("found %v", found)
 	}
 	// The backlog entry got the pass and left the backlog.
@@ -96,10 +98,10 @@ func TestImportAntennaPod(t *testing.T) {
 		t.Errorf("by-hand entry's passes %+v", ps)
 	}
 	// Question 12: podcasts in a year, and which were finished.
-	if got := podcastYears(t, s, u, 2024); !mapsEqual(got, map[string]bool{"The Lighthouse Case": true, "Night Signals": false}) {
+	if got := podcastYears(t, s, u, 2024); !maps.Equal(got, map[string]bool{"The Lighthouse Case": true, "Night Signals": false}) {
 		t.Errorf("2024: %v", got)
 	}
-	if got := podcastYears(t, s, u, 2025); !mapsEqual(got, map[string]bool{"harbor  TALK": false, "Small Hours": false}) {
+	if got := podcastYears(t, s, u, 2025); !maps.Equal(got, map[string]bool{"harbor  TALK": false, "Small Hours": false}) {
 		t.Errorf("2025: %v", got)
 	}
 	// Custom works keep what matching needs.
@@ -148,7 +150,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if lhDates != "2024-02-01 2024-03-05" || membersPass != "in_progress -" {
 		t.Errorf("lighthouse %q, members %q", lhDates, membersPass)
 	}
-	if got := podcastYears(t, s, u, 2027); !mapsEqual(got, map[string]bool{"harbor  TALK": false, "Night Signals": false, "Fresh Feed": false}) {
+	if got := podcastYears(t, s, u, 2027); !maps.Equal(got, map[string]bool{"harbor  TALK": false, "Night Signals": false, "Fresh Feed": false}) {
 		t.Errorf("2027: %v", got)
 	}
 	var passes, activity int
@@ -158,7 +160,7 @@ func TestImportAntennaPod(t *testing.T) {
 		t.Errorf("%d passes, %d activity rows", passes, activity)
 	}
 	// Nothing touched the other user.
-	if got := titles(must[[]Row](t)(s.Library(ctx, other, Filter{}))); !slices.Equal(got, []string{"Small Hours"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, other, Filter{}))); !slices.Equal(got, []string{"Small Hours"}) {
 		t.Errorf("other user %v", got)
 	}
 
@@ -169,7 +171,7 @@ func TestImportAntennaPod(t *testing.T) {
 	if entries != 4 || rows != 6 { // Harbor Talk's pass and 3 years, Night Signals' 2 years
 		t.Errorf("rolled back %d entries, %d rows", entries, rows)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))); !slices.Equal(got, []string{"harbor  TALK", "Night Signals"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))); !slices.Equal(got, []string{"harbor  TALK", "Night Signals"}) {
 		t.Errorf("after rollback %v", got)
 	}
 	if ps := must[[]Pass](t)(s.Passes(ctx, u, byHand)); len(ps) != 1 || ps[0].Started != "2023" {
@@ -178,18 +180,6 @@ func TestImportAntennaPod(t *testing.T) {
 	if got := podcastYears(t, s, u, 2027); len(got) != 0 {
 		t.Errorf("2027 after rollback: %v", got)
 	}
-}
-
-func mapsEqual[V comparable](a, b map[string]V) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || w != v {
-			return false
-		}
-	}
-	return true
 }
 
 func exec(s *Store, q string) error {

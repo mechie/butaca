@@ -16,21 +16,14 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
-	"github.com/mechie/butaca/internal/provider/anilist"
-	"github.com/mechie/butaca/internal/provider/bgg"
-	"github.com/mechie/butaca/internal/provider/comicvine"
-	"github.com/mechie/butaca/internal/provider/hardcover"
-	"github.com/mechie/butaca/internal/provider/igdb"
-	"github.com/mechie/butaca/internal/provider/podcastindex"
+	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
-	"github.com/mechie/butaca/internal/provider/tmdb"
 )
 
 // liveQueries are well-known works to search for, by "source/type" or
@@ -46,12 +39,6 @@ var liveQueries = map[string]string{
 	"podcast":       "Radiolab",
 }
 
-// liveDescribe are the providers whose snapshots describe the work.
-var liveDescribe = map[string]func(json.RawMessage) string{
-	"tmdb": tmdb.Describe, "hardcover": hardcover.Describe, "anilist": anilist.Describe,
-	"comicvine": comicvine.Describe, "podcastindex": podcastindex.Describe, "bgg": bgg.Describe, "igdb": igdb.Describe,
-}
-
 func liveSetup(t *testing.T) (config, []provider.Source) {
 	t.Helper()
 	cfg, err := loadConfig(os.Getenv)
@@ -59,14 +46,7 @@ func liveSetup(t *testing.T) (config, []provider.Source) {
 		t.Fatal(err)
 	}
 	// A fresh cache, so every answer is today's.
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	return cfg, providers(cfg, d, log)
 }
@@ -74,7 +54,7 @@ func liveSetup(t *testing.T) (config, []provider.Source) {
 // TestLiveProviders searches each provider for a known work of each type
 // it serves, fetches the first hit, and checks what the app stores from
 // it: an ID, a title, the source's own external ID, the raw snapshot, and
-// a description where the provider has one.
+// a description.
 func TestLiveProviders(t *testing.T) {
 	_, sources := liveSetup(t)
 	for _, src := range sources {
@@ -109,7 +89,7 @@ func TestLiveProviders(t *testing.T) {
 				if typ == "show" && src.ID() == "tmdb" && len(w.Seasons) == 0 {
 					t.Errorf("fetched show %s has no seasons", c.ID)
 				}
-				if describe := liveDescribe[src.ID()]; describe != nil && strings.TrimSpace(describe(w.Raw)) == "" {
+				if strings.TrimSpace(registry.Lookup(src.ID()).Describe(w.Raw)) == "" {
 					t.Errorf("fetched %s: its snapshot no longer describes it", c.ID)
 				}
 				t.Logf("%s %q (%s): %d candidates, cover %t", c.ID, w.Title, w.ReleaseDate, len(cands), w.CoverURL != "")
@@ -122,14 +102,7 @@ func TestLiveProviders(t *testing.T) {
 // its TMDB ID, as the anime linking does.
 func TestLiveWikidata(t *testing.T) {
 	cfg, _ := liveSetup(t)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "links.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	l := linker(cfg, d, slog.New(slog.DiscardHandler))
 	got, err := l.AniListFor(t.Context(), "show", "30991")
 	if err != nil || got != "1" {

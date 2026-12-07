@@ -28,6 +28,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // Scope is the only scope: reading the user's library.
@@ -160,14 +162,10 @@ func (s *Server) HasAccess(login string) bool {
 // AnyAccess reports whether anyone may use the remote endpoint.
 func (s *Server) AnyAccess() bool { return len(s.access) > 0 }
 
-// Times are stored as UTC text, as everywhere else in the schema, so
-// they compare as strings.
-const tsLayout = "2006-01-02T15:04:05Z"
-
-func ts(t time.Time) string { return t.UTC().Format(tsLayout) }
+func ts(t time.Time) string { return db.Time(t) }
 
 func parseTS(s string) time.Time {
-	t, _ := time.Parse(tsLayout, s)
+	t, _ := time.Parse(db.TimeLayout, s)
 	return t
 }
 

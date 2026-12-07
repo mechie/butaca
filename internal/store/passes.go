@@ -5,9 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
-	"strings"
+	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -37,6 +36,21 @@ type Pass struct {
 	Companions  []Person
 	CreatedAt   string
 	DeletedAt   string
+}
+
+// Input is the pass as the log sheet would show it: UpdatePass with it
+// changes nothing, so a form that shows some of its fields changes those
+// and keeps the rest.
+func (p Pass) Input() PassInput {
+	in := PassInput{
+		SeasonID: p.SeasonID, Status: p.Status, Ongoing: p.Ongoing, Started: p.Started, Finished: p.Finished,
+		Score: p.Score, Notes: p.Notes, Format: p.Format, Platform: p.Platform, Completion: p.Completion,
+		Hours: p.Hours, Progress: p.Progress, IsRepeat: p.IsRepeat, Venue: p.Venue, City: p.City, Performers: p.Performers,
+	}
+	for _, c := range p.Companions {
+		in.Companions = append(in.Companions, c.Name)
+	}
+	return in
 }
 
 // PassInput is what the log sheet collects. Companions are typed names,
@@ -80,7 +94,7 @@ func ValidHours(h float64) bool { return h >= 0 && h < MaxHours }
 const MaxHours = 1e6
 
 func (in *PassInput) validate() error {
-	if !oneOf(in.Status, Statuses) {
+	if !slices.Contains(Statuses, in.Status) {
 		return invalid("status", "error.status")
 	}
 	if in.Score < 0 || in.Score > 10 {
@@ -89,7 +103,7 @@ func (in *PassInput) validate() error {
 	if in.Finished.Before(in.Started) {
 		return invalid("finished", "error.finished_before_started")
 	}
-	if in.Completion != "" && !oneOf(in.Completion, Completions) {
+	if in.Completion != "" && !slices.Contains(Completions, in.Completion) {
 		return invalid("completion", "error.completion")
 	}
 	if !ValidHours(in.Hours) {
@@ -108,9 +122,7 @@ func (in *PassInput) validate() error {
 func entryWork(ctx context.Context, tx *sql.Tx, userID, entryID int64) (workID int64, typ string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&workID, &typ)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
+	err = notFound(err)
 	return workID, typ, err
 }
 
@@ -216,9 +228,7 @@ const newPassID = math.MaxInt64
 // previousPass finds the pass before one of entryID's passes on seasonID
 // (0 = none or the whole show) dated date; passID is that pass, or
 // newPassID for one being added. ok is false when there's none.
-func previousPass(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
+func previousPass(ctx context.Context, q querier, entryID, seasonID, passID int64, date fuzzy.Date) (prev PreviousPass, ok bool, err error) {
 	var d sql.NullString
 	err = q.QueryRowContext(ctx, `SELECT id, coalesce(finished, started) FROM v_passes
 		WHERE entry_id = ?1 AND (season_work_id IS ?2 OR (?2 IS NOT NULL AND season_work_id IS NULL)) AND id != ?3
@@ -289,10 +299,7 @@ func passEntry(ctx context.Context, tx *sql.Tx, userID, passID int64) (int64, er
 	var entryID int64
 	err := tx.QueryRowContext(ctx, `SELECT p.entry_id FROM passes p JOIN library_entries e ON e.id = p.entry_id
 		WHERE p.id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`, passID, userID).Scan(&entryID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return entryID, err
+	return entryID, notFound(err)
 }
 
 // setCompanions makes the pass's companions exactly the named people,
@@ -302,7 +309,7 @@ func setCompanions(ctx context.Context, tx *sql.Tx, userID, passID int64, names 
 	if err != nil {
 		return err
 	}
-	have, err := queryList(ctx, tx, scanID, `SELECT person_id FROM pass_people WHERE pass_id = ?`, passID)
+	have, err := queryList(ctx, tx, scanOne[int64], `SELECT person_id FROM pass_people WHERE pass_id = ?`, passID)
 	if err != nil {
 		return err
 	}
@@ -366,11 +373,8 @@ func (s *Store) Passes(ctx context.Context, userID, entryID int64) ([]Pass, erro
 func (s *Store) Pass(ctx context.Context, userID, id int64) (Pass, error) {
 	p, err := scanPass(s.DB.QueryRowContext(ctx, passSelect+`
 		WHERE p.id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return p, ErrNotFound
-	}
 	if err != nil {
-		return p, err
+		return p, notFound(err)
 	}
 	ps := []Pass{p}
 	err = s.loadCompanions(ctx, ps)
@@ -383,7 +387,7 @@ func (s *Store) loadCompanions(ctx context.Context, ps []Pass) error {
 			var p Person
 			return p, r.Scan(&p.ID, &p.Name)
 		}, `SELECT pe.id, pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
-			WHERE pp.pass_id = ? AND pe.deleted_at IS NULL ORDER BY pe.name COLLATE NOCASE`, ps[i].ID)
+			WHERE pp.pass_id = ? AND pe.deleted_at IS NULL ORDER BY pe.name COLLATE NOCASE, pe.id`, ps[i].ID)
 		if err != nil {
 			return err
 		}
@@ -402,75 +406,10 @@ func (s *Store) TrashPass(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// Finish is what the done sheet saves with a pass: when it ended and,
-// optionally, a score and the details asked for there. Zero values leave
-// a field as it is; Companions, when set, are added to the pass's.
-type Finish struct {
-	Finished   fuzzy.Date
-	Score      int
-	Hours      float64
-	Completion string
-	Format     string
-	Companions []string
-	Notes      *string
-}
-
-// FinishPass marks a pass done, as one change.
-func (s *Store) FinishPass(ctx context.Context, userID, id int64, f Finish) error {
-	if f.Score < 0 || f.Score > 10 {
-		return invalid("score", "error.score")
-	}
-	if f.Completion != "" && !oneOf(f.Completion, Completions) {
-		return invalid("completion", "error.completion")
-	}
-	if !ValidHours(f.Hours) {
-		return invalid("hours", "error.hours")
-	}
-	if f.Notes != nil {
-		if err := checkNotes(*f.Notes); err != nil {
-			return err
-		}
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := passEntry(ctx, tx, userID, id); err != nil {
-			return err
-		}
-		// Keep finished from landing before started (a pass started
-		// later this month, say): fall back to the start date.
-		var notes any
-		if f.Notes != nil {
-			notes = nullString(*f.Notes)
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE passes SET status = 'done', ongoing = 0,
-			finished = CASE WHEN started IS NOT NULL
-				AND substr(?1, 1, min(length(started), length(?1))) < substr(started, 1, min(length(started), length(?1)))
-				THEN started ELSE ?1 END,
-			score = coalesce(?2, score), hours = coalesce(?3, hours),
-			completion = coalesce(?4, completion), format = coalesce(?5, format),
-			notes = CASE WHEN ?6 THEN ?7 ELSE notes END,
-			updated_at = `+nowSQL+` WHERE id = ?8`,
-			string(f.Finished), nullInt(f.Score), nullFloat(f.Hours), nullString(f.Completion), nullString(f.Format),
-			f.Notes != nil, notes, id)
-		if err != nil || len(f.Companions) == 0 {
-			return err
-		}
-		people, err := resolvePeople(ctx, tx, userID, f.Companions)
-		if err != nil {
-			return err
-		}
-		for _, person := range people {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO pass_people (pass_id, person_id) VALUES (?, ?)`, id, person); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 // SetPassStatus changes a pass's status (e.g. pause it), leaving its
 // dates alone.
 func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status string) error {
-	if !oneOf(status, Statuses) {
+	if !slices.Contains(Statuses, status) {
 		return invalid("status", "error.status")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
@@ -481,229 +420,4 @@ func (s *Store) SetPassStatus(ctx context.Context, userID, id int64, status stri
 			updated_at = `+nowSQL+` WHERE id = ?`, status, status, id)
 		return err
 	})
-}
-
-// Activity is a dated note that an entry was consumed in some period.
-type Activity struct {
-	ID      int64
-	EntryID int64
-	PassID  int64
-	Date    fuzzy.Date
-	Note    string
-}
-
-// passYears are the years (as ?1's entry) that a pass starts or finishes
-// in, or a play is dated in: an activity row there adds nothing.
-const passYears = `SELECT year FROM v_entry_years WHERE entry_id = ?1 AND via IN ('started', 'finished', 'play')`
-
-// AddActivity records that the entry was consumed on date. With dedupe, an
-// existing row for the same date is enough ("still on it this year"). A
-// year a pass already gives needs a note to be worth a row.
-func (s *Store) AddActivity(ctx context.Context, userID, entryID int64, date fuzzy.Date, note string, dedupe bool) error {
-	if date == "" {
-		return invalid("date", "error.required")
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, _, err := entryWork(ctx, tx, userID, entryID); err != nil {
-			return err
-		}
-		if dedupe {
-			var n int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM activity WHERE entry_id = ? AND date = ? AND deleted_at IS NULL`,
-				entryID, string(date)).Scan(&n); err != nil || n > 0 {
-				return err
-			}
-		}
-		if note == "" {
-			var counted bool
-			if err := tx.QueryRowContext(ctx, `SELECT CAST(substr(?2, 1, 4) AS INTEGER) IN (`+passYears+`)`,
-				entryID, string(date)).Scan(&counted); err != nil {
-				return err
-			}
-			if counted && dedupe {
-				return nil
-			}
-			if counted {
-				return invalid("date", "error.activity_counted")
-			}
-		}
-		// Attach it to the latest unfinished pass, if any.
-		_, err := tx.ExecContext(ctx, `INSERT INTO activity (entry_id, pass_id, date, note) VALUES (?1,
-			(SELECT id FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL AND status IN ('in_progress', 'paused')
-			 ORDER BY coalesce(started, '') DESC, id DESC LIMIT 1), ?2, ?3)`,
-			entryID, string(date), nullString(note))
-		return err
-	})
-}
-
-// Activities returns what an entry's live activity rows add to its passes,
-// newest first: the dates in years no pass or play gives, and any with a
-// note, each once (an import writes a row per sighting, so most repeat a
-// pass's own year, and a show's repeat per season).
-func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activity, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Activity, error) {
-		var a Activity
-		var date string
-		err := r.Scan(&a.ID, &a.EntryID, &a.PassID, &date, &a.Note)
-		a.Date = fuzzy.Date(date)
-		return a, err
-	}, `SELECT min(a.id), a.entry_id, coalesce(min(a.pass_id), 0), a.date, coalesce(a.note, '')
-		FROM activity a JOIN library_entries e ON e.id = a.entry_id
-		WHERE a.entry_id = ?1 AND e.user_id = ?2 AND a.deleted_at IS NULL
-		  AND (coalesce(a.note, '') <> '' OR a.year NOT IN (`+passYears+`))
-		GROUP BY a.date, coalesce(a.note, '') ORDER BY a.date DESC, min(a.id) DESC`, entryID, userID)
-}
-
-// TrashActivity moves an activity row to the Trash, with the entry's other
-// rows for the same date and note, which Activities shows as one.
-func (s *Store) TrashActivity(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE activity SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
-		WHERE deleted_at IS NULL AND (entry_id, date, coalesce(note, '')) IN (
-			SELECT entry_id, date, coalesce(note, '') FROM activity
-			WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?))`, id, userID))
-}
-
-// entryChildren are the rows EntryOf looks up, by kind: each table has an
-// entry_id and a deleted_at.
-var entryChildren = map[string]string{
-	"activity":       "activity",
-	"recommendation": "recommendations",
-	"play":           "plays",
-}
-
-// EntryOf returns the entry that one of the user's live activity rows,
-// recommendations or plays (kind) belongs to.
-func (s *Store) EntryOf(ctx context.Context, userID int64, kind string, id int64) (int64, error) {
-	table, ok := entryChildren[kind]
-	if !ok {
-		return 0, fmt.Errorf("store: EntryOf: unknown kind %q", kind)
-	}
-	var entryID int64
-	err := s.DB.QueryRowContext(ctx, `SELECT c.entry_id FROM `+table+` c JOIN library_entries e ON e.id = c.entry_id
-		WHERE c.id = ? AND c.deleted_at IS NULL AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&entryID) // #nosec G202 -- table is from entryChildren
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return entryID, err
-}
-
-// Recommendation is a reason an entry is in the library: a person, or
-// something else in FreeText.
-type Recommendation struct {
-	ID         int64
-	PersonID   int64
-	PersonName string
-	FreeText   string
-	Date       fuzzy.Date
-	Note       string
-}
-
-// AddRecommendation records who (names, resolved through aliases) or what
-// (freeText) recommended an entry. Several names make several rows.
-func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, names, freeText, note string, date fuzzy.Date) error {
-	people := SplitNames(names)
-	freeText = strings.TrimSpace(freeText)
-	if len(people) == 0 && freeText == "" {
-		return invalid("recommender", "error.recommender")
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, _, err := entryWork(ctx, tx, userID, entryID); err != nil {
-			return err
-		}
-		ids, err := resolvePeople(ctx, tx, userID, people)
-		if err != nil {
-			return err
-		}
-		insert := func(person, text any) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO recommendations (entry_id, person_id, free_text, date, note) VALUES (?, ?, ?, ?, ?)`,
-				entryID, person, text, date.Null(), nullString(note))
-			return err
-		}
-		for _, id := range ids {
-			if err := insert(id, nil); err != nil {
-				return err
-			}
-		}
-		if freeText != "" {
-			return insert(nil, freeText)
-		}
-		return nil
-	})
-}
-
-// Recommendations returns an entry's live recommendations.
-func (s *Store) Recommendations(ctx context.Context, userID, entryID int64) ([]Recommendation, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Recommendation, error) {
-		var rec Recommendation
-		var date string
-		err := r.Scan(&rec.ID, &rec.PersonID, &rec.PersonName, &rec.FreeText, &date, &rec.Note)
-		rec.Date = fuzzy.Date(date)
-		return rec, err
-	}, `SELECT r.id, coalesce(r.person_id, 0), coalesce(pe.name, ''), coalesce(r.free_text, ''), coalesce(r.date, ''), coalesce(r.note, '')
-		FROM recommendations r JOIN library_entries e ON e.id = r.entry_id
-		LEFT JOIN people pe ON pe.id = r.person_id
-		WHERE r.entry_id = ? AND e.user_id = ? AND r.deleted_at IS NULL AND (pe.id IS NULL OR pe.deleted_at IS NULL)
-		ORDER BY r.id`, entryID, userID)
-}
-
-func (s *Store) TrashRecommendation(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE recommendations SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
-		WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, id, userID))
-}
-
-// Tag is a user's label for entries.
-type Tag struct {
-	ID   int64
-	Name string
-}
-
-// AddTag tags an entry, creating the tag if needed.
-func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) error {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" {
-		return invalid("tag", "error.required")
-	}
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, _, err := entryWork(ctx, tx, userID, entryID); err != nil {
-			return err
-		}
-		var tagID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM tags WHERE user_id = ? AND name = ? AND deleted_at IS NULL`, userID, name).Scan(&tagID)
-		if errors.Is(err, sql.ErrNoRows) {
-			res, err := tx.ExecContext(ctx, `INSERT INTO tags (user_id, name) VALUES (?, ?)`, userID, name)
-			if err != nil {
-				return err
-			}
-			tagID, err = res.LastInsertId()
-			if err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?, ?)`, entryID, tagID)
-		return err
-	})
-}
-
-func (s *Store) RemoveTag(ctx context.Context, userID, entryID, tagID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `DELETE FROM entry_tags WHERE entry_id = ? AND tag_id = ?
-		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, entryID, tagID, userID))
-}
-
-// EntryTags returns an entry's tags by name.
-func (s *Store) EntryTags(ctx context.Context, userID, entryID int64) ([]Tag, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Tag, error) {
-		var t Tag
-		return t, r.Scan(&t.ID, &t.Name)
-	}, `SELECT t.id, t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id JOIN library_entries e ON e.id = et.entry_id
-		WHERE et.entry_id = ? AND e.user_id = ? AND t.deleted_at IS NULL ORDER BY t.name`, entryID, userID)
-}
-
-// Tags returns all the user's live tags.
-func (s *Store) Tags(ctx context.Context, userID int64) ([]Tag, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Tag, error) {
-		var t Tag
-		return t, r.Scan(&t.ID, &t.Name)
-	}, `SELECT id, name FROM tags WHERE user_id = ? AND deleted_at IS NULL ORDER BY name`, userID)
 }

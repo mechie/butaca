@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewInSeries(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "a@example.com")
@@ -27,7 +28,7 @@ func TestNewInSeries(t *testing.T) {
 		member("503", "3", "Last Orbit", ""),                   // announced
 		member("504", "4", "Untitled Orbit #4", ""),            // announced, later
 	}}
-	res := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", series))
+	res := must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", series))
 	works := map[string]int64{}
 	for _, l := range seriesLinks(t, s, res.CollectionID) {
 		works[l.Number] = l.Work
@@ -41,7 +42,7 @@ func TestNewInSeries(t *testing.T) {
 		t.Fatalf("news %+v", ns)
 	}
 	// Its covers show to whoever can see the series, not to others.
-	must[string](t)(s.SetCover(ctx, works["1.5"], "between.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, works["1.5"], "between.jpg"))
 	if !must[bool](t)(s.CoverVisible(ctx, u, "between.jpg")) || must[bool](t)(s.CoverVisible(ctx, other, "between.jpg")) {
 		t.Error("cover visibility of a series entry")
 	}
@@ -74,7 +75,7 @@ func TestNewInSeries(t *testing.T) {
 	_, err = s.DB.ExecContext(ctx, `UPDATE works SET created_at = '2025-06-01T00:00:00Z' WHERE id IN (?, ?)`, works["3"], works["4"])
 	check(t, err)
 	series.Members = append(series.Members, member("505", "3.5", "A Late Story", ""))
-	res = must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", series))
+	res = must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", series))
 	if ns := news(u); len(ns) != 1 || len(ns[0].Out) != 0 || ns[0].Coming == nil || ns[0].Coming.Title != "A Late Story" {
 		t.Errorf("a new announcement after skipping %+v", ns)
 	}
@@ -109,13 +110,14 @@ func TestNewInSeries(t *testing.T) {
 // A shared collection's works the user hasn't added are theirs to add
 // from it; another user's own collection, or one they can't see, isn't.
 func TestCollectionAbsent(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "a@example.com")
 	other := user(t, s, "b@example.com")
 	a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
 		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false))
-	res := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+	res := must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
 		member("501", "1", "The Long Orbit", "2019-09-10"), member("511", "1.5", "Between Stations", "2025-01-10")}}))
 	absent := must[[]AbsentWork](t)(s.CollectionAbsent(ctx, u, res.CollectionID))
 	if len(absent) != 1 || absent[0].Work.Title != "Between Stations" || absent[0].Work.ExternalIDs["hardcover"] == nil {

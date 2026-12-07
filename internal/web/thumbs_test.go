@@ -5,16 +5,13 @@ import (
 	"fmt"
 	"html"
 	"image/gif"
-	"log/slog"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -22,8 +19,9 @@ import (
 // seventh's is on a host covers refuse, so it can't be had.
 type manySource struct{}
 
-func (manySource) ID() string      { return "igdb" }
-func (manySource) Types() []string { return []string{"game"} }
+func (manySource) ID() string              { return "igdb" }
+func (manySource) Types() []string         { return []string{"game"} }
+func (manySource) Status() provider.Status { return provider.Status{} }
 func (manySource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	var out []provider.Candidate
 	for i := 1; i <= 7; i++ {
@@ -40,17 +38,9 @@ func (manySource) Fetch(ctx context.Context, typ, id string) (*provider.Work, er
 }
 
 func TestSearchPagesAndPictures(t *testing.T) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{manySource{}}, Covers: covers.New(t.TempDir(), "", slog.New(slog.DiscardHandler))})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, withSources(manySource{}), withCovers(t.TempDir()))
 
 	first := c.get("/add?type=game&q=game")
 	contains(t, "first page", first, "Game 1", "Game 5", `href="/add?page=2&amp;q=game&amp;src=igdb&amp;type=game" rel="next"`)

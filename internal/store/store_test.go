@@ -2,26 +2,19 @@ package store
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	return &Store{DB: d}
 }
+
+func shared(s *Store) *Shared { return &Shared{DB: s.DB} }
 
 func must[T any](t *testing.T) func(T, error) T {
 	return func(v T, err error) T {
@@ -40,7 +33,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-func titles(rows []Row) []string {
+func rowTitles(rows []Row) []string {
 	var out []string
 	for _, r := range rows {
 		out = append(out, r.Title)
@@ -49,27 +42,29 @@ func titles(rows []Row) []string {
 }
 
 func user(t *testing.T, s *Store, login string) int64 {
-	return must[User](t)(s.EnsureUser(t.Context(), login, "")).ID
+	return must[User](t)(shared(s).EnsureUser(t.Context(), login, "")).ID
 }
 
 func TestEnsureUser(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
-	a := must[User](t)(s.EnsureUser(ctx, "alex@example.com", ""))
+	a := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", ""))
 	if a.DisplayName != "alex" {
 		t.Errorf("display name %q", a.DisplayName)
 	}
-	b := must[User](t)(s.EnsureUser(ctx, "ALEX@example.com", "Alex A."))
+	b := must[User](t)(shared(s).EnsureUser(ctx, "ALEX@example.com", "Alex A."))
 	if b.ID != a.ID || b.DisplayName != "Alex A." {
 		t.Errorf("second sight: %+v", b)
 	}
 	check(t, s.SetLocale(ctx, a.ID, "ca"))
-	if c := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex A.")); c.Locale != "ca" {
+	if c := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", "Alex A.")); c.Locale != "ca" {
 		t.Errorf("locale %q", c.Locale)
 	}
 }
 
 func TestEntriesAndPasses(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -169,28 +164,38 @@ func TestEntriesAndPasses(t *testing.T) {
 		t.Errorf("after edit: %+v", p)
 	}
 
-	// Quick finish with a score; ongoing is cleared.
-	check(t, s.FinishPass(ctx, u, p2, Finish{Finished: "2024-12", Score: 7}))
+	// The done sheet saves the pass's own fields with what it shows
+	// changed: a score; ongoing is cleared.
+	fin := must[Pass](t)(s.Pass(ctx, u, p2)).Input()
+	fin.Status, fin.Ongoing, fin.Finished, fin.Score = "done", false, "2024-12", 7
+	check(t, s.UpdatePass(ctx, u, p2, fin))
 	p = must[Pass](t)(s.Pass(ctx, u, p2))
-	if p.Status != "done" || p.Finished != "2024-12" || p.Score != 7 || p.Ongoing {
+	if p.Status != "done" || p.Finished != "2024-12" || p.Score != 7 || p.Ongoing || p.SeasonID != e.Seasons[1].ID {
 		t.Errorf("finished pass %+v", p)
 	}
-	// Finishing "this month" a pass started later in the month keeps it valid.
-	p3 := must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "in_progress", Started: "2026-10-20"}))
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10" {
-		t.Errorf("finished %q", p.Finished)
+	if names := personNames(p.Companions); !slices.Equal(names, []string{"Sam"}) {
+		t.Errorf("finishing changed the companions to %v", names)
 	}
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-09"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Finished != "2026-10-20" {
-		t.Errorf("finished before start became %q", p.Finished)
+	// What it shows is saved as shown: a companion taken off goes, and
+	// a cleared score and hours are cleared; what it doesn't show stays.
+	p3 := must[int64](t)(s.AddPass(ctx, u, movie, PassInput{Status: "in_progress", Started: "2026-10-20", Score: 6, Hours: 3,
+		Platform: "PC", Progress: "half", Venue: "Hall", Companions: []string{"Sam", "jordan"}}))
+	fin = must[Pass](t)(s.Pass(ctx, u, p3)).Input()
+	fin.Status, fin.Finished, fin.Score, fin.Hours, fin.Companions = "done", "2026-10-30", 0, 0, []string{"jordan"}
+	fin.Notes = "  Slow start, great ending "
+	check(t, s.UpdatePass(ctx, u, p3, fin))
+	p = must[Pass](t)(s.Pass(ctx, u, p3))
+	if p.Score != 0 || p.Hours != 0 || p.Notes != "Slow start, great ending" || !slices.Equal(personNames(p.Companions), []string{"jordan"}) {
+		t.Errorf("shown fields not saved as shown: %+v", p)
 	}
-	// Notes are replaced when given, and kept when not.
-	note := "  Slow start, great ending "
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10", Notes: &note}))
-	check(t, s.FinishPass(ctx, u, p3, Finish{Finished: "2026-10"}))
-	if p := must[Pass](t)(s.Pass(ctx, u, p3)); p.Notes != "Slow start, great ending" {
-		t.Errorf("notes %q", p.Notes)
+	if p.Started != "2026-10-20" || p.Platform != "PC" || p.Progress != "half" || p.Venue != "Hall" {
+		t.Errorf("fields not shown changed: %+v", p)
+	}
+	// A finish before the start is refused, not moved.
+	fin = p.Input()
+	fin.Finished = "2026-10-19"
+	if err := s.UpdatePass(ctx, u, p3, fin); !isInvalid(err, "finished") {
+		t.Errorf("finish before start: %v", err)
 	}
 
 	check(t, s.TrashPass(ctx, u, p3))
@@ -218,6 +223,7 @@ func isInvalid(err error, field string) bool {
 }
 
 func TestAliasesAndMerge(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -233,20 +239,53 @@ func TestAliasesAndMerge(t *testing.T) {
 	}
 	check(t, s.AddRecommendation(ctx, u, e, "j", "", "", ""))
 	check(t, s.AddRecommendation(ctx, u, e, "", "a podcast episode", "", "2024"))
+	// The same recommender again, by name or text in any case, is skipped.
+	check(t, s.AddRecommendation(ctx, u, e, "Jordan", "A Podcast Episode", "", ""))
+	if recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e)); len(recs) != 2 {
+		t.Errorf("recommendations after adding the same again %+v", recs)
+	}
 
 	// Merge a typo'd duplicate into Jordan.
 	dup := must[int64](t)(s.AddPerson(ctx, u, "Jordn"))
 	e2 := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Salt and Static"}))
 	check(t, s.AddRecommendation(ctx, u, e2, "Jordn", "", "", ""))
 	must[int64](t)(s.AddPass(ctx, u, e2, PassInput{Status: "done", Companions: []string{"Jordn"}}))
+	// Both recommended Northbound and played the same game, which only
+	// the duplicate won; the duplicate has notes, and its recommendation
+	// a note and a date.
+	check(t, s.AddRecommendation(ctx, u, e, "Jordn", "", "Said the ending lands.", "2023"))
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	play := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Played: true, Others: []string{"Jordan", "Jordn"}, Winners: []string{"Jordn"}}))
+	check(t, s.UpdatePerson(ctx, u, dup, "Jordn", "Met at the film club.", nil))
+	moves := must[MergeMoves](t)(s.MergePreview(ctx, u, jordan, dup))
+	if moves.Passes != 1 || moves.Plays != 1 || moves.Recommendations != 1 || !moves.NameAlias || moves.From.Notes == "" {
+		t.Errorf("merge preview %+v", moves)
+	}
+	if _, err := s.MergePreview(ctx, u, jordan, jordan); !isInvalid(err, "merge") {
+		t.Errorf("merge preview into itself: %v", err)
+	}
 	check(t, s.MergePeople(ctx, u, jordan, dup))
+	recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e))
+	if len(recs) != 2 {
+		t.Errorf("Northbound's recommendations after merge %+v, want Jordan once and the podcast", recs)
+	}
+	if i := slices.IndexFunc(recs, func(r Recommendation) bool { return r.PersonID == jordan }); i < 0 ||
+		recs[i].Note != "Said the ending lands." || recs[i].Date != "2023" {
+		t.Errorf("Jordan's recommendation after merge %+v, want the duplicate's note and date", recs)
+	}
+	var left, won int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM play_players WHERE person_id = ?),
+		(SELECT is_winner FROM play_players WHERE play_id = ? AND person_id = ?)`, dup, play, jordan).Scan(&left, &won))
+	if left != 0 || won != 1 {
+		t.Errorf("after merge the duplicate has %d players' rows and Jordan won = %d", left, won)
+	}
 	rec, together := must2(t)(s.PersonEntries(ctx, u, jordan))
-	if !slices.Equal(titles(rec), []string{"Northbound", "Salt and Static"}) || len(together) != 2 {
-		t.Errorf("after merge: recommended %v, together %v", titles(rec), titles(together))
+	if !slices.Equal(rowTitles(rec), []string{"Northbound", "Salt and Static"}) || len(together) != 2 {
+		t.Errorf("after merge: recommended %v, together %v", rowTitles(rec), rowTitles(together))
 	}
 	j := must[Person](t)(s.Person(ctx, u, jordan))
-	if !slices.Equal(j.Aliases, []string{"crew", "J", "Jordn"}) {
-		t.Errorf("aliases after merge %v", j.Aliases)
+	if !slices.Equal(j.Aliases, []string{"crew", "J", "Jordn"}) || j.Notes != "Met at the film club." {
+		t.Errorf("aliases and notes after merge %v %q", j.Aliases, j.Notes)
 	}
 	if _, err := s.Person(ctx, u, dup); !errors.Is(err, ErrNotFound) {
 		t.Error("merged person still live")
@@ -271,6 +310,7 @@ func must2(t *testing.T) func(a, b []Row, err error) ([]Row, []Row) {
 }
 
 func TestSplitNames(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]string{
 		"Sam":                   {"Sam"},
 		"Sam, Jordan and Riley": {"Sam", "Jordan", "Riley"},
@@ -286,105 +326,9 @@ func TestSplitNames(t *testing.T) {
 	}
 }
 
-func TestBacklog(t *testing.T) {
-	s := newStore(t)
-	ctx := t.Context()
-	u := user(t, s, "alex@example.com")
-	add := func(typ, title string) int64 {
-		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: typ, Title: title, Backlog: true}))
-	}
-	g1, b1, g2, g3 := add("game", "G1"), add("book", "B1"), add("game", "G2"), add("game", "G3")
-	games := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "game", 0))) }
-	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
-		t.Fatalf("initial %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
-	if got := games(); !slices.Equal(got, []string{"G1", "G3", "G2"}) {
-		t.Errorf("up: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp))
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveUp)) // already first: no-op
-	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
-		t.Errorf("up twice: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveDown))
-	if got := games(); !slices.Equal(got, []string{"G2", "G1", "G3"}) {
-		t.Errorf("bottom then down: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
-	if got := games(); !slices.Equal(got, []string{"G3", "G2", "G1"}) {
-		t.Errorf("top: %v", got)
-	}
-	// Drag and drop: above another entry, or to the end.
-	check(t, s.PlaceBacklog(ctx, u, g1, g3))
-	if got := games(); !slices.Equal(got, []string{"G1", "G3", "G2"}) {
-		t.Errorf("G1 above G3: %v", got)
-	}
-	check(t, s.PlaceBacklog(ctx, u, g1, g2))
-	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
-		t.Errorf("G1 above G2: %v", got)
-	}
-	check(t, s.PlaceBacklog(ctx, u, g1, g2)) // already there: no-op
-	check(t, s.PlaceBacklog(ctx, u, g3, 0))
-	if got := games(); !slices.Equal(got, []string{"G1", "G2", "G3"}) {
-		t.Errorf("G3 to the end: %v", got)
-	}
-	if err := s.PlaceBacklog(ctx, u, g1, 999); !errors.Is(err, ErrNotFound) {
-		t.Errorf("above a missing entry: %v", err)
-	}
-	check(t, s.MoveBacklog(ctx, u, g3, "game", MoveTop))
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveBottom))
-	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
-		t.Errorf("reset: %v", got)
-	}
-	// The book stays where it was relative to everything.
-	all := titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0)))
-	if len(all) != 4 || !slices.Contains(all, "B1") {
-		t.Errorf("all %v", all)
-	}
-	// Across types, up and down step over every entry, and a drop can go
-	// above an entry of another type.
-	everything := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "", 0))) }
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveTop))
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveDown))
-	if got := everything(); !slices.Equal(got, []string{"G3", "B1", "G1", "G2"}) {
-		t.Errorf("book top then down: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveBottom))
-	check(t, s.MoveBacklog(ctx, u, b1, "", MoveUp))
-	if got := everything(); !slices.Equal(got, []string{"G3", "G1", "B1", "G2"}) {
-		t.Errorf("book bottom then up: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveUp))
-	if got := everything(); !slices.Equal(got, []string{"G3", "G2", "G1", "B1"}) {
-		t.Errorf("game up over the book: %v", got)
-	}
-	check(t, s.PlaceBacklog(ctx, u, b1, g3))
-	check(t, s.MoveBacklog(ctx, u, g2, "game", MoveDown))
-	if got := everything(); !slices.Equal(got, []string{"B1", "G3", "G1", "G2"}) {
-		t.Errorf("book above G3, then G2 down: %v", got)
-	}
-	check(t, s.MoveBacklog(ctx, u, g1, "game", MoveBottom))
-	// Logging a pass takes it off the backlog.
-	must[int64](t)(s.AddPass(ctx, u, g2, PassInput{Status: "in_progress", Started: "2026"}))
-	if got := games(); !slices.Equal(got, []string{"G3", "G1"}) {
-		t.Errorf("after logging G2: %v", got)
-	}
-	check(t, s.SetBacklog(ctx, u, g2, true))
-	if got := games(); !slices.Equal(got, []string{"G3", "G1", "G2"}) {
-		t.Errorf("back on the backlog: %v", got)
-	}
-	check(t, s.SetBacklog(ctx, u, g2, true)) // keeps its place
-	check(t, s.SetBacklog(ctx, u, g3, false))
-	if got := games(); !slices.Equal(got, []string{"G1", "G2"}) {
-		t.Errorf("after removing G3: %v", got)
-	}
-}
-
 // The acceptance questions answerable from the UI's filters.
 func TestLibraryFilters(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -427,7 +371,7 @@ func TestLibraryFilters(t *testing.T) {
 		t.Fatalf("no person %s", name)
 		return 0
 	}
-	lib := func(f Filter) []string { return titles(must[[]Row](t)(s.Library(ctx, u, f))) }
+	lib := func(f Filter) []string { return rowTitles(must[[]Row](t)(s.Library(ctx, u, f))) }
 	cases := []struct {
 		name string
 		f    Filter
@@ -463,14 +407,14 @@ func TestLibraryFilters(t *testing.T) {
 		}
 	}
 
-	if got := titles(must[[]Row](t)(s.Year(ctx, u, 2024))); !slices.Equal(got, []string{"Salt and Static", "Northbound", "Paper Moons"}) {
+	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2024))); !slices.Equal(got, []string{"Salt and Static", "Northbound", "Paper Moons"}) {
 		t.Errorf("year 2024: %q", got)
 	}
 	years := must[[]int](t)(s.Years(ctx, u))
 	if years[len(years)-1] != 2021 {
 		t.Errorf("years %v", years)
 	}
-	if got := titles(must[[]Row](t)(s.InProgress(ctx, u, ""))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
+	if got := rowTitles(must[[]Row](t)(s.InProgress(ctx, u, ""))); !slices.Equal(got, []string{"Tidebreaker", "Iron Garden"}) {
 		t.Errorf("in progress %q", got)
 	}
 	recent := must[[]RecentPass](t)(s.Recent(ctx, u, "", 2))
@@ -493,47 +437,8 @@ func TestLibraryFilters(t *testing.T) {
 	}
 }
 
-func TestActivities(t *testing.T) {
-	s := newStore(t)
-	ctx := t.Context()
-	u := user(t, s, "alex@example.com")
-	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Paper Moons"}))
-	first := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2020"}))
-	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "paused", Started: "2022"}))
-	// As an import leaves it: a row per sighting, most in a pass's own year.
-	for _, year := range []string{"2020", "2022", "2023", "2023"} {
-		_, err := s.DB.ExecContext(ctx, `INSERT INTO activity (entry_id, pass_id, date, source_ref) VALUES (?, ?, ?, 'import')`, e, first, year)
-		check(t, err)
-	}
-	if err := s.AddActivity(ctx, u, e, "2022-05", "", false); !isInvalid(err, "date") {
-		t.Errorf("a year a pass gives: %v", err)
-	}
-	check(t, s.AddActivity(ctx, u, e, "2022-05", "The finale", false))
-	check(t, s.AddActivity(ctx, u, e, "2020", "", true)) // "still on it" in a year already counted: nothing to add
-
-	shown := func() string {
-		var out []string
-		for _, a := range must[[]Activity](t)(s.Activities(ctx, u, e)) {
-			out = append(out, strings.TrimSpace(string(a.Date)+" "+a.Note))
-		}
-		return strings.Join(out, ", ")
-	}
-	if got := shown(); got != "2023, 2022-05 The finale" {
-		t.Errorf("activities: %s", got)
-	}
-	// Removing the year removes both of its rows.
-	check(t, s.TrashActivity(ctx, u, must[[]Activity](t)(s.Activities(ctx, u, e))[0].ID))
-	if got := shown(); got != "2022-05 The finale" {
-		t.Errorf("after removing 2023: %s", got)
-	}
-	var live int
-	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM activity WHERE deleted_at IS NULL`).Scan(&live))
-	if live != 3 {
-		t.Errorf("%d live rows, want the two imported pass years and the note", live)
-	}
-}
-
 func TestTrashAndRestore(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -541,7 +446,7 @@ func TestTrashAndRestore(t *testing.T) {
 	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2024"}))
 	check(t, s.TrashEntry(ctx, u, e))
 	if got := must[[]Row](t)(s.Library(ctx, u, Filter{})); len(got) != 0 {
-		t.Errorf("trashed entry listed: %v", titles(got))
+		t.Errorf("trashed entry listed: %v", rowTitles(got))
 	}
 	trash := must[[]TrashItem](t)(s.Trash(ctx, u))
 	if len(trash) != 1 || trash[0].Kind != "entry" || trash[0].Label != "Northbound" {
@@ -562,7 +467,40 @@ func TestTrashAndRestore(t *testing.T) {
 	}
 }
 
+func TestTrashOrderWithinASecond(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	first := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	second := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbor Lights"}))
+	person := must[int64](t)(s.AddPerson(ctx, u, "Sam"))
+	view := must[int64](t)(s.SaveView(ctx, u, "Finished", "status=done"))
+	type item struct {
+		kind, table string
+		id          int64
+	}
+	// Deleted in this order, all in one second.
+	deleted := []item{{"view", "saved_views", view}, {"entry", "library_entries", second}, {"person", "people", person}, {"entry", "library_entries", first}}
+	for _, d := range deleted {
+		_, err := s.DB.ExecContext(ctx, `UPDATE `+d.table+` SET deleted_at = '2026-03-01T10:00:00Z' WHERE id = ?`, d.id)
+		check(t, err)
+	}
+	var got []item
+	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, u)) {
+		got = append(got, item{kind: it.Kind, id: it.ID})
+	}
+	var want []item
+	for _, d := range slices.Backward(deleted) {
+		want = append(want, item{kind: d.kind, id: d.id})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("trash %v, want the last deleted first: %v", got, want)
+	}
+}
+
 func TestPlays(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -601,24 +539,24 @@ func TestPlays(t *testing.T) {
 	if p := plays[3]; p.Players[0].Score != 82 || p.Players[0].Winner != true {
 		t.Errorf("first play %+v", p.Players)
 	}
-	stats := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))
+	stats := yearGames(t, s, u, 2026)
 	if st := stats[game]; st.Plays != 4 || st.Wins != 2 {
 		t.Errorf("2026 stats %+v", st)
 	}
 	// Plays put the game in the year view.
-	if got := titles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
+	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
 		t.Errorf("2025: %v", got)
 	}
 	if _, err := s.TrashPlay(ctx, u, coop); err != nil {
 		t.Fatal(err)
 	}
-	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 3 || st.Wins != 1 {
+	if st := yearGames(t, s, u, 2026)[game]; st.Plays != 3 || st.Wins != 1 {
 		t.Errorf("after trashing: %+v", st)
 	}
 	check(t, s.Restore(ctx, u, "play", coop))
 	// An unfinished play counts as a play, but not toward the win rate.
 	unfinished := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2026-05-01", Outcome: "unfinished", Played: true, IWon: true}))
-	if st := must[map[int64]PlayStats](t)(s.YearPlays(ctx, u, 2026))[game]; st.Plays != 5 || st.Decided != 4 || st.Wins != 2 {
+	if st := yearGames(t, s, u, 2026)[game]; st.Plays != 5 || st.Decided != 4 || st.Wins != 2 {
 		t.Errorf("with an unfinished play: %+v", st)
 	}
 	if ps := must[[]Play](t)(s.Plays(ctx, u, game)); ps[0].ID != unfinished || ps[0].Won() {
@@ -631,6 +569,7 @@ func TestPlays(t *testing.T) {
 }
 
 func TestLiveEventDetails(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -650,7 +589,7 @@ func TestLiveEventDetails(t *testing.T) {
 	if details != `{"city":"Lisbon","seat":"B12","performers":"The Quiet Choir"}` {
 		t.Errorf("details after edit: %s", details)
 	}
-	if got := titles(must[[]Row](t)(s.Library(ctx, u, Filter{City: "lisbon"}))); !slices.Equal(got, []string{"The Glass Opera"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{City: "lisbon"}))); !slices.Equal(got, []string{"The Glass Opera"}) {
 		t.Errorf("city filter: %v", got)
 	}
 	if got := must[[]string](t)(s.Cities(ctx, u)); !slices.Equal(got, []string{"Lisbon"}) {
@@ -663,4 +602,14 @@ func TestLiveEventDetails(t *testing.T) {
 	if n != 1 {
 		t.Error("empty details stored as an object")
 	}
+}
+
+// yearGames is each board game's record in a year, by entry.
+func yearGames(t *testing.T, s *Store, userID int64, year int) map[int64]WinRate {
+	t.Helper()
+	out := map[int64]WinRate{}
+	for _, g := range must[BoardGames](t)(s.BoardGames(t.Context(), userID, year)).Games {
+		out[g.EntryID] = g.WinRate
+	}
+	return out
 }

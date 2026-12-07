@@ -8,6 +8,7 @@ import (
 )
 
 func TestStatsEmpty(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "empty review", c.get("/stats"), "Nothing logged in this year.", `href="/stats/all"`)
 	contains(t, "empty all time", c.get("/stats/all"), "Nothing logged yet.", "No recommendations yet.", "Nothing stalled.")
@@ -21,6 +22,7 @@ func TestStatsEmpty(t *testing.T) {
 }
 
 func TestStats(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	movie := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(movie+"/log", form("status", "done", "finished_y", "2025", "score", "8", "companions", "Sam", "recommender", "Riley"))
@@ -89,6 +91,7 @@ func TestStats(t *testing.T) {
 // With enough scores, the year's spread shows, each score leading to
 // its titles in that year.
 func TestStatsSpread(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	for i := range minSpreadScores {
 		e := c.post("/add", form("type", "movie", "title", "Film "+string(rune('A'+i)), "then", "none"))

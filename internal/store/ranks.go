@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 
 	"github.com/mechie/butaca/internal/rank"
@@ -23,27 +22,14 @@ const rankedSQL = `SELECT r.entry_id, w.type, r.rank FROM year_ranks r
 	WHERE r.user_id = ? AND r.year = ?
 	  AND r.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = r.year)`
 
-type rankItem struct {
-	entry int64
-	typ   string
-	key   string
-}
-
-func scanRanked(r scanner) (rankItem, error) {
-	var x rankItem
-	return x, r.Scan(&x.entry, &x.typ, &x.key)
-}
-
-func rankedOf(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, userID int64, year int, typ string) ([]rankItem, error) {
-	return queryList(ctx, q, scanRanked, rankedSQL+` AND w.type = ? ORDER BY r.rank, r.entry_id`, userID, year, typ)
+func rankedOf(ctx context.Context, q querier, userID int64, year int, typ string) ([]ordered, error) {
+	return queryList(ctx, q, scanOrdered, rankedSQL+` AND w.type = ? ORDER BY r.rank, r.entry_id`, userID, year, typ)
 }
 
 // YearRanks returns the place (1, 2, …) of each ranked entry of a year
 // within its type.
 func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int64]int, error) {
-	all, err := queryList(ctx, s.DB, scanRanked, rankedSQL+` ORDER BY w.type, r.rank, r.entry_id`, userID, year)
+	all, err := queryList(ctx, s.DB, scanOrdered, rankedSQL+` ORDER BY w.type, r.rank, r.entry_id`, userID, year)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +40,7 @@ func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int6
 			n, typ = 0, x.typ
 		}
 		n++
-		out[x.entry] = n
+		out[x.id] = n
 	}
 	return out, nil
 }
@@ -63,7 +49,7 @@ func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int6
 // ranked entries in order, then the others, best scored in that year
 // first.
 func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ string) (ranked, others []Row, err error) {
-	if !oneOf(typ, WorkTypes) {
+	if !slices.Contains(WorkTypes, typ) {
 		return nil, nil, ErrNotFound
 	}
 	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
@@ -82,9 +68,9 @@ func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ str
 	}
 	in := map[int64]bool{}
 	for _, x := range list {
-		if r, ok := byID[x.entry]; ok {
+		if r, ok := byID[x.id]; ok {
 			ranked = append(ranked, r)
-			in[x.entry] = true
+			in[x.id] = true
 		}
 	}
 	for _, r := range rows {
@@ -108,7 +94,7 @@ func (s *Store) AddToRanking(ctx context.Context, userID int64, year int, typ st
 		}
 		last := ""
 		for _, x := range list {
-			if x.entry == entryID {
+			if x.id == entryID {
 				return nil
 			}
 			last = max(last, x.key)
@@ -141,7 +127,7 @@ func (s *Store) MoveInRanking(ctx context.Context, userID int64, year int, typ s
 	default:
 		return invalid("move", "error.move")
 	}
-	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []int64, pos int) (int, bool) {
+	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []ordered, pos int) (int, bool) {
 		switch move {
 		case MoveTop:
 			return 0, true
@@ -157,25 +143,21 @@ func (s *Store) MoveInRanking(ctx context.Context, userID int64, year int, typ s
 // PlaceInRanking moves a ranked entry just above another ranked entry (a
 // drag and drop), or to the bottom when before is 0.
 func (s *Store) PlaceInRanking(ctx context.Context, userID int64, year int, typ string, entryID, before int64) error {
-	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []int64, pos int) (int, bool) {
+	return s.placeInRanking(ctx, userID, year, typ, entryID, func(others []ordered, pos int) (int, bool) {
 		if before == entryID {
 			return pos, true
 		}
 		if before == 0 {
 			return len(others), true
 		}
-		i := slices.Index(others, before)
+		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == before })
 		return i, i >= 0
 	})
 }
 
-// placeInRanking moves a ranked entry. where receives the other ranked
-// entries in order and the entry's position among them, and says before
-// which of them it goes (len(others) for the end), or false when the
-// target isn't there. Only the entry's key changes, unless two keys
-// collide (rows from a hand-edited database): then the list is renumbered.
+// placeInRanking moves a ranked entry (reorder).
 func (s *Store) placeInRanking(ctx context.Context, userID int64, year int, typ string, entryID int64,
-	where func(others []int64, pos int) (int, bool)) error {
+	where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := inYear(ctx, tx, userID, year, typ, entryID); err != nil {
 			return err
@@ -184,56 +166,11 @@ func (s *Store) placeInRanking(ctx context.Context, userID int64, year int, typ 
 		if err != nil {
 			return err
 		}
-		pos := slices.IndexFunc(list, func(x rankItem) bool { return x.entry == entryID })
-		if pos < 0 {
-			return ErrNotFound
-		}
-		list = slices.Delete(list, pos, pos+1)
-		ids := make([]int64, len(list))
-		for i, x := range list {
-			ids[i] = x.entry
-		}
-		to, ok := where(ids, pos)
-		if !ok {
-			return ErrNotFound
-		}
-		if to == pos {
-			return nil
-		}
-		set := func(entry int64, key string) error {
+		return reorder(list, entryID, where, func(entry int64, key string) error {
 			_, err := tx.ExecContext(ctx, `UPDATE year_ranks SET rank = ?, updated_at = `+nowSQL+`
 				WHERE user_id = ? AND year = ? AND entry_id = ?`, key, userID, year, entry)
 			return err
-		}
-		bounds := func() (string, string) {
-			a, b := "", ""
-			if to > 0 {
-				a = list[to-1].key
-			}
-			if to < len(list) {
-				b = list[to].key
-			}
-			return a, b
-		}
-		a, b := bounds()
-		if b != "" && a >= b {
-			prev := ""
-			for i := range list {
-				if list[i].key, err = rank.Between(prev, ""); err != nil {
-					return err
-				}
-				prev = list[i].key
-				if err := set(list[i].entry, prev); err != nil {
-					return err
-				}
-			}
-			a, b = bounds()
-		}
-		key, err := rank.Between(a, b)
-		if err != nil {
-			return err
-		}
-		return set(entryID, key)
+		})
 	})
 }
 
@@ -244,8 +181,5 @@ func inYear(ctx context.Context, tx *sql.Tx, userID int64, year int, typ string,
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.type = ?
 		  AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`, entryID, userID, typ, year).Scan(&ok)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
+	return notFound(err)
 }

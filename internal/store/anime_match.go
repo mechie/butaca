@@ -151,16 +151,11 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 	if len(ch.Seasons) == 0 || ch.Root.AniList == 0 {
 		return res, applied, errors.New("anime chain without seasons")
 	}
-	open := []string{MatchPending}
-	switch by {
-	case "auto":
-	case "user":
-		open = append(open, MatchReview, MatchFailed)
-	default:
-		return res, applied, fmt.Errorf("accepted by %q", by)
+	open, err := openStatuses(by)
+	if err != nil {
+		return res, applied, err
 	}
-	openJSON, _ := json.Marshal(open)
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var workID int64
 		var typ string
 		var moving bool
@@ -168,12 +163,9 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, string(openJSON)).Scan(&workID, &typ, &moving)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+			userID, matchID, open).Scan(&workID, &typ, &moving)
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if typ != "show" {
 			return fmt.Errorf("match %d: a %s isn't an anime show", matchID, typ)
@@ -218,8 +210,7 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		res.WorkID = applied.ShowID
 		res.Merged = applied.ShowID != workID
 		res.NeedsCover = applied.NeedsCover
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, applied.ShowID).Scan(&res.EntryID); err != nil {
+		if res.EntryID, err = liveEntry(ctx, tx, userID, applied.ShowID); err != nil {
 			return err
 		}
 		if moving {

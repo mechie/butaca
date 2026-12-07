@@ -1,9 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 
@@ -61,7 +61,7 @@ type PlayInput struct {
 }
 
 func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput) (int64, error) {
-	if !oneOf(in.Outcome, Outcomes) {
+	if !slices.Contains(Outcomes, in.Outcome) {
 		return 0, invalid("outcome", "error.outcome")
 	}
 	if err := checkNotes(in.Notes); err != nil {
@@ -145,7 +145,7 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 		}, `SELECT coalesce(pp.person_id, 0), coalesce(pe.name, ''), pp.is_self, pp.is_winner, coalesce(pp.score, 0)
 			FROM play_players pp LEFT JOIN people pe ON pe.id = pp.person_id
 			WHERE pp.play_id = ? AND (pe.id IS NULL OR pe.deleted_at IS NULL)
-			ORDER BY pp.is_self DESC, pe.name COLLATE NOCASE`, plays[i].ID)
+			ORDER BY pp.is_self DESC, pe.name COLLATE NOCASE, pe.id`, plays[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -156,40 +156,115 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 func (s *Store) TrashPlay(ctx context.Context, userID, id int64) (entryID int64, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT pl.entry_id FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
 		WHERE pl.id = ? AND e.user_id = ? AND pl.deleted_at IS NULL`, id, userID).Scan(&entryID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
 	if err != nil {
-		return 0, err
+		return 0, notFound(err)
 	}
 	return entryID, mustAffect(s.DB.ExecContext(ctx, `UPDATE plays SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id))
 }
 
-// PlayStats is a board game's record in one year.
-type PlayStats struct {
-	EntryID int64
+// WinRate is the user's record in one kind of board game play.
+type WinRate struct {
 	Plays   int
-	Decided int // plays that were won or lost (not unfinished)
+	Decided int // won or lost: not unfinished
 	Wins    int
 }
 
-// YearPlays returns each board game's plays and wins in a year.
-func (s *Store) YearPlays(ctx context.Context, userID int64, year int) (map[int64]PlayStats, error) {
-	rows, err := queryList(ctx, s.DB, func(r scanner) (PlayStats, error) {
-		var p PlayStats
-		return p, r.Scan(&p.EntryID, &p.Plays, &p.Decided, &p.Wins)
-	}, `SELECT pl.entry_id, count(*), count(*) FILTER (WHERE pl.outcome IS NOT 'unfinished'),
-		sum(CASE pl.outcome WHEN 'coop_win' THEN 1 WHEN 'coop_loss' THEN 0 WHEN 'unfinished' THEN 0
-			ELSE coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0) END)
-		FROM plays pl JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
-		WHERE e.user_id = ? AND pl.deleted_at IS NULL AND pl.year = ?
-		GROUP BY pl.entry_id`, userID, year)
+// GamePlays is one board game's plays.
+type GamePlays struct {
+	EntryID int64
+	Title   string
+	WinRate
+}
+
+// PlayYear is the number of plays in a year.
+type PlayYear struct {
+	Year  int
+	Plays int
+}
+
+// BoardGames sums up board game plays. Co-op and competitive plays are
+// kept apart: winning together and beating the table aren't the same
+// record. Unfinished plays count as plays, never as wins or losses.
+type BoardGames struct {
+	Plays       int
+	Years       []PlayYear // newest first; undated plays are in Plays only
+	Competitive WinRate
+	Coop        WinRate
+	Unfinished  int
+	Games       []GamePlays // most played first
+}
+
+// BoardGames returns the user's plays, in year (0 = all).
+func (s *Store) BoardGames(ctx context.Context, userID int64, year int) (BoardGames, error) {
+	type play struct {
+		entry   int64
+		title   string
+		year    int
+		outcome string
+		won     bool
+	}
+	q := `SELECT pl.entry_id, ` + shownTitle(ctx, "w") + `, coalesce(pl.year, 0), coalesce(pl.outcome, 'competitive'),
+		coalesce((SELECT is_winner FROM play_players pp WHERE pp.play_id = pl.id AND pp.is_self), 0)
+		FROM plays pl
+		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
+		JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ? AND pl.deleted_at IS NULL`
+	args := []any{userID}
+	if year != 0 {
+		q += ` AND pl.year = ?`
+		args = append(args, year)
+	}
+	plays, err := queryList(ctx, s.DB, func(r scanner) (play, error) {
+		var p play
+		return p, r.Scan(&p.entry, &p.title, &p.year, &p.outcome, &p.won)
+	}, q, args...)
 	if err != nil {
-		return nil, err
+		return BoardGames{}, err
 	}
-	out := map[int64]PlayStats{}
-	for _, r := range rows {
-		out[r.EntryID] = r
+	var b BoardGames
+	games := map[int64]*GamePlays{}
+	var order []*GamePlays
+	perYear := map[int]int{}
+	for _, p := range plays {
+		b.Plays++
+		if p.year != 0 {
+			perYear[p.year]++
+		}
+		g := games[p.entry]
+		if g == nil {
+			g = &GamePlays{EntryID: p.entry, Title: p.title}
+			games[p.entry] = g
+			order = append(order, g)
+		}
+		g.Plays++
+		var mode *WinRate
+		won := p.won
+		switch p.outcome {
+		case "unfinished":
+			b.Unfinished++
+			continue
+		case "coop_win", "coop_loss":
+			mode, won = &b.Coop, p.outcome == "coop_win"
+		default:
+			mode = &b.Competitive
+		}
+		mode.Plays++
+		mode.Decided++
+		g.Decided++
+		if won {
+			mode.Wins++
+			g.Wins++
+		}
 	}
-	return out, nil
+	for y, n := range perYear {
+		b.Years = append(b.Years, PlayYear{Year: y, Plays: n})
+	}
+	slices.SortFunc(b.Years, func(a, c PlayYear) int { return cmp.Compare(c.Year, a.Year) })
+	slices.SortFunc(order, func(a, c *GamePlays) int {
+		return cmp.Or(cmp.Compare(c.Plays, a.Plays), cmp.Compare(a.Title, c.Title), cmp.Compare(a.EntryID, c.EntryID))
+	})
+	for _, g := range order {
+		b.Games = append(b.Games, *g)
+	}
+	return b, nil
 }

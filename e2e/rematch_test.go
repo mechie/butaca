@@ -19,8 +19,8 @@ func TestFixMatch(t *testing.T) {
 	id := s.entryID()
 	here := "/entries/" + id
 
-	s.tap(`details.item-menu > summary`)
-	s.tapToLoad(`details.item-menu a[href="` + here + `/match"]`)
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`[data-hook=item-menu] a[href="` + here + `/match"]`)
 	if v := s.value(`input[name=q]`); v != "Northbound" {
 		t.Errorf("the search starts with %q", v)
 	}
@@ -28,7 +28,7 @@ func TestFixMatch(t *testing.T) {
 	// cover, offers only to get one.
 	step(s, "mark the page", chromedp.Evaluate[bool](`window.kept = true`))
 	s.set(`input[name=q]`, "ferry")
-	s.tap(`form[data-swap] button.primary`)
+	s.tap(`form[data-swap] button`)
 	s.eventually("the search results", func(context.Context) bool {
 		return s.count(`#search-results [data-key="tmdb:102"]`) == 1
 	})

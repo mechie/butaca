@@ -1,20 +1,14 @@
 package e2e
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // An invented anime show, Long River: two seasons on AniList, while the
@@ -110,74 +104,26 @@ func fakeAniList(t *testing.T, requests *atomic.Int32) *httptest.Server {
 	return srv
 }
 
-// importAnime writes a one-note Keep export with an anime show's three
-// seasons, extracts it as the offline step would, and commits it.
-func (s *session) importAnime() {
-	s.t.Helper()
-	dir := s.t.TempDir()
-	export := filepath.Join(dir, "export.json")
-	note := `{"title":"Watchlist (2023)","isTrashed":false,"isArchived":false,"createdTimestampUsec":1672531200000000,
-		"userEditedTimestampUsec":1700000000000000,"labels":[],"listContent":[
-		{"text":"Long River S1","isChecked":true},
-		{"text":"Long River S2 (Kaigan Arc)","isChecked":true},
-		{"text":"Long River S3 (Epilogue)","isChecked":true}]}`
-	if err := os.WriteFile(export, []byte(note), 0o644); err != nil {
-		s.t.Fatal(err)
-	}
-	out, err := exec.Command(appBinary, "import", "keep", "-lines", export).Output()
-	if err != nil {
-		s.t.Fatalf("lines: %v", err)
-	}
-	seasons := map[string]map[string]any{
-		"Long River S1":              {"season": 1},
-		"Long River S2 (Kaigan Arc)": {"season": 2, "season_title": "Kaigan Arc"},
-		"Long River S3 (Epilogue)":   {"season": 3, "season_title": "Epilogue"},
-	}
-	var extracted bytes.Buffer
-	for sc := bufio.NewScanner(bytes.NewReader(out)); sc.Scan(); {
-		var l struct{ Ref, Text string }
-		if err := json.Unmarshal(sc.Bytes(), &l); err != nil || seasons[l.Text] == nil {
-			continue
-		}
-		item := map[string]any{"key": "show:long-river", "type": "show", "title": "Long River", "anime": true, "status": "done"}
-		for k, v := range seasons[l.Text] {
-			item[k] = v
-		}
-		json.NewEncoder(&extracted).Encode(map[string]any{"ref": l.Ref, "items": []any{item}})
-	}
-	jsonl := filepath.Join(dir, "extracted.jsonl")
-	if err := os.WriteFile(jsonl, extracted.Bytes(), 0o644); err != nil {
-		s.t.Fatal(err)
-	}
-	cmd := exec.Command(appBinary, "import", "keep", "-commit", "-kind", "watch", "-login", login, export, jsonl)
-	cmd.Env = append(append([]string(nil), s.env...), "BUTACA_BACKUP_DIR="+s.t.TempDir())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		s.t.Fatalf("import: %v\n%s", err, out)
-	}
-}
+// longRiver is the show as the Keep import left it: a custom work with
+// the three seasons the lists numbered, each watched.
+const longRiver = `[{"Type": "show", "Title": "Long River", "Seasons": 3,
+	"Hints": {"key": "show:long-river", "anime": true, "season_titles": {"2": "Kaigan Arc", "3": "Epilogue"}},
+	"Passes": [
+		{"Season": 1, "Status": "done", "Started": "2023", "Finished": "2023"},
+		{"Season": 2, "Status": "done", "Started": "2023", "Finished": "2023"},
+		{"Season": 3, "Status": "done", "Started": "2023", "Finished": "2023"}]}]`
 
 func TestReviewAnimeSeasons(t *testing.T) {
 	var requests atomic.Int32
 	anilist := fakeAniList(t, &requests)
-	s := start(t, withEnv("BUTACA_ANILIST_API_BASE="+anilist.URL))
-	s.importAnime()
+	s := start(t, withEnv("BUTACA_ANILIST_API_BASE="+anilist.URL), withImported(longRiver))
 
 	s.open("/review")
 	s.tapToLoad(`form[action="/review/match"] button`)
 	// The job searches AniList, picks Long River and walks it; its third
 	// season matches nothing, so the show waits with proposed seasons.
 	items := `main ul.rows a.title[href^="/review/"]`
-	deadline := time.Now().Add(stepTimeout)
-	for {
-		s.open("/review")
-		if s.count(items) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("matching didn't finish: %d items to review", s.count(items))
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	s.reloadUntil("matching to leave one show to review", "/review", func() bool { return s.count(items) == 1 })
 	s.tapToLoad(items)
 	form := `form[action$="/seasons"]`
 	if n := s.count(form + ` select[name^="season_"]`); n != 3 {

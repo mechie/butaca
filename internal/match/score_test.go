@@ -7,23 +7,8 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-func TestNormalize(t *testing.T) {
-	for in, want := range map[string]string{
-		"The Long Orbit":            "long orbit",
-		"Salt & Static":             "salt and static",
-		"Nöel's Café: Part II":      "noels cafe part 2",
-		"L'Hivern":                  "hivern",
-		"  A  ":                     "a",
-		"Els Dies Grisos (Edició)":  "dies grisos edicio",
-		"Lighthouse—Keeper's Diary": "lighthouse keepers diary",
-	} {
-		if got := normalize(in, true); got != want {
-			t.Errorf("normalize(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestTitleSimilarity(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		a, b     string
 		min, max float64
@@ -55,6 +40,7 @@ func cand(source, id, title string, year string) store.MatchCandidate {
 }
 
 func TestScore(t *testing.T) {
+	t.Parallel()
 	book := Subject{Type: "book", Titles: []string{"The Long Orbit"}, Creator: "Ana Ruiz"}
 	cases := []struct {
 		name string
@@ -88,6 +74,7 @@ func TestScore(t *testing.T) {
 }
 
 func TestDecisive(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		cands []store.MatchCandidate

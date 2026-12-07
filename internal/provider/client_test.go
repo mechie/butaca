@@ -6,14 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // fakeClock advances only when the client sleeps.
@@ -31,14 +30,7 @@ func (f *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
 
 func newCache(t *testing.T) *Cache {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	return &Cache{DB: d}
 }
 
@@ -50,6 +42,7 @@ func testClient(t *testing.T, lim Limits, cache *Cache) (*Client, *fakeClock) {
 }
 
 func TestCacheAndPacing(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -100,6 +93,7 @@ func TestCacheAndPacing(t *testing.T) {
 }
 
 func TestRetryAfter(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {
@@ -121,6 +115,7 @@ func TestRetryAfter(t *testing.T) {
 }
 
 func TestRateLimitBeyondDeadline(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "120")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -143,6 +138,7 @@ func TestRateLimitBeyondDeadline(t *testing.T) {
 // A failure we back off from (here a refused connection) isn't the
 // provider asking us to wait: running out of time says what failed.
 func TestBackoffBeyondDeadlineIsNoRateLimit(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
@@ -157,6 +153,7 @@ func TestBackoffBeyondDeadlineIsNoRateLimit(t *testing.T) {
 }
 
 func TestBreaker(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -205,6 +202,7 @@ func TestBreaker(t *testing.T) {
 }
 
 func TestServerErrorsRetried(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) < 3 {
@@ -226,6 +224,7 @@ func TestServerErrorsRetried(t *testing.T) {
 // A 202 is a queued request (BGG) when the client says so: retried, and
 // the "come back later" body is never returned or cached.
 func TestAcceptedRetried(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) < 2 {
@@ -256,6 +255,7 @@ func TestAcceptedRetried(t *testing.T) {
 
 // A body Check refuses is an error and stays out of the cache.
 func TestCheckRefusesBody(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {
@@ -286,7 +286,24 @@ func TestCheckRefusesBody(t *testing.T) {
 	}
 }
 
+func TestJSON(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"n":` + r.URL.Query().Get("n") + `}`))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, nil)
+	var v struct{ N int }
+	if b, err := c.JSON(t.Context(), Request{URL: srv.URL + "?n=7"}, &v); err != nil || v.N != 7 || string(b) != `{"n":7}` {
+		t.Fatalf("%q %+v %v", b, v, err)
+	}
+	if _, err := c.JSON(t.Context(), Request{URL: srv.URL + "?n=x"}, &v); err == nil || !strings.HasPrefix(err.Error(), "test: ") {
+		t.Errorf("bad body: %v", err)
+	}
+}
+
 func TestErrorsHideQuery(t *testing.T) {
+	t.Parallel()
 	c, _ := testClient(t, Limits{}, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -304,6 +321,7 @@ func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func TestRetryAfterParsing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	h := http.Header{}
 	if retryAfter(h, now) != 0 {
@@ -321,6 +339,7 @@ func TestRetryAfterParsing(t *testing.T) {
 }
 
 func TestScrubEmail(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Harbor Tales (private feed for someone@example.com)": "Harbor Tales",
 		"Harbor Tales [someone@example.com]":                  "Harbor Tales",
@@ -340,6 +359,7 @@ func TestScrubEmail(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("x", MaxBodyBytes+10)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/chunked" {
@@ -368,6 +388,7 @@ func TestBodyLimit(t *testing.T) {
 }
 
 func TestGraphQLErrorsNotCached(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) == 1 {

@@ -55,6 +55,9 @@ type AntennaPodRow struct {
 	NewYears []int
 }
 
+// errDryRun rolls a dry run's transaction back.
+var errDryRun = errors.New("dry run")
+
 // ImportAntennaPod writes plan into the user's library in one
 // transaction. With dry set, nothing is kept.
 func (s *Store) ImportAntennaPod(ctx context.Context, userID int64, plan antennapod.Plan, dry bool) (AntennaPodReport, error) {

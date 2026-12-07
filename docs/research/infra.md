@@ -55,11 +55,12 @@ encoded (the app decodes them).
   the `Host` stays the ts.net name and modern browsers send
   `Sec-Fetch-Site`, so the Origin/Host fallback rarely matters.
 - Both pure-Go drivers (`ncruces/go-sqlite3`, `modernc.org/sqlite`) passed
-  the whole spike (`research/spike/`: WAL, STRICT tables, generated columns,
+  the whole driver spike (a throwaway module, retired; git history has
+  it: WAL, STRICT tables, generated columns,
   JSON, `VACUUM INTO`, read-only connections, concurrent writers with
   `_txlock=immediate` + `busy_timeout`, arm64 cross-compile with
   `CGO_ENABLED=0`). ncruces won on a smaller dependency tree and a clean
-  per-connection init hook; the decision is "SQLite driver =
+  per-connection init hook; the decision is "SQLite through
   ncruces/go-sqlite3" in `../decisions.md`.
 - **Found in the spike:** `mode=ro` + `query_only=1` still permits
   `ATTACH DATABASE`, which can create files and read other databases.

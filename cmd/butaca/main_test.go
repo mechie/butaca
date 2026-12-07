@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 // testEnv points the config at temp folders and returns them.
@@ -318,166 +320,38 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-// Every provider has a display name for the add page and settings.
+// Every provider is built from its variables and has a display name for
+// the add page and settings.
 func TestProviderNames(t *testing.T) {
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	cfg := config{TMDBToken: "x", HardcoverToken: "x", IGDBClientID: "x", IGDBClientSecret: "x",
-		ComicVineKey: "x", PodcastIndexKey: "x", PodcastIndexSecret: "x", BGGToken: "x"}
+	cfg, err := loadConfig(func(k string) string {
+		for _, p := range registry.Sources {
+			if slices.Contains(p.Env, k) {
+				return "x"
+			}
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	sources := providers(cfg, d, slog.New(slog.DiscardHandler))
-	if len(sources) != 8 {
+	if len(sources) != len(registry.Sources) {
 		t.Errorf("%d providers", len(sources))
 	}
 	p := i18n.For(i18n.Default)
-	for _, s := range sources {
-		if !p.Has("provider." + s.ID()) {
-			t.Errorf("no message provider.%s", s.ID())
+	for i, s := range sources {
+		if s.ID() != registry.Sources[i].ID {
+			t.Errorf("source %d is %s, its Info says %s", i, s.ID(), registry.Sources[i].ID)
 		}
 	}
-}
-
-func TestImportKeepLines(t *testing.T) {
-	code, out, errOut := runCmd(t, "import", "keep", "-lines", "../../internal/keep/testdata/export.json")
-	if code != 0 {
-		t.Fatalf("%d %s", code, errOut)
-	}
-	if n := strings.Count(out, "\n"); n != 15 {
-		t.Errorf("%d output lines, want 10 lines + 5 skipped", n)
-	}
-	if !strings.Contains(errOut, "5 notes, 10 lines, 5 skipped") || !strings.Contains(errOut, "watch 2024") {
-		t.Errorf("summary %q", errOut)
-	}
-	if code, _, _ := runCmd(t, "import", "keep", "missing.json"); code != 2 {
-		t.Errorf("without -lines: %d", code)
-	}
-	if code, _, _ := runCmd(t, "import", "keep", "-lines", "missing.json"); code != 1 {
-		t.Errorf("missing file: %d", code)
-	}
-}
-
-func TestImportKeepCheck(t *testing.T) {
-	export := "../../internal/keep/testdata/export.json"
-	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
-	code, out, errOut := runCmd(t, "import", "keep", "-check", export, extracted)
-	if code != 0 || !strings.Contains(out, "10 lines, 10 records, 8 items, 2 skipped lines, 0 problems") {
-		t.Fatalf("%d %q %q", code, out, errOut)
-	}
-	bad := filepath.Join(t.TempDir(), "bad.jsonl")
-	os.WriteFile(bad, []byte(`{"ref":"keep:read:2025:04778d62e5ad:1","skip":"summary"}`+"\n"), 0o644)
-	code, out, _ = runCmd(t, "import", "keep", "-check", "-kind", "read", export, bad)
-	if code != 1 || !strings.Contains(out, "no record") || !strings.Contains(out, "2 lines, 1 records") {
-		t.Errorf("%d %q", code, out)
-	}
-	for _, args := range [][]string{
-		{"-lines", "-check", export, bad},
-		{"-check", export},
-		{"-lines", export, bad},
-	} {
-		if code, _, _ := runCmd(t, append([]string{"import", "keep"}, args...)...); code != 2 {
-			t.Errorf("%v: %d", args, code)
+	for _, info := range registry.All {
+		if !p.Has("provider." + info.ID) {
+			t.Errorf("no message provider.%s", info.ID)
 		}
-	}
-	// -plan refuses an extraction with problems, and prints the plan of a good one.
-	if code, _, _ := runCmd(t, "import", "keep", "-plan", export, bad); code != 1 {
-		t.Errorf("plan of a bad extraction: %d", code)
-	}
-	code, out, errOut = runCmd(t, "import", "keep", "-plan", export, extracted)
-	if code != 0 || !strings.Contains(out, `"key": "movie:northbound"`) ||
-		!strings.Contains(errOut, "6 works (0 on the backlog), 5 passes") {
-		t.Errorf("plan: %d %q", code, errOut)
-	}
-}
-
-func TestImportKeepReconcile(t *testing.T) {
-	testEnv(t)
-	export := "../../internal/keep/testdata/export.json"
-	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
-	login := []string{"-login", "alex@example.com"}
-	for _, args := range [][]string{
-		{"-reconcile", export, extracted},            // no login
-		{"-plan", "-all", export, extracted},         // -all only with -commit and -reconcile
-		{"-reconcile", "-commit", export, extracted}, // two modes
-	} {
-		if code, _, _ := runCmd(t, append([]string{"import", "keep"}, args...)...); code != 2 {
-			t.Errorf("%v: exit %d", args, code)
-		}
-	}
-	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
-		t.Fatal(errOut)
-	}
-	// Before the import, every line that describes something failed.
-	code, out, errOut := runCmd(t, append(append([]string{"import", "keep", "-reconcile"}, login...), export, extracted)...)
-	if code != 1 || !strings.Contains(out, "reconciliation: 10 lines: 2 skipped, 8 failed") ||
-		!strings.Contains(out, "movie:northbound: not in the library") || !strings.Contains(errOut, "8 lines failed") {
-		t.Errorf("before: %d\n%s\n%s", code, out, errOut)
-	}
-	// The import ends with the reconciliation.
-	code, out, errOut = runCmd(t, append(append([]string{"import", "keep", "-commit"}, login...), export, extracted)...)
-	if code != 0 || !strings.Contains(out, "reconciliation: 10 lines: 8 imported, 2 skipped") ||
-		!strings.Contains(out, "keep:watch:2024:7294c22aa6b1:2: duplicate") || strings.Contains(out, "imported (8)") {
-		t.Errorf("commit: %d\n%s\n%s", code, out, errOut)
-	}
-	code, out, errOut = runCmd(t, append(append([]string{"import", "keep", "-reconcile", "-all"}, login...), export, extracted)...)
-	if code != 0 || !strings.Contains(out, "imported (8):") || !strings.Contains(out, "watch 2024, line 4: Northbound (w/ Sam)") ||
-		!strings.Contains(out, "movie:northbound → Northbound (custom): 1 pass, 1 activity row") ||
-		!strings.Contains(out, "show:paper-moons → Paper Moons (custom): listed only") ||
-		!strings.Contains(out, "not extracted: 2 notes") {
-		t.Errorf("after: %d\n%s\n%s", code, out, errOut)
-	}
-}
-
-// The rest of a Keep import's life from the command line: -people seeds
-// people and aliases, -match queues the works, -rollback trashes it all
-// (after a snapshot).
-func TestImportKeepPeopleMatchRollback(t *testing.T) {
-	_, backupDir := testEnv(t)
-	export := "../../internal/keep/testdata/export.json"
-	extracted := "../../internal/keep/testdata/export.extracted.jsonl"
-	login := []string{"-login", "alex@example.com"}
-	if code, _, errOut := runCmd(t, "migrate"); code != 0 {
-		t.Fatal(errOut)
-	}
-	dir := t.TempDir()
-	bad := filepath.Join(dir, "bad.txt")
-	os.WriteFile(bad, []byte("Sam Jordan\n"), 0o600)
-	if code, _, errOut := runCmd(t, append(append([]string{"import", "keep", "-commit", "-people", bad}, login...), export, extracted)...); code != 1 || !strings.Contains(errOut, "bad.txt:1: want alias<TAB>names") {
-		t.Errorf("a people file without a tab: %d %q", code, errOut)
-	}
-	people := filepath.Join(dir, "people.txt")
-	os.WriteFile(people, []byte("# alias<TAB>names\n\nSam\tSam Rivera\nS&J\tSam Rivera; Jordan Lee ;\n"), 0o600)
-	code, out, errOut := runCmd(t, append(append([]string{"import", "keep", "-commit", "-people", people}, login...), export, extracted)...)
-	if code != 0 {
-		t.Fatalf("commit: %d %s %s", code, out, errOut)
-	}
-	_, out, _ = runCmd(t, "sql", `SELECT p.name || ':' || coalesce(group_concat(a.alias, ','), '') AS who FROM people p
-		LEFT JOIN person_aliases a ON a.person_id = p.id GROUP BY p.id ORDER BY p.name`)
-	if !strings.Contains(out, "Jordan Lee:") || !strings.Contains(out, "Sam Rivera:S&J,Sam") {
-		t.Errorf("people after the import:\n%s", out)
-	}
-
-	code, out, errOut = runCmd(t, append([]string{"import", "keep", "-match"}, login...)...)
-	if code != 0 || !strings.Contains(out, "works queued for matching") || !strings.Contains(out, "pending") {
-		t.Errorf("match: %d %q %q", code, out, errOut)
-	}
-	if code, _, _ := runCmd(t, append([]string{"import", "keep", "-match", "extra"}, login...)...); code != 2 {
-		t.Errorf("-match with a file: %d", code)
-	}
-
-	snaps, _ := db.ListSnapshots(backupDir, time.UTC)
-	code, out, errOut = runCmd(t, append([]string{"import", "keep", "-rollback"}, login...)...)
-	if code != 0 || !strings.Contains(out, "imported entries to the Trash") {
-		t.Fatalf("rollback: %d %q %q", code, out, errOut)
-	}
-	if after, _ := db.ListSnapshots(backupDir, time.UTC); len(after) <= len(snaps) {
-		t.Error("rollback took no snapshot first")
-	}
-	if _, out, _ := runCmd(t, "sql", "SELECT count(*) AS live FROM library_entries WHERE deleted_at IS NULL"); !strings.Contains(out, "\n0") {
-		t.Errorf("live entries after the rollback:\n%s", out)
-	}
-	if code, _, _ := runCmd(t, append([]string{"import", "keep", "-rollback", "extra"}, login...)...); code != 2 {
-		t.Errorf("-rollback with a file: %d", code)
 	}
 }

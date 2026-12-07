@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
-	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +16,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 )
 
 // upload posts a multipart form, with file (if any) as its image.
@@ -57,24 +56,15 @@ func testJPEG(t *testing.T, w, h int) []byte {
 }
 
 func newImagesClient(t *testing.T) (*client, *client, string) {
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log: slog.New(slog.DiscardHandler), Covers: covers.New(dir, "", slog.New(slog.DiscardHandler))})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
-	return a, a.as("robin@example.com"), dir
+	a := newApp(t, dbtest.Migrated(t), withCovers(dir))
+	return a, a.as(robin), dir
 }
 
 var imageSrc = regexp.MustCompile(`src="/(covers|photos)/([a-z2-7]{26}\.jpg)"`)
 
 func TestCustomCover(t *testing.T) {
+	t.Parallel()
 	alex, robin, dir := newImagesClient(t)
 	entry := alex.post("/add", form("type", "live_event", "title", "Moonlight Fair", "then", "none"))
 	page := alex.get(entry + "/edit")
@@ -130,6 +120,7 @@ func TestCustomCover(t *testing.T) {
 }
 
 func TestPersonPhoto(t *testing.T) {
+	t.Parallel()
 	alex, robin, dir := newImagesClient(t)
 	person := alex.post("/people", form("name", "Jo"))
 	page := alex.get(person + "?edit=1")

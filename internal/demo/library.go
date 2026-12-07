@@ -3,15 +3,15 @@ package demo
 import (
 	"fmt"
 
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
-// people are known before anything mentions them: aliases (one naming a
-// group), notes, and a duplicate merged away.
+// people are known before anything mentions them: aliases (some naming
+// a group), notes, and a duplicate (merged away once it has played).
 func (sd *seeder) people() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
 	ids := map[string]int64{}
+	sd.persons = ids
 	for _, name := range []string{"Alex", "Sam", "Jordan", "Riley", "Morgan", "Sammy"} {
 		sd.do("adding a person", func() (err error) {
 			ids[name], err = s.AddPerson(ctx, u, name)
@@ -21,11 +21,13 @@ func (sd *seeder) people() {
 	sd.do("editing a person", func() error {
 		return s.UpdatePerson(ctx, u, ids["Alex"], "Alex", "Film club on Thursdays: [this season](https://example.com/film-club).", []string{"Al", "A"})
 	})
-	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S"}) })
-	// One alias for two people: "the twins" names Riley and Morgan.
+	// One alias for two people: "S&J" names Sam and Jordan, "the twins"
+	// Riley and Morgan.
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S", "S&J"}) })
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Jordan"], "Jordan", "", []string{"S&J"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Riley"], "Riley", "", []string{"the twins"}) })
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Morgan"], "Morgan", "", []string{"the twins"}) })
-	sd.do("merging people", func() error { return s.MergePeople(ctx, u, ids["Sam"], ids["Sammy"]) })
+	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sammy"], "Sammy", "Brings the snacks.", nil) })
 }
 
 func (sd *seeder) movies() {
@@ -235,28 +237,32 @@ func (sd *seeder) shows() {
 
 // courier is the demo's anime chain: four TV seasons (the last announced,
 // with no date yet) and a film.
-var courier = []aniListMedia{
-	{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
-		Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
-		Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
-		Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
-	{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
-		Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
-	{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
-		Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
-	{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
-		Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
-		Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
-		Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
-	{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
-		Native: "星明かりの配達人 最終章 第2クール", Studio: "Studio Example"},
-}
-
-func (sd *seeder) anime() {
+func (sd *seeder) courier() []aniListMedia {
 	y := sd.yearsAgo
+	courier := []aniListMedia{
+		{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
+			Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
+			Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
+			Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
+		{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
+			Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
+		{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
+			Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
+		{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
+			Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
+			Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
+			Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
+		{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
+			Native: "星明かりの配達人 最終章 第2クール", Studio: "Studio Example"},
+	}
 	for i, start := range [][3]int{{y(3), 4, 6}, {y(2), 1, 9}, {y(0), 7, 3}, {y(2), 8, 18}} {
 		courier[i].Start = start
 	}
+	return courier
+}
+
+func (sd *seeder) anime() {
+	courier := sd.courier()
 	// The film first, watched on its own: the walk finds it in the chain.
 	film, _ := sd.catalog(courier[3].film(), false)
 	sd.pass(film, store.PassInput{Status: "done", Started: sd.day(420), Finished: sd.day(420), Score: 8, Format: "cinema",
@@ -270,7 +276,7 @@ func (sd *seeder) anime() {
 		sd.err = err
 		return
 	}
-	sd.walk(e.Work.ID)
+	sd.walk(e.Work.ID, courier)
 	ss := sd.seasons(show)
 	if len(ss) != 4 {
 		if sd.err == nil {
@@ -284,20 +290,20 @@ func (sd *seeder) anime() {
 	sd.pass(show, store.PassInput{SeasonID: ss[2].ID, Status: "in_progress", Ongoing: true, Started: sd.day(20), Progress: "E3"})
 	sd.tag(show, "anime")
 	sd.do("linking", func() error {
-		return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
+		return sd.shared.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
 	})
 }
 
 // walk stores the chain as the AniList walk would, and links its film
 // as Wikidata would.
-func (sd *seeder) walk(showID int64) {
-	ac, err := refresh.StoreChain(chain(courier))
+func (sd *seeder) walk(showID int64, courier []aniListMedia) {
+	ac, err := store.AnimeChainFrom(chain(courier))
 	if err != nil {
 		sd.err = err
 		return
 	}
 	sd.do("walking the anime chain", func() error {
-		_, err := sd.s.ApplyAnimeChain(sd.ctx, showID, ac)
+		_, err := sd.shared.ApplyAnimeChain(sd.ctx, showID, ac)
 		return err
 	})
 	if film, ok := sd.entries[courier[3].English]; ok && sd.err == nil {
@@ -307,7 +313,7 @@ func (sd *seeder) walk(showID int64) {
 			return
 		}
 		sd.do("linking", func() error {
-			return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990002"}, "tmdb": {float64(940002)}, "imdb": {"tt9400002"}})
+			return sd.shared.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990002"}, "tmdb": {float64(940002)}, "imdb": {"tt9400002"}})
 		})
 	}
 }
@@ -435,7 +441,8 @@ func (sd *seeder) games() {
 	sd.pass(tide, store.PassInput{Status: "done", Started: sd.day(290), Finished: sd.day(245), Score: 8, Completion: "beaten", Hours: 25.5, Platform: "Switch"})
 	lantern, _ := sd.catalog(igdbGame{ID: 9910003, Name: "Lantern Market", Released: fmt.Sprintf("%d-02-02", y(1)), Steam: 3910003,
 		Platforms: [][2]string{pc}, Summary: "Run a night market stall in a city of paper lanterns."}.work(), false)
-	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC"})
+	// Under way with someone, and scored already: the done sheet shows both.
+	sd.pass(lantern, store.PassInput{Status: "in_progress", Started: sd.day(45), Hours: 12, Platform: "PC", Score: 8, Companions: []string{"Alex"}})
 	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
 		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
 	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Platform: "PC"})
@@ -501,6 +508,10 @@ func (sd *seeder) boardGames() {
 	// A play logged by mistake, in the Trash.
 	oops := sd.play(rescue, store.PlayInput{Date: sd.day(27), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
 	sd.do("trashing a play", func() error { _, err := sd.s.TrashPlay(sd.ctx, sd.u, oops); return err })
+	// Sam came along twice, once as the duplicate Sammy: merged, the
+	// play keeps Sam once and Sam keeps Sammy's notes.
+	sd.play(rescue, store.PlayInput{Date: sd.day(200), Outcome: "coop_win", Played: true, Others: []string{"Sam", "Sammy"}})
+	sd.do("merging people", func() error { return sd.s.MergePeople(sd.ctx, sd.u, sd.persons["Sam"], sd.persons["Sammy"]) })
 }
 
 func (sd *seeder) backlog() {

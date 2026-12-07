@@ -5,13 +5,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 )
 
@@ -424,45 +422,4 @@ func exampleQuery(t *testing.T, doc []byte, n int) string {
 		t.Fatalf("no example %d", n)
 	}
 	return string(m[1])
-}
-
-// Migration 6 rebuilds plays and play_players; their rows, links and the
-// views reading them must come through, and nothing it copies is logged.
-func TestUnfinishedPlaysMigration(t *testing.T) {
-	db, _ := openTest(t)
-	before := fstest.MapFS{}
-	ms, err := fs.Glob(Migrations, "*.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range ms {
-		if name < "0006" {
-			b, _ := fs.ReadFile(Migrations, name)
-			before[name] = &fstest.MapFile{Data: b}
-		}
-	}
-	if _, err := Migrate(t.Context(), db, before); err != nil {
-		t.Fatal(err)
-	}
-	old, _, ok := strings.Cut(seedSQL, "\n-- Tables from migration 7 on.")
-	if !ok {
-		t.Fatal("seed.sql has no marker for the tables from migration 7 on")
-	}
-	mustExec(t, db, old)
-	counts := `SELECT (SELECT count(*) FROM plays) || '/' || (SELECT count(*) FROM play_players) || '/' ||
-		(SELECT count(*) FROM v_entry_years WHERE via = 'play') || '/' || (SELECT count(*) FROM change_log)`
-	want := scalar[string](t, db, counts)
-	if _, err := Migrate(t.Context(), db, Migrations); err != nil {
-		t.Fatal(err)
-	}
-	if got := scalar[string](t, db, counts); got != want {
-		t.Errorf("plays/players/play years/changes: %s, want %s", got, want)
-	}
-	if bad := column(t, db, `SELECT "table" FROM pragma_foreign_key_check`); len(bad) > 0 {
-		t.Errorf("foreign key violations in %v", bad)
-	}
-	mustExec(t, db, `UPDATE plays SET outcome = 'unfinished' WHERE id = (SELECT min(id) FROM plays)`)
-	if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE table_name = 'plays' AND op = 'update'`); n != 1 {
-		t.Errorf("the update after the migration logged %d changes", n)
-	}
 }

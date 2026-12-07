@@ -2,8 +2,8 @@
 
 Each section gives the published rules first, then the
 budget Butaca uses. The budgets sit well under the published ceilings on
-purpose: nothing Butaca does is urgent, and a bulk job (the Keep import's
-matching) takes minutes at these rates, as a background job.
+purpose: nothing Butaca does is urgent, and a bulk job (matching an
+import) takes minutes at these rates, as a background job.
 
 ## Summary
 

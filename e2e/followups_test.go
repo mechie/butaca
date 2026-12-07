@@ -91,7 +91,7 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	if s.count(repeatBox) != 1 {
 		t.Fatal("the first pass offers no repeat box")
 	}
-	s.tap(`label.check:has(` + repeatBox + `)`)
+	s.tap(`label:has(` + repeatBox + `)`)
 	s.tapToLoad(saveForm)
 	s.open("/stats/2025")
 	s.wantText(revisited, "1")

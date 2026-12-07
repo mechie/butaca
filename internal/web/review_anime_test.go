@@ -5,58 +5,51 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
-	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
-func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) keep.PlanWork {
-	w := keep.PlanWork{Key: "show:" + key, Type: "show", Title: title, Anime: true, Uncertain: uncertain, SeasonTitles: titles,
-		Refs: []string{"keep:watch:2020:" + key}}
-	for i, n := range seasons {
-		year := strconv.Itoa(2010 + n)
+func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) storetest.ImportedWork {
+	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: "show", Title: title},
+		Hints: store.KeepHints{Key: "show:" + key, Anime: true, Uncertain: uncertain, SeasonTitles: titles}}
+	for _, n := range seasons {
+		year := fuzzy.Date(strconv.Itoa(2010 + n))
 		w.Seasons = max(w.Seasons, n)
-		w.Passes = append(w.Passes, keep.PlanPass{Season: n, Status: "done", Started: year, Finished: year,
-			Seen: []keep.Sighting{}, Ref: "keep:watch:" + year + ":" + key, Order: i})
+		w.Passes = append(w.Passes, storetest.ImportedPass{Season: n, PassInput: store.PassInput{Status: "done", Started: year, Finished: year}})
 	}
 	return w
 }
 
 func TestReviewAnimeShow(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := keep.Plan{Works: []keep.PlanWork{
+	for _, w := range []storetest.ImportedWork{
 		// Its third season's name is like nothing on AniList: review.
 		animeShow("long-river", "Long River", false, map[int]string{2: "Kaigan Arc", 3: "Epilogue"}, 1, 2, 3),
 		// The list wasn't sure: review, with nothing walked.
 		animeShow("star-garden", "Star Garden", true, nil, 1, 2),
 		// Logged as a whole: once picked, there's nothing left to ask.
 		animeShow("sky-garden", "Sky Garden", true, nil, 0),
-	}}
-	if _, err := st.ImportKeep(ctx, u.ID, plan, nil, false); err != nil {
-		t.Fatal(err)
+	} {
+		if _, err := storetest.Add(ctx, st, u.ID, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fake := al.New(
 		al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01", al.Sequel(9102)),
@@ -67,7 +60,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, fake}
-	m := &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log}
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
 	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}
 	runAll := func() {
 		t.Helper()
@@ -85,12 +78,7 @@ func TestReviewAnimeShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	runAll()
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Matcher: m,
-	})
-	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	alexC := newApp(t, d, withSources(sources...), func(c *Config) { c.Matcher = m })
 	robin := alexC.as("robin@example.com")
 
 	// Long River: the proposed seasons, as a form.
@@ -174,17 +162,11 @@ func TestReviewAnimeShow(t *testing.T) {
 // search doesn't settle, waits in review offering AniList only, or
 // keeping it on TMDB.
 func TestReviewAnimeOnTMDB(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +177,8 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	sources := []provider.Source{&fakeSource{}, al.New(al.Entry(9101, "TV", "Star Garden", "Hoshi no Niwa", "2019-04-01"))}
-	m := &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log}
-	if err := q.Enqueue(ctx, refresh.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: sources, Log: log}
+	if err := q.Enqueue(ctx, match.KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &jobs.Runner{Queue: q, Handlers: m.Handlers(), Log: log}
@@ -213,12 +195,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	if err != nil || len(ms) != 1 || !ms[0].Hints.FromTMDB {
 		t.Fatalf("in review: %+v, %v", ms, err)
 	}
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Matcher: m,
-	})
-	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	alexC := newApp(t, d, withSources(sources...), func(c *Config) { c.Matcher = m })
 	path := "/review/" + alexC.id(ms[0].ID)
 	page := alexC.get(path)
 	contains(t, "move", page, "anime come from AniList", "Keep it on TMDB")
@@ -230,7 +207,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	if loc := alexC.post(path+"/keep", form()); loc != "/review" {
 		t.Errorf("after keeping: %s", loc)
 	}
-	if again, err := st.QueueAnimeMoves(ctx, 10); err != nil || len(again) != 0 {
+	if again, err := (&store.Shared{DB: st.DB}).QueueAnimeMoves(ctx, 10); err != nil || len(again) != 0 {
 		t.Errorf("proposed again: %+v, %v", again, err)
 	}
 }

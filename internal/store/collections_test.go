@@ -7,6 +7,7 @@ import (
 )
 
 func TestCollections(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -20,10 +21,13 @@ func TestCollections(t *testing.T) {
 	if again := must[int64](t)(s.CollectionByName(ctx, u, "orbit trilogy", "custom")); again != c {
 		t.Errorf("found by name %d, want %d", again, c)
 	}
-	check(t, s.AddToCollection(ctx, u, c, one, 0))
-	check(t, s.AddToCollection(ctx, u, c, three, 0))
-	check(t, s.AddToCollection(ctx, u, c, two, 2)) // ties with Orbit's End: release, then title
-	check(t, s.AddToCollection(ctx, u, c, one, 0)) // already in: nothing changes
+	check(t, s.CollectEntry(ctx, u, one, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, three, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, two, "Orbit trilogy", "series"))
+	check(t, s.CollectEntry(ctx, u, one, "Orbit trilogy", "series")) // already in: nothing changes
+	// A series' numbers can tie: the order falls back to release, then title.
+	_, err := s.DB.ExecContext(ctx, `UPDATE collection_works SET position = 2 WHERE collection_id = ? AND position = 3`, c)
+	check(t, err)
 	order := func() []string {
 		_, items, err := s.Collection(ctx, u, c)
 		check(t, err)
@@ -45,7 +49,7 @@ func TestCollections(t *testing.T) {
 		t.Errorf("rereading a finished book: %d done, want 1", coll.Done)
 	}
 	work := func(entry int64) int64 { return must[Entry](t)(s.Entry(ctx, u, entry)).Work.ID }
-	must[string](t)(s.SetCover(ctx, work(three), "end.jpg"))
+	must[string](t)(shared(s).SetCover(ctx, work(three), "end.jpg"))
 	if in := must[[]Collection](t)(s.WorkCollections(ctx, u, work(two))); !slices.Equal(in[0].Covers, []CollectionCover{
 		{"end.jpg", "book", "Orbit's End"}, {"", "book", "The Long Orbit"}, {"", "book", "The Short Orbit"}}) {
 		t.Errorf("covers %q, want the one there is, then a blank for each of the other two", in[0].Covers)
@@ -67,9 +71,6 @@ func TestCollections(t *testing.T) {
 	if _, _, err := s.Collection(ctx, other, c); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user saw it: %v", err)
 	}
-	if err := s.AddToCollection(ctx, other, c, one, 0); !errors.Is(err, ErrNotFound) {
-		t.Errorf("other user added: %v", err)
-	}
 	check(t, s.UpdateCollection(ctx, u, c, "Orbit books", "custom", "a note"))
 	check(t, s.TrashCollection(ctx, u, c))
 	if cs := must[[]Collection](t)(s.Collections(ctx, u)); len(cs) != 0 {
@@ -82,6 +83,7 @@ func TestCollections(t *testing.T) {
 }
 
 func TestCollectEntry(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
@@ -100,5 +102,20 @@ func TestCollectEntry(t *testing.T) {
 	cs := must[[]Collection](t)(s.Collections(ctx, u))
 	if len(cs) != 1 || cs[0].Name != "orbit" || cs[0].Kind != "series" || cs[0].Total != 1 {
 		t.Errorf("collections %+v", cs)
+	}
+}
+
+// A tag named in another case is the same tag.
+func TestAddTagIgnoresCase(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "The Long Orbit"}))
+	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Northbound"}))
+	check(t, s.AddTag(ctx, u, a, "Cosy"))
+	check(t, s.AddTag(ctx, u, b, " cosy "))
+	if tags := must[[]Tag](t)(s.Tags(ctx, u)); len(tags) != 1 || tags[0].Name != "Cosy" {
+		t.Errorf("tags %+v, want Cosy once", tags)
 	}
 }

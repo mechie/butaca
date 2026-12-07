@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -95,15 +94,6 @@ func (s *Store) SplitPass(ctx context.Context, userID, id int64, seasonIDs []int
 		}
 		return nil
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
+	err = notFound(err)
 	return entryID, err
-}
-
-// SeasonProgress says whether a show's "n of N seasons" means something:
-// it has seasons, and not only whole-show passes (whose seasons would
-// count as none done).
-func (x Row) SeasonProgress() bool {
-	return x.SeasonsTotal > 0 && (x.SeasonsDone > 0 || !x.WholeShow)
 }

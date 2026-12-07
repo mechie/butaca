@@ -7,13 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -69,14 +68,7 @@ func searcher(t *testing.T) (*Source, *atomic.Int32, *[]int) {
 		json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
 	t.Cleanup(srv.Close)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(t.Context(), d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	c := provider.NewClient("anilist", "Butaca/test", provider.Limits{}, &provider.Cache{DB: d}, slog.New(slog.DiscardHandler))
 	s := New(c)
 	s.Endpoint = srv.URL
@@ -84,6 +76,7 @@ func searcher(t *testing.T) (*Source, *atomic.Int32, *[]int) {
 }
 
 func TestSearchBatch(t *testing.T) {
+	t.Parallel()
 	s, requests, sizes := searcher(t)
 	ctx := t.Context()
 	var qs []Query

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -38,7 +39,7 @@ const searchTimeout = 15 * time.Second
 func (s *server) sourcesFor(typ string) []provider.Source {
 	var out []provider.Source
 	for _, src := range s.Sources {
-		if inList(typ, src.Types()) {
+		if slices.Contains(src.Types(), typ) {
 			out = append(out, src)
 		}
 	}
@@ -69,7 +70,7 @@ func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices
 	var c searchChoices
 	fits, firstFit := 0, -1
 	for _, src := range s.Sources {
-		sc := sourceChoice{ID: src.ID(), Types: strings.Join(src.Types(), " "), Fits: inList(typ, src.Types())}
+		sc := sourceChoice{ID: src.ID(), Types: strings.Join(src.Types(), " "), Fits: slices.Contains(src.Types(), typ)}
 		if sc.Fits {
 			fits++
 			if firstFit < 0 {
@@ -241,7 +242,7 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 	for i, src := range f.Sources {
 		runs[i] = s.startSearch(r.Context(), src, typ, query)
 	}
-	waitForSearches(r.Context(), runs)
+	waitForSearches(r.Context(), runs, cmp.Or(s.SearchGrace, defaultSearchGrace))
 	found := make([][]provider.Candidate, len(runs))
 	for i, run := range runs {
 		switch {
@@ -309,7 +310,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	typ, id, then := f.Get("type"), f.Get("id"), f.Get("then")
 	src := s.source(f.Get("source"))
-	if src == nil || !inList(typ, src.Types()) || id == "" {
+	if src == nil || !slices.Contains(src.Types(), typ) || id == "" {
 		s.notFound(w, r)
 		return
 	}
@@ -333,9 +334,30 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 }
 
 // afterAdd goes where an add form's button says: logging it started or
-// finished, or to the entry (also when it was already there).
+// finished, or to the entry. A work already in the library says so, and
+// still gets what the button asked: the backlog, or its sheet.
 func (s *server) afterAdd(w http.ResponseWriter, r *http.Request, added store.Added, then string) {
-	if added.Existed || (then != afterStart && then != afterDone) {
+	if added.Existed {
+		ctx, u := r.Context(), userID(r)
+		e, err := s.store.Entry(ctx, u, added.EntryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		t := toast{Msg: "toast.already_have", Title: e.Work.Shown()}
+		if then == afterBacklog {
+			t.Summary = reqCtx(ctx).printer.T("toast.already_backlogged")
+			if !e.InBacklog {
+				if err := s.store.SetBacklog(ctx, u, e.ID, true); err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				t.Summary = reqCtx(ctx).printer.T("toast.now_backlogged")
+			}
+		}
+		s.setToast(w, t)
+	}
+	if then != afterStart && then != afterDone {
 		seeOther(w, r, s.entryURL(added.EntryID))
 		return
 	}
@@ -387,7 +409,7 @@ func (s *server) fetchCovers(ctx context.Context, added store.Added, work *provi
 		}
 		return
 	}
-	old, err := s.store.SetCover(ctx, added.WorkID, name)
+	old, err := s.shared.SetCover(ctx, added.WorkID, name)
 	if err != nil {
 		s.Log.Error("saving cover", "work", added.WorkID, "err", err)
 		old = name // nothing points at the new file

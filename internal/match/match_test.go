@@ -6,8 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,12 +15,12 @@ import (
 
 	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
-	"github.com/mechie/butaca/internal/keep"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // fake is a provider whose catalog is a list of works; no network.
@@ -36,8 +34,9 @@ type fake struct {
 	searches []string
 }
 
-func (f *fake) ID() string      { return f.id }
-func (f *fake) Types() []string { return f.types }
+func (f *fake) ID() string              { return f.id }
+func (f *fake) Types() []string         { return f.types }
+func (f *fake) Status() provider.Status { return provider.Status{} }
 
 func (f *fake) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	f.mu.Lock()
@@ -92,20 +91,13 @@ type setup struct {
 func newSetup(t *testing.T) *setup {
 	t.Helper()
 	ctx := t.Context()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "butaca.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ImportKeep(ctx, u.ID, examplePlan(t), nil, false); err != nil {
+	if err := storetest.AddExample(t.Context(), st, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -130,33 +122,10 @@ func newSetup(t *testing.T) *setup {
 			work("bgg", "9002", "board_game", "Harbor Lights: Tidewater", "2021", "Mara Quill"),
 		}},
 	}
-	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
-	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
+	r := &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
+	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
-}
-
-func examplePlan(t *testing.T) keep.Plan {
-	t.Helper()
-	f, err := os.Open("../keep/testdata/export.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	notes, err := keep.ReadNotes(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := os.Open("../keep/testdata/export.extracted.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer g.Close()
-	recs, err := keep.ReadExtracted(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return keep.Assemble(keep.Parse(notes).Lines, recs)
 }
 
 func (s *setup) runAll(t *testing.T) {
@@ -189,6 +158,7 @@ func (s *setup) byTitle(t *testing.T) map[string]store.Match {
 }
 
 func TestMatchJobs(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	ctx := t.Context()
 	n, err := s.m.QueueAll(ctx, s.user)
@@ -254,7 +224,35 @@ func TestMatchJobs(t *testing.T) {
 	}
 }
 
+// seriesFake is a fake whose works are all in one series.
+type seriesFake struct{ *fake }
+
+func (f seriesFake) Series(context.Context, string) (*provider.Series, error) {
+	return &provider.Series{Name: "Orbit Cycle"}, nil
+}
+
+func TestAcceptQueuesFollowUps(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	ctx := t.Context()
+	s.hc.works[0].ExternalIDs["hardcover_series"] = 77
+	hc := seriesFake{s.hc}
+	s.m.Sources = []provider.Source{s.tmdb, hc, s.ol, s.bgg}
+	s.m.Refresh.Sources = []provider.Source{hc}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if lo := s.byTitle(t)["book:the-long-orbit"]; lo.Status != store.MatchAccepted {
+		t.Fatalf("The Long Orbit %+v", lo)
+	}
+	if _, queued, err := s.queue.Latest(ctx, refresh.KindSeries, "series:hardcover:77"); err != nil || !queued {
+		t.Errorf("the accepted book's series wasn't queued: %v", err)
+	}
+}
+
 func TestMatchJobRetries(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	ctx := t.Context()
 	s.tmdb.err = provider.ErrUnavailable
@@ -287,6 +285,7 @@ func TestMatchJobRetries(t *testing.T) {
 }
 
 func TestNoProvider(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	ctx := t.Context()
 	s.m.Sources = nil
@@ -304,6 +303,7 @@ func TestNoProvider(t *testing.T) {
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestAutoAccept(t *testing.T) {
+	t.Parallel()
 	clear := []store.MatchCandidate{{Source: "tmdb", ID: "1", Score: 1}, {Source: "tmdb", ID: "2", Score: 0.5}}
 	if !autoAccept("movie", false, clear) {
 		t.Error("a clear movie match went to review")
@@ -353,6 +353,7 @@ func podcastFake(works ...[3]string) *fake {
 }
 
 func TestMatchBySameFeed(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	// Two shows with one title would go to review, but one is the feed.
 	pi := podcastFake(
@@ -370,6 +371,7 @@ func TestMatchBySameFeed(t *testing.T) {
 }
 
 func TestFeedURLStaysHome(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	const private = "https://api.substack.com/feed/podcast/1234567/private/9f3Kq7ZxP2mL8vT1bN6cR4wY.rss"
 	pi := podcastFake([3]string{"5001", "Harbor Tales", "https://feeds.example.com/harbor.rss"})
@@ -387,6 +389,7 @@ func TestFeedURLStaysHome(t *testing.T) {
 }
 
 func TestSameFeedWithEmailTitleGoesToReview(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	const feed = "https://feeds.example.com/harbor.rss"
 	pi := podcastFake([3]string{"5001", "Harbor Tales", feed})
@@ -397,6 +400,7 @@ func TestSameFeedWithEmailTitleGoesToReview(t *testing.T) {
 }
 
 func TestEmailOnlyTitleSearchesNothingPrivate(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	pi := podcastFake([3]string{"5001", "Harbor Tales", "https://feeds.example.com/harbor.rss"})
 	review := feedMatch(t, s, pi, "someone@example.com", "https://feeds.example.org/unlisted.rss", nil)
@@ -411,6 +415,7 @@ func TestEmailOnlyTitleSearchesNothingPrivate(t *testing.T) {
 }
 
 func TestRejectedSearchGoesToReview(t *testing.T) {
+	t.Parallel()
 	s := newSetup(t)
 	s.ol.err = &provider.StatusError{Provider: "openlibrary", Status: http.StatusUnprocessableEntity}
 	s.hc.err = provider.ErrNotFound

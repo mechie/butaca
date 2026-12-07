@@ -38,7 +38,7 @@ type SeriesApplied struct {
 // longer in it leave it. Members already in the catalog take the
 // series' release date, which is how an announced book's date arrives
 // (books are fetched once, not refreshed).
-func (s *Store) ApplySeries(ctx context.Context, source, id string, sr *provider.Series) (SeriesApplied, error) {
+func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provider.Series) (SeriesApplied, error) {
 	var res SeriesApplied
 	key, ok := seriesKeys[source]
 	if !ok || id == "" || sr.Name == "" {
@@ -131,15 +131,12 @@ func idValue(id string) any {
 // someone's library with no shared collection yet first, then those last
 // read before openCutoff with an entry undated or still to come (on
 // today), or before allCutoff at all, stalest first.
-func (s *Store) SeriesToSync(ctx context.Context, source string, openCutoff, allCutoff time.Time, today fuzzy.Date) ([]string, error) {
+func (s *Shared) SeriesToSync(ctx context.Context, source string, openCutoff, allCutoff time.Time, today fuzzy.Date) ([]string, error) {
 	key, ok := seriesKeys[source]
 	if !ok {
 		return nil, fmt.Errorf("%s has no series", source)
 	}
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
-		var id string
-		return id, r.Scan(&id)
-	}, `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
+	return queryList(ctx, s.DB, scanOne[string], `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
 			JOIN works w ON w.id = e.work_id
 			WHERE e.deleted_at IS NULL AND w.deleted_at IS NULL AND w.external_ids ->> ?1 IS NOT NULL)
 		SELECT s.sid FROM s
@@ -154,7 +151,7 @@ func (s *Store) SeriesToSync(ctx context.Context, source string, openCutoff, all
 
 // UnsyncedSeries returns the series a work belongs to at source, if it
 // has one and it isn't a shared collection yet; else "".
-func (s *Store) UnsyncedSeries(ctx context.Context, workID int64, source string) (string, error) {
+func (s *Shared) UnsyncedSeries(ctx context.Context, workID int64, source string) (string, error) {
 	key, ok := seriesKeys[source]
 	if !ok {
 		return "", nil

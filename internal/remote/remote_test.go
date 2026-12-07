@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/web"
@@ -67,15 +68,7 @@ type env struct {
 
 func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
-	rw, err := db.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { rw.Close() })
-	if _, err := db.Migrate(t.Context(), rw, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
+	rw, path := dbtest.MigratedFile(t)
 	b, err := os.ReadFile(filepath.Join("..", "db", "testdata", "seed.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -286,6 +279,7 @@ func (e *env) callTool(token, name, args string) (string, int) {
 }
 
 func TestOAuthFlowAndMCP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex, robin}, Limits{})
 
 	// Discovery: a request without a token points at the metadata.
@@ -477,6 +471,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 }
 
 func TestExpiry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	tk := e.connect(alex)
 
@@ -531,6 +526,7 @@ func TestExpiry(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
+	t.Parallel()
 	// Robin is allowed in the app but not remotely.
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
@@ -621,6 +617,7 @@ func TestAccess(t *testing.T) {
 }
 
 func TestPublicHandlerServesNothingElse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	for _, p := range []string{"/", "/settings", "/entries/1", "/healthz", "/oauth/authorize", "/static/app.css",
 		"/library", "/export/json", "/mcp/", "/.well-known/openid-configuration"} {
@@ -678,6 +675,7 @@ func TestPublicHandlerServesNothingElse(t *testing.T) {
 }
 
 func TestRateLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex, robin}, Limits{
 		PerGrant: 3, PerUser: 4, UserConcurrency: 1, Concurrency: 2, Wait: 50 * time.Millisecond,
 		Token: 100, Register: 2, FailedAuth: 2,
@@ -727,35 +725,42 @@ func TestRateLimits(t *testing.T) {
 }
 
 func TestSlots(t *testing.T) {
+	t.Parallel()
 	s := newSlots(1, 2)
 	ctx := t.Context()
-	rel1, ok := s.acquire(ctx, 1, time.Millisecond)
+	rel1, ok := s.acquire(ctx, 1, 0)
 	if !ok {
 		t.Fatal("first slot")
 	}
-	if _, ok := s.acquire(ctx, 1, 10*time.Millisecond); ok {
+	if _, ok := s.acquire(ctx, 1, 0); ok {
 		t.Error("a second call for the same user ran at once")
 	}
-	rel2, ok := s.acquire(ctx, 2, time.Millisecond)
+	rel2, ok := s.acquire(ctx, 2, 0)
 	if !ok {
 		t.Fatal("another user")
 	}
-	if _, ok := s.acquire(ctx, 3, 10*time.Millisecond); ok {
+	if _, ok := s.acquire(ctx, 3, 0); ok {
 		t.Error("a third call overall ran at once")
 	}
 	rel1()
-	rel3, ok := s.acquire(ctx, 3, time.Millisecond)
+	rel3, ok := s.acquire(ctx, 3, 0)
 	if !ok {
 		t.Error("slot not freed")
 	}
-	rel2()
+	go rel2()
+	rel4, ok := s.acquire(ctx, 4, time.Hour)
+	if !ok {
+		t.Error("a call waiting for a slot didn't get the one freed")
+	}
 	rel3()
+	rel4()
 }
 
 // A code is bound to everything about the request that made it: the
 // client, the redirect URI, the resource and a well-formed PKCE verifier.
 // A request that differs in any is refused, and the code is spent.
 func TestCodeExchangeRefusals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
 	other := e.register()
@@ -797,6 +802,7 @@ func TestCodeExchangeRefusals(t *testing.T) {
 // An over-long state goes back to the client as an error, not into a
 // code.
 func TestAuthorizeStateTooLong(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
 	_, challenge := pkce()

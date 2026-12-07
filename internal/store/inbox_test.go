@@ -9,6 +9,7 @@ import (
 )
 
 func TestNewSeasons(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -38,7 +39,7 @@ func TestNewSeasons(t *testing.T) {
 	watch(he, hs[0].ID, "done", "2018")
 	watch(he, hs[1].ID, "done", "2019-06")
 	harbour.Seasons = seasons("2017-03", "2019-02", "2021-02-14", "2099-01")
-	check(t, s.RefreshWork(ctx, hw, harbour))
+	check(t, shared(s).RefreshWork(ctx, hw, harbour))
 	// Stopped after season 1 when season 2 was already out: their choice.
 	oe, _, os := add(show(2, "Old Pier", "2014", "2015"))
 	watch(oe, os[0].ID, "done", "2016")
