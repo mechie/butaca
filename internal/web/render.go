@@ -586,3 +586,14 @@ func shade(title string) uint32 {
 	h.Write([]byte(title))
 	return h.Sum32() % 5
 }
+
+// confirm renders a confirmation page whose button posts to the same URL.
+func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
+	gone := ""
+	if r.URL.Path == back+"/delete" {
+		gone = back // the page itself goes
+	}
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
+		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back, "Gone": gone,
+	})
+}
