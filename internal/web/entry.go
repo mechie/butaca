@@ -383,27 +383,53 @@ func (s *server) entryAddSeason(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryRemoveSeason(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	season, ok2 := s.pathID(r, "season")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.RemoveSeason(r.Context(), userID(r), id, season); err != nil {
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if err := s.store.RemoveSeason(ctx, u, id, season); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, se := range e.Seasons {
+		if se.ID == season {
+			s.setToast(w, toast{Msg: "toast.removed", Title: se.Title})
+		}
 	}
 	redirect(w, r, s.entryURL(id))
 }
 
-// entryStill records "still on it this year" as an activity row.
+// entryStill records "still on it this year" as an activity row, and
+// says when the year already counted.
 func (s *server) entryStill(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		year := fuzzy.Date(strconv.Itoa(s.today(r).Year()))
-		return s.store.AddActivity(ctx, u, id, year, "", true)
-	}); ok {
-		redirect(w, r, "/")
+	ctx, u := r.Context(), userID(r)
+	id, ok := s.pathID(r, "id")
+	if !ok {
+		s.notFound(w, r)
+		return
 	}
+	year := s.today(r).Year()
+	t, err := s.undoToast(r, id, "toast.still", func() error {
+		return s.store.AddActivity(ctx, u, id, fuzzy.Date(strconv.Itoa(year)), "", true)
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if t.Entry == 0 {
+		t.Msg = "toast.still_counted"
+	}
+	t.Summary = strconv.Itoa(year)
+	s.setToast(w, t)
+	redirect(w, r, "/")
 }
 
 func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
@@ -486,16 +512,29 @@ func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) entryUntag(w http.ResponseWriter, r *http.Request) {
+	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	tag, ok2 := s.pathID(r, "tag")
 	if !ok || !ok2 {
 		s.notFound(w, r)
 		return
 	}
-	if err := s.store.RemoveTag(r.Context(), userID(r), id, tag); err != nil {
+	tags, err := s.store.EntryTags(ctx, u, id)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	t, err := s.undoToast(r, id, "toast.untagged", func() error { return s.store.RemoveTag(ctx, u, id, tag) })
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, tg := range tags {
+		if tg.ID == tag {
+			t.Title = tg.Name
+		}
+	}
+	s.setToast(w, t)
 	redirect(w, r, s.entryURL(id))
 }
 
