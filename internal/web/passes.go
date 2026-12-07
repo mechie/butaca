@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -46,7 +47,16 @@ func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, err
 		title = "action.start"
 	}
 	p, err := s.passPage(r, e, title)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := s.store.Recommendations(r.Context(), userID(r), e.ID)
 	if err == nil {
+		var who []string
+		for _, rec := range recs {
+			who = append(who, cmp.Or(rec.PersonName, rec.FreeText))
+		}
+		p.Data["Recommenders"] = who
 		p.Data["Start"] = start
 		p.Data["Back"] = queryBack(r, "")
 		if b := r.PostFormValue("back"); localPath(b) {

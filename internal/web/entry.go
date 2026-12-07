@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -436,14 +437,32 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	f := r.PostForm
+	ctx, u, f := r.Context(), userID(r), r.PostForm
+	before, err := s.store.Recommendations(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	date, err := formDate(f, "date")
 	if err == nil {
-		err = s.store.AddRecommendation(r.Context(), userID(r), id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
+		err = s.store.AddRecommendation(ctx, u, id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
 	}
 	if err != nil {
 		s.entryFormError(w, r, id, err)
 		return
+	}
+	// Who's there already is skipped: say so when that was everyone.
+	after, err := s.store.Recommendations(ctx, u, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(after) == len(before) {
+		var who []string
+		for _, rec := range after {
+			who = append(who, cmp.Or(rec.PersonName, rec.FreeText))
+		}
+		s.setToast(w, toast{Msg: "toast.recommended_already", Title: andList(reqCtx(ctx).printer, who)})
 	}
 	redirect(w, r, s.entryURL(id))
 }
