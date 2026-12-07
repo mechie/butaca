@@ -329,7 +329,7 @@ in `works.metadata.keep`, and an entry `keep:work:<key>`
 (`docs/schema.md`), so the history was usable at once and matching came
 after. No scores were invented: sentiment stayed in notes, which quick
 rating shows beside the score picker. The demo library and tests write
-such history with `store.AddImported`.
+such history with `storetest.Add`.
 
 ### Matching imported works (2026-10-28)
 Imported custom works are matched afterwards (`internal/match`).

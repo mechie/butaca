@@ -3,11 +3,9 @@ package match
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +20,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // fake is a provider whose catalog is a list of works; no network.
@@ -98,7 +97,9 @@ func newSetup(t *testing.T) *setup {
 	if err != nil {
 		t.Fatal(err)
 	}
-	importExample(t, st, u.ID)
+	if err := storetest.AddExample(t.Context(), st, u.ID); err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
 	s := &setup{store: st, queue: q, user: u.ID,
@@ -125,25 +126,6 @@ func newSetup(t *testing.T) *setup {
 	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
-}
-
-// importExample adds the example imported history
-// (../store/testdata/imported.json) to a user's library.
-func importExample(t *testing.T, st *store.Store, userID int64) {
-	t.Helper()
-	b, err := os.ReadFile("../store/testdata/imported.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var works []store.ImportedWork
-	if err := json.Unmarshal(b, &works); err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range works {
-		if _, err := st.AddImported(t.Context(), userID, w); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 func (s *setup) runAll(t *testing.T) {

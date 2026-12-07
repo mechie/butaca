@@ -16,6 +16,7 @@ import (
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
 	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/store/storetest"
 )
 
 // An invented AniList: Star Garden (two seasons, a film, a third
@@ -39,16 +40,16 @@ func fakeAniList() *al.Fake {
 	)
 }
 
-func pass(season int, status, year string) store.ImportedPass {
-	p := store.ImportedPass{Season: season, PassInput: store.PassInput{Status: status, Started: fuzzy.Date(year)}}
+func pass(season int, status, year string) storetest.ImportedPass {
+	p := storetest.ImportedPass{Season: season, PassInput: store.PassInput{Status: status, Started: fuzzy.Date(year)}}
 	if status == "done" {
 		p.Finished = p.Started
 	}
 	return p
 }
 
-func animeWork(typ, key, title string, titles map[int]string, passes ...store.ImportedPass) store.ImportedWork {
-	w := store.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title},
+func animeWork(typ, key, title string, titles map[int]string, passes ...storetest.ImportedPass) storetest.ImportedWork {
+	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title},
 		Hints: store.KeepHints{Key: typ + ":" + key, Anime: true, SeasonTitles: titles}, Passes: passes}
 	for _, p := range passes {
 		w.Seasons = max(w.Seasons, p.Season)
@@ -62,7 +63,7 @@ type animeSetup struct {
 	robin int64
 }
 
-func newAnimeSetup(t *testing.T, works ...store.ImportedWork) *animeSetup {
+func newAnimeSetup(t *testing.T, works ...storetest.ImportedWork) *animeSetup {
 	t.Helper()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
@@ -76,7 +77,7 @@ func newAnimeSetup(t *testing.T, works ...store.ImportedWork) *animeSetup {
 		t.Fatal(err)
 	}
 	for _, w := range works {
-		if _, err := st.AddImported(ctx, alex.ID, w); err != nil {
+		if _, err := storetest.Add(ctx, st, alex.ID, w); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,7 +134,7 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 
 func TestAnimeBatches(t *testing.T) {
 	t.Parallel()
-	var works []store.ImportedWork
+	var works []storetest.ImportedWork
 	for i := range 12 {
 		works = append(works, animeWork("show", fmt.Sprintf("nothing-%d", i), fmt.Sprintf("Nothing %d", i), nil, pass(1, "done", "2020")))
 	}
@@ -232,7 +233,7 @@ func TestAnimeShowToReview(t *testing.T) {
 		animeWork("show", "long-river", "Long River", map[int]string{2: "Kaigan Arc", 3: "Epilogue"},
 			pass(1, "done", "2011"), pass(2, "done", "2013"), pass(3, "done", "2014")),
 		// The list wasn't sure: review, unwalked.
-		func() store.ImportedWork {
+		func() storetest.ImportedWork {
 			w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
 			w.Hints.Uncertain = true
 			return w
@@ -291,7 +292,7 @@ func TestAnimeShowToReview(t *testing.T) {
 
 func TestAnimePickInReview(t *testing.T) {
 	t.Parallel()
-	s := newAnimeSetup(t, func() store.ImportedWork {
+	s := newAnimeSetup(t, func() storetest.ImportedWork {
 		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
 		w.Hints.Uncertain = true
 		return w
@@ -345,7 +346,7 @@ func TestAnimePickInReview(t *testing.T) {
 
 	// A show the lists didn't split into seasons: once walked, the pick
 	// is all there was to decide.
-	s3 := newAnimeSetup(t, func() store.ImportedWork {
+	s3 := newAnimeSetup(t, func() storetest.ImportedWork {
 		w := animeWork("show", "whole", "Star Garden", nil, pass(0, "done", "2020"))
 		w.Hints.Uncertain = true
 		return w
