@@ -164,7 +164,7 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 				break
 			}
 			found, err := src.Search(ctx, mt.Type, q)
-			if provider.Rejected(err) && m.Log != nil {
+			if provider.Rejected(err) {
 				m.Log.Warn("search rejected", "match", mt.ID, "source", src.ID(), "err", err)
 			}
 			if err != nil && !errors.Is(err, provider.ErrNotFound) && !provider.Rejected(err) {
@@ -304,16 +304,14 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 	if err != nil {
 		return res, err
 	}
-	if m.Log != nil {
-		m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
-	}
+	m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
 	if !res.Merged && m.Refresh != nil {
-		if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil && m.Log != nil {
+		if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil {
 			m.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
 		}
 	}
 	if res.NeedsCover && work.CoverURL != "" && m.Refresh != nil && m.Refresh.Covers != nil {
-		if err := m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID()); err != nil && m.Log != nil {
+		if err := m.Refresh.QueueCover(ctx, res.WorkID, work.CoverURL, src.ID()); err != nil {
 			m.Log.Error("queueing cover", "work", res.WorkID, "err", err)
 		}
 	}

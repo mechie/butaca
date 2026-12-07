@@ -229,9 +229,7 @@ func (s *Source) titles(ctx context.Context, ep, id, typ string, c provider.Cand
 	for _, loc := range slices.Sorted(maps.Keys(s.Locales)) {
 		var r result
 		if _, err := s.getIn(ctx, s.Locales[loc], "/"+ep+"/"+id, url.Values{}, fetchTTL, &r); err != nil {
-			if s.Client.Log != nil {
-				s.Client.Log.Warn("tmdb: localized title fetch failed", "lang", s.Locales[loc], "err", err)
-			}
+			s.Client.Log.Warn("tmdb: localized title fetch failed", "lang", s.Locales[loc], "err", err)
 			return nil
 		}
 		if t := r.candidate(typ).Title; t != "" && t != c.Title && (t != c.OriginalTitle || origLang == loc) {
