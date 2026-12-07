@@ -98,6 +98,13 @@ func scanRow(r scanner) (Row, error) {
 	return x, err
 }
 
+// SeasonProgress says whether a show's "n of N seasons" means something:
+// it has seasons, and not only whole-show passes (whose seasons would
+// count as none done).
+func (x Row) SeasonProgress() bool {
+	return x.SeasonsTotal > 0 && (x.SeasonsDone > 0 || !x.WholeShow)
+}
+
 // Filter narrows the library. Zero values don't filter.
 type Filter struct {
 	Types        []string
