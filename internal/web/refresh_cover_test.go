@@ -1,0 +1,118 @@
+package web
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/provider"
+)
+
+// TMDB's image host, answered in this process for every test here:
+// /red.png and /blue.png are pictures, /text.png isn't one, and anything
+// else is missing. Other hosts go out as usual.
+func init() { http.DefaultTransport = imageHost{next: http.DefaultTransport} }
+
+type imageHost struct{ next http.RoundTripper }
+
+func (h imageHost) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "image.tmdb.org" {
+		return h.next.RoundTrip(r)
+	}
+	res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/png"}}, Request: r}
+	switch r.URL.Path {
+	case "/red.png":
+		res.Body = io.NopCloser(bytes.NewReader(pictureOf(color.RGBA{200, 40, 40, 255})))
+	case "/blue.png":
+		res.Body = io.NopCloser(bytes.NewReader(pictureOf(color.RGBA{40, 40, 200, 255})))
+	case "/text.png":
+		res.Body = io.NopCloser(bytes.NewReader([]byte("not a picture")))
+	default:
+		res.StatusCode, res.Body = http.StatusNotFound, http.NoBody
+	}
+	return res, nil
+}
+
+func pictureOf(c color.RGBA) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 200, 300))
+	for i := 0; i < len(img.Pix); i += 4 {
+		copy(img.Pix[i:], []uint8{c.R, c.G, c.B, c.A})
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}
+
+// A refresh's cover replaces the old one only once it has downloaded
+// and differs from it; whichever file loses is deleted, and nothing else.
+func TestRefreshReplacesCover(t *testing.T) {
+	t.Parallel()
+	src := &fakeSource{works: map[string]provider.Work{}}
+	dir := t.TempDir()
+	d := dbtest.Migrated(t)
+	alex := newApp(t, d, withSources(src), withCovers(dir))
+	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
+	cover := func() string {
+		t.Helper()
+		var name string
+		if err := d.QueryRowContext(t.Context(), `SELECT coalesce(cover_path, '') FROM works WHERE external_ids ->> '$.tmdb' = 101`).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	files := func() []string {
+		t.Helper()
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range ents {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	refresh := func(coverURL, want string) {
+		t.Helper()
+		w := fakeWorks["101"]
+		w.CoverURL = coverURL
+		src.works["101"] = w
+		if got := toastOf(t, alex.req(http.MethodPost, entry+"/refresh", url.Values{})); got != want {
+			t.Errorf("refresh with %s: toast %q, want %q", coverURL, got, want)
+		}
+	}
+
+	refresh("https://image.tmdb.org/red.png", "toast.refreshed")
+	red := cover()
+	if red == "" || !slices.Equal(files(), []string{red[:26] + "-t.jpg", red}) {
+		t.Fatalf("after the first cover: %q, files %v", red, files())
+	}
+
+	refresh("https://image.tmdb.org/red.png", "toast.refresh_same")
+	if got := cover(); got != red || len(files()) != 2 {
+		t.Errorf("the same picture again: cover %q (was %q), files %v", got, red, files())
+	}
+
+	for _, broken := range []string{"https://image.tmdb.org/text.png", "https://image.tmdb.org/gone.png"} {
+		refresh(broken, "toast.refresh_same")
+		if got := cover(); got != red || len(files()) != 2 {
+			t.Errorf("%s: cover %q (was %q), files %v", broken, got, red, files())
+		}
+	}
+
+	refresh("https://image.tmdb.org/blue.png", "toast.refreshed")
+	blue := cover()
+	if blue == red || !slices.Contains(files(), blue) || slices.Contains(files(), red) || len(files()) != 2 {
+		t.Errorf("a new picture: cover %q (was %q), files %v", blue, red, files())
+	}
+}
