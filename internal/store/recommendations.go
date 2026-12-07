@@ -20,7 +20,9 @@ type Recommendation struct {
 }
 
 // AddRecommendation records who (names, resolved through aliases) or what
-// (freeText) recommended an entry. Several names make several rows.
+// (freeText) recommended an entry. Several names make several rows; one
+// the entry already has (the same person, or the same text in any case)
+// is skipped.
 func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, names, freeText, note string, date fuzzy.Date) error {
 	people := SplitNames(names)
 	freeText = strings.TrimSpace(freeText)
@@ -36,7 +38,9 @@ func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, na
 			return err
 		}
 		insert := func(person, text any) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO recommendations (entry_id, person_id, free_text, date, note) VALUES (?, ?, ?, ?, ?)`,
+			_, err := tx.ExecContext(ctx, `INSERT INTO recommendations (entry_id, person_id, free_text, date, note)
+				SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM recommendations WHERE entry_id = ?1 AND deleted_at IS NULL
+					AND (person_id = ?2 OR free_text = ?3 COLLATE NOCASE))`,
 				entryID, person, text, date.Null(), nullString(note))
 			return err
 		}

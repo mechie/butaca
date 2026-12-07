@@ -146,10 +146,11 @@ func TestShareRecognized(t *testing.T) {
 	if loc := alexC.post(entry+"/recommendations", form("free_text", "a podcast")); loc != entry {
 		t.Errorf("recommendation went to %s", loc)
 	}
-	// Recommenders picked as chips count with anyone typed in.
+	// Recommenders picked as chips count with anyone typed in; Sam, who
+	// recommended it already, isn't added twice.
 	alexC.post(entry+"/recommendations", form("person", "Sam", "people", "Kit"))
-	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN people p ON p.id = r.person_id WHERE p.name IN ('Sam', 'Kit')`); n != 3 {
-		t.Errorf("%d recommendations by Sam or Kit, want 3", n)
+	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN people p ON p.id = r.person_id WHERE p.name IN ('Sam', 'Kit')`); n != 2 {
+		t.Errorf("%d recommendations by Sam or Kit, want 2", n)
 	}
 	// Started from a share: logged as started, not in the backlog.
 	started := alexC.post("/share", form("source", "tmdb", "type", "show", "id", "201", "then", "start", "person", "Jo"))
@@ -176,8 +177,8 @@ func TestShareRecognized(t *testing.T) {
 		t.Errorf("%d people, want alex's Sam, Jo and Kit and robin's Sam", n)
 	}
 	if n := count(t, d, `SELECT count(*) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id JOIN users u ON u.id = e.user_id
-		WHERE u.auth_subject = ?`, alex); n != 6 {
-		t.Errorf("alex has %d recommendations, want 6", n)
+		WHERE u.auth_subject = ?`, alex); n != 5 {
+		t.Errorf("alex has %d recommendations, want 5", n)
 	}
 
 	// Bad saves are refused.

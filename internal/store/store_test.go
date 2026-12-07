@@ -239,6 +239,11 @@ func TestAliasesAndMerge(t *testing.T) {
 	}
 	check(t, s.AddRecommendation(ctx, u, e, "j", "", "", ""))
 	check(t, s.AddRecommendation(ctx, u, e, "", "a podcast episode", "", "2024"))
+	// The same recommender again, by name or text in any case, is skipped.
+	check(t, s.AddRecommendation(ctx, u, e, "Jordan", "A Podcast Episode", "", ""))
+	if recs := must[[]Recommendation](t)(s.Recommendations(ctx, u, e)); len(recs) != 2 {
+		t.Errorf("recommendations after adding the same again %+v", recs)
+	}
 
 	// Merge a typo'd duplicate into Jordan.
 	dup := must[int64](t)(s.AddPerson(ctx, u, "Jordn"))

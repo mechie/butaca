@@ -413,6 +413,12 @@ func TestPeoplePages(t *testing.T) {
 	c.post(e+"/log", form("status", "done", "finished_y", "2024", "score", "8", "companions", "Sam"))
 	c.post(e+"/recommendations", form("people", "Sam"))
 	c.post(e+"/recommendations", form("free_text", "a podcast episode"))
+	// The same again adds nothing, and says so; the log sheet lists them.
+	w := c.req(http.MethodPost, e+"/recommendations", form("people", "sam", "free_text", "A podcast episode"))
+	if v := toastValues(t, w); v.Get("m") != "toast.recommended_already" || v.Get("t") != "Sam and a podcast episode" {
+		t.Errorf("recommending again: toast %v", v)
+	}
+	contains(t, "log sheet", c.get(e+"/log"), "(already: Sam and a podcast episode)")
 	p := c.post("/people", form("name", "Samm"))
 	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew"))
 	people := c.get("/people")
@@ -433,7 +439,7 @@ func TestPeoplePages(t *testing.T) {
 	contains(t, "merge confirm", c.get(sam+"/merge?from="+from), "Merge Samm into Sam?", "1 pass together moves over",
 		"2 aliases move over", "&#34;Samm&#34; becomes an alias", "Their notes go after Sam&#39;s:", "<em>ferry</em>",
 		`name="from" value="`+from+`"`, `href="`+sam+`" data-leave`)
-	w := c.req(http.MethodPost, sam+"/merge", form("from", from))
+	w = c.req(http.MethodPost, sam+"/merge", form("from", from))
 	if v := toastValues(t, w); v.Get("m") != "toast.merged_person" || v.Get("t") != "Samm" || v.Get("s") != "1 pass" {
 		t.Errorf("merge toast %v", v)
 	}
