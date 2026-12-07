@@ -26,10 +26,10 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
-// Hosts are the image hosts covers may come from. Anything else is
+// allowedHosts are the image hosts covers may come from. Anything else is
 // refused, so data from a provider can't make the server fetch arbitrary
 // URLs.
-var Hosts = map[string]bool{
+var allowedHosts = map[string]bool{
 	"image.tmdb.org":         true,
 	"images.igdb.com":        true,
 	"covers.openlibrary.org": true,
@@ -51,14 +51,14 @@ func allowed(u *url.URL, redirect bool) bool {
 		return false
 	}
 	h := u.Hostname()
-	return Hosts[h] || (redirect && archiveHost(h))
+	return allowedHosts[h] || (redirect && archiveHost(h))
 }
 
-// OpenSources are providers whose covers live on arbitrary hosts (a
+// openSources are providers whose covers live on arbitrary hosts (a
 // podcast's artwork is wherever its feed says). Their covers may come from
 // any https host, but only over connections to public IP addresses, so a
 // feed can't point Butaca at the tailnet, the LAN or the host itself.
-var OpenSources = map[string]bool{"podcastindex": true}
+var openSources = map[string]bool{"podcastindex": true}
 
 // publicIP reports whether ip is on the public internet: not loopback,
 // private, link-local, multicast, unspecified, or CGNAT (100.64.0.0/10,
@@ -181,7 +181,7 @@ func checkOpenRedirect(req *http.Request, via []*http.Request) error {
 }
 
 // Download fetches rawURL and saves it under a new name, which it returns.
-// source is the provider the URL came from (see OpenSources).
+// source is the provider the URL came from (see openSources).
 func (s *Store) Download(ctx context.Context, rawURL, source string) (string, error) {
 	ctx, release, err := s.takeSlot(ctx)
 	if err != nil {
@@ -236,7 +236,7 @@ func (s *Store) fetch(ctx context.Context, rawURL, source string) (body []byte, 
 	if err == nil && u.Scheme == "http" {
 		u.Scheme = "https"
 	}
-	open := OpenSources[source]
+	open := openSources[source]
 	if err != nil || u.Scheme != "https" || (!open && !allowed(u, false)) {
 		return nil, done, fmt.Errorf("%w: %q", ErrHost, rawURL)
 	}

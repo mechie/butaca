@@ -82,8 +82,6 @@ func (n *Nightly) Tick(ctx context.Context) {
 	n.next = n.nextAfter(now)
 }
 
-func (n *Nightly) Next() time.Time { return n.next }
-
 func (n *Nightly) run(ctx context.Context, now time.Time) {
 	path, err := db.Snapshot(ctx, n.DB, n.Dir, now)
 	if err != nil {

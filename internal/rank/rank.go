@@ -26,9 +26,6 @@ func Between(a, b string) (string, error) {
 	return midpoint(a, b), nil
 }
 
-// First is the key for the only item of an empty list.
-func First() string { return midpoint("", "") }
-
 func valid(k string) bool {
 	if strings.HasSuffix(k, "0") {
 		return false

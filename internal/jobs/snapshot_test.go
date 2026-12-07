@@ -46,8 +46,8 @@ func TestNightly(t *testing.T) {
 	if got := count(t, n); got != 1 {
 		t.Fatalf("no catch-up snapshot at start: %d", got)
 	}
-	if want := time.Date(2026, 10, 25, 3, 30, 0, 0, time.UTC); !n.Next().Equal(want) {
-		t.Errorf("next %v, want %v", n.Next(), want)
+	if want := time.Date(2026, 10, 25, 3, 30, 0, 0, time.UTC); !n.next.Equal(want) {
+		t.Errorf("next %v, want %v", n.next, want)
 	}
 
 	// Restarting soon after doesn't take another.
@@ -84,8 +84,8 @@ func TestNightlyAfterSleep(t *testing.T) {
 	if got := count(t, n); got != 2 {
 		t.Errorf("%d snapshots, want 2", got)
 	}
-	if want := time.Date(2026, 10, 28, 3, 30, 0, 0, time.UTC); !n.Next().Equal(want) {
-		t.Errorf("next %v, want %v", n.Next(), want)
+	if want := time.Date(2026, 10, 28, 3, 30, 0, 0, time.UTC); !n.next.Equal(want) {
+		t.Errorf("next %v, want %v", n.next, want)
 	}
 }
 
