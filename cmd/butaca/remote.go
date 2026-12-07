@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -13,14 +14,20 @@ import (
 	"github.com/mechie/butaca/internal/remote"
 )
 
-// remoteMCP is the remote MCP endpoint's setup, when BUTACA_MCP_ADDR is set.
+// remoteMCP is the remote MCP endpoint, when BUTACA_MCP_ADDR is set. Its
+// methods do nothing on a nil one, so serve needn't ask whether it is on.
 type remoteMCP struct {
 	auth     *oauth.Server
 	readOnly *sql.DB // the tools' connection, as for butaca mcp
+	addr     string
+	ln       net.Listener
+	srv      *http.Server
+	log      *slog.Logger
 }
 
-// remoteSetup returns the remote MCP setup, or nil when it is off.
-func remoteSetup(ctx context.Context, cfg config, d *sql.DB, log *slog.Logger) (*remoteMCP, error) {
+// remoteSetup opens the remote MCP endpoint's database connection and
+// listener, or returns nil when it is off.
+func remoteSetup(ctx context.Context, cfg config, d *sql.DB, ids *pid.Codec, log *slog.Logger) (*remoteMCP, error) {
 	if cfg.MCPAddr == "" {
 		return nil, nil
 	}
@@ -38,7 +45,26 @@ func remoteSetup(ctx context.Context, cfg config, d *sql.DB, log *slog.Logger) (
 	if err != nil {
 		return nil, err
 	}
-	return &remoteMCP{auth: auth, readOnly: ro}, nil
+	ln, err := listen(cfg.MCPAddr)
+	if err != nil {
+		ro.Close()
+		return nil, err
+	}
+	return &remoteMCP{auth: auth, readOnly: ro, addr: cfg.MCPAddr, ln: ln, srv: publicServer(auth, ro, ids, log), log: log}, nil
+}
+
+// publicServer is the public listener's HTTP server: tight timeouts and small
+// headers, since anyone on the internet can reach it.
+func publicServer(auth *oauth.Server, ro *sql.DB, ids *pid.Codec, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           remote.Handler(remote.Config{OAuth: auth, DB: ro, IDs: ids, Version: version, Log: log}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      40 * time.Second, // a call may wait 15 s for a slot, then run 10 s
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
 }
 
 // authServer is nil when remote MCP is off, for web.Config.
@@ -49,16 +75,27 @@ func (r *remoteMCP) authServer() *oauth.Server {
 	return r.auth
 }
 
-// server is the public listener's HTTP server: tight timeouts and small
-// headers, since anyone on the internet can reach it.
-func (r *remoteMCP) server(log *slog.Logger, ids *pid.Codec) *http.Server {
-	return &http.Server{
-		Handler:           remote.Handler(remote.Config{OAuth: r.auth, DB: r.readOnly, IDs: ids, Version: version, Log: log}),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      40 * time.Second, // a call may wait 15 s for a slot, then run 10 s
-		IdleTimeout:       time.Minute,
-		MaxHeaderBytes:    16 << 10,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+// start serves on the listener, sending to errc when serving stops.
+func (r *remoteMCP) start(errc chan<- error) {
+	if r == nil {
+		return
 	}
+	go func() { errc <- r.srv.Serve(r.ln) }()
+	r.log.Info("remote MCP listening", "addr", r.addr, "url", r.auth.Resource())
+}
+
+func (r *remoteMCP) shutdown(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	return r.srv.Shutdown(ctx)
+}
+
+// close releases what remoteSetup opened, whether or not it started.
+func (r *remoteMCP) close() {
+	if r == nil {
+		return
+	}
+	r.ln.Close()
+	r.readOnly.Close()
 }
