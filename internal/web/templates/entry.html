@@ -33,7 +33,7 @@
     <rect width="1" height="1" fill="url(#hero-tint)"/><rect class="wash" width="1" height="1"/>
   </svg>
   <header class="item">
-    {{with $e.Work.CoverPath}}<img class="cover" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}{{template "ph" dict "Class" "cover" "Type" $e.Work.Type "Title" $e.Work.Shown}}{{end}}
+    {{template "cover" dict "Class" "cover" "Path" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
       <h1>{{$e.Work.Shown}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}

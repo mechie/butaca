@@ -37,8 +37,14 @@ Title (picks the shade) */}}
 {{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
 
 {{/* A search result's picture over its placeholder, which shows when the
-   picture can't be had (/add/thumb then sends a transparent one). */}}
-{{define "pic"}}<span class="thumb pic">{{template "ph" dict "Class" "" "Type" .Type "Title" .Title}}<img src="{{.Src}}" alt="" loading="lazy" width="160" height="240"></span>{{end}}
+   picture can't be had (/add/thumb then sends a transparent one), or just
+   the placeholder without a Src. dict: Src, Type, Title */}}
+{{define "pic"}}{{if .Src}}<span class="thumb pic">{{template "ph" dict "Class" "" "Type" .Type "Title" .Title}}<img src="{{.Src}}" alt="" loading="lazy" width="160" height="240"></span>
+{{- else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}{{end}}
+
+{{/* A cover at its own size, for a page about one title: the image
+   with its dimensions, or a blank ticket. dict: Class, Path, Type, Title */}}
+{{define "cover"}}{{with .Path}}<img class="{{$.Class}}" src="/covers/{{.}}"{{with coverSize .}} width="{{.W}}" height="{{.H}}"{{end}} alt="">{{else}}{{template "ph" dict "Class" .Class "Type" .Type "Title" .Title}}{{end}}{{end}}
 
 {{/* A collection's kind, or the provider a shared one (always a series)
    comes from, and the user's progress through it. */}}
@@ -89,6 +95,10 @@ back to its list over its name. dict: URL, Label, Name. */}}
   <h1>{{.Name}}</h1>
 </div>
 {{end}}
+
+{{/* The heading of a page below an entry's: back to it, and the page's
+   title. Takes the page, whose Data has the Entry. */}}
+{{define "entry_heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
 
 {{/* A list of library rows. */}}
 {{define "rows"}}
@@ -319,6 +329,17 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+{{/* A search result's preview at the top of its sheet: picture, title,
+   what else is known and its overview. */}}
+{{define "result_head"}}<div class="sheet-head">
+  {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
+  <div>
+    <h2>{{.Title}}</h2>
+    <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
+  </div>
+</div>
+{{with .Overview}}<p class="overview">{{.}}</p>{{end}}{{end}}
+
 {{/* The sheet that adds a title found elsewhere, on Add's search results
    and on a shared collection's works not in the library: its cover, what
    it is, and the buttons that add it and say what comes next. dict: R (a
@@ -328,14 +349,7 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 <div class="panel">
   <span class="grab" aria-hidden="true"></span>
   <div class="panel-body preview">
-    <div class="sheet-head">
-      {{if .Thumb}}{{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}{{else}}{{template "ph" dict "Class" "thumb" "Type" .Type "Title" .Title}}{{end}}
-      <div>
-        <h2>{{.Title}}</h2>
-        <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
-      </div>
-    </div>
-    {{with .Overview}}<p class="overview">{{.}}</p>{{end}}
+    {{template "result_head" .}}
     {{if not .EntryID}}{{with .Likely}}<p class="notice"><a href="/entries/{{pid .ID}}">{{t "add.likely_have" .Work.Shown}}</a></p>{{end}}{{end}}
     {{if $shared}}
     <a class="button primary" href="/share?source={{.Source}}&amp;type={{.Type}}&amp;id={{.ID}}&amp;url={{$shared}}">{{t "share.pick"}}</a>

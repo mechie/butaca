@@ -39,24 +39,7 @@
 <section>
   <div class="section-head"><h2>{{t "inbox.new_in_series"}}</h2>{{template "inbox_more" dict "N" (index $all "Series") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
   <ul class="rows">
-    {{range .}}{{$e := .Next}}
-    <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
-      <span class="row-main">
-        <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
-        <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{t "inbox.series_out" (date $e.Release)}}{{with .More}} · {{tn "inbox.series_more" .}}{{end}} · {{.Name}}</span>
-      </span>
-      <div class="actions">
-        <form method="post" action="/inbox/series/{{pid $e.WorkID}}/track">
-          <input type="hidden" name="show" value="{{$d.Filter}}">
-          <button class="small primary" name="then" value="start">{{t "inbox.series_start"}}</button>
-          <button class="small" name="then" value="done">{{t "inbox.series_done"}}</button>
-          <button class="small" name="then" value="backlog">{{t "inbox.backlog"}}</button>
-        </form>
-        {{template "series_actions" dict "Collection" .CollectionID "Show" $d.Filter}}
-      </div>
-    </li>
-    {{end}}
+    {{range .}}{{template "series_row" dict "Row" . "Show" $d.Filter}}{{end}}
   </ul>
 </section>
 {{end}}
@@ -106,22 +89,7 @@
       <div class="actions">{{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter}}</div>
     </li>
     {{end}}
-    {{range $d.SeriesComing}}{{$e := .Next}}
-    <li class="row">
-      {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
-      <span class="row-main">
-        <a class="title" href="/collections/{{pid .CollectionID}}">{{$e.Title}}</a>
-        <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}} · {{.Name}}</span>
-      </span>
-      <div class="actions">
-        <form method="post" action="/inbox/series/{{pid $e.WorkID}}/track">
-          <input type="hidden" name="show" value="{{$d.Filter}}">
-          <button class="small" name="then" value="backlog">{{t "inbox.backlog"}}</button>
-        </form>
-        {{template "series_actions" dict "Collection" .CollectionID "Show" $d.Filter}}
-      </div>
-    </li>
-    {{end}}
+    {{range $d.SeriesComing}}{{template "series_row" dict "Row" . "Show" $d.Filter "Coming" true}}{{end}}
   </ul>
 </section>
 {{end}}
@@ -139,6 +107,30 @@
   <input type="hidden" name="show" value="{{.Show}}">
   <button class="small">{{t "inbox.skip"}}</button>
 </form>
+{{end}}
+
+{{/* A followed series' next entry in the inbox: out, to start, finish or
+   put on the backlog, or Coming, only to put on the backlog. dict: Row (a
+   seriesRow), Show, Coming */}}
+{{define "series_row"}}{{$e := .Row.Next}}
+<li class="row">
+  {{template "thumb" dict "Cover" $e.Cover "Type" $e.Type "Title" $e.Title}}
+  <span class="row-main">
+    <a class="title" href="/collections/{{pid .Row.CollectionID}}">{{$e.Title}}</a>
+    <span class="meta">{{with $e.Number}}{{t "collections.number" .}} · {{end}}
+      {{- if .Coming}}{{with $e.Release}}{{t "inbox.series_coming" (date .)}}{{else}}{{t "inbox.series_announced"}}{{end}}
+      {{- else}}{{t "inbox.series_out" (date $e.Release)}}{{with .Row.More}} · {{tn "inbox.series_more" .}}{{end}}{{end}} · {{.Row.Name}}</span>
+  </span>
+  <div class="actions">
+    <form method="post" action="/inbox/series/{{pid $e.WorkID}}/track">
+      <input type="hidden" name="show" value="{{.Show}}">
+      {{if not .Coming}}<button class="small primary" name="then" value="start">{{t "inbox.series_start"}}</button>
+      <button class="small" name="then" value="done">{{t "inbox.series_done"}}</button>
+      {{end}}<button class="small" name="then" value="backlog">{{t "inbox.backlog"}}</button>
+    </form>
+    {{template "series_actions" dict "Collection" .Row.CollectionID "Show" .Show}}
+  </div>
+</li>
 {{end}}
 
 {{/* A series' Skip and Stop following in the inbox. dict: Collection, Show */}}
