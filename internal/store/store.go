@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // Store is the data layer over an open database.
@@ -46,7 +48,7 @@ func checkNotes(notes string) error {
 const nowSQL = `strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
 
 // tsLayout formats a time as the database's UTC timestamps.
-const tsLayout = "2006-01-02T15:04:05Z"
+const tsLayout = db.TimeLayout
 
 var (
 	WorkTypes   = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}

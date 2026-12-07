@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/mechie/butaca/internal/db"
 )
 
 // Errors a Client returns besides network and decoding errors.
@@ -444,13 +446,11 @@ type Cache struct {
 	DB *sql.DB
 }
 
-const tsLayout = "2006-01-02T15:04:05Z"
-
 // Get returns a live cached body.
 func (c *Cache) Get(ctx context.Context, provider, key string, now time.Time) ([]byte, bool, error) {
 	var body []byte
 	err := c.DB.QueryRowContext(ctx, `SELECT body FROM provider_cache WHERE provider = ? AND key = ? AND expires_at > ?`,
-		provider, key, now.UTC().Format(tsLayout)).Scan(&body)
+		provider, key, db.Time(now)).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -461,12 +461,12 @@ func (c *Cache) Get(ctx context.Context, provider, key string, now time.Time) ([
 func (c *Cache) Put(ctx context.Context, provider, key string, body []byte, now time.Time, ttl time.Duration) error {
 	_, err := c.DB.ExecContext(ctx, `INSERT INTO provider_cache (provider, key, body, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (provider, key) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at, expires_at = excluded.expires_at`,
-		provider, key, body, now.UTC().Format(tsLayout), now.Add(ttl).UTC().Format(tsLayout))
+		provider, key, body, db.Time(now), db.Time(now.Add(ttl)))
 	return err
 }
 
 func (c *Cache) Prune(ctx context.Context, now time.Time) (int64, error) {
-	res, err := c.DB.ExecContext(ctx, `DELETE FROM provider_cache WHERE expires_at <= ?`, now.UTC().Format(tsLayout))
+	res, err := c.DB.ExecContext(ctx, `DELETE FROM provider_cache WHERE expires_at <= ?`, db.Time(now))
 	if err != nil {
 		return 0, err
 	}
@@ -491,7 +491,7 @@ type State struct {
 func (s *State) Get(ctx context.Context, provider, key string, now time.Time) (string, bool, error) {
 	var v string
 	err := s.DB.QueryRowContext(ctx, `SELECT value FROM provider_state WHERE provider = ? AND key = ?
-		AND (expires_at IS NULL OR expires_at > ?)`, provider, key, now.UTC().Format(tsLayout)).Scan(&v)
+		AND (expires_at IS NULL OR expires_at > ?)`, provider, key, db.Time(now)).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -502,7 +502,7 @@ func (s *State) Get(ctx context.Context, provider, key string, now time.Time) (s
 func (s *State) Set(ctx context.Context, provider, key, value string, expires time.Time) error {
 	var exp any
 	if !expires.IsZero() {
-		exp = expires.UTC().Format(tsLayout)
+		exp = db.Time(expires)
 	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO provider_state (provider, key, value, expires_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT (provider, key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
