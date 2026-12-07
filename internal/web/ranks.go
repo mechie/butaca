@@ -108,8 +108,13 @@ func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if r.PostFormValue("before") != "" {
-		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, s.formID(r.PostForm, "before"))
+	if b := r.PostFormValue("before"); b != "" {
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, before)
 	} else {
 		err = s.store.MoveInRanking(r.Context(), userID(r), year, typ, id, r.PostFormValue("move"))
 	}

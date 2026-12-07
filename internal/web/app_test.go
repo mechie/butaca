@@ -356,6 +356,13 @@ func TestBacklogPage(t *testing.T) {
 	if got != "Quiet Valley</a>,Hollow Lanterns</a>,Starfall Tactics</a>" {
 		t.Errorf("after drop %s", got)
 	}
+	// A before that isn't an entry is a 404, not a move to the bottom.
+	if w := c.req(http.MethodPost, a+"/move", form("before", "nonsense", "js", "1")); w.Code != http.StatusNotFound {
+		t.Errorf("drop above nonsense: %d", w.Code)
+	}
+	if again := strings.Join(order(), ","); again != got {
+		t.Errorf("drop above nonsense moved: %s", again)
+	}
 	contains(t, "drag markup", c.get("/backlog?type=game"), "data-reorder", `data-id="`)
 
 	// The type strip: only types with something waiting, with counts,

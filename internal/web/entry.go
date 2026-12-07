@@ -341,9 +341,14 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if r.PostFormValue("before") != "" {
+	if b := r.PostFormValue("before"); b != "" {
 		// A drag and drop (app.js): above that entry.
-		err = s.store.PlaceBacklog(r.Context(), userID(r), id, s.formID(r.PostForm, "before"))
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, before)
 	} else {
 		// Up and down step over the rows the page shows: one type's, or all.
 		typ := r.PostFormValue("type")

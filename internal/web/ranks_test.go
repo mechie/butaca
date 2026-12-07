@@ -63,6 +63,12 @@ func TestYearRanking(t *testing.T) {
 	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {
 		t.Errorf("dropped: %s", got)
 	}
+	if w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", "nonsense", "js", "1")); w.Code != http.StatusNotFound {
+		t.Errorf("drop above nonsense: %d", w.Code)
+	}
+	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {
+		t.Errorf("drop above nonsense moved: %s", got)
+	}
 	contains(t, "drag markup", c.get(page), "data-reorder", `data-move="`+page+"/"+ids["Amber Lines"]+`/move"`)
 
 	// The year in review's best is the ranking's first.
