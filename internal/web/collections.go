@@ -255,9 +255,17 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collectionFollow(w http.ResponseWriter, r *http.Request) {
+	follow := r.PostForm.Get("follow") == "1"
 	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.FollowSeries(ctx, u, id, r.PostForm.Get("follow") == "1")
+		return s.store.FollowSeries(ctx, u, id, follow)
 	}); ok {
+		if c, _, err := s.store.Collection(r.Context(), userID(r), id); err == nil {
+			msg := "toast.unfollowed"
+			if follow {
+				msg = "toast.followed"
+			}
+			s.setToast(w, toast{Msg: msg, Title: c.Name})
+		}
 		seeOther(w, r, s.collectionURL(id))
 	}
 }

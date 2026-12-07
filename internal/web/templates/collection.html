@@ -46,9 +46,15 @@
 </ol>
 {{with .Data.SourceURL}}<p><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" $c.Source))}}</a></p>{{end}}
 {{if $c.Series}}
-<form method="post" action="{{$here}}/follow" class="stack">
-  {{if $c.Muted}}<p class="muted">{{t "collections.muted"}}</p>{{end}}
-  <div class="actions"><button class="small" name="follow" value="{{if $c.Muted}}1{{else}}0{{end}}">{{if $c.Muted}}{{t "collections.follow"}}{{else}}{{t "inbox.unfollow"}}{{end}}</button></div>
+<form method="post" action="{{$here}}/follow" class="stack" data-autosave>
+  <fieldset class="seg-row">
+    <legend>{{t "collections.news"}}</legend>
+    <span class="seg">
+      <label><input type="radio" name="follow" value="1"{{if not $c.Muted}} checked{{end}}><span>{{t "collections.following"}}</span></label>
+      <label><input type="radio" name="follow" value="0"{{if $c.Muted}} checked{{end}}><span>{{t "collections.muted"}}</span></label>
+    </span>
+  </fieldset>
+  <div class="actions"><button class="small" data-save>{{t "action.save"}}</button></div>
 </form>
 {{end}}
 {{if not $c.Shared}}

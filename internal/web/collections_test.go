@@ -135,7 +135,7 @@ func TestInboxSeries(t *testing.T) {
 	c.post("/inbox/series/"+c.id(salt.CollectionID)+"/unfollow", form())
 	contains(t, "emptied", c.get("/inbox"), "Nothing new")
 	coll := "/collections/" + c.id(salt.CollectionID)
-	contains(t, "unfollowed page", c.get(coll), "Not following", `name="follow" value="1"`)
+	contains(t, "unfollowed page", c.get(coll), `name="follow" value="0" checked`, "Not following", "Following")
 	c.post(coll+"/follow", form("follow", "1"))
 	contains(t, "followed again", c.get("/inbox"), "Salt Seas")
 	if w := c.req(http.MethodPost, "/inbox/series/"+c.id(salt.CollectionID+100)+"/skip", url.Values{}); w.Code != http.StatusNotFound {
