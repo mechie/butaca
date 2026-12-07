@@ -33,6 +33,12 @@
     }
   }
   var root = document.documentElement;
+  // Line icons drawn here; the paths are icons.go's.
+  var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
+  var lens = '<circle cx="11" cy="11" r="6.5"/>';
+  var icon = function (d, lead) {
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (lead || "") + '<path d="' + d + '"/></svg>';
+  };
   var each = function (list, f) {
     Array.prototype.slice.call(list).forEach(f);
   };
@@ -181,7 +187,7 @@
       b.className = "strip-arrow " + dir;
       b.tabIndex = -1;
       b.setAttribute("aria-hidden", "true");
-      b.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="' + (dir === "prev" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg>';
+      b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
       b.addEventListener("click", function () {
         strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
       });
@@ -460,7 +466,7 @@
       close.type = "button";
       close.className = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
-      close.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+      close.innerHTML = icon(paths.close);
       var body = document.createElement("div");
       body.className = "sheet-body";
       each(main.childNodes, function (n) {
@@ -1004,9 +1010,6 @@
     anchor.classList.add("people-anchor");
     anchor.appendChild(pop);
 
-    var svg = function (d) {
-      return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
-    };
     var sync = function () {
       if (!anchor.classList.contains("field-chip")) input.placeholder = chosen.length ? "" : placeholder;
     };
@@ -1035,7 +1038,7 @@
         x.type = "button";
         x.className = "x";
         x.setAttribute("aria-label", list.dataset.remove.replace("{}", c.name));
-        x.innerHTML = svg("M6 6l12 12M18 6 6 18");
+        x.innerHTML = icon(paths.close);
         x.addEventListener("click", function () {
           chosen.splice(i, 1);
           drawChips();
@@ -1107,7 +1110,7 @@
         el.setAttribute("aria-selected", String(i === active));
         el.className = o.isNew ? "make" : "";
         if (o.isNew) {
-          el.innerHTML = svg("M12 5v14M5 12h14");
+          el.innerHTML = icon(paths.plus);
           el.appendChild(document.createTextNode(list.dataset.add.replace("{}", o.label)));
         } else {
           var who = document.createElement("span");
@@ -1340,11 +1343,11 @@
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", d.title);
-      box.innerHTML = '<span class="grab"></span><button type="button" class="close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
+      box.innerHTML = '<span class="grab"></span><button type="button" class="close">' + icon(paths.close) + '</button>' +
         '<div class="sheet-body"><h2></h2><canvas tabindex="0"></canvas><div class="zoom">' +
-        '<button type="button" data-z="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M16 16l4 4"/></svg></button>' +
+        '<button type="button" data-z="-1">' + icon("M8 11h6M16 16l4 4", lens) + '</button>' +
         '<input type="range" min="1" max="4" step="0.01" value="1">' +
-        '<button type="button" data-z="1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M8 11h6M11 8v6M16 16l4 4"/></svg></button></div></div>' +
+        '<button type="button" data-z="1">' + icon("M8 11h6M11 8v6M16 16l4 4", lens) + '</button></div></div>' +
         '<div class="panel-foot"><button type="button" class="link alt"></button><button type="button" class="primary"></button></div>';
       var close = box.querySelector(".close"), canvas = box.querySelector("canvas"), range = box.querySelector("input");
       var alt = box.querySelector(".alt"), done = box.querySelector(".primary");
