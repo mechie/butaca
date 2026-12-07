@@ -82,6 +82,7 @@ func runJobs(t *testing.T, r *jobs.Runner) {
 }
 
 func TestSteamSettings(t *testing.T) {
+	t.Parallel()
 	c, _, r, owned := newSteamClient(t, true)
 	page := c.get("/settings")
 	contains(t, "settings", page, `action="/settings/steam"`, `name="steam_id"`)
@@ -118,6 +119,7 @@ func TestSteamSettings(t *testing.T) {
 }
 
 func TestSteamDisabled(t *testing.T) {
+	t.Parallel()
 	c, _, _, _ := newSteamClient(t, false)
 	page := c.get("/settings")
 	lacks(t, "settings without a key", page, `name="steam_id"`)
@@ -130,6 +132,7 @@ func TestSteamDisabled(t *testing.T) {
 }
 
 func TestSteamInbox(t *testing.T) {
+	t.Parallel()
 	c, robin, r, _ := newSteamClient(t, true)
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)

@@ -89,6 +89,7 @@ func newCatalogClient(t *testing.T, src *fakeSource) (*client, *client, *sql.DB)
 }
 
 func TestSearchAndAdd(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{}
 	alexC, robin, d := newCatalogClient(t, src)
 
@@ -156,6 +157,7 @@ func TestSearchAndAdd(t *testing.T) {
 // on the add page and sees TMDB's Catalan title everywhere but in edit
 // forms; one in English sees the canonical title.
 func TestCatalanTitles(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{}
 	alexC, _, _ := newCatalogClient(t, src)
 	ca := *alexC
@@ -193,6 +195,7 @@ func TestCatalanTitles(t *testing.T) {
 // its scores compare against the import's titles, then shows the results
 // with their Catalan titles to a viewer in Catalan.
 func TestReviewSearchInCatalan(t *testing.T) {
+	t.Parallel()
 	alexC, _, st, alexID := reviewSetup(t)
 	ca, en := *alexC, *alexC
 	ca.lang, en.lang = "ca", "en"
@@ -235,6 +238,7 @@ func (l *listSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 // results, and one failing leaves the rest's. Each result links to its
 // page at its provider.
 func TestSearchSources(t *testing.T) {
+	t.Parallel()
 	tmdb := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"},
 		{Source: "tmdb", ID: "102", Type: "movie", Title: "Northbound Again"},
@@ -278,6 +282,7 @@ func TestSearchSources(t *testing.T) {
 }
 
 func TestLikelyEntry(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	ani := &listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "1", Type: "movie", Title: "Paper Moons", ReleaseDate: "2022"},
@@ -326,6 +331,7 @@ func (l *slowSource) Search(ctx context.Context, typ, query string) ([]provider.
 }
 
 func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	fast := &listSource{id: "tmdb", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}

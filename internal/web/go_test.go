@@ -9,6 +9,7 @@ import (
 // A form app.js sent is told where to go rather than redirected, and
 // never off the site.
 func TestGoHeader(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ method, header, to, wantGo, wantLoc string }{
 		{http.MethodPost, "1", "/entries/x#watches", "/entries/x#watches", ""},
 		{http.MethodPost, "1", "//evil.example", "/", ""},

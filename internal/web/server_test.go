@@ -71,6 +71,7 @@ func body(w *httptest.ResponseRecorder) string {
 const alex = "alex@example.com"
 
 func TestIdentity(t *testing.T) {
+	t.Parallel()
 	h, logs := newTest(t, alex, " sam@github ")
 	cases := []struct {
 		name  string
@@ -98,6 +99,7 @@ func TestIdentity(t *testing.T) {
 }
 
 func TestEmptyAllowListRefusesEveryone(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t)
 	if got := do(h, req{path: "/", hdr: map[string]string{loginHeader: alex}}).Code; got != http.StatusForbidden {
 		t.Errorf("got %d", got)
@@ -105,6 +107,7 @@ func TestEmptyAllowListRefusesEveryone(t *testing.T) {
 }
 
 func TestIndexShowsIdentity(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t, alex)
 	w := do(h, req{path: "/settings", hdr: map[string]string{
 		loginHeader: alex,
@@ -122,6 +125,7 @@ func TestIndexShowsIdentity(t *testing.T) {
 }
 
 func TestIndexEscapesName(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t, alex)
 	b := body(do(h, req{path: "/", hdr: map[string]string{loginHeader: alex, nameHeader: "<script>x</script>"}}))
 	if strings.Contains(b, "<script>") {
@@ -130,6 +134,7 @@ func TestIndexEscapesName(t *testing.T) {
 }
 
 func TestHealthz(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t) // no logins allowed: healthz must not need one
 	w := do(h, req{path: "/healthz"})
 	if w.Code != http.StatusOK || body(w) != "ok\n" {
@@ -138,6 +143,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestHealthzDatabaseDown(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "butaca.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +156,7 @@ func TestHealthzDatabaseDown(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t, alex)
 	for _, r := range []req{
 		{path: "/", hdr: map[string]string{loginHeader: alex}},
@@ -172,6 +179,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestStaticNeedsIdentity(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t, alex)
 	if got := do(h, req{path: "/static/app.css"}).Code; got != http.StatusForbidden {
 		t.Errorf("without identity: %d", got)
@@ -183,6 +191,7 @@ func TestStaticNeedsIdentity(t *testing.T) {
 }
 
 func TestCrossOriginProtection(t *testing.T) {
+	t.Parallel()
 	h, _ := newTest(t, alex)
 	cases := []struct {
 		name string
@@ -203,6 +212,7 @@ func TestCrossOriginProtection(t *testing.T) {
 }
 
 func TestLogsOnlyLogin(t *testing.T) {
+	t.Parallel()
 	h, logs := newTest(t, alex)
 	do(h, req{path: "/?q=secret-query", hdr: map[string]string{
 		loginHeader:     alex,
@@ -221,6 +231,7 @@ func TestLogsOnlyLogin(t *testing.T) {
 }
 
 func TestSeeOtherStaysOnSite(t *testing.T) {
+	t.Parallel()
 	for to, want := range map[string]string{
 		"/entries/7?edit=1":     "/entries/7?edit=1",
 		"/settings#steam":       "/settings#steam",
@@ -241,6 +252,7 @@ func TestSeeOtherStaysOnSite(t *testing.T) {
 // A failure inside the app logs its cause and shows the browser only the
 // 500 page: no SQL, paths or other internals.
 func TestServerErrorHidesCause(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&logs, nil))

@@ -68,6 +68,7 @@ func newImagesClient(t *testing.T) (*client, *client, string) {
 var imageSrc = regexp.MustCompile(`src="/(covers|photos)/([a-z2-7]{26}\.jpg)"`)
 
 func TestCustomCover(t *testing.T) {
+	t.Parallel()
 	alex, robin, dir := newImagesClient(t)
 	entry := alex.post("/add", form("type", "live_event", "title", "Moonlight Fair", "then", "none"))
 	page := alex.get(entry + "/edit")
@@ -123,6 +124,7 @@ func TestCustomCover(t *testing.T) {
 }
 
 func TestPersonPhoto(t *testing.T) {
+	t.Parallel()
 	alex, robin, dir := newImagesClient(t)
 	person := alex.post("/people", form("name", "Jo"))
 	page := alex.get(person + "?edit=1")

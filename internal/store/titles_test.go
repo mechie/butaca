@@ -17,6 +17,7 @@ func workTitles(t *testing.T, s *Store, workID int64) sql.NullString {
 }
 
 func TestCatalogFrom(t *testing.T) {
+	t.Parallel()
 	w := &provider.Work{
 		Candidate:   provider.Candidate{Title: "Paper Moons", OriginalTitle: "Lunas de Papel", ReleaseDate: "2022-04-01"},
 		ExternalIDs: map[string]any{"tmdb": 201}, Raw: []byte(`{"id":201}`),
@@ -35,6 +36,7 @@ func TestCatalogFrom(t *testing.T) {
 // sees, sorts and finds by; an English one sees the canonical title, and
 // finds the work by either.
 func TestLocalizedTitles(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	alex := user(t, s, "alex@example.com")
 	en := t.Context()
@@ -172,6 +174,7 @@ func TestLocalizedTitles(t *testing.T) {
 }
 
 func TestAcceptMatchTitles(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")
@@ -211,6 +214,7 @@ func TestAcceptMatchTitles(t *testing.T) {
 // TestShownTitleSQL: the localized expression only for a supported,
 // non-default language.
 func TestShownTitleSQL(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for lang, want := range map[string]string{
 		"":                           "w.title",

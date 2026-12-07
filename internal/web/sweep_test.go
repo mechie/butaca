@@ -610,6 +610,7 @@ func (f *sweepFixture) leaked(w *httptest.ResponseRecorder) []string {
 }
 
 func TestRouteSweep(t *testing.T) {
+	t.Parallel()
 	f := loadSweepFixture(t)
 
 	// Every registered route is in the table, and only those.

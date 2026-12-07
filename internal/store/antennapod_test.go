@@ -38,6 +38,7 @@ func podcastYears(t *testing.T, s *Store, userID int64, year int) map[string]boo
 }
 
 func TestImportAntennaPod(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

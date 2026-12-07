@@ -7,6 +7,7 @@ import (
 )
 
 func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex")).ID
@@ -85,6 +86,7 @@ func TestRepeatMarkOnlyWithoutEarlierPass(t *testing.T) {
 }
 
 func TestStoredRepeatMarkAfterEarlierPassReadsUnmarked(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex")).ID

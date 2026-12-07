@@ -89,6 +89,7 @@ func matchID(t *testing.T, st *store.Store, userID int64, key string) int64 {
 }
 
 func TestReviewQueue(t *testing.T) {
+	t.Parallel()
 	alexC, robin, st, alexID := reviewSetup(t)
 
 	// Northbound matched on its own and Paper Moons by a pick; Iron
@@ -169,6 +170,7 @@ func TestReviewQueue(t *testing.T) {
 }
 
 func TestTypeChangeSearchesAgain(t *testing.T) {
+	t.Parallel()
 	c, _, st, u := reviewSetup(t)
 	ctx := t.Context()
 	inReview, err := st.Matches(ctx, u, store.MatchReview, 100)

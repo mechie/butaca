@@ -16,6 +16,7 @@ func appIDs(gs []SteamGame) []int64 {
 }
 
 func TestSteamID(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	a, b := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -39,6 +40,7 @@ func TestSteamID(t *testing.T) {
 }
 
 func TestSteamInbox(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -131,6 +133,7 @@ func TestSteamInbox(t *testing.T) {
 }
 
 func TestSyncSteamHours(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

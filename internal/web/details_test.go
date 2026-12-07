@@ -9,6 +9,7 @@ import (
 )
 
 func TestSeasonsOf(t *testing.T) {
+	t.Parallel()
 	works := []store.Work{
 		{ID: 1, ReleaseDate: "2020"}, {ID: 2, ReleaseDate: "2022-03-01"}, {ID: 3, ReleaseDate: "2026"},
 		{ID: 4, ReleaseDate: "2027-01"}, {ID: 6, ReleaseDate: "2026-11", Unreleased: true}, {ID: 5, IsCustom: true},
@@ -66,6 +67,7 @@ func TestSeasonsOf(t *testing.T) {
 // A season's row ends in what fits where it stands: Log, a tick that
 // opens the done sheet, Rate, or its score.
 func TestSeasonRows(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
 	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
@@ -98,6 +100,7 @@ func TestSeasonRows(t *testing.T) {
 // With two seasons under way, each is finished from its row; the cards
 // don't repeat it.
 func TestTwoSeasonsUnderWay(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
 	seasons := regexp.MustCompile(`href="`+entry+`/log\?season=(`+idRE+`)"`).FindAllStringSubmatch(c.get(entry), -1)
@@ -115,6 +118,7 @@ func TestTwoSeasonsUnderWay(t *testing.T) {
 }
 
 func TestBoardGameLatestPlays(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
 	for _, day := range []string{"01", "02", "03"} {

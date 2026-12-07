@@ -166,6 +166,7 @@ func lacks(t *testing.T, what, body string, unwanted ...string) {
 }
 
 func TestCoreLoop(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "empty home", c.get("/"), "Nothing in progress.")
 
@@ -222,6 +223,7 @@ func TestCoreLoop(t *testing.T) {
 }
 
 func TestEditType(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	contains(t, "custom work's edit form", c.get(entry+"/edit"), `name="type" value="show"`)
@@ -239,6 +241,7 @@ func TestEditType(t *testing.T) {
 }
 
 func TestEditAndTrash(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
@@ -280,6 +283,7 @@ func TestEditAndTrash(t *testing.T) {
 }
 
 func TestSimilarInLibrary(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	tide := c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
 	// Adding it by hand shows what's like it, and doesn't stand in the way.
@@ -291,6 +295,7 @@ func TestSimilarInLibrary(t *testing.T) {
 }
 
 func TestBacklogPage(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	a := c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
 	c.post("/add", form("type", "game", "title", "Starfall Tactics", "then", "backlog"))
@@ -346,6 +351,7 @@ func TestBacklogPage(t *testing.T) {
 }
 
 func TestShowSeasons(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "show", "title", "Paper Moons", "seasons", "2", "then", "none"))
 	item := c.get(entry)
@@ -373,6 +379,7 @@ func TestShowSeasons(t *testing.T) {
 }
 
 func TestPeoplePages(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(e+"/log", form("status", "done", "finished_y", "2024", "score", "8", "companions", "Sam"))
@@ -398,6 +405,7 @@ func TestPeoplePages(t *testing.T) {
 // Hours that aren't a number of hours are the field's error, on the log
 // sheet and on the done sheet, which comes back with what was typed.
 func TestBadHours(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
 	for _, h := range []string{"lots", "nan", "inf", "-1", "1e7"} {
@@ -432,6 +440,7 @@ func TestBadHours(t *testing.T) {
 // Notes show their Markdown, escape everything else, and are capped by
 // characters, not bytes.
 func TestNotes(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Dune Drift", "then", "none")), "/log?status=done")
 	c.post(e+"/log", form("status", "done", "notes", "**Loved** it, ||the ending||.\n- see https://example.com/review\n<script>alert(1)</script> [x](javascript:alert(1))"))
@@ -449,6 +458,7 @@ func TestNotes(t *testing.T) {
 }
 
 func TestLocale(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.lang = "ca-ES,ca;q=0.9"
 	page := c.get("/")
@@ -476,6 +486,7 @@ func TestLocale(t *testing.T) {
 }
 
 func TestNotFound(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	for _, p := range []string{"/nope", "/entries/" + c.id(999), "/entries/abc", "/passes/" + c.id(1) + "/edit", "/people/" + c.id(5), "/year/12"} {
 		if w := c.req(http.MethodGet, p, nil); w.Code != http.StatusNotFound {
@@ -487,6 +498,7 @@ func TestNotFound(t *testing.T) {
 // The illustrated empty states: Home with nothing under way (on All
 // only), an empty backlog, and a Library search that matches nothing.
 func TestEmptyStateArt(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "home", c.get("/"), `<svg class="art"`, "Nothing in progress.")
 	lacks(t, "home, one type", c.get("/?type=movie"), `<svg class="art"`)
@@ -496,6 +508,7 @@ func TestEmptyStateArt(t *testing.T) {
 }
 
 func TestPWA(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	contains(t, "manifest", c.get("/manifest.webmanifest"), `"display":"standalone"`, "icon-512.png",
 		`"purpose":"monochrome"`, `"src":"/static/icon-mono-512.png"`, `"theme_color":"#a8233a"`)
@@ -513,6 +526,7 @@ func TestPWA(t *testing.T) {
 // Every message ID a template names exists in the English catalog, as do
 // the IDs built from stored values.
 func TestTemplateMessages(t *testing.T) {
+	t.Parallel()
 	p := i18n.For(i18n.Default)
 	re := regexp.MustCompile(`\b(t|tn) "([a-z_.0-9]+)"`)
 	files, _ := fs.Glob(templateFS, "templates/*.html")
@@ -559,6 +573,7 @@ func TestTemplateMessages(t *testing.T) {
 
 // "Today" is the user's date where their phone is, not the server's.
 func TestTimeZone(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Migrated(t)
 	// Noon UTC on New Year's Eve: already 2027 in Kiribati (UTC+14).
 	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
@@ -600,6 +615,7 @@ func TestTimeZone(t *testing.T) {
 }
 
 func TestBoardGamePlays(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := c.post("/add", form("type", "board_game", "title", "Harbor Lights", "then", "none"))
 	item := c.get(e)
@@ -645,6 +661,7 @@ func TestBoardGamePlays(t *testing.T) {
 // Starting asks only what's known at the start. A date's Today switch
 // fills its picker, and what the picker sends is what's saved.
 func TestStartSheet(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Copper Kite", "then", "start")), "/start")
 	sheet := c.get(e + "/start")
@@ -667,6 +684,7 @@ func TestStartSheet(t *testing.T) {
 }
 
 func TestLiveEvent(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	e := strings.TrimSuffix(c.post("/add", form("type", "live_event", "title", "The Glass Opera", "then", "done")), "/log?status=done")
 	// Never started: logged on one date, with no status to pick.
@@ -683,6 +701,7 @@ func TestLiveEvent(t *testing.T) {
 }
 
 func TestSavedViews(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.post("/add", form("type", "game", "title", "Quiet Valley", "then", "backlog"))
 	c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "backlog"))
@@ -720,6 +739,7 @@ func TestSavedViews(t *testing.T) {
 }
 
 func TestUndo(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	entry := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
 	c.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "6"))
@@ -755,6 +775,7 @@ func TestUndo(t *testing.T) {
 }
 
 func TestCollectionsPages(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	one := c.post("/add", form("type", "book", "title", "The Long Orbit", "then", "none"))
 	two := c.post("/add", form("type", "book", "title", "Orbit's End", "then", "none"))
@@ -791,6 +812,7 @@ func TestCollectionsPages(t *testing.T) {
 }
 
 func TestLibraryGroupsAndCounts(t *testing.T) {
+	t.Parallel()
 	c := newClient(t)
 	c.post("/add", form("type", "game", "title", "Copper Kite", "then", "backlog"))
 	c.post("/add", form("type", "book", "title", "Ash Garden", "then", "backlog"))

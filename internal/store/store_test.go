@@ -45,6 +45,7 @@ func user(t *testing.T, s *Store, login string) int64 {
 }
 
 func TestEnsureUser(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	a := must[User](t)(s.EnsureUser(ctx, "alex@example.com", ""))
@@ -62,6 +63,7 @@ func TestEnsureUser(t *testing.T) {
 }
 
 func TestEntriesAndPasses(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -210,6 +212,7 @@ func isInvalid(err error, field string) bool {
 }
 
 func TestAliasesAndMerge(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -263,6 +266,7 @@ func must2(t *testing.T) func(a, b []Row, err error) ([]Row, []Row) {
 }
 
 func TestSplitNames(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]string{
 		"Sam":                   {"Sam"},
 		"Sam, Jordan and Riley": {"Sam", "Jordan", "Riley"},
@@ -279,6 +283,7 @@ func TestSplitNames(t *testing.T) {
 }
 
 func TestBacklog(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -377,6 +382,7 @@ func TestBacklog(t *testing.T) {
 
 // The acceptance questions answerable from the UI's filters.
 func TestLibraryFilters(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -486,6 +492,7 @@ func TestLibraryFilters(t *testing.T) {
 }
 
 func TestActivities(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -526,6 +533,7 @@ func TestActivities(t *testing.T) {
 }
 
 func TestTrashAndRestore(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -555,6 +563,7 @@ func TestTrashAndRestore(t *testing.T) {
 }
 
 func TestPlays(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -623,6 +632,7 @@ func TestPlays(t *testing.T) {
 }
 
 func TestLiveEventDetails(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

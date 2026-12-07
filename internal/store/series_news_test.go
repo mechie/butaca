@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewInSeries(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "a@example.com")
@@ -109,6 +110,7 @@ func TestNewInSeries(t *testing.T) {
 // A shared collection's works the user hasn't added are theirs to add
 // from it; another user's own collection, or one they can't see, isn't.
 func TestCollectionAbsent(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "a@example.com")

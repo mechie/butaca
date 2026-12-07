@@ -7,6 +7,7 @@ import (
 )
 
 func TestRateKey(t *testing.T) {
+	t.Parallel()
 	for _, k := range []RateKey{{Date: "2024-03", Kind: "p", ID: 17}, {Kind: "e", ID: 2}, {Date: "2019-12-31", Kind: "p", ID: 9}} {
 		got, ok := ParseRateKey(k.String())
 		if !ok || got != k {
@@ -21,6 +22,7 @@ func TestRateKey(t *testing.T) {
 }
 
 func TestRateQueue(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -162,6 +164,7 @@ func TestRateQueue(t *testing.T) {
 // A game's card asks for its completion and a book's for its format; one
 // save is one change, and a skip (score 0) keeps the score.
 func TestRatePassAsks(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")

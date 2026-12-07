@@ -7,6 +7,7 @@ import (
 )
 
 func TestKeepMerge(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ old, fresh, want string }{
 		{`{"a":1,"b":"x"}`, `{"a":2,"b":"y"}`, `{"a":2,"b":"y"}`},
 		{`{"a":1,"b":"x"}`, `{"a":2}`, `{"a":2,"b":"x"}`},
@@ -28,6 +29,7 @@ func TestKeepMerge(t *testing.T) {
 
 // A refresh that comes back with less keeps what the work had.
 func TestRefreshKeepsWhatItHad(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	alex := user(t, s, "alex@example.com")

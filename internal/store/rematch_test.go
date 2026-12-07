@@ -7,6 +7,7 @@ import (
 )
 
 func TestRematchEntry(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
@@ -89,6 +90,7 @@ func TestRematchEntry(t *testing.T) {
 }
 
 func TestRematchShow(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")

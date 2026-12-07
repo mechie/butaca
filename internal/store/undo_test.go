@@ -7,6 +7,7 @@ import (
 )
 
 func TestUndoChange(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -96,6 +97,7 @@ func TestUndoChange(t *testing.T) {
 }
 
 func TestUndoChangesIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -146,6 +148,7 @@ func worksChanges(t *testing.T, s *Store, userID, entryID int64) []string {
 }
 
 func TestHistoryOfSharedWork(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex := user(t, s, "alex@example.com")

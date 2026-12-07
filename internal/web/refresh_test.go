@@ -32,6 +32,7 @@ func toastOf(t *testing.T, w *httptest.ResponseRecorder) string {
 }
 
 func TestRefresh(t *testing.T) {
+	t.Parallel()
 	src := &fakeSource{works: map[string]provider.Work{}}
 	alex, robin, _ := newCatalogClient(t, src)
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))

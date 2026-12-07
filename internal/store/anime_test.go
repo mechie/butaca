@@ -71,6 +71,7 @@ func aniIDs(rows []seasonRow) []int64 {
 }
 
 func TestApplyAnimeChain(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -160,6 +161,7 @@ func must2c(t *testing.T) func(Collection, []CollectionItem, error) (Collection,
 }
 
 func TestApplyAnimeChainMerges(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	alex, sam := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
@@ -239,6 +241,7 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 }
 
 func TestAnimeShowsToWalk(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
