@@ -64,6 +64,7 @@ func dump(t *testing.T, s *store.Store) string {
 }
 
 func TestSeed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	a, ua := newStore(t)
 	if err := Seed(t.Context(), a, ua, now, ""); err != nil {
@@ -274,6 +275,7 @@ var features = []struct{ name, query string }{
 }
 
 func TestSeedFeatures(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	if err := Seed(t.Context(), s, u, now, ""); err != nil {
@@ -299,6 +301,7 @@ func TestSeedFeatures(t *testing.T) {
 // entry pages show the descriptions the seed wrote. All of them, but
 // the TMDB film left without one.
 func TestSeedDescriptions(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
 		t.Fatal(err)
@@ -349,6 +352,7 @@ func TestSeedDescriptions(t *testing.T) {
 // shape's size as a download would be, recorded on their works; podcasts
 // get none.
 func TestSeedCovers(t *testing.T) {
+	t.Parallel()
 	s, u := newStore(t)
 	dir := filepath.Join(t.TempDir(), "covers")
 	if err := Seed(t.Context(), s, u, time.Now(), dir); err != nil {

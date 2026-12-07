@@ -236,28 +236,32 @@ func (sd *seeder) shows() {
 
 // courier is the demo's anime chain: four TV seasons (the last announced,
 // with no date yet) and a film.
-var courier = []aniListMedia{
-	{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
-		Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
-		Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
-		Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
-	{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
-		Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
-	{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
-		Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
-	{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
-		Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
-		Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
-		Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
-	{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
-		Native: "星明かりの配達人 最終章 第2クール", Studio: "Studio Example"},
-}
-
-func (sd *seeder) anime() {
+func (sd *seeder) courier() []aniListMedia {
 	y := sd.yearsAgo
+	courier := []aniListMedia{
+		{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
+			Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
+			Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
+			Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
+		{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
+			Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
+		{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
+			Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
+		{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
+			Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
+			Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
+			Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
+		{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
+			Native: "星明かりの配達人 最終章 第2クール", Studio: "Studio Example"},
+	}
 	for i, start := range [][3]int{{y(3), 4, 6}, {y(2), 1, 9}, {y(0), 7, 3}, {y(2), 8, 18}} {
 		courier[i].Start = start
 	}
+	return courier
+}
+
+func (sd *seeder) anime() {
+	courier := sd.courier()
 	// The film first, watched on its own: the walk finds it in the chain.
 	film, _ := sd.catalog(courier[3].film(), false)
 	sd.pass(film, store.PassInput{Status: "done", Started: sd.day(420), Finished: sd.day(420), Score: 8, Format: "cinema",
@@ -271,7 +275,7 @@ func (sd *seeder) anime() {
 		sd.err = err
 		return
 	}
-	sd.walk(e.Work.ID)
+	sd.walk(e.Work.ID, courier)
 	ss := sd.seasons(show)
 	if len(ss) != 4 {
 		if sd.err == nil {
@@ -291,7 +295,7 @@ func (sd *seeder) anime() {
 
 // walk stores the chain as the AniList walk would, and links its film
 // as Wikidata would.
-func (sd *seeder) walk(showID int64) {
+func (sd *seeder) walk(showID int64, courier []aniListMedia) {
 	ac, err := store.AnimeChainFrom(chain(courier))
 	if err != nil {
 		sd.err = err
