@@ -354,6 +354,10 @@ func TestRetryAfterParsing(t *testing.T) {
 	if d := retryAfter(h, now); d != 30*time.Second {
 		t.Errorf("HTTP date: %v", d)
 	}
+	h.Set("Retry-After", now.Add(-30*time.Second).Format(http.TimeFormat))
+	if d := retryAfter(h, now); d != 0 {
+		t.Errorf("past HTTP date: %v", d)
+	}
 	h = http.Header{}
 	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(time.Minute).Unix(), 10))
 	if d := retryAfter(h, now); d != time.Minute {

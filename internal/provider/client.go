@@ -362,7 +362,7 @@ func retryAfter(h http.Header, now time.Time) time.Duration {
 			return time.Duration(s) * time.Second
 		}
 		if t, err := http.ParseTime(v); err == nil {
-			return t.Sub(now)
+			return max(t.Sub(now), 0)
 		}
 	}
 	if v := h.Get("X-RateLimit-Reset"); v != "" {
