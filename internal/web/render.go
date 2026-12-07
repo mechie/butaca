@@ -23,6 +23,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/markdown"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -88,6 +89,8 @@ var funcStubs = template.FuncMap{
 	"coverSize": func(string) *covers.Size { return nil },
 	"tint":      func(string) string { return "" },
 	"photo":     func(int64) string { return "" },
+	"md":        markdown.Render,
+	"maxNotes":  func() int { return store.MaxNotes },
 }
 
 func mustPages() map[string]*template.Template {

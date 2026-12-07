@@ -11,7 +11,7 @@
 {{define "content"}}
 {{$p := .Data.Person}}{{$here := printf "/people/%s" (pid $p.ID)}}
 <div class="card note-card">
-  {{with $p.Notes}}<p class="notes">{{.}}</p>{{else}}<p class="muted">{{t "people.no_notes"}}</p>{{end}}
+  {{with $p.Notes}}<div class="notes">{{md .}}</div>{{else}}<p class="muted">{{t "people.no_notes"}}</p>{{end}}
   {{if .Data.Editing}}<a class="button small" href="{{$here}}" data-leave>{{t "action.done_editing"}}</a>
   {{else}}<a class="button small" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
 </div>
@@ -25,7 +25,7 @@
     <label><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>
       <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
     <label>{{t "form.notes"}}
-      <textarea name="notes" rows="3">{{.Form.Get "notes"}}</textarea></label>
+      <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
     <button class="primary">{{t "action.save"}}</button>
   </form>
 </section>

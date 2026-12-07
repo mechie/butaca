@@ -19,7 +19,7 @@ func (sd *seeder) people() {
 		})
 	}
 	sd.do("editing a person", func() error {
-		return s.UpdatePerson(ctx, u, ids["Alex"], "Alex", "Film club on Thursdays.", []string{"Al", "A"})
+		return s.UpdatePerson(ctx, u, ids["Alex"], "Alex", "Film club on Thursdays: [this season](https://example.com/film-club).", []string{"Al", "A"})
 	})
 	sd.do("editing a person", func() error { return s.UpdatePerson(ctx, u, ids["Sam"], "Sam", "", []string{"S"}) })
 	// One alias for two people: "the twins" names Riley and Morgan.
@@ -94,7 +94,14 @@ func (sd *seeder) movies() {
 	projectionist, _ := sd.catalog(tmdbWork{ID: 910008, Title: "The Last Projectionist", Released: sd.date(6, 5), IMDb: "tt9100008",
 		Overview: "The final week of a small-town cinema, seen from the booth.",
 	}.movie(), false)
-	sd.done(projectionist, 50, 8)
+	// Notes with every bit of Markdown they render.
+	sd.pass(projectionist, store.PassInput{Status: "done", Started: sd.day(50), Finished: sd.day(50), Score: 8,
+		Notes: "**Quietly devastating**, and *funnier* than I expected. ~~Too long~~ Earned its length.\n" +
+			"The twist: ||the booth was empty all along||.\n\n" +
+			"Best scenes:\n- the reel change in the storm\n- the last *full* house\n\n" +
+			"Watch next:\n1. [The director's first film](https://example.com/films/first-light)\n2. <https://example.com/films/reel-two>\n\n" +
+			"> Every film ends; the room stays.\n\n" +
+			"Review: https://example.com/reviews/last-reel."})
 
 	// No overview, no IMDb ID: a page with nothing but the TMDB link.
 	breakfast, _ := sd.catalog(tmdbWork{ID: 910009, Title: "Second Breakfast Club", Released: sd.date(0, 40)}.movie(), false)
@@ -555,7 +562,10 @@ func (sd *seeder) organize() {
 		if err != nil {
 			return err
 		}
-		return s.UpdateCollection(ctx, u, col, "Rainy Sunday", "custom", "For when it's pouring.")
+		return s.UpdateCollection(ctx, u, col, "Rainy Sunday", "custom",
+			"For when it's pouring. <b>Not bold</b>, <script>alert(1)</script>, [not a link](javascript:alert(1)), "+
+				"[nor this](/../../etc/passwd), # not a heading, `not code`. Forecast: "+
+				"https://example.com/weather/the-complete-hourly-rainfall-forecast-for-every-valley-in-the-region-this-season")
 	})
 	sd.do("saving a view", func() error {
 		_, err := s.SaveView(ctx, u, "Finished games", "status=done&type=game") // as the library encodes it

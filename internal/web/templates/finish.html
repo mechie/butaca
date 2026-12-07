@@ -31,7 +31,7 @@
   </fieldset>
   {{end}}
   <label><span class="label">{{t "pass.notes"}}</span>
-    <textarea name="notes" rows="3">{{.Form.Get "notes"}}</textarea></label>
+    <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">

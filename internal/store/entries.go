@@ -280,6 +280,9 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 	if ed.Type != "" && !oneOf(ed.Type, WorkTypes) {
 		return nil, invalid("type", "error.type")
 	}
+	if err := checkNotes(ed.Notes); err != nil {
+		return nil, err
+	}
 	var requeued *QueuedMatch
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var workID int64
