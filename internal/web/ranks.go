@@ -20,7 +20,7 @@ func rankingURL(year int, typ string) string {
 
 // sortByRank puts each group's ranked rows first, in rank order, and
 // keeps the rest in their order (by score).
-func sortByRank(groups []group, ranks map[int64]int) {
+func sortByRank(groups []rowGroup, ranks map[int64]int) {
 	for _, g := range groups {
 		slices.SortStableFunc(g.Rows, func(a, b store.Row) int {
 			ra, rb := ranks[a.EntryID], ranks[b.EntryID]

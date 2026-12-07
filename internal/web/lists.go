@@ -431,23 +431,6 @@ func hoursMin(s string) float64 {
 	return h
 }
 
-// group splits rows (sorted by type) into one list per type.
-type group struct {
-	Type string
-	Rows []store.Row
-}
-
-func groupByType(rows []store.Row) []group {
-	var out []group
-	for _, r := range rows {
-		if len(out) == 0 || out[len(out)-1].Type != r.Type {
-			out = append(out, group{Type: r.Type})
-		}
-		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
-	}
-	return out
-}
-
 func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 	typ := r.URL.Query().Get("type")
 	if !inList(typ, store.WorkTypes) {
