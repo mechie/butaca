@@ -72,14 +72,25 @@ func (s *slots) acquire(ctx context.Context, user int64, wait time.Duration) (fu
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	select {
-	case u <- struct{}{}:
-	case <-ctx.Done():
+	// A free slot is taken even when the wait is up: select picks at
+	// random among ready cases.
+	take := func(c chan struct{}) bool {
+		select {
+		case c <- struct{}{}:
+			return true
+		default:
+		}
+		select {
+		case c <- struct{}{}:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	if !take(u) {
 		return nil, false
 	}
-	select {
-	case s.global <- struct{}{}:
-	case <-ctx.Done():
+	if !take(s.global) {
 		<-u
 		return nil, false
 	}
