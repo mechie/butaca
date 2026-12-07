@@ -132,6 +132,11 @@ type Filter struct {
 
 var Sorts = []string{"score", "title", "finished", "year", "added", "type"}
 
+// hasPass is a condition on a v_library row l: one of its passes p matches cond.
+func hasPass(cond string) string {
+	return "EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND " + cond + ")"
+}
+
 // Library returns the user's entries matching f.
 func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, error) {
 	where := []string{"l.user_id = ?"}
@@ -171,7 +176,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year BETWEEN ? AND ?)", yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 	}
 	if f.FinishedFrom != 0 || f.FinishedTo != 0 {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year BETWEEN ? AND ?)",
+		add(hasPass("p.finished_year BETWEEN ? AND ?"),
 			yearOr(f.FinishedFrom, 0), yearOr(f.FinishedTo, 9999))
 	}
 	if f.ScoreMin != 0 {
@@ -184,19 +189,19 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		add("l.score IS NULL AND l.pass_count > 0")
 	}
 	if f.Format != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.format = ? COLLATE NOCASE)", f.Format)
+		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
 	}
 	if f.Platform != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.platform = ? COLLATE NOCASE)", f.Platform)
+		add(hasPass("p.platform = ? COLLATE NOCASE"), f.Platform)
 	}
 	if f.HoursMin > 0 {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.hours >= ?)", f.HoursMin)
+		add(hasPass("p.hours >= ?"), f.HoursMin)
 	}
 	if slices.Contains(Completions, f.Completion) {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.completion = ?)", f.Completion)
+		add(hasPass("p.completion = ?"), f.Completion)
 	}
 	if f.City != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.details ->> 'city' = ? COLLATE NOCASE)", f.City)
+		add(hasPass("p.details ->> 'city' = ? COLLATE NOCASE"), f.City)
 	}
 	if f.TagID != 0 {
 		add("EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = l.entry_id AND et.tag_id = ?)", f.TagID)
@@ -215,14 +220,14 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		}
 	}
 	if f.HasNotes {
-		add("(l.notes IS NOT NULL OR EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.notes IS NOT NULL))")
+		add("(l.notes IS NOT NULL OR " + hasPass("p.notes IS NOT NULL") + ")")
 	}
 	if f.Repeated {
 		add("l.repeated")
 	}
 	if f.OpenSeasons {
-		add(`EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done'))`)
+		add(hasPass(`p.season_work_id IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done')`))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
