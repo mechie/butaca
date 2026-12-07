@@ -191,7 +191,8 @@ shared components). Beyond looks:
 ### 2026-11-12: Stats takes over the year page
 Stats opens on this year's review (`/stats`, `/stats/{year}`,
 `/stats/all`; the old `/year` pages are gone), and a year's list is
-Library's year filter. Queries in `internal/store/stats.go`, all scoped by user.
+Library's year filter. Queries in `internal/store/stats*.go` (board
+games in `plays.go`), all scoped by user.
 - **A stat that stands for titles links to them in Library** when
   Library can filter it; otherwise it doesn't, rather than growing
   filters for Stats.
