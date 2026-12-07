@@ -283,7 +283,7 @@ func TestLikelyEntry(t *testing.T) {
 	moons := c.post("/add", form("type", "movie", "title", "Paper Moons", "release_y", "2021", "then", "none"))
 
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(t.Context(), alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}

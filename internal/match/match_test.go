@@ -93,7 +93,7 @@ func newSetup(t *testing.T) *setup {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +120,8 @@ func newSetup(t *testing.T) *setup {
 			work("bgg", "9002", "board_game", "Harbor Lights: Tidewater", "2021", "Mara Quill"),
 		}},
 	}
-	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
-	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
+	r := &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
+	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.hc, s.ol, s.bgg}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
 }

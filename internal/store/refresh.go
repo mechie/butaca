@@ -29,7 +29,7 @@ func scanWorkRef(r scanner) (WorkRef, error) {
 
 // ProviderWorks returns the live, top-level works from source whose
 // metadata was fetched before cutoff (or never).
-func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
+func (s *Shared) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
 		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
@@ -40,7 +40,7 @@ func (s *Store) ProviderWorks(ctx context.Context, source string, cutoff time.Ti
 // stalest first: those still in production whose snapshot is older than
 // airing, and ended ones in someone's library older than ended (a
 // cancelled show can be revived).
-func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time) ([]WorkRef, error) {
+func (s *Shared) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works w
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL
@@ -52,7 +52,7 @@ func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time)
 		ORDER BY metadata_at, id`, airing.UTC().Format(tsLayout), ended.UTC().Format(tsLayout))
 }
 
-func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
+func (s *Shared) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
 	w, err := scanWorkRef(s.DB.QueryRowContext(ctx, `SELECT `+workRefCols("?")+`
 		FROM works WHERE id = ? AND deleted_at IS NULL`, "$."+source, id))
 	return w, notFound(err)
@@ -64,7 +64,7 @@ func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, err
 // left out keeps the stored value (keepMerge), down to each language's
 // title and each field of the snapshot. Seasons that went away are kept:
 // passes may point at them.
-func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
+func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
 		return fmt.Errorf("refresh of work %d: no title", workID)
 	}
@@ -113,7 +113,7 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 // DropProviderData forgets a work's provider snapshot, cover and titles
 // in other languages (when it can't be refreshed in time, under TMDB's
 // terms). Its title, IDs and every bit of user data stay.
-func (s *Store) DropProviderData(ctx context.Context, workID int64) error {
+func (s *Shared) DropProviderData(ctx context.Context, workID int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
 		titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID))
 }
@@ -122,7 +122,7 @@ func (s *Store) DropProviderData(ctx context.Context, workID int64) error {
 // whose snapshot is only the search (fetched before Fetch kept the work's
 // record, which holds the description), oldest first, at most limit: for
 // the refresh's backfill.
-func (s *Store) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]WorkRef, error) {
+func (s *Shared) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.openlibrary'")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.openlibrary' IS NOT NULL AND metadata IS NOT NULL AND metadata -> '$.work' IS NULL
@@ -134,7 +134,7 @@ func (s *Store) UnrecordedOpenLibraryWorks(ctx context.Context, limit int) ([]Wo
 // oldest first, at most limit: for the refresh's backfill. It doesn't
 // select by age, unlike ProviderWorks, whose works past the age limit
 // are dropped.
-func (s *Store) UntitledTMDBWorks(ctx context.Context, limit int) ([]WorkRef, error) {
+func (s *Shared) UntitledTMDBWorks(ctx context.Context, limit int) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL AND titles IS NULL

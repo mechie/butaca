@@ -49,7 +49,7 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, login, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, login, "")
 	if err != nil {
 		t.Fatal(err)
 	}

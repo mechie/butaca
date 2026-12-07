@@ -134,10 +134,10 @@ func TestLocalizedTitles(t *testing.T) {
 	check2(pm.WorkID, `{"ca":"Llunes de Paper"}`)
 
 	// A refresh sets them when it has them, and leaves them otherwise.
-	check(t, s.RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201},
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201},
 		Titles: map[string]string{"ca": "Les Llunes de Paper"}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
-	check(t, s.RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201}}))
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
 
 	// Not logged: change_log rows are kept forever, TMDB data isn't.
@@ -164,7 +164,7 @@ func TestLocalizedTitles(t *testing.T) {
 	check(t, s.Restore(ca, alex, "entry", nb.EntryID))
 
 	// Dropped with the snapshot.
-	check(t, s.DropProviderData(en, nb.WorkID))
+	check(t, shared(s).DropProviderData(en, nb.WorkID))
 	if v := workTitles(t, s, nb.WorkID); v.Valid {
 		t.Errorf("titles after the drop: %v", v)
 	}

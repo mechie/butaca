@@ -71,7 +71,7 @@ func TestAnimeWalk(t *testing.T) {
 	src, requests := fakeAniList(t)
 	r.AniList = src
 	ctx := t.Context()
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}

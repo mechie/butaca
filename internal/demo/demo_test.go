@@ -30,7 +30,7 @@ func newStore(t *testing.T) (*store.Store, int64) {
 	t.Helper()
 	d := dbtest.Migrated(t)
 	s := &store.Store{DB: d}
-	u, err := s.EnsureUser(t.Context(), "demo@example.com", "Demo")
+	u, err := (&store.Shared{DB: s.DB}).EnsureUser(t.Context(), "demo@example.com", "Demo")
 	if err != nil {
 		t.Fatal(err)
 	}

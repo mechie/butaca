@@ -53,7 +53,7 @@ func setup(t *testing.T, src *fakeTMDB) (*Refresher, *store.Store, *sql.DB, *tim
 	now := time.Now().UTC()
 	st := &store.Store{DB: d}
 	r := &Refresher{
-		Store: st, Queue: &jobs.Queue{DB: d, Now: func() time.Time { return now }},
+		Shared: &store.Shared{DB: d}, Queue: &jobs.Queue{DB: d, Now: func() time.Time { return now }},
 		Covers: covers.New(t.TempDir(), "test", slog.New(slog.DiscardHandler)),
 		Log:    slog.New(slog.DiscardHandler), MaxAge: map[string]time.Duration{"tmdb": 180 * 24 * time.Hour},
 		Lead: 30 * 24 * time.Hour, Now: func() time.Time { return now },
@@ -66,7 +66,7 @@ func setup(t *testing.T, src *fakeTMDB) (*Refresher, *store.Store, *sql.DB, *tim
 
 func addShow(t *testing.T, st *store.Store, d *sql.DB, tmdbID, ageDays int) store.Added {
 	t.Helper()
-	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestDropPastTheCap(t *testing.T) {
 	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
 	cover := filepath.Join(r.Covers.Dir, name)
 	os.WriteFile(cover, []byte("jpg"), 0o600)
-	if _, err := st.SetCover(t.Context(), a.WorkID, name); err != nil {
+	if _, err := (&store.Shared{DB: st.DB}).SetCover(t.Context(), a.WorkID, name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.Exec(`UPDATE works SET titles = '{"ca":"Llunes de Paper"}' WHERE id = ?`, a.WorkID); err != nil {

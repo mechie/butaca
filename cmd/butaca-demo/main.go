@@ -64,7 +64,7 @@ func seed(ctx context.Context, path, login, imported string) error {
 		return err
 	}
 	s := &store.Store{DB: d}
-	u, err := s.EnsureUser(ctx, login, "Demo")
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, login, "Demo")
 	if err != nil {
 		return err
 	}

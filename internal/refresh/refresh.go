@@ -28,7 +28,7 @@ const (
 )
 
 type Refresher struct {
-	Store   *store.Store
+	Shared  *store.Shared
 	Queue   *jobs.Queue
 	Sources []provider.Source
 	Covers  *covers.Store // nil: no covers
@@ -113,7 +113,7 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 		lead := min(r.Lead, maxAge/2)
 		// Past the cap: drop. A refresh may still be queued; if it
 		// succeeds later the data comes back.
-		expired, err := r.Store.ProviderWorks(ctx, src, now.Add(-maxAge))
+		expired, err := r.Shared.ProviderWorks(ctx, src, now.Add(-maxAge))
 		if err != nil {
 			return err
 		}
@@ -123,7 +123,7 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 			}
 			r.Log.Warn("refresh: dropped provider data past its age limit", "source", src, "work", w.ID)
 		}
-		stale, err := r.Store.ProviderWorks(ctx, src, now.Add(-(maxAge - lead)))
+		stale, err := r.Shared.ProviderWorks(ctx, src, now.Add(-(maxAge - lead)))
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 }
 
 func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
-	if err := r.Store.DropProviderData(ctx, w.ID); err != nil {
+	if err := r.Shared.DropProviderData(ctx, w.ID); err != nil {
 		return err
 	}
 	if w.Cover != "" && r.Covers != nil {
@@ -166,7 +166,7 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if src == nil {
 		return jobs.Permanent(fmt.Errorf("source %q not configured", j.Source))
 	}
-	w, err := r.Store.Work(ctx, j.WorkID, j.Source)
+	w, err := r.Shared.Work(ctx, j.WorkID, j.Source)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && w.SourceID == "") {
 		return jobs.Permanent(fmt.Errorf("work %d gone or not from %s", j.WorkID, j.Source))
 	}
@@ -184,7 +184,7 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
-	if err := r.Store.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
+	if err := r.Shared.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
 		return err
 	}
 	// A cover dropped at the cap (or never fetched) comes back.
@@ -209,7 +209,7 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	old, err := r.Store.SetCover(ctx, j.WorkID, name)
+	old, err := r.Shared.SetCover(ctx, j.WorkID, name)
 	if err != nil {
 		return errors.Join(err, r.Covers.Remove(name))
 	}

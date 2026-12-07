@@ -54,6 +54,7 @@ var plan = map[string]struct {
 
 type Matcher struct {
 	Store   *store.Store
+	Shared  *store.Shared
 	Queue   *jobs.Queue
 	Sources []provider.Source
 	Refresh *refresh.Refresher // queues cover downloads; nil: none

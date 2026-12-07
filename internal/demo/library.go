@@ -286,7 +286,7 @@ func (sd *seeder) anime() {
 	sd.pass(show, store.PassInput{SeasonID: ss[2].ID, Status: "in_progress", Ongoing: true, Started: sd.day(20), Progress: "E3"})
 	sd.tag(show, "anime")
 	sd.do("linking", func() error {
-		return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
+		return sd.shared.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
 	})
 }
 
@@ -299,7 +299,7 @@ func (sd *seeder) walk(showID int64) {
 		return
 	}
 	sd.do("walking the anime chain", func() error {
-		_, err := sd.s.ApplyAnimeChain(sd.ctx, showID, ac)
+		_, err := sd.shared.ApplyAnimeChain(sd.ctx, showID, ac)
 		return err
 	})
 	if film, ok := sd.entries[courier[3].English]; ok && sd.err == nil {
@@ -309,7 +309,7 @@ func (sd *seeder) walk(showID int64) {
 			return
 		}
 		sd.do("linking", func() error {
-			return sd.s.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990002"}, "tmdb": {float64(940002)}, "imdb": {"tt9400002"}})
+			return sd.shared.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990002"}, "tmdb": {float64(940002)}, "imdb": {"tt9400002"}})
 		})
 	}
 }

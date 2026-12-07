@@ -38,7 +38,7 @@ func TestRefreshKeepsWhatItHad(t *testing.T) {
 		Source: "hardcover", ExternalIDs: map[string]any{"hardcover": 7},
 		Metadata: json.RawMessage(`{"description":"A keeper.","pages":300}`), Titles: map[string]string{"ca": "El Guardià"},
 	}, false))
-	check(t, s.RefreshWork(ctx, a.WorkID, CatalogWork{Title: "The Lantern Keeper", ExternalIDs: map[string]any{"hardcover": 7},
+	check(t, shared(s).RefreshWork(ctx, a.WorkID, CatalogWork{Title: "The Lantern Keeper", ExternalIDs: map[string]any{"hardcover": 7},
 		Metadata: json.RawMessage(`{"description":"","pages":320}`), Titles: map[string]string{"ca": ""}}))
 	var orig, date, meta, titles string
 	check(t, s.DB.QueryRowContext(ctx, `SELECT original_title, release_date, metadata, titles FROM works WHERE id = ?`, a.WorkID).
@@ -47,7 +47,7 @@ func TestRefreshKeepsWhatItHad(t *testing.T) {
 		t.Errorf("after a thinner refresh: %q %q %s %s", orig, date, meta, titles)
 	}
 	// A title that became the same as the canonical one goes.
-	check(t, s.RefreshWork(ctx, a.WorkID, CatalogWork{Title: "The Lantern Keeper", ExternalIDs: map[string]any{"hardcover": 7},
+	check(t, shared(s).RefreshWork(ctx, a.WorkID, CatalogWork{Title: "The Lantern Keeper", ExternalIDs: map[string]any{"hardcover": 7},
 		Titles: map[string]string{"ca": "The Lantern Keeper"}}))
 	check(t, s.DB.QueryRowContext(ctx, `SELECT titles FROM works WHERE id = ?`, a.WorkID).Scan(&titles))
 	if titles != `{}` {

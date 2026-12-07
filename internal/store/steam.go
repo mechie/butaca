@@ -65,7 +65,7 @@ func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) er
 
 // SteamUserIDs lists the users who have set a Steam ID, for the daily
 // sync. It's the one Steam method that isn't about a single user.
-func (s *Store) SteamUserIDs(ctx context.Context) ([]int64, error) {
+func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 	return queryList(ctx, s.DB, scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
 }
 

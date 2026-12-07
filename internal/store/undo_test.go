@@ -180,7 +180,7 @@ func TestHistoryOfSharedWork(t *testing.T) {
 	}, false))
 	refresh := func(title string) {
 		t.Helper()
-		check(t, s.RefreshWork(ctx, pm.WorkID, CatalogWork{Type: "show", Title: title, Source: "tmdb",
+		check(t, shared(s).RefreshWork(ctx, pm.WorkID, CatalogWork{Type: "show", Title: title, Source: "tmdb",
 			ExternalIDs: map[string]any{"tmdb": 201}}))
 	}
 	refresh("Paper Moons (US)")

@@ -42,12 +42,12 @@ func TestApplySeries(t *testing.T) {
 	now := time.Now()
 	today := fuzzy.DayOf(now)
 	due := func(open, all time.Time) []string {
-		return must[[]string](t)(s.SeriesToSync(ctx, "hardcover", open, all, today))
+		return must[[]string](t)(shared(s).SeriesToSync(ctx, "hardcover", open, all, today))
 	}
 	if got := due(now.Add(-time.Hour), now.Add(-time.Hour)); !slices.Equal(got, []string{"77"}) {
 		t.Errorf("before the first read: %v", got)
 	}
-	if got := must[string](t)(s.UnsyncedSeries(ctx, a.WorkID, "hardcover")); got != "77" {
+	if got := must[string](t)(shared(s).UnsyncedSeries(ctx, a.WorkID, "hardcover")); got != "77" {
 		t.Errorf("unsynced: %q", got)
 	}
 
@@ -57,7 +57,7 @@ func TestApplySeries(t *testing.T) {
 		member("502", "2", "Wide Orbit", "2021-03-02"),
 		member("503", "3", "Last Orbit", ""),
 	}}
-	res := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", sr))
+	res := must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", sr))
 	links := seriesLinks(t, s, res.CollectionID)
 	if len(links) != 4 || links[1].Work != a.WorkID || links[0].Number != "0.5" || links[3].Position != 4 {
 		t.Fatalf("links %+v", links)
@@ -73,7 +73,7 @@ func TestApplySeries(t *testing.T) {
 	if _, _, err := s.Collection(ctx, other, res.CollectionID); err != ErrNotFound {
 		t.Errorf("another user without its works: %v", err)
 	}
-	if got := must[string](t)(s.UnsyncedSeries(ctx, a.WorkID, "hardcover")); got != "" {
+	if got := must[string](t)(shared(s).UnsyncedSeries(ctx, a.WorkID, "hardcover")); got != "" {
 		t.Errorf("unsynced after the read: %q", got)
 	}
 	// Added from a search before its fetch: the add's snapshot fills it.
@@ -94,7 +94,7 @@ func TestApplySeries(t *testing.T) {
 
 	// The novella leaves the series, the last book gets its date.
 	sr.Members = []provider.SeriesMember{sr.Members[1], sr.Members[2], member("503", "3", "Last Orbit", "2020-01-05")}
-	res2 := must[SeriesApplied](t)(s.ApplySeries(ctx, "hardcover", "77", sr))
+	res2 := must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", sr))
 	links2 := seriesLinks(t, s, res2.CollectionID)
 	if res2.CollectionID != res.CollectionID || len(links2) != 3 || links2[0].Work != a.WorkID || links2[0].Position != 1 ||
 		links2[2].Release != "2020-01-05" || links2[2].Work != links[3].Work {

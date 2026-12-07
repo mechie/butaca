@@ -44,7 +44,7 @@ func TestLinks(t *testing.T) {
 	linker, queries := fakeWikidata(t)
 	r.Wikidata = linker
 	ctx := t.Context()
-	u, err := st.EnsureUser(ctx, "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestLinks(t *testing.T) {
 	if entry, _ := st.CatalogEntry(ctx, u.ID, "movie", "tmdb", "5001"); entry != 0 {
 		t.Error("a show's TMDB TV ID matched a film")
 	}
-	if w, err := st.Work(ctx, show, "tmdb"); err != nil || w.SourceID != "" {
+	if w, err := (&store.Shared{DB: st.DB}).Work(ctx, show, "tmdb"); err != nil || w.SourceID != "" {
 		t.Errorf("the linked show looks like TMDB's: %+v, %v", w, err)
 	}
 

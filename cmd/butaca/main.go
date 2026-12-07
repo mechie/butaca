@@ -341,8 +341,9 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	sources := providers(cfg, d, log)
 	coverStore := covers.New(cfg.coversDir(), userAgent(), log)
 	queue := &jobs.Queue{DB: d}
+	shared := &store.Shared{DB: d}
 	refresher := &refresh.Refresher{
-		Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Covers: coverStore, Log: log,
+		Shared: shared, Queue: queue, Sources: sources, Covers: coverStore, Log: log,
 		MaxAge: map[string]time.Duration{"tmdb": cfg.TMDBMaxAge}, Lead: 30 * 24 * time.Hour,
 	}
 	for _, s := range sources {
@@ -359,7 +360,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
-	matcher := &match.Matcher{Store: &store.Store{DB: d}, Queue: queue, Sources: sources, Refresh: refresher,
+	matcher := &match.Matcher{Store: &store.Store{DB: d}, Shared: shared, Queue: queue, Sources: sources, Refresh: refresher,
 		Wikidata: refresher.Wikidata, Log: log}
 	maps.Copy(handlers, matcher.Handlers())
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
@@ -494,7 +495,7 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	if cfg.SteamBase != "" {
 		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
 	}
-	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Queue: queue, Steam: api, Log: log}
+	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Steam: api, Log: log}
 	for _, src := range sources {
 		if m, ok := src.(steamsync.Matcher); ok {
 			s.IGDB = m

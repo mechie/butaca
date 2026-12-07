@@ -14,6 +14,8 @@ func newStore(t *testing.T) *Store {
 	return &Store{DB: d}
 }
 
+func shared(s *Store) *Shared { return &Shared{DB: s.DB} }
+
 func must[T any](t *testing.T) func(T, error) T {
 	return func(v T, err error) T {
 		t.Helper()
@@ -40,23 +42,23 @@ func titles(rows []Row) []string {
 }
 
 func user(t *testing.T, s *Store, login string) int64 {
-	return must[User](t)(s.EnsureUser(t.Context(), login, "")).ID
+	return must[User](t)(shared(s).EnsureUser(t.Context(), login, "")).ID
 }
 
 func TestEnsureUser(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
-	a := must[User](t)(s.EnsureUser(ctx, "alex@example.com", ""))
+	a := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", ""))
 	if a.DisplayName != "alex" {
 		t.Errorf("display name %q", a.DisplayName)
 	}
-	b := must[User](t)(s.EnsureUser(ctx, "ALEX@example.com", "Alex A."))
+	b := must[User](t)(shared(s).EnsureUser(ctx, "ALEX@example.com", "Alex A."))
 	if b.ID != a.ID || b.DisplayName != "Alex A." {
 		t.Errorf("second sight: %+v", b)
 	}
 	check(t, s.SetLocale(ctx, a.ID, "ca"))
-	if c := must[User](t)(s.EnsureUser(ctx, "alex@example.com", "Alex A.")); c.Locale != "ca" {
+	if c := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", "Alex A.")); c.Locale != "ca" {
 		t.Errorf("locale %q", c.Locale)
 	}
 }

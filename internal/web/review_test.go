@@ -24,7 +24,7 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st = &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	q := &jobs.Queue{DB: d}
-	m := &match.Matcher{Store: st, Queue: q, Sources: []provider.Source{&fakeSource{}}, Log: log}
+	m := &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{&fakeSource{}}, Log: log}
 	if _, err := m.QueueAll(ctx, u.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -52,7 +52,7 @@ const titlesBackfill = "tmdb-titles"
 func (r *Refresher) sweep(ctx context.Context) error {
 	now := r.now()
 	if r.AniList != nil && r.available(r.AniList) {
-		shows, err := r.Store.AnimeShowsToWalk(ctx, now.Add(-animeOpenEvery), now.Add(-animeAllEvery))
+		shows, err := r.Shared.AnimeShowsToWalk(ctx, now.Add(-animeOpenEvery), now.Add(-animeAllEvery))
 		if err != nil {
 			return err
 		}
@@ -64,7 +64,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		}
 	}
 	if src := r.source("tmdb"); src != nil && r.available(src) {
-		shows, err := r.Store.TMDBShowsToRefresh(ctx, now.Add(-airingEvery), now.Add(-endedEvery))
+		shows, err := r.Shared.TMDBShowsToRefresh(ctx, now.Add(-airingEvery), now.Add(-endedEvery))
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		untitled, err := r.Store.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
+		untitled, err := r.Shared.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
 		if err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		return err
 	}
 	if src := r.source("openlibrary"); src != nil && r.available(src) {
-		works, err := r.Store.UnrecordedOpenLibraryWorks(ctx, int(24*time.Hour/sweepEvery["openlibrary"]))
+		works, err := r.Shared.UnrecordedOpenLibraryWorks(ctx, int(24*time.Hour/sweepEvery["openlibrary"]))
 		if err != nil {
 			return err
 		}

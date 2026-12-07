@@ -45,7 +45,7 @@ func (r *Refresher) queueSeries(ctx context.Context, source string, workID int64
 	if r.seriesSource(source) == nil {
 		return nil
 	}
-	id, err := r.Store.UnsyncedSeries(ctx, workID, source)
+	id, err := r.Shared.UnsyncedSeries(ctx, workID, source)
 	if err != nil || id == "" {
 		return err
 	}
@@ -60,7 +60,7 @@ func (r *Refresher) sweepSeries(ctx context.Context) error {
 		if src == nil || !r.available(src) {
 			continue
 		}
-		ids, err := r.Store.SeriesToSync(ctx, source, now.Add(-seriesOpenEvery), now.Add(-seriesAllEvery), fuzzy.DayOf(now))
+		ids, err := r.Shared.SeriesToSync(ctx, source, now.Add(-seriesOpenEvery), now.Add(-seriesAllEvery), fuzzy.DayOf(now))
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func (r *Refresher) syncSeries(ctx context.Context, payload json.RawMessage) err
 	if err != nil {
 		return err
 	}
-	res, err := r.Store.ApplySeries(ctx, j.Source, j.ID, sr)
+	res, err := r.Shared.ApplySeries(ctx, j.Source, j.ID, sr)
 	if err != nil {
 		return err
 	}

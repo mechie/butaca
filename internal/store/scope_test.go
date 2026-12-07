@@ -10,11 +10,10 @@ import (
 	"testing"
 )
 
-// unscoped are the exported Store methods that take no user ID, and why
-// that's safe. Every other method takes userID and scopes its queries by
-// it; a new method without one needs a line here, which is the moment to
-// check nothing reaches it with an ID from a request.
-var unscoped = map[string]string{
+// sharedMethods are Shared's methods, which take no user ID, and why that's
+// safe. A new one needs a line here, which is the moment to check nothing
+// reaches it with an ID from a request.
+var sharedMethods = map[string]string{
 	"EnsureUser":                 "finds or makes the user for a login; the login comes from Tailscale",
 	"SteamUserIDs":               "the background Steam sync's list of users to sync",
 	"ApplyAnimeChain":            "a shared AniList show's seasons, from the background chain walk",
@@ -36,8 +35,8 @@ var unscoped = map[string]string{
 	"UnsyncedSeries":             "a shared work's provider series, for the background sync after an add",
 }
 
-// TestStoreMethodsTakeUserID checks CLAUDE.md's rule that every store
-// method takes the user ID, with unscoped as the exceptions.
+// TestStoreMethodsTakeUserID checks CLAUDE.md's rule that every Store
+// method takes the user ID; what can't is on Shared, listed in sharedMethods.
 func TestStoreMethodsTakeUserID(t *testing.T) {
 	t.Parallel()
 	fset := token.NewFileSet()
@@ -57,38 +56,47 @@ func TestStoreMethodsTakeUserID(t *testing.T) {
 		}
 		for _, d := range file.Decls {
 			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Recv == nil || !fn.Name.IsExported() || !isStoreRecv(fn.Recv) {
+			if !ok || fn.Recv == nil || !fn.Name.IsExported() {
 				continue
 			}
-			seen[fn.Name.Name] = true
 			takes := slices.ContainsFunc(fn.Type.Params.List, func(p *ast.Field) bool {
 				return slices.ContainsFunc(p.Names, func(n *ast.Ident) bool { return n.Name == "userID" })
 			})
-			_, excused := unscoped[fn.Name.Name]
-			switch {
-			case !takes && !excused:
-				t.Errorf("%s: Store.%s takes no userID: scope it by the user, or add it to unscoped with why it's safe",
-					fset.Position(fn.Pos()), fn.Name.Name)
-			case takes && excused:
-				t.Errorf("Store.%s takes userID now: take it out of unscoped", fn.Name.Name)
+			_, listed := sharedMethods[fn.Name.Name]
+			switch recvName(fn.Recv) {
+			case "Store":
+				if !takes {
+					t.Errorf("%s: Store.%s takes no userID: scope it by the user, or move it to Shared if no user owns what it touches",
+						fset.Position(fn.Pos()), fn.Name.Name)
+				}
+			case "Shared":
+				seen[fn.Name.Name] = true
+				switch {
+				case takes:
+					t.Errorf("%s: Shared.%s takes userID: it belongs on Store", fset.Position(fn.Pos()), fn.Name.Name)
+				case !listed:
+					t.Errorf("%s: Shared.%s isn't in sharedMethods: add it with why it's safe", fset.Position(fn.Pos()), fn.Name.Name)
+				}
 			}
 		}
 	}
-	for name := range unscoped {
+	for name := range sharedMethods {
 		if !seen[name] {
-			t.Errorf("unscoped lists Store.%s, which doesn't exist", name)
+			t.Errorf("sharedMethods lists Shared.%s, which doesn't exist", name)
 		}
 	}
 }
 
-func isStoreRecv(recv *ast.FieldList) bool {
+func recvName(recv *ast.FieldList) string {
 	if len(recv.List) != 1 {
-		return false
+		return ""
 	}
 	star, ok := recv.List[0].Type.(*ast.StarExpr)
 	if !ok {
-		return false
+		return ""
 	}
-	id, ok := star.X.(*ast.Ident)
-	return ok && id.Name == "Store"
+	if id, ok := star.X.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
 }

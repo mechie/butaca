@@ -46,7 +46,7 @@ func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 	t.Helper()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(t.Context(), "alex@example.com", "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(t.Context(), "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 	fi := &fakeIGDB{known: map[int64]int64{10: 7010}}
 	log := slog.New(slog.DiscardHandler)
 	q := &jobs.Queue{DB: d}
-	s := &Syncer{Store: st, Queue: q, Steam: fs, IGDB: fi, Log: log}
+	s := &Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Steam: fs, IGDB: fi, Log: log}
 	return s, fs, fi, &jobs.Runner{Queue: q, Handlers: s.Handlers(), Log: log}, u.ID
 }
 

@@ -67,11 +67,11 @@ func newAnimeSetup(t *testing.T, works ...store.ImportedWork) *animeSetup {
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
 	st := &store.Store{DB: d}
-	alex, err := st.EnsureUser(ctx, "alex@example.com", "")
+	alex, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "alex@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	robin, err := st.EnsureUser(ctx, "robin@example.com", "")
+	robin, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, "robin@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +84,8 @@ func newAnimeSetup(t *testing.T, works ...store.ImportedWork) *animeSetup {
 	q := &jobs.Queue{DB: d}
 	s := &animeSetup{setup: &setup{store: st, queue: q, user: alex.ID}, al: fakeAniList(), robin: robin.ID}
 	s.tmdb = &fake{id: "tmdb", types: []string{"movie", "show"}}
-	r := &refresh.Refresher{Store: st, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
-	s.m = &Matcher{Store: st, Queue: q, Sources: []provider.Source{s.tmdb, s.al}, Refresh: r, Log: log}
+	r := &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: q, Covers: covers.New(t.TempDir(), "test", log), Log: log}
+	s.m = &Matcher{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Sources: []provider.Source{s.tmdb, s.al}, Refresh: r, Log: log}
 	s.runner = &jobs.Runner{Queue: q, Handlers: s.m.Handlers(), Log: log}
 	return s
 }
@@ -398,7 +398,7 @@ func TestAnimeMergesIntoCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := s.store.ApplyAnimeChain(ctx, a.WorkID, ac)
+	applied, err := (&store.Shared{DB: s.store.DB}).ApplyAnimeChain(ctx, a.WorkID, ac)
 	if err != nil || applied.ShowID != a.WorkID {
 		t.Fatalf("robin's walk: %+v, %v", applied, err)
 	}

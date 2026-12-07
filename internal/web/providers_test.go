@@ -109,7 +109,7 @@ func TestDescriptionWithoutSource(t *testing.T) {
 	d := dbtest.Migrated(t)
 	c := newApp(t, d)
 	st := &store.Store{DB: d}
-	u, err := st.EnsureUser(ctx, alex, "")
+	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
 	if err != nil {
 		t.Fatal(err)
 	}

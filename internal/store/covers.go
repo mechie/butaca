@@ -7,7 +7,7 @@ import (
 
 // SetCover records a work's downloaded cover file, returning the one it
 // replaces ("" if none) so the caller can delete it.
-func (s *Store) SetCover(ctx context.Context, workID int64, file string) (string, error) {
+func (s *Shared) SetCover(ctx context.Context, workID int64, file string) (string, error) {
 	var old string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM works WHERE id = ?`, workID).Scan(&old)
