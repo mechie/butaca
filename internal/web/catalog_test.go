@@ -1,10 +1,8 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -77,15 +75,8 @@ func (f *fakeSource) Fetch(ctx context.Context, typ, id string) (*provider.Work,
 
 func newCatalogClient(t *testing.T, src *fakeSource) (*client, *client, *sql.DB) {
 	d := dbtest.Migrated(t)
-	var logs bytes.Buffer
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: []provider.Source{src},
-	})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
-	return a, a.as("robin@example.com"), d
+	a := newApp(t, d, withSources(src))
+	return a, a.as(robin), d
 }
 
 func TestSearchAndAdd(t *testing.T) {
@@ -247,9 +238,7 @@ func TestSearchSources(t *testing.T) {
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"},
 	}}
 	d := dbtest.Migrated(t)
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{tmdb, ani}})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	c := newApp(t, d, withSources(tmdb, ani))
 
 	tmdbLink := `<a href="https://www.themoviedb.org/movie/101" target="_blank" rel="noreferrer" aria-label="View on TMDB">TMDB</a>`
 	page := c.get("/add?type=movie")
@@ -290,9 +279,7 @@ func TestLikelyEntry(t *testing.T) {
 		{Source: "anilist", ID: "3", Type: "movie", Title: "Paper Moons: The Return", ReleaseDate: "2022"},
 		{Source: "anilist", ID: "4", Type: "movie", Title: "Harbor", ReleaseDate: "2020"},
 	}}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{ani}})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	c := newApp(t, d, withSources(ani))
 	moons := c.post("/add", form("type", "movie", "title", "Paper Moons", "release_y", "2021", "then", "none"))
 
 	st := &store.Store{DB: d}
@@ -338,10 +325,9 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 		{Source: "tmdb", ID: "101", Type: "movie", Title: "Northbound"}}}
 	slow := &slowSource{release: make(chan struct{}), listSource: listSource{id: "anilist", types: []string{"movie"}, cands: []provider.Candidate{
 		{Source: "anilist", ID: "9001", Type: "movie", Title: "Northbound: The Movie"}}}}
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{fast, slow}, SearchGrace: grace})
+	c := newApp(t, d, withSources(fast, slow), func(c *Config) { c.SearchGrace = grace })
 	// One language: each is its own search, and get would fetch both.
-	c := &client{t: t, h: h, login: alex, lang: "en", ids: testIDs(t, d)}
+	c.lang = "en"
 
 	page := "/add?type=movie&q=north&src=tmdb&src=anilist"
 	began := time.Now()

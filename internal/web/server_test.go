@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -28,12 +27,12 @@ func newTest(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer) {
 
 func newTestIDs(t *testing.T, allowed ...string) (http.Handler, *bytes.Buffer, *pid.Codec) {
 	t.Helper()
-	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
-	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	now := func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
-	ids := testIDs(t, d)
-	return New(Config{DB: d, AllowedLogins: allowed, Log: log, Version: "test", Now: now, IDs: ids}), &logs, ids
+	c := newApp(t, dbtest.Migrated(t), func(c *Config) {
+		c.AllowedLogins = allowed
+		c.Log = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	})
+	return c.h, &logs, c.ids
 }
 
 func testIDs(t *testing.T, d *sql.DB) *pid.Codec {

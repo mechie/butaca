@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -108,7 +107,7 @@ func TestDescriptionWithoutSource(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	d := dbtest.Migrated(t)
-	h := New(Config{DB: d, AllowedLogins: []string{alex}, Log: slog.New(slog.DiscardHandler), Version: "test", IDs: testIDs(t, d)})
+	c := newApp(t, d)
 	st := &store.Store{DB: d}
 	u, err := st.EnsureUser(ctx, alex, "")
 	if err != nil {
@@ -119,7 +118,6 @@ func TestDescriptionWithoutSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
 	if body := c.get("/entries/" + c.id(added.EntryID)); !strings.Contains(body, "Race the tide.\nBuild piers.") {
 		t.Error("no description from the snapshot of a provider that isn't configured")
 	}

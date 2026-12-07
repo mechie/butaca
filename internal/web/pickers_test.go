@@ -1,12 +1,10 @@
 package web
 
 import (
-	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
-	"github.com/mechie/butaca/internal/provider"
 )
 
 // Home and the year page show one type at a time, from a strip of tabs.
@@ -64,9 +62,7 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 func TestSettingsPage(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
-	h := New(Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "9.9.9", Log: slog.New(slog.DiscardHandler),
-		Sources: []provider.Source{&fakeSource{}, manySource{}}})
-	c := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	c := newApp(t, d, withSources(&fakeSource{}, manySource{}), func(c *Config) { c.Version = "9.9.9" })
 	page := c.get("/settings")
 	contains(t, "settings", page, "data-autosave", "data-save")
 	lacks(t, "settings", page, "brand-mono", "podcastindex.svg")

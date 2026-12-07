@@ -78,12 +78,7 @@ func TestReviewAnimeShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	runAll()
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Matcher: m,
-	})
-	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	alexC := newApp(t, d, withSources(sources...), func(c *Config) { c.Matcher = m })
 	robin := alexC.as("robin@example.com")
 
 	// Long River: the proposed seasons, as a form.
@@ -200,12 +195,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 	if err != nil || len(ms) != 1 || !ms[0].Hints.FromTMDB {
 		t.Fatalf("in review: %+v, %v", ms, err)
 	}
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Matcher: m,
-	})
-	alexC := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	alexC := newApp(t, d, withSources(sources...), func(c *Config) { c.Matcher = m })
 	path := "/review/" + alexC.id(ms[0].ID)
 	page := alexC.get(path)
 	contains(t, "move", page, "anime come from AniList", "Keep it on TMDB")

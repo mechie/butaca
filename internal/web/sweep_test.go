@@ -24,7 +24,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
@@ -99,8 +98,6 @@ type sweepFixture struct {
 	moved     map[int64]bool // every row ID in the database
 }
 
-func sweepNow() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }
-
 // sweepSeries gives a user a shared series of their own: a book they
 // finished, and the next one out since.
 func sweepSeries(ctx context.Context, st *store.Store, userID int64, n int) error {
@@ -153,7 +150,7 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 		}
 		// Without the demo's covers, which take most of a seed's time;
 		// one cover on a custom work each is enough.
-		if err := demo.Seed(ctx, st, u.ID, sweepNow(), ""); err != nil {
+		if err := demo.Seed(ctx, st, u.ID, testNow(), ""); err != nil {
 			return nil, fmt.Errorf("seeding %s: %w", login, err)
 		}
 		if err := sweepCover(ctx, d, f.coversDir, u.ID); err != nil {
@@ -496,18 +493,18 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 	auth, err := oauth.New(oauth.Config{
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
-		AllowedLogins: []string{sweepVictim, sweepAttacker}, MCPLogins: []string{sweepVictim, sweepAttacker}, Now: sweepNow,
+		AllowedLogins: []string{sweepVictim, sweepAttacker}, MCPLogins: []string{sweepVictim, sweepAttacker}, Now: testNow,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sources := []provider.Source{&fakeSource{}}
 	return Config{
-		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: sweepNow,
+		DB: d, IDs: ids, AllowedLogins: []string{sweepVictim, sweepAttacker}, Log: log, Version: "test", Now: testNow,
 		Sources: sources,
 		Covers:  covers.New(coversDir, "", log),
 		Matcher: &match.Matcher{Store: st, Queue: q, Sources: sources, Log: log},
-		Steam:   &steamsync.Syncer{Store: st, Queue: q, Log: log, Now: sweepNow},
+		Steam:   &steamsync.Syncer{Store: st, Queue: q, Log: log, Now: testNow},
 		OAuth:   auth,
 	}
 }

@@ -58,7 +58,7 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := demo.Seed(ctx, st, u.ID, sweepNow(), ""); err != nil {
+	if err := demo.Seed(ctx, st, u.ID, testNow(), ""); err != nil {
 		t.Fatal(err)
 	}
 	ids, err := pid.Load(ctx, d)
@@ -116,7 +116,7 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 func grow(t *testing.T, ctx context.Context, st *store.Store, userID int64) {
 	t.Helper()
 	types := []string{"movie", "book", "game", "show", "comic", "podcast", "board_game"}
-	year := fuzzy.Date(fmt.Sprint(sweepNow().Year()))
+	year := fuzzy.Date(fmt.Sprint(testNow().Year()))
 	for i := range growBy {
 		typ := types[i%len(types)]
 		id, err := st.AddEntry(ctx, userID, store.NewEntry{Type: typ, Title: fmt.Sprintf("Bulk %03d", i), Backlog: i%2 == 0})

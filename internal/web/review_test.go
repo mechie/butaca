@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
@@ -62,12 +61,7 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 	if _, err := m.Accept(ctx, u.ID, matchID(t, st, u.ID, "show:paper-moons"), "tmdb", "201", "user", 1); err != nil {
 		t.Fatal(err)
 	}
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test", Log: log,
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: []provider.Source{&fakeSource{}}, Matcher: m,
-	})
-	a := &client{t: t, h: h, login: alex, ids: testIDs(t, d)}
+	a := newApp(t, d, withSources(&fakeSource{}), func(c *Config) { c.Matcher = m })
 	return a, a.as("robin@example.com"), st, u.ID
 }
 

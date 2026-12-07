@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
@@ -49,14 +47,7 @@ func newShareClient(t *testing.T, sources ...provider.Source) (*client, *sql.DB)
 func newShareClientWith(t *testing.T, linker *wikidata.Linker, sources ...provider.Source) (*client, *sql.DB) {
 	t.Helper()
 	d := dbtest.Migrated(t)
-	var logs bytes.Buffer
-	h := New(Config{
-		DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, "robin@example.com"}, Version: "test",
-		Log:     slog.New(slog.NewJSONHandler(&logs, nil)),
-		Now:     func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) },
-		Sources: sources, Wikidata: linker,
-	})
-	return &client{t: t, h: h, login: alex, ids: testIDs(t, d)}, d
+	return newApp(t, d, withSources(sources...), func(c *Config) { c.Wikidata = linker }), d
 }
 
 func count(t *testing.T, d *sql.DB, query string, args ...any) int {

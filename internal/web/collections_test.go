@@ -1,14 +1,11 @@
 package web
 
 import (
-	"bytes"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -43,10 +40,7 @@ func TestSharedSeries(t *testing.T) {
 		Members: []provider.SeriesMember{m("501", "1", "The Long Orbit"), m("514", "1.5", "Between Stations"), m("520", "2", "Far Station")}}); err != nil {
 		t.Fatal(err)
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	list := c.get("/collections")
 	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 3 done", "Orbit books", "Series · 0 of 1 done")
@@ -124,10 +118,7 @@ func TestInboxSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := testIDs(t, d)
-	h := New(Config{DB: d, IDs: ids, AllowedLogins: []string{alex}, Version: "test",
-		Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
-	c := &client{t: t, h: h, login: alex, ids: ids}
+	c := newApp(t, d)
 
 	page := c.get("/inbox")
 	contains(t, "inbox", page, "New in series", "Between Stations", "No. 1.5 · out ", "1 more · Orbit Cycle",
