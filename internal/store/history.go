@@ -54,11 +54,8 @@ var (
 func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
 	var workID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
-	if err == sql.ErrNoRows {
-		return nil, ErrNotFound
-	}
 	if err != nil {
-		return nil, err
+		return nil, notFound(err)
 	}
 	type logged struct {
 		Change

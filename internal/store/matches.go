@@ -194,10 +194,7 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 // Match returns one of the user's match rows.
 func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error) {
 	m, err := scanMatch(s.DB.QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, ErrNotFound
-	}
-	return m, err
+	return m, notFound(err)
 }
 
 // Matches returns the user's match rows with this status, oldest first.
@@ -297,11 +294,8 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
 			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		if w.Type != "" && w.Type != typ {
 			return fmt.Errorf("match %d: a %s can't become a %s", matchID, typ, w.Type)

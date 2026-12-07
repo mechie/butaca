@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -205,11 +203,8 @@ func (s *Store) RateCard(ctx context.Context, userID int64, kind string, id int6
 	cte, args := rateCards(ctx, userID, RateFilter{})
 	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
 		append(args, kind, id)...))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, ErrNotFound
-	}
 	if err != nil {
-		return c, err
+		return c, notFound(err)
 	}
 	return c, s.loadCardCompanions(ctx, &c)
 }

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"math"
 	"strconv"
 	"time"
@@ -54,10 +53,7 @@ func ts(t time.Time) any {
 func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 	var id sql.NullString
 	err := s.DB.QueryRowContext(ctx, `SELECT steam_id FROM users WHERE id = ?`, userID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return id.String, err
+	return id.String, notFound(err)
 }
 
 // SetSteamID stores the user's SteamID64 (already validated); "" clears
@@ -260,11 +256,8 @@ func (s *Store) SteamSummary(ctx context.Context, userID int64) (SteamSummary, e
 // SteamGame returns one of the user's Steam games.
 func (s *Store) SteamGame(ctx context.Context, userID, appID int64) (SteamGame, error) {
 	g, err := scanSteamGame(s.DB.QueryRowContext(ctx, `SELECT `+steamGameCols+` FROM steam_games WHERE user_id = ? AND app_id = ?`, userID, appID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return g, ErrNotFound
-	}
 	if err != nil {
-		return g, err
+		return g, notFound(err)
 	}
 	links, err := loadSteamLinks(ctx, s.DB, userID)
 	g.EntryID = links.entry(g.AppID, g.IGDBID)

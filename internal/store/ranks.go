@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 
 	"github.com/mechie/butaca/internal/rank"
@@ -242,8 +241,5 @@ func inYear(ctx context.Context, tx *sql.Tx, userID int64, year int, typ string,
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.type = ?
 		  AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`, entryID, userID, typ, year).Scan(&ok)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
+	return notFound(err)
 }

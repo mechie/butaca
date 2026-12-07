@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -56,10 +55,7 @@ func (s *Store) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time)
 func (s *Store) Work(ctx context.Context, id int64, source string) (WorkRef, error) {
 	w, err := scanWorkRef(s.DB.QueryRowContext(ctx, `SELECT `+workRefCols("?")+`
 		FROM works WHERE id = ? AND deleted_at IS NULL`, "$."+source, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return w, ErrNotFound
-	}
-	return w, err
+	return w, notFound(err)
 }
 
 // RefreshWork stores newly fetched provider data for a work: titles
@@ -83,11 +79,8 @@ func (s *Store) RefreshWork(ctx context.Context, workID int64, w CatalogWork) er
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var old sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0`, workID).Scan(&old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
 		if err != nil {
-			return err
+			return notFound(err)
 		}
 		metadata := keepMerge(json.RawMessage(old.String), w.Metadata)
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = coalesce(?, original_title),

@@ -142,11 +142,8 @@ func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Co
 func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, []CollectionItem, error) {
 	c, err := scanCollection(s.DB.QueryRowContext(ctx, collectionSelect+`
 		WHERE c.id = ?2 AND `+visibleCollection+` AND c.deleted_at IS NULL`, userID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, nil, ErrNotFound
-	}
 	if err != nil {
-		return c, nil, err
+		return c, nil, notFound(err)
 	}
 	items, err := queryList(ctx, s.DB, func(r scanner) (CollectionItem, error) {
 		var it CollectionItem

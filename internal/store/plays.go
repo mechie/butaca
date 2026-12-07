@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 
@@ -157,11 +156,8 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 func (s *Store) TrashPlay(ctx context.Context, userID, id int64) (entryID int64, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT pl.entry_id FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
 		WHERE pl.id = ? AND e.user_id = ? AND pl.deleted_at IS NULL`, id, userID).Scan(&entryID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
 	if err != nil {
-		return 0, err
+		return 0, notFound(err)
 	}
 	return entryID, mustAffect(s.DB.ExecContext(ctx, `UPDATE plays SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id))
 }

@@ -136,10 +136,7 @@ func liveEntry(ctx context.Context, q querier, userID, workID int64) (int64, err
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
 		userID, workID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return id, err
+	return id, notFound(err)
 }
 
 // ensureEntry returns the user's live entry for a work (existed), or adds
