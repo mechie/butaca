@@ -103,3 +103,31 @@ func TestBacklog(t *testing.T) {
 		t.Errorf("after removing G3: %v", got)
 	}
 }
+
+// Imported backlogs can share keys: a move between two of them renumbers
+// the backlog rather than failing.
+func TestBacklogDuplicateKeys(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	add := func(title string) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title, Backlog: true}))
+	}
+	add("A")
+	add("B")
+	c := add("C")
+	if _, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = 'n' WHERE user_id = ?`, u); err != nil {
+		t.Fatal(err)
+	}
+	books := func() []string { return titles(must[[]Row](t)(s.Backlog(ctx, u, "book", 0))) }
+	check(t, s.MoveBacklog(ctx, u, c, "", MoveUp))
+	if got := books(); !slices.Equal(got, []string{"A", "C", "B"}) {
+		t.Errorf("up among equal keys: %v", got)
+	}
+	var keys int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(DISTINCT backlog_rank) FROM library_entries WHERE user_id = ?`, u).Scan(&keys))
+	if keys != 3 {
+		t.Errorf("%d distinct keys, want 3", keys)
+	}
+}
