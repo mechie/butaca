@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -201,25 +200,8 @@ func (s *Store) trackWork(ctx context.Context, userID, workID int64, backlog boo
 		if !ok {
 			return ErrNotFound
 		}
-		err := tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, workID).Scan(&entryID)
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		var key any
-		if backlog {
-			k, err := backlogKeyAtEnd(ctx, tx, userID)
-			if err != nil {
-				return err
-			}
-			key = k
-		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO library_entries (user_id, work_id, in_backlog, backlog_rank) VALUES (?, ?, ?, ?)`,
-			userID, workID, boolInt(backlog), key)
-		if err != nil {
-			return err
-		}
-		entryID, err = r.LastInsertId()
+		var err error
+		entryID, _, err = ensureEntry(ctx, tx, userID, workID, backlog)
 		return err
 	})
 	return entryID, err

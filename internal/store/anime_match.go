@@ -218,8 +218,7 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		res.WorkID = applied.ShowID
 		res.Merged = applied.ShowID != workID
 		res.NeedsCover = applied.NeedsCover
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, applied.ShowID).Scan(&res.EntryID); err != nil {
+		if res.EntryID, err = liveEntry(ctx, tx, userID, applied.ShowID); err != nil {
 			return err
 		}
 		if moving {

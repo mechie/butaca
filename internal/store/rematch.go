@@ -65,16 +65,14 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		if err := moveSeasonPasses(ctx, tx, entryID, old, res.WorkID); err != nil {
 			return err
 		}
-		var other int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM library_entries WHERE user_id = ? AND work_id = ? AND deleted_at IS NULL`,
-			userID, res.WorkID).Scan(&other)
+		other, err := liveEntry(ctx, tx, userID, res.WorkID)
 		switch {
 		case err == nil:
 			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
 				return err
 			}
 			res.EntryID, res.Merged = other, true
-		case errors.Is(err, sql.ErrNoRows):
+		case errors.Is(err, ErrNotFound):
 			if _, err := tx.ExecContext(ctx, `UPDATE library_entries SET work_id = ?, updated_at = `+nowSQL+` WHERE id = ?`,
 				res.WorkID, entryID); err != nil {
 				return err
