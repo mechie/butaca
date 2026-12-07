@@ -27,7 +27,10 @@ Tests never touch the network: each provider has synthetic fixtures in
 its `testdata/`. `go test -tags live -run TestLive -v ./cmd/butaca`, with
 the app's keys in the environment, calls each real provider once or twice
 to check its API still matches the fixtures; it never runs in CI. Tests
-that need a database take a migrated copy from `internal/db/dbtest`.
+that need a database take a migrated copy from `internal/db/dbtest`, and
+imported history from `internal/store/storetest`. Code only tests or the
+demo use lives in `_test.go` files or `*test` packages (`dbtest`,
+`storetest`, `anilisttest`), never in what `cmd/butaca` links.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
