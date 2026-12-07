@@ -30,8 +30,11 @@ func fake(t *testing.T, remaining string) (*Source, *[]time.Duration) {
 		}
 		if strings.Contains(req.Query, "Media(id: $id, type: ANIME)") {
 			file = "media_missing.json"
-			if req.Variables["id"] == 7001.0 {
+			switch req.Variables["id"] {
+			case 7001.0:
 				file = "anime_7001.json"
+			case 7004.0:
+				file = "anime_7004.json"
 			}
 		} else if strings.Contains(req.Query, "Media(id:") {
 			file = "media_missing.json"
@@ -150,5 +153,21 @@ func TestFetchAnimeShow(t *testing.T) {
 	}
 	if _, err := s.Fetch(t.Context(), "show", "1"); err == nil {
 		t.Error("missing anime fetched")
+	}
+}
+
+// An anilist.co/anime/<id> link resolves to a show or a film.
+func TestResolveAnime(t *testing.T) {
+	t.Parallel()
+	s, _ := fake(t, "29")
+	for id, want := range map[string]string{"7001": "show", "7004": "movie"} {
+		if typ, got, err := s.Resolve(t.Context(), provider.RefAnime, id); err != nil || typ != want || got != id {
+			t.Errorf("%s: %s %s %v, want %s", id, typ, got, err, want)
+		}
+	}
+	for _, bad := range [][2]string{{provider.RefAnime, "1"}, {provider.RefAnime, "x"}, {provider.RefSlug, "7001"}} {
+		if _, _, err := s.Resolve(t.Context(), bad[0], bad[1]); err == nil {
+			t.Errorf("resolved %s %q", bad[0], bad[1])
+		}
 	}
 }

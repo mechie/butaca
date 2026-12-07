@@ -115,9 +115,9 @@ func Parse(raw string) Link {
 		switch {
 		case at(0) == "manga" && digits.MatchString(at(1)):
 			set("anilist", "anilist", KindID, at(1), "comic", at(2))
-		case at(0) == "anime":
-			// No anime source yet: a search by title instead.
-			set("anilist", "", "", "", "show", at(2))
+		case at(0) == "anime" && digits.MatchString(at(1)):
+			// Resolve tells whether it's a show or a film.
+			set("anilist", "anilist", provider.RefAnime, at(1), "", at(2))
 		}
 	case host == "myanimelist.net":
 		switch at(0) {

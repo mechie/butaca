@@ -19,7 +19,8 @@ func TestParse(t *testing.T) {
 		{"https://m.imdb.com/title/tt0000101", Link{Site: "imdb", Source: "tmdb", Kind: provider.RefIMDb, Ref: "tt0000101"}},
 		{"https://www.imdb.com/es/title/tt0000101/", Link{Site: "imdb", Source: "tmdb", Kind: provider.RefIMDb, Ref: "tt0000101"}},
 		{"https://anilist.co/manga/9001/Glass-Harbor/", Link{Site: "anilist", Source: "anilist", Kind: KindID, Ref: "9001", Type: "comic", Query: "Glass Harbor"}},
-		{"https://anilist.co/anime/9002/Lantern-Days", Link{Site: "anilist", Type: "show", Query: "Lantern Days"}},
+		{"https://anilist.co/anime/9002/Lantern-Days", Link{Site: "anilist", Source: "anilist", Kind: provider.RefAnime, Ref: "9002", Query: "Lantern Days"}},
+		{"https://anilist.co/anime/9002", Link{Site: "anilist", Source: "anilist", Kind: provider.RefAnime, Ref: "9002"}},
 		{"https://myanimelist.net/manga/9003/Glass_Harbor", Link{Site: "myanimelist", Type: "comic", Query: "Glass Harbor"}},
 		{"https://www.igdb.com/games/tidebreaker--1", Link{Site: "igdb", Source: "igdb", Kind: provider.RefSlug, Ref: "tidebreaker--1", Type: "game", Query: "tidebreaker"}},
 		{"https://store.steampowered.com/app/999001/Tidebreaker/", Link{Site: "steam", Source: "igdb", Kind: provider.RefSteam, Ref: "999001", Type: "game", Query: "Tidebreaker"}},
@@ -44,6 +45,7 @@ func TestParse(t *testing.T) {
 		{"https://www.themoviedb.org/person/101", Link{}},
 		{"https://www.imdb.com/name/nm0000101/", Link{}},
 		{"https://anilist.co/manga/abc", Link{}},
+		{"https://anilist.co/anime/abc/Lantern-Days", Link{}},
 		{"https://hardcover.app/books/The%20Orbit", Link{}},
 	}
 	for _, c := range cases {
