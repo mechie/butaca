@@ -66,13 +66,11 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	remoteMCP, err := remoteSetup(ctx, cfg, d, log)
+	mcpRemote, err := remoteSetup(ctx, cfg, d, ids, log)
 	if err != nil {
 		return err
 	}
-	if remoteMCP != nil {
-		defer remoteMCP.readOnly.Close()
-	}
+	defer mcpRemote.close()
 	log.Info("starting", "version", version, "addr", cfg.Addr, "allowed_logins", len(cfg.AllowedLogins))
 
 	nightly := &jobs.Nightly{
@@ -90,15 +88,6 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		stop()
 		background.Wait()
 		return err
-	}
-	var mcpLn net.Listener
-	if remoteMCP != nil {
-		if mcpLn, err = listen(cfg.MCPAddr); err != nil {
-			ln.Close()
-			stop()
-			background.Wait()
-			return err
-		}
 	}
 	sources := providers(cfg, d, log)
 	coverStore := covers.New(cfg.coversDir(), userAgent(), log)
@@ -133,7 +122,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 			Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
-			Matcher: matcher, OAuth: remoteMCP.authServer(), IDs: ids,
+			Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -143,12 +132,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
-	var mcpSrv *http.Server
-	if remoteMCP != nil {
-		mcpSrv = remoteMCP.server(log, ids)
-		go func() { errc <- mcpSrv.Serve(mcpLn) }()
-		log.Info("remote MCP listening", "addr", cfg.MCPAddr, "url", remoteMCP.auth.Resource())
-	}
+	mcpRemote.start(errc)
 
 	var serveErr error
 	select {
@@ -159,10 +143,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err = srv.Shutdown(shutCtx)
-	if mcpSrv != nil {
-		err = errors.Join(err, mcpSrv.Shutdown(shutCtx))
-	}
+	err = errors.Join(srv.Shutdown(shutCtx), mcpRemote.shutdown(shutCtx))
 	background.Wait()
 	if serveErr != nil {
 		return serveErr
