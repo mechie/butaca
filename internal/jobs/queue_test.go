@@ -19,6 +19,7 @@ func testQueue(t *testing.T) (*Queue, *time.Time) {
 }
 
 func TestQueue(t *testing.T) {
+	t.Parallel()
 	q, now := testQueue(t)
 	ctx := t.Context()
 	var got []int
@@ -105,6 +106,7 @@ func TestQueue(t *testing.T) {
 // A job that kills the process never gets to report back. Its attempts still
 // count and it still waits between them, so restarts can't loop on it.
 func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
+	t.Parallel()
 	q, now := testQueue(t)
 	ctx := t.Context()
 	runs := 0
@@ -145,6 +147,7 @@ func TestJobThatKillsTheProcessGivesUp(t *testing.T) {
 
 // Stopping the server isn't the job's fault: it costs no attempt or wait.
 func TestShutdownLeavesTheJobAsItWas(t *testing.T) {
+	t.Parallel()
 	q, _ := testQueue(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -175,6 +178,7 @@ func TestShutdownLeavesTheJobAsItWas(t *testing.T) {
 }
 
 func TestRetryDelay(t *testing.T) {
+	t.Parallel()
 	prev := time.Duration(0)
 	for a := 1; a <= 12; a++ {
 		d := retryDelay(a)

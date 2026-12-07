@@ -51,6 +51,7 @@ func wikidataKnows(t *testing.T) *wikidata.Linker {
 }
 
 func TestAnimeMovedOffTMDB(t *testing.T) {
+	t.Parallel()
 	s := newAnimeSetup(t)
 	s.m.Wikidata = wikidataKnows(t)
 	ctx := t.Context()

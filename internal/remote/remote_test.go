@@ -279,6 +279,7 @@ func (e *env) callTool(token, name, args string) (string, int) {
 }
 
 func TestOAuthFlowAndMCP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex, robin}, Limits{})
 
 	// Discovery: a request without a token points at the metadata.
@@ -470,6 +471,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 }
 
 func TestExpiry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	tk := e.connect(alex)
 
@@ -524,6 +526,7 @@ func TestExpiry(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
+	t.Parallel()
 	// Robin is allowed in the app but not remotely.
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
@@ -614,6 +617,7 @@ func TestAccess(t *testing.T) {
 }
 
 func TestPublicHandlerServesNothingElse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	for _, p := range []string{"/", "/settings", "/entries/1", "/healthz", "/oauth/authorize", "/static/app.css",
 		"/library", "/export/json", "/mcp/", "/.well-known/openid-configuration"} {
@@ -671,6 +675,7 @@ func TestPublicHandlerServesNothingElse(t *testing.T) {
 }
 
 func TestRateLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex, robin}, Limits{
 		PerGrant: 3, PerUser: 4, UserConcurrency: 1, Concurrency: 2, Wait: 50 * time.Millisecond,
 		Token: 100, Register: 2, FailedAuth: 2,
@@ -720,6 +725,7 @@ func TestRateLimits(t *testing.T) {
 }
 
 func TestSlots(t *testing.T) {
+	t.Parallel()
 	s := newSlots(1, 2)
 	ctx := t.Context()
 	rel1, ok := s.acquire(ctx, 1, time.Millisecond)
@@ -749,6 +755,7 @@ func TestSlots(t *testing.T) {
 // client, the redirect URI, the resource and a well-formed PKCE verifier.
 // A request that differs in any is refused, and the code is spent.
 func TestCodeExchangeRefusals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
 	other := e.register()
@@ -790,6 +797,7 @@ func TestCodeExchangeRefusals(t *testing.T) {
 // An over-long state goes back to the client as an error, not into a
 // code.
 func TestAuthorizeStateTooLong(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, []string{alex}, Limits{})
 	e.clientID = e.register()
 	_, challenge := pkce()

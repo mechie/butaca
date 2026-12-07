@@ -76,6 +76,7 @@ func searcher(t *testing.T) (*Source, *atomic.Int32, *[]int) {
 }
 
 func TestSearchBatch(t *testing.T) {
+	t.Parallel()
 	s, requests, sizes := searcher(t)
 	ctx := t.Context()
 	var qs []Query

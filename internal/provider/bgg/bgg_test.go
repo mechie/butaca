@@ -60,6 +60,7 @@ func fake(t *testing.T) (*Source, *server) {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	s, fs := fake(t)
 	got, err := s.Search(t.Context(), "board_game", "Harbor Lights")
 	if err != nil {
@@ -110,6 +111,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestRank(t *testing.T) {
+	t.Parallel()
 	hits := make([]item, 0, 30)
 	for i := range 30 {
 		hits = append(hits, item{Type: "boardgame", ID: int64(i + 1), Names: []name{{"primary", "Tide " + string(rune('a'+i%26))}}})
@@ -122,6 +124,7 @@ func TestRank(t *testing.T) {
 }
 
 func TestQueuedAndErrors(t *testing.T) {
+	t.Parallel()
 	s, fs := fake(t)
 	// 202: queued, asked again.
 	got, err := s.Search(t.Context(), "board_game", "queued")
@@ -142,6 +145,7 @@ func TestQueuedAndErrors(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s, fs := fake(t)
 	w, err := s.Fetch(t.Context(), "board_game", "9001")
 	if err != nil {

@@ -96,6 +96,7 @@ func ids(rows []map[string]any, col string) []int {
 }
 
 func TestJSON(t *testing.T) {
+	t.Parallel()
 	d, _ := testDB(t)
 	doc, raw := exportJSON(t, d, 1)
 
@@ -214,6 +215,7 @@ func mustMigrations(t *testing.T) []db.Migration {
 }
 
 func TestCSV(t *testing.T) {
+	t.Parallel()
 	d, _ := testDB(t)
 	var buf bytes.Buffer
 	if err := CSV(t.Context(), d, 1, now, &buf); err != nil {
@@ -279,6 +281,7 @@ func TestCSV(t *testing.T) {
 
 // The CLI exports through a read-only connection, as butaca sql does.
 func TestReadOnly(t *testing.T) {
+	t.Parallel()
 	_, path := testDB(t)
 	ro, err := db.OpenReadOnly(t.Context(), path)
 	if err != nil {
@@ -306,6 +309,7 @@ func TestReadOnly(t *testing.T) {
 // Every table is exported or deliberately left out, and each exported
 // table's query runs.
 func TestEveryTableDecided(t *testing.T) {
+	t.Parallel()
 	d, _ := testDB(t)
 	rows, err := d.QueryContext(t.Context(), `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
 	if err != nil {
@@ -326,6 +330,7 @@ func TestEveryTableDecided(t *testing.T) {
 }
 
 func TestNeedsMigrating(t *testing.T) {
+	t.Parallel()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "old.db"))
 	if err != nil {
 		t.Fatal(err)

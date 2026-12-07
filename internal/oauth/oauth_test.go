@@ -8,6 +8,7 @@ import (
 )
 
 func TestNewChecksConfig(t *testing.T) {
+	t.Parallel()
 	ok := Config{Issuer: "https://butaca-mcp.example.ts.net/", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}}
 	s, err := New(ok)
@@ -34,6 +35,7 @@ func TestNewChecksConfig(t *testing.T) {
 }
 
 func TestAccessNeedsBothLists(t *testing.T) {
+	t.Parallel()
 	s, err := New(Config{Issuer: "https://a.example", AppURL: "https://b.example", RedirectURIs: []string{"https://c.example/cb"},
 		AllowedLogins: []string{"alex@example.com", "robin@example.com"}, MCPLogins: []string{"ALEX@example.com", "sam@example.com"}})
 	if err != nil {
@@ -45,6 +47,7 @@ func TestAccessNeedsBothLists(t *testing.T) {
 }
 
 func TestPKCEAndResource(t *testing.T) {
+	t.Parallel()
 	v := strings.Repeat("k", 50)
 	sum := sha256.Sum256([]byte(v))
 	c := base64.RawURLEncoding.EncodeToString(sum[:])

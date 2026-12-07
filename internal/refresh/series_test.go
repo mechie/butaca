@@ -39,6 +39,7 @@ func (f *fakeSeries) Series(_ context.Context, id string) (*provider.Series, err
 }
 
 func TestSeriesSync(t *testing.T) {
+	t.Parallel()
 	r, st, d, now := setup(t, nil)
 	ctx := t.Context()
 	src := &fakeSeries{}

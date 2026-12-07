@@ -66,6 +66,7 @@ func fakeAniList(t *testing.T) (*anilist.Source, *int) {
 func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestAnimeWalk(t *testing.T) {
+	t.Parallel()
 	r, st, _, now := setup(t, nil)
 	src, requests := fakeAniList(t)
 	r.AniList = src

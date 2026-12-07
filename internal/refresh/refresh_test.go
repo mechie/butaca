@@ -103,6 +103,7 @@ func runJobs(t *testing.T, r *Refresher) {
 }
 
 func TestRefreshBeforeTheCap(t *testing.T) {
+	t.Parallel()
 	src := &fakeTMDB{}
 	r, st, d, now := setup(t, src)
 	addShow(t, st, d, 200, 10)
@@ -137,6 +138,7 @@ func TestRefreshBeforeTheCap(t *testing.T) {
 }
 
 func TestDropPastTheCap(t *testing.T) {
+	t.Parallel()
 	r, st, d, _ := setup(t, nil) // TMDB not configured: nothing can refresh
 	a := addShow(t, st, d, 201, 200)
 	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
@@ -167,6 +169,7 @@ func TestDropPastTheCap(t *testing.T) {
 }
 
 func TestProviderDeletedWork(t *testing.T) {
+	t.Parallel()
 	src := &fakeTMDB{gone: true}
 	r, st, d, now := setup(t, src)
 	a := addShow(t, st, d, 201, 170)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestNormalize(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"The Long Orbit":            "long orbit",
 		"Salt & Static":             "salt and static",
@@ -24,6 +25,7 @@ func TestNormalize(t *testing.T) {
 }
 
 func TestTitleSimilarity(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		a, b     string
 		min, max float64
@@ -55,6 +57,7 @@ func cand(source, id, title string, year string) store.MatchCandidate {
 }
 
 func TestScore(t *testing.T) {
+	t.Parallel()
 	book := Subject{Type: "book", Titles: []string{"The Long Orbit"}, Creator: "Ana Ruiz"}
 	cases := []struct {
 		name string
@@ -88,6 +91,7 @@ func TestScore(t *testing.T) {
 }
 
 func TestDecisive(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		cands []store.MatchCandidate

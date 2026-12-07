@@ -7,6 +7,7 @@ import (
 )
 
 func TestTintOf(t *testing.T) {
+	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 10, 15))
 	for y := range 15 {
 		for x := range 10 {

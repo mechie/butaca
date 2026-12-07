@@ -56,6 +56,7 @@ func fake(t *testing.T, remaining string) (*Source, *[]time.Duration) {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t, "29")
 	got, err := s.Search(t.Context(), "comic", "iron garden")
 	if err != nil {
@@ -78,6 +79,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t, "29")
 	w, err := s.Fetch(t.Context(), "comic", "9001")
 	if err != nil {
@@ -95,6 +97,7 @@ func TestFetch(t *testing.T) {
 }
 
 func TestPausesWhenLow(t *testing.T) {
+	t.Parallel()
 	s, slept := fake(t, "1")
 	s.Search(t.Context(), "comic", "a")
 	s.Search(t.Context(), "comic", "b")
@@ -104,6 +107,7 @@ func TestPausesWhenLow(t *testing.T) {
 }
 
 func TestSearchAnime(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t, "29")
 	shows, err := s.Search(t.Context(), "show", "kaze")
 	if err != nil {
@@ -126,6 +130,7 @@ func TestSearchAnime(t *testing.T) {
 }
 
 func TestFetchAnimeShow(t *testing.T) {
+	t.Parallel()
 	s, _ := fake(t, "29")
 	w, err := s.Fetch(t.Context(), "show", "7001")
 	if err != nil {
