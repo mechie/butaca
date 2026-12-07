@@ -24,8 +24,9 @@ type fakeTMDB struct {
 	fresh   bool
 }
 
-func (f *fakeTMDB) ID() string      { return "tmdb" }
-func (f *fakeTMDB) Types() []string { return []string{"show"} }
+func (f *fakeTMDB) ID() string              { return "tmdb" }
+func (f *fakeTMDB) Types() []string         { return []string{"show"} }
+func (f *fakeTMDB) Status() provider.Status { return provider.Status{} }
 func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }

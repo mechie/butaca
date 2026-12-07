@@ -56,8 +56,7 @@ func (r *Refresher) queueSeries(ctx context.Context, source string, workID int64
 func (r *Refresher) sweepSeries(ctx context.Context) error {
 	now := r.now()
 	for _, source := range store.SeriesSources() {
-		src := r.seriesSource(source)
-		if src == nil || !r.available(src) {
+		if r.seriesSource(source) == nil || !r.available(r.source(source)) {
 			continue
 		}
 		ids, err := r.Shared.SeriesToSync(ctx, source, now.Add(-seriesOpenEvery), now.Add(-seriesAllEvery), fuzzy.DayOf(now))

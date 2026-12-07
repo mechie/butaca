@@ -30,7 +30,7 @@ const (
 // AniList is what refresh needs of anilist.Source.
 type AniList interface {
 	Walk(ctx context.Context, seed int64) (*anilist.Chain, error)
-	Status() provider.Status
+	provider.Health
 }
 
 type Refresher struct {

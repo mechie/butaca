@@ -251,8 +251,9 @@ func TestShareUnrecognized(t *testing.T) {
 
 type bggSource struct{ fetches int }
 
-func (b *bggSource) ID() string      { return "bgg" }
-func (b *bggSource) Types() []string { return []string{"board_game"} }
+func (b *bggSource) ID() string              { return "bgg" }
+func (b *bggSource) Types() []string         { return []string{"board_game"} }
+func (b *bggSource) Status() provider.Status { return provider.Status{} }
 
 var harborMasters = provider.Work{Candidate: provider.Candidate{Source: "bgg", ID: "12345", Type: "board_game",
 	Title: "Harbor Masters", ReleaseDate: "2019", Hint: "Mara Quill"},
@@ -321,8 +322,9 @@ func (a *animeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, 
 // aniListShows is a fake AniList with one anime show's first season.
 type aniListShows struct{ fetches int }
 
-func (a *aniListShows) ID() string      { return "anilist" }
-func (a *aniListShows) Types() []string { return []string{"comic", "show", "movie"} }
+func (a *aniListShows) ID() string              { return "anilist" }
+func (a *aniListShows) Types() []string         { return []string{"comic", "show", "movie"} }
+func (a *aniListShows) Status() provider.Status { return provider.Status{} }
 func (a *aniListShows) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }

@@ -22,8 +22,9 @@ type fakeSource struct {
 	works map[string]provider.Work // fetched instead of fakeWorks'
 }
 
-func (f *fakeSource) ID() string      { return "tmdb" }
-func (f *fakeSource) Types() []string { return []string{"movie", "show"} }
+func (f *fakeSource) ID() string              { return "tmdb" }
+func (f *fakeSource) Types() []string         { return []string{"movie", "show"} }
+func (f *fakeSource) Status() provider.Status { return provider.Status{} }
 
 func (f *fakeSource) SearchesIn(lang string) bool { return lang == "ca" }
 
@@ -211,8 +212,9 @@ type listSource struct {
 	searches int
 }
 
-func (l *listSource) ID() string      { return l.id }
-func (l *listSource) Types() []string { return l.types }
+func (l *listSource) ID() string              { return l.id }
+func (l *listSource) Types() []string         { return l.types }
+func (l *listSource) Status() provider.Status { return provider.Status{} }
 func (l *listSource) Search(ctx context.Context, typ, query string) ([]provider.Candidate, error) {
 	l.searches++
 	if l.panics {

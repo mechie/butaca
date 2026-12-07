@@ -45,10 +45,7 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	}
 	var status []credit
 	for _, src := range s.Sources {
-		st := credit{Status: provider.Status{Name: src.ID()}, providerInfo: providers[src.ID()]}
-		if c, ok := src.(interface{ Status() provider.Status }); ok {
-			st.BrokenUntil = c.Status().BrokenUntil
-		}
+		st := credit{Status: provider.Status{Name: src.ID(), BrokenUntil: src.Status().BrokenUntil}, providerInfo: providers[src.ID()]}
 		status = append(status, st)
 	}
 	if s.Wikidata != nil {
