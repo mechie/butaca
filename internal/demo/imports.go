@@ -174,9 +174,11 @@ func (sd *seeder) matches() {
 		for _, m := range moving {
 			if m.Hints.FromTMDB {
 				sd.do("reviewing a move", func() error {
+					festival := aniListMedia{ID: 963001, Format: "MOVIE", English: "Lantern Festival", Romaji: "Chouchin Matsuri",
+						Episodes: 1, Studio: "Studio Example"}
 					return s.SetMatchReview(ctx, u, m.ID, []store.MatchCandidate{
 						{Source: "anilist", ID: "963001", Title: "Lantern Festival", OriginalTitle: "Chouchin Matsuri", ReleaseDate: y(3),
-							Hint: "MOVIE", Score: 0.88},
+							Hint: festival.hint("movie"), Score: 0.88},
 					}, "")
 				})
 			}
@@ -196,17 +198,17 @@ func (sd *seeder) animeReview(matchID int64) {
 	y := sd.yearsAgo
 	moon := []aniListMedia{
 		{ID: 962001, Mal: 862001, Format: "TV", Status: "FINISHED", English: "Clockwork Moon", Romaji: "Tokei Jikake no Tsuki",
-			Native: "時計仕掛けの月", Start: [3]int{y(6), 4, 2}, Episodes: 12},
+			Native: "時計仕掛けの月", Start: [3]int{y(6), 4, 2}, Episodes: 12, Studio: "Studio Example"},
 		{ID: 962002, Mal: 862002, Format: "TV", Status: "FINISHED", Romaji: "Tokei Jikake no Tsuki: Gin no Shou",
-			English: "Clockwork Moon: The Silver Arc", Native: "時計仕掛けの月 銀の章", Start: [3]int{y(5), 10, 5}, Episodes: 12},
+			English: "Clockwork Moon: The Silver Arc", Native: "時計仕掛けの月 銀の章", Start: [3]int{y(5), 10, 5}, Episodes: 12, Studio: "Studio Example"},
 		{ID: 962003, Mal: 862003, Format: "MOVIE", Status: "FINISHED", English: "Clockwork Moon: Eclipse", Romaji: "Tokei Jikake no Tsuki: Gesshoku",
-			Native: "時計仕掛けの月 月食", Start: [3]int{y(4), 8, 20}, Episodes: 1},
+			Native: "時計仕掛けの月 月食", Start: [3]int{y(4), 8, 20}, Episodes: 1, Studio: "Studio Example"},
 	}
 	sd.do("reviewing Clockwork Moon", func() error {
 		return s.SetMatchReview(ctx, u, matchID, []store.MatchCandidate{
 			{Source: "anilist", ID: "962001", Title: "Clockwork Moon", OriginalTitle: "Tokei Jikake no Tsuki", ReleaseDate: sd.released(6),
-				Hint: "TV · 12 episodes", Score: 0.91},
-			{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse", ReleaseDate: sd.released(4), Hint: "MOVIE", Score: 0.66},
+				Hint: moon[0].hint("show"), Score: 0.91},
+			{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse", ReleaseDate: sd.released(4), Hint: moon[2].hint("movie"), Score: 0.66},
 		}, "")
 	})
 	if sd.err != nil {

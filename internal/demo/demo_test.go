@@ -6,15 +6,21 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/bgg"
 	"github.com/mechie/butaca/internal/provider/comicvine"
@@ -23,6 +29,7 @@ import (
 	"github.com/mechie/butaca/internal/provider/openlibrary"
 	"github.com/mechie/butaca/internal/provider/podcastindex"
 	"github.com/mechie/butaca/internal/provider/tmdb"
+	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -206,6 +213,13 @@ var features = []struct{ name, query string }{
 	{"a season announced, not out yet", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND release_date > '2026-10-31' AND deleted_at IS NULL`},
 	{"a TMDB season announced with no air date or episodes", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.seasons') j
 		WHERE j.value ->> 'season_number' > 0 AND j.value ->> 'air_date' = '' AND j.value ->> 'episode_count' = 0`},
+	{"an anime show whose walk is still to run", `SELECT count(*) FROM jobs j JOIN works w ON j.key = 'work:' || w.id
+		WHERE j.kind = 'anilist_walk' AND j.done_at IS NULL AND w.metadata ->> '$.anilist_chain' IS NULL`},
+	{"a cover download given up", `SELECT count(*) FROM jobs WHERE kind = 'cover' AND failed AND done_at IS NOT NULL`},
+	{"provider data months old (the menu offers a refresh)", `SELECT count(*) FROM works
+		WHERE external_ids ->> '$.tmdb' IS NOT NULL AND metadata_at < date('now', '-90 days')`},
+	{"an AniList candidate as a search lists it (format, episodes, studio)", `SELECT count(*) FROM matches m, json_each(m.candidates) c
+		WHERE c.value ->> '$.source' = 'anilist' AND c.value ->> '$.hint' LIKE 'TV · % ep. · %'`},
 	{"an AniList season not yet released, undated", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.anilist_chain.Seasons') j
 		JOIN works se ON se.parent_id = sh.id AND se.external_ids ->> '$.anilist' = j.value ->> 'id'
 		WHERE j.value ->> 'status' = 'NOT_YET_RELEASED' AND se.release_date IS NULL`},
@@ -425,5 +439,59 @@ func TestSeedCovers(t *testing.T) {
 	}
 	if mixed == 0 {
 		t.Error("no collection's hand has a ticket behind its covers")
+	}
+}
+
+// The walk the demo leaves queued is one the app sees as still to run.
+func TestSeedWalking(t *testing.T) {
+	t.Parallel()
+	s, u := newStore(t)
+	if err := Seed(t.Context(), s, u, time.Now(), ""); err != nil {
+		t.Fatal(err)
+	}
+	var work int64
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT id FROM works WHERE title = 'Moonlit Relay' AND parent_id IS NULL`).Scan(&work); err != nil {
+		t.Fatal(err)
+	}
+	r := &refresh.Refresher{Queue: &jobs.Queue{DB: s.DB}}
+	if walking, err := r.Walking(t.Context(), work); err != nil || !walking {
+		t.Errorf("Moonlit Relay walking = %v, %v; want true", walking, err)
+	}
+}
+
+// The hints the demo's review candidates carry are those the AniList
+// client makes of the same entries.
+func TestAniListHints(t *testing.T) {
+	t.Parallel()
+	media := []aniListMedia{
+		{ID: 1, Format: "TV", English: "A", Romaji: "A", Episodes: 12, Studio: "Studio Example", Start: [3]int{2020, 1, 1}},
+		{ID: 2, Format: "MOVIE", English: "B", Romaji: "B", Episodes: 1, Studio: "Studio Example", Start: [3]int{2020, 1, 1}},
+		{ID: 3, Format: "TV_SHORT", English: "C", Romaji: "C", Episodes: 24, Start: [3]int{2020, 1, 1}},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var found []any
+		for _, m := range media {
+			found = append(found, m.raw("ANIME")["Media"])
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"Page": map[string]any{"media": found}}})
+	}))
+	t.Cleanup(srv.Close)
+	src := anilist.New(provider.NewClient("anilist", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
+	src.Endpoint = srv.URL
+	for _, typ := range []string{"show", "movie"} {
+		got, err := src.Search(t.Context(), typ, "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range got {
+			for _, m := range media {
+				if c.ID == strconv.FormatInt(m.ID, 10) && c.Hint != m.hint(typ) {
+					t.Errorf("%s %s: the client hints %q, the demo %q", typ, m.Format, c.Hint, m.hint(typ))
+				}
+			}
+		}
+		if len(got) == 0 {
+			t.Errorf("no %s found", typ)
+		}
 	}
 }

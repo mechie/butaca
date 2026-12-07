@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -302,16 +303,25 @@ func (m aniListMedia) raw(kind string) map[string]any {
 		"title":       map[string]any{"romaji": m.Romaji, "english": nullIfEmpty(m.English), "native": m.Native},
 		"startDate":   map[string]any{"year": m.Start[0], "month": m.Start[1], "day": m.Start[2]},
 		"description": m.Description,
-		"coverImage":  map[string]any{"extraLarge": fmt.Sprintf("https://s4.anilist.co/file/anilistcdn/media/%s/cover/large/bx%d-demo.png", map[string]string{"MANGA": "manga", "ANIME": "anime"}[kind], m.ID)},
+		"coverImage":  map[string]any{"extraLarge": m.cover(kind)},
 	}
 	if kind == "MANGA" {
 		media["chapters"], media["volumes"] = nullIfZero(int64(m.Chapters)), nullIfZero(int64(m.Volumes))
 		media["staff"] = map[string]any{"edges": []any{map[string]any{"role": "Story & Art", "node": map[string]any{"name": map[string]any{"full": m.Staff}}}}}
 	} else {
 		media["episodes"] = nullIfZero(int64(m.Episodes))
-		media["studios"] = map[string]any{"nodes": []any{map[string]any{"name": m.Studio}}}
+		studios := []any{}
+		if m.Studio != "" {
+			studios = append(studios, map[string]any{"name": m.Studio})
+		}
+		media["studios"] = map[string]any{"nodes": studios}
 	}
 	return map[string]any{"Media": media}
+}
+
+// cover is the entry's cover image URL; kind is MANGA or ANIME.
+func (m aniListMedia) cover(kind string) string {
+	return fmt.Sprintf("https://s4.anilist.co/file/anilistcdn/media/%s/cover/large/bx%d-demo.png", strings.ToLower(kind), m.ID)
 }
 
 func (m aniListMedia) ids() map[string]any {
@@ -356,6 +366,23 @@ func (m aniListMedia) film() catalogWork {
 		ExternalIDs: m.ids(),
 	}
 	return catalog("movie", "anilist", w, m.raw("ANIME"), m.Plain)
+}
+
+// hint is how a search lists the entry as a typ (show or movie): its
+// format, a show's episodes, its studio (demo_test.go checks it against
+// what the AniList client makes of raw).
+func (m aniListMedia) hint(typ string) string {
+	var hint []string
+	if m.Format != "" {
+		hint = append(hint, strings.ReplaceAll(m.Format, "_", " "))
+	}
+	if m.Episodes > 0 && typ == "show" {
+		hint = append(hint, fmt.Sprintf("%d ep.", m.Episodes))
+	}
+	if m.Studio != "" {
+		hint = append(hint, m.Studio)
+	}
+	return strings.Join(hint, " · ")
 }
 
 // entry is the media as a walk sees it, with its chain relations.
