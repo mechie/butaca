@@ -96,6 +96,21 @@ func alsoOn(w store.Work) []sourceLink {
 	return out
 }
 
+// fetchedFrom are the providers a work can come from, in the order that
+// picks its source when it has IDs at several.
+var fetchedFrom = []string{"tmdb", "hardcover", "openlibrary", "anilist", "comicvine", "podcastindex", "bgg", "igdb"}
+
+// workSource is the provider the work came from, even one without a page
+// for it (a Hardcover book not fetched yet has no slug), or "".
+func workSource(w store.Work) string {
+	for _, p := range fetchedFrom {
+		if _, ok := w.ExternalIDs[p]; ok {
+			return p
+		}
+	}
+	return ""
+}
+
 type sitePage struct {
 	sourceLink
 	source bool // a provider Butaca fetches from: can be the work's source
@@ -139,7 +154,7 @@ func pagesFor(w store.Work) []sitePage {
 		out = append(out, sitePage{sourceLink{provider, u}, source})
 	}
 	screen := w.Type == "show" || w.Type == "movie"
-	for _, p := range []string{"tmdb", "hardcover", "openlibrary", "anilist", "comicvine", "podcastindex", "bgg", "igdb"} {
+	for _, p := range fetchedFrom {
 		switch v := id(p); {
 		case p == "hardcover":
 			if slug := id("hardcover_slug"); slug != "" {
