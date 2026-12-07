@@ -34,9 +34,7 @@ func scanRanked(r scanner) (rankItem, error) {
 	return x, r.Scan(&x.entry, &x.typ, &x.key)
 }
 
-func rankedOf(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, userID int64, year int, typ string) ([]rankItem, error) {
+func rankedOf(ctx context.Context, q querier, userID int64, year int, typ string) ([]rankItem, error) {
 	return queryList(ctx, q, scanRanked, rankedSQL+` AND w.type = ? ORDER BY r.rank, r.entry_id`, userID, year, typ)
 }
 
