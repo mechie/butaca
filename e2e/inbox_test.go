@@ -12,7 +12,8 @@ import (
 func TestInboxNewSeasons(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/inbox")
-	row := `li.row:has(a.button.primary[href*="/start?season="])`
+	startNext := `a[href*="/start?season="]`
+	row := `li:has(` + startNext + `)`
 	if s.count(row) != 1 {
 		t.Fatalf("%d shows with a new season out, want 1", s.count(row))
 	}
@@ -32,7 +33,7 @@ func TestInboxNewSeasons(t *testing.T) {
 		t.Fatal("Undo didn't bring the show back")
 	}
 
-	s.tapToLoad(row + ` a.button.primary`)
+	s.tapToLoad(row + ` ` + startNext)
 	s.tapToLoad(saveForm)
 	s.open("/inbox")
 	if s.count(`form[action="`+action+`"]`) != 0 {

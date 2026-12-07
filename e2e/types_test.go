@@ -22,13 +22,13 @@ func TestShowSeasons(t *testing.T) {
 	}
 
 	// Log the first season as done; the second stays unstarted.
-	log := seasons + `:nth-child(1) a.button[href^="/entries/` + id + `/log?season="]`
+	log := seasons + `:nth-child(1) a[href^="/entries/` + id + `/log?season="]`
 	season := strings.TrimPrefix(s.attr(log, "href"), "/entries/"+id+"/log?season=")
 	s.tapToLoad(log)
 	if got := s.value(`select[name=season]`); got != season {
 		t.Errorf("log sheet season = %q, want %q", got, season)
 	}
-	s.tap(`fieldset.chips label.chip:has(input[name=status][value=done]) span`)
+	s.tap(`label:has(input[name=status][value=done]) span`)
 	s.tap(scoreChip(7))
 	s.tapToLoad(saveForm)
 
@@ -40,7 +40,7 @@ func TestShowSeasons(t *testing.T) {
 		t.Errorf("passes %q, want one naming its season", got)
 	}
 	// A finished season's row leads to its pass, and offers no Log.
-	if n := s.count(seasons + `:nth-child(1) a.button[href*="/log?season="]`); n != 0 {
+	if n := s.count(seasons + `:nth-child(1) a[href*="/log?season="]`); n != 0 {
 		t.Errorf("the finished season still ends in Log (%d)", n)
 	}
 	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article.pass[id="`+target+`"]`) != 1 {
@@ -52,10 +52,10 @@ func TestShowSeasons(t *testing.T) {
 	// Start the second season: its row ends in a tick that opens the done
 	// sheet, where a score finishes it.
 	s.open("/entries/" + id)
-	s.tapToLoad(seasons + `:nth-child(2) a.button[href^="/entries/` + id + `/log?season="]`)
-	s.tap(`fieldset.chips label.chip:has(input[name=status][value=in_progress]) span`)
+	s.tapToLoad(seasons + `:nth-child(2) a[href^="/entries/` + id + `/log?season="]`)
+	s.tap(`label:has(input[name=status][value=in_progress]) span`)
 	s.tapToLoad(saveForm)
-	s.tap(seasons + `:nth-child(2) a.season-done[href^="/passes/"][href*="/finish"]`)
+	s.tap(seasons + `:nth-child(2) a[href^="/passes/"][href*="/finish"]`)
 	s.tapToLoad(`.sheet button[name=score][value="9"]`)
 	if p := s.path(); p != "/entries/"+id {
 		t.Errorf("after the season's tick: %s, want the show's page", p)
@@ -73,7 +73,7 @@ func TestSplitWholeShowPass(t *testing.T) {
 	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
 	seasons := `section:has(form[action$="/seasons"]) li.row`
 	seasonID := func(n int) string {
-		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a.button[href^="%s/log?season="]`, seasons, n, here), "href")
+		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a[href^="%s/log?season="]`, seasons, n, here), "href")
 		return strings.TrimPrefix(href, here+"/log?season=")
 	}
 	first, second := seasonID(1), seasonID(2)
@@ -93,7 +93,7 @@ func TestSplitWholeShowPass(t *testing.T) {
 	}
 
 	// Split it: it covered both seasons.
-	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
+	s.tapToLoad(`#watches a[href^="/passes/"][href$="/split"]`)
 	split := `form[action$="/split"]`
 	s.tapToLoad(split + ` button`)
 	if n := s.count(`[role=alert]`); n != 1 {
@@ -118,7 +118,7 @@ func TestSplitWholeShowPass(t *testing.T) {
 	if n := s.count(`a.whole-show`); n != 1 {
 		t.Errorf("%d whole-show rows after undoing the split, want 1", n)
 	}
-	s.tapToLoad(`#watches a.button[href^="/passes/"][href$="/split"]`)
+	s.tapToLoad(`#watches a[href^="/passes/"][href$="/split"]`)
 	s.tap(split + ` input[name=season][value="` + first + `"]`)
 	s.tapToLoad(split + ` button`)
 	s.wantContains("#seasons .section-head", "1 of 2 done")
@@ -162,9 +162,9 @@ func TestLiveEventDetails(t *testing.T) {
 
 	// The library filters by city.
 	s.open("/library")
-	s.tap(`form.filters details summary`)
-	s.set(`form.filters select[name=city]`, "Riverton")
-	s.tapToLoad(`form.filters button.primary`)
+	s.tap(`form[action="/library"] details summary`)
+	s.set(`form[action="/library"] select[name=city]`, "Riverton")
+	s.tapToLoad(`form[action="/library"] button[data-count]`)
 	if s.count(row(first)) != 1 || s.count(row(second)) != 0 {
 		t.Errorf("city filter on %s: Riverton %d, Lakeport %d rows", s.path(), s.count(row(first)), s.count(row(second)))
 	}
@@ -186,8 +186,8 @@ func TestYearView(t *testing.T) {
 	// The year in review leads to everything from that year in the
 	// Library, by type.
 	s.open("/stats/2024")
-	s.wantText(`.stats-switch summary`, "2024")
-	s.tapToLoad(`#by-type .section-head a`)
+	s.wantText(`[data-hook=year-pick] > summary`, "2024")
+	s.tapToLoad(`#by-type a[href^="/library?year_from="]`)
 	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
 		t.Errorf("everything from 2024 went to %s", p)
 	}
@@ -206,9 +206,9 @@ func TestYearView(t *testing.T) {
 	// The year picker leads to the other years, and a type's bar to its
 	// titles that year.
 	s.open("/stats/2024")
-	s.tap(`.stats-switch summary`)
-	s.tapToLoad(`.year-pick a[href="/stats/2023"]`)
-	s.wantText(`.stats-switch summary`, "2023")
+	s.tap(`[data-hook=year-pick] > summary`)
+	s.tapToLoad(`[data-hook=year-pick] a[href="/stats/2023"]`)
+	s.wantText(`[data-hook=year-pick] > summary`, "2023")
 	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 {
 		t.Errorf("2023's movies on %s", s.path())
@@ -221,21 +221,21 @@ func TestYearView(t *testing.T) {
 func TestFieldsFitTypes(t *testing.T) {
 	s := start(t)
 	s.open("/library")
-	s.tap(`form.filters summary`)
+	s.tap(`form[action="/library"] summary`)
 	visible := func(sel string) int { return s.count(sel + `:not([hidden])`) }
-	hours := `form.filters label:has(input[name=hours_min])`
+	hours := `form[action="/library"] label:has(input[name=hours_min])`
 	if visible(hours) != 1 {
 		t.Fatal("hours filter hidden with no type picked")
 	}
-	s.tap(`form.filters label.chip:has(input[name=type][value=book]) span`)
+	s.tap(`form[action="/library"] label:has(input[name=type][value=book]) span`)
 	if visible(hours) != 0 || s.count(`input[name=hours_min]:disabled`) != 1 {
 		t.Error("games' hours filter still there with books picked")
 	}
-	s.tap(`form.filters label.chip:has(input[name=type][value=game]) span`)
+	s.tap(`form[action="/library"] label:has(input[name=type][value=game]) span`)
 	if visible(hours) != 1 || s.count(`input[name=hours_min]:disabled`) != 0 {
 		t.Error("hours filter gone with games picked")
 	}
-	s.tap(`form.filters label.check:has(input[name=unscored])`)
+	s.tap(`form[action="/library"] label:has(input[name=unscored])`)
 	if n := s.count(`input[name=score_min]:disabled, input[name=score_max]:disabled`); n != 2 {
 		t.Errorf("%d score boxes off with unscored ticked, want 2", n)
 	}
@@ -243,11 +243,11 @@ func TestFieldsFitTypes(t *testing.T) {
 	s.open("/add")
 	seasons := `label:has(input[name=seasons])`
 	s.tap(`main > details summary`)
-	s.tap(`main > details form label.chip:has(input[name=type][value=movie]) span`)
+	s.tap(`main > details form label:has(input[name=type][value=movie]) span`)
 	if visible(seasons) != 0 {
 		t.Error("seasons asked of a movie")
 	}
-	s.tap(`main > details form label.chip:has(input[name=type][value=show]) span`)
+	s.tap(`main > details form label:has(input[name=type][value=show]) span`)
 	if visible(seasons) != 1 {
 		t.Error("seasons not asked of a show")
 	}

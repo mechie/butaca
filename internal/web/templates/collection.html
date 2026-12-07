@@ -60,7 +60,7 @@
     <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
   <label>{{t "pass.notes"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$c.Notes}}</textarea></label>
   <div class="actions">
-    <button class="primary">{{t "action.save"}}</button>
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
     <a class="button" href="{{$here}}" data-leave>{{t "action.done"}}</a>
     <a class="button danger" href="{{$here}}/delete">{{t "action.delete"}}</a>
   </div>

@@ -1,7 +1,7 @@
 {{define "top"}}
 {{$e := .Data.Entry}}{{$here := printf "/entries/%s" (pid $e.ID)}}{{$active := .Data.Active}}
 <a class="back" href="/" data-back>{{icon "back"}}<span>{{t "nav.home"}}</span></a>
-<details class="menu item-menu">
+<details class="menu item-menu" data-hook="item-menu">
   <summary aria-label="{{t "entry.menu"}}">{{icon "more"}}</summary>
   <div class="pop">
     <a href="{{$here}}/edit">{{t "entry.edit"}}</a>
@@ -45,7 +45,7 @@
         {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
         {{with $e.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
-        <details class="sheet-menu change-score">
+        <details class="sheet-menu change-score" data-hook="change-score">
           <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
           <div class="panel">
             <span class="grab" aria-hidden="true"></span>
@@ -62,7 +62,7 @@
   </header>
 
   {{/* One main action, the one that fits where the item stands. */}}
-  <div class="main-actions">
+  <div class="main-actions" data-hook="main-actions">
   {{if eq $type "board_game"}}
   <details class="sheet-menu log-play" id="log-play">
     <summary class="button primary">{{icon "plus"}}{{t "plays.add"}}</summary>
@@ -105,7 +105,7 @@
           <input name="notes" maxlength="{{maxNotes}}" autocomplete="off"></label>
       </div>
       </div>
-      <div class="panel-foot"><button class="primary">{{t "plays.save"}}</button></div>
+      <div class="panel-foot"><button class="primary" data-hook="save">{{t "plays.save"}}</button></div>
     </form>
     </div>
   </details>

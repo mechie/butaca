@@ -3,7 +3,7 @@
   <p>{{t .Data.Message}}{{with .Data.Label}} <strong>{{.}}</strong>{{end}}</p>
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="actions">
-    <button class="danger">{{t (or .Data.Button "action.delete")}}</button>
+    <button class="danger" data-hook="confirm">{{t (or .Data.Button "action.delete")}}</button>
     <a class="button" href="{{with .Data.Back}}{{.}}{{else}}/{{end}}" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>

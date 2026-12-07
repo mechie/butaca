@@ -15,7 +15,7 @@ import (
 func TestFoldsSlide(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/library?q=Atlas+of+Rain")
-	s.tapToLoad(`a.title[href^="/entries/"]`)
+	s.tapToLoad(`main a[href^="/entries/"]`)
 	const d = `details.description`
 	state := func() string {
 		t.Helper()
@@ -75,8 +75,8 @@ func TestFoldsSlide(t *testing.T) {
 func TestMenuOverPage(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/")
-	s.tap(`details.menu summary`)
+	s.tap(`[data-hook=more] > summary`)
 	for _, p := range []string{"/people", "/collections", "/trash", "/settings"} {
-		s.reach(`details.menu a[href="` + p + `"]`)
+		s.reach(`[data-hook=more] a[href="` + p + `"]`)
 	}
 }

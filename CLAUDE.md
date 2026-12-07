@@ -133,7 +133,8 @@ When in doubt, put it in `private/`.
 - **Checks before a PR**: `make check`, plus `make e2e` (browser tests)
   for UI changes; CI runs the same targets. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on
-  text.
+  text or style classes. Where none fits (a menu's `<summary>`, a form
+  page's save button), the template gives the element `data-hook="…"`.
 - **Keep the demo library complete.** `internal/demo` is what UI and
   design work rely on, so treat it like the e2e tests: a change that
   adds a feature, a state or something a page shows adds data that shows
