@@ -62,23 +62,23 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 			}
 		}
 		return c, err
-	}, `WITH followed AS (SELECT c.id, c.name, coalesce(f.news_seen_at, '') AS skipped,
-			(SELECT max(cw.position) FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id
-				WHERE cw.collection_id = c.id AND e.user_id = ?1 AND e.deleted_at IS NULL) AS last_had,
-			(SELECT max(coalesce(l.last_finished, (SELECT substr(max(p.created_at), 1, 10) FROM v_passes p
-					WHERE p.entry_id = l.entry_id AND p.status = 'done'))) FROM collection_works cw
-				JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1
-				WHERE cw.collection_id = c.id AND l.finished) AS finished
-		FROM collections c
-		LEFT JOIN series_follows f ON f.user_id = ?1 AND f.collection_id = c.id
-		WHERE `+seriesCollection+` AND f.muted_at IS NULL)
+	}, `WITH had AS (SELECT cw.collection_id, max(cw.position) AS last_had FROM library_entries e
+			JOIN collection_works cw ON cw.work_id = e.work_id
+			WHERE e.user_id = ?1 AND e.deleted_at IS NULL GROUP BY cw.collection_id),
+		done AS (SELECT cw.collection_id, max(coalesce(l.last_finished, (SELECT substr(max(p.created_at), 1, 10) FROM v_passes p
+				WHERE p.entry_id = l.entry_id AND p.status = 'done'))) AS finished FROM v_library l
+			JOIN collection_works cw ON cw.work_id = l.work_id
+			WHERE l.user_id = ?1 AND l.finished GROUP BY cw.collection_id),
+		followed AS MATERIALIZED (SELECT c.id, c.name, coalesce(f.news_seen_at, '') AS skipped, had.last_had, done.finished
+			FROM done JOIN had USING (collection_id) JOIN collections c ON c.id = done.collection_id
+			LEFT JOIN series_follows f ON f.user_id = ?1 AND f.collection_id = c.id
+			WHERE `+seriesCollection+` AND f.muted_at IS NULL)
 		SELECT fo.id, fo.name, fo.finished, fo.skipped, w.id, w.type, `+shownTitle(ctx, "w")+`,
 			coalesce(cw.number, ''), coalesce(w.release_date, ''), w.created_at, coalesce(w.cover_path, '')
 		FROM followed fo
 		JOIN collection_works cw ON cw.collection_id = fo.id AND cw.position > fo.last_had
 		JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
-		WHERE fo.finished IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = w.id AND e.user_id = ?1 AND e.deleted_at IS NULL)
+		WHERE NOT EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = w.id AND e.user_id = ?1 AND e.deleted_at IS NULL)
 		ORDER BY fo.id, cw.position, w.id`, userID)
 	if err != nil {
 		return nil, err
