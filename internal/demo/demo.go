@@ -82,6 +82,20 @@ func (sd *seeder) covers(dir string) {
 			return err
 		})
 	}
+	// Steam games' IGDB covers, as the sync downloads them.
+	sd.do("Steam covers", func() error {
+		todo, err := sd.s.SteamCoversToFetch(sd.ctx, sd.u)
+		for _, c := range todo {
+			if err != nil {
+				break
+			}
+			var name string
+			if name, err = writeCover(dir, strconv.FormatInt(c.AppID, 10), igdbCover); err == nil {
+				_, err = sd.s.SetSteamCover(sd.ctx, sd.u, c.AppID, name)
+			}
+		}
+		return err
+	})
 }
 
 // coverWork is the work a stand-in cover goes on: an entry's, else a

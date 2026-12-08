@@ -10,6 +10,7 @@ import (
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
@@ -30,8 +31,8 @@ func (fakeGames) Fetch(_ context.Context, typ, id string) (*provider.Work, error
 	return &provider.Work{Candidate: provider.Candidate{Source: "igdb", ID: "7010", Type: "game", Title: "Lantern Drift", ReleaseDate: "2021"},
 		ExternalIDs: map[string]any{"igdb": int64(7010)}, Raw: []byte(`{"id":7010}`)}, nil
 }
-func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]int64, error) {
-	return map[int64]int64{10: 7010}, nil
+func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.SteamGame, error) {
+	return map[int64]igdb.SteamGame{10: {ID: 7010}}, nil
 }
 
 type fakeOwned struct{ calls int }

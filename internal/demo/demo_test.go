@@ -296,6 +296,9 @@ var features = []struct{ name, query string }{
 	{"a Steam game ignored", `SELECT count(*) FROM steam_games WHERE ignored_at IS NOT NULL`},
 	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
+	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},
+	{"a Steam game in the inbox matched, IGDB has no cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id IS NOT NULL AND cover_url = ''
+		AND app_id NOT IN (SELECT CAST(external_ids ->> '$.steam' AS INTEGER) FROM works WHERE external_ids ->> '$.steam' IS NOT NULL)`},
 }
 
 func TestSeedFeatures(t *testing.T) {

@@ -47,15 +47,16 @@ func (s *Store) SetCustomCover(ctx context.Context, userID, entryID int64, file 
 // CoverVisible says whether the user may see a cover: it belongs to the
 // work (or a season of the work) of one of their live entries, or to a
 // work in a shared collection they can see (visibleCollection), whose
-// works they're shown anyway. Every page that shows a cover shows one of
-// those.
+// works they're shown anyway, or to one of their Steam games. Every page
+// that shows a cover shows one of those.
 func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bool, error) {
 	var ok bool
 	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works w
 		WHERE w.cover_path = ?2 AND w.deleted_at IS NULL AND (
 			EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = coalesce(w.parent_id, w.id) AND e.user_id = ?1 AND e.deleted_at IS NULL)
 			OR EXISTS (SELECT 1 FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
-				WHERE cw.work_id = w.id AND c.user_id IS NULL AND c.deleted_at IS NULL AND `+visibleCollection+`)))`, userID, file).Scan(&ok)
+				WHERE cw.work_id = w.id AND c.user_id IS NULL AND c.deleted_at IS NULL AND `+visibleCollection+`)))
+		OR EXISTS (SELECT 1 FROM steam_games WHERE user_id = ?1 AND cover_path = ?2)`, userID, file).Scan(&ok)
 	return ok, err
 }
 

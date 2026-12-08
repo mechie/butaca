@@ -417,6 +417,14 @@ func chain(media []aniListMedia) *anilist.Chain {
 	return ch
 }
 
+// igdbCoverID is the image_id of a demo IGDB game's cover.
+func igdbCoverID(game int64) string { return fmt.Sprintf("co%x", game) }
+
+// igdbCoverURL is where IGDB serves it (igdb.SteamGame.CoverURL).
+func igdbCoverURL(game int64) string {
+	return "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/" + igdbCoverID(game) + ".jpg"
+}
+
 // igdbGame is an IGDB game, from a games query for its id.
 type igdbGame struct {
 	ID         int64
@@ -443,7 +451,7 @@ func (g igdbGame) work() catalogWork {
 	page := fmt.Sprintf("https://www.igdb.com/games/demo-%d", g.ID)
 	game := map[string]any{
 		"id": g.ID, "name": g.Name, "first_release_date": t.Unix(), "summary": g.Summary,
-		"cover": map[string]any{"image_id": fmt.Sprintf("co%x", g.ID)}, "platforms": plats,
+		"cover": map[string]any{"image_id": igdbCoverID(g.ID)}, "platforms": plats,
 		"url": page,
 	}
 	ids := map[string]any{"igdb": g.ID, "igdb_url": page}

@@ -217,11 +217,19 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 // IGDB's largest limit.
 const steamBatch = 500
 
-// SteamGames maps Steam app IDs to IGDB game IDs, 500 per request. Apps
-// IGDB doesn't know (tools, delisted games) are missing from the result.
-// Several apps may map to one game (editions, re-releases).
-func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]int64, error) {
-	out := map[int64]int64{}
+// SteamGame is the IGDB game a Steam app is, and its cover's URL ("" if
+// IGDB has none).
+type SteamGame struct {
+	ID       int64
+	CoverURL string
+}
+
+// SteamGames maps Steam app IDs to IGDB games, with their covers, 500 per
+// request. Apps IGDB doesn't know (tools, delisted games) are missing
+// from the result. Several apps may map to one game (editions,
+// re-releases).
+func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]SteamGame, error) {
+	out := map[int64]SteamGame{}
 	for len(appIDs) > 0 {
 		n := min(len(appIDs), steamBatch)
 		chunk := appIDs[:n]
@@ -230,20 +238,30 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]int6
 		for i, id := range chunk {
 			uids[i] = quote(strconv.FormatInt(id, 10))
 		}
-		q := fmt.Sprintf("fields game,uid; where external_game_source = %d & uid = (%s); limit %d;",
+		q := fmt.Sprintf("fields uid,game.id,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
 			steamSource, strings.Join(uids, ","), steamBatch)
 		var rows []struct {
-			Game int64  `json:"game"`
-			UID  string `json:"uid"`
+			Game struct {
+				ID    int64 `json:"id"`
+				Cover *struct {
+					ImageID string `json:"image_id"`
+				} `json:"cover"`
+			} `json:"game"`
+			UID string `json:"uid"`
 		}
 		if _, err := s.query(ctx, "external_games", q, fetchTTL, &rows); err != nil {
 			return out, err
 		}
 		for _, r := range rows {
 			app, err := strconv.ParseInt(r.UID, 10, 64)
-			if err == nil && r.Game > 0 {
-				out[app] = r.Game
+			if err != nil || r.Game.ID <= 0 {
+				continue
 			}
+			g := SteamGame{ID: r.Game.ID}
+			if c := r.Game.Cover; c != nil && c.ImageID != "" {
+				g.CoverURL = imageBase + c.ImageID + ".jpg"
+			}
+			out[app] = g
 		}
 	}
 	return out, nil

@@ -388,6 +388,10 @@ listened (`docs/research/antennapod.md` has the format).
   count every earlier playthrough.
 - **Sync** is a daily job per user, plus on demand. A private profile or
   refused key gives up at once and Settings says why.
+- **Inbox covers are IGDB's** (2026-12-07), named in the same request that
+  maps apps to games and downloaded like any cover, one job each. A game
+  without one shows no thumbnail, only its width kept blank so the text
+  lines up: a placeholder ticket would claim a type's art it doesn't have.
 
 ### Quick-rating mode (2026-10-27)
 One card at a time, a done or given-up pass (board games once played),

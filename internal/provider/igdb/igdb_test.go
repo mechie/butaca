@@ -148,14 +148,14 @@ func TestSteamGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[999001] != 7001 || got[999004] != 7001 || got[999002] != 7002 {
+	if len(got) != 3 || got[999001] != (SteamGame{7001, imageBase + "co1abc.jpg"}) || got[999004].ID != 7001 || got[999002] != (SteamGame{ID: 7002}) {
 		t.Errorf("mapped %v", got)
 	}
 	// 501 apps take two requests of at most 500, Steam's uids quoted.
 	if len(f.queries) != 2 {
 		t.Fatalf("%d queries", len(f.queries))
 	}
-	if q := f.queries[0]; !strings.HasPrefix(q, `fields game,uid; where external_game_source = 1 & uid = ("999001","999002",`) ||
+	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
 		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); limit 500;") {
 		t.Errorf("first query %.120q…", q)
 	}

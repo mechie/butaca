@@ -262,8 +262,13 @@ func (sd *seeder) steam() {
 	}
 	sd.do("syncing Steam", func() error { return s.SaveSteamGames(ctx, u, games, sd.now) })
 	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910010, 3910012, 3910013, 3910014}
-	found := map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005,
-		3910010: 9910010, 3910012: 9910012, 3910014: 9910014}
+	// Each game with its IGDB cover, but for one IGDB has none of.
+	found := map[int64]store.SteamMatch{}
+	for app, game := range map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005,
+		3910010: 9910010, 3910012: 9910012, 3910014: 9910014} {
+		found[app] = store.SteamMatch{Game: game, CoverURL: igdbCoverURL(game)}
+	}
+	found[3910014] = store.SteamMatch{Game: 9910014}
 	sd.do("matching Steam games", func() error { return s.SetSteamMatches(ctx, u, asked, found, sd.now) })
 	sd.do("ignoring a Steam game", func() error { return s.SetSteamIgnored(ctx, u, 3910013, true) })
 	sd.do("syncing Steam hours", func() error { _, err := s.SyncSteamHours(ctx, u); return err })

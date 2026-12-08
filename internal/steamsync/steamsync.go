@@ -1,6 +1,7 @@
 // Package steamsync keeps each user's Steam library in step: a job pulls
 // the owned games and lifetime playtime, asks IGDB which games the new
-// apps are, and copies playtime onto the passes of tracked games. The
+// apps are (and their covers, which it then downloads), and copies
+// playtime onto the passes of tracked games. The
 // daily chores queue it for every user with a Steam ID; Settings queues
 // it on demand. See docs/decisions.md, "Steam import".
 package steamsync
@@ -15,13 +16,18 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/store"
 )
 
-const Kind = "steam_sync"
+const (
+	Kind      = "steam_sync"
+	KindCover = "steam_cover"
+)
 
 // recheck is how long an app IGDB didn't know waits before it's asked
 // about again (IGDB keeps adding games).
@@ -34,7 +40,7 @@ type Owned interface {
 
 // Matcher maps Steam app IDs to IGDB games (igdb.Source).
 type Matcher interface {
-	SteamGames(ctx context.Context, appIDs []int64) (map[int64]int64, error)
+	SteamGames(ctx context.Context, appIDs []int64) (map[int64]igdb.SteamGame, error)
 }
 
 type Syncer struct {
@@ -42,7 +48,8 @@ type Syncer struct {
 	Shared *store.Shared
 	Queue  *jobs.Queue
 	Steam  Owned
-	IGDB   Matcher // nil: games stay unmatched and are tracked as custom works
+	IGDB   Matcher       // nil: games stay unmatched and are tracked as custom works
+	Covers *covers.Store // nil: no covers
 	Log    *slog.Logger
 	Now    func() time.Time
 }
@@ -62,7 +69,7 @@ func key(userID int64) string { return "user:" + strconv.FormatInt(userID, 10) }
 
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (s *Syncer) Handlers() map[string]jobs.Handler {
-	return map[string]jobs.Handler{Kind: s.sync}
+	return map[string]jobs.Handler{Kind: s.sync, KindCover: s.cover}
 }
 
 // Schedule queues a sync for every user with a Steam ID. Run it daily.
@@ -143,6 +150,9 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 			// The library is saved; matching is tried again next sync.
 			s.Log.Warn("steam sync: IGDB lookup failed", "user", j.UserID, "err", err)
 		}
+		if err := s.queueCovers(ctx, j.UserID); err != nil {
+			return err
+		}
 	}
 	changed, err := s.Store.SyncSteamHours(ctx, j.UserID)
 	if err != nil {
@@ -164,5 +174,69 @@ func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, e
 	if err != nil {
 		return 0, fmt.Errorf("matching %d apps: %w", len(apps), err)
 	}
-	return len(found), s.Store.SetSteamMatches(ctx, userID, apps, found, now)
+	matches := make(map[int64]store.SteamMatch, len(found))
+	for app, g := range found {
+		matches[app] = store.SteamMatch{Game: g.ID, CoverURL: g.CoverURL}
+	}
+	return len(found), s.Store.SetSteamMatches(ctx, userID, apps, matches, now)
+}
+
+type coverJob struct {
+	UserID int64  `json:"user_id"`
+	AppID  int64  `json:"app_id"`
+	URL    string `json:"url"`
+}
+
+// queueCovers queues a download for each of the user's games whose IGDB
+// cover isn't downloaded yet: one job each, so a slow image host holds up
+// no other work.
+func (s *Syncer) queueCovers(ctx context.Context, userID int64) error {
+	if s.Covers == nil {
+		return nil
+	}
+	todo, err := s.Store.SteamCoversToFetch(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, c := range todo {
+		k := key(userID) + ":app:" + strconv.FormatInt(c.AppID, 10)
+		if err := s.Queue.Enqueue(ctx, KindCover, k, coverJob{userID, c.AppID, c.URL}, s.now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cover downloads a game's cover. One that can't be had counts as none
+// until IGDB is next asked about the app.
+func (s *Syncer) cover(ctx context.Context, payload json.RawMessage) error {
+	var j coverJob
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	if s.Covers == nil {
+		return nil
+	}
+	name, err := s.Covers.Download(ctx, j.URL, "igdb")
+	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
+		s.Log.Warn("steam sync: cover unavailable", "user", j.UserID, "app", j.AppID, "err", err)
+		if _, err := s.Store.SetSteamCover(ctx, j.UserID, j.AppID, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	old, err := s.Store.SetSteamCover(ctx, j.UserID, j.AppID, name)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			err = jobs.Permanent(err)
+		}
+		return errors.Join(err, s.Covers.Remove(name))
+	}
+	if old != "" {
+		return s.Covers.Remove(old)
+	}
+	return nil
 }

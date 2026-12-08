@@ -102,7 +102,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		log.Warn("BUTACA_TMDB_MAX_AGE_DAYS is above 180 or 0: keeping TMDB data that long breaks TMDB's terms")
 	}
 	handlers := refresher.Handlers()
-	steamSync := steamSyncer(cfg, d, queue, sources, log)
+	steamSync := steamSyncer(cfg, d, queue, sources, coverStore, log)
 	if steamSync != nil {
 		maps.Copy(handlers, steamSync.Handlers())
 	}
@@ -202,8 +202,9 @@ func linker(cfg config, d *sql.DB, log *slog.Logger) *wikidata.Linker {
 }
 
 // steamSyncer returns the Steam sync, or nil without STEAM_API_KEY. It
-// matches games through IGDB when IGDB is configured.
-func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, log *slog.Logger) *steamsync.Syncer {
+// matches games through IGDB when IGDB is configured, and downloads their
+// IGDB covers.
+func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, cs *covers.Store, log *slog.Logger) *steamsync.Syncer {
 	if cfg.SteamKey == "" {
 		return nil
 	}
@@ -213,7 +214,7 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	if cfg.SteamBase != "" {
 		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
 	}
-	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Steam: api, Log: log}
+	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Steam: api, Covers: cs, Log: log}
 	for _, src := range sources {
 		if m, ok := src.(steamsync.Matcher); ok {
 			s.IGDB = m
