@@ -30,6 +30,10 @@ From Anthropic's connector docs ("Authentication for connectors"):
 - **Redirect**: `https://claude.ai/api/mcp/auth_callback` for the hosted
   apps. Claude Code uses a loopback redirect on any port; Butaca doesn't
   allow those (Claude Code on the server uses `butaca mcp`).
+- **Protocol version**: Claude tries MCP 2026-07-28 first
+  (`server/discover`, version and capabilities in each request's `_meta`,
+  `Mcp-Method`/`Mcp-Name` headers) and falls back to `initialize` on a
+  400 it doesn't recognize. Butaca answers both, so it connects at once.
 - **PKCE S256** on every request; the token endpoint gets
   `application/x-www-form-urlencoded`; refresh errors must be
   `invalid_grant`; public clients' refresh tokens must rotate. Claude
@@ -57,7 +61,10 @@ JSON-RPC message and gets `application/json` (or 202 for
 notifications). No `Mcp-Session-Id`, no SSE (`GET` is 405). An `Origin`
 other than the endpoint's own is refused; an unknown
 `MCP-Protocol-Version` is 400. The dispatcher is `internal/mcp`'s, shared
-with stdio.
+with stdio, and picks the protocol era per request: one whose `_meta`
+names a version follows 2026-07-28 (which has no handshake, so it was
+stateless already), with its headers checked against the body; anything
+else follows what `initialize` negotiated, 2025-11-25 or older.
 
 **Authorization: Butaca is its own OAuth 2.1 server, with consent on the
 tailnet.** Only the user's browser visits the authorization endpoint, so
