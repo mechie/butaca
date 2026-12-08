@@ -143,16 +143,14 @@ func TestRepeats(t *testing.T) {
 	t.Parallel()
 	s := statsStore(t)
 	ctx := t.Context()
-	years, all, err := s.RepeatShares(ctx, 1)
-	check(t, err)
 	// Salt and Static's second read and Northbound's marked rewatch.
-	if all != (RepeatShare{Passes: 17, Repeats: 2}) {
-		t.Errorf("all: %+v", all)
-	}
-	for _, y := range years {
-		if y.Year == 2025 && y != (RepeatShare{Year: 2025, Passes: 9, Repeats: 1}) || y.Year == 2024 && y.Repeats != 0 {
-			t.Errorf("year %+v", y)
+	for year, want := range map[int]RepeatShare{0: {Passes: 17, Repeats: 2}, 2025: {Year: 2025, Passes: 9, Repeats: 1}} {
+		if got := must[RepeatShare](t)(s.RepeatShare(ctx, 1, year)); got != want {
+			t.Errorf("%d: %+v, want %+v", year, got, want)
 		}
+	}
+	if got := must[RepeatShare](t)(s.RepeatShare(ctx, 1, 2024)); got.Repeats != 0 {
+		t.Errorf("2024: %+v", got)
 	}
 }
 

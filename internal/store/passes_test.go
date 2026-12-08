@@ -116,3 +116,22 @@ func TestStoredRepeatMarkAfterEarlierPassReadsUnmarked(t *testing.T) {
 		t.Error("the later pass's rate card reads as marked")
 	}
 }
+
+func TestStatusFilterShowDoneBySeasons(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := must[User](t)(shared(s).EnsureUser(ctx, "alex@example.com", "Alex")).ID
+	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Night Ferry", Seasons: 2}))
+	ss := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
+	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: ss[0].ID, Status: "done", Finished: "2024"}))
+	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: ss[1].ID, Status: "done", Finished: "2025"}))
+	// A rewatch given up on: its latest pass is dropped, but every season
+	// is done, so the show is.
+	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: ss[0].ID, Status: "dropped", Started: "2026", Finished: "2026"}))
+	for st, want := range map[string]int{"done": 1, "dropped": 0, "in_progress": 0} {
+		if got := len(must[[]Row](t)(s.Library(ctx, u, Filter{Statuses: []string{st}}))); got != want {
+			t.Errorf("%s: %d rows, want %d", st, got, want)
+		}
+	}
+}

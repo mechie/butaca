@@ -262,19 +262,19 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.Join(strings.Fields(r.PostFormValue("name")), " ")
 	t := toast{Msg: "toast.collection_new", Title: name}
-	mine, err := s.store.Collections(ctx, u)
+	mine, err := s.store.CollectionNames(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if i := slices.IndexFunc(mine, func(c store.Collection) bool { return !c.Shared && strings.EqualFold(c.Name, name) }); i >= 0 {
-		t = toast{Msg: "toast.collected", Title: mine[i].Name}
+	if i := slices.IndexFunc(mine, func(n string) bool { return strings.EqualFold(n, name) }); i >= 0 {
+		t = toast{Msg: "toast.collected", Title: mine[i]}
 		in, err := s.store.WorkCollections(ctx, u, e.Work.ID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if slices.ContainsFunc(in, func(c store.Collection) bool { return c.ID == mine[i].ID }) {
+		if slices.ContainsFunc(in, func(c store.Collection) bool { return !c.Shared && strings.EqualFold(c.Name, name) }) {
 			t.Msg = "toast.collected_already"
 		}
 	}

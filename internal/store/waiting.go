@@ -22,7 +22,7 @@ func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date) (Wa
 		return w, err
 	}
 	cte, args := rateCards(ctx, userID, RateFilter{Unscored: true})
-	if err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*) FROM cards`, args...).Scan(&w.Unscored); err != nil {
+	if err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.Unscored); err != nil {
 		return w, err
 	}
 	games, err := s.steamGames(ctx, userID)

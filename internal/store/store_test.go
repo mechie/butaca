@@ -392,6 +392,7 @@ func TestLibraryFilters(t *testing.T) {
 		{"Q1 books finished 2023–2026 by score", Filter{Types: []string{"book"}, FinishedFrom: 2023, FinishedTo: 2026, Desc: true},
 			[]string{"The Long Orbit", "Salt and Static"}},
 		{"Q2 consumed in 2025", Filter{YearFrom: 2025, YearTo: 2025, Sort: "title"}, []string{"Iron Garden", "Tidebreaker"}},
+		{"consumed in 2024", Filter{YearFrom: 2024, YearTo: 2024, Sort: "title"}, []string{"Northbound", "Paper Moons", "Salt and Static"}},
 		{"Q3 game backlog", Filter{Types: []string{"game"}, Statuses: []string{"backlog"}, Sort: "title"}, []string{"Quiet Valley", "Starfall Tactics"}},
 		{"Q4 in progress", Filter{Statuses: []string{"in_progress"}, Sort: "title"}, []string{"Iron Garden", "Tidebreaker"}},
 		{"any of two statuses", Filter{Types: []string{"game"}, Statuses: []string{"in_progress", "backlog"}, Sort: "title"},
@@ -419,9 +420,6 @@ func TestLibraryFilters(t *testing.T) {
 		}
 	}
 
-	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2024))); !slices.Equal(got, []string{"Salt and Static", "Northbound", "Paper Moons"}) {
-		t.Errorf("year 2024: %q", got)
-	}
 	years := must[[]int](t)(s.Years(ctx, u))
 	if years[len(years)-1] != 2021 {
 		t.Errorf("years %v", years)
@@ -556,7 +554,7 @@ func TestPlays(t *testing.T) {
 		t.Errorf("2026 stats %+v", st)
 	}
 	// Plays put the game in the year view.
-	if got := rowTitles(must[[]Row](t)(s.Year(ctx, u, 2025))); !slices.Equal(got, []string{"Harbor Lights"}) {
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{YearFrom: 2025, YearTo: 2025}))); !slices.Equal(got, []string{"Harbor Lights"}) {
 		t.Errorf("2025: %v", got)
 	}
 	if _, err := s.TrashPlay(ctx, u, coop); err != nil {

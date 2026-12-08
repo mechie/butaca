@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,25 +15,6 @@ func pathYear(r *http.Request) (int, bool) {
 
 func rankingURL(year int, typ string) string {
 	return "/year/" + strconv.Itoa(year) + "/rank/" + typ
-}
-
-// sortByRank puts each group's ranked rows first, in rank order, and
-// keeps the rest in their order (by score).
-func sortByRank(groups []rowGroup, ranks map[int64]int) {
-	for _, g := range groups {
-		slices.SortStableFunc(g.Rows, func(a, b store.Row) int {
-			ra, rb := ranks[a.EntryID], ranks[b.EntryID]
-			switch {
-			case ra == 0 && rb == 0:
-				return 0
-			case ra == 0:
-				return 1
-			case rb == 0:
-				return -1
-			}
-			return cmp.Compare(ra, rb)
-		})
-	}
 }
 
 // rankingData is a year's ranking of one type, and the Others to add.

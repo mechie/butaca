@@ -181,24 +181,15 @@ type RepeatShare struct {
 	Repeats int
 }
 
-// RepeatShares returns the share of repeat passes per year, newest
-// first, and over all passes. Board games have plays, not passes, and
+// RepeatShare returns how many passes touched year (0: all passes) and
+// how many of them were repeats. Board games have plays, not passes, and
 // are left out.
-func (s *Store) RepeatShares(ctx context.Context, userID int64) (years []RepeatShare, all RepeatShare, err error) {
-	years, err = queryList(ctx, s.DB, func(r scanner) (RepeatShare, error) {
-		var x RepeatShare
-		return x, r.Scan(&x.Year, &x.Passes, &x.Repeats)
-	}, `WITH `+repeatPasses+`
-	SELECT y.year, count(DISTINCT rp.id), count(DISTINCT CASE WHEN rp.rep THEN rp.id END)
-	FROM rp JOIN v_entry_years y ON y.pass_id = rp.id
-	WHERE y.year IS NOT NULL
-	GROUP BY y.year ORDER BY y.year DESC`, userID)
-	if err != nil {
-		return nil, all, err
-	}
-	err = s.DB.QueryRowContext(ctx, `WITH `+repeatPasses+` SELECT count(*), coalesce(sum(rep), 0) FROM rp`, userID).
-		Scan(&all.Passes, &all.Repeats)
-	return years, all, err
+func (s *Store) RepeatShare(ctx context.Context, userID int64, year int) (RepeatShare, error) {
+	x := RepeatShare{Year: year}
+	err := s.DB.QueryRowContext(ctx, `WITH `+repeatPasses+`
+		SELECT count(*), coalesce(sum(rep), 0) FROM rp
+		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
+	return x, err
 }
 
 // Coverage is how many of the finished items of a type have a score:

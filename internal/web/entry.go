@@ -37,7 +37,7 @@ type entryData struct {
 	Tags        []store.Tag
 	Collections []store.Collection // the work's
 	// The user's own, to put the entry in.
-	MyCollections []store.Collection
+	MyCollections []string
 	MyTags        []store.Tag
 	// Recommendations and People, the names to pick from.
 	Recommendations []store.Recommendation
@@ -114,7 +114,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 			return nil, err
 		}
 	}
-	mine, err := s.store.Collections(ctx, u)
+	mine, err := s.store.CollectionNames(ctx, u)
 	if err != nil {
 		return nil, err
 	}

@@ -107,8 +107,11 @@ type RateQueue struct {
 	Total int       // cards matching the filter, wherever the cursor is
 }
 
-// rateCards is a CTE named cards: the user's cards matching f, cursor
-// aside. Its columns match scanRateCard, with d, kind and id first.
+// rateCards is two CTEs: keys, the d, kind and id of the user's cards
+// matching f, cursor aside; and cards, every card of the user's with the
+// columns scanRateCard reads, d, kind and id first. Cards' columns cost
+// far more than keys', so a query counts and picks from keys and looks
+// up the cards it picked.
 func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) {
 	var passWhere, gameWhere []string
 	var passArgs, gameArgs []any
@@ -134,30 +137,36 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		}
 		return " AND " + strings.Join(conds, " AND ")
 	}
-	q := `WITH cards AS (
-		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
-			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
-			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
-			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
-			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0
+	const passes = `
 		FROM passes p
 		JOIN library_entries e ON e.id = p.entry_id
 		JOIN works w ON w.id = e.work_id
 		LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND p.deleted_at IS NULL
-			AND p.status IN ('done', 'dropped') AND w.type <> 'board_game'` + and(passWhere) + `
-		UNION ALL
-		SELECT coalesce(max(pl.date), ''), 'e', e.id,
-			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
-			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', '', count(*)
+			AND p.status IN ('done', 'dropped') AND w.type <> 'board_game'`
+	const games = `
 		FROM library_entries e
 		JOIN works w ON w.id = e.work_id
 		JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
-		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = 'board_game'` + and(gameWhere) + `
-		GROUP BY e.id)`
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = 'board_game'`
+	q := `WITH keys AS (
+		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id` + passes + and(passWhere) + `
+		UNION ALL
+		SELECT coalesce(max(pl.date), ''), 'e', e.id` + games + and(gameWhere) + ` GROUP BY e.id),
+	cards AS (
+		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
+			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
+			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
+			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
+			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0` + passes + `
+		UNION ALL
+		SELECT coalesce(max(pl.date), ''), 'e', e.id,
+			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
+			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', '', count(*)` + games + ` GROUP BY e.id)`
 	args := append([]any{userID}, passArgs...)
 	args = append(args, userID)
-	return q, append(args, gameArgs...)
+	args = append(args, gameArgs...)
+	return q, append(args, userID, userID)
 }
 
 func scanRateCard(r scanner) (RateCard, error) {
@@ -180,13 +189,13 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 		after = "(d, kind, id) < (?, ?, ?)"
 		afterArgs = []any{string(f.After.Date), f.After.Kind, f.After.ID}
 	}
-	err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*), count(*) FILTER (WHERE `+after+`) FROM cards`,
+	err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*), count(*) FILTER (WHERE `+after+`) FROM keys`,
 		append(args, afterArgs...)...).Scan(&out.Total, &out.Left)
 	if err != nil || out.Left == 0 {
 		return out, err
 	}
-	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE `+after+`
-		ORDER BY d DESC, kind DESC, id DESC LIMIT 1`, append(args, afterArgs...)...))
+	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+`, pick AS MATERIALIZED (SELECT kind, id FROM keys WHERE `+after+`
+		ORDER BY d DESC, kind DESC, id DESC LIMIT 1) SELECT * FROM cards WHERE (kind, id) IN pick`, append(args, afterArgs...)...))
 	if err != nil {
 		return out, err
 	}

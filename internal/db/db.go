@@ -53,6 +53,15 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// Optimize refreshes the query planner's statistics (sqlite_stat1) of
+// tables that have none or have grown a lot since: without them, SQLite
+// may join through a whole library to find a few rows. Cheap enough to
+// run at startup and daily, as SQLite advises for long-lived processes.
+func Optimize(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `PRAGMA optimize=0x10002`)
+	return err
+}
+
 // OpenReadOnly opens an existing database for queries only. Besides mode=ro
 // and query_only, every connection refuses ATTACH (which read-only mode
 // still allows, and which can create files or read other databases) and is

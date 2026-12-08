@@ -120,6 +120,14 @@ func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, er
 	return cs, err
 }
 
+// CollectionNames lists the names of the user's own collections, by name.
+func (s *Store) CollectionNames(ctx context.Context, userID int64) ([]string, error) {
+	return queryList(ctx, s.DB, func(r scanner) (string, error) {
+		var name string
+		return name, r.Scan(&name)
+	}, `SELECT name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id`, userID)
+}
+
 // FindCollections lists the window w of the collections the user can see
 // whose name holds q (all, with q ""), by name, and counts them all.
 func (s *Store) FindCollections(ctx context.Context, userID int64, q string, w Window) ([]Collection, int, error) {
