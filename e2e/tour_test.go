@@ -170,7 +170,8 @@ func TestTour(t *testing.T) {
 			s := start(t, seeded, withEnv(append(mcpEnv,
 				"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
 				"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
-				"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t))...))
+				"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
+				"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))
 			tr := &tour{s: s, setup: setup, shots: shots, rep: &rep, chrome: map[string]bool{}}
 			tr.prepare(s)
 			tr.connectClaude(mcp)

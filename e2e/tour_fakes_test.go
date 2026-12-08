@@ -23,14 +23,18 @@ import (
 // tourTMDB answers searches with a page of invented films (one of them
 // the demo's, so a result is in the library) and more to fetch; a search
 // for slowQuery hangs, so its page shows the provider still searching.
-// Anything else, the background refreshes' fetches, fails as a server
-// error would, leaving the demo's works as they are.
+// Anything else, the background refreshes' fetches, is refused as TMDB
+// refuses a request: at once, leaving the demo's works as they are. (A
+// server error would be retried for half a minute, holding up the jobs
+// queued behind it, the Steam sync among them.)
 func tourTMDB(t *testing.T) string {
 	t.Helper()
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/search/") {
-			w.WriteHeader(http.StatusInternalServerError)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"success":false,"status_code":7,"status_message":"Invalid API key: You must be granted a valid key."}`)
 			return
 		}
 		q := r.URL.Query().Get("query")
@@ -66,6 +70,19 @@ func tourSteam(t *testing.T) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"response":{"game_count":0,"games":[]}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// tourWikidata knows nothing about the demo's invented works, as
+// Wikidata wouldn't. (A closed port would be retried for half a minute
+// per query, holding up the jobs queued behind it.)
+func tourWikidata(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/sparql-results+json")
+		io.WriteString(w, `{"head":{"vars":[]},"results":{"bindings":[]}}`)
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL

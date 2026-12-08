@@ -57,7 +57,7 @@ uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
 there, follows links until it has reached every GET route in
 `internal/web/routes.go` (or `tourSkip`), plus the states in
 `tourStates`, and on each page opens every sheet, menu and fold in turn.
-It runs with fake TMDB and Steam servers and remote MCP on, and tours a
+It runs with fake TMDB, Wikidata and Steam servers and remote MCP on, and tours a
 second, empty library and the 403, 404 and 500 pages. It fails on
 errors, sideways scrolling, unlabelled fields, images without alt text,
 pages without an `h1`, and tap targets under 44px (counting the hit
