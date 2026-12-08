@@ -93,7 +93,8 @@ type Match struct {
 	IntoWorkID int64
 	Error      string
 	// FirstSeen is the earliest year the user consumed the work (passes
-	// and activity); 0 if never. A work can't be released much later.
+	// and activity, trashed entries too); 0 if never. A work can't be
+	// released much later.
 	FirstSeen int
 	// Proposal is an anime show's picked AniList entry and season
 	// mapping (anime_match.go); nil if none.
