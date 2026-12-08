@@ -640,7 +640,7 @@ var ca = map[string]string{
 	"oauth.allow":            "Permet",
 	"oauth.deny":             "Denega",
 	"oauth.bad_request":      "Aquesta sol·licitud de connexió no és vàlida: el client no està registrat aquí, o l'enllaç s'ha modificat. Torna a connectar des de Claude.",
-	"oauth.no_access":        "L'accés remot no està activat per al teu compte. Qui gestiona aquest Butaca el pot activar (BUTACA_MCP_LOGINS).",
+	"oauth.no_access":        "L'accés remot no està activat per al teu compte. Demana a qui gestiona aquest Butaca que te l'activi.",
 	"oauth.settings":         "Connexions de Claude",
 	"oauth.settings_hint":    "Per fer servir la teva biblioteca des de Claude, afegeix-hi un connector personalitzat amb aquesta URL i després permet-ho aquí:",
 	"oauth.settings_off":     "L'accés remot des de Claude no està activat per al teu compte.",

@@ -533,7 +533,7 @@ func TestAccess(t *testing.T) {
 	_, challenge := pkce()
 	q := e.authQuery(e.clientID, challenge)
 	if w := e.appReq(robin, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site"); w.Code != http.StatusForbidden ||
-		!strings.Contains(w.Body.String(), "BUTACA_MCP_LOGINS") {
+		!strings.Contains(w.Body.String(), "Ask whoever runs this Butaca") {
 		t.Errorf("consent without remote access: %d", w.Code)
 	}
 	q.Set("decision", "allow")

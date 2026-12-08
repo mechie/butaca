@@ -728,7 +728,7 @@ var en = map[string]string{
 	"oauth.allow":            "Allow",
 	"oauth.deny":             "Deny",
 	"oauth.bad_request":      "This connection request isn't valid: the client isn't registered here, or the link was changed. Start connecting again from Claude.",
-	"oauth.no_access":        "Remote access isn't on for your account. Whoever runs this Butaca can turn it on (BUTACA_MCP_LOGINS).",
+	"oauth.no_access":        "Remote access isn't on for your account. Ask whoever runs this Butaca to turn it on for you.",
 	"oauth.settings":         "Claude connections",
 	"oauth.settings_hint":    "To use your library from Claude, add a custom connector with this URL, then allow it here:",
 	"oauth.settings_off":     "Remote access from Claude isn't on for your account.",
