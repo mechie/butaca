@@ -271,16 +271,10 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	repeatYears, _, err := s.store.RepeatShares(ctx, u)
+	share, err := s.store.RepeatShare(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	share := store.RepeatShare{Year: year}
-	for _, y := range repeatYears {
-		if y.Year == year {
-			share = y
-		}
 	}
 	games, err := s.store.BoardGames(ctx, u, year)
 	if err != nil {
