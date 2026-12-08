@@ -238,13 +238,16 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+{{/* What a search result says about itself (an anime's format and
+   episodes, an author…), each part followed by a separator. */}}
+{{define "hint"}}{{with .Format}}{{animeFormat .}} · {{end}}{{with .Episodes}}{{tn "anime.episodes" .}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{end}}
 {{/* A search result's preview at the top of its sheet: picture, title,
    what else is known and its overview. */}}
 {{define "result_head"}}<div class="sheet-head">
   {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
   <div>
     <h2>{{.Title}}</h2>
-    <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
+    <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{template "hint" .}}{{template "result_source" .}}</p>
   </div>
 </div>
 {{with .Overview}}<p class="overview" data-hook="overview">{{.}}</p>{{end}}{{end}}

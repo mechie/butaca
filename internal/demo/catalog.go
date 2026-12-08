@@ -368,21 +368,15 @@ func (m aniListMedia) film() catalogWork {
 	return catalog("movie", "anilist", w, m.raw("ANIME"), m.Plain)
 }
 
-// hint is how a search lists the entry as a typ (show or movie): its
-// format, a show's episodes, its studio (demo_test.go checks it against
-// what the AniList client makes of raw).
-func (m aniListMedia) hint(typ string) string {
-	var hint []string
-	if m.Format != "" {
-		hint = append(hint, strings.ReplaceAll(m.Format, "_", " "))
+// described is c with what a search says about the entry as a typ (show
+// or movie): its format, a show's episodes, its studio (demo_test.go
+// checks it against what the AniList client makes of raw).
+func (m aniListMedia) described(c store.MatchCandidate, typ string) store.MatchCandidate {
+	c.Format, c.Hint = m.Format, m.Studio
+	if typ == "show" {
+		c.Episodes = m.Episodes
 	}
-	if m.Episodes > 0 && typ == "show" {
-		hint = append(hint, fmt.Sprintf("%d ep.", m.Episodes))
-	}
-	if m.Studio != "" {
-		hint = append(hint, m.Studio)
-	}
-	return strings.Join(hint, " · ")
+	return c
 }
 
 // entry is the media as a walk sees it, with its chain relations.

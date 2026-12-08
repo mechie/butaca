@@ -43,7 +43,7 @@
       <span class="muted">{{range $i, $p := .Passes}}{{if $i}}; {{end}}{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
       <select name="season_{{pid .WorkID}}">
         <option value="0"{{if not $sel}} selected{{end}}>{{t "review.anime.none"}}</option>
-        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Number}}. {{.Title}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Number}}. {{seasonTitle .Title}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
       </select></label>
     {{else}}
     <p class="muted">{{t "review.anime.no_list_seasons"}}</p>
@@ -93,7 +93,7 @@
   {{range .Items}}
   <li class="row trailing" data-key="{{.Source}}:{{.ID}}">
     <span class="title">{{or .LocalTitle .Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
-    <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
+    <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{template "hint" .}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
     {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
     <form method="post" action="/review/{{pid $m.ID}}/pick" data-task>

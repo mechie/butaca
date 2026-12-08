@@ -68,6 +68,8 @@ type MatchCandidate struct {
 	OriginalTitle string     `json:"original_title,omitempty"`
 	ReleaseDate   fuzzy.Date `json:"release_date,omitempty"`
 	Hint          string     `json:"hint,omitempty"`
+	Format        string     `json:"format,omitempty"`   // provider.Candidate.Format
+	Episodes      int        `json:"episodes,omitempty"` // provider.Candidate.Episodes
 	Overview      string     `json:"overview,omitempty"`
 	CoverURL      string     `json:"cover_url,omitempty"`
 	URL           string     `json:"url,omitempty"` // provider.Candidate.URL

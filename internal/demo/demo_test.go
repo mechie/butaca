@@ -219,7 +219,14 @@ var features = []struct{ name, query string }{
 	{"provider data months old (the menu offers a refresh)", `SELECT count(*) FROM works
 		WHERE external_ids ->> '$.tmdb' IS NOT NULL AND metadata_at < date('now', '-90 days')`},
 	{"an AniList candidate as a search lists it (format, episodes, studio)", `SELECT count(*) FROM matches m, json_each(m.candidates) c
-		WHERE c.value ->> '$.source' = 'anilist' AND c.value ->> '$.hint' LIKE 'TV · % ep. · %'`},
+		WHERE c.value ->> '$.source' = 'anilist' AND c.value ->> '$.format' = 'TV' AND c.value ->> '$.episodes' > 0 AND c.value ->> '$.hint' <> ''`},
+	{"an AniList film candidate (a format with a name per language)", `SELECT count(*) FROM matches m, json_each(m.candidates) c
+		WHERE c.value ->> '$.source' = 'anilist' AND c.value ->> '$.format' = 'MOVIE'`},
+	{"an AniList season with only a romaji title", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.anilist_chain.Seasons') j
+		JOIN works se ON se.parent_id = sh.id AND se.external_ids ->> '$.anilist' = j.value ->> 'id'
+		WHERE j.value ->> 'english' IS NULL AND se.title = j.value ->> 'romaji'`},
+	{"a season without a title of its own (shown as Season N, translated)", `SELECT count(*) FROM works
+		WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND title = 'Season ' || sort_index`},
 	{"an AniList season not yet released, undated", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.anilist_chain.Seasons') j
 		JOIN works se ON se.parent_id = sh.id AND se.external_ids ->> '$.anilist' = j.value ->> 'id'
 		WHERE j.value ->> 'status' = 'NOT_YET_RELEASED' AND se.release_date IS NULL`},
@@ -485,8 +492,12 @@ func TestAniListHints(t *testing.T) {
 		}
 		for _, c := range got {
 			for _, m := range media {
-				if c.ID == strconv.FormatInt(m.ID, 10) && c.Hint != m.hint(typ) {
-					t.Errorf("%s %s: the client hints %q, the demo %q", typ, m.Format, c.Hint, m.hint(typ))
+				if c.ID != strconv.FormatInt(m.ID, 10) {
+					continue
+				}
+				got := store.MatchCandidate{Format: c.Format, Episodes: c.Episodes, Hint: c.Hint}
+				if want := m.described(store.MatchCandidate{}, typ); got != want {
+					t.Errorf("%s %s: the client says %+v, the demo %+v", typ, m.Format, got, want)
 				}
 			}
 		}

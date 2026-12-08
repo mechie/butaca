@@ -77,7 +77,7 @@
     <li>
       <a href="/entries/{{pid .EntryID}}">
         {{template "poster" .}}
-        <span class="sr">{{.Title}}{{with .SeasonTitle}} · {{.}}{{end}}{{with .Score}}, {{t "score.label"}} {{.}}{{end}}</span>
+        <span class="sr">{{.Title}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{with .Score}}, {{t "score.label"}} {{.}}{{end}}</span>
         {{if .Score}}<span class="corner" data-hook="score" aria-hidden="true">{{.Score}}</span>
         {{else if eq .Status "done"}}<span class="corner rate">{{t "home.rate"}}</span>
         {{else}}<span class="corner status status-{{.Status}}">{{status .Status}}</span>{{end}}

@@ -33,7 +33,7 @@
     <div>
       <h2>{{.TitleIn $.Lang}}</h2>
       {{with (.OtherTitlesIn $.Lang)}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-      <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}}{{with .Hint}} · {{.}}{{end}} · {{template "result_source" dict "Source" .Source "Page" $.Data.Page}}</p>
+      <p class="meta">{{typ .Type}}{{with .ReleaseDate}} · {{.Year}}{{end}} · {{template "hint" .}}{{template "result_source" dict "Source" .Source "Page" $.Data.Page}}</p>
     </div>
   </div>
   {{with .Overview}}<p class="overview">{{.}}</p>{{end}}

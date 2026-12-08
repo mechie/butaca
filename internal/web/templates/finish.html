@@ -9,7 +9,7 @@
     {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
       <p class="meta">{{t "finish.title"}}</p>
-      <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{.}}{{end}}</h1>
+      <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{seasonTitle .}}{{end}}</h1>
     </div>
   </div>
   <div class="extras">

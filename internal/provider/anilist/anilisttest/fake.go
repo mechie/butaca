@@ -59,7 +59,7 @@ func film(e *anilist.Entry) bool { return e.Format == "MOVIE" || e.Format == "SP
 func candidate(e *anilist.Entry, typ string) provider.Candidate {
 	title, original := e.Titles()
 	return provider.Candidate{Source: "anilist", ID: strconv.FormatInt(e.ID, 10), Type: typ, Title: title,
-		OriginalTitle: original, ReleaseDate: e.Start, Hint: e.Format}
+		OriginalTitle: original, ReleaseDate: e.Start, Format: e.Format}
 }
 
 // Search finds anime shows or films.

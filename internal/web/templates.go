@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,8 +114,29 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 			}
 			return f
 		},
+		"animeFormat": func(f string) string {
+			if slices.Contains(animeFormats, f) {
+				return p.T("anime.format." + f)
+			}
+			return strings.ReplaceAll(f, "_", " ")
+		},
+		"seasonTitle": func(title string) string {
+			if m := untitledSeason.FindStringSubmatch(title); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				return p.T("season.untitled", n)
+			}
+			return title
+		},
 	}
 }
+
+// animeFormats are AniList's formats with a name in each language; the
+// others (OVA, ONA) read the same everywhere.
+var animeFormats = []string{"TV", "TV_SHORT", "MOVIE", "SPECIAL", "MUSIC"}
+
+// untitledSeason is the name of a season without a title of its own
+// (TMDB's, and AniList's through anilist.seasonTitle).
+var untitledSeason = regexp.MustCompile(`^Season (\d{1,4})$`)
 
 // jsonText writes v as JSON, for a data attribute app.js reads.
 func jsonText(v any) (string, error) {

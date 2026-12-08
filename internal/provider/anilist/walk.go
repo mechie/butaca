@@ -85,8 +85,7 @@ type Chain struct {
 	Open bool
 }
 
-// SeasonTitle names season i (0-based): its English title, else
-// "Season N: <romaji>".
+// SeasonTitle names season i (0-based) by its own title (seasonTitle).
 func (c *Chain) SeasonTitle(i int) string {
 	return seasonTitle(i+1, c.Seasons[i].English, c.Seasons[i].Romaji)
 }

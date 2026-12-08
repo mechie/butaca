@@ -40,6 +40,8 @@ type Candidate struct {
 	CoverURL      string
 	Overview      string
 	Hint          string   // a short disambiguation, e.g. an author
+	Format        string   // AniList's format (TV, MOVIE…), which pages translate
+	Episodes      int      // an anime show's episode count; 0: unknown
 	FeedURLs      []string // a podcast's feed, at the URLs the source knows it by
 	// URL is the work's page at the source, set only where the ID alone
 	// can't make one (a page addressed by a slug).

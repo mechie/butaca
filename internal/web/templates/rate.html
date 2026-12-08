@@ -26,7 +26,7 @@
 <article class="card rate-card">
   {{template "cover" dict "Class" "rate-cover" "Path" .CoverPath "Type" .Type "Title" .Title}}
   <h2><a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
-  {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
+  {{with .SeasonTitle}}<p class="season">{{seasonTitle .}}</p>{{end}}
   <p class="meta">
     {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
     {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}

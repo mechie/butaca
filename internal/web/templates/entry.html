@@ -120,7 +120,7 @@
     {{if .Ongoing}}
     {{if lt $row.LastYear $.Year}}<form method="post" action="{{$here}}/still" class="grow"><input type="hidden" name="back" value="{{$here}}"><button class="primary">{{t "action.still"}}</button></form>{{end}}
     {{else}}
-    <a class="button primary grow" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{icon "check"}}{{if .SeasonTitle}}{{t "entry.done_with" .SeasonTitle}}{{else}}{{t "action.done"}}{{end}}</a>
+    <a class="button primary grow" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{icon "check"}}{{if .SeasonTitle}}{{t "entry.done_with" (seasonTitle .SeasonTitle)}}{{else}}{{t "action.done"}}{{end}}</a>
     {{end}}
     <form method="post" action="/passes/{{pid .ID}}/status">
       <input type="hidden" name="back" value="{{$here}}"><input type="hidden" name="status" value="paused">
@@ -208,17 +208,17 @@
     <li class="row{{if $s.Announced}} announced{{end}}" data-hook="season">
       <span class="rank num">{{add $i 1}}</span>
       {{if $s.Pass}}<a class="row-main" href="#pass-{{pid $s.Pass.ID}}">{{else}}<span class="row-main">{{end}}
-        <span class="title">{{$s.Title}}</span>
+        <span class="title">{{seasonTitle $s.Title}}</span>
         <span class="meta" data-hook="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
       {{if $s.Pass}}</a>{{else}}</span>{{end}}
       <span class="trail">
-        {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" $s.Title}}"><span>{{icon "check"}}</span></a>
+        {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" (seasonTitle $s.Title)}}"><span>{{icon "check"}}</span></a>
         {{else if $s.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{$s.Score}}</span>
         {{else if not $s.Pass}}{{if not $s.Announced}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>{{end}}
         {{else if eq $s.Pass.Status "done"}}<a class="rate-pill" href="/passes/{{pid $s.Pass.ID}}/edit">{{t "home.rate"}}</a>
         {{else if eq $s.Pass.Status "dropped"}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
         {{end}}
-        {{if $s.Removable}}<form method="post" action="{{$here}}/seasons/{{pid $s.ID}}/remove"><button class="small link" aria-label="{{t "seasons.remove" $s.Title}}">{{icon "close"}}</button></form>{{end}}
+        {{if $s.Removable}}<form method="post" action="{{$here}}/seasons/{{pid $s.ID}}/remove"><button class="small link" aria-label="{{t "seasons.remove" (seasonTitle $s.Title)}}">{{icon "close"}}</button></form>{{end}}
       </span>
     </li>
     {{end}}
@@ -237,7 +237,7 @@
   {{range .Data.Passes}}
   <article class="card pass" id="pass-{{pid .ID}}">
     <p class="card-head" data-hook="card-head">
-      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{with .SeasonTitle}} · {{.}}{{end}}</span>
+      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}</span>
       {{if .Ongoing}}<span class="badge">{{t "badge.ongoing"}}</span>{{end}}
       {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
       {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}

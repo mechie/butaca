@@ -676,9 +676,31 @@ func TestTemplateMessages(t *testing.T) {
 	for _, v := range []string{"entry", "pass", "activity", "recommendation", "play", "person", "tag"} {
 		dynamic = append(dynamic, "trash.kind."+v)
 	}
+	for _, v := range animeFormats {
+		dynamic = append(dynamic, "anime.format."+v)
+	}
 	for _, id := range dynamic {
 		if !p.Has(id) {
 			t.Errorf("no message %s", id)
+		}
+	}
+}
+
+// Provider names that read differently per language are shown in the
+// viewer's.
+func TestProviderNamesTranslated(t *testing.T) {
+	t.Parallel()
+	ca := funcsFor(i18n.For("ca"), nil, nil, nil)
+	format := ca["animeFormat"].(func(string) string)
+	season := ca["seasonTitle"].(func(string) string)
+	for in, want := range map[string]string{"TV": "Sèrie de TV", "MOVIE": "Pel·lícula", "OVA": "OVA", "NEW_KIND": "NEW KIND"} {
+		if got := format(in); got != want {
+			t.Errorf("format %s: %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"Season 4": "Temporada 4", "Season 4: Kaze": "Season 4: Kaze", "The Holiday Season": "The Holiday Season"} {
+		if got := season(in); got != want {
+			t.Errorf("season %q: %q, want %q", in, got, want)
 		}
 	}
 }

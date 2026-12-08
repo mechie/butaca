@@ -18,7 +18,7 @@
 <form method="post" action="/passes/{{pid $p.ID}}/split" class="stack" data-task="page">
   <fieldset class="split-seasons{{if eq .Field "season"}} invalid{{end}}">
     <legend>{{t "split.which"}}</legend>
-    {{range $e.Seasons}}<label class="check"><input type="checkbox" name="season" value="{{pid .ID}}"> {{.Title}}</label>{{end}}
+    {{range $e.Seasons}}<label class="check"><input type="checkbox" name="season" value="{{pid .ID}}"> {{seasonTitle .Title}}</label>{{end}}
   </fieldset>
   <p class="muted">{{t "split.hint"}}</p>
   <div class="actions">

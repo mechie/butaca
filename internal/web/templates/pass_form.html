@@ -11,7 +11,7 @@
     <select name="season">
       {{$s := $f.Get "season"}}
       {{if or (not $s) (gt (len .) 1)}}<option value="">{{t "pass.whole_show"}}</option>{{end}}
-      {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{.Title}}</option>{{end}}
+      {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{seasonTitle .Title}}</option>{{end}}
     </select></label>
   {{end}}
 

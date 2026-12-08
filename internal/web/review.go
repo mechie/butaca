@@ -174,7 +174,7 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		found := make([]reviewCandidate, len(res.Results))
 		for i, c := range res.Results {
 			mc := store.MatchCandidate{Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle,
-				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Overview: c.Overview, URL: c.URL}
+				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Format: c.Format, Episodes: c.Episodes, Overview: c.Overview, URL: c.URL}
 			mc.Score = match.Score(subject, mc)
 			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: c.EntryID, Page: c.Page}
 		}

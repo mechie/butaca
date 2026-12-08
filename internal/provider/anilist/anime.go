@@ -54,27 +54,27 @@ func asSeason(format, status string, episodes *int) bool {
 func (a anime) candidate(typ string) provider.Candidate {
 	c := a.media.candidate()
 	c.Type = typ
-	var hint []string
-	if a.Format != "" {
-		hint = append(hint, strings.ReplaceAll(a.Format, "_", " "))
-	}
+	c.Format = a.Format
 	if a.Episodes != nil && typ == "show" {
-		hint = append(hint, fmt.Sprintf("%d ep.", *a.Episodes))
+		c.Episodes = *a.Episodes
 	}
-	for _, s := range a.Studios.Nodes {
-		hint = append(hint, s.Name)
-		break
+	if len(a.Studios.Nodes) > 0 {
+		c.Hint = a.Studios.Nodes[0].Name
 	}
-	c.Hint = strings.Join(hint, " · ")
 	return c
 }
 
-// seasonTitle names a season: its English title, else "Season N: <romaji>".
+// seasonTitle names a season by its own title: English, else romaji. One
+// with neither is "Season N", as TMDB names an untitled season, which
+// pages show in the viewer's language.
 func seasonTitle(n int, english, romaji string) string {
 	if english != "" {
 		return english
 	}
-	return fmt.Sprintf("Season %d: %s", n, romaji)
+	if romaji != "" {
+		return romaji
+	}
+	return fmt.Sprintf("Season %d", n)
 }
 
 // animeSearch is the query for one anime search: shows (TV, and ONAs and

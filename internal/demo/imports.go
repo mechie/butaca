@@ -177,8 +177,8 @@ func (sd *seeder) matches() {
 					festival := aniListMedia{ID: 963001, Format: "MOVIE", English: "Lantern Festival", Romaji: "Chouchin Matsuri",
 						Episodes: 1, Studio: "Studio Example"}
 					return s.SetMatchReview(ctx, u, m.ID, []store.MatchCandidate{
-						{Source: "anilist", ID: "963001", Title: "Lantern Festival", OriginalTitle: "Chouchin Matsuri", ReleaseDate: y(3),
-							Hint: festival.hint("movie"), Score: 0.88},
+						festival.described(store.MatchCandidate{Source: "anilist", ID: "963001", Title: "Lantern Festival",
+							OriginalTitle: "Chouchin Matsuri", ReleaseDate: y(3), Score: 0.88}, "movie"),
 					}, "")
 				})
 			}
@@ -206,9 +206,10 @@ func (sd *seeder) animeReview(matchID int64) {
 	}
 	sd.do("reviewing Clockwork Moon", func() error {
 		return s.SetMatchReview(ctx, u, matchID, []store.MatchCandidate{
-			{Source: "anilist", ID: "962001", Title: "Clockwork Moon", OriginalTitle: "Tokei Jikake no Tsuki", ReleaseDate: sd.released(6),
-				Hint: moon[0].hint("show"), Score: 0.91},
-			{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse", ReleaseDate: sd.released(4), Hint: moon[2].hint("movie"), Score: 0.66},
+			moon[0].described(store.MatchCandidate{Source: "anilist", ID: "962001", Title: "Clockwork Moon",
+				OriginalTitle: "Tokei Jikake no Tsuki", ReleaseDate: sd.released(6), Score: 0.91}, "show"),
+			moon[2].described(store.MatchCandidate{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse",
+				ReleaseDate: sd.released(4), Score: 0.66}, "movie"),
 		}, "")
 	})
 	if sd.err != nil {
