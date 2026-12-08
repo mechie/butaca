@@ -74,8 +74,10 @@ e2e-vuln:
 
 # -count=1: the tests build the app in a subprocess, which Go's test cache
 # doesn't track, so a cached pass could hide a change to the app.
+# -parallel 8: the tests spend much of their time waiting on Chrome and
+# the app, so twice as many as CI's cores keep them busy.
 e2e-test: chrome
-	cd e2e && go test -count=1 ./...
+	cd e2e && go test -count=1 -parallel 8 ./...
 
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:

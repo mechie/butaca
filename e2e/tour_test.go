@@ -158,6 +158,7 @@ type tour struct {
 // tap. With BUTACA_QA_SHOTS=DIR it also saves screenshots and a report
 // there (make qa).
 func TestTour(t *testing.T) {
+	t.Parallel()
 	shots := os.Getenv("BUTACA_QA_SHOTS")
 	routes := getRoutes(t)
 	var rep report
