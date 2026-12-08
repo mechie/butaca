@@ -472,7 +472,10 @@ func stateOf(route, query string) string {
 	return ""
 }
 
-// emulate sets the screen and colour scheme for a setup.
+// emulate sets the screen and colour scheme for a setup, and asks for
+// less motion: the tour checks what's open at rest, and with less motion
+// sheets fade rather than slide and pages swap without a crossfade
+// (app.css), so it needn't wait for them.
 func (s *session) emulate(setup tourSetup) {
 	s.t.Helper()
 	scale := 1.0
@@ -496,7 +499,7 @@ func (s *session) emulate(setup tourSetup) {
 			return err
 		}
 		_, err := cdp.Call(ctx, tg, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
-			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
+			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}, {Name: "prefers-reduced-motion", Value: "reduce"}},
 		})
 		return err
 	}))
@@ -674,8 +677,8 @@ func (tr *tour) openEach(path, within, prefix string) {
 		if root {
 			tr.audit(s, path, name, &id)
 			tr.openEach(path, id, name+"~")
+			// It shuts at once: with less motion, nothing slides.
 			step(s, "close "+name, chromedp.Evaluate[bool](toggleJS+"("+string(arg)+")"))
-			s.settle()
 		}
 	}
 }
