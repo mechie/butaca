@@ -182,7 +182,7 @@ type colours only stand for types; every chart has its numbers in text. */}}
 {{/* The switch at the top of Stats: a year, with the others to pick
 from, or All time. A statsSwitch. */}}
 {{define "stats_switch"}}
-<div class="seg stats-switch">
+<div class="seg stats-switch" data-hook="stats-switch">
   <details class="menu sort-menu year-pick" data-hook="year-pick">
     <summary{{if .Year}} class="on"{{end}}>{{.Shown}}{{icon "down"}}</summary>
     <nav aria-label="{{t "stats.pick_year"}}">

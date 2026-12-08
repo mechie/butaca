@@ -139,7 +139,7 @@
 {{end}}
 {{if $d.Count}}
 {{range $d.Groups}}{{$g := .}}
-{{with .Type}}<h2 class="group">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{len $g.Rows}}</span></h2>{{end}}
+{{with .Type}}<h2 class="group" data-hook="group">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{len $g.Rows}}</span></h2>{{end}}
 <ul class="rows">
   {{range $i, $r := .Rows}}
   <li class="row">

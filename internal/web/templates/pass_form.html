@@ -84,7 +84,7 @@ open from the start when it has a value. dict: Name, Label, Form; Hint,
 List (a datalist's id), People (data-people), Have (names it already
 has, which adding again won't repeat), Invalid, Hours. */}}
 {{define "pass_extra"}}{{$v := .Form.Get .Name}}
-<details class="extra"{{if or $v .Invalid}} open{{end}}>
+<details class="extra" data-hook="extra"{{if or $v .Invalid}} open{{end}}>
   <summary class="field-chip add">{{icon "plus"}}{{t .Label}}</summary>
   <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}{{with .Have}} <span class="muted">{{t "pass.already" (names .)}}</span>{{end}}</span>
     <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Hours}} inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}"{{end}} autocomplete="off"></label>

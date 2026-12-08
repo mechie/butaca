@@ -147,7 +147,7 @@ func TestCollections(t *testing.T) {
 	s.wantText("[data-hook=meta]", "Series · 1 of 3 done")
 	order := func(want ...string) {
 		t.Helper()
-		if got := s.texts(`main ol.rows [data-hook=title]`); !slices.Equal(got, want) {
+		if got := s.texts(`main ol [data-hook=title]`); !slices.Equal(got, want) {
 			t.Errorf("collection order: %q, want %q", got, want)
 		}
 	}

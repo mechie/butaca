@@ -43,7 +43,7 @@ func TestShowSeasons(t *testing.T) {
 	if n := s.count(seasons + `:nth-child(1) a[href*="/log?season="]`); n != 0 {
 		t.Errorf("the finished season still ends in Log (%d)", n)
 	}
-	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article[id^=pass-][id="`+target+`"]`) != 1 {
+	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a[href^="#pass-"]`, "href"), "#"); s.count(`article[id^=pass-][id="`+target+`"]`) != 1 {
 		t.Errorf("the finished season's row points at %q, which is no pass card", target)
 	}
 	s.open("/library")
@@ -196,7 +196,7 @@ func TestYearView(t *testing.T) {
 	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
 		t.Errorf("everything from 2024 went to %s", p)
 	}
-	if got := s.texts("h2.group"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
+	if got := s.texts("[data-hook=group]"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
 		t.Errorf("2024's groups: %q", got)
 	}
 	for _, id := range []string{book, game} {

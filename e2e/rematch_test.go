@@ -52,7 +52,7 @@ func TestFixMatch(t *testing.T) {
 
 	s.tapToLoad(`[data-toast] form[action="` + here + `/undo"] button`)
 	s.wantText("h1", "Northbound")
-	if href := s.attr(`a.link-chip[href*="themoviedb.org"]`, "href"); !strings.HasSuffix(href, "/movie/101") {
+	if href := s.attr(`a[target=_blank][href*="themoviedb.org"]`, "href"); !strings.HasSuffix(href, "/movie/101") {
 		t.Errorf("after Undo, its TMDB link is %s", href)
 	}
 }

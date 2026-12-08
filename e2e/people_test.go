@@ -23,7 +23,7 @@ func TestPeopleChips(t *testing.T) {
 	s.wantText("article[id^=pass-] [data-hook=people]", "With Morgan Riley")
 
 	// Both become "the twins".
-	twins := []string{s.attr(`article[id^=pass-] [data-hook=people] a`, "href"), s.attr(`article[id^=pass-] [data-hook=people] a:nth-of-type(2)`, "href")}
+	twins := s.attrs(`article[id^=pass-] [data-hook=people] a`, "href")
 	for _, p := range twins {
 		s.open(p + "?edit=1")
 		s.typeIn(`input[name=aliases]`, "the twins")

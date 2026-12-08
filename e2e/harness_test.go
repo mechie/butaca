@@ -496,7 +496,7 @@ func (s *session) finish() {
 // extra opens a pass form's optional detail (a + chip) to type in it.
 func (s *session) extra(name string) {
 	s.t.Helper()
-	s.tap(`details.extra:has(input[name=` + name + `]) > summary`)
+	s.tap(`[data-hook=extra]:has(input[name=` + name + `]) > summary`)
 	s.eventually(name+" focused", func(ctx context.Context) bool {
 		focused, err := chromedp.Run(ctx, chromedp.Evaluate[string](focusedJS))
 		return err == nil && focused == name
@@ -767,6 +767,14 @@ func (s *session) wantContains(sel, want string) {
 func (s *session) attr(sel, name string) string {
 	s.t.Helper()
 	return step(s, "attribute "+name+" of "+sel, chromedp.AttributeValue(chromedp.CSS(sel), name)).Value
+}
+
+// attrs returns attribute name of every matching element.
+func (s *session) attrs(sel, name string) []string {
+	s.t.Helper()
+	args, _ := json.Marshal([]string{sel, name})
+	return step(s, "attributes "+name+" of "+sel, chromedp.Evaluate[[]string](`(([sel, name]) =>
+		[...document.querySelectorAll(sel)].map(e => e.getAttribute(name) || ""))(`+string(args)+`)`))
 }
 
 // reloadUntil opens path again until ready, for what the app finishes in

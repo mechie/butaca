@@ -106,7 +106,7 @@ before, on a panel. dict: N, Label, Change, Abs (Change without its
 sign), Year (the year before; 0 to leave the change out), Art (draw the
 year's fanned tickets behind it) */}}
 {{define "stat_headline"}}
-<div class="headline">
+<div class="headline" data-hook="headline">
   {{if .Art}}{{template "art_year_header"}}{{end}}
   <p><strong>{{.N}}</strong> {{.Label}}</p>
   {{- if .Year}}

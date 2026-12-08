@@ -127,7 +127,7 @@ func TestAddByHandAndLogFinished(t *testing.T) {
 	s.wantContains(row(id)+" [data-hook=meta]", "Done")
 
 	s.open("/library?year_from=2024&year_to=2024&sort=type")
-	s.wantText(`h2.group`, "Movies · 1")
+	s.wantText(`[data-hook=group]`, "Movies · 1")
 	s.wantText(row(id)+" [data-hook=score]", "8")
 	s.open("/library?year_from=2023&year_to=2023")
 	if s.count(row(id)) != 0 {
@@ -293,7 +293,7 @@ func TestBacklogOrder(t *testing.T) {
 	s.tapToLoad(`main nav a[href="/backlog"]`)
 	order(b, c, a)
 	s.open("/")
-	if got, want := s.texts(`main section:nth-of-type(2) [data-hook=title]`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
+	if got, want := s.texts(`main section:has(a[href^="/backlog"]) ol [data-hook=title]`), []string{names[b], names[c], names[a]}; !slices.Equal(got, want) {
 		t.Errorf("home's up next: %q, want %q", got, want)
 	}
 }
@@ -551,7 +551,7 @@ func TestBoardGamePlays(t *testing.T) {
 	}
 	lost := `article[data-hook=play]:not(:has([data-hook=won]))`
 	s.wantContains(lost+` [data-hook=card-head]`, "1 Jun 2025 · Co-op")
-	if got := s.texts(lost + ` .person`); !slices.Equal(got, []string{"Me", "Sam"}) {
+	if got := s.texts(lost + ` [data-hook=person]`); !slices.Equal(got, []string{"Me", "Sam"}) {
 		t.Errorf("the lost play's players: %q", got)
 	}
 

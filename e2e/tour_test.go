@@ -258,7 +258,7 @@ func (tr *tour) serverError() {
 	}
 	s.open(person + "?edit=1")
 	step(s, "pick a photo", chromedp.SetUploadFiles(imageInput, []string{picture(s.t, 900, 600)}))
-	s.reach(`.framer canvas`)
+	s.reach(`[data-hook=framer] canvas`)
 	s.tap(framerDone)
 	dir := filepath.Join(s.app.data, "covers")
 	if err := os.Rename(dir, dir+".away"); err != nil {
@@ -273,7 +273,7 @@ func (tr *tour) serverError() {
 		}
 	}()
 	s.tap(editSave)
-	s.eventually("the error page", func(context.Context) bool { return s.count(".error-page") == 1 })
+	s.eventually("the error page", func(context.Context) bool { return s.count("[data-hook=error-page]") == 1 })
 	s.settle()
 	problems := s.takeProblems()
 	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "HTTP 500") }) {

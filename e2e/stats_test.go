@@ -29,12 +29,12 @@ func TestStats(t *testing.T) {
 	if s.count(`[data-hook=year-pick] > summary.on`) != 1 {
 		t.Error("Stats doesn't open on a year")
 	}
-	s.tapToLoad(`.stats-switch a[href="/stats/all"]`)
-	s.wantText(`.stats-switch a[aria-current="page"]`, "All time")
+	s.tapToLoad(`[data-hook=stats-switch] a[href="/stats/all"]`)
+	s.wantText(`[data-hook=stats-switch] a[aria-current="page"]`, "All time")
 
 	s.tapToLoad(`#years a[href="/stats/2025"]`)
 	s.wantText(`[data-hook=year-pick] > summary`, "2025")
-	s.wantText(".headline strong", "2")
+	s.wantText("[data-hook=headline] strong", "2")
 	if s.count(`#best a[href="/entries/`+movie+`"]`) != 0 {
 		t.Error("an unscored movie is among the year's best")
 	}
@@ -43,8 +43,10 @@ func TestStats(t *testing.T) {
 	if got := s.texts(people); !slices.Equal(got, []string{"Jordan", "Sam"}) {
 		t.Errorf("people: %q", got)
 	}
-	s.tapToLoad(`#people li:last-child a[href^="/library?companion="]`)
-	if s.count(row(movie)) != 1 || s.count(row(game)) != 0 {
-		t.Errorf("Sam's titles in 2025 (%s)", s.path())
+	if hrefs := s.attrs(people, "href"); len(hrefs) == 2 {
+		s.tapToLoad(`#people a[href="` + hrefs[1] + `"]`)
+		if s.count(row(movie)) != 1 || s.count(row(game)) != 0 {
+			t.Errorf("Sam's titles in 2025 (%s)", s.path())
+		}
 	}
 }
