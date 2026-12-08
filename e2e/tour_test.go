@@ -47,6 +47,9 @@ var tourExtra = []string{
 	"/share?text=Night%20Ferry",
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
 	"/library?q=zzzz",                // nothing matches: its illustration
+	"/library?sort=title",            // longer than a batch: it grows as it's scrolled
+	"/collections?q=glass",           // a long list's search
+	"/people?q=zzzz",                 // a long list's search that finds nothing: a line
 	"/backlog?type=live_event",       // an empty backlog: its illustration
 	"/offline",                       // the service worker's fallback
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed

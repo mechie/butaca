@@ -1,0 +1,142 @@
+package e2e
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+)
+
+// batchOf10 makes long lists load ten rows at a time, so the demo
+// library's grow in a few batches.
+var batchOf10 = withEnv("BUTACA_LIST_BATCH=10")
+
+const libraryRows = `#library-rows li.row`
+
+// shownN is the n in the address: how many rows the list says it shows.
+func (s *session) shownN() int {
+	s.t.Helper()
+	u, err := url.Parse(s.path())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	n, _ := strconv.Atoi(u.Query().Get("n"))
+	return n
+}
+
+// scrollDown scrolls to the end of the page, as a thumb flicking down.
+func (s *session) scrollDown() {
+	s.t.Helper()
+	step(s, "scroll down", chromedp.Evaluate[bool](`window.scrollTo(0, document.body.scrollHeight), true`))
+}
+
+// A long list loads more as it's scrolled, well before its end, and the
+// address follows it: Back from an item comes back to as many rows, where
+// they were. Sorted by type, a type's heading isn't repeated where a
+// batch starts within it.
+func TestListGrows(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/library?sort=title")
+	s.eventually("more rows as the list nears", func(context.Context) bool { return s.count(libraryRows) > 10 })
+	for range 3 {
+		before := s.count(libraryRows)
+		s.scrollDown()
+		s.eventually("rows as it's scrolled", func(context.Context) bool { return s.count(libraryRows) > before })
+	}
+	s.settle()
+	shown := s.count(libraryRows)
+	if n := s.shownN(); n < shown || n >= shown+10 {
+		t.Errorf("the address says n=%d, the list shows %d", n, shown)
+	}
+	if n := s.count(`.grow-failed`); n != 0 {
+		t.Errorf("%d failed loads", n)
+	}
+
+	// An item well down the list, and Back.
+	far := libraryRows + `:nth-child(` + strconv.Itoa(shown-5) + `) a[href^="/entries/"]`
+	item := s.attr(far, "href")
+	s.reach(far)
+	s.tapToLoad(`a[href="` + item + `"]`)
+	step(s, "back", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Evaluate[bool](`history.back(), true`)))
+	s.settle()
+	if n := s.count(libraryRows); n < shown {
+		t.Errorf("back on the list: %d rows, had %d", n, shown)
+	}
+	onScreen := `(() => { const r = document.querySelector('` + libraryRows + ` a[href="` + item + `"]').getBoundingClientRect();
+		return r.top >= 0 && r.bottom <= innerHeight; })()`
+	for i := 0; !step(s, "the item on screen", chromedp.Evaluate[bool](onScreen)); i++ {
+		if i == 100 {
+			t.Fatalf("back on the list, %s isn't on screen", item)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Every batch of a grouped list, each type's heading once.
+	s.open("/library?sort=type")
+	for s.count(`[data-hook=grow]`) > 0 {
+		before := s.count(libraryRows)
+		s.scrollDown()
+		s.eventually("rows as it's scrolled", func(context.Context) bool {
+			return s.count(libraryRows) > before || s.count(`[data-hook=grow]`) == 0
+		})
+	}
+	keys := s.attrs(`[data-hook=group]`, "data-key")
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if seen[k] {
+			t.Errorf("heading %s twice: %v", k, keys)
+		}
+		seen[k] = true
+	}
+	if len(keys) < 2 {
+		t.Errorf("headings %v, want each type's", keys)
+	}
+}
+
+// Without JavaScript, Show more is a link to the list with more rows.
+func TestListGrowsWithoutJS(t *testing.T) {
+	s := start(t, seeded, batchOf10, withoutJS)
+	s.open("/library?sort=title")
+	if n := s.count(libraryRows); n != 10 {
+		t.Fatalf("%d rows, want 10", n)
+	}
+	s.tapToLoad(`[data-hook=grow]`)
+	if n := s.count(libraryRows); n != 20 {
+		t.Errorf("%d rows after Show more, want 20", n)
+	}
+}
+
+// A list's search runs on the server as it's typed, finding rows not
+// loaded yet; what finds nothing says so in a line.
+func TestListSearch(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/people")
+	names := s.texts(`#people-rows [data-hook=title]`)
+	if len(names) < 2 {
+		t.Fatalf("people %v, want a few", names)
+	}
+	want := names[len(names)-1]
+	s.typeIn(`input[name=q]`, want)
+	s.eventually("the search redrawn", func(ctx context.Context) bool {
+		return s.textNow(ctx, `#people-rows`) != "" && s.count(`#people-rows [data-hook=title]`) < len(names)
+	})
+	if got := s.texts(`#people-rows [data-hook=title]`); len(got) == 0 || got[0] != want {
+		t.Errorf("searching %q found %v", want, got)
+	}
+	if p := s.path(); p != "/people?q="+url.QueryEscape(want) {
+		t.Errorf("address %s", p)
+	}
+
+	s.open("/collections")
+	s.typeIn(`input[name=q]`, "zzzz")
+	s.eventually("nothing found", func(ctx context.Context) bool {
+		return s.textNow(ctx, `#collections-list .empty`) != ""
+	})
+	if n := s.count(`#collections-list svg, #collections-list .empty-icon`); n != 0 {
+		t.Error("a search that finds nothing shows the page's empty-state picture")
+	}
+}
