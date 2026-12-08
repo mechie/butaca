@@ -149,7 +149,7 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 	}
 	invalid := func(msg string) {
 		s.render(w, r, http.StatusUnprocessableEntity, "message", "more", "rate.title",
-			map[string]any{"Message": msg, "Back": rateURL(f, "", "")})
+			messageData{Message: msg, Back: rateURL(f, "", "")})
 	}
 	skip := r.PostFormValue("skip") != ""
 	score := 0

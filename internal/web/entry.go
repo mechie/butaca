@@ -28,8 +28,43 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "entry", "", "", data)
 }
 
+// entryData is an entry's page.
+type entryData struct {
+	Entry       store.Entry
+	Row         store.Row
+	Passes      []store.Pass
+	Activity    []store.Activity
+	Tags        []store.Tag
+	Collections []store.Collection // the work's
+	// The user's own, to put the entry in.
+	MyCollections []store.Collection
+	MyTags        []store.Tag
+	// Recommendations and People, the names to pick from.
+	Recommendations []store.Recommendation
+	People          store.PeopleChoices
+	Seasons         []season
+	Whole           *wholeShow
+	Walking         bool // a show's seasons are being fetched
+	// A board game's plays: those shown, stats on all, and its players.
+	Plays     []store.Play
+	PlayStats playStats
+	Outcomes  []string
+	Players   []coPlayer
+	Source    *sourceLink
+	AlsoOn    []sourceLink
+	// RefreshFrom is the provider a refresh asks, which last answered
+	// on Fetched.
+	RefreshFrom     string
+	Fetched         fuzzy.Date
+	Description     string
+	LongDescription bool
+	Active          *store.Pass // the pass the top actions act on
+	ActiveCount     int
+	Finished        bool // whether starting now would be a repeat
+}
+
 // entryPage gathers what an entry's page shows.
-func (s *server) entryPage(r *http.Request, id int64) (map[string]any, error) {
+func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	ctx, u := r.Context(), userID(r)
 	e, err := s.store.Entry(ctx, u, id)
 	if err != nil {
@@ -124,13 +159,13 @@ func (s *server) entryPage(r *http.Request, id int64) (map[string]any, error) {
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
-	return map[string]any{
-		"RefreshFrom": refreshFrom, "Fetched": fetched,
-		"Collections": collections, "MyCollections": mine, "MyTags": myTags,
-		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
-		"Plays": shown, "PlayStats": statsOf(plays), "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
-		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
+	return &entryData{
+		RefreshFrom: refreshFrom, Fetched: fetched,
+		Collections: collections, MyCollections: mine, MyTags: myTags,
+		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
+		Seasons: seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
+		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
+		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
 	}, nil
 }
 
@@ -211,6 +246,14 @@ func nextSeason(seasons []season, passes []store.Pass) int64 {
 	return 0
 }
 
+// entryEditData is an entry's edit form. Images says covers can be
+// uploaded.
+type entryEditData struct {
+	Entry  store.Entry
+	Types  []string
+	Images bool
+}
+
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok {
@@ -236,7 +279,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(e.Score))
 	}
 	dateForm(f, "release", e.Work.ReleaseDate)
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}})
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}})
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +295,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}}
+	p := &page{Title: "entry.edit", Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
@@ -452,8 +495,8 @@ func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
-		"Message": v.Msg, "Back": s.entryURL(id),
+	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", messageData{
+		Message: v.Msg, Back: s.entryURL(id),
 	})
 }
 

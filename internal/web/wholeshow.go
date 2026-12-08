@@ -72,13 +72,19 @@ func (s *server) splitPass(w http.ResponseWriter, r *http.Request) (store.Pass, 
 	return ps, e, true
 }
 
+// splitData is the page that splits a whole-show pass into seasons.
+type splitData struct {
+	Pass  store.Pass
+	Entry store.Entry
+}
+
 // splitForm asks which seasons a whole-show pass covered.
 func (s *server) splitForm(w http.ResponseWriter, r *http.Request) {
 	ps, e, ok := s.splitPass(w, r)
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "pass_split", "", "split.title", map[string]any{"Pass": ps, "Entry": e})
+	s.render(w, r, http.StatusOK, "pass_split", "", "split.title", splitData{Pass: ps, Entry: e})
 }
 
 // split replaces a whole-show pass with passes on the seasons picked.
@@ -98,7 +104,7 @@ func (s *server) split(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		s.formError(w, r, err, "pass_split", &page{Title: "split.title", Data: map[string]any{"Pass": ps, "Entry": e}})
+		s.formError(w, r, err, "pass_split", &page{Title: "split.title", Data: splitData{Pass: ps, Entry: e}})
 		return
 	}
 	seeOther(w, r, s.entryURL(e.ID)+"#seasons")

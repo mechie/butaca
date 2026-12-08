@@ -43,12 +43,21 @@ type page struct {
 // pageData is the type of each page template's Data (nil for none), so
 // that writePage and TestPageData can hold the two together.
 var pageData = map[string]reflect.Type{
-	"add":       reflect.TypeFor[*addData](),
-	"add_local": reflect.TypeFor[addLocalData](),
-	"error":     reflect.TypeFor[errorPage](),
-	"finish":    reflect.TypeFor[*finishData](),
-	"pass_form": reflect.TypeFor[*passData](),
-	"person":    reflect.TypeFor[*personData](),
+	"add":        reflect.TypeFor[*addData](),
+	"add_local":  reflect.TypeFor[addLocalData](),
+	"confirm":    reflect.TypeFor[confirmData](),
+	"entry":      reflect.TypeFor[*entryData](),
+	"entry_edit": reflect.TypeFor[entryEditData](),
+	"error":      reflect.TypeFor[errorPage](),
+	"finish":     reflect.TypeFor[*finishData](),
+	"history":    reflect.TypeFor[historyData](),
+	"message":    reflect.TypeFor[messageData](),
+	"pass_form":  reflect.TypeFor[*passData](),
+	"pass_split": reflect.TypeFor[splitData](),
+	"people":     reflect.TypeFor[peopleData](),
+	"person":     reflect.TypeFor[*personData](),
+	"person_new": nil,
+	"rematch":    reflect.TypeFor[rematchData](),
 }
 
 // render writes a page with the request's locale. Rendering goes to a
@@ -292,13 +301,32 @@ func (s *server) today(r *http.Request) time.Time {
 	return now
 }
 
+// messageData is a page that says one thing (a message ID) and links
+// back, to Back or home.
+type messageData struct {
+	Message, Back string
+}
+
+// confirmData is a confirmation page: Text, or Message (an ID) and the
+// Label of what it acts on; Lines and Notes on what will happen. The form
+// posts Hidden to Action; Gone is a page that goes with it. Button and
+// Class name the button, which is a red Delete without them.
+type confirmData struct {
+	Text, Message, Label string
+	Lines                []string
+	Notes                string
+	Action, Back, Gone   string
+	Hidden               map[string]string
+	Button, Class        string
+}
+
 // confirm renders a confirmation page whose button posts to the same URL.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
 	gone := ""
 	if r.URL.Path == back+"/delete" {
 		gone = back // the page itself goes
 	}
-	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
-		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back, "Gone": gone,
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", confirmData{
+		Message: msg, Label: label, Action: r.URL.Path, Back: back, Gone: gone,
 	})
 }

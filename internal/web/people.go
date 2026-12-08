@@ -11,13 +11,17 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+type peopleData struct {
+	People []store.PersonSummary
+}
+
 func (s *server) people(w http.ResponseWriter, r *http.Request) {
 	people, err := s.store.People(r.Context(), userID(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "people", "more", "people.title", map[string]any{"People": people})
+	s.render(w, r, http.StatusOK, "people", "more", "people.title", peopleData{People: people})
 }
 
 func (s *server) personNew(w http.ResponseWriter, r *http.Request) {
@@ -184,10 +188,10 @@ func (s *server) personMergeConfirm(w http.ResponseWriter, r *http.Request) {
 	if m.From.Notes != "" {
 		lines = append(lines, pr.T("merge.notes", m.Into.Name))
 	}
-	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", map[string]any{
-		"Text": pr.T("merge.confirm", m.From.Name, m.Into.Name) + " " + pr.T("merge.undo", m.From.Name), "Lines": lines, "Notes": m.From.Notes,
-		"Action": r.URL.Path, "Back": s.personURL(id), "Hidden": map[string]string{"from": s.IDs.Encode(from)},
-		"Button": "people.merge_button", "Class": "primary",
+	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", confirmData{
+		Text: pr.T("merge.confirm", m.From.Name, m.Into.Name) + " " + pr.T("merge.undo", m.From.Name), Lines: lines, Notes: m.From.Notes,
+		Action: r.URL.Path, Back: s.personURL(id), Hidden: map[string]string{"from": s.IDs.Encode(from)},
+		Button: "people.merge_button", Class: "primary",
 	})
 }
 

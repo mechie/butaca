@@ -391,7 +391,7 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "message", "library", "views.title",
-			map[string]any{"Message": v.Msg, "Back": "/library?" + query})
+			messageData{Message: v.Msg, Back: "/library?" + query})
 		return
 	}
 	seeOther(w, r, "/library?"+query)

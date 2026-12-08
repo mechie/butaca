@@ -34,7 +34,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, s.OAuth.ErrorRedirect(a, ae), http.StatusSeeOther)
 			return
 		}
-		s.render(w, r, http.StatusBadRequest, "message", "", "oauth.title", map[string]any{"Message": "oauth.bad_request"})
+		s.render(w, r, http.StatusBadRequest, "message", "", "oauth.title", messageData{Message: "oauth.bad_request"})
 		return
 	}
 	if err != nil {

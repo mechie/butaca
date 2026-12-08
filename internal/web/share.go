@@ -197,7 +197,7 @@ func (s *server) shareSave(w http.ResponseWriter, r *http.Request) {
 	work, err := src.Fetch(ctx, typ, id)
 	if err != nil {
 		s.Log.Warn("share: provider fetch failed", "provider", src.ID(), "err", err)
-		s.render(w, r, http.StatusBadGateway, "message", "add", "share.title", map[string]any{"Message": providerProblem(err)})
+		s.render(w, r, http.StatusBadGateway, "message", "add", "share.title", messageData{Message: providerProblem(err)})
 		return
 	}
 	then := f.Get("then")
