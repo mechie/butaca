@@ -185,3 +185,28 @@ func TestTypeChangeSearchesAgain(t *testing.T) {
 		t.Errorf("%d jobs waiting for the match", waiting)
 	}
 }
+
+func TestReviewMatchQueuesNewImports(t *testing.T) {
+	t.Parallel()
+	alexC, robin, st, alexID := reviewSetup(t)
+	if _, err := storetest.Add(t.Context(), st, alexID, storetest.ImportedWork{
+		NewEntry: store.NewEntry{Type: "movie", Title: "Late Arrival"},
+		Hints:    store.ImportHints{Key: "movie:late-arrival"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if loc := robin.post("/review/match", form()); loc != "/review?queued=0" {
+		t.Errorf("robin's match all: %s", loc)
+	}
+	if loc := alexC.post("/review/match", form()); loc != "/review?queued=1" {
+		t.Errorf("match all: %s", loc)
+	}
+}
+
+func TestReviewMatchNeedsMatcher(t *testing.T) {
+	t.Parallel()
+	c := newApp(t, dbtest.Migrated(t))
+	if w := c.req(http.MethodPost, "/review/match", form()); w.Code != http.StatusNotFound {
+		t.Errorf("without a matcher: %d", w.Code)
+	}
+}
