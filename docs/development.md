@@ -3,7 +3,7 @@
 Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 
 ```
-make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
+make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
@@ -30,7 +30,7 @@ to check its API still matches the fixtures; it never runs in CI. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
-`storetest`, `anilisttest`), never in what `cmd/butaca` links.
+`storetest`, `anilisttest`, `i18ntest`), never in what `cmd/butaca` links.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
@@ -57,8 +57,8 @@ uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
 there, follows links until it has reached every GET route in
 `internal/web/routes.go` (or `tourSkip`), plus the states in
 `tourStates`, and on each page opens every sheet, menu and fold in turn.
-It runs with fake TMDB, Wikidata and Steam servers and remote MCP on, and tours a
-second, empty library and the 403, 404 and 500 pages. It fails on
+It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
+and tours a second, empty library and the 403, 404 and 500 pages. It fails on
 errors, sideways scrolling, unlabelled fields, images without alt text,
 pages without an `h1`, and tap targets under 44px (counting the hit
 areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
@@ -81,11 +81,11 @@ was lost.
 A provider is its package under `internal/provider` (its `Source`,
 budget, synthetic fixtures, and an `Info` saying how it is built from
 its environment variables, credited, linked to, how its links read,
-described, and where its covers come from), a line in `registry.Sources`, its name as
-`provider.<id>` in both i18n catalogs, its variables in `config.go`'s
-usage, its types in `internal/match`'s `plan`, a query in
-`live_test.go`'s `liveQueries`, its limits and terms in
-`docs/research/providers.md`, and a sample page in `sharelink`'s
+described, and where its covers come from), a line in
+`registry.Sources`, its name as `provider.<id>` in both i18n catalogs,
+its variables in `config.go`'s usage, its types in `internal/match`'s
+`plan`, a query in `live_test.go`'s `liveQueries`, its limits and terms
+in `docs/research/providers.md`, and a sample page in `sharelink`'s
 `TestParseProviderPages`.
 
 ## Packages
