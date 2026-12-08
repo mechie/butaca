@@ -185,39 +185,18 @@ type topItems struct {
 	Rows   []store.Row
 }
 
-// yearTop picks up to topPerType items for each of types from a year's
-// rows (sorted by type, best score first), using the year's ranking
-// where the type has one.
+// yearTop sorts a year's best (store.YearBest) into each of types.
 func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
-	groups := groupRows(rows, true, nil, 0)
-	var out []topItems
-	for _, typ := range types {
-		t := topItems{Type: typ}
-		i := slices.IndexFunc(groups, func(g rowGroup) bool { return g.Type == typ })
-		if i < 0 {
-			out = append(out, t)
-			continue
-		}
-		var ranked []store.Row
-		for _, r := range groups[i].Rows {
-			if _, ok := ranks[r.EntryID]; ok {
-				ranked = append(ranked, r)
+	out := make([]topItems, len(types))
+	for i, typ := range types {
+		out[i].Type = typ
+		for _, r := range rows {
+			if r.Type == typ {
+				out[i].Rows = append(out[i].Rows, r)
+				_, ranked := ranks[r.EntryID]
+				out[i].Ranked = out[i].Ranked || ranked
 			}
 		}
-		if len(ranked) > 0 {
-			sortByRank([]rowGroup{{Rows: ranked}}, ranks)
-			t.Ranked, t.Rows = true, ranked
-		} else {
-			for _, r := range groups[i].Rows {
-				if r.Score != 0 {
-					t.Rows = append(t.Rows, r)
-				}
-			}
-		}
-		if len(t.Rows) > topPerType {
-			t.Rows = t.Rows[:topPerType]
-		}
-		out = append(out, t)
 	}
 	return out
 }
@@ -272,7 +251,7 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	for i, t := range byType {
 		types[i] = t.Type
 	}
-	rows, err := s.store.Year(ctx, u, year)
+	rows, err := s.store.YearBest(ctx, u, year, topPerType)
 	if err != nil {
 		s.fail(w, r, err)
 		return

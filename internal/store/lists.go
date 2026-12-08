@@ -353,12 +353,24 @@ func (s *Store) Backlog(ctx context.Context, userID int64, typ string, limit int
 	return queryList(ctx, s.DB, scanRow, q, args...)
 }
 
-// Year returns everything consumed in year, by type, best scored in that
-// year first.
-func (s *Store) Year(ctx context.Context, userID int64, year int) ([]Row, error) {
-	return queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
-		WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
-		ORDER BY l.type, ys.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, year, userID, year)
+// YearBest returns, for each type, the best of what the user consumed in
+// year: the first n of the year's ranking for the type if it has one,
+// else the n best scored in that year. Rows come by type, best first.
+func (s *Store) YearBest(ctx context.Context, userID int64, year, n int) ([]Row, error) {
+	// The best are picked on the cheap columns alone, and only they get
+	// the rest.
+	return queryList(ctx, s.DB, scanRow, `WITH ranked AS MATERIALIZED (`+rankedSQL+`),
+		keys AS MATERIALIZED (SELECT l.entry_id, l.type, coalesce(ys.score, 0) AS score, rk.rank, `+shownTitle(ctx, "l")+` AS title
+			FROM v_library l LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?
+			LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
+			WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)),
+		best AS MATERIALIZED (SELECT entry_id, type, score, n FROM (
+			SELECT *, row_number() OVER (PARTITION BY type ORDER BY rank IS NULL, rank, score DESC, title COLLATE NOCASE, entry_id) AS n,
+				count(rank) OVER (PARTITION BY type) AS ranked
+			FROM keys)
+			WHERE n <= ? AND (rank IS NOT NULL OR ranked = 0 AND score <> 0))
+		SELECT `+scoredColumns(ctx, "best.score")+` FROM best JOIN v_library l ON l.entry_id = best.entry_id
+		ORDER BY best.type, best.n`, userID, year, year, userID, year, n)
 }
 
 // Years returns the years that have anything in them, newest first.

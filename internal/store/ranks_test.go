@@ -41,6 +41,14 @@ func TestYearRanking(t *testing.T) {
 		}
 	}
 	want("nothing ranked", nil, []string{"Brass Tide", "Cold Lantern", "Amber Lines"})
+	best := func(what string, n int, titles ...string) {
+		t.Helper()
+		if got := rowTitles(must[[]Row](t)(s.YearBest(ctx, u, 2024, n))); !slices.Equal(got, titles) {
+			t.Errorf("%s: best %q, want %q", what, got, titles)
+		}
+	}
+	// The unranked year's best scored; the unscored game isn't among them.
+	best("nothing ranked", 2, "Brass Tide", "Cold Lantern")
 
 	check(t, s.AddToRanking(ctx, u, 2024, "book", a))
 	check(t, s.AddToRanking(ctx, u, 2024, "book", c))
@@ -75,6 +83,8 @@ func TestYearRanking(t *testing.T) {
 	if wantRanks := map[int64]int{b: 1, a: 2, c: 3, game: 1}; !maps.Equal(ranks, wantRanks) {
 		t.Errorf("ranks %v, want %v", ranks, wantRanks)
 	}
+	// A ranked type's best are its ranking's first, scored or not.
+	best("ranked", 2, "Harbor Lights", "Brass Tide", "Amber Lines")
 
 	// Only what was consumed that year, of that type, can be ranked.
 	for _, e := range []struct {
@@ -180,7 +190,7 @@ func TestYearScores(t *testing.T) {
 		return 0
 	}
 	for year, want := range map[int][2]float64{2019: {7.5, 6}, 2026: {5, 5}} {
-		rows := must[[]Row](t)(s.Year(ctx, u, year))
+		rows := must[[]Row](t)(s.YearBest(ctx, u, year, 10))
 		if got := [2]float64{score(rows, show), score(rows, movie)}; got != want {
 			t.Errorf("%d: show, movie %v, want %v", year, got, want)
 		}
