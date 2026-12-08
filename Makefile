@@ -24,8 +24,12 @@ GOSEC = $(TOOL) gosec -quiet \
 
 # The driver's SQLite is C translated to Go (go-sqlite3-wasm): -race would
 # instrument every memory access inside SQLite and make the tests ~7x
-# slower. Our code and the driver's Go wrapper stay instrumented.
-RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
+# slower. x/image's scaler, likewise pure pixel loops, is most of the
+# covers and demo tests' time. Our code and the driver's Go wrapper stay
+# instrumented. Not the standard library's image codecs: their lazily
+# built tables then show up as false races.
+RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
+	-gcflags='golang.org/x/image/...=-race=false'
 
 .PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz
 
