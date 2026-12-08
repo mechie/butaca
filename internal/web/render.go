@@ -134,11 +134,21 @@ func (s *server) writeError(w http.ResponseWriter, r *http.Request, status int, 
 	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: map[string]any{"Error": e}})
 }
 
+// statusClientClosed is what the request log shows for a client that
+// left before its answer (nginx's 499).
+const statusClientClosed = 499
+
 // serverError logs the cause and shows the 500 page, which offers the
 // same page again when asking twice is safe. Rendering a page is what
 // may have failed, so when this one fails too, or the response is
-// already under way, the answer is plain text.
+// already under way, the answer is plain text. A client that went away
+// isn't an error: nobody is waiting for the page.
 func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		s.Log.Debug("request abandoned", "method", r.Method, "path", r.URL.Path, "err", err)
+		w.WriteHeader(statusClientClosed)
+		return
+	}
 	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	e := errorPage{Art: "error_500", Code: http.StatusInternalServerError, Title: "error.server", Text: "error.server", URL: "/", Action: "nav.home"}
 	if again := r.URL.RequestURI(); r.Method == http.MethodGet && localPath(again) {

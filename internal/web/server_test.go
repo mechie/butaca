@@ -2,8 +2,10 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
@@ -273,6 +275,26 @@ func TestServerErrorHidesCause(t *testing.T) {
 	s := &server{Config: Config{Log: slog.New(slog.DiscardHandler)}}
 	s.serverError(w, &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "//example.com/x"}}, errors.New("x"))
 	contains(t, "a path that reads as another site", w.Body.String(), `<a class="button primary" href="/">Home</a>`)
+}
+
+// A client that gives up (an abandoned poll, say) isn't an error.
+func TestServerErrorClientGone(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	s := &server{Config: Config{Log: slog.New(slog.NewJSONHandler(&logs, nil))}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/add", nil)
+	w := httptest.NewRecorder()
+	s.serverError(w, r, fmt.Errorf("searching: %w", context.Canceled))
+	if w.Code != statusClientClosed || logs.Len() != 0 {
+		t.Errorf("a client that left: %d, logged %s", w.Code, logs.String())
+	}
+	// The same error while the client still waits is the app's.
+	s.serverError(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/add", nil), context.Canceled)
+	if !strings.Contains(logs.String(), `"level":"ERROR"`) {
+		t.Errorf("a cancellation the client didn't ask for isn't logged as an error:\n%s", logs.String())
+	}
 }
 
 // When the error page itself can't be drawn, or the response is already
