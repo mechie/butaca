@@ -50,10 +50,10 @@ place is closed separately:
 
 ### TMDB's AI clause needs no special handling (2026-10-24)
 TMDB forbids using its content "in connection with" an AI application.
-Butaca never sends TMDB data to an AI service. An assistant reading
-already-stored data through `butaca sql`, `butaca mcp` or a snapshot
-makes no TMDB requests, which the owner judged equivalent to opening an
-archived file. So no columns are blanked for it.
+Butaca never sends TMDB data to an AI service, and an assistant reading
+stored data (`butaca sql`, `butaca mcp`, a snapshot) makes no TMDB
+requests, which the owner judged like opening an archived file. So no
+columns are blanked for it.
 
 ## Data and storage
 
@@ -88,8 +88,7 @@ write path can forget it, a stock `sqlite3` shell included.
   the same show is the exception.
 - **Merges have no Undo**: a rematch onto a work the user already has
   merges two entries, and a person merge spans people, so neither fits
-  one entry's history. Both say what will move before anything does,
-  and the toast what moved.
+  one entry's history.
 
 ### Entries, passes and scores (2026-10-23 to 2026-12-05)
 - **A show's seasons are works** with `parent_id`; only the show gets an
@@ -191,9 +190,8 @@ the views that read it to point at the renamed one.
 - **Pacing well below published limits** (`research/providers.md`):
   self-paced for TMDB (no rate headers), obeying Hardcover's and
   AniList's headers.
-- **One `provider.Client` per provider**: pacing, backoff, breaker and
-  response cache. Its own limiter, not `golang.org/x/time/rate`: budgets
-  are one request per interval, so a token bucket adds only a module.
+- **`provider.Client` has its own limiter**, not `golang.org/x/time/rate`:
+  budgets are one request per interval, so a token bucket adds a module.
 - **Catalog works are shared by provider ID**; custom works stay per add,
   and adding from a provider never reuses a custom work with the same ID.
 - **TMDB's season 0 ("Specials") is skipped.**
@@ -418,7 +416,9 @@ shared components). Beyond looks:
 - **Cover tints are computed, not stored**: no column, no backfill.
   Per-title colours go in SVG attributes, since the CSP forbids inline
   styles.
-- **Sheets are `<details>`**, so they work without JavaScript.
+- **Sheets are `<details>`**, so they work without JavaScript, sharing
+  only the wrapper (`details.sheet-menu`) and `.grab` handle. Rejected: a
+  sheet partial, as each body reads its page's own variables.
 - **Whole-show passes are split into seasons by hand**: no bulk guess at
   which seasons an old watch covered.
 - **No edit mode, no duplicate confirm**: Add shows similar titles as you
@@ -450,15 +450,22 @@ a fixed 3×3 grid, same places in every language; jumping within a page is
 a closed `<details>` list; other form choices stay chips. Rejected:
 wrapping pills, which did three jobs and took several rows on a phone.
 
-### Partial updates in plain JavaScript (2026-11-07)
+### Partial updates in plain JavaScript (2026-11-07, 2026-12-08)
 - **Every form shows it's working** and isn't sent twice: an installed
   PWA has no browser bar to show loading.
 - **No htmx**: the server renders whole pages, so URLs work without
-  JavaScript, and app.js redraws regions of them (its attributes are in
-  the table at its top). htmx would be a dependency for what two
-  attributes do; revisit if pages need more.
-- **A step with nothing to decide is skipped.**
+  JavaScript, and app.js redraws regions of them. htmx would be a
+  dependency for what two attributes do; revisit if pages need more.
+- **A script per feature, no build step**: add.js, people.js, image.js
+  and reorder.js load deferred after app.js, which holds what they share
+  (`window.butaca`) and the one table of every attribute they read.
 - **Settings save as they change**; Save buttons stay for no-JS.
+
+### Pages' data is typed (2026-12-08)
+Each page's `Data` is the type `pageData` names: `writePage` refuses
+another, and `TestPageData` checks every field the templates name, on
+every branch rather than the one a render takes. Rejected: maps, where a
+mistyped or missing key rendered as nothing.
 
 ### A saved form leaves the browser's history (2026-11-24)
 So Back after Save doesn't reopen the form, app.js sends POST forms with a

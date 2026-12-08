@@ -11,11 +11,11 @@ make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
 
-Run `make check` before a PR, and `make e2e` too when it touches the UI.
-CI runs the same targets; the `Makefile` has the commands and
-`tools/go.mod` the tool versions. Plain `go test ./...` is fine while
-working; `make test` adds the race detector with the flags that keep it
-fast. govulncheck also runs daily on its own
+Before a PR, `make check`, and `make e2e` too for UI changes: CI runs the
+same targets. The `Makefile` has the commands and `tools/go.mod` the
+tool versions. Plain `go test ./...` is fine while working; `make test`
+adds the race detector, bar the packages the Makefile names and says
+why. govulncheck also runs daily on its own
 (`.github/workflows/security.yml`), `make fuzz` weekly (`fuzz.yml`) over
 the parsers of outside input (`Fuzz*` tests; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix), and Dependabot
@@ -23,10 +23,9 @@ watches Go modules, Actions and images; see `SECURITY.md`.
 
 ## Tests
 
-Tests never touch the network: each provider has synthetic fixtures in
-its `testdata/`. `go test -tags live -run TestLive -v ./cmd/butaca`, with
-the app's keys in the environment, calls each real provider once or twice
-to check its API still matches the fixtures; it never runs in CI. Tests
+`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
+in the environment, calls each real provider once or twice to check its
+API still matches the synthetic fixtures; it never runs in CI. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
@@ -76,9 +75,8 @@ Migrations are `internal/db/migrations/NNNN_name.sql`, numbered from
 described in [`schema.md`](schema.md). Each runs in its own transaction
 along with its `schema_migrations` row. A binary refuses to start on a
 database migrated by a newer version. `internal/db/testdata/upgrade/`
-holds the demo library at each schema version from 13 on; `TestUpgrades`
-migrates each to the newest schema and checks no row or exported value
-was lost.
+holds the demo library at each schema version from 13 on, for
+`TestUpgrades`.
 
 ## Adding a provider
 

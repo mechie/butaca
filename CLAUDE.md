@@ -10,12 +10,10 @@ this repo.
 
 ## Where things stand
 
-v0.1.0 is the first release in daily use: the owner's history is
-imported and Butaca is their only library, so changes to the schema or to
-imported data must keep it intact (`TestUpgrades`, the restore drill).
-`README.md` lists what the app does and what isn't built yet;
-`docs/development.md` has the checks, the tests and which package holds
-what.
+v0.1.0 is in daily use as the owner's only library, so changes to the
+schema or to imported data must keep it intact (`TestUpgrades`, the
+restore drill). `README.md` lists what the app does and what isn't built
+yet; `docs/development.md` has the checks, tests and packages.
 
 Where things live that the package names don't say:
 
@@ -43,14 +41,14 @@ toast with Undo in `internal/web/toast.go`, people fields as chips:
 `data-people` with the `people_list` datalist, avatars (`avatar`, a
 person's photo or initial), the image field for a custom title's cover
 or a person's photo (`image_field`, `internal/web/images.go`, framed by
-image.js), the header's back link
-on every page below another (`named_heading`), a list's add button
-beside its title (`block "action"`), optional fields as + chips that
-open into them (`details.extra`)), cover tints computed
-from thumbnails (`internal/covers/tint.go`), and illustrations for empty
-states and error pages (`templates/art.html`: inline SVG coloured by
-classes, never `style`; decision "Two icon marks"). New pages use those
-components rather than new styles.
+image.js), the header's back link on every page below another
+(`named_heading`), a list's add button beside its title (`block
+"action"`), optional fields as + chips that open into them
+(`details.extra`)), cover tints computed from thumbnails
+(`internal/covers/tint.go`), and illustrations for empty states and
+error pages (`templates/art.html`: inline SVG coloured by classes, never
+`style`; decision "Two icon marks"). New pages use those components
+rather than new styles.
 
 ## Read first
 
@@ -66,14 +64,12 @@ components rather than new styles.
 ## Keep this repo publishable
 
 The repo is meant to go public later without rewriting history. Tracked
-files, code comments, test fixtures, commit messages, and PR titles,
-descriptions and comments must contain no personal information (that
-includes numbers from running code on the owner's data): no real names
-or nicknames, no hostnames, tailnet names, IPs or local paths, no
-excerpts from anyone's real lists. Use
-placeholders (`<host>`, `example.ts.net`) and invented sample data
-("watched with Alex"). Personal material goes in `private/` (gitignored).
-When in doubt, put it in `private/`.
+files, code comments, test fixtures, commit messages and PR text hold no
+personal information, numbers from running code on the owner's data
+included: no real names or nicknames, hostnames, tailnet names, IPs,
+local paths or excerpts from real lists. Use placeholders (`<host>`,
+`example.ts.net`) and invented data ("watched with Alex"); personal
+material, or anything in doubt, goes in `private/` (gitignored).
 
 ## Rules that are easy to break
 
@@ -81,12 +77,12 @@ When in doubt, put it in `private/`.
   provider's `provider.Client` (limiter, backoff, breaker, cache), with the
   budgets in `docs/research/providers.md`. No loops calling a provider
   directly; tests never hit the network (synthetic fixtures in each
-  provider's `testdata/`). The one exception is opt-in: `-tags live`
-  (`cmd/butaca/live_test.go`) checks the real APIs still match, by hand.
+  provider's `testdata/`), except `-tags live` (`cmd/butaca/live_test.go`),
+  run by hand.
 - **Secrets** live in `.env` (gitignored). Never copy values into docs,
   logs, fixtures or commits.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct
-  dependency is justified in the README. SQLite driver:
+  dependency is justified in the README; SQLite is
   `github.com/ncruces/go-sqlite3`.
 - **No Node, no npm, no build step** for the frontend. Pages must work
   without JavaScript.
@@ -100,7 +96,9 @@ When in doubt, put it in `private/`.
 - **Forms show what they change.** A form over existing data is filled
   with it and saves what it shows; merges and overwrites say what they
   will do and did (decision "Forms over existing data show it and save
-  what they show").
+  what they show"). A refused form (422) shows its form page again with
+  what was sent and the error by its field, a sheet's form through a page
+  of its own (`entry_form`, `view_save`).
 - **Saved forms don't stay behind Back.** app.js sends POST forms; mark a
   page that is one form `data-task="page"` and its Cancel `data-leave`.
 - **No hard-coded UI text.** Templates call `t "id"` / `tn "id" n`; add
@@ -116,6 +114,9 @@ When in doubt, put it in `private/`.
   What no user owns (shared works for background jobs, the users
   themselves) is on `store.Shared`, each method listed in that test with
   why it's safe; handlers pass it only IDs the store gave them.
+- **Page data is typed.** `pageData` (`internal/web/render.go`) names
+  each page's `.Data` type; `TestPageData` fails on a page missing there
+  or a field its templates name that the type lacks.
 - **Row IDs never leave as integers.** Templates write `{{pid .ID}}`;
   handlers read `s.pathID`/`s.formID` and link with `s.entryURL` and
   friends (`internal/pid`). A raw number in a URL is a 404. Provider IDs
@@ -124,9 +125,9 @@ When in doubt, put it in `private/`.
   how to call it on the demo library. The sweep then checks it as another
   user (their IDs in the path or form act like missing ones; path IDs
   404), that a GET or a 404 writes nothing, and that no row ID or `back`
-  link from the query leaks into the page. A form the store can refuse
-  also gets an `invalid` body: `TestFormErrors` checks the refusal is a
-  422 in the user's language that writes nothing and keeps what was typed.
+  link from the query leaks into the page. A form that can be refused
+  also gets an `invalid` body, which `TestFormErrors` checks is refused
+  in the user's language, writes nothing and comes back as typed.
 - **A new migration adds an upgrade fixture**: `go test ./internal/db -run
   TestUpgrades -update` writes the demo library at the new version into
   `internal/db/testdata/upgrade/`; commit it. `TestUpgrades` migrates every
@@ -139,25 +140,24 @@ When in doubt, put it in `private/`.
   `internal/db/audit.go`; a new table must be listed there as audited or
   not (a test checks).
 - **Checks before a PR**: `make check`, plus `make e2e` (browser tests)
-  for UI changes; CI runs the same targets. New UI flows get an e2e test
+  for UI changes, as CI runs. New UI flows get an e2e test
   when they are core; keep selectors on `href`/`name`/`value`, not on
   text or style classes. Where none fits (a menu's `<summary>`, a form
   page's save button), the template gives the element `data-hook="…"`.
-- **Keep the demo library complete.** `internal/demo` is what UI and
-  design work rely on, so treat it like the e2e tests: a change that
-  adds a feature, a state or something a page shows adds data that shows
-  it to the seed (provider works through the builders in `catalog.go`,
-  in the provider's own response shape) and a line to `features` in
-  `demo_test.go`. Invented data only.
+- **Keep the demo library complete.** UI and design work rely on
+  `internal/demo`: a change that adds a feature, a state or something a
+  page shows adds data showing it to the seed (provider works through
+  `catalog.go`'s builders, in the provider's own response shape) and a
+  line to `features` in `demo_test.go`.
+  Invented data only.
 - **Looking at the UI.** `make qa` screenshots every page on the demo
-  library (phone, dark Catalan, Catalan at 320px, desktop) into `qa-shots/`, with
-  `report.txt`; read the images to review a UI change. `make demo` serves
+  library (phone, dark Catalan, Catalan at 320px, desktop) into
+  `qa-shots/`; read the images to review a UI change. `make demo` serves
   that library for poking by hand. Drive pages with chromedp as `e2e/`
   does: Playwright's injected styles (screenshot `style`, caret hiding)
   trip the CSP and look like the app's own console errors.
 - **Docs before a PR.** Before opening any non-trivial PR, reread the docs
   it touches, here and in `private/`. Fix what the change made stale, and
-  cut what no longer helps: finished plans, one-off incidents, history
-  that `git log` already keeps, and anything that repeats the code or
-  another doc. Every session reads these files, so each line should help
-  someone act or avoid a mistake.
+  cut finished plans, one-off incidents, history `git log` keeps, and
+  anything that repeats the code or another doc. Every session reads
+  these files, so each line should help someone act or avoid a mistake.

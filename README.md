@@ -13,8 +13,9 @@ What it does:
   (drag to reorder); library filters and saved views; a year in review; notes
   in a little Markdown (emphasis, lists, quotes, spoilers, links); people
   and aliases, with photos framed in the browser; collections; undo from
-  an item's history, or from the toast after marking something done, moving it in the backlog, logging a
-  play or splitting a whole-show pass into seasons; a Trash.
+  an item's history, or from the toast after marking something done,
+  moving it in the backlog, logging a play or splitting a whole-show pass
+  into seasons; a Trash.
 - **Metadata and covers**: TMDB (movies and shows, with seasons),
   Hardcover and Open Library (books), IGDB (games), AniList (manga, and
   anime shows built from their sequel chains), ComicVine (Western comics),
@@ -348,19 +349,16 @@ hand once you're happy with the restore.
 Repeat it after changes to the deployment or to snapshots: stop the app,
 `docker compose run --rm --no-deps butaca snapshot` (with the app
 stopped, nothing written afterwards is lost), `restore` that file, start,
-and check every table's row count and the export (apart from
-`exported_at`) match the database it replaced. `TestRestoreDrill`
-(`cmd/butaca`) runs the same steps on the demo library with every test
-run (the nightly job's snapshot, a later change, a lost cover,
-`restore`) and checks the export, every table's rows, the covers and old
-URLs come back exactly; what it can't cover is the deployment: volumes,
-owners and the image.
+and check every table's row count and the export (bar `exported_at`)
+match the database it replaced. `TestRestoreDrill` (`cmd/butaca`) runs
+these steps on the demo library in every test run and checks the export,
+rows, covers and old URLs come back exactly; the deployment (volumes,
+owners, the image) is what only this drill covers.
 
 ## Development
 
-Go 1.27 and `make`; `make check` runs every check CI does. Tests, the
-demo library, migrations and which package holds what:
-[`docs/development.md`](docs/development.md).
+Go 1.27 and `make`: [`docs/development.md`](docs/development.md) has the
+checks, tests, demo library, migrations and packages.
 
 ## Dependencies
 
