@@ -663,6 +663,11 @@ public; the design and threat model are in `research/mcp.md`.
 - **Task tools only remotely**: no `query`, no `schema`.
 - **Stateless Streamable HTTP, no SDK**: its transport is the small part,
   and it has no authorization server.
+- **Both protocol eras, picked per request** (2026-12-08): 2026-07-28
+  drops `initialize` for a version in every request, the spec's way for
+  stateless servers like this one; older clients still need the
+  handshake. Serving both costs a branch in the dispatcher, and Claude,
+  which probes the new era first, connects without a failed request.
 - **Rate limits in memory**, global for unauthenticated routes: there's no
   reliable client address behind Funnel and a socket.
 

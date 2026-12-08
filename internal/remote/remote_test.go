@@ -382,6 +382,20 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	if strings.Join(names, " ") != "search_library entry year_summary person backlog" {
 		t.Errorf("remote tools: %v", names)
 	}
+	// A 2026-07-28 client: no initialize, its version and headers on every request.
+	modern := func(method, name, params string) *httptest.ResponseRecorder {
+		t.Helper()
+		meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
+		return e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{`+params+meta+`}}`,
+			"Authorization", "Bearer "+a.access, "MCP-Protocol-Version", "2026-07-28", "Mcp-Method", method, "Mcp-Name", name)
+	}
+	if w := modern("server/discover", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"supportedVersions":["2026-07-28"]`) {
+		t.Errorf("discover: %d %s", w.Code, w.Body)
+	}
+	if w := modern("tools/call", "year_summary", `"name":"year_summary","arguments":{"year":2024},`); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"resultType":"complete"`) || strings.Contains(w.Body.String(), `"isError":true`) {
+		t.Errorf("2026-07-28 tools/call: %d %s", w.Code, w.Body)
+	}
 	if w := e.rpc(a.access, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query","arguments":{"sql":"SELECT 1"}}}`); !strings.Contains(w.Body.String(), "unknown tool: query") {
 		t.Errorf("query over the remote endpoint: %s", w.Body)
 	}
