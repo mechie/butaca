@@ -23,7 +23,7 @@
     {{end}}
     <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
   </div>
-  {{with $d.Choices}}{{range .Missing}}<p class="muted" data-for="{{.Type}}"{{if ne .Type $type}} hidden{{end}}>{{t "add.source_missing" (t (printf "provider.%s" .Source))}}</p>{{end}}{{end}}
+  {{with $d.Choices}}{{range .Missing}}<p class="muted" data-for="{{.Type}}"{{if ne .Type $type}} hidden{{end}}>{{t (or (and .Only "add.source_missing_only") "add.source_missing") (t (printf "provider.%s" .Source))}}</p>{{end}}{{end}}
 </form>
 
 {{template "add_local" $d}}

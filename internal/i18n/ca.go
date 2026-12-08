@@ -157,6 +157,7 @@ var ca = map[string]string{
 	"add.then_none":           "Només afegeix",
 	"add.source":              "Cerca a",
 	"add.source_missing":      "%s no està configurat en aquest servidor, i aquesta cerca no ho trobarà tot.",
+	"add.source_missing_only": "%s no està configurat en aquest servidor: només es busca a la teva biblioteca.",
 	"add.source_failed":       "Ara mateix no s'ha pogut cercar a %s; aquests resultats són de la resta.",
 	"add.no_results":          "No s'ha trobat res. Prova d'escriure-ho d'una altra manera o afegeix-ho a mà.",
 	"add.in_library":          "A la teva biblioteca",
@@ -813,7 +814,7 @@ var ca = map[string]string{
 	"settings.export_csv":  "CSV (zip)",
 
 	"steam.settings":         "Steam",
-	"steam.disabled":         "La sincronització amb Steam està desactivada: el servidor necessita una clau de l'API web de Steam (STEAM_API_KEY).",
+	"steam.disabled":         "Steam no està configurat en aquest servidor.",
 	"steam.id_label":         "El teu identificador de Steam",
 	"steam.id_hint":          "El teu SteamID64 (17 xifres) o l'enllaç del perfil",
 	"steam.id_hint_public":   "Els detalls dels jocs han de ser públics",

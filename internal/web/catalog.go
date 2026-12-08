@@ -62,8 +62,12 @@ type sourceChoice struct {
 	Fits, Checked bool
 }
 
-// missingSource is a type whose main source isn't set up.
-type missingSource struct{ Type, Source string }
+// missingSource is a type whose main source isn't set up; Only: no
+// other source searches it either.
+type missingSource struct {
+	Type, Source string
+	Only         bool
+}
 
 // searchChoices ticks the picked sources that fit typ, else the first.
 func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices {
@@ -95,7 +99,7 @@ func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices
 	}
 	for _, t := range store.WorkTypes {
 		if main := mainSource[t]; main != "" && s.source(main) == nil {
-			c.Missing = append(c.Missing, missingSource{t, main})
+			c.Missing = append(c.Missing, missingSource{t, main, len(s.sourcesFor(t)) == 0})
 		}
 	}
 	return c

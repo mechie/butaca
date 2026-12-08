@@ -161,6 +161,7 @@ var en = map[string]string{
 	"add.then_none":           "Just add",
 	"add.source":              "Search in",
 	"add.source_missing":      "%s isn't set up on this server, so this search can't find everything.",
+	"add.source_missing_only": "%s isn't set up on this server: only your library is searched.",
 	"add.source_failed":       "%s couldn't be searched just now; these results are from the rest.",
 	"add.no_results":          "Nothing found. Try another spelling, or add it by hand.",
 	"add.in_library":          "In your library",
@@ -760,7 +761,7 @@ var en = map[string]string{
 	"locale.ca":              "Català",
 
 	"steam.settings":         "Steam",
-	"steam.disabled":         "Steam sync is off: the server needs a Steam Web API key (STEAM_API_KEY).",
+	"steam.disabled":         "Steam isn't set up on this server.",
 	"steam.id_label":         "Your Steam ID",
 	"steam.id_hint":          "Your SteamID64 (17 digits) or profile link",
 	"steam.id_hint_public":   "Your game details need to be public",

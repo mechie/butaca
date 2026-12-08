@@ -206,6 +206,7 @@ func linker(cfg config, d *sql.DB, log *slog.Logger) *wikidata.Linker {
 // IGDB covers.
 func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.Source, cs *covers.Store, log *slog.Logger) *steamsync.Syncer {
 	if cfg.SteamKey == "" {
+		log.Info("steam sync off: STEAM_API_KEY isn't set")
 		return nil
 	}
 	// No response cache: a sync wants today's playtime, and the URL
