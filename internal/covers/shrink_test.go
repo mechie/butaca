@@ -85,15 +85,18 @@ func TestShrinkSizes(t *testing.T) {
 		{"small cover", 230, 328, image.Pt(230, 328), image.Pt(160, 240)},
 		{"tiny cover", 100, 100, image.Pt(100, 100), image.Pt(66, 100)}, // cropped, not enlarged
 	} {
-		cover, thumb, err := Shrink(encodePNG(solid(c.w, c.h, red)))
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		ci, cf := decode(t, cover)
-		ti, tf := decode(t, thumb)
-		if cf != "jpeg" || tf != "jpeg" || size(ci) != c.cover || size(ti) != c.thumb {
-			t.Errorf("%s: cover %v %s, thumb %v %s; want %v and %v JPEGs", c.name, size(ci), cf, size(ti), tf, c.cover, c.thumb)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cover, thumb, err := Shrink(encodePNG(solid(c.w, c.h, red)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ci, cf := decode(t, cover)
+			ti, tf := decode(t, thumb)
+			if cf != "jpeg" || tf != "jpeg" || size(ci) != c.cover || size(ti) != c.thumb {
+				t.Errorf("cover %v %s, thumb %v %s; want %v and %v JPEGs", size(ci), cf, size(ti), tf, c.cover, c.thumb)
+			}
+		})
 	}
 }
 
