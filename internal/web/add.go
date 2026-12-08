@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -61,13 +62,13 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 			return slices.ContainsFunc(local, func(e store.Entry) bool { return e.ID == res.EntryID })
 		})
 	}
-	data := map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, found.picked()), "Problem": found.Problem,
-		"Failed": found.Failed, "Pending": found.Pending, "Again": searchAgainURL(r)}
+	data := addData{Types: store.WorkTypes, Sources: s.sourcesFor(typ), Choices: s.searchChoices(typ, found.picked()), Problem: found.Problem,
+		Failed: found.Failed, Pending: found.Pending, Again: searchAgainURL(r)}
 	// A phone screen's worth of results at a time. Searches are cached,
 	// so another page costs no request.
 	pageNo := max(formInt(q, "page"), 1)
 	from := min((pageNo-1)*resultsPerPage, len(results))
-	data["Results"] = results[from:min(from+resultsPerPage, len(results))]
+	data.Results = results[from:min(from+resultsPerPage, len(results))]
 	pageURL := func(n int) string {
 		v := url.Values{"type": {typ}, "q": {query}}
 		for _, src := range found.Sources {
@@ -82,19 +83,19 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		return "/add?" + v.Encode()
 	}
 	if from > 0 {
-		data["Previous"] = pageURL(pageNo - 1)
+		data.Previous = pageURL(pageNo - 1)
 	}
 	if from+resultsPerPage < len(results) {
-		data["Next"] = pageURL(pageNo + 1)
+		data.Next = pageURL(pageNo + 1)
 	}
-	data["Total"], data["From"], data["To"] = len(results), from+1, min(from+resultsPerPage, len(results))
+	data.Total, data.From, data.To = len(results), from+1, min(from+resultsPerPage, len(results))
 	var searched []string
 	for _, src := range found.Sources {
 		searched = append(searched, reqCtx(r.Context()).printer.T("provider."+src.ID()))
 	}
-	data["Searched"] = strings.Join(searched, ", ")
-	data["Local"] = local
-	data["Similar"] = local[:min(len(local), 3)]
+	data.Searched = strings.Join(searched, ", ")
+	data.Local = local
+	data.Similar = local[:min(len(local), 3)]
 	// Share mode (see share.go): keep the link and ask who recommended it.
 	if shared != "" {
 		form.Set("shared", shared)
@@ -103,9 +104,31 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		data["People"] = names
+		data.People = names
 	}
-	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: data})
+	s.renderPage(w, r, http.StatusOK, "add", &page{Nav: "add", Title: "add.title", Form: form, Data: &data})
+}
+
+// addData is the Add page: a search's choices and results, and the
+// by-hand form. Problem is a message ID; Manual opens the by-hand form.
+type addData struct {
+	Types           []string
+	Sources         []provider.Source
+	Choices         searchChoices
+	Problem, Again  string
+	Failed, Pending []string
+	Results         []result
+	Previous, Next  string // the pages of results around this one
+	Total, From, To int
+	Searched        string
+	Local, Similar  []store.Entry
+	People          store.PeopleChoices // when adding a shared link
+	Manual          bool
+}
+
+// addLocalData is what Add finds in the library while a title is typed.
+type addLocalData struct {
+	Local, Similar []store.Entry
 }
 
 // Where the add form sends you next.
@@ -119,8 +142,16 @@ const (
 func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	f := r.PostForm
-	p := &page{Nav: "add", Title: "add.title", Data: map[string]any{"Types": store.WorkTypes, "Manual": true,
-		"Choices": s.searchChoices(f.Get("type"), nil)}}
+	data := &addData{Types: store.WorkTypes, Manual: true, Choices: s.searchChoices(f.Get("type"), nil)}
+	p := &page{Nav: "add", Title: "add.title", Data: data}
+	if f.Get("shared") != "" {
+		names, err := s.store.PeopleChoices(ctx, u)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data.People = names
+	}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "add", p)
@@ -135,7 +166,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.AddEntry(ctx, u, n)
 	if err != nil {
 		if similar, e := s.store.Similar(ctx, u, n.Type, n.Title, 3); e == nil {
-			p.Data["Similar"] = similar
+			data.Similar = similar
 		}
 		s.formError(w, r, err, "add", p)
 		return
@@ -187,5 +218,5 @@ func (s *server) addLocal(w http.ResponseWriter, r *http.Request) {
 	if len(similar) > 3 {
 		similar = similar[:3]
 	}
-	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", map[string]any{"Local": local, "Similar": similar})
+	s.render(w, r, http.StatusOK, "add_local", "add", "add.title", addLocalData{Local: local, Similar: similar})
 }

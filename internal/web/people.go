@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func (s *server) people(w http.ResponseWriter, r *http.Request) {
@@ -34,19 +35,30 @@ func (s *server) personAdd(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) personURL(id int64) string { return "/people/" + s.IDs.Encode(id) }
 
-func (s *server) personPage(r *http.Request, id int64) (*page, error) {
+// personData is a person's page: what they recommended and what was
+// done with them. Images says photos can be uploaded.
+type personData struct {
+	Person                store.Person
+	Recommended, Together []store.Row
+	Average               float64 // of the recommended entries' scores
+	Scored                int     // how many of them have one
+	People                []store.PersonSummary
+	Images, Editing       bool
+}
+
+func (s *server) personPage(r *http.Request, id int64) (*page, *personData, error) {
 	ctx, u := r.Context(), userID(r)
 	p, err := s.store.Person(ctx, u, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rec, together, err := s.store.PersonEntries(ctx, u, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	people, err := s.store.People(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Average score of what they recommended, over scored entries.
 	var sum float64
@@ -65,10 +77,11 @@ func (s *server) personPage(r *http.Request, id int64) (*page, error) {
 	f.Set("name", p.Name)
 	f.Set("notes", p.Notes)
 	f.Set("aliases", strings.Join(p.Aliases, ", "))
-	return &page{Nav: "more", Form: f, Data: map[string]any{"Images": s.Covers != nil,
-		"Person": p, "Recommended": rec, "Together": together, "Average": avg, "Scored": n, "People": people,
-		"Editing": r.URL.Query().Get("edit") != "",
-	}}, nil
+	d := &personData{Images: s.Covers != nil,
+		Person: p, Recommended: rec, Together: together, Average: avg, Scored: n, People: people,
+		Editing: r.URL.Query().Get("edit") != "",
+	}
+	return &page{Nav: "more", Form: f, Data: d}, d, nil
 }
 
 func (s *server) person(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +90,7 @@ func (s *server) person(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	p, err := s.personPage(r, id)
+	p, _, err := s.personPage(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -115,13 +128,13 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.dropImage(old)
 	}
 	if err != nil {
-		p, perr := s.personPage(r, id)
+		p, d, perr := s.personPage(r, id)
 		if perr != nil {
 			s.fail(w, r, perr)
 			return
 		}
 		p.Form = f
-		p.Data["Editing"] = true
+		d.Editing = true
 		s.formError(w, r, err, "person", p)
 		return
 	}
@@ -192,7 +205,7 @@ func (s *server) personMerge(w http.ResponseWriter, r *http.Request) {
 		err = s.store.MergePeople(ctx, u, id, from)
 	}
 	if err != nil {
-		p, perr := s.personPage(r, id)
+		p, _, perr := s.personPage(r, id)
 		if perr != nil {
 			s.fail(w, r, perr)
 			return

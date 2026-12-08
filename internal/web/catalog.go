@@ -326,7 +326,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		form := url.Values{"type": {typ}, "title": {f.Get("q")}}
 		s.renderPage(w, r, http.StatusBadGateway, "add", &page{Nav: "add", Title: "add.title", Form: form,
 			Error: reqCtx(r.Context()).printer.T(providerProblem(err)),
-			Data:  map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, nil)}})
+			Data:  &addData{Types: store.WorkTypes, Sources: s.sourcesFor(typ), Choices: s.searchChoices(typ, nil)}})
 		return
 	}
 	added, err := s.addFetched(r, src, typ, work, then == afterBacklog)

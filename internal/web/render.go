@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -33,15 +34,26 @@ type page struct {
 	// pages it may redraw (GETs); empty otherwise.
 	TZ    string
 	URL   *url.URL
-	Data  map[string]any
+	Data  any    // the page's own data, of the type pageData gives
 	Error string // a translated message for the whole form
 	Field string // the form field the error is about
 	Form  url.Values
 }
 
+// pageData is the type of each page template's Data (nil for none), so
+// that writePage and TestPageData can hold the two together.
+var pageData = map[string]reflect.Type{
+	"add":       reflect.TypeFor[*addData](),
+	"add_local": reflect.TypeFor[addLocalData](),
+	"error":     reflect.TypeFor[errorPage](),
+	"finish":    reflect.TypeFor[*finishData](),
+	"pass_form": reflect.TypeFor[*passData](),
+	"person":    reflect.TypeFor[*personData](),
+}
+
 // render writes a page with the request's locale. Rendering goes to a
 // buffer first, so a template error becomes a clean 500.
-func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, nav, title string, data map[string]any) {
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, nav, title string, data any) {
 	s.renderPage(w, r, status, name, &page{Nav: nav, Title: title, Data: data})
 }
 
@@ -80,8 +92,8 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if p.Form == nil && r.Method == http.MethodPost {
 		p.Form = r.PostForm
 	}
-	if p.Data == nil {
-		p.Data = map[string]any{}
+	if want, ok := pageData[name]; ok && reflect.TypeOf(p.Data) != want {
+		return fmt.Errorf("render %s: data is %T, want %v", name, p.Data, want)
 	}
 	if p.Title != "" {
 		p.Title = rc.printer.T(p.Title)
@@ -131,7 +143,7 @@ type errorPage struct {
 
 // writeError writes an error page, or nothing and why it couldn't.
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, status int, e errorPage) error {
-	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: map[string]any{"Error": e}})
+	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: e})
 }
 
 // statusClientClosed is what the request log shows for a client that
