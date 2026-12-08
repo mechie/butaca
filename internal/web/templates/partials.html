@@ -362,3 +362,11 @@ Winner, Score. */}}
 {{end}}
 </div>
 {{end}}
+
+{{/* An ⓘ that opens what a screen would otherwise explain in place, as a
+   popover under its heading (in an .info-head). dict: Label (the ⓘ's),
+   Texts */}}
+{{define "info"}}<details class="info" data-hook="info">
+  <summary aria-label="{{.Label}}">{{icon "info"}}</summary>
+  <div class="pop">{{range .Texts}}<p>{{.}}</p>{{end}}</div>
+</details>{{end}}

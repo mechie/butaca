@@ -91,9 +91,9 @@ func TestReviewAnimeShow(t *testing.T) {
 	ws := mt.Proposal.Seasons
 	season := func(i int) string { return "season_" + alexC.id(ws[i].WorkID) }
 	page := alexC.get(lrPath)
-	contains(t, "Long River", page, "marked this as anime", "Picked: Long River.", `action="`+lrPath+`/seasons"`,
-		`name="seed" value="9301"`, `name="`+season(0)+`"`, `name="`+season(2)+`"`, `<option value="9302" selected>2. Long River: Kaigan Arc (2012)</option>`,
-		"Your season 3: Epilogue", "Done 2013", `value="anilist"`)
+	contains(t, "Long River", page, "marked this as anime", `data-hook="picked"`, "Long River", `action="`+lrPath+`/seasons"`,
+		`name="seed" value="9301"`, `name="`+season(0)+`"`, `name="`+season(2)+`"`, `<option value="9302" selected>is 2. Long River: Kaigan Arc (2012)</option>`,
+		"Your S3 · Epilogue", "Done 2013", `value="anilist"`)
 	if w := robin.req(http.MethodGet, lrPath, nil); w.Code != http.StatusNotFound {
 		t.Errorf("robin saw alex's anime match: %d", w.Code)
 	}
@@ -136,7 +136,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	contains(t, "walking", alexC.get(sgPath), "Finding the seasons on AniList", `href="`+sgPath+`"`)
 	runAll()
 	page = alexC.get(sgPath)
-	contains(t, "walked", page, "Picked: Star Garden Season 2.", `<option value="9101" selected>`, `<option value="9102" selected>`)
+	contains(t, "walked", page, `data-hook="picked"`, "Star Garden Season 2", `<option value="9101" selected>`, `<option value="9102" selected>`)
 	if loc := alexC.post(sgPath+"/seasons", form("seed", "9102")); loc != lrPath {
 		t.Errorf("after accepting Star Garden: %s", loc)
 	}

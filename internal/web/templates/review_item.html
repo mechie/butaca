@@ -3,9 +3,9 @@
 {{define "content"}}
 {{$d := .Data}}{{$m := .Data.Match}}
 <section class="review-work">
-  <p class="muted">{{typ $m.Type}}{{if $m.EntryID}} · <a href="/entries/{{pid $m.EntryID}}">{{t "review.open_entry"}}</a>{{end}}</p>
+  <p class="muted" data-hook="meta">{{typ $m.Type}}{{if $m.Hints.Anime}} · {{t "review.anime"}}{{end}}{{with $m.FirstSeen}} · {{t "review.first_seen" .}}{{end}}{{if $m.EntryID}} · <a href="/entries/{{pid $m.EntryID}}">{{t "review.open_entry"}}</a>{{end}}</p>
   {{if ne $m.Status "review"}}<p class="muted" role="status">{{t (printf "review.status.%s" $m.Status)}}</p>{{end}}
-  {{with $m.Hints}}
+  {{with $m.Hints}}{{if or .AltTitles .Year .Creator .Series $d.Links .Doubts .Uncertain}}
   <h3>{{t "review.hints"}}</h3>
   <dl class="hints">
     {{with .AltTitles}}<dt>{{t "review.hint.other_titles"}}</dt><dd>{{range $i, $a := .}}{{if $i}}; {{end}}{{$a}}{{end}}</dd>{{end}}
@@ -16,11 +16,8 @@
     {{with .Doubts}}<dt>{{t "review.hint.doubts"}}</dt><dd>{{range .}}<p>{{.}}</p>{{end}}</dd>{{end}}
   </dl>
   {{if .Uncertain}}<p class="warning">{{t "review.hint.uncertain"}}</p>{{end}}
-  {{end}}
-  {{with $m.FirstSeen}}<p class="muted">{{t "review.first_seen" .}}</p>{{end}}
+  {{end}}{{end}}
   {{if eq $m.Error "no_provider"}}<p class="muted">{{t "review.note.no_provider"}}</p>{{end}}
-  {{if $m.Hints.FromTMDB}}<p class="muted">{{t "review.move.about"}}</p>
-  {{else if eq $m.Type "show"}}<p class="muted">{{if $m.Hints.Anime}}{{t "review.anime.about"}}{{else}}{{t "review.shows_tmdb"}}{{end}}</p>{{end}}
 </section>
 
 {{with .Data.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
@@ -28,23 +25,37 @@
 {{if .Data.Open}}
 {{with .Data.Anime}}
 <section class="anime-seasons" id="anime-seasons">
-  <h2>{{t "review.anime.seasons"}}</h2>
+  <div class="info-head">
+    <h2>{{t "review.anime.seasons"}}</h2>
+    {{template "info" dict "Label" (t "review.anime.how") "Texts" (list (t "review.anime.about") (t "review.anime.hint"))}}
+  </div>
   {{if .Walking}}
   <p class="meta" role="status" data-poll="anime-seasons">{{t "review.anime.walking"}} <a href="/review/{{pid $m.ID}}" data-fallback>{{t "action.reload"}}</a></p>
   {{else if .Error}}
   <p class="error">{{t (printf "review.anime.error.%s" .Error)}}</p>
   {{else}}
-  {{with .Picked}}<p>{{t "review.anime.picked" .}}</p>{{end}}
-  <p class="muted">{{t "review.anime.hint"}}</p>
+  {{with .Picked}}
+  <div class="rows picked" data-hook="picked">
+    <div class="row">
+      {{template "pic" dict "Src" $d.Anime.Thumb "Type" "show" "Title" .}}
+      <span class="row-main"><span class="title">{{.}}{{with $d.Anime.Year}} <span class="muted">({{.}})</span>{{end}}</span><span class="meta">{{t "provider.anilist"}}</span></span>
+      <a class="button small trail" href="#search">{{t "review.anime.change"}}</a>
+    </div>
+  </div>
+  {{end}}
   <form method="post" action="/review/{{pid $m.ID}}/seasons" class="stack" data-task>
     <input type="hidden" name="seed" value="{{.Seed}}">
+    {{if .Seasons}}
+    <div class="card season-picks">
     {{range .Seasons}}{{$sel := .Selected}}
-    <label><span>{{t "review.anime.list_season" .Number}}{{with .Title}}: {{.}}{{end}}
-      <span class="muted">{{range $i, $p := .Passes}}{{if $i}}; {{end}}{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
+    <label><span class="pick-head"><span class="title">{{t "review.anime.list_season" .Number}}{{with .Title}} · {{.}}{{end}}</span>
+      <span class="meta">{{range $i, $p := .Passes}}{{if $i}}; {{end}}<span class="status status-{{$p.Status}}">{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}</span>{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
       <select name="season_{{pid .WorkID}}">
         <option value="0"{{if not $sel}} selected{{end}}>{{t "review.anime.none"}}</option>
-        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Number}}. {{seasonTitle .Title}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{t "review.anime.is" .Number (seasonTitle .Title)}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
       </select></label>
+    {{end}}
+    </div>
     {{else}}
     <p class="muted">{{t "review.anime.no_list_seasons"}}</p>
     {{end}}
@@ -54,18 +65,23 @@
 </section>
 {{end}}
 <section>
-  <h2>{{t "review.candidates"}}</h2>
+  <div class="info-head">
+    <h2>{{t "review.candidates"}}</h2>
+    {{if $m.Hints.FromTMDB}}{{template "info" dict "Label" (t "review.how") "Texts" (list (t "review.move.about"))}}
+    {{else if and (eq $m.Type "show") (not $m.Hints.Anime)}}{{template "info" dict "Label" (t "review.how") "Texts" (list (t "review.shows_tmdb"))}}{{end}}
+  </div>
   {{template "review_candidates" dict "Items" .Data.Candidates "Match" $m}}
   {{if not .Data.Candidates}}<p class="muted">{{t "review.no_candidates"}}</p>{{end}}
 </section>
 
 <section id="search" class="review-more">
   {{if .Data.Sources}}
-  <form method="get" action="/review/{{pid $m.ID}}#search" class="stack" data-swap="search-status search-results">
+  <form method="get" action="/review/{{pid $m.ID}}#search" class="stack add-search" data-swap="search-status search-results">
     {{template "source_choice" dict "Sources" .Data.Sources "Picked" .Data.Picked}}
-    <div class="inline-form">
-      <input type="search" name="q" value="{{.Data.Query}}" aria-label="{{t "work.title"}}" autocomplete="off">
-      <button class="primary">{{t "action.search"}}</button>
+    <div class="search">
+      {{icon "search"}}
+      <input type="search" name="q" value="{{.Data.Query}}" aria-label="{{t "work.title"}}" autocomplete="off" enterkeyhint="search">
+      <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
     </div>
   </form>
   <div id="search-status">
@@ -75,12 +91,12 @@
   </div>
   <div id="search-results">{{if .Data.Searched}}{{template "review_candidates" dict "Items" .Data.Results "Match" $m}}{{end}}</div>
   {{end}}
-  <div class="stack">
-    {{if and $m.EntryID (not $m.Hints.FromTMDB)}}<a class="button" href="/entries/{{pid $m.EntryID}}/edit">{{t "review.change_type"}}</a>{{end}}
+  <div class="actions">
+    {{if and $m.EntryID (not $m.Hints.FromTMDB)}}<a class="button small" href="/entries/{{pid $m.EntryID}}/edit">{{t "review.change_type"}}</a>{{end}}
     {{$keep := "review.keep_custom"}}
     {{if $m.Hints.FromTMDB}}{{$keep = "review.keep_tmdb"}}{{end}}
-    <form method="post" action="/review/{{pid $m.ID}}/keep" class="stack" data-task>
-      <button name="keep" value="1">{{t $keep}}</button>
+    <form method="post" action="/review/{{pid $m.ID}}/keep" data-task>
+      <button class="small" name="keep" value="1">{{t $keep}}</button>
     </form>
   </div>
 </section>

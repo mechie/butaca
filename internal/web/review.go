@@ -268,7 +268,9 @@ type animeReview struct {
 	Seed    int64
 	Walking bool   // the walk is still to run
 	Error   string // why there's no chain to map onto
-	Picked  string // the picked entry's title
+	Picked  string // the picked entry's title, year and picture
+	Year    int
+	Thumb   string
 	Chain   []chainSeason
 	Seasons []seasonChoice
 }
@@ -327,6 +329,7 @@ func (s *server) animeReview(ctx context.Context, userID int64, m store.Match) (
 		for _, e := range l {
 			if e.ID == p.Seed {
 				a.Picked, _ = e.Titles()
+				a.Year, a.Thumb = e.Start.Year(), s.thumbURL("anilist", e.Cover)
 			}
 		}
 	}
