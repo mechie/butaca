@@ -208,12 +208,14 @@
   each(document.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
     var wrap = document.createElement("div");
     wrap.className = "strip-wrap";
+    wrap.dataset.hook = "strip";
     strip.parentNode.insertBefore(wrap, strip);
     wrap.appendChild(strip);
     var arrow = function (dir) {
       var b = document.createElement("button");
       b.type = "button";
       b.className = "strip-arrow " + dir;
+      b.dataset.hook = "strip-" + dir;
       b.tabIndex = -1;
       b.setAttribute("aria-hidden", "true");
       b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
@@ -577,6 +579,7 @@
       root.classList.remove("loading");
       var t = document.createElement("div");
       t.className = "toast";
+      t.dataset.hook = "toast";
       t.setAttribute("role", "alert");
       t.textContent = document.body.dataset.offline;
       document.querySelector("main").prepend(t);
@@ -871,6 +874,7 @@
     rows().forEach(function (li) {
       var h = document.createElement("span");
       h.className = "handle";
+      h.dataset.hook = "handle";
       h.setAttribute("aria-hidden", "true");
       h.textContent = "\u283f";
       li.insertBefore(h, li.firstChild);
@@ -1059,6 +1063,7 @@
       chosen.forEach(function (c, i) {
         var chip = document.createElement("span");
         chip.className = "chip removable person-chip" + (c.isNew ? " new" : "") + (c.again ? " again" : "");
+        chip.dataset.hook = c.isNew ? "new-person-chip" : "person-chip";
         c.again = false;
         chip.appendChild(document.createTextNode(c.name));
         if (c.isNew) {
@@ -1142,6 +1147,7 @@
         el.dataset.value = o.label;
         el.setAttribute("aria-selected", String(i === active));
         el.className = o.isNew ? "make" : "";
+        if (o.isNew) el.dataset.hook = "make";
         if (o.isNew) {
           el.innerHTML = icon(paths.plus);
           el.appendChild(document.createTextNode(list.dataset.add.replace("{}", o.label)));
@@ -1373,6 +1379,7 @@
       scrim.className = "scrim";
       var box = document.createElement("section");
       box.className = "sheet framer";
+      box.dataset.hook = "framer";
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", d.title);
@@ -1384,6 +1391,7 @@
         '<div class="panel-foot"><button type="button" class="link alt"></button><button type="button" class="primary"></button></div>';
       var close = box.querySelector(".close"), canvas = box.querySelector("canvas"), range = box.querySelector("input");
       var alt = box.querySelector(".alt"), done = box.querySelector(".primary");
+      done.dataset.hook = "frame-done";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
       box.querySelector("h2").textContent = d.title;
       canvas.setAttribute("aria-label", d.title);

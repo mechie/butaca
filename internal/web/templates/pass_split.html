@@ -5,7 +5,7 @@
 <article class="card pass split-source">
   <p class="card-head">
     <span><span class="status status-{{$p.Status}}">{{status $p.Status}}</span> · {{t "pass.whole_show"}}</span>
-    {{with $p.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+    {{with $p.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
   </p>
   {{if or $p.Started $p.Finished}}
   <p class="dates">

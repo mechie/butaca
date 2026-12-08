@@ -80,8 +80,8 @@ func TestLongDescription(t *testing.T) {
 	t.Parallel()
 	c, _, _ := newCatalogClient(t, &fakeSource{})
 	entry := c.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
-	contains(t, "long", c.get(entry), `<details class="description"><summary><span class="text">A ferry crew heads north.`,
-		`<span class="toggle more">More</span>`, `<span class="toggle less">Less</span>`)
+	contains(t, "long", c.get(entry), `<details class="description" data-hook="description"><summary><span class="text">A ferry crew heads north.`,
+		`<span class="toggle more" data-hook="show-more">More</span>`, `<span class="toggle less" data-hook="show-less">Less</span>`)
 	for in, want := range map[string]bool{"Short.": false, strings.Repeat("x", 161): true, "a\nb\nc": true, "a\nb": false} {
 		if got := longText(in); got != want {
 			t.Errorf("longText(%q) = %v", in, got)

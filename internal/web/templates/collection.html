@@ -2,7 +2,7 @@
 <div class="heading">
   <a class="back" href="/collections">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
   <div class="named">{{with $c.Covers}}{{template "hand" .}}{{end}}
-    <div><h1>{{$c.Name}}</h1><p class="meta">{{template "collection_meta" $c}}</p></div>
+    <div><h1>{{$c.Name}}</h1><p class="meta" data-hook="meta">{{template "collection_meta" $c}}</p></div>
   </div>
 </div>
 {{end}}
@@ -17,7 +17,7 @@
     <details class="sheet-menu">
       <summary class="row">
         {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
-        <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
+        <span class="row-main"><span class="title" data-hook="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
         <span class="score add" aria-hidden="true">{{icon "plus"}}</span>
       </summary>
       {{template "add_panel" dict "R" . "Action" (printf "%s/works/%s/track" $here (pid $it.WorkID))}}

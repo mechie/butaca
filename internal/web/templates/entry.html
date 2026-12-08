@@ -36,15 +36,15 @@
     {{template "cover" dict "Class" "cover" "Path" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
       <h1>{{$e.Work.Shown}}</h1>
-      {{with $e.Work.OtherTitles}}<p class="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-      <p class="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}</p>
-      <div class="tags-row">
-        {{with $row.Status}}<span class="pill"><span class="status status-{{.}}">{{status .}}</span></span>{{end}}
+      {{with $e.Work.OtherTitles}}<p class="other-titles" data-hook="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
+      <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}</p>
+      <div class="tags-row" data-hook="badges">
+        {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
         {{if $e.InBacklog}}<span class="pill">{{t "badge.backlog"}}</span>{{end}}
         {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
-        {{with $e.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+        {{with $e.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
         <details class="sheet-menu change-score" data-hook="change-score">
           <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
           <div class="panel">
@@ -56,7 +56,7 @@
             </form>
           </div>
         </details>
-        {{else}}{{with $row.Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}{{end}}
+        {{else}}{{with $row.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}{{end}}
       </div>
     </div>
   </header>
@@ -144,11 +144,11 @@
   <h2 class="sr">{{t "entry.about"}}</h2>
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}
-  {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description"><summary><span class="text">{{.}}</span>
+  {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description" data-hook="description"><summary><span class="text">{{.}}</span>
     {{- /* no space: it would be a line under pre-line */ -}}
-    <span class="toggle more">{{t "entry.more"}}</span><span class="toggle less">{{t "entry.less"}}</span></summary></details>
+    <span class="toggle more" data-hook="show-more">{{t "entry.more"}}</span><span class="toggle less" data-hook="show-less">{{t "entry.less"}}</span></summary></details>
   {{else}}<p class="description">{{.}}</p>{{end}}{{end}}
-  {{with $e.Notes}}<div class="notes">{{md .}}</div>{{end}}
+  {{with $e.Notes}}<div class="notes" data-hook="entry-notes">{{md .}}</div>{{end}}
   {{if or .Data.Source .Data.AlsoOn}}
   <p class="links">
     {{with .Data.Source}}<a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}
@@ -176,10 +176,10 @@
   {{if .Data.Plays}}
   <div class="cards">
   {{range .Data.Plays}}
-  <article class="card play">
-    <p class="card-head">
+  <article class="card play" data-hook="play">
+    <p class="card-head" data-hook="card-head">
       <span>{{with .Date}}{{date .}} · {{end}}{{if eq .Outcome "competitive"}}{{t "outcome.competitive"}}{{else}}{{t "plays.coop"}}{{end}}</span>
-      {{if .Won}}<span class="pill good">{{icon "trophy"}}{{t "plays.won"}}</span>
+      {{if .Won}}<span class="pill good" data-hook="won">{{icon "trophy"}}{{t "plays.won"}}</span>
       {{else if eq .Outcome "unfinished"}}<span class="pill dashed">{{t "outcome.unfinished"}}</span>
       {{else}}<span class="pill">{{t "plays.lost"}}</span>{{end}}
       <a class="icon-button" href="/plays/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "plays.delete"}}">{{icon "trash"}}</a>
@@ -205,15 +205,15 @@
   {{with .Data.Whole}}{{template "whole_show" dict "Whole" .}}{{end}}
   <ul class="rows seasons">
     {{range $i, $s := .Data.Seasons}}
-    <li class="row{{if $s.Announced}} announced{{end}}">
+    <li class="row{{if $s.Announced}} announced{{end}}" data-hook="season">
       <span class="rank num">{{add $i 1}}</span>
       {{if $s.Pass}}<a class="row-main" href="#pass-{{pid $s.Pass.ID}}">{{else}}<span class="row-main">{{end}}
         <span class="title">{{$s.Title}}</span>
-        <span class="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
+        <span class="meta" data-hook="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
       {{if $s.Pass}}</a>{{else}}</span>{{end}}
       <span class="trail">
         {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" $s.Title}}"><span>{{icon "check"}}</span></a>
-        {{else if $s.Score}}<span class="score" title="{{t "score.label"}}">{{$s.Score}}</span>
+        {{else if $s.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{$s.Score}}</span>
         {{else if not $s.Pass}}{{if not $s.Announced}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>{{end}}
         {{else if eq $s.Pass.Status "done"}}<a class="rate-pill" href="/passes/{{pid $s.Pass.ID}}/edit">{{t "home.rate"}}</a>
         {{else if eq $s.Pass.Status "dropped"}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
@@ -236,20 +236,20 @@
   <div class="cards">
   {{range .Data.Passes}}
   <article class="card pass" id="pass-{{pid .ID}}">
-    <p class="card-head">
+    <p class="card-head" data-hook="card-head">
       <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{with .SeasonTitle}} · {{.}}{{end}}</span>
       {{if .Ongoing}}<span class="badge">{{t "badge.ongoing"}}</span>{{end}}
       {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
-      {{with .Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+      {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
       <a class="icon-button" href="/passes/{{pid .ID}}/edit" aria-label="{{t "passes.edit"}}">{{icon "pencil"}}</a>
     </p>
     {{if or .Started .Finished}}
-    <p class="dates">
+    <p class="dates" data-hook="dates">
       {{passDates $type .Started .Finished}}
     </p>
     {{end}}
     {{if or .Format .Platform .Completion .Hours .Progress .Venue .City .Performers}}
-    <p class="facts">
+    <p class="facts" data-hook="facts">
       {{with .Format}}<span>{{format .}}</span>{{end}}
       {{with .Platform}}<span>{{.}}</span>{{end}}
       {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
@@ -258,7 +258,7 @@
       {{with .Venue}}<span>{{.}}</span>{{end}}{{with .City}}<span>{{.}}</span>{{end}}{{with .Performers}}<span>{{.}}</span>{{end}}
     </p>
     {{end}}
-    {{with .Companions}}<p class="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
+    {{with .Companions}}<p class="people" data-hook="people"><span class="muted">{{t "pass.with"}}</span> {{range .}}{{template "person" dict "ID" .ID "Name" .Name}}{{end}}</p>{{end}}
     {{with .Notes}}<div class="notes">{{md .}}</div>{{end}}
     {{/* With one current pass the top Done is this; with several, each gets
        its own, on its season's row when it has one. */}}
@@ -285,7 +285,7 @@
 {{with $recs}}
 <section class="item-section">
   <h2>{{t "recommendations.title"}}</h2>
-  <div class="people">
+  <div class="people" data-hook="people">
     {{range .}}
     <span class="removable">
       <span class="person-x">{{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
@@ -311,7 +311,7 @@
 {{with $tags}}
 <section class="item-section">
   <h2>{{t "tags.title"}}</h2>
-  <div class="tags">
+  <div class="tags" data-hook="tags">
     {{range .}}
     <span class="tag"><a href="/library?tag={{pid .ID}}">{{.Name}}</a>
       <form method="post" action="{{$here}}/tags/{{pid .ID}}/remove"><button class="x" aria-label="{{t "tags.remove"}}">{{icon "close"}}</button></form></span>
@@ -354,9 +354,9 @@
   <span class="rank num" aria-hidden="true">{{icon "collections"}}</span>
   <span class="row-main">
     <span class="title">{{t "pass.whole_show"}}</span>
-    <span class="meta">{{if $w.Watched}}{{tn "whole.watched" $w.Watched}}{{else}}{{status (index $w.Passes 0).Status}}{{end}}{{with $w.Years}} · {{range $i, $y := .}}{{if $i}}, {{end}}{{$y}}{{end}}{{end}}</span>
+    <span class="meta" data-hook="meta">{{if $w.Watched}}{{tn "whole.watched" $w.Watched}}{{else}}{{status (index $w.Passes 0).Status}}{{end}}{{with $w.Years}} · {{range $i, $y := .}}{{if $i}}, {{end}}{{$y}}{{end}}{{end}}</span>
   </span>
-  <span class="trail">{{with $w.Score}}<span class="score" title="{{t "score.label"}}">{{.}}</span>{{end}}</span>
+  <span class="trail">{{with $w.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}</span>
 </a>
 {{end}}
 

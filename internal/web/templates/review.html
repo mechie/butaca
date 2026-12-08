@@ -26,7 +26,7 @@
 <ul class="rows" data-append>
   {{range .Data.Items}}
   <li class="row" data-key="{{pid .ID}}">
-    <a class="title" href="/review/{{pid .ID}}">{{.Title}}</a>
+    <a class="title" data-hook="title" href="/review/{{pid .ID}}">{{.Title}}</a>
     <span class="meta">{{typ .Type}} · {{if .Candidates}}{{t "review.best" .Percent}}{{else}}{{t "review.no_candidates"}}{{end}}</span>
   </li>
   {{end}}

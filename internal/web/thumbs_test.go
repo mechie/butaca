@@ -50,7 +50,7 @@ func TestSearchPagesAndPictures(t *testing.T) {
 	lacks(t, "second page", second, "Game 5", `rel="next"`)
 
 	// Each result's picture comes through Butaca, signed.
-	pic := regexp.MustCompile(`<span class="thumb pic"><span class=" ph [^"]*" aria-hidden="true">.*?</span><img src="([^"]+)"`)
+	pic := regexp.MustCompile(`<span class="thumb pic"><span class=" ph [^"]*" data-hook="placeholder" aria-hidden="true">.*?</span><img src="([^"]+)"`)
 	m := pic.FindStringSubmatch(first)
 	if m == nil || !strings.HasPrefix(m[1], "/add/thumb?") {
 		t.Fatalf("no picture link in %s", first)

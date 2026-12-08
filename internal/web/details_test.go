@@ -93,7 +93,7 @@ func TestSeasonRows(t *testing.T) {
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2025", "score", "8"))
 	c.post(entry+"/log", form("season", s1, "status", "done", "finished_y", "2026"))
 	item = c.get(entry)
-	contains(t, "watched three times", item, "Rewatch ×2", `<span class="score" title="Score">8</span>`)
+	contains(t, "watched three times", item, "Rewatch ×2", `<span class="score" data-hook="score" title="Score">8</span>`)
 	lacks(t, "watched three times", item, "rate-pill")
 }
 

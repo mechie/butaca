@@ -6,7 +6,7 @@
   {{range .Data.People}}
   <li class="row">
     {{template "avatar" dict "ID" .ID "Name" .Name}}
-    <a class="title" href="/people/{{pid .ID}}">{{.Name}}</a>
+    <a class="title" data-hook="title" href="/people/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">
       {{with .Aliases}}{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}
       {{tn "people.recommended" .Recommended}} · {{tn "people.together" .Together}}

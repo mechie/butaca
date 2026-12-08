@@ -3,7 +3,7 @@
   <a class="back" href="/people">{{icon "back"}}<span>{{t "people.title"}}</span></a>
   <div class="named">
     {{template "avatar" dict "ID" $p.ID "Name" $p.Name "Class" "big"}}
-    <div><h1>{{$p.Name}}</h1><p class="meta">{{with $p.Aliases}}{{t "people.also"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}{{tn "people.together" (len .Data.Together)}} · {{tn "people.recommended" (len .Data.Recommended)}}</p></div>
+    <div><h1>{{$p.Name}}</h1><p class="meta" data-hook="meta">{{with $p.Aliases}}{{t "people.also"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}{{tn "people.together" (len .Data.Together)}} · {{tn "people.recommended" (len .Data.Recommended)}}</p></div>
   </div>
 </div>
 {{end}}
