@@ -225,8 +225,9 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	return s
 }
 
-// maintain runs the daily chores, at startup and every day after:
-// expired provider responses and old jobs go, works nearing their
+// maintain runs the daily chores, at startup and every day after: the
+// query planner's statistics are refreshed, expired provider responses
+// and old jobs go, works nearing their
 // provider's age limit are queued for a refresh, and Steam libraries are
 // queued for a sync.
 func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refresher, steamSync *steamsync.Syncer, log *slog.Logger) {
@@ -234,6 +235,9 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	for {
+		if err := db.Optimize(ctx, d); err != nil && ctx.Err() == nil {
+			log.Warn("refreshing the query planner's statistics", "err", err)
+		}
 		if n, err := cache.Prune(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			log.Warn("pruning provider cache", "err", err)
 		} else if n > 0 {

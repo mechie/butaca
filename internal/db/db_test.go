@@ -461,3 +461,19 @@ func TestReadOnlyLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOptimize(t *testing.T) {
+	db, _ := openTest(t)
+	if _, err := db.Exec(`CREATE TABLE t (a INTEGER, b TEXT);
+		CREATE INDEX t_a ON t(a);
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+		INSERT INTO t SELECT i % 7, i FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Optimize(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if n := scalar[int](t, db, `SELECT count(*) FROM sqlite_stat1 WHERE tbl = 't'`); n == 0 {
+		t.Error("no statistics for t")
+	}
+}
