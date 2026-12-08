@@ -5,7 +5,7 @@
 {{if or $d.Grow.Total $d.Query}}
 {{template "list_search" dict "Action" "/people" "Q" $d.Query "Label" (t "people.search") "Live" "people-list"}}
 <div id="people-list">
-<p class="muted list-count">{{tn "people.count" $d.Grow.Total}}</p>
+{{if $d.Grow.Total}}<p class="muted list-count">{{tn "people.count" $d.Grow.Total}}</p>{{end}}
 {{if $d.Grow.Total}}
 <div id="people-rows">
 <ul class="rows">

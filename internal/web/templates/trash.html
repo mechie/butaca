@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}
 {{if $d.Grow.Total}}
-<p class="muted list-count">{{tn "trash.count" $d.Grow.Total}}</p>
+{{if $d.Grow.Total}}<p class="muted list-count">{{tn "trash.count" $d.Grow.Total}}</p>{{end}}
 <div id="trash-rows">
 <ul class="rows">
   {{range $d.Items}}

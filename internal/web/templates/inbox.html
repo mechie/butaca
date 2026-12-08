@@ -49,7 +49,7 @@
   <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
   {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "steam-list"}}
   <div id="steam-list">
-  <p class="muted list-count">{{tn "steam.count" $d.Grow.Total}}</p>
+  {{if $d.Grow.Total}}<p class="muted list-count">{{tn "steam.count" $d.Grow.Total}}</p>{{end}}
   {{if $d.Grow.Total}}
   <div id="steam-rows">
   <ul class="rows">
