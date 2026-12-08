@@ -24,10 +24,7 @@ var seedMatchesSQL string
 
 func seeded(t *testing.T) *sql.DB {
 	t.Helper()
-	db, _ := migrated(t)
-	mustExec(t, db, seedSQL)
-	mustExec(t, db, seedSteamSQL)
-	mustExec(t, db, seedMatchesSQL)
+	db, _ := migrated(t, seedSQL, seedSteamSQL, seedMatchesSQL)
 	return db
 }
 
