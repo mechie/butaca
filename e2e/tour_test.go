@@ -130,13 +130,6 @@ type tourSetup struct {
 	others bool
 }
 
-var tourSetups = []tourSetup{
-	{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en", others: true},
-	{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"},
-	{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"},
-	{name: "desktop-en", width: 1280, height: 800, locale: "en"},
-}
-
 // emptyLogin is the second user of the setup with others: allowed in the
 // app with nothing in their library, and not allowed remote MCP.
 const emptyLogin = "empty@example.com"
@@ -151,50 +144,67 @@ type tour struct {
 	checked map[string]bool
 }
 
-// TestTour visits every page with the demo library in several setups,
+// The tour visits every page with the demo library in several setups,
 // and every sheet, menu and fold on each, and checks what a person would
 // trip over: errors, sideways scrolling, unlabelled fields, images
 // without alt text, pages without a heading, and controls too small to
 // tap. With BUTACA_QA_SHOTS=DIR it also saves screenshots and a report
 // there (make qa).
-func TestTour(t *testing.T) {
-	t.Parallel()
+//
+// Each setup is a test of its own rather than a subtest: Go starts a
+// test's parallel subtests only after every test already waiting for a
+// turn, which left the longest tests for last.
+
+func TestTourPhoneLight(t *testing.T) {
+	tourIn(t, tourSetup{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en", others: true})
+}
+
+func TestTourPhoneDark(t *testing.T) {
+	tourIn(t, tourSetup{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"})
+}
+
+func TestTourSmallPhone(t *testing.T) {
+	tourIn(t, tourSetup{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"})
+}
+
+func TestTourDesktop(t *testing.T) {
+	tourIn(t, tourSetup{name: "desktop-en", width: 1280, height: 800, locale: "en"})
+}
+
+// tourFindings are every setup's, for report.txt.
+var tourFindings report
+
+func tourIn(t *testing.T, setup tourSetup) {
 	shots := os.Getenv("BUTACA_QA_SHOTS")
 	routes := getRoutes(t)
-	var rep report
-	for _, setup := range tourSetups {
-		t.Run(setup.name, func(t *testing.T) {
-			mcp, mcpEnv := tourMCP(t)
-			s := start(t, seeded, withEnv(append(mcpEnv,
-				"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
-				"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
-				"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
-				"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))
-			tr := &tour{s: s, setup: setup, shots: shots, rep: &rep, checked: map[string]bool{}}
-			tr.prepare(s)
-			tr.connectClaude(mcp)
-			s.crawl(routes, tr.visit)
-			for _, p := range s.doneSheets() {
-				s.open(p)
-				tr.visit(p)
+	mcp, mcpEnv := tourMCP(t)
+	s := start(t, seeded, withEnv(append(mcpEnv,
+		"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
+		"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
+		"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
+		"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))
+	if shots != "" {
+		t.Cleanup(func() {
+			if err := tourFindings.save(filepath.Join(shots, "report.txt")); err != nil {
+				t.Error(err)
 			}
-			// A missing entry is the 404 page, toured like any other.
-			tr.errorPage(s, "/entries/999999", "/entries/999999", http.StatusNotFound)
-			if setup.others {
-				tr.empty(mcp)
-				tr.serverError()
-			}
+			t.Logf("screenshots and report.txt in %s", shots)
 		})
 	}
-	t.Cleanup(func() {
-		if shots == "" {
-			return
-		}
-		if err := os.WriteFile(filepath.Join(shots, "report.txt"), []byte(rep.String()), 0o644); err != nil {
-			t.Error(err)
-		}
-		t.Logf("screenshots and report.txt in %s", shots)
-	})
+	tr := &tour{s: s, setup: setup, shots: shots, rep: &tourFindings, checked: map[string]bool{}}
+	tr.prepare(s)
+	tr.connectClaude(mcp)
+	s.crawl(routes, tr.visit)
+	for _, p := range s.doneSheets() {
+		s.open(p)
+		tr.visit(p)
+	}
+	// A missing entry is the 404 page, toured like any other.
+	tr.errorPage(s, "/entries/999999", "/entries/999999", http.StatusNotFound)
+	if setup.others {
+		tr.empty(mcp)
+		tr.serverError()
+	}
 }
 
 // prepare sets a tab up for the setup: its screen and language.
@@ -832,9 +842,15 @@ func (r *report) add(setup, path string, a audit) {
 	}
 }
 
-func (r *report) String() string {
+// save writes every setup's findings so far, so the last setup to finish
+// writes them all.
+func (r *report) save(path string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return os.WriteFile(path, []byte(r.text()), 0o644)
+}
+
+func (r *report) text() string {
 	var b strings.Builder
 	setups := make([]string, 0, len(r.lines))
 	for k := range r.lines {

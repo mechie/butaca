@@ -104,7 +104,7 @@ cover: chrome
 QA_SHOTS ?= $(CURDIR)/qa-shots
 qa: chrome
 	rm -rf $(QA_SHOTS)
-	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour$$' ./...
+	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour' ./...
 
 # Try the app on the demo library (internal/demo) in a scratch folder, at
 # http://127.0.0.1:8080. A clean environment: no provider keys, and the
