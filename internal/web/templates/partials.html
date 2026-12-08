@@ -1,5 +1,6 @@
 {{/* A library row's head: its cover, its title linked to the item, and
-a meta line with type, year and status; its score, if any, trails. */}}
+a meta line with type, status and year (last, so a narrow screen cuts
+it first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
 {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
@@ -10,11 +11,12 @@ a meta line with type, year and status; its score, if any, trails. */}}
 <span class="row-main">
 <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
 <span class="meta" data-hook="meta">
-  {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}{{with .ReleaseYear}} · {{.}}{{end}}
+  {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
   {{if .SeasonProgress}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
+  {{with .ReleaseYear}} · {{.}}{{end}}
 </span>
 </span>
 {{end}}

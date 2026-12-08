@@ -206,9 +206,17 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := s.activeFilters(r, q, people, tags)
+	// A filter on one status says it for every row.
+	fixed := ""
+	if len(f.Statuses) == 1 && slices.Contains(store.Statuses, f.Statuses[0]) {
+		fixed = f.Statuses[0]
+		for i := range rows {
+			rows[i].Status = ""
+		}
+	}
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
 		"Groups": groupRows(rows, f.Sort == "type"), "Count": len(rows), "Ranked": f.Sort == "score" && f.Desc,
-		"Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
+		"Fixed": fixed, "Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
 		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Completions": store.Completions,
 		"Sorts": sortLinks(q, f), "Active": active, "Views": views, "Current": current, "Query": query,
 	}})

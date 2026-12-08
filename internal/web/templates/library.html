@@ -145,7 +145,7 @@
   <li class="row">
     {{if $d.Ranked}}<span class="rank">{{add $i 1}}</span>{{end}}
     {{template "row_head" $r}}
-    {{if and (not $r.Score) (eq $r.Status "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
+    {{if and (not $r.Score) (eq (or $r.Status $d.Fixed) "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
   </li>
   {{end}}
 </ul>
