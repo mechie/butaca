@@ -7,13 +7,17 @@ import (
 )
 
 // Rewalk queues the show's walk to run now, past the response cache, and
-// Walking sees it until it has run.
+// Walking sees it until it has run. A walk already queued for later is
+// the one that runs now, past the cache.
 func TestRewalk(t *testing.T) {
 	t.Parallel()
 	r, st, d, now := setup(t, nil)
 	a := addShow(t, st, d, 201, 0)
 	if walking, err := r.Walking(t.Context(), a.WorkID); err != nil || walking {
 		t.Fatalf("before: walking %v, %v", walking, err)
+	}
+	if err := r.Queue.Enqueue(t.Context(), KindWalk, workKey(a.WorkID), walkJob{WorkID: a.WorkID}, now.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
 	}
 	if err := r.Rewalk(t.Context(), a.WorkID); err != nil {
 		t.Fatal(err)
