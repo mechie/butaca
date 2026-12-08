@@ -560,8 +560,8 @@ func (s *session) tapToLoad(sel string) {
 // the tap. It fails when something still covers the element.
 func (s *session) reach(sel string) {
 	s.t.Helper()
-	s.settle()
 	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
+	s.settle()
 	arg, _ := json.Marshal(sel)
 	hit := step(s, "scroll to "+sel, chromedp.Evaluate[bool](`((sel) => {
 		const e = document.querySelector(sel);

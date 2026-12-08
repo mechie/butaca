@@ -1,6 +1,9 @@
 package e2e
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // Selectors for an item page's top actions (the div after the header).
 const (
@@ -57,6 +60,7 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 		t.Error("with Today off, the picker can't be reached")
 	}
 	s.tap(`main label:has(input[role=switch])`)
+	s.eventually("Today back on", func(context.Context) bool { return s.count(`main fieldset[inert]`) == 1 })
 	if got := s.date("main", "started"); got != today {
 		t.Errorf("Today back on: picker shows %v, want %v", got, today)
 	}
