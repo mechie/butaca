@@ -58,6 +58,7 @@ func TestSteamInbox(t *testing.T) {
 	}
 
 	// Ignore, then bring back.
+	s.tap(`li:has(form[action="/inbox/steam/102/ignore"]) [data-hook=row-menu] > summary`)
 	s.tapToLoad(`form[action="/inbox/steam/102/ignore"] button[name=ignore][value="1"]`)
 	if p := s.path(); p != "/inbox?show=played" {
 		t.Errorf("after ignoring: %s", p)
@@ -71,7 +72,7 @@ func TestSteamInbox(t *testing.T) {
 		t.Errorf("after bringing back: %s", p)
 	}
 	s.open("/inbox")
-	if s.count(`form[action="/inbox/steam/102/track"]`) != 1 {
+	if s.count(`form[action="/inbox/steam/102/track"] button[value=start]`) != 1 {
 		t.Error("the game didn't come back")
 	}
 }

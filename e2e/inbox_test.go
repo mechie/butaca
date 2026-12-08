@@ -21,6 +21,7 @@ func TestInboxNewSeasons(t *testing.T) {
 	skip := row + ` form[action$="/skip"] button`
 	action := s.attr(row+` form[action$="/skip"]`, "action")
 
+	s.tap(row + ` [data-hook=row-menu] > summary`)
 	s.tapToLoad(skip)
 	if p := s.path(); p != "/inbox" {
 		t.Errorf("after skipping: %s", p)
@@ -65,6 +66,7 @@ func TestInboxSeries(t *testing.T) {
 	if n == 0 {
 		t.Fatal("no announced series entries")
 	}
+	s.tap(coming + ` [data-hook=row-menu] > summary`)
 	s.tapToLoad(coming + ` form[action$="/unfollow"] button`)
 	if p := s.path(); p != "/inbox" {
 		t.Errorf("after unfollowing: %s", p)

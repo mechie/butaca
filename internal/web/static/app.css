@@ -757,6 +757,11 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
   border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); animation: rise 0.14s ease-out;
 }
 .row:has(.row-menu[open]) { z-index: 3; }
+/* Among a row's actions, which may wrap, the ⋯ opens from the row's end. */
+.row:has(> .actions > .row-menu) { position: relative; }
+.actions > .row-menu { position: static; }
+.actions > .row-menu > summary { margin-block: -5px; }
+.actions > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
 .pop form { display: flex; flex-direction: column; margin: 0; }
 .pop button, .pop a { width: 100%; min-height: var(--tap); justify-content: flex-start; padding: 0 10px; border: 0; border-radius: 8px; font-weight: 500; text-decoration: none; color: var(--fg); }
 .pop a { display: flex; align-items: center; }
