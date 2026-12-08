@@ -1,4 +1,4 @@
-{{define "action"}}<a class="button small header-action" href="/collections/new" data-sheet>{{icon "plus"}}<span>{{t "collections.new"}}</span></a>{{end}}
+{{define "action"}}{{if .Data.Collections}}<a class="button small header-action" href="/collections/new" data-sheet>{{icon "plus"}}<span>{{t "collections.new"}}</span></a>{{end}}{{end}}
 
 {{define "content"}}
 {{if .Data.Collections}}
