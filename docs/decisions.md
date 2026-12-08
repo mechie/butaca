@@ -526,7 +526,7 @@ Where a type has two providers, "Search in" chips are checkboxes.
 ### Covers and photos are uploaded through one field (2026-12-05)
 - **One image field** for a custom title's cover and a person's photo;
   provider titles keep their provider's cover.
-- **Framing in the browser, cutting on the server**: app.js frames on a
+- **Framing in the browser, cutting on the server**: image.js frames on a
   canvas (no blob: URLs, so the CSP stays) and sends the original with
   the frame; Go cuts it under the limits downloads have. Photos live
   with the covers (backups take them), served to their user only;

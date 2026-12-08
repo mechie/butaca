@@ -1,0 +1,104 @@
+"use strict";
+// Lists sorted by hand (app.js has what the scripts share).
+(function () {
+  var B = window.butaca;
+  var still = B.still;
+  if (window.fetch) {
+    document.querySelectorAll("ol[data-reorder]").forEach(reorder);
+  }
+  // Drag a row by its handle; on drop, tell the server which row it now
+  // sits above, at the row's data-move URL. Pointer events cover touch and mouse. The list captures
+  // the pointer, not the handle: moving the row in the DOM would release
+  // the handle's capture and lose the rest of the gesture.
+  function reorder(list) {
+    // Drops reach the server one at a time, in the order they were made.
+    var dropped = Promise.resolve();
+    var rows = function () {
+      return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
+    };
+    rows().forEach(function (li) {
+      var h = document.createElement("span");
+      h.className = "handle";
+      h.dataset.hook = "handle";
+      h.setAttribute("aria-hidden", "true");
+      h.textContent = "\u283f";
+      li.insertBefore(h, li.firstChild);
+      h.addEventListener("pointerdown", function (ev) {
+        drag(ev, li);
+      });
+    });
+    // slide makes a change in the rows' order, and the rows it moves
+    // glide from where they were to where they are now.
+    function slide(change) {
+      var all = rows();
+      var was = all.map(function (r) {
+        var top = r.getBoundingClientRect().top;
+        if (r.slid) r.slid.cancel();
+        return top;
+      });
+      change();
+      if (still() || !Element.prototype.animate) return;
+      all.forEach(function (r, i) {
+        var dy = was[i] - r.getBoundingClientRect().top;
+        if (dy) r.slid = r.animate({ transform: ["translateY(" + dy + "px)", "none"] }, { duration: 150, easing: "ease-out" });
+      });
+    }
+    function drag(ev, li) {
+      ev.preventDefault();
+      list.setPointerCapture(ev.pointerId);
+      li.classList.add("dragging");
+      var from = li.nextElementSibling;
+      function move(e) {
+        if (e.pointerId !== ev.pointerId) return;
+        if (e.clientY < 40) window.scrollBy(0, -12);
+        if (e.clientY > window.innerHeight - 100) window.scrollBy(0, 12);
+        rows().some(function (r) {
+          if (r === li) return false;
+          var b = r.getBoundingClientRect();
+          if (e.clientY < b.top || e.clientY >= b.bottom) return false;
+          var to = e.clientY < b.top + b.height / 2 ? r : r.nextSibling;
+          if (to === li || to === li.nextSibling) return true;
+          slide(function () {
+            list.insertBefore(li, to);
+          });
+          return true;
+        });
+      }
+      function end(e) {
+        if (e.pointerId !== ev.pointerId) return;
+        list.removeEventListener("pointermove", move);
+        list.removeEventListener("pointerup", end);
+        list.removeEventListener("pointercancel", end);
+        li.classList.remove("dragging");
+        var next = li.nextElementSibling;
+        if (next === from) return;
+        // A ranking's "#1", "#2"… follow the rows at once.
+        rows().forEach(function (r, i) {
+          var n = r.querySelector(".rank");
+          if (n) n.textContent = n.textContent.replace(/\d+/, String(i + 1));
+        });
+        var body = next && next.dataset.id ? { before: next.dataset.id } : { move: "bottom" };
+        rows().forEach(function (r, i) {
+          r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
+            b.disabled = i === 0;
+          });
+        });
+        dropped = dropped.then(function () {
+          return fetch(li.dataset.move, {
+            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+          });
+        }).then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          try {
+            sessionStorage.setItem("changed", String(Date.now()));
+          } catch (e) {}
+        }).catch(function () {
+          location.reload();
+        });
+      }
+      list.addEventListener("pointermove", move);
+      list.addEventListener("pointerup", end);
+      list.addEventListener("pointercancel", end);
+    }
+  }
+})();

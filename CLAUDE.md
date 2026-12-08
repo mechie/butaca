@@ -43,7 +43,7 @@ toast with Undo in `internal/web/toast.go`, people fields as chips:
 `data-people` with the `people_list` datalist, avatars (`avatar`, a
 person's photo or initial), the image field for a custom title's cover
 or a person's photo (`image_field`, `internal/web/images.go`, framed by
-app.js), the header's back link
+image.js), the header's back link
 on every page below another (`named_heading`), a list's add button
 beside its title (`block "action"`), optional fields as + chips that
 open into them (`details.extra`)), cover tints computed
@@ -93,9 +93,9 @@ When in doubt, put it in `private/`.
 - **No tap looks dead.** With JavaScript, forms show they're working on
   their own; a search that keeps most of the page redraws its regions
   (`data-swap`), and anything under way refreshes itself (`data-poll`,
-  with its by-hand link marked `data-fallback`). Every attribute app.js
-  reads is in the table at its top. Skip a step that has nothing to
-  decide rather than showing it. Links to other sites take
+  with its by-hand link marked `data-fallback`). Every attribute the
+  scripts read is in the table at the top of app.js. Skip a step that
+  has nothing to decide rather than showing it. Links to other sites take
   `target="_blank" rel="noreferrer"` (the route sweep checks).
 - **Forms show what they change.** A form over existing data is filled
   with it and saves what it shows; merges and overwrites say what they

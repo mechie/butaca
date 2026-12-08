@@ -853,7 +853,7 @@ span.thumb:not(.ph, .pic) { background: var(--bg); box-shadow: inset 0 0 0 1px v
 .score.add { color: var(--accent); }
 .score.add svg.icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .rank { font-size: 0.8125rem; font-weight: 700; color: var(--muted); min-width: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
-/* A row that can be dragged (app.js adds the handle) keeps its handle in
+/* A row that can be dragged (reorder.js adds the handle) keeps its handle in
    a column of its own, down the row's whole height, so a thumb finds it
    without landing on the title. */
 .handle {
@@ -1001,7 +1001,7 @@ fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }
 main > .inline-form { margin-bottom: var(--s-3); }
-/* A field that names people, with JavaScript (app.js): a chip per
+/* A field that names people, with JavaScript (people.js): a chip per
    person, held in the field or, for a small field in a row, just before
    it; a dashed chip is someone new. Suggestions drop down below. */
 .people-anchor { position: relative; }
@@ -1476,7 +1476,7 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 
 /* The image field (a custom work's cover, a person's photo): the picture
    is the button. Empty, it picks an image; set, it opens Replace and
-   Remove. app.js hides the file inputs and frames what's picked. */
+   Remove. image.js hides the file inputs and frames what's picked. */
 .image-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
 .image-menu { position: relative; }
 .image-pick, .image-menu > summary { position: relative; display: block; border-radius: var(--r-md); cursor: pointer; list-style: none; }
@@ -1502,7 +1502,7 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 .image-field.invalid .image-now { outline: 2px solid var(--danger); outline-offset: 2px; }
 .image-note { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-1) 0 0; font-size: 0.875rem; color: var(--muted); }
 .image-note.problem { color: var(--danger); font-weight: 600; }
-/* The framer (app.js): drag to move, pinch, scroll or the slider to zoom. */
+/* The framer (image.js): drag to move, pinch, scroll or the slider to zoom. */
 .framer .sheet-body { display: flex; flex-direction: column; gap: var(--s-3); padding-bottom: 0; }
 .framer h2 { margin: 0; padding-right: var(--tap); font-size: 1.25rem; }
 .framer canvas { display: block; width: 100%; height: 18rem; border-radius: var(--r-lg); background: #15120f; touch-action: none; cursor: grab; }
