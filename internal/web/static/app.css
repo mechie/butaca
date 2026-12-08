@@ -477,7 +477,9 @@ header.item::after { content: ""; display: block; clear: both; }
 .main-actions svg.icon { width: 18px; height: 18px; stroke-width: 2.6; }
 .card.about { margin-top: var(--s-4); }
 .card.about .description { color: var(--fg); margin: 0; }
-.links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
+.links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
+/* "Also on" keeps to its links, wrapping with them. */
+.links .also { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .link-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid var(--line-strong); color: var(--fg); text-decoration: none; font-weight: 600; position: relative; }
 .link-chip::before { content: ""; position: absolute; inset: -7px 0; }
 .cards { display: flex; flex-direction: column; gap: 10px; }
@@ -1425,6 +1427,14 @@ a.notice.not-this { margin-top: var(--s-6); }
   .covers.balanced:has(> li:last-child:is(:nth-child(-n+4), :nth-child(7), :nth-child(8))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .covers.balanced:has(> li:last-child:is(:nth-child(5), :nth-child(9), :nth-child(10))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .covers.balanced:has(> li:last-child:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  /* An item's tint fills the page right of the rail; its main action
+     takes its own width, and its links one line. */
+  body { overflow-x: clip; }
+  .hero-bg { left: calc(50% + var(--rail) / 2 - 50vw); width: calc(100vw - var(--rail)); }
+  .main-actions > :is(.grow, .sheet-menu) { flex: 0 1 auto; min-width: 12rem; }
+  .main-actions > .grow:is(.button), .main-actions > .grow button, .main-actions > .sheet-menu > summary { padding-inline: 28px; }
+  .links { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+  .links > .link-chip + .also { padding-left: var(--s-3); border-left: 1px solid var(--line); }
 }
 /* A strip's arrows (app.js), for a mouse (one the device reports, or one
    that moved): at each end it can scroll to. */

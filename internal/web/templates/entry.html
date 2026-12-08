@@ -152,7 +152,7 @@
   {{if or .Data.Source .Data.AlsoOn}}
   <p class="links">
     {{with .Data.Source}}<a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}
-    {{with .Data.AlsoOn}}<span class="muted">{{t "entry.also_on"}}</span>{{range .}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t (printf "provider.%s" .Provider)}}</a>{{end}}{{end}}
+    {{with .Data.AlsoOn}}<span class="also"><span class="muted">{{t "entry.also_on"}}</span>{{range .}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t (printf "provider.%s" .Provider)}}</a>{{end}}</span>{{end}}
   </p>
   {{end}}
 </section>
@@ -237,7 +237,7 @@
   {{range .Data.Passes}}
   <article class="card pass" id="pass-{{pid .ID}}">
     <p class="card-head" data-hook="card-head">
-      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}</span>
+      <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{if .SeasonIndex}} · {{t "seasons.short" .SeasonIndex}}{{else}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{end}}</span>
       {{if .Ongoing}}<span class="badge">{{t "badge.ongoing"}}</span>{{end}}
       {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
       {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}

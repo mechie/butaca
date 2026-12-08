@@ -23,10 +23,10 @@
       {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-        <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "inbox.season" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "inbox.season" .Next.Number) (t "inbox.season" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
+        <span class="meta">{{if eq .Next.ID .Last.ID}}{{t "inbox.out" (t "seasons.short" .Next.Number) (date .Next.Release)}}{{else}}{{t "inbox.out_range" (t "seasons.short" .Next.Number) (t "seasons.short" .Last.Number)}}{{end}}{{with .LastFinished}} · {{t "inbox.finished" (date .)}}{{end}}</span>
       </span>
       <div class="actions">
-        <a class="button small primary" href="/entries/{{pid .EntryID}}/start?season={{pid .Next.ID}}">{{t "inbox.start" (t "inbox.season" .Next.Number)}}</a>
+        <a class="button small primary" href="/entries/{{pid .EntryID}}/start?season={{pid .Next.ID}}">{{t "inbox.start" (t "seasons.short" .Next.Number)}}</a>
         <a class="button small" href="/entries/{{pid .EntryID}}/log?status=done&amp;season={{pid .Next.ID}}">{{t "inbox.watched"}}</a>
         {{template "inbox_menu" dict "Title" .Title "Entry" .EntryID "Show" $d.Filter}}
       </div>
@@ -81,7 +81,7 @@
       {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
       <span class="row-main">
         <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-        <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "inbox.season" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "inbox.season" $s.Number)}}{{end}}</span>
+        <span class="meta">{{if $s.Release}}{{t "inbox.coming_on" (t "seasons.short" $s.Number) (date $s.Release)}}{{else}}{{t "inbox.announced" (t "seasons.short" $s.Number)}}{{end}}</span>
       </span>
       <div class="actions">{{template "inbox_actions" dict "Entry" .EntryID "Show" $d.Filter "Small" true}}</div>
     </li>
