@@ -161,9 +161,12 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 	default:
 		order = "l.score " + dir + " " + nulls
 	}
+	// The window is picked on the sort keys alone, and only its rows get
+	// the rest of their columns, which cost far more than the keys.
 	limit, largs := f.Window.sql()
-	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + where +
-		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id` + limit
+	order += `, ` + byTitle(ctx, "l") + `, l.entry_id`
+	q := `WITH page AS MATERIALIZED (SELECT l.entry_id FROM v_library l WHERE ` + where + ` ORDER BY ` + order + limit + `)
+		SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE l.entry_id IN page ORDER BY ` + order
 	return queryList(ctx, s.DB, scanRow, q, append(args, largs...)...)
 }
 
