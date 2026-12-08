@@ -57,6 +57,7 @@ const (
 var (
 	appBinary  string          // the butaca binary built for this run
 	demoBinary string          // butaca-demo, which seeds the sample library
+	scratch    string          // this run's temporary folder
 	browserCtx context.Context // the shared browser; each test gets its own browser context
 	skipReason string          // why tests skip, when no Chrome was found
 )
@@ -82,6 +83,7 @@ func run(m *testing.M) int {
 		return 1
 	}
 	defer os.RemoveAll(tmp)
+	scratch = tmp
 	appBinary = filepath.Join(tmp, "butaca")
 	demoBinary = filepath.Join(tmp, "butaca-demo")
 	// make cover sets BUTACA_E2E_COVERDIR: the binaries are built to
@@ -173,7 +175,13 @@ func startApp(t *testing.T, c config) *app {
 		}
 	}
 	if c.seed {
-		seed()
+		demo, err := demoLibrary()
+		if err != nil {
+			t.Fatalf("seeding: %v", err)
+		}
+		if err := os.CopyFS(filepath.Join(dir, "data"), os.DirFS(demo)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if c.imported != "" {
 		file := filepath.Join(dir, "imported.json")
@@ -244,6 +252,19 @@ func startApp(t *testing.T, c config) *app {
 	}
 	return &app{sock: sock, data: filepath.Join(dir, "data"), transport: transport}
 }
+
+// demoLibrary seeds the demo library once per run, in a data folder each
+// app that starts with it copies.
+var demoLibrary = sync.OnceValues(func() (string, error) {
+	dir := filepath.Join(scratch, "demo")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command(demoBinary, "-db", filepath.Join(dir, "butaca.db"), "-login", login).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%v\n%s", err, out)
+	}
+	return dir, nil
+})
 
 // proxy returns the URL of a proxy in front of the app that signs
 // requests in as login.
