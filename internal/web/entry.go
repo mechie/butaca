@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -490,14 +489,7 @@ func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
 // entryFormError reports a validation error from one of the item page's
 // small forms by showing the page again with the message.
 func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, err error) {
-	var v *store.ValidationError
-	if !errors.As(err, &v) {
-		s.fail(w, r, err)
-		return
-	}
-	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", messageData{
-		Message: v.Msg, Back: s.entryURL(id),
-	})
+	s.failTo(w, r, err, s.entryURL(id))
 }
 
 func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {

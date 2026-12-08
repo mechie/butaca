@@ -201,13 +201,27 @@ func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-// fail answers a handler's error: 404 for anything missing, 500 otherwise.
+// fail answers a handler's error: 404 for anything missing, 422 saying
+// why for anything refused, 500 otherwise.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, store.ErrNotFound) {
+	s.failTo(w, r, err, "")
+}
+
+// failTo is fail whose refusal leads back to back, else to the form's
+// back, else home.
+func (s *server) failTo(w http.ResponseWriter, r *http.Request, err error, back string) {
+	var v *store.ValidationError
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
-		return
+	case errors.As(err, &v):
+		if b := r.PostFormValue("back"); back == "" && localPath(b) {
+			back = b
+		}
+		s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", messageData{Message: v.Msg, Back: back})
+	default:
+		s.serverError(w, r, err)
 	}
-	s.serverError(w, r, err)
 }
 
 func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
