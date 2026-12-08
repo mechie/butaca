@@ -14,24 +14,45 @@ import (
 
 func (s *server) collectionURL(id int64) string { return "/collections/" + s.IDs.Encode(id) }
 
+type collectionsData struct {
+	Collections []store.Collection
+}
+
+// collectionNewData is the form for a new collection, of one of Kinds.
+type collectionNewData struct {
+	Kinds []string
+}
+
+// collectionData is a collection's page. Absent are its works the user
+// could add, by work, when it is shared; SourceURL is its page at the
+// source.
+type collectionData struct {
+	Collection store.Collection
+	Items      []store.CollectionItem
+	Absent     map[int64]*result
+	Kinds      []string
+	SourceURL  string
+	Editing    bool
+}
+
 func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 	cs, err := s.store.Collections(r.Context(), userID(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", map[string]any{"Collections": cs})
+	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", collectionsData{Collections: cs})
 }
 
 func (s *server) collectionNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "collection_new", "more", "", map[string]any{"Kinds": store.CollectionKinds})
+	s.render(w, r, http.StatusOK, "collection_new", "more", "", collectionNewData{Kinds: store.CollectionKinds})
 }
 
 func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
 	id, err := s.store.CollectionByName(r.Context(), userID(r), r.PostFormValue("name"), r.PostFormValue("kind"))
 	if err != nil {
 		s.formError(w, r, err, "collection_new", &page{Nav: "more",
-			Data: map[string]any{"Kinds": store.CollectionKinds}})
+			Data: collectionNewData{Kinds: store.CollectionKinds}})
 		return
 	}
 	seeOther(w, r, s.collectionURL(id))
@@ -53,9 +74,9 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "collection", "more", "", map[string]any{
-		"Collection": c, "Items": items, "Kinds": store.CollectionKinds, "Editing": r.URL.Query().Get("edit") != "",
-		"SourceURL": seriesURL(c), "Absent": absent,
+	s.render(w, r, http.StatusOK, "collection", "more", "", collectionData{
+		Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: r.URL.Query().Get("edit") != "",
+		SourceURL: seriesURL(c), Absent: absent,
 	})
 }
 
@@ -145,8 +166,8 @@ func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, cerr)
 			return
 		}
-		s.formError(w, r, err, "collection", &page{Nav: "more", Data: map[string]any{
-			"Collection": c, "Items": items, "Kinds": store.CollectionKinds, "Editing": true,
+		s.formError(w, r, err, "collection", &page{Nav: "more", Data: collectionData{SourceURL: seriesURL(c),
+			Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: true,
 		}})
 		return
 	}

@@ -37,6 +37,20 @@ func sortByRank(groups []rowGroup, ranks map[int64]int) {
 	}
 }
 
+// rankingData is a year's ranking of one type, and the Others to add.
+type rankingData struct {
+	Year   int
+	Type   string
+	Ranked []rankPlace
+	Others []store.Row
+	URL    string
+}
+
+type rankPlace struct {
+	store.Row
+	N int // 1 for the top
+}
+
 // ranking shows a year's ranking for one type: the ranked items in order,
 // then what else was consumed that year, to add.
 func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
@@ -51,16 +65,12 @@ func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	type place struct {
-		store.Row
-		N int // 1 for the top
-	}
-	places := make([]place, len(ranked))
+	places := make([]rankPlace, len(ranked))
 	for i, row := range ranked {
-		places[i] = place{row, i + 1}
+		places[i] = rankPlace{row, i + 1}
 	}
-	s.render(w, r, http.StatusOK, "ranking", "stats", "", map[string]any{
-		"Year": year, "Type": typ, "Ranked": places, "Others": others, "URL": rankingURL(year, typ),
+	s.render(w, r, http.StatusOK, "ranking", "stats", "", rankingData{
+		Year: year, Type: typ, Ranked: places, Others: others, URL: rankingURL(year, typ),
 	})
 }
 

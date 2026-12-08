@@ -8,6 +8,7 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/registry"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +17,7 @@ func (s *server) trash(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "trash", "more", "trash.title", map[string]any{"Items": items})
+	s.render(w, r, http.StatusOK, "trash", "more", "trash.title", trashData{Items: items})
 }
 
 func (s *server) restore(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +28,7 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, terr)
 			return
 		}
-		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: map[string]any{"Items": items}})
+		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: trashData{Items: items}})
 		return
 	}
 	seeOther(w, r, "/trash")
@@ -35,6 +36,26 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 	s.renderSettings(w, r, http.StatusOK, "", "")
+}
+
+// settingsData is the settings page: the languages, each provider's
+// credit and state, and the Steam and remote MCP sections (Remote nil
+// when remote access isn't configured).
+type settingsData struct {
+	Locales   []string
+	Providers []credit
+	Steam     steamSettings
+	Remote    *remoteData
+}
+
+// credit is a provider as the settings page credits it.
+type credit struct {
+	provider.Status
+	Home string
+}
+
+type trashData struct {
+	Items []store.TrashItem
 }
 
 // renderSettings draws the settings page, with a message ID and the
@@ -45,10 +66,6 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 	// shows it with TMDB's notice. No other logos: the rest ask for at
 	// most a link, and a lone icon would leave the list misaligned
 	// (docs/research/providers.md).
-	type credit struct {
-		provider.Status
-		Home string
-	}
 	var status []credit
 	for _, src := range s.Sources {
 		st := credit{Status: provider.Status{Name: src.ID(), BrokenUntil: src.Status().BrokenUntil}, Home: registry.Lookup(src.ID()).Home}
@@ -71,9 +88,9 @@ func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, code int
 		s.fail(w, r, err)
 		return
 	}
-	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: map[string]any{
-		"Locales": i18n.Locales(), "Providers": status, "Steam": steam,
-		"Remote": remote,
+	p := &page{Nav: "more", Title: "settings.title", Field: field, Data: settingsData{
+		Locales: i18n.Locales(), Providers: status, Steam: steam,
+		Remote: remote,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(r.Context()).printer.T(problem)

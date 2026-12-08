@@ -214,12 +214,38 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 			rows[i].Status = ""
 		}
 	}
-	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
-		"Groups": groupRows(rows, f.Sort == "type"), "Count": len(rows), "Ranked": f.Sort == "score" && f.Desc,
-		"Fixed": fixed, "Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
-		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Completions": store.Completions,
-		"Sorts": sortLinks(q, f), "Active": active, "Views": views, "Current": current, "Query": query,
+	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
+		Groups: groupRows(rows, f.Sort == "type"), Count: len(rows), Ranked: f.Sort == "score" && f.Desc,
+		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
+		Tags: tags, Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
+}
+
+// libraryData is the library: its rows by group, the filter and what it
+// can be set to, the sorts and the saved views (Current, the one shown).
+type libraryData struct {
+	Groups                                  []rowGroup
+	Count                                   int
+	Ranked                                  bool
+	Fixed                                   string // the one status filtered on, which rows then leave out
+	Filter                                  store.Filter
+	Types, Statuses                         []string
+	People                                  []store.PersonSummary
+	Tags                                    []store.Tag
+	Formats, Platforms, Cities, Completions []string
+	Sorts                                   []sortLink
+	Active                                  []activeFilter
+	Views                                   []savedView
+	Current                                 *savedView
+	Query                                   string
+}
+
+type backlogData struct {
+	Rows   []store.Row
+	Type   string
+	Counts []store.TypeCount
+	Total  int
 }
 
 // libraryParams keeps the library's own parameters of q.
@@ -464,7 +490,7 @@ func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 			return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
 		})
 	}
-	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", map[string]any{
-		"Rows": rows, "Type": typ, "Counts": counts, "Total": total,
+	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", backlogData{
+		Rows: rows, Type: typ, Counts: counts, Total: total,
 	})
 }

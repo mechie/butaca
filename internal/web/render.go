@@ -43,21 +43,38 @@ type page struct {
 // pageData is the type of each page template's Data (nil for none), so
 // that writePage and TestPageData can hold the two together.
 var pageData = map[string]reflect.Type{
-	"add":        reflect.TypeFor[*addData](),
-	"add_local":  reflect.TypeFor[addLocalData](),
-	"confirm":    reflect.TypeFor[confirmData](),
-	"entry":      reflect.TypeFor[*entryData](),
-	"entry_edit": reflect.TypeFor[entryEditData](),
-	"error":      reflect.TypeFor[errorPage](),
-	"finish":     reflect.TypeFor[*finishData](),
-	"history":    reflect.TypeFor[historyData](),
-	"message":    reflect.TypeFor[messageData](),
-	"pass_form":  reflect.TypeFor[*passData](),
-	"pass_split": reflect.TypeFor[splitData](),
-	"people":     reflect.TypeFor[peopleData](),
-	"person":     reflect.TypeFor[*personData](),
-	"person_new": nil,
-	"rematch":    reflect.TypeFor[rematchData](),
+	"add":            reflect.TypeFor[*addData](),
+	"add_local":      reflect.TypeFor[addLocalData](),
+	"backlog":        reflect.TypeFor[backlogData](),
+	"collection":     reflect.TypeFor[collectionData](),
+	"collection_new": reflect.TypeFor[collectionNewData](),
+	"collections":    reflect.TypeFor[collectionsData](),
+	"confirm":        reflect.TypeFor[confirmData](),
+	"consent":        reflect.TypeFor[consentData](),
+	"entry":          reflect.TypeFor[*entryData](),
+	"entry_edit":     reflect.TypeFor[entryEditData](),
+	"error":          reflect.TypeFor[errorPage](),
+	"finish":         reflect.TypeFor[*finishData](),
+	"history":        reflect.TypeFor[historyData](),
+	"home":           reflect.TypeFor[homeData](),
+	"inbox":          reflect.TypeFor[inboxData](),
+	"library":        reflect.TypeFor[libraryData](),
+	"message":        reflect.TypeFor[messageData](),
+	"pass_form":      reflect.TypeFor[*passData](),
+	"pass_split":     reflect.TypeFor[splitData](),
+	"people":         reflect.TypeFor[peopleData](),
+	"person":         reflect.TypeFor[*personData](),
+	"person_new":     nil,
+	"ranking":        reflect.TypeFor[rankingData](),
+	"rate":           reflect.TypeFor[rateData](),
+	"rematch":        reflect.TypeFor[rematchData](),
+	"review":         reflect.TypeFor[reviewData](),
+	"review_item":    reflect.TypeFor[reviewItemData](),
+	"settings":       reflect.TypeFor[settingsData](),
+	"share":          reflect.TypeFor[shareData](),
+	"stats_all":      reflect.TypeFor[statsAllData](),
+	"stats_year":     reflect.TypeFor[statsYearData](),
+	"trash":          reflect.TypeFor[trashData](),
 }
 
 // render writes a page with the request's locale. Rendering goes to a
@@ -101,7 +118,7 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if p.Form == nil && r.Method == http.MethodPost {
 		p.Form = r.PostForm
 	}
-	if want, ok := pageData[name]; ok && reflect.TypeOf(p.Data) != want {
+	if want := pageData[name]; reflect.TypeOf(p.Data) != want {
 		return fmt.Errorf("render %s: data is %T, want %v", name, p.Data, want)
 	}
 	if p.Title != "" {

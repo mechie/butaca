@@ -49,6 +49,22 @@ type seriesRow struct {
 	More int               // out after Next
 }
 
+// inboxData is the inbox on one Filter: new seasons Out and Coming, new
+// entries in followed Series, and Steam Games; Counts by tab, and All,
+// how many of each the All tab shows the start of.
+type inboxData struct {
+	Filter               string
+	Out, Coming          []newSeasonsRow
+	Series, SeriesComing []seriesRow
+	Games                []steamRow
+	HasSteam             bool
+	Steam                steamSettings
+	Back                 string
+	Counts, All          map[string]int
+	IGDB                 bool
+	SteamFilters         []string
+}
+
 func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
 	s.renderInbox(w, r, http.StatusOK, "")
 }
@@ -129,10 +145,10 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
 	}
-	p := &page{Title: "inbox.title", Data: map[string]any{
-		"Filter": filter, "Out": out, "Coming": coming, "Games": games, "Series": series, "SeriesComing": seriesComing,
-		"HasSteam": hasSteam, "Steam": st, "Back": inboxURL(filter), "Counts": counts, "All": all,
-		"IGDB": s.source("igdb") != nil, "SteamFilters": steamFilters,
+	p := &page{Title: "inbox.title", Data: inboxData{
+		Filter: filter, Out: out, Coming: coming, Games: games, Series: series, SeriesComing: seriesComing,
+		HasSteam: hasSteam, Steam: st, Back: inboxURL(filter), Counts: counts, All: all,
+		IGDB: s.source("igdb") != nil, SteamFilters: steamFilters,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(ctx).printer.T(problem)

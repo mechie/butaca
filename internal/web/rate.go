@@ -88,6 +88,19 @@ func rateURL(f store.RateFilter, after, saved string) string {
 	return "/rate?" + q.Encode()
 }
 
+// rateData is the rating queue: the card up next, the filter, and the
+// card just Saved to put right. Rescore links to rating scored ones again.
+type rateData struct {
+	Queue                store.RateQueue
+	Filter               store.RateFilter
+	Types                []string
+	Years                []int
+	Completions, Formats []string
+	Fields               url.Values
+	Again, Rescore       string
+	Saved                *store.RateCard
+}
+
 // rate is quick-rating mode: one card at a time, newest first.
 func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
@@ -103,16 +116,16 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	data := map[string]any{
-		"Queue": queue, "Filter": f, "Types": store.WorkTypes, "Years": years, "Completions": store.Completions,
-		"Fields": rateQuery(f), "Again": rateURL(f, "", ""),
+	data := rateData{
+		Queue: queue, Filter: f, Types: store.WorkTypes, Years: years, Completions: store.Completions,
+		Fields: rateQuery(f), Again: rateURL(f, "", ""),
 	}
 	// Going over what already has a score is for when scores need
 	// another look; it's offered where the unscored ones run out.
 	if f.Unscored {
 		other := f
 		other.Unscored = false
-		data["Rescore"] = rateURL(other, "", "")
+		data.Rescore = rateURL(other, "", "")
 	}
 	// A book's format chips: the usual ones, and whatever was typed.
 	if c := queue.Card; c != nil && c.Asks() == "format" {
@@ -120,12 +133,12 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 		if c.Format != "" {
 			typed = []string{c.Format}
 		}
-		data["Formats"] = suggestions(defaultFormats[c.Type], typed)
+		data.Formats = suggestions(defaultFormats[c.Type], typed)
 	}
 	// The card just scored, so a mis-tap can be put right.
 	if k, ok := s.parseRateKey(q.Get("saved")); ok {
 		if c, err := s.store.RateCard(ctx, u, k.Kind, k.ID); err == nil {
-			data["Saved"] = c
+			data.Saved = &c
 		}
 	}
 	s.render(w, r, http.StatusOK, "rate", "more", "rate.title", data)

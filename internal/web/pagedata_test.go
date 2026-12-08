@@ -21,8 +21,12 @@ func TestPageData(t *testing.T) {
 	maps.Copy(funcs, sharedFuncs)
 	maps.Copy(funcs, funcsFor(nil, nil, nil, nil))
 	for _, name := range slices.Sorted(maps.Keys(pages)) {
-		data, typed := pageData[name]
-		c := &dataCheck{set: pages[name], funcs: funcs, data: data, typed: typed, seen: map[string]bool{}}
+		data, ok := pageData[name]
+		if !ok {
+			t.Errorf("%s isn't in pageData: add the type of its Data", name)
+			continue
+		}
+		c := &dataCheck{set: pages[name], funcs: funcs, data: data, seen: map[string]bool{}}
 		c.template("layout", reflect.TypeFor[*page]())
 		for _, e := range c.errs {
 			t.Errorf("%s: %s", name, e)
@@ -36,8 +40,7 @@ func TestPageData(t *testing.T) {
 type dataCheck struct {
 	set   *template.Template
 	funcs template.FuncMap
-	data  reflect.Type // the page's Data
-	typed bool         // whether data is known; nil then means no data
+	data  reflect.Type // the page's Data; nil for none
 	seen  map[string]bool
 	tree  *parse.Tree
 	errs  []string
@@ -216,7 +219,7 @@ func (c *dataCheck) field(n parse.Node, t reflect.Type, name string) reflect.Typ
 		return nil
 	}
 	if t == reflect.TypeFor[*page]() && name == "Data" {
-		if c.typed && c.data == nil {
+		if c.data == nil {
 			c.errorf(n, "the page has no Data")
 		}
 		return c.data

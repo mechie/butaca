@@ -72,6 +72,45 @@ func (s *server) localizeCandidates(ctx context.Context, src provider.Source, ty
 	}
 }
 
+// reviewData is the import review's page: the counts by status, the
+// first matches waiting, and whether a matcher runs (CanMatch), with how
+// many imports it hasn't been asked about. Asked: the page follows a
+// request that queued Queued of them.
+type reviewData struct {
+	Counts   map[string]int
+	Statuses []string
+	Items    []reviewRow
+	More     bool
+	CanMatch bool
+	Unqueued int
+	Asked    bool
+	Queued   int
+}
+
+type reviewRow struct {
+	store.Match
+	Percent int
+}
+
+// reviewItemData is one imported title's review: its candidates, and a
+// search of Sources with its results.
+type reviewItemData struct {
+	Match           store.Match
+	Candidates      []reviewCandidate
+	Sources         []provider.Source
+	Open            bool // still to decide
+	Query, Problem  string
+	Links           []string
+	Anime           *animeReview
+	Note            string
+	Results         []reviewCandidate
+	Searched        bool
+	Picked          map[string]bool
+	Failed, Pending []string
+	Again           string
+	SearchProblem   string
+}
+
 func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	counts, err := s.store.MatchCounts(ctx, u)
@@ -84,26 +123,22 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	type item struct {
-		store.Match
-		Percent int
-	}
-	list := make([]item, len(items))
+	list := make([]reviewRow, len(items))
 	for i, m := range items {
-		list[i] = item{m, percent(m.Score)}
+		list[i] = reviewRow{m, percent(m.Score)}
 	}
-	data := map[string]any{
-		"Counts": counts, "Statuses": store.MatchStatuses, "Items": list, "More": counts[store.MatchReview] > len(items),
+	data := reviewData{
+		Counts: counts, Statuses: store.MatchStatuses, Items: list, More: counts[store.MatchReview] > len(items),
 	}
 	if s.Matcher != nil {
-		data["CanMatch"] = true
-		if data["Unqueued"], err = s.store.UnqueuedImports(ctx, u); err != nil {
+		data.CanMatch = true
+		if data.Unqueued, err = s.store.UnqueuedImports(ctx, u); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 	}
 	if n, err := strconv.Atoi(r.URL.Query().Get("queued")); err == nil {
-		data["Asked"], data["Queued"] = true, n
+		data.Asked, data.Queued = true, n
 	}
 	s.render(w, r, http.StatusOK, "review", "more", "review.title", data)
 }
@@ -157,17 +192,17 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	}
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
-	data := map[string]any{
-		"Match": m, "Candidates": cands, "Sources": sources, "Open": m.Status == store.MatchReview || m.Status == store.MatchPending ||
+	data := reviewItemData{
+		Match: m, Candidates: cands, Sources: sources, Open: m.Status == store.MatchReview || m.Status == store.MatchPending ||
 			m.Status == store.MatchFailed,
-		"Query": query, "Links": safeLinks(m.Hints.Links), "Problem": problem, "Anime": anime,
-		"Note": m.Error,
+		Query: query, Links: safeLinks(m.Hints.Links), Problem: problem, Anime: anime,
+		Note: m.Error,
 	}
 	if anime != nil && anime.Error != "" {
-		data["Note"] = anime.Error
+		data.Note = anime.Error
 	}
-	if data["Query"] == "" {
-		data["Query"] = m.Title
+	if data.Query == "" {
+		data.Query = m.Title
 	}
 	if query != "" && len(sources) > 0 {
 		res := s.searchIn(r, sources, m.Type, query, q["src"])
@@ -181,10 +216,10 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		for _, src := range res.Sources {
 			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
-		data["Results"], data["Searched"], data["Failed"], data["Picked"] = found, true, res.Failed, res.picked()
-		data["Pending"], data["Again"], data["SearchProblem"] = res.Pending, searchAgainURL(r), res.Problem
+		data.Results, data.Searched, data.Failed, data.Picked = found, true, res.Failed, res.picked()
+		data.Pending, data.Again, data.SearchProblem = res.Pending, searchAgainURL(r), res.Problem
 	} else if len(sources) > 0 {
-		data["Picked"] = map[string]bool{sources[0].ID(): true}
+		data.Picked = map[string]bool{sources[0].ID(): true}
 	}
 	s.render(w, r, code, "review_item", "more", "review.title", data)
 }

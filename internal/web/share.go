@@ -14,6 +14,18 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+// shareData is the page a shared Link opens: the Entry it is already in
+// the library as, else the provider Work with its Page and Thumb, and
+// who to say recommended it.
+type shareData struct {
+	Link, Search string
+	Entry        *store.Entry
+	Work         *provider.Work
+	Page, Thumb  string
+	People       store.PeopleChoices
+	Recommenders []store.PersonSummary
+}
+
 // share is the Web Share Target (the manifest's share_target): sharing a
 // link from another app opens GET /share?title=…&text=…&url=…. It never
 // writes, and never fetches the shared link: it parses it, and asks that
@@ -68,17 +80,17 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	data := map[string]any{"Link": l.URL, "Search": shareSearchURL(typ, title, l.URL)}
+	data := shareData{Link: l.URL, Search: shareSearchURL(typ, title, l.URL)}
 	if entryID != 0 {
 		e, err := s.store.Entry(r.Context(), userID(r), entryID)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		data["Entry"] = e
+		data.Entry = &e
 	} else {
-		data["Work"], data["Page"] = work, resultPage(work.Source, work.Type, work.ID, work.URL)
-		data["Thumb"] = s.thumbURL(work.Source, work.CoverURL)
+		data.Work, data.Page = work, resultPage(work.Source, work.Type, work.ID, work.URL)
+		data.Thumb = s.thumbURL(work.Source, work.CoverURL)
 	}
 	names, err := s.store.PeopleChoices(r.Context(), userID(r))
 	if err != nil {
@@ -90,7 +102,7 @@ func (s *server) share(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	data["People"], data["Recommenders"] = names, topRecommenders(people)
+	data.People, data.Recommenders = names, topRecommenders(people)
 	s.render(w, r, http.StatusOK, "share", "add", "share.title", data)
 }
 
