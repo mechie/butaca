@@ -23,20 +23,23 @@ func GraphQL(ctx context.Context, c *Client, endpoint string, header http.Header
 	}
 	h.Set("Content-Type", "application/json")
 	h.Set("Accept", "application/json")
+	var data json.RawMessage
 	resp, err := c.Do(ctx, Request{
 		Method: http.MethodPost, URL: endpoint, Header: h, Body: body,
 		CacheKey: BodyKey(endpoint, body), TTL: ttl,
 		Check: func(b []byte) error {
-			_, err := graphQLData(c.Name, b)
+			var err error
+			data, err = graphQLData(c.Name, b)
 			return err
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
-	data, err := graphQLData(c.Name, resp)
-	if err != nil {
-		return nil, err
+	if data == nil {
+		if data, err = graphQLData(c.Name, resp); err != nil {
+			return nil, err
+		}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
