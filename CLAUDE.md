@@ -124,7 +124,9 @@ When in doubt, put it in `private/`.
   how to call it on the demo library. The sweep then checks it as another
   user (their IDs in the path or form act like missing ones; path IDs
   404), that a GET or a 404 writes nothing, and that no row ID or `back`
-  link from the query leaks into the page.
+  link from the query leaks into the page. A form the store can refuse
+  also gets an `invalid` body: `TestFormErrors` checks the refusal is a
+  422 in the user's language that writes nothing and keeps what was typed.
 - **A new migration adds an upgrade fixture**: `go test ./internal/db -run
   TestUpgrades -update` writes the demo library at the new version into
   `internal/db/testdata/upgrade/`; commit it. `TestUpgrades` migrates every
