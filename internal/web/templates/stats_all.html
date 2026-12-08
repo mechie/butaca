@@ -71,7 +71,7 @@
     {{- range .}}
     <li class="row">
       <span class="row-main">
-        <a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+        <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
         <span class="meta">{{typ .Type}}{{with .Season}} · {{.}}{{end}}</span>
         <span class="meta"><span class="status status-{{.Status}}">{{status .Status}}</span> · {{t "stats.last_touched" .LastYear}}</span>
       </span>

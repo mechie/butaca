@@ -39,30 +39,45 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 	typ := e.Work.Type
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
-	data := map[string]any{"Entry": e, "Query": query, "Problem": problem, "Link": r.PostForm.Get("link")}
+	data := rematchData{Entry: e, Query: query, Problem: problem, Link: r.PostForm.Get("link")}
 	if l, ok := sourceFor(e.Work); ok {
-		data["Source"] = l
+		data.Source = &l
 	}
 	if query == "" {
-		data["Query"] = e.Work.Title
+		data.Query = e.Work.Title
 	}
 	sources := s.sourcesFor(typ)
-	data["Sources"] = sources
+	data.Sources = sources
 	if query != "" && len(sources) > 0 {
 		res := s.search(r, typ, query, q["src"])
 		for i := range res.Results {
 			c := &res.Results[i]
 			if c.EntryID == e.ID {
 				c.EntryID = 0
-				data["Current"] = c.Source + ":" + c.ID
+				data.Current = c.Source + ":" + c.ID
 			}
 		}
-		data["Results"], data["Searched"], data["Failed"], data["Picked"] = res.Results, true, res.Failed, res.picked()
-		data["Pending"], data["Again"], data["SearchProblem"] = res.Pending, searchAgainURL(r), res.Problem
+		data.Results, data.Failed, data.Picked = res.Results, res.Failed, res.picked()
+		data.Pending, data.Again, data.SearchProblem = res.Pending, searchAgainURL(r), res.Problem
 	} else if len(sources) > 0 {
-		data["Picked"] = map[string]bool{s.matchedSource(e.Work, sources): true}
+		data.Picked = map[string]bool{s.matchedSource(e.Work, sources): true}
 	}
 	s.render(w, r, code, "rematch", "", "rematch.title", data)
+}
+
+// rematchData is the page that matches an entry to another work: by a
+// search of its type's Sources, or by a link. Problem is why the last
+// pick failed; Current the result the entry is matched to now.
+type rematchData struct {
+	Entry                store.Entry
+	Source               *sourceLink
+	Sources              []provider.Source
+	Picked               map[string]bool
+	Query, Problem, Link string
+	Results              []result
+	Current              string
+	SearchProblem, Again string
+	Failed, Pending      []string
 }
 
 // matchedSource is the source the work came from, if it can be searched,

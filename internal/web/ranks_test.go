@@ -29,7 +29,7 @@ func TestYearRanking(t *testing.T) {
 			list = list[:i]
 		}
 		var out []string
-		for _, m := range regexp.MustCompile(`#(\d)</span>\s*(?:<img[^>]*>|<span class="thumb.*?</span>)\s*<span class="row-main">\s*<a class="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
+		for _, m := range regexp.MustCompile(`#(\d)</span>\s*(?:<img[^>]*>|<span class="thumb.*?</span>)\s*<span class="row-main">\s*<a class="title" data-hook="title" href="/entries/`+idRE+`">([^<]+)</a>`).FindAllStringSubmatch(list, -1) {
 			out = append(out, m[1]+" "+m[2])
 		}
 		return out
@@ -55,20 +55,26 @@ func TestYearRanking(t *testing.T) {
 	if got := strings.Join(ranked(), ", "); got != "1 Brass Tide, 2 Cold Lantern, 3 Amber Lines" {
 		t.Errorf("moved: %s", got)
 	}
-	// A drag from app.js: above another row, no page back.
-	w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", ids["Brass Tide"], "js", "1"))
-	if w.Code != http.StatusNoContent {
+	// A drag from app.js: above another row.
+	w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", ids["Brass Tide"]))
+	if w.Code != http.StatusSeeOther {
 		t.Errorf("drop: %d", w.Code)
 	}
 	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {
 		t.Errorf("dropped: %s", got)
 	}
+	if w := c.req(http.MethodPost, page+"/"+ids["Amber Lines"]+"/move", form("before", "nonsense")); w.Code != http.StatusNotFound {
+		t.Errorf("drop above nonsense: %d", w.Code)
+	}
+	if got := strings.Join(ranked(), ", "); got != "1 Amber Lines, 2 Brass Tide, 3 Cold Lantern" {
+		t.Errorf("drop above nonsense moved: %s", got)
+	}
 	contains(t, "drag markup", c.get(page), "data-reorder", `data-move="`+page+"/"+ids["Amber Lines"]+`/move"`)
 
 	// The year in review's best is the ranking's first.
 	year = c.get("/stats/2024")
-	contains(t, "year in review", year, "Amber Lines, #1")
-	if strings.Contains(year, "Brass Tide, #2") {
+	contains(t, "year in review", year, "Amber Lines, Score 6, First in your ranking")
+	if strings.Contains(year, "Brass Tide, Score") {
 		t.Error("the year in review shows more than the type's first")
 	}
 

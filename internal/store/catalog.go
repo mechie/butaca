@@ -260,22 +260,82 @@ func nullJSON(b json.RawMessage) any {
 	return string(b)
 }
 
-// CatalogEntry returns the user's live entry for a provider work, if any:
-// to mark search results already in the library. For a season-keyed
-// source, a show holding the ID as a season counts, and so does a work
-// linked to the ID (works.links: an AniList anime show for its TMDB ID).
-// The work's own ID wins over a link.
+// CatalogRef names a work at a provider: its source and its ID there.
+type CatalogRef struct{ Source, ID string }
+
+// CatalogEntry returns the user's live entry for a provider work, if any;
+// see CatalogEntries.
 func (s *Store) CatalogEntry(ctx context.Context, userID int64, typ, source, id string) (int64, error) {
-	var entryID int64
-	err := s.DB.QueryRowContext(ctx, `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = ?2 AND w.parent_id IS NULL
-		AND (CAST(w.external_ids ->> ?3 AS TEXT) = ?4 OR (?5 AND w.id IN (SELECT parent_id FROM works
-			WHERE parent_id IS NOT NULL AND deleted_at IS NULL AND CAST(external_ids ->> ?3 AS TEXT) = ?4))
-			OR EXISTS (SELECT 1 FROM json_each(w.links, ?3) WHERE CAST(value AS TEXT) = ?4))
-		ORDER BY EXISTS (SELECT 1 FROM json_each(w.links, ?3) WHERE CAST(value AS TEXT) = ?4), e.id
-		LIMIT 1`, userID, typ, "$."+source, id, seasonKeyed[source]).Scan(&entryID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+	ids, err := s.CatalogEntries(ctx, userID, typ, []CatalogRef{{source, id}})
+	if err != nil {
+		return 0, err
 	}
-	return entryID, err
+	return ids[0], nil
 }
+
+// CatalogEntries returns the user's live entry of type typ for each
+// provider work in refs, or 0: to mark search results already in the
+// library. For a season-keyed source, a show holding the ID as a season
+// counts, and so does a work linked to the ID (works.links: an AniList
+// anime show for its TMDB ID). A work found by its own ID wins over one
+// that is also linked to it, then the oldest entry.
+func (s *Store) CatalogEntries(ctx context.Context, userID int64, typ string, refs []CatalogRef) ([]int64, error) {
+	out := make([]int64, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	type ref struct {
+		Source   string `json:"s"`
+		ID       string `json:"i"`
+		Seasonal bool   `json:"k"`
+	}
+	in := make([]ref, len(refs))
+	for i, r := range refs {
+		in[i] = ref{r.Source, r.ID, seasonKeyed[r.Source]}
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	type hit struct {
+		k     int
+		entry int64
+	}
+	hits, err := queryList(ctx, s.DB, func(r scanner) (hit, error) {
+		var h hit
+		return h, r.Scan(&h.k, &h.entry)
+	}, catalogEntriesSQL, userID, string(b), typ)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range hits {
+		out[h.k] = h.entry
+	}
+	return out, nil
+}
+
+// catalogEntriesSQL reads each of the user's works of the type once per
+// source asked for: its own ID, its live seasons' (season-keyed sources)
+// and its links, each looked up among the refs. CROSS JOIN keeps that
+// order.
+const catalogEntriesSQL = `WITH c AS MATERIALIZED (SELECT key AS k, value ->> 's' AS src, value ->> 'i' AS id FROM json_each(?2)),
+	srcs AS MATERIALIZED (SELECT value ->> 's' AS src, '$.' || (value ->> 's') AS path, max(value ->> 'k') AS seasonal
+		FROM json_each(?2) GROUP BY 1),
+	hits AS (
+		SELECT c.k, e.id AS entry, 0 AS linked
+		FROM srcs CROSS JOIN library_entries e CROSS JOIN works w CROSS JOIN c
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.id = e.work_id AND w.type = ?3 AND w.parent_id IS NULL
+			AND c.src = srcs.src AND c.id = CAST(w.external_ids ->> srcs.path AS TEXT)
+		UNION ALL
+		SELECT c.k, e.id, 0
+		FROM srcs CROSS JOIN library_entries e CROSS JOIN works w CROSS JOIN works se CROSS JOIN c
+		WHERE srcs.seasonal AND e.user_id = ?1 AND e.deleted_at IS NULL AND w.id = e.work_id AND w.type = ?3 AND w.parent_id IS NULL
+			AND se.parent_id = w.id AND se.deleted_at IS NULL
+			AND c.src = srcs.src AND c.id = CAST(se.external_ids ->> srcs.path AS TEXT)
+		UNION ALL
+		SELECT c.k, e.id, 1
+		FROM srcs CROSS JOIN library_entries e CROSS JOIN works w CROSS JOIN json_each(w.links, srcs.path) l CROSS JOIN c
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.id = e.work_id AND w.type = ?3 AND w.parent_id IS NULL AND w.links IS NOT NULL
+			AND c.src = srcs.src AND c.id = CAST(l.value AS TEXT)),
+	ranked AS (SELECT k, entry, row_number() OVER (PARTITION BY k ORDER BY max(linked), entry) AS n FROM hits GROUP BY k, entry)
+	SELECT k, entry FROM ranked WHERE n = 1`

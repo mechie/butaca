@@ -50,7 +50,7 @@ func pass(season int, status, year string) storetest.ImportedPass {
 
 func animeWork(typ, key, title string, titles map[int]string, passes ...storetest.ImportedPass) storetest.ImportedWork {
 	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title},
-		Hints: store.KeepHints{Key: typ + ":" + key, Anime: true, SeasonTitles: titles}, Passes: passes}
+		Hints: store.ImportHints{Key: typ + ":" + key, Anime: true, SeasonTitles: titles}, Passes: passes}
 	for _, p := range passes {
 		w.Seasons = max(w.Seasons, p.Season)
 	}

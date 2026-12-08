@@ -172,7 +172,7 @@ func TestCatalanTitles(t *testing.T) {
 
 	entry := strings.TrimSuffix(ca.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "start")), "/start")
 	item := ca.get(entry)
-	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="other-titles">Northbound</p>`)
+	contains(t, "Catalan item", item, "<h1>Rumb al Nord</h1>", `<p class="other-titles" data-hook="other-titles">Northbound</p>`)
 	contains(t, "English item", en.get(entry), "<h1>Northbound</h1>")
 	lacks(t, "English item", en.get(entry), "Rumb al Nord")
 	contains(t, "Catalan library", ca.get("/library"), "Rumb al Nord")
@@ -357,4 +357,21 @@ func TestSlowProviderDoesNotHoldUpOthers(t *testing.T) {
 	if slow.searches != 1 {
 		t.Errorf("searched %d times, want the page's fetches to join the one search", slow.searches)
 	}
+}
+
+// fallbackSource stands in for a source other than a type's main one.
+type fallbackSource struct{ *fakeSource }
+
+func (fallbackSource) ID() string { return "anilist" }
+
+// TestMainSourceMissing: without its type's main source, Add says so once,
+// even when the source it falls back on fails; with no source at all, it
+// says only the library is searched.
+func TestMainSourceMissing(t *testing.T) {
+	t.Parallel()
+	a := newApp(t, dbtest.Migrated(t), withSources(fallbackSource{&fakeSource{err: provider.ErrUnavailable}}))
+	page := a.get("/add?type=movie&q=north")
+	contains(t, "missing", page, "TMDB isn&#39;t set up on this server, so this search can&#39;t find everything.")
+	lacks(t, "fallback failed", page, "isn&#39;t answering", "didn&#39;t work")
+	contains(t, "nothing searches games", page, "IGDB isn&#39;t set up on this server: only your library is searched.")
 }

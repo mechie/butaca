@@ -24,6 +24,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
+	"github.com/mechie/butaca/internal/steamsync"
 )
 
 // liveQueries are well-known works to search for, by "source/type" or
@@ -86,6 +87,9 @@ func TestLiveProviders(t *testing.T) {
 				if w.Title == "" || w.ExternalIDs[src.ID()] == nil || len(w.Raw) == 0 || !json.Valid(w.Raw) {
 					t.Errorf("fetched %s: title %q, external IDs %v, %d bytes of snapshot", c.ID, w.Title, w.ExternalIDs, len(w.Raw))
 				}
+				if src.ID() == "anilist" && typ != "comic" && c.Format == "" {
+					t.Errorf("first candidate has no format: %+v", c)
+				}
 				if typ == "show" && src.ID() == "tmdb" && len(w.Seasons) == 0 {
 					t.Errorf("fetched show %s has no seasons", c.ID)
 				}
@@ -108,6 +112,30 @@ func TestLiveWikidata(t *testing.T) {
 	if err != nil || got != "1" {
 		t.Errorf("Cowboy Bebop (TMDB 30991) on AniList: %q, %v; want 1", got, err)
 	}
+}
+
+// TestLiveIGDBSteam maps Steam apps to IGDB games and their covers, as
+// the Steam sync does: Portal 2 (620) and an app ID no game has.
+func TestLiveIGDBSteam(t *testing.T) {
+	_, sources := liveSetup(t)
+	var m steamsync.Matcher
+	for _, src := range sources {
+		if mm, ok := src.(steamsync.Matcher); ok {
+			m = mm
+		}
+	}
+	if m == nil {
+		t.Skip("needs IGDB")
+	}
+	got, err := m.SteamGames(t.Context(), []int64{620, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := got[620]
+	if !ok || g.ID <= 0 || !strings.HasPrefix(g.CoverURL, "https://images.igdb.com/") || len(got) != 1 {
+		t.Errorf("mapped %+v", got)
+	}
+	t.Logf("620 is IGDB %d, cover %s", g.ID, g.CoverURL)
 }
 
 // TestLiveSteam reads a public profile's library, as the daily sync does.

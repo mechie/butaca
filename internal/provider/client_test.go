@@ -92,6 +92,23 @@ func TestCacheAndPacing(t *testing.T) {
 	}
 }
 
+// A cache that can't be read is skipped, not a failed request.
+func TestCacheReadErrorFetches(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	cache := newCache(t)
+	if _, err := cache.DB.ExecContext(t.Context(), `DROP TABLE provider_cache`); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := testClient(t, Limits{}, cache)
+	if b, err := c.Do(t.Context(), Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour}); err != nil || string(b) != "ok" {
+		t.Errorf("%q %v", b, err)
+	}
+}
+
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
 	var hits atomic.Int32
@@ -302,6 +319,29 @@ func TestJSON(t *testing.T) {
 	}
 }
 
+// An error page sent with HTTP 200 isn't cached: the next call asks again.
+func TestJSONRefusesNonJSON(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Write([]byte("<html>Service busy</html>"))
+			return
+		}
+		w.Write([]byte(`{"n":1}`))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, newCache(t))
+	req := Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour}
+	var v struct{ N int }
+	if _, err := c.JSON(t.Context(), req, &v); err == nil {
+		t.Fatal("HTML body decoded")
+	}
+	if _, err := c.JSON(t.Context(), req, &v); err != nil || v.N != 1 || hits.Load() != 2 {
+		t.Errorf("%+v %v after %d requests", v, err, hits.Load())
+	}
+}
+
 func TestErrorsHideQuery(t *testing.T) {
 	t.Parallel()
 	c, _ := testClient(t, Limits{}, nil)
@@ -330,6 +370,10 @@ func TestRetryAfterParsing(t *testing.T) {
 	h.Set("Retry-After", now.Add(30*time.Second).Format(http.TimeFormat))
 	if d := retryAfter(h, now); d != 30*time.Second {
 		t.Errorf("HTTP date: %v", d)
+	}
+	h.Set("Retry-After", now.Add(-30*time.Second).Format(http.TimeFormat))
+	if d := retryAfter(h, now); d != 0 {
+		t.Errorf("past HTTP date: %v", d)
 	}
 	h = http.Header{}
 	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(time.Minute).Unix(), 10))
@@ -361,7 +405,9 @@ func TestScrubEmail(t *testing.T) {
 func TestBodyLimit(t *testing.T) {
 	t.Parallel()
 	body := strings.Repeat("x", MaxBodyBytes+10)
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
 		if r.URL.Path == "/chunked" {
 			w.(http.Flusher).Flush()
 		} else {
@@ -372,10 +418,11 @@ func TestBodyLimit(t *testing.T) {
 	defer srv.Close()
 	c, _ := testClient(t, Limits{}, nil)
 	for _, path := range []string{"/", "/chunked"} {
-		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path}); err != nil || len(b) != MaxBodyBytes {
-			t.Errorf("%s: %d bytes, %v", path, len(b), err)
+		hits.Store(0)
+		if _, err := c.Do(t.Context(), Request{URL: srv.URL + path}); !errors.Is(err, ErrTooLarge) || hits.Load() != 1 {
+			t.Errorf("%s: %v after %d requests, want one ErrTooLarge", path, err, hits.Load())
 		}
-		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path, MaxBytes: MaxBodyBytes + 5}); err != nil || len(b) != MaxBodyBytes+5 {
+		if b, err := c.Do(t.Context(), Request{URL: srv.URL + path, MaxBytes: int64(len(body))}); err != nil || len(b) != len(body) {
 			t.Errorf("%s, MaxBytes: %d bytes, %v", path, len(b), err)
 		}
 	}

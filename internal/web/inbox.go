@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
@@ -37,15 +38,6 @@ func inboxURL(filter string) string {
 	return "/inbox?show=" + url.QueryEscape(filter)
 }
 
-// steamRedirect sends the old Steam inbox's links to the inbox.
-func (s *server) steamRedirect(w http.ResponseWriter, r *http.Request) {
-	show := r.URL.Query().Get("show")
-	if !slices.Contains([]string{store.SteamUnplayed, store.SteamIgnored}, show) {
-		show = store.SteamPlayed
-	}
-	seeOther(w, r, inboxURL(show))
-}
-
 type newSeasonsRow struct {
 	store.NewSeasons
 	Next store.NewSeason // the first one out, what Start logs; or the first announced
@@ -56,6 +48,24 @@ type seriesRow struct {
 	store.SeriesNews
 	Next store.SeriesEntry // the first one out, or the one announced
 	More int               // out after Next
+}
+
+// inboxData is the inbox on one Filter: new seasons Out and Coming, new
+// entries in followed Series, and Steam Games; Counts by tab, and All,
+// how many of each the All tab shows the start of.
+type inboxData struct {
+	Filter               string
+	Out, Coming          []newSeasonsRow
+	Series, SeriesComing []seriesRow
+	Games                []steamRow
+	Query                string // a Steam tab's search
+	Grow                 growth // a Steam tab's rows
+	HasSteam             bool
+	Steam                steamSettings
+	Back                 string
+	Counts, All          map[string]int
+	IGDB                 bool
+	SteamFilters         []string
 }
 
 func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +115,8 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		}
 	}
 	var games []steamRow
+	var query string
+	var grow growth
 	if hasSteam && (filter == inboxAll || slices.Contains(steamFilters, filter)) {
 		steamFilter := filter
 		if filter == inboxAll {
@@ -114,6 +126,16 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if filter != inboxAll {
+			form := r.URL.Query()
+			if r.Method == http.MethodPost {
+				form = r.PostForm
+			}
+			if query = strings.TrimSpace(form.Get("q")); query != "" {
+				gs = slices.DeleteFunc(gs, func(g store.SteamGame) bool { return !nameHolds(g.Name, query) })
+			}
+			gs, grow = rowsOf(s, gs, s.growing(form), "/inbox", url.Values{"show": {filter}, "q": searchParams(query)["q"]})
 		}
 		for _, g := range gs {
 			games = append(games, steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)})
@@ -138,10 +160,10 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
 	}
-	p := &page{Title: "inbox.title", Data: map[string]any{
-		"Filter": filter, "Out": out, "Coming": coming, "Games": games, "Series": series, "SeriesComing": seriesComing,
-		"HasSteam": hasSteam, "Steam": st, "Back": inboxURL(filter), "Counts": counts, "All": all,
-		"IGDB": s.source("igdb") != nil, "SteamFilters": steamFilters,
+	p := &page{Title: "inbox.title", Data: inboxData{
+		Filter: filter, Out: out, Coming: coming, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
+		HasSteam: hasSteam, Steam: st, Back: inboxURL(filter), Counts: counts, All: all,
+		IGDB: s.source("igdb") != nil, SteamFilters: steamFilters,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(ctx).printer.T(problem)

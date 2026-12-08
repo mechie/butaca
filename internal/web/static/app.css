@@ -53,8 +53,10 @@
   --c-live_event: light-dark(#6250d6, #9085e9);
   --c-board_game: light-dark(#e34948, #e66767);
   --c-other: light-dark(#8a8178, #8f877f);
-  /* How much of its type's colour a ticket without a cover takes. */
+  /* How much of its type's colour a ticket without a cover takes; a
+     row's small one takes more, to read as an object beside covers. */
   --ph-mix: 26%;
+  --ph-mix-small: 55%;
   /* The illustrations' own colours (templates/art.html). */
   --art-shade: light-dark(#861a2d, #d4566c);
   --art-paper: light-dark(#fffdf9, #f6f1e9);
@@ -73,7 +75,6 @@
   --shadow-2: 0 6px 20px light-dark(rgb(60 40 20 / 0.18), rgb(0 0 0 / 0.35));
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-7: 28px;
   --r-xs: 5px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-sheet: 20px; --r-pill: 999px;
-  --radius: var(--r-md);
   --tap: 44px;
   /* The bottom bar's height; wide screens have a rail instead. */
   --bar: calc(76px + env(safe-area-inset-bottom));
@@ -105,7 +106,11 @@ h3 { font-size: 1rem; margin: var(--s-5) 0 var(--s-2); }
 .muted { color: var(--muted); }
 .lead { font-size: 1.0625rem; }
 [hidden] { display: none !important; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* For screen readers only: e.g. Home's h1, which the eye gets from the tab bar. */
+.sr, .images-js .image-field input[type=file], .images-js .image-field .remove input {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
 /* Uppercase group labels in forms, sheets and Settings. */
 .label, legend.label { font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 svg.icon {
@@ -146,7 +151,7 @@ header .menu > summary .dot { position: absolute; top: 9px; right: 8px; width: 8
 /* More opens as a sheet from the bottom, over a scrim that is the
    summary's own ::before, so a tap on it closes the menu without
    JavaScript. */
-.more[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 5; background: var(--scrim); cursor: default; animation: fade 0.2s ease-out; }
+.more[open] > summary::before, .sheet-menu[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 5; background: var(--scrim); cursor: default; animation: fade 0.2s ease-out; }
 .more > nav { display: none; }
 .more[open] > nav {
   display: flex; flex-direction: column;
@@ -292,8 +297,12 @@ nav.tabs .side { display: none; }
 .tile:has(.ph) { background: none; box-shadow: none; }
 /* A title without a cover keeps to one line, clear of the badge. */
 .covers a:has(.corner) .ph > span { -webkit-line-clamp: 1; line-clamp: 1; margin-bottom: 16px; }
-.thumb.ph, .pic > .ph { --notch: 3px; display: grid; border-radius: var(--r-xs); }
-:is(.thumb.ph, .pic > .ph)::after { margin-top: -0.5px; border-top-width: 1px; }
+.thumb.ph, .pic > .ph {
+  --notch: 3px; display: grid; border-radius: var(--r-xs); box-shadow: none;
+  background: color-mix(in oklab, var(--tone) var(--ph-mix-small), var(--card)); color: color-mix(in oklab, var(--tone) 30%, var(--fg));
+}
+:is(.thumb.ph, .pic > .ph)::after { margin-top: -0.5px; border-top-width: 1px; border-top-color: color-mix(in oklab, var(--tone) 35%, var(--fg)); }
+:is(.thumb.ph, .pic > .ph) > i { background: color-mix(in oklab, var(--tone) 45%, var(--fg)); }
 .thumb.pic { position: relative; background: none; }
 .pic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .tile .reveal { display: none; position: absolute; inset: 0; pointer-events: none; border-radius: var(--r-md); overflow: hidden; }
@@ -359,6 +368,11 @@ nav.strip.views a { border-radius: 17px; background: transparent; font-weight: 6
 nav.strip.views svg.icon { width: 14px; height: 14px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
 .toolbar .total { flex: 1; text-align: right; font-size: 0.8125rem; white-space: nowrap; }
+/* A long list: its search, its count, and the end it grows from. */
+.list-search { margin: 0 0 var(--s-2); }
+.list-count { margin: var(--s-2) 0; font-size: 0.8125rem; }
+.grow { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin: var(--s-4) 0; text-align: center; }
+.grow-failed { color: var(--muted); font-size: 0.875rem; }
 summary.tool {
   display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 14px; position: relative;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg);
@@ -367,21 +381,19 @@ summary.tool {
 summary.tool::-webkit-details-marker { display: none; }
 summary.tool::after { content: ""; position: absolute; inset: -4px 0; }
 summary.tool svg.icon { width: 16px; height: 16px; }
-summary.tool.on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
 summary.tool .count { min-width: 20px; height: 20px; font-size: 0.6875rem; background: var(--bg); color: var(--fg); }
 /* The sort menu: a popover of links. */
 .sort-menu { position: relative; }
 .sort-menu > nav { display: none; }
 .sort-menu[open] > nav {
-  display: flex; flex-direction: column; position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 13rem; padding: 6px;
+  display: flex; flex-direction: column; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 13rem; padding: 6px;
   border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); animation: rise 0.14s ease-out;
 }
 .sort-menu nav a { display: flex; align-items: center; min-height: var(--tap); padding: 0 10px; border-radius: 8px; color: var(--fg); text-decoration: none; }
 .sort-menu nav a[aria-current] { font-weight: 700; background: var(--surface); }
 /* A details that JS-less opens as a sheet: the summary's ::before is
-   the scrim (a tap closes it), the panel rises from the bottom. */
+   the scrim (a tap closes it, as More's), the panel rises from the bottom. */
 .sheet-menu > .panel { display: none; }
-.sheet-menu[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: 5; background: var(--scrim); cursor: default; animation: fade 0.2s ease-out; }
 .sheet-menu[open] > .panel {
   display: flex; flex-direction: column; position: fixed; z-index: 6; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 40rem; max-height: 92dvh;
   padding-top: var(--s-2); border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--sheet); box-shadow: var(--shadow-2);
@@ -470,7 +482,9 @@ header.item::after { content: ""; display: block; clear: both; }
 .main-actions svg.icon { width: 18px; height: 18px; stroke-width: 2.6; }
 .card.about { margin-top: var(--s-4); }
 .card.about .description { color: var(--fg); margin: 0; }
-.links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
+.links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
+/* "Also on" keeps to its links, wrapping with them. */
+.links .also { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .link-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid var(--line-strong); color: var(--fg); text-decoration: none; font-weight: 600; position: relative; }
 .link-chip::before { content: ""; position: absolute; inset: -7px 0; }
 .cards { display: flex; flex-direction: column; gap: 10px; }
@@ -590,7 +604,8 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .card.group > p { margin: 0; }
 .card.group .plain { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
-.setting-row form { margin: 0; }
+.setting-row form { margin: 0; flex: none; }
+.setting-row .status { white-space: normal; }
 .links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
@@ -636,6 +651,27 @@ a.setting-link { border-top: 1px solid var(--line); }
 .review-settled > span + span::before { content: "·"; margin-right: 6px; }
 .review-settled button.link { min-height: var(--tap); padding: 0 var(--s-1); color: var(--accent); font-size: inherit; font-weight: 700; }
 .review-more { margin-top: var(--s-5); }
+/* A heading with an ⓘ beside it, whose words open under it. */
+.info-head { position: relative; display: flex; align-items: center; gap: var(--s-1); }
+.info > summary { list-style: none; display: flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); color: var(--muted); }
+.info > summary::-webkit-details-marker { display: none; }
+.info > summary svg.icon { width: 18px; height: 18px; }
+.info[open] > summary { color: var(--fg); }
+.info > .pop {
+  position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% - 4px); padding: var(--s-3) var(--s-4);
+  border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); font-size: 0.875rem; animation: rise 0.14s ease-out;
+}
+.info > .pop p { margin: 0; }
+.info > .pop p + p { margin-top: var(--s-2); }
+.anime-seasons { margin: var(--s-5) 0 var(--s-6); }
+.info-head h2 { margin: 0; }
+.rows.picked { margin: var(--s-2) 0 var(--s-3); }
+.card.season-picks { display: flex; flex-direction: column; padding: 0; margin: 0; }
+.season-picks > label { display: flex; flex-direction: column; gap: 6px; padding: var(--s-3) 14px; border-bottom: 1px solid var(--line); }
+.season-picks > label:last-child { border-bottom: 0; }
+.season-picks .pick-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); }
+.season-picks .meta { font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
+.season-picks .meta .status { color: inherit; }
 .review-more > .stack { gap: var(--s-3); margin-top: var(--s-3); }
 h2.label { margin: 0 0 var(--s-2); }
 h2.label .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -697,7 +733,6 @@ html.more-js .pager [rel=prev] { display: none; }
 svg.art { display: block; max-width: 100%; height: auto; }
 .art .f-accent { fill: var(--accent); }
 .art .s-accent { stroke: var(--accent); }
-.art .s-accent-fg { stroke: var(--accent-fg); }
 .art .f-bg { fill: var(--bg); }
 .art .s-bg { stroke: var(--bg); }
 .art .f-card { fill: var(--card); }
@@ -714,12 +749,6 @@ svg.art { display: block; max-width: 100%; height: auto; }
 .art .s-muted { stroke: var(--muted); }
 .shared-link { margin: 0 0 var(--s-3); }
 .shared-link .link-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 28px; }
-
-/* For screen readers only: e.g. Home's h1, which the eye gets from the tab bar. */
-.visually-hidden {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
-  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-}
 
 /* Tap targets. A row or card is one target: its title link's ::after
    covers it, and the controls in it sit above that. Short links that
@@ -756,6 +785,11 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
   border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); animation: rise 0.14s ease-out;
 }
 .row:has(.row-menu[open]) { z-index: 3; }
+/* Among a row's actions, which may wrap, the ⋯ opens from the row's end. */
+.row:has(> .actions > .row-menu) { position: relative; }
+.actions > .row-menu { position: static; }
+.actions > .row-menu > summary { margin-block: -5px; }
+.actions > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
 .pop form { display: flex; flex-direction: column; margin: 0; }
 .pop button, .pop a { width: 100%; min-height: var(--tap); justify-content: flex-start; padding: 0 10px; border: 0; border-radius: 8px; font-weight: 500; text-decoration: none; color: var(--fg); }
 .pop a { display: flex; align-items: center; }
@@ -797,6 +831,10 @@ ol.backlog .row-main > .title { display: -webkit-box; -webkit-line-clamp: 2; lin
   border-radius: var(--r-xs); background: var(--surface); object-fit: cover;
 }
 span.thumb:not(.ph, .pic) { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+/* A row without a picture keeps its text in line with the rows that have one. */
+.thumb.gap { visibility: hidden; }
+/* A row whose title, meta and actions stack beside its thumb. */
+.row > .thumb:has(+ .title) { grid-row: 1 / span 3; align-self: start; }
 .card, .pass { padding: 14px var(--s-4); }
 .card { display: block; background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-1); margin-bottom: var(--s-3); }
 .pass { border-bottom: 1px solid var(--line); }
@@ -820,7 +858,7 @@ span.thumb:not(.ph, .pic) { background: var(--bg); box-shadow: inset 0 0 0 1px v
 .score.add { color: var(--accent); }
 .score.add svg.icon { width: 16px; height: 16px; stroke-width: 2.4; }
 .rank { font-size: 0.8125rem; font-weight: 700; color: var(--muted); min-width: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
-/* A row that can be dragged (app.js adds the handle) keeps its handle in
+/* A row that can be dragged (reorder.js adds the handle) keeps its handle in
    a column of its own, down the row's whole height, so a thumb finds it
    without landing on the title. */
 .handle {
@@ -884,8 +922,8 @@ a[target="_blank"]::after { content: "\2009\2197" / ""; }
 /* Working (app.js): the tapped button spins; a page on its way shows a
    bar along the top, a region being redrawn dims and takes no taps. Both
    wait a moment, so a quick answer doesn't flicker. */
-button.busy { cursor: progress; }
-button.busy::after {
+:is(button, .button).busy { cursor: progress; }
+:is(button, .button).busy::after {
   content: ""; width: 0.9em; height: 0.9em; margin-left: 0.5em; flex: none;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
   animation: spin 0.7s linear infinite;
@@ -932,7 +970,7 @@ nav.tabs { view-transition-name: tabs; }
   @keyframes arrive { from { opacity: 0; } }
   @keyframes pop-in { from { opacity: 0; } }
   @keyframes again { 50% { opacity: 0.5; } }
-  button.busy::after { animation-duration: 2s; }
+  :is(button, .button).busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
   input[role=switch]::after { transition: none; }
   main > .toast.float { transition-property: opacity; translate: none; }
@@ -968,7 +1006,7 @@ fieldset.range input { width: 5.5rem; }
 fieldset.range label.check { margin-left: var(--s-2); }
 .inline-form { display: flex; gap: var(--s-2); }
 main > .inline-form { margin-bottom: var(--s-3); }
-/* A field that names people, with JavaScript (app.js): a chip per
+/* A field that names people, with JavaScript (people.js): a chip per
    person, held in the field or, for a small field in a row, just before
    it; a dashed chip is someone new. Suggestions drop down below. */
 .people-anchor { position: relative; }
@@ -1037,7 +1075,7 @@ details[data-folding] { overflow: hidden; }
 .chips { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
 .chips legend { width: 100%; }
 .chip { display: inline-flex; flex-direction: row; position: relative; padding: 4px 0; font-weight: 400; }
-.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chip input, .seg input, .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .chip span, a.chip {
   display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 var(--s-3); white-space: nowrap;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg);
@@ -1047,17 +1085,19 @@ a.chip { position: relative; }
 a.chip::before { content: ""; position: absolute; inset: -4px 0; }
 /* A choice changes colour quickly rather than at once. */
 .chip span, button, .button, nav.strip a { transition: background-color 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s; }
-.chip input:checked + span, a.chip[aria-current="page"] { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 700; }
+/* Picked, a chip, segment, strip link, tool or person inverts. */
+.chip input:checked + span, a.chip[aria-current="page"], .seg input:checked + span, .seg > a[aria-current], nav.strip a[aria-current="page"],
+.stats-switch > details > summary.on, summary.tool.on, .pick input:checked + .person { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.chip input:checked + span, a.chip[aria-current="page"], .seg input:checked + span, .seg > a[aria-current], nav.strip a[aria-current="page"],
+.stats-switch > details > summary.on { font-weight: 700; }
 .chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Segmented: one of a few, on a track; the picked one inverts. */
 .seg { display: flex; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
 .seg > label, .seg > a { flex: 1; position: relative; display: flex; flex-direction: row; gap: 0; padding: 0; font-weight: 600; text-decoration: none; }
-.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .seg span, .seg > a {
   flex: 1; display: flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 10px;
   border-radius: 9px; color: var(--fg); font-size: 0.875rem; text-align: center;
 }
-.seg input:checked + span, .seg > a[aria-current] { background: var(--fg); color: var(--bg); font-weight: 700; }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
 fieldset.seg-row { display: flex; flex-direction: column; gap: var(--s-2); }
 fieldset.seg-row legend { float: left; width: 100%; margin: 0 0 var(--s-2); }
@@ -1095,7 +1135,6 @@ nav.strip a {
   color: var(--fg); font-size: 0.875rem; text-decoration: none; white-space: nowrap;
 }
 nav.strip a::before { content: ""; position: absolute; inset: -4px 0; }
-nav.strip a[aria-current="page"] { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 700; }
 nav.strip .n { font-size: 0.8125rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
 @supports (animation-timeline: scroll()) {
@@ -1258,7 +1297,6 @@ a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
 }
 .stats-switch > details > summary::-webkit-details-marker { display: none; }
 .stats-switch > details > summary svg.icon { width: 16px; height: 16px; }
-.stats-switch > details > summary.on { background: var(--fg); color: var(--bg); font-weight: 700; }
 .stats-switch .year-pick[open] > nav { min-width: 100%; max-height: 60dvh; overflow-y: auto; font-variant-numeric: tabular-nums; }
 .headline { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-5) var(--s-5); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow-1); }
 .headline > * { position: relative; }
@@ -1281,6 +1319,7 @@ a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
 .stats .years .bar-head .n { color: var(--muted); font-weight: 600; }
 .stats .bars .meta { margin-top: 2px; font-size: 0.8125rem; }
 .cover-type { display: block; margin-top: var(--s-1); font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-type .top svg.icon { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; color: var(--accent); stroke-width: 2.2; }
 .covers + .rank-links, .not-enough + .rank-links { margin-top: var(--s-3); }
 .rank-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .rank-links .label { margin: 0 var(--s-1) 0 0; }
@@ -1293,6 +1332,11 @@ svg.spread .value { font-weight: 700; }
 svg.spread .hit { fill: transparent; }
 svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
 .stats .tiles { margin: var(--s-4) 0; }
+/* A year's numbers go two by two; an odd last one takes the whole row,
+   its number beside its label. */
+#numbers .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#numbers .tiles li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#numbers .tiles li:last-child:nth-child(odd):not(:has(> a)), #numbers .tiles li:last-child:nth-child(odd) > a { display: flex; align-items: baseline; gap: var(--s-3); }
 .stats .tiles strong { font-size: clamp(1.25rem, 6.4vw, 1.625rem); white-space: nowrap; }
 .stats .tiles li span { display: block; margin-top: 2px; line-height: 1.3; color: var(--muted); font-size: 0.85rem; }
 .stats .tiles li:has(> a) { padding: 0; }
@@ -1352,8 +1396,6 @@ svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
 .recommenders .people { gap: 0 var(--s-2); }
 .recommenders .field-chip input { width: 9rem; }
 .pick { flex-direction: row; position: relative; padding: 5px 0; cursor: pointer; }
-.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.pick input:checked + .person { background: var(--fg); border-color: var(--fg); color: var(--bg); }
 .pick input:focus-visible + .person { outline: 2px solid var(--accent); outline-offset: 2px; }
 .share-more > .stack { margin-top: var(--s-2); }
 a.notice.not-this { margin-top: var(--s-6); }
@@ -1411,6 +1453,14 @@ a.notice.not-this { margin-top: var(--s-6); }
   .covers.balanced:has(> li:last-child:is(:nth-child(-n+4), :nth-child(7), :nth-child(8))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .covers.balanced:has(> li:last-child:is(:nth-child(5), :nth-child(9), :nth-child(10))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .covers.balanced:has(> li:last-child:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  /* An item's tint fills the page right of the rail; its main action
+     takes its own width, and its links one line. */
+  body { overflow-x: clip; }
+  .hero-bg { left: calc(50% + var(--rail) / 2 - 50vw); width: calc(100vw - var(--rail)); }
+  .main-actions > :is(.grow, .sheet-menu) { flex: 0 1 auto; min-width: 12rem; }
+  .main-actions > .grow:is(.button), .main-actions > .grow button, .main-actions > .sheet-menu > summary { padding-inline: 28px; }
+  .links { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+  .links > .link-chip + .also { padding-left: var(--s-3); border-left: 1px solid var(--line); }
 }
 /* A strip's arrows (app.js), for a mouse (one the device reports, or one
    that moved): at each end it can scroll to. */
@@ -1431,7 +1481,7 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 
 /* The image field (a custom work's cover, a person's photo): the picture
    is the button. Empty, it picks an image; set, it opens Replace and
-   Remove. app.js hides the file inputs and frames what's picked. */
+   Remove. image.js hides the file inputs and frames what's picked. */
 .image-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
 .image-menu { position: relative; }
 .image-pick, .image-menu > summary { position: relative; display: block; border-radius: var(--r-md); cursor: pointer; list-style: none; }
@@ -1452,13 +1502,12 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 .image-menu .pop label { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; min-height: var(--tap); padding: 0 10px; border-radius: 8px; font-weight: 500; cursor: pointer; }
 .image-menu .pop label:hover { background: var(--surface); }
 .image-menu .pop label.danger { color: var(--danger); }
-.images-js .image-field input[type=file], .images-js .image-field .remove input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .image-pick input[type=file] { display: block; margin-top: var(--s-2); max-width: 16rem; font-size: 0.8125rem; }
 .image-field.removing .image-now { opacity: 0.4; filter: grayscale(0.6); }
 .image-field.invalid .image-now { outline: 2px solid var(--danger); outline-offset: 2px; }
 .image-note { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-1) 0 0; font-size: 0.875rem; color: var(--muted); }
 .image-note.problem { color: var(--danger); font-weight: 600; }
-/* The framer (app.js): drag to move, pinch, scroll or the slider to zoom. */
+/* The framer (image.js): drag to move, pinch, scroll or the slider to zoom. */
 .framer .sheet-body { display: flex; flex-direction: column; gap: var(--s-3); padding-bottom: 0; }
 .framer h2 { margin: 0; padding-right: var(--tap); font-size: 1.25rem; }
 .framer canvas { display: block; width: 100%; height: 18rem; border-radius: var(--r-lg); background: #15120f; touch-action: none; cursor: grab; }

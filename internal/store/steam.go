@@ -23,6 +23,7 @@ type SteamGame struct {
 	Minutes    int64
 	LastPlayed time.Time // zero: never
 	IGDBID     int64     // 0: no IGDB game (yet)
+	Cover      string    // the IGDB game's downloaded cover; "": none (yet)
 	Matched    bool      // IGDB has been asked
 	Ignored    bool
 	EntryID    int64 // the library entry tracking it; 0: untracked
@@ -91,29 +92,79 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 	})
 }
 
-// SteamToMatch returns the user's apps IGDB hasn't been asked about, or
-// that it had no game for before recheck.
+// SteamToMatch returns the user's apps IGDB hasn't been asked about
+// (for the game or its cover), or that it had no game or cover for before
+// recheck.
 func (s *Store) SteamToMatch(ctx context.Context, userID int64, recheck time.Time) ([]int64, error) {
 	return queryList(ctx, s.DB, scanOne[int64], `SELECT app_id FROM steam_games WHERE user_id = ?
-		AND (matched_at IS NULL OR (igdb_id IS NULL AND matched_at < ?)) ORDER BY app_id`, userID, ts(recheck))
+		AND (matched_at IS NULL OR cover_url IS NULL OR (cover_url = '' AND matched_at < ?)) ORDER BY app_id`, userID, ts(recheck))
+}
+
+// SteamMatch is the IGDB game a Steam app is, and its cover's URL ("":
+// none).
+type SteamMatch struct {
+	Game     int64
+	CoverURL string
 }
 
 // SetSteamMatches records IGDB's answer for apps: found maps an app to
-// its game; apps missing from it have none.
-func (s *Store) SetSteamMatches(ctx context.Context, userID int64, apps []int64, found map[int64]int64, at time.Time) error {
+// its game; apps missing from it have none. A cover already downloaded
+// stays.
+func (s *Store) SetSteamMatches(ctx context.Context, userID int64, apps []int64, found map[int64]SteamMatch, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, matched_at = ? WHERE user_id = ? AND app_id = ?`)
+		stmt, err := tx.PrepareContext(ctx, `UPDATE steam_games SET igdb_id = ?, cover_url = ?, matched_at = ? WHERE user_id = ? AND app_id = ?`)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		for _, app := range apps {
-			if _, err := stmt.ExecContext(ctx, nullID(found[app]), ts(at), userID, app); err != nil {
+			m := found[app]
+			if _, err := stmt.ExecContext(ctx, nullID(m.Game), m.CoverURL, ts(at), userID, app); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// SteamCover is a Steam game's IGDB cover, to download.
+type SteamCover struct {
+	AppID int64
+	URL   string
+}
+
+// SteamCoversToFetch returns the user's Steam games whose IGDB cover
+// isn't downloaded yet.
+func (s *Store) SteamCoversToFetch(ctx context.Context, userID int64) ([]SteamCover, error) {
+	return queryList(ctx, s.DB, func(r scanner) (SteamCover, error) {
+		var c SteamCover
+		return c, r.Scan(&c.AppID, &c.URL)
+	}, `SELECT app_id, cover_url FROM steam_games WHERE user_id = ? AND cover_url <> '' AND cover_path IS NULL ORDER BY app_id`, userID)
+}
+
+// SetSteamCover records a Steam game's downloaded cover file, or with ""
+// that its cover couldn't be had (it's tried again when IGDB is next
+// asked about the app). It returns the file it replaces, if any, for the
+// caller to delete.
+func (s *Store) SetSteamCover(ctx context.Context, userID, appID int64, file string) (string, error) {
+	var old string
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM steam_games WHERE user_id = ? AND app_id = ?`,
+			userID, appID).Scan(&old)
+		if err != nil {
+			return notFound(err)
+		}
+		if file == "" {
+			_, err = tx.ExecContext(ctx, `UPDATE steam_games SET cover_url = '', cover_path = NULL WHERE user_id = ? AND app_id = ?`, userID, appID)
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE steam_games SET cover_path = ? WHERE user_id = ? AND app_id = ?`, file, userID, appID)
+		}
+		return err
+	})
+	if old == file {
+		old = ""
+	}
+	return old, err
 }
 
 // steamLinks maps Steam app IDs and IGDB game IDs to the user's live game
@@ -164,12 +215,12 @@ func loadSteamLinks(ctx context.Context, q querier, userID int64) (steamLinks, e
 	return l, nil
 }
 
-const steamGameCols = `app_id, name, minutes, coalesce(last_played, ''), coalesce(igdb_id, 0), matched_at IS NOT NULL, ignored_at IS NOT NULL`
+const steamGameCols = `app_id, name, minutes, coalesce(last_played, ''), coalesce(igdb_id, 0), matched_at IS NOT NULL, ignored_at IS NOT NULL, coalesce(cover_path, '')`
 
 func scanSteamGame(r scanner) (SteamGame, error) {
 	var g SteamGame
 	var last string
-	err := r.Scan(&g.AppID, &g.Name, &g.Minutes, &last, &g.IGDBID, &g.Matched, &g.Ignored)
+	err := r.Scan(&g.AppID, &g.Name, &g.Minutes, &last, &g.IGDBID, &g.Matched, &g.Ignored, &g.Cover)
 	if last != "" {
 		g.LastPlayed, _ = time.Parse(tsLayout, last)
 	}

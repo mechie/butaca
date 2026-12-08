@@ -26,12 +26,57 @@ func openTest(t *testing.T) (*sql.DB, string) {
 	return db, path
 }
 
-func migrated(t *testing.T) (*sql.DB, string) {
+// templates are databases built once per run (as dbtest does, which this
+// package can't import), keyed by the SQL run after migrating.
+var templates sync.Map // seed SQL → func() ([]byte, error)
+
+func template(seed ...string) ([]byte, error) {
+	build, _ := templates.LoadOrStore(strings.Join(seed, "\n"), sync.OnceValues(func() ([]byte, error) {
+		dir, err := os.MkdirTemp("", "butaca-db-test-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(dir)
+		ctx := context.Background()
+		db, err := Open(ctx, filepath.Join(dir, "building.db"))
+		if err != nil {
+			return nil, err
+		}
+		defer db.Close()
+		if _, err := Migrate(ctx, db, Migrations); err != nil {
+			return nil, err
+		}
+		for _, q := range seed {
+			if _, err := db.ExecContext(ctx, q); err != nil {
+				return nil, err
+			}
+		}
+		out := filepath.Join(dir, "template.db")
+		if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, out); err != nil {
+			return nil, err
+		}
+		return os.ReadFile(out)
+	}))
+	return build.(func() ([]byte, error))()
+}
+
+// migrated is a database at the newest schema, after the seed SQL: a copy
+// of one built once per run.
+func migrated(t *testing.T, seed ...string) (*sql.DB, string) {
 	t.Helper()
-	db, path := openTest(t)
-	if _, err := Migrate(t.Context(), db, Migrations); err != nil {
+	b, err := template(seed...)
+	if err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(t.TempDir(), "butaca.db")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
 	return db, path
 }
 

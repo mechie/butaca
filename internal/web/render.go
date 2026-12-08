@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -33,15 +34,54 @@ type page struct {
 	// pages it may redraw (GETs); empty otherwise.
 	TZ    string
 	URL   *url.URL
-	Data  map[string]any
+	Data  any    // the page's own data, of the type pageData gives
 	Error string // a translated message for the whole form
 	Field string // the form field the error is about
 	Form  url.Values
 }
 
+// pageData is the type of each page template's Data (nil for none), so
+// that writePage and TestPageData can hold the two together.
+var pageData = map[string]reflect.Type{
+	"add":            reflect.TypeFor[*addData](),
+	"add_local":      reflect.TypeFor[addLocalData](),
+	"backlog":        reflect.TypeFor[backlogData](),
+	"collection":     reflect.TypeFor[collectionData](),
+	"collection_new": reflect.TypeFor[collectionNewData](),
+	"collections":    reflect.TypeFor[collectionsData](),
+	"confirm":        reflect.TypeFor[confirmData](),
+	"consent":        reflect.TypeFor[consentData](),
+	"entry":          reflect.TypeFor[*entryData](),
+	"entry_edit":     reflect.TypeFor[entryEditData](),
+	"entry_form":     reflect.TypeFor[entryFormData](),
+	"error":          reflect.TypeFor[errorPage](),
+	"finish":         reflect.TypeFor[*finishData](),
+	"history":        reflect.TypeFor[historyData](),
+	"home":           reflect.TypeFor[homeData](),
+	"inbox":          reflect.TypeFor[inboxData](),
+	"library":        reflect.TypeFor[libraryData](),
+	"message":        reflect.TypeFor[messageData](),
+	"pass_form":      reflect.TypeFor[*passData](),
+	"pass_split":     reflect.TypeFor[splitData](),
+	"people":         reflect.TypeFor[peopleData](),
+	"person":         reflect.TypeFor[*personData](),
+	"person_new":     nil,
+	"ranking":        reflect.TypeFor[rankingData](),
+	"rate":           reflect.TypeFor[rateData](),
+	"rematch":        reflect.TypeFor[rematchData](),
+	"review":         reflect.TypeFor[reviewData](),
+	"review_item":    reflect.TypeFor[reviewItemData](),
+	"settings":       reflect.TypeFor[settingsData](),
+	"share":          reflect.TypeFor[shareData](),
+	"stats_all":      reflect.TypeFor[statsAllData](),
+	"stats_year":     reflect.TypeFor[statsYearData](),
+	"trash":          reflect.TypeFor[trashData](),
+	"view_save":      reflect.TypeFor[viewSaveData](),
+}
+
 // render writes a page with the request's locale. Rendering goes to a
 // buffer first, so a template error becomes a clean 500.
-func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, nav, title string, data map[string]any) {
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, nav, title string, data any) {
 	s.renderPage(w, r, status, name, &page{Nav: nav, Title: title, Data: data})
 }
 
@@ -80,8 +120,8 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if p.Form == nil && r.Method == http.MethodPost {
 		p.Form = r.PostForm
 	}
-	if p.Data == nil {
-		p.Data = map[string]any{}
+	if want := pageData[name]; reflect.TypeOf(p.Data) != want {
+		return fmt.Errorf("render %s: data is %T, want %v", name, p.Data, want)
 	}
 	if p.Title != "" {
 		p.Title = rc.printer.T(p.Title)
@@ -94,11 +134,10 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 	if err != nil {
 		return err
 	}
-	funcs := funcsFor(rc.printer, s.IDs, s.Covers)
 	var photos map[int64]string
 	// A person's photo file, if they have one: read for the whole page
 	// the first time an avatar asks.
-	funcs["photo"] = func(id int64) (string, error) {
+	photo := func(id int64) (string, error) {
 		if photos == nil {
 			var err error
 			if photos, err = s.store.PeoplePhotos(r.Context(), rc.user.ID); err != nil {
@@ -108,7 +147,7 @@ func (s *server) writePage(w http.ResponseWriter, r *http.Request, status int, n
 		return photos[id], nil
 	}
 	var buf bytes.Buffer
-	if err := t.Funcs(funcs).ExecuteTemplate(&buf, "layout", p); err != nil {
+	if err := t.Funcs(funcsFor(rc.printer, s.IDs, s.Covers, photo)).ExecuteTemplate(&buf, "layout", p); err != nil {
 		return fmt.Errorf("render %s: %w", name, err)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -132,14 +171,24 @@ type errorPage struct {
 
 // writeError writes an error page, or nothing and why it couldn't.
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, status int, e errorPage) error {
-	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: map[string]any{"Error": e}})
+	return s.writePage(w, r, status, "error", &page{Title: e.Title, Data: e})
 }
+
+// statusClientClosed is what the request log shows for a client that
+// left before its answer (nginx's 499).
+const statusClientClosed = 499
 
 // serverError logs the cause and shows the 500 page, which offers the
 // same page again when asking twice is safe. Rendering a page is what
 // may have failed, so when this one fails too, or the response is
-// already under way, the answer is plain text.
+// already under way, the answer is plain text. A client that went away
+// isn't an error: nobody is waiting for the page.
 func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		s.Log.Debug("request abandoned", "method", r.Method, "path", r.URL.Path, "err", err)
+		w.WriteHeader(statusClientClosed)
+		return
+	}
 	s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	e := errorPage{Art: "error_500", Code: http.StatusInternalServerError, Title: "error.server", Text: "error.server", URL: "/", Action: "nav.home"}
 	if again := r.URL.RequestURI(); r.Method == http.MethodGet && localPath(again) {
@@ -154,13 +203,23 @@ func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-// fail answers a handler's error: 404 for anything missing, 500 otherwise.
+// fail answers a handler's error: 404 for anything missing, 422 saying
+// why for anything refused (leading back to the form's back, else home),
+// 500 otherwise.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, store.ErrNotFound) {
+	var v *store.ValidationError
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
-		return
+	case errors.As(err, &v):
+		back := ""
+		if b := r.PostFormValue("back"); localPath(b) {
+			back = b
+		}
+		s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", messageData{Message: v.Msg, Back: back})
+	default:
+		s.serverError(w, r, err)
 	}
-	s.serverError(w, r, err)
 }
 
 func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
@@ -271,13 +330,32 @@ func (s *server) today(r *http.Request) time.Time {
 	return now
 }
 
+// messageData is a page that says one thing (a message ID) and links
+// back, to Back or home.
+type messageData struct {
+	Message, Back string
+}
+
+// confirmData is a confirmation page: Text, or Message (an ID) and the
+// Label of what it acts on; Lines and Notes on what will happen. The form
+// posts Hidden to Action; Gone is a page that goes with it. Button and
+// Class name the button, which is a red Delete without them.
+type confirmData struct {
+	Text, Message, Label string
+	Lines                []string
+	Notes                string
+	Action, Back, Gone   string
+	Hidden               map[string]string
+	Button, Class        string
+}
+
 // confirm renders a confirmation page whose button posts to the same URL.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, msg, label, back string) {
 	gone := ""
 	if r.URL.Path == back+"/delete" {
 		gone = back // the page itself goes
 	}
-	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
-		"Message": msg, "Label": label, "Action": r.URL.Path, "Back": back, "Gone": gone,
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", confirmData{
+		Message: msg, Label: label, Action: r.URL.Path, Back: back, Gone: gone,
 	})
 }

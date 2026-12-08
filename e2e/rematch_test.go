@@ -38,7 +38,7 @@ func TestFixMatch(t *testing.T) {
 	if n := s.count(`[data-key="tmdb:101"] form input[name=work][value="101"]`); n != 1 {
 		t.Errorf("the current work has %d forms to get its cover", n)
 	}
-	s.wantText(`[data-key="tmdb:101"] .trail`, "Matched now")
+	s.wantContains(`[data-key="tmdb:101"]`, "Matched now")
 
 	s.tap(`[data-key="tmdb:102"] summary`)
 	s.tapToLoad(`[data-key="tmdb:102"] form[action="` + here + `/match"] button`)
@@ -52,7 +52,7 @@ func TestFixMatch(t *testing.T) {
 
 	s.tapToLoad(`[data-toast] form[action="` + here + `/undo"] button`)
 	s.wantText("h1", "Northbound")
-	if href := s.attr(`a.link-chip[href*="themoviedb.org"]`, "href"); !strings.HasSuffix(href, "/movie/101") {
+	if href := s.attr(`a[target=_blank][href*="themoviedb.org"]`, "href"); !strings.HasSuffix(href, "/movie/101") {
 		t.Errorf("after Undo, its TMDB link is %s", href)
 	}
 }

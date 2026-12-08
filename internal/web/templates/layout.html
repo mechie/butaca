@@ -19,8 +19,12 @@
 <link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{.Assets}}">
 <script src="/static/app.js?v={{.Assets}}" defer></script>
+<script src="/static/add.js?v={{.Assets}}" defer></script>
+<script src="/static/people.js?v={{.Assets}}" defer></script>
+<script src="/static/image.js?v={{.Assets}}" defer></script>
+<script src="/static/reorder.js?v={{.Assets}}" defer></script>
 </head>
-<body data-close="{{t "action.close"}}" data-offline="{{t "offline.form"}}">
+<body data-close="{{t "action.close"}}" data-offline="{{t "offline.form"}}" data-grow-failed="{{t "list.failed"}}">
 <header class="top">
   {{- block "top" .}}
   {{- block "heading" .}}
@@ -39,7 +43,7 @@
   {{- end}}
 </header>
 <main>
-{{with .Toast}}<div class="toast" role="status" data-toast>
+{{with .Toast}}<div class="toast" role="status" data-toast data-hook="toast">
   <span>{{t .Msg .Title}}{{with .Summary}} · {{.}}{{end}}</span>
   {{if .Entry}}<form method="post" action="/entries/{{pid .Entry}}/undo">
     <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
@@ -50,7 +54,7 @@
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
 {{template "content" .}}
 </main>
-<nav class="tabs" aria-label="{{t "nav.main"}}">
+<nav class="tabs" data-hook="tabs" aria-label="{{t "nav.main"}}">
   <span class="wordmark side" aria-hidden="true">butaca</span>
   <a href="/"{{if eq .Nav "home"}} aria-current="page"{{end}}>{{icon "home"}}<span>{{t "nav.home"}}</span></a>
   <a href="/library"{{if eq .Nav "library"}} aria-current="page"{{end}}>{{icon "library"}}<span>{{t "nav.library"}}</span></a>

@@ -211,6 +211,11 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 	if r.Covers == nil {
 		return nil
 	}
+	if _, err := r.Shared.Work(ctx, j.WorkID, j.Source); errors.Is(err, store.ErrNotFound) {
+		return nil // deleted or merged meanwhile: nothing needs the cover
+	} else if err != nil {
+		return err
+	}
 	name, err := r.Covers.Download(ctx, j.URL, j.Source)
 	if errors.Is(err, covers.ErrHost) || errors.Is(err, covers.ErrImage) || errors.Is(err, provider.ErrNotFound) {
 		return jobs.Permanent(err)
@@ -219,6 +224,9 @@ func (r *Refresher) cover(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	old, err := r.Shared.SetCover(ctx, j.WorkID, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return r.Covers.Remove(name)
+	}
 	if err != nil {
 		return errors.Join(err, r.Covers.Remove(name))
 	}

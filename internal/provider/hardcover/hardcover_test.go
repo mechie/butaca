@@ -51,7 +51,10 @@ func fake(t *testing.T, rateLimit string) (*Source, *[]time.Duration) {
 		if rateLimit != "" {
 			w.Header().Set("RateLimit", rateLimit)
 		}
-		data, _ := os.ReadFile("testdata/" + file)
+		data, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(data)
 	}))
 	t.Cleanup(srv.Close)

@@ -47,7 +47,10 @@ func fake(t *testing.T) (*Source, *server) {
 		case r.URL.Path == "/thing" && q.Get("stats") == "0" && q.Get("id") != "9999":
 			file = "thing.xml"
 		}
-		b, _ := os.ReadFile("testdata/" + file)
+		b, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Error(err)
+		}
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)

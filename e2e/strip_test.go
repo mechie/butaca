@@ -22,17 +22,17 @@ func TestStripArrows(t *testing.T) {
 		return err
 	}))
 	s.open("/")
-	const wrap = "main .strip-wrap:has(nav.strip)"
+	const wrap = "main [data-hook=strip]:has(nav)"
 	// Headless Chrome reports no mouse, so the arrows wait for one to move.
-	if s.count(wrap+" .strip-arrow.next") != 1 {
+	if s.count(wrap+" [data-hook=strip-next]") != 1 {
 		t.Fatal("the strip has no arrows")
 	}
 	step(s, "move the mouse", chromedp.MouseEvent(input.DispatchMouseEventTypeMouseMoved, 600, 400))
 	if s.count(wrap+".can-next:not(.can-prev)") != 1 {
 		t.Fatalf("the type strip at its start: %q", s.attr(wrap, "class"))
 	}
-	s.tap(wrap + " .strip-arrow.next")
+	s.tap(wrap + " [data-hook=strip-next]")
 	s.eventually("the strip to scroll", func(context.Context) bool { return s.count(wrap+".can-prev") == 1 })
-	s.tap(wrap + " .strip-arrow.prev")
+	s.tap(wrap + " [data-hook=strip-prev]")
 	s.eventually("the strip back at its start", func(context.Context) bool { return s.count(wrap+":not(.can-prev)") == 1 })
 }

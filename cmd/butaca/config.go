@@ -83,6 +83,7 @@ environment:
   BUTACA_ANILIST_API_BASE  AniList GraphQL endpoint (default https://graphql.anilist.co; for tests)
   BUTACA_OPENLIBRARY_API_BASE  Open Library base URL (default https://openlibrary.org; for tests)
   BUTACA_WIKIDATA_API_BASE  Wikidata SPARQL endpoint (default https://query.wikidata.org/sparql; for tests)
+  BUTACA_LIST_BATCH      rows a long list loads at a time (default 50; for tests)
 `
 
 type config struct {
@@ -103,6 +104,7 @@ type config struct {
 	MCPURL, AppURL  string
 	MCPLogins       []string
 	MCPRedirectURIs []string
+	ListBatch       int // 0: the app's default
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -141,6 +143,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("BUTACA_TMDB_MAX_AGE_DAYS: want a number of days, 0 for no limit")
 	}
 	c.TMDBMaxAge = time.Duration(days) * 24 * time.Hour
+	if v := get("BUTACA_LIST_BATCH", ""); v != "" {
+		if c.ListBatch, err = strconv.Atoi(v); err != nil || c.ListBatch < 1 {
+			return c, fmt.Errorf("BUTACA_LIST_BATCH: want a number of rows")
+		}
+	}
 	c.AllowedLogins = list(getenv("BUTACA_ALLOWED_LOGINS"))
 	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
 		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)

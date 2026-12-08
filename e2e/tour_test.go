@@ -2,7 +2,11 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,20 +30,26 @@ const strictTapTargets = true
 // minTarget is the smallest comfortable tap target, in CSS pixels.
 const minTarget = 44
 
-// tourSkip are GET routes the tour doesn't visit: files rather than
-// pages, OAuth's consent, which needs a registered client, and the old
-// year pages, which redirect to Stats.
+// tourSkip are GET routes the crawl doesn't look for: files rather than
+// pages, and OAuth's consent, which needs a registered client (the tour
+// opens it as Claude connects; see connectClaude).
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb", "/steam",
+	"/oauth/authorize", "/add/thumb",
 }
 
-// tourExtra are pages the crawl wouldn't reach from links alone.
+// tourExtra are pages the crawl wouldn't reach from links alone. It
+// visits them last, so the entries' back links show a list the crawl
+// came from rather than one of these.
 var tourExtra = []string{
-	"/add?type=movie&q=Lighthouse", // a search: the providers fail fast, see closedURL
+	"/add?type=movie&q=Lighthouse",                    // results, one in the library, and more to fetch
+	"/add?type=movie&q=" + url.QueryEscape(slowQuery), // a provider still searching
 	"/share?text=Night%20Ferry",
 	"/library?status=done&type=game", // the demo's saved view, with its delete link
 	"/library?q=zzzz",                // nothing matches: its illustration
+	"/library?sort=title",            // longer than a batch: it grows as it's scrolled
+	"/collections?q=glass",           // a long list's search
+	"/people?q=zzzz",                 // a long list's search that finds nothing: a line
 	"/backlog?type=live_event",       // an empty backlog: its illustration
 	"/offline",                       // the service worker's fallback
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
@@ -49,6 +59,31 @@ var tourExtra = []string{
 // the first: each of the demo's review items is a different case, and so
 // is each collection (the user's own, or shared from a provider).
 var tourEvery = []string{"/review/{id}", "/collections/{id}"}
+
+// tourStates are the other states of a route the tour visits too, as
+// queries: the first URL of the route a link leads to whose query holds
+// one (whatever else it holds).
+var tourStates = map[string][]string{
+	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed", "show=ignored"},
+	"/library":      {"dir=desc&sort=type"},
+	"/stats/all":    {"stalled=all"},
+	"/entries/{id}": {"plays=all"},
+}
+
+// tourKnown are pages, or folds on them (by setup, path prefix and fold
+// name), known to scroll sideways: the tour reports them without failing
+// until they're fixed. Each is a bug to fix, not a design.
+var tourKnown = []struct{ setup, path, fold, why string }{}
+
+// known says why the page or fold is in tourKnown, or "".
+func (tr *tour) known(path, fold string) string {
+	for _, k := range tourKnown {
+		if k.setup == tr.setup.name && strings.HasPrefix(path, k.path) && k.fold == fold {
+			return k.why
+		}
+	}
+	return ""
+}
 
 // tourEntries are demo titles whose entry pages the tour visits, one per
 // kind of entry page (internal/demo): each provider's, custom ones,
@@ -60,6 +95,7 @@ var tourEntries = []string{
 	"Starfall Saga, Vol. 1", "Ga to Rantan", "Orbit Gardener", "Lantern Market", "Field Notes Radio",
 	"The Tidepool Hour", "Paper Kites in Spring", "Harbour Masters", "Harbour Masters: Storm Season",
 	"Velvet Tide", "Small Hours", "Museum of Small Things", "The Unfinished Map", "Winter in the Valley", "Clockwork Moon",
+	"Moonlit Relay",
 }
 
 // tourDone are demo titles under way whose done sheet the tour visits
@@ -93,55 +129,171 @@ type tourSetup struct {
 	mobile        bool
 	dark          bool
 	locale        string
+	// others tours a second user's empty library too.
+	others bool
 }
 
-var tourSetups = []tourSetup{
-	{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en"},
-	{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"},
-	{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"},
-	{name: "desktop-en", width: 1280, height: 800, locale: "en"},
+// emptyLogin is the second user of the setup with others: allowed in the
+// app with nothing in their library, and not allowed remote MCP.
+const emptyLogin = "empty@example.com"
+
+// tour is one setup's run: where its screenshots and findings go.
+type tour struct {
+	s     *session
+	setup tourSetup
+	shots string
+	rep   *report
+	// checked are the folds already opened, by kind (see openEach).
+	checked map[string]bool
 }
 
-// TestTour visits every page with the demo library in several setups
-// and checks what a person would trip over: errors, sideways scrolling,
-// unlabelled fields, images without alt text, pages without a heading,
-// and controls too small to tap. With BUTACA_QA_SHOTS=DIR it also saves
-// screenshots and a report there (make qa).
-func TestTour(t *testing.T) {
+// The tour visits every page with the demo library in several setups,
+// and every sheet, menu and fold on each, and checks what a person would
+// trip over: errors, sideways scrolling, unlabelled fields, images
+// without alt text, pages without a heading, and controls too small to
+// tap. With BUTACA_QA_SHOTS=DIR it also saves screenshots and a report
+// there (make qa).
+//
+// Each setup is a test of its own rather than a subtest: Go starts a
+// test's parallel subtests only after every test already waiting for a
+// turn, which left the longest tests for last.
+
+func TestTourPhoneLight(t *testing.T) {
+	tourIn(t, tourSetup{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en", others: true})
+}
+
+func TestTourPhoneDark(t *testing.T) {
+	tourIn(t, tourSetup{name: "phone-dark-ca", width: screenW, height: screenH, mobile: true, dark: true, locale: "ca"})
+}
+
+func TestTourSmallPhone(t *testing.T) {
+	tourIn(t, tourSetup{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"})
+}
+
+func TestTourDesktop(t *testing.T) {
+	tourIn(t, tourSetup{name: "desktop-en", width: 1280, height: 800, locale: "en"})
+}
+
+// tourFindings are every setup's, for report.txt.
+var tourFindings report
+
+func tourIn(t *testing.T, setup tourSetup) {
 	shots := os.Getenv("BUTACA_QA_SHOTS")
 	routes := getRoutes(t)
-	var rep report
-	for _, setup := range tourSetups {
-		t.Run(setup.name, func(t *testing.T) {
-			s := start(t, seeded)
-			s.emulate(setup)
-			if setup.locale != "en" {
-				s.open("/settings")
-				s.tapToLoad("input[name=locale][value=" + setup.locale + "] + span")
+	mcp, mcpEnv := tourMCP(t)
+	s := start(t, seeded, withEnv(append(mcpEnv,
+		"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
+		"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
+		"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
+		"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))
+	if shots != "" {
+		t.Cleanup(func() {
+			if err := tourFindings.save(filepath.Join(shots, "report.txt")); err != nil {
+				t.Error(err)
 			}
-			pages := append(s.crawl(routes), s.doneSheets()...)
-			for _, p := range pages {
-				s.tourPage(setup, p, shots, &rep)
-			}
-			// A missing entry is the 404 page, toured like any other.
-			res := step(s, "open a missing entry", chromedp.NavigateResponse(s.base+"/entries/999999"))
-			if res.Status != 404 {
-				t.Errorf("missing entry: HTTP %d, want 404", res.Status)
-			}
-			s.settle()
-			s.takeProblems() // the 404 itself
-			s.auditPage(setup, "/entries/999999", shots, &rep)
+			t.Logf("screenshots and report.txt in %s", shots)
 		})
 	}
-	t.Cleanup(func() {
-		if shots == "" {
-			return
+	tr := &tour{s: s, setup: setup, shots: shots, rep: &tourFindings, checked: map[string]bool{}}
+	tr.prepare(s)
+	tr.connectClaude(mcp)
+	s.crawl(routes, tr.visit)
+	for _, p := range s.doneSheets() {
+		s.open(p)
+		tr.visit(p)
+	}
+	// A missing entry is the 404 page, toured like any other.
+	tr.errorPage(s, "/entries/999999", "/entries/999999", http.StatusNotFound)
+	if setup.others {
+		tr.empty(mcp)
+		tr.serverError()
+	}
+}
+
+// prepare sets a tab up for the setup: its screen and language.
+func (tr *tour) prepare(s *session) {
+	s.emulate(tr.setup)
+	s.open("/offline")
+	if mouse := step(s, "pointer", chromedp.Evaluate[bool](`matchMedia("(hover: hover) and (pointer: fine)").matches`)); mouse == tr.setup.mobile {
+		s.t.Errorf("%s: a mouse = %v", tr.setup.name, mouse)
+	}
+	if tr.setup.locale != "en" {
+		s.open("/settings")
+		s.tapToLoad("input[name=locale][value=" + tr.setup.locale + "] + span")
+	}
+}
+
+// connectClaude connects the remote MCP client as Claude does, touring
+// the consent page on the way, so Settings lists the connection.
+func (tr *tour) connectClaude(c *claude) {
+	s := tr.s
+	path, verifier := c.authorize(s.t)
+	s.open(path)
+	tr.visit("/oauth/authorize")
+	s.tapToLoad(`button[name=decision][value=allow]`)
+	c.exchange(s.t, path, verifier)
+}
+
+// errorPage opens a page that answers with an error status, and tours it
+// as label.
+func (tr *tour) errorPage(s *session, path, label string, status int64) {
+	s.t.Helper()
+	res := step(s, "open "+path, chromedp.NavigateResponse(s.base+path))
+	if res.Status != status {
+		s.t.Errorf("%s: HTTP %d, want %d", path, res.Status, status)
+	}
+	s.settle()
+	s.takeProblems() // the error status itself
+	tr.audit(s, label, "", nil)
+}
+
+// empty tours a second user's library, with nothing in it: each page's
+// empty state, and consent refused to a login remote MCP doesn't allow.
+func (tr *tour) empty(c *claude) {
+	s := tr.s.as(emptyLogin)
+	tr.prepare(s)
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats"} {
+		s.open(p)
+		tr.audit(s, "empty:"+p, "", nil)
+	}
+	path, _ := c.authorize(s.t)
+	tr.errorPage(s, path, "empty:/oauth/authorize", http.StatusForbidden)
+}
+
+// serverError tours the 500 page: a photo that can't be saved, as the
+// covers folder has turned into a file.
+func (tr *tour) serverError() {
+	s := tr.s
+	s.open("/people")
+	person := step(s, "a person", chromedp.Evaluate[string](`[...document.querySelectorAll('main a[href^="/people/"]')]
+		.map(a => a.getAttribute("href")).find(h => /^\/people\/[a-z2-7]+$/.test(h)) || ""`))
+	if person == "" {
+		s.t.Fatal("no person on People")
+	}
+	s.open(person + "?edit=1")
+	step(s, "pick a photo", chromedp.SetUploadFiles(imageInput, []string{picture(s.t, 900, 600)}))
+	s.reach(`[data-hook=framer] canvas`)
+	s.tap(framerDone)
+	dir := filepath.Join(s.app.data, "covers")
+	if err := os.Rename(dir, dir+".away"); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() {
+		if err := errors.Join(os.Remove(dir), os.Rename(dir+".away", dir)); err != nil {
+			s.t.Error(err)
 		}
-		if err := os.WriteFile(filepath.Join(shots, "report.txt"), []byte(rep.String()), 0o644); err != nil {
-			t.Error(err)
-		}
-		t.Logf("screenshots and report.txt in %s", shots)
-	})
+	}()
+	s.tap(editSave)
+	s.eventually("the error page", func(context.Context) bool { return s.count("[data-hook=error-page]") == 1 })
+	s.settle()
+	problems := s.takeProblems()
+	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "HTTP 500") }) {
+		s.t.Errorf("saving a photo into a file: want a 500 page, got %v", problems)
+	}
+	tr.audit(s, "/error/500", "", nil)
 }
 
 // The tour's Add has a type picked, which hides Add by hand's type
@@ -201,27 +353,38 @@ func routeRegexp(route string) *regexp.Regexp {
 }
 
 // crawl follows links (and forms that pick from a list) from the home
-// page until it has one URL for every route, plus tourExtra and an entry page for each of tourEntries. IDs
-// come from links, never from guesses.
-func (s *session) crawl(routes []string) []string {
+// page until it has one URL for every route, the states in tourStates,
+// each page's edit mode, an entry page for each of tourEntries, and
+// tourExtra, last. It calls visit on each of those as it finds it, while
+// the page is open. IDs come from links, never from guesses.
+func (s *session) crawl(routes []string, visit func(path string)) {
 	s.t.Helper()
 	res := make([]*regexp.Regexp, len(routes))
 	for i, r := range routes {
 		res[i] = routeRegexp(r)
 	}
 	chosen := map[string]string{} // route → URL
-	var order []string
+	var order []string            // the URLs to visit
+	visited := map[string]bool{}
 	add := func(u string) {
 		if !slices.Contains(order, u) {
 			order = append(order, u)
 		}
 	}
-	queue := append([]string{"/"}, tourExtra...)
+	var queue []string
 	for _, title := range tourEntries {
 		queue = append(queue, "/library?q="+url.QueryEscape(title))
 	}
+	queue = append([]string{"/"}, queue...)
+	extras := tourExtra
+	for _, e := range extras {
+		add(e)
+	}
 	seen := map[string]bool{}
-	for len(queue) > 0 {
+	for len(queue) > 0 || len(extras) > 0 {
+		if len(queue) == 0 {
+			queue, extras = extras, nil
+		}
 		u := queue[0]
 		queue = queue[1:]
 		if seen[u] {
@@ -258,21 +421,40 @@ func (s *session) crawl(routes []string) []string {
 			path, query, _ := strings.Cut(p, "?")
 			// This page in edit mode: where the delete links are.
 			if here, _, _ := strings.Cut(u, "?"); path == here && strings.Contains(query, "edit=") {
+				add(p)
 				queue = append(queue, p)
 			}
 			// A literal route (/people/new) wins over a pattern (/people/{id}),
 			// as in the app's mux.
 			literal := slices.Contains(routes, path)
 			for i, re := range res {
-				if literal && routes[i] != path {
+				if literal && routes[i] != path || !re.MatchString(path) {
 					continue
 				}
-				if _, ok := chosen[routes[i]]; (!ok || slices.Contains(tourEvery, routes[i]) && query == "") && re.MatchString(path) {
-					chosen[routes[i]] = p
+				r := routes[i]
+				_, ok := chosen[r]
+				state := stateOf(r, query)
+				if !ok || slices.Contains(tourEvery, r) && query == "" || state != "" && !slices.ContainsFunc(order, func(o string) bool {
+					op, oq, _ := strings.Cut(o, "?")
+					return re.MatchString(op) && stateOf(r, oq) == state
+				}) {
+					if !ok {
+						chosen[r] = p
+					}
 					add(p)
 					queue = append(queue, p)
 				}
 			}
+		}
+		if slices.Contains(order, u) {
+			visited[u] = true
+			visit(u)
+		}
+	}
+	for _, u := range order {
+		if !visited[u] {
+			s.open(u)
+			visit(u)
 		}
 	}
 	for _, r := range routes {
@@ -280,13 +462,34 @@ func (s *session) crawl(routes []string) []string {
 			s.t.Errorf("tour: no link leads to %s with the demo library: link to it, seed what it needs, or add it to tourSkip", r)
 		}
 	}
-	for _, e := range tourExtra {
-		add(e)
+	for r, states := range tourStates {
+		for _, q := range states {
+			if !slices.ContainsFunc(order, func(u string) bool {
+				path, query, _ := strings.Cut(u, "?")
+				return routeRegexp(r).MatchString(path) && stateOf(r, query) == q
+			}) {
+				s.t.Errorf("tour: no link leads to %s?%s with the demo library", r, q)
+			}
+		}
 	}
-	return order
 }
 
-// emulate sets the screen and colour scheme for a setup.
+// stateOf is which of route's tourStates query holds, or "".
+func stateOf(route, query string) string {
+	got, _ := url.ParseQuery(query)
+	for _, q := range tourStates[route] {
+		want, _ := url.ParseQuery(q)
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(want)), func(k string) bool { return got.Get(k) != want.Get(k) }) {
+			return q
+		}
+	}
+	return ""
+}
+
+// emulate sets the screen and colour scheme for a setup, and asks for
+// less motion: the tour checks what's open at rest, and with less motion
+// sheets fade rather than slide and pages swap without a crossfade
+// (app.css), so it needn't wait for them.
 func (s *session) emulate(setup tourSetup) {
 	s.t.Helper()
 	scale := 1.0
@@ -303,8 +506,14 @@ func (s *session) emulate(setup tourSetup) {
 		}); err != nil {
 			return err
 		}
+		// A phone has a touch screen; a desktop a mouse, which hovers.
+		if _, err := cdp.Call(ctx, tg, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{
+			Enabled: setup.mobile, MaxTouchPoints: 5,
+		}); err != nil {
+			return err
+		}
 		_, err := cdp.Call(ctx, tg, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
-			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
+			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}, {Name: "prefers-reduced-motion", Value: "reduce"}},
 		})
 		return err
 	}))
@@ -320,11 +529,12 @@ type audit struct {
 	Spills    []string `json:"spills"`
 }
 
-// tourScript measures the page. Tap targets: links, buttons, fields,
-// summaries, and the labels of radios and checkboxes (the chips), but
-// not links inside running text, which may be small (WCAG 2.5.8's
-// inline exception).
-var tourScript = `(() => {
+// tourScript measures the page, or what's inside root (an open sheet):
+// a function of root. Tap targets: links, buttons, fields, summaries,
+// and the labels of radios and checkboxes (the chips), but not links
+// inside running text, which may be small (WCAG 2.5.8's inline
+// exception).
+var tourScript = `(root => {
 	const min = ` + fmt.Sprint(minTarget) + `;
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || el.name || el.getAttribute("href") || "").trim().replace(/\s+/g, " ").slice(0, 40);
@@ -345,23 +555,28 @@ var tourScript = `(() => {
 		return r;
 	};
 	const small = new Set();
-	for (const el of document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
+	for (const el of root.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, summary")) {
 		let target = el;
 		if (el.matches("input[type=radio], input[type=checkbox], input[type=file]")) {
 			target = el.closest("label");
 			if (!target) continue;
+		} else if (el.matches("input, select, textarea") && el.closest("label")) {
+			target = el.closest("label"); // a tap on the label lands in the field
 		}
 		if (el.matches("a") && el.parentElement && el.parentElement.matches("p, li, td, dd, span") &&
 			el.parentElement.textContent.trim() !== el.textContent.trim() && !el.closest(".results")) continue;
 		// A chart's bars and segments link too, but each figure also has a
 		// text link of full size (its label, or "The numbers").
 		if (el.closest("svg")) continue;
+		// Kept from assistive technology and the keyboard: a mouse's
+		// convenience (a strip's arrows), not a tap target.
+		if (el.matches('[aria-hidden=true][tabindex="-1"]')) continue;
 		if (!visible(target)) continue;
 		const r = hitArea(target);
 		if (r.width < min - 0.5 || r.height < min - 0.5) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
 	}
 	const unlabeled = [];
-	for (const el of document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")) {
+	for (const el of root.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")) {
 		const labelled = el.closest("label") || (el.id && document.querySelector('label[for="' + el.id + '"]')) ||
 			el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.getAttribute("title");
 		if (!labelled) unlabeled.push(el.tagName.toLowerCase() + "[name=" + el.name + "]");
@@ -370,23 +585,24 @@ var tourScript = `(() => {
 	return {
 		overflow: doc.scrollWidth - doc.clientWidth,
 		unlabeled,
-		noAlt: [...document.querySelectorAll("img")].filter(i => !i.hasAttribute("alt")).length,
+		noAlt: [...root.querySelectorAll("img")].filter(i => !i.hasAttribute("alt")).length,
 		h1: !!document.querySelector("h1"),
 		small: [...small],
-		spills: ` + spillsScript + `,
+		spills: ` + spillsIn + `(root === document ? document.body : root),
 	};
-})()`
+})`
 
-// spillsScript lists text that sticks out of the sides of the box it sits
-// in (the nearest element with a border, background or shadow), as a word
-// too long for a chip. Text an overflow rule clips or scrolls is meant to.
-var spillsScript = `(() => {
+// spillsIn lists text inside root that sticks out of the sides of the box
+// it sits in (the nearest element with a border, background or shadow),
+// as a word too long for a chip. Text an overflow rule clips or scrolls
+// is meant to.
+var spillsIn = `(root => {
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
 	const name = el => (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
 	const boxed = cs => parseFloat(cs.borderLeftWidth) > 0 || cs.backgroundColor !== "rgba(0, 0, 0, 0)" || cs.boxShadow !== "none";
 	const spills = [];
 	const range = document.createRange();
-	for (const el of document.body.querySelectorAll("*")) {
+	for (const el of root.querySelectorAll("*")) {
 		const texts = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
 		if (!texts.length || el.closest("svg") || !visible(el)) continue;
 		let box = el, cs = getComputedStyle(el);
@@ -402,22 +618,136 @@ var spillsScript = `(() => {
 		if (over > 0.5) spills.push(el.tagName.toLowerCase() + ' "' + name(el) + '" by ' + Math.ceil(over) + "px");
 	}
 	return spills;
-})()`
+})`
 
-// tourPage opens one page, checks it, and saves its screenshots.
-func (s *session) tourPage(setup tourSetup, path, shots string, rep *report) {
-	s.t.Helper()
-	s.open(path)
-	s.auditPage(setup, path, shots, rep)
+var spillsScript = spillsIn + `(document.body)`
+
+// visit checks the page that's open, as path, then each sheet, menu and
+// fold on it.
+func (tr *tour) visit(path string) {
+	tr.s.t.Helper()
+	tr.audit(tr.s, path, "", nil)
+	tr.openEach(path, "", "")
 }
 
-// auditPage checks the page that's open, as path, and screenshots it.
-func (s *session) auditPage(setup tourSetup, path, shots string, rep *report) {
+// foldsJS lists the closed <details> a tap can open, in page order:
+// those showing in the page, or inside the one marked open (within). Each
+// is marked (data-tour) to find again, and named for its screenshot by
+// its data-hook, id or classes, numbered when several share them; of
+// those in a list's rows (each row's menu), only the first counts. Each
+// comes with its shape (a hash of its elements with their classes, hooks
+// and fields, and which are checked, but not their text, links or how
+// many times a row repeats) and whether it is in main.
+const foldsJS = `(within => {
+	const root = within ? document.querySelector('[data-tour="' + within + '"]') : document;
+	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+	const shape = el => {
+		let s = el.tagName;
+		for (const a of ["class", "name", "type", "role", "data-hook", "hidden", "open", "disabled"]) {
+			if (el.hasAttribute(a)) s += "[" + a + "=" + el.getAttribute(a) + "]";
+		}
+		if (el.matches("input[type=radio], input[type=checkbox]")) s += "[" + el.value + (el.checked ? "*" : "") + "]";
+		const kids = [];
+		for (const c of el.children) {
+			const k = shape(c);
+			if (k !== kids.at(-1)) kids.push(k);
+		}
+		return s + "(" + kids.join() + ")";
+	};
+	const hash = str => {
+		let h = 2166136261;
+		for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+		return (h >>> 0).toString(36);
+	};
+	const seen = new Map(), out = [];
+	for (const d of root.querySelectorAll("details:not([open])")) {
+		const s = d.querySelector(":scope > summary");
+		if (!s || !visible(s)) continue;
+		const name = (d.dataset.hook || s.dataset.hook || d.id || [...d.classList].join("-") || "details").replace(/[^a-zA-Z0-9-]+/g, "-");
+		const n = (seen.get(name) || 0) + 1;
+		if (n > 1 && d.closest("li, tr")) continue;
+		seen.set(name, n);
+		d.dataset.tour ||= String(document.querySelectorAll("[data-tour]").length + 1);
+		out.push([d.dataset.tour, n > 1 ? name + "-" + n : name, hash(shape(d)), String(!!d.closest("main"))]);
+	}
+	return out;
+})`
+
+// toggleJS taps a marked <details>' summary, as a person would, and
+// reports whether the tap left the page as it was (no navigation).
+const toggleJS = `(id => {
+	window.tourHere = location.href;
+	const d = document.querySelector('[data-tour="' + id + '"]');
+	d.querySelector(":scope > summary").click();
+	return true;
+})`
+
+// idSegment is a row ID in a path (internal/pid).
+var idSegment = regexp.MustCompile(`/[a-z2-7]{13}(/|$)`)
+
+// openEach opens, checks and closes each fold within the open one marked
+// within ("" for the page), and those inside each in turn. It opens one
+// fold of each kind: its name and shape, on the same route (an entry's
+// sheets are the same on every entry of its kind and state), or on any
+// page for those outside main (the header's menus).
+func (tr *tour) openEach(path, within, prefix string) {
+	s := tr.s
 	s.t.Helper()
-	a := step(s, "audit "+path, chromedp.Evaluate[audit](tourScript))
-	where := setup.name + " " + path
+	arg, _ := json.Marshal(within)
+	folds := step(s, "folds on "+path, chromedp.Evaluate[[][4]string](foldsJS+"("+string(arg)+")"))
+	route, _, _ := strings.Cut(path, "?")
+	route = idSegment.ReplaceAllString(route, "/{id}$1")
+	for _, f := range folds {
+		id, name := f[0], prefix+f[1]
+		kind := name + " " + f[2]
+		if f[3] == "true" {
+			kind = route + " " + kind
+		}
+		if tr.checked[kind] {
+			continue
+		}
+		tr.checked[kind] = true
+		arg, _ := json.Marshal(id)
+		step(s, "open "+name, chromedp.Evaluate[bool](toggleJS+"("+string(arg)+")"))
+		s.settle()
+		if !step(s, "still on "+path, chromedp.Evaluate[bool](`window.tourHere === location.href`)) {
+			s.t.Errorf("%s %s: opening %s left the page", tr.setup.name, path, name)
+			s.open(path)
+			return
+		}
+		root := step(s, "opened "+name, chromedp.Evaluate[bool](`document.querySelector('[data-tour=`+string(arg)+`]').open`))
+		if root {
+			tr.audit(s, path, name, &id)
+			tr.openEach(path, id, name+"~")
+			// It shuts at once: with less motion, nothing slides.
+			step(s, "close "+name, chromedp.Evaluate[bool](toggleJS+"("+string(arg)+")"))
+		}
+	}
+}
+
+// audit checks what's open: the page, as path, or the fold marked
+// within, named fold. It screenshots it when the tour keeps them.
+func (tr *tour) audit(s *session, path, fold string, within *string) {
+	s.t.Helper()
+	root := "document"
+	where := tr.setup.name + " " + path
+	if within != nil {
+		root = `document.querySelector('[data-tour="` + *within + `"]')`
+		where += " ~" + fold
+	}
+	script := tourScript + "(" + root + ")"
+	if tr.setup.mobile {
+		// Chrome's synthetic mouse moves after a tap show a mouse's
+		// controls (app.js, "mouse"), which a phone doesn't.
+		script = `(document.documentElement.classList.remove("mouse"), ` + script + `)`
+	}
+	a := step(s, "audit "+where, chromedp.Evaluate[audit](script))
 	if a.Overflow > 0 {
-		s.t.Errorf("%s: scrolls sideways by %dpx", where, a.Overflow)
+		if why := tr.known(path, fold); why != "" {
+			s.t.Logf("%s: scrolls sideways by %dpx (known: %s)", where, a.Overflow, why)
+		} else {
+			s.t.Errorf("%s: scrolls sideways by %dpx", where, a.Overflow)
+		}
 	}
 	if len(a.Unlabeled) > 0 {
 		s.t.Errorf("%s: fields without a label: %v", where, a.Unlabeled)
@@ -438,11 +768,15 @@ func (s *session) auditPage(setup tourSetup, path, shots string, rep *report) {
 			s.t.Logf("%s: %d tap targets under %dpx", where, len(a.Small), minTarget)
 		}
 	}
-	rep.add(setup.name, path, a)
-	if shots == "" {
+	label := path
+	if fold != "" {
+		label += " ~" + fold
+	}
+	tr.rep.add(tr.setup.name, label, a)
+	if tr.shots == "" {
 		return
 	}
-	dir := filepath.Join(shots, setup.name)
+	dir := filepath.Join(tr.shots, tr.setup.name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		s.t.Fatal(err)
 	}
@@ -450,15 +784,26 @@ func (s *session) auditPage(setup tourSetup, path, shots string, rep *report) {
 	if slug == "" {
 		slug = "home"
 	}
-	png := step(s, "screenshot "+path, chromedp.CaptureScreenshot())
+	if fold != "" {
+		slug += "~" + fold
+	}
+	png := step(s, "screenshot "+where, chromedp.CaptureScreenshot())
 	if err := os.WriteFile(filepath.Join(dir, slug+".png"), png, 0o644); err != nil {
 		s.t.Fatal(err)
 	}
+	if fold != "" {
+		return
+	}
 	// The tab bar is fixed to the screen; in a full-page shot it would
-	// sit in the middle of the page. Unfix it from script: an injected
-	// <style> is blocked by the CSP.
-	step(s, "unfix the tab bar", chromedp.Evaluate[bool](`(() => { const n = document.querySelector("nav.tabs"); if (n) n.style.position = "static"; return true; })()`))
-	png = step(s, "full screenshot "+path, chromedp.FullScreenshot(100))
+	// sit in the middle of the page. Unfix it from script (an injected
+	// <style> is blocked by the CSP), but not the side rail it becomes
+	// on a wide screen, which a full page shows down its side.
+	step(s, "unfix the tab bar", chromedp.Evaluate[bool](`(() => {
+		const n = document.querySelector("nav.tabs");
+		if (n && !matchMedia("(min-width: 60rem)").matches) n.style.position = "static";
+		return true;
+	})()`))
+	png = step(s, "full screenshot "+where, chromedp.FullScreenshot(100))
 	if err := os.WriteFile(filepath.Join(dir, slug+".full.png"), png, 0o644); err != nil {
 		s.t.Fatal(err)
 	}
@@ -500,9 +845,15 @@ func (r *report) add(setup, path string, a audit) {
 	}
 }
 
-func (r *report) String() string {
+// save writes every setup's findings so far, so the last setup to finish
+// writes them all.
+func (r *report) save(path string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return os.WriteFile(path, []byte(r.text()), 0o644)
+}
+
+func (r *report) text() string {
 	var b strings.Builder
 	setups := make([]string, 0, len(r.lines))
 	for k := range r.lines {

@@ -6,10 +6,10 @@
 <ol class="rows ranking" data-reorder>
   {{range $i, $r := .Data.Ranked}}
   <li class="row" data-id="{{pid $r.EntryID}}" data-move="{{$url}}/{{pid $r.EntryID}}/move">
-    <span class="rank">{{t "rank.number" $r.N}}</span>
+    <span class="rank" data-hook="rank">{{t "rank.number" $r.N}}</span>
     {{template "row_lead" $r.Row}}
     <span class="trail">
-      {{with $r.Row.Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+      {{with $r.Row.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
       <details class="row-menu" data-hook="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Row.Title}}">{{icon "more"}}</summary>
         <div class="pop">
@@ -32,12 +32,12 @@
 </ol>
 {{with .Data.Others}}
 <h2>{{t "rank.others"}} <span class="muted">({{len .}})</span></h2>
-<ul class="rows unranked">
+<ul class="rows unranked" data-hook="unranked">
   {{range .}}
   <li class="row">
     {{template "row_lead" .}}
     <span class="trail">
-      {{with .Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+      {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
       <form method="post" action="{{$url}}/{{pid .EntryID}}/add">
         <button class="icon-button" aria-label="{{t "rank.add_title" .Title}}">{{icon "plus"}}</button>
       </form>

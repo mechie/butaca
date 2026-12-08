@@ -54,27 +54,27 @@ func asSeason(format, status string, episodes *int) bool {
 func (a anime) candidate(typ string) provider.Candidate {
 	c := a.media.candidate()
 	c.Type = typ
-	var hint []string
-	if a.Format != "" {
-		hint = append(hint, strings.ReplaceAll(a.Format, "_", " "))
-	}
+	c.Format = a.Format
 	if a.Episodes != nil && typ == "show" {
-		hint = append(hint, fmt.Sprintf("%d ep.", *a.Episodes))
+		c.Episodes = *a.Episodes
 	}
-	for _, s := range a.Studios.Nodes {
-		hint = append(hint, s.Name)
-		break
+	if len(a.Studios.Nodes) > 0 {
+		c.Hint = a.Studios.Nodes[0].Name
 	}
-	c.Hint = strings.Join(hint, " · ")
 	return c
 }
 
-// seasonTitle names a season: its English title, else "Season N: <romaji>".
+// seasonTitle names a season by its own title: English, else romaji. One
+// with neither is "Season N", as TMDB names an untitled season, which
+// pages show in the viewer's language.
 func seasonTitle(n int, english, romaji string) string {
 	if english != "" {
 		return english
 	}
-	return fmt.Sprintf("Season %d: %s", n, romaji)
+	if romaji != "" {
+		return romaji
+	}
+	return fmt.Sprintf("Season %d", n)
 }
 
 // animeSearch is the query for one anime search: shows (TV, and ONAs and
@@ -199,18 +199,10 @@ func (s *Source) SearchBatch(ctx context.Context, queries []Query) ([][]provider
 // fetchAnime fetches one entry: a film, or a show whose only season (for
 // now) is the entry itself.
 func (s *Source) fetchAnime(ctx context.Context, typ string, id int64) (*provider.Work, error) {
-	var resp struct {
-		Media *anime `json:"Media"`
-	}
-	q := `query ($id: Int) { Media(id: $id, type: ANIME) { ` + animeFields + ` } }`
-	raw, err := provider.GraphQL(ctx, s.Client, s.Endpoint, nil, q, map[string]any{"id": id}, fetchTTL, &resp)
+	m, raw, err := s.anime(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if resp.Media == nil {
-		return nil, provider.ErrNotFound
-	}
-	m := *resp.Media
 	ids := map[string]any{"anilist": m.ID}
 	if m.IDMal != nil {
 		ids["mal"] = *m.IDMal
@@ -223,6 +215,40 @@ func (s *Source) fetchAnime(ctx context.Context, typ string, id int64) (*provide
 		}}
 	}
 	return w, nil
+}
+
+func (s *Source) anime(ctx context.Context, id int64) (anime, json.RawMessage, error) {
+	var resp struct {
+		Media *anime `json:"Media"`
+	}
+	q := `query ($id: Int) { Media(id: $id, type: ANIME) { ` + animeFields + ` } }`
+	raw, err := provider.GraphQL(ctx, s.Client, s.Endpoint, nil, q, map[string]any{"id": id}, fetchTTL, &resp)
+	if err != nil {
+		return anime{}, nil, err
+	}
+	if resp.Media == nil {
+		return anime{}, nil, provider.ErrNotFound
+	}
+	return *resp.Media, raw, nil
+}
+
+var _ provider.Resolver = (*Source)(nil)
+
+// Resolve tells whether an anime entry, from its anilist.co/anime/<id>
+// link, is a show or a film. Its Fetch then answers from the cache.
+func (s *Source) Resolve(ctx context.Context, kind, ref string) (typ, id string, err error) {
+	n, err := parseID("anime", ref)
+	if kind != provider.RefAnime || err != nil {
+		return "", "", fmt.Errorf("anilist: can't resolve %s %q", kind, ref)
+	}
+	m, _, err := s.anime(ctx, n)
+	if err != nil {
+		return "", "", err
+	}
+	if asSeason(m.Format, m.Status, m.Episodes) {
+		return "show", ref, nil
+	}
+	return "movie", ref, nil
 }
 
 func parseID(typ, id string) (int64, error) {

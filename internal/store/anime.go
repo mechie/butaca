@@ -119,139 +119,169 @@ func applyAnimeChain(ctx context.Context, tx *sql.Tx, showID int64, ch AnimeChai
 		seasonIDs[i] = se.AniList
 	}
 	inChain, _ := json.Marshal(seasonIDs)
-	err := func() error {
-		type show struct {
-			id, key int64
-			cover   string
-		}
-		shows, err := queryList(ctx, tx, func(r scanner) (show, error) {
-			var sh show
-			return sh, r.Scan(&sh.id, &sh.key, &sh.cover)
-		}, `SELECT id, coalesce(external_ids ->> '$.anilist', 0), coalesce(cover_path, '') FROM works
-			WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND (
-				external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))
-				OR id IN (SELECT parent_id FROM works WHERE parent_id IS NOT NULL AND deleted_at IS NULL
-					AND external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))))
-			ORDER BY external_ids ->> '$.anilist' = ?2 DESC, (id = ?3) = ?4 DESC, id`, string(inChain), ch.Root.AniList, showID, own)
-		if err != nil || len(shows) == 0 {
-			return err
-		}
-		target := shows[0]
-		res.ShowID = target.id
-		res.NeedsCover = target.key != ch.Root.AniList || target.cover == ""
-		all := make([]int64, len(shows))
-		for i, sh := range shows {
-			all[i] = sh.id
-		}
-		holders, _ := json.Marshal(all)
+	shows, err := chainShows(ctx, tx, ch, string(inChain), showID, own)
+	if err != nil || len(shows) == 0 {
+		return res, err
+	}
+	target := shows[0]
+	res.ShowID = target.id
+	res.NeedsCover = target.key != ch.Root.AniList || target.cover == ""
+	all := make([]int64, len(shows))
+	for i, sh := range shows {
+		all[i] = sh.id
+	}
+	holders, _ := json.Marshal(all)
 
-		// Seasons, in order: an existing season work (the target's first)
-		// moves into place; a missing one is created.
-		placed := map[int64]int64{} // AniList ID → season work
-		for i, se := range ch.Seasons {
-			var id int64
-			err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id IN (SELECT value FROM json_each(?))
-				AND deleted_at IS NULL AND external_ids ->> '$.anilist' = ? ORDER BY parent_id = ? DESC, id LIMIT 1`,
-				string(holders), se.AniList, target.id).Scan(&id)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, parent_id, sort_index, release_date, external_ids, is_custom)
-					VALUES ('show', ?, ?, ?, ?, ?, ?, 0)`, se.Title, nullString(se.OriginalTitle), target.id, i+1, se.ReleaseDate.Null(), se.ids())
-				if err != nil {
-					return err
-				}
-				if id, err = r.LastInsertId(); err != nil {
-					return err
-				}
-			case err != nil:
-				return err
-			default:
-				if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, title = ?, original_title = ?, release_date = ?,
-					external_ids = json_patch(external_ids, ?), updated_at = `+nowSQL+` WHERE id = ?`,
-					target.id, i+1, se.Title, nullString(se.OriginalTitle), se.ReleaseDate.Null(), se.ids(), id); err != nil {
-					return err
-				}
-			}
-			placed[se.AniList] = id
+	placed, err := placeSeasons(ctx, tx, ch, target.id, string(holders))
+	if err != nil {
+		return res, err
+	}
+	if err := foldRest(ctx, tx, ch, target.id, string(holders), placed); err != nil {
+		return res, err
+	}
+	for _, sh := range shows[1:] {
+		if err := mergeWorks(ctx, tx, target.id, sh.id); err != nil {
+			return res, err
 		}
-		// The rest: duplicates of a placed season (from a merged show)
-		// hand their passes over and go; others stay, after the chain.
-		type rest struct{ id, key int64 }
-		rests, err := queryList(ctx, tx, func(r scanner) (rest, error) {
-			var x rest
-			return x, r.Scan(&x.id, &x.key)
-		}, `SELECT id, coalesce(external_ids ->> '$.anilist', 0) FROM works
-			WHERE parent_id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
-			AND id NOT IN (SELECT value FROM json_each(?2))
-			ORDER BY parent_id = ?3 DESC, sort_index, id`, string(holders), jsonValues(placed), target.id)
-		if err != nil {
-			return err
-		}
-		n := len(ch.Seasons)
-		for _, x := range rests {
-			if into, ok := placed[x.key]; ok {
-				if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE season_work_id = ?`, into, x.id); err != nil {
-					return err
-				}
-				if err := mergeWork(ctx, tx, into, x.id); err != nil {
-					return err
-				}
-				continue
-			}
-			n++
-			if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, updated_at = `+nowSQL+` WHERE id = ?`,
-				target.id, n, x.id); err != nil {
-				return err
-			}
-		}
-		for _, sh := range shows[1:] {
-			if err := mergeWorks(ctx, tx, target.id, sh.id); err != nil {
-				return err
-			}
-			res.Merged = append(res.Merged, sh.id)
-		}
+		res.Merged = append(res.Merged, sh.id)
+	}
+	if err := writeRoot(ctx, tx, ch, target.id); err != nil {
+		return res, err
+	}
+	films, err := upsertFilms(ctx, tx, ch, res.Unfetched)
+	if err != nil || len(films) == 0 {
+		return res, err
+	}
+	return res, showCollection(ctx, tx, target.id, ch, string(inChain), films)
+}
 
-		meta := map[string]any{"anilist_chain": ch.Snapshot, "open": ch.Open}
-		metaJSON, err := json.Marshal(meta)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
-			external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
-			WHERE id = ?`, ch.Root.Title, nullString(ch.Root.OriginalTitle), ch.Root.ReleaseDate.Null(), ch.Root.ids(),
-			string(metaJSON), target.id); err != nil {
-			return err
-		}
+type chainShow struct {
+	id, key int64
+	cover   string
+}
 
-		// Films, shared by AniList ID like any provider work.
-		films := make([]int64, len(ch.Films))
-		for i, f := range ch.Films {
-			var unfetched bool
-			err := tx.QueryRowContext(ctx, `SELECT id, metadata IS NULL FROM works WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL
-				AND external_ids ->> '$.anilist' = ? ORDER BY id LIMIT 1`, f.AniList).Scan(&films[i], &unfetched)
-			if errors.Is(err, sql.ErrNoRows) {
-				r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom)
-					VALUES ('movie', ?, ?, ?, ?, 0)`, f.Title, nullString(f.OriginalTitle), f.ReleaseDate.Null(), f.ids())
-				if err != nil {
-					return err
-				}
-				if films[i], err = r.LastInsertId(); err != nil {
-					return err
-				}
-				unfetched = true
-			} else if err != nil {
+// chainShows lists the live shows holding one of the chain's seasons, the
+// one to keep first.
+func chainShows(ctx context.Context, tx *sql.Tx, ch AnimeChain, inChain string, showID int64, own bool) ([]chainShow, error) {
+	return queryList(ctx, tx, func(r scanner) (chainShow, error) {
+		var sh chainShow
+		return sh, r.Scan(&sh.id, &sh.key, &sh.cover)
+	}, `SELECT id, coalesce(external_ids ->> '$.anilist', 0), coalesce(cover_path, '') FROM works
+		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND (
+			external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))
+			OR id IN (SELECT parent_id FROM works WHERE parent_id IS NOT NULL AND deleted_at IS NULL
+				AND external_ids ->> '$.anilist' IN (SELECT value FROM json_each(?1))))
+		ORDER BY external_ids ->> '$.anilist' = ?2 DESC, (id = ?3) = ?4 DESC, id`, inChain, ch.Root.AniList, showID, own)
+}
+
+// placeSeasons puts the chain's seasons in order under the target: an
+// existing season work (the target's first) moves into place; a missing
+// one is created. It returns AniList ID → season work.
+func placeSeasons(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64, holders string) (map[int64]int64, error) {
+	placed := map[int64]int64{}
+	for i, se := range ch.Seasons {
+		var id int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id IN (SELECT value FROM json_each(?))
+			AND deleted_at IS NULL AND external_ids ->> '$.anilist' = ? ORDER BY parent_id = ? DESC, id LIMIT 1`,
+			holders, se.AniList, targetID).Scan(&id)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, parent_id, sort_index, release_date, external_ids, is_custom)
+				VALUES ('show', ?, ?, ?, ?, ?, ?, 0)`, se.Title, nullString(se.OriginalTitle), targetID, i+1, se.ReleaseDate.Null(), se.ids())
+			if err != nil {
+				return nil, err
+			}
+			if id, err = r.LastInsertId(); err != nil {
+				return nil, err
+			}
+		case err != nil:
+			return nil, err
+		default:
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, title = ?, original_title = ?, release_date = ?,
+				external_ids = json_patch(external_ids, ?), updated_at = `+nowSQL+` WHERE id = ?`,
+				targetID, i+1, se.Title, nullString(se.OriginalTitle), se.ReleaseDate.Null(), se.ids(), id); err != nil {
+				return nil, err
+			}
+		}
+		placed[se.AniList] = id
+	}
+	return placed, nil
+}
+
+// foldRest handles the seasons under the holders that placeSeasons didn't
+// place: duplicates of a placed season (from a merged show) hand their
+// passes over and go; others stay, after the chain.
+func foldRest(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64, holders string, placed map[int64]int64) error {
+	type rest struct{ id, key int64 }
+	rests, err := queryList(ctx, tx, func(r scanner) (rest, error) {
+		var x rest
+		return x, r.Scan(&x.id, &x.key)
+	}, `SELECT id, coalesce(external_ids ->> '$.anilist', 0) FROM works
+		WHERE parent_id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
+		AND id NOT IN (SELECT value FROM json_each(?2))
+		ORDER BY parent_id = ?3 DESC, sort_index, id`, holders, jsonValues(placed), targetID)
+	if err != nil {
+		return err
+	}
+	n := len(ch.Seasons)
+	for _, x := range rests {
+		if into, ok := placed[x.key]; ok {
+			if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE season_work_id = ?`, into, x.id); err != nil {
 				return err
 			}
-			if unfetched {
-				res.Unfetched[f.AniList] = films[i]
+			if err := mergeWork(ctx, tx, into, x.id); err != nil {
+				return err
 			}
+			continue
 		}
-		if len(films) == 0 {
-			return nil
+		n++
+		if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+			targetID, n, x.id); err != nil {
+			return err
 		}
-		return showCollection(ctx, tx, target.id, ch, string(inChain), films)
-	}()
-	return res, err
+	}
+	return nil
+}
+
+func writeRoot(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64) error {
+	meta := map[string]any{"anilist_chain": ch.Snapshot, "open": ch.Open}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
+		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE id = ?`, ch.Root.Title, nullString(ch.Root.OriginalTitle), ch.Root.ReleaseDate.Null(), ch.Root.ids(),
+		string(metaJSON), targetID)
+	return err
+}
+
+// upsertFilms finds or creates the chain's films, shared by AniList ID like
+// any provider work, and records the ones without a snapshot in unfetched.
+func upsertFilms(ctx context.Context, tx *sql.Tx, ch AnimeChain, unfetched map[int64]int64) ([]int64, error) {
+	films := make([]int64, len(ch.Films))
+	for i, f := range ch.Films {
+		var isNew bool
+		err := tx.QueryRowContext(ctx, `SELECT id, metadata IS NULL FROM works WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL
+			AND external_ids ->> '$.anilist' = ? ORDER BY id LIMIT 1`, f.AniList).Scan(&films[i], &isNew)
+		if errors.Is(err, sql.ErrNoRows) {
+			r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom)
+				VALUES ('movie', ?, ?, ?, ?, 0)`, f.Title, nullString(f.OriginalTitle), f.ReleaseDate.Null(), f.ids())
+			if err != nil {
+				return nil, err
+			}
+			if films[i], err = r.LastInsertId(); err != nil {
+				return nil, err
+			}
+			isNew = true
+		} else if err != nil {
+			return nil, err
+		}
+		if isNew {
+			unfetched[f.AniList] = films[i]
+		}
+	}
+	return films, nil
 }
 
 // SetAnimeChainSnapshot records a walk that changed nothing (the picked

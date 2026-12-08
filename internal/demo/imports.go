@@ -30,32 +30,32 @@ func (sd *seeder) keepHistory() {
 	}
 	entry := func(typ, title string) store.NewEntry { return store.NewEntry{Type: typ, Title: title} }
 	works := []storetest.ImportedWork{
-		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.KeepHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
+		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.ImportHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
 			Passes: done(4, "A")},
-		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.KeepHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
+		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.ImportHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
 			Creator: "R. Okafor", Series: "Valley Quartet", SeriesIndex: 1}, Recommenders: []string{"Sam"}, Passes: done(5)},
-		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.KeepHints{Key: "show:harbour-watch"},
+		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.ImportHints{Key: "show:harbour-watch"},
 			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(4), Finished: y(4)}),
 				pass(2, store.PassInput{Status: "done", Started: y(3), Finished: y(3), Companions: []string{"S&J"}}),
 			}},
-		{NewEntry: entry("game", "Ironbark"), Hints: store.KeepHints{Key: "game:ironbark"},
+		{NewEntry: entry("game", "Ironbark"), Hints: store.ImportHints{Key: "game:ironbark"},
 			Passes: []storetest.ImportedPass{pass(0, store.PassInput{Status: "done", Started: y(3), Finished: y(3),
 				Platform: "PC", Hours: 30, Completion: "beaten"})}},
-		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.KeepHints{Key: "board_game:lantern-lake"},
+		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.ImportHints{Key: "board_game:lantern-lake"},
 			Plays: []store.PlayInput{{Date: y(4), Outcome: "competitive", Played: true, IWon: true, Others: []string{"S&J"}}}},
-		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.KeepHints{Key: "movie:sunday-rain"}, Passes: done(4)},
+		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.ImportHints{Key: "movie:sunday-rain"}, Passes: done(4)},
 		{NewEntry: store.NewEntry{Type: "show", Title: "Clockwork Moon", Seasons: 2},
-			Hints: store.KeepHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
+			Hints: store.ImportHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
 			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(5), Finished: y(5)}),
 				pass(2, store.PassInput{Status: "dropped", Started: y(4), Notes: "Lost track."}),
 			}},
-		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.KeepHints{Key: "movie:velvet-tide"}, Passes: done(6)},
+		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.ImportHints{Key: "movie:velvet-tide"}, Passes: done(6)},
 		{NewEntry: entry("movie", "Lighthouse Keeper"),
-			Hints: store.KeepHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
+			Hints: store.ImportHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
 		{NewEntry: store.NewEntry{Type: "book", Title: "The Salt Road", Backlog: true},
-			Hints: store.KeepHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
+			Hints: store.ImportHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
 	}
 	for _, w := range works {
 		sd.do("adding imported history", func() error { _, err := storetest.Add(ctx, s, u, w); return err })
@@ -90,7 +90,7 @@ func (sd *seeder) matches() {
 	if sd.err != nil {
 		return
 	}
-	pending, err := s.Matches(ctx, u, store.MatchPending, 100)
+	pending, err := s.Matches(ctx, u, store.MatchPending, store.Window{Limit: 100})
 	if err != nil {
 		sd.err = err
 		return
@@ -166,7 +166,7 @@ func (sd *seeder) matches() {
 	// AniList's entry, or keeping it on TMDB.
 	sd.do("finding anime on TMDB", func() error { _, err := sd.shared.QueueAnimeMoves(ctx, 20); return err })
 	if sd.err == nil {
-		moving, err := s.Matches(ctx, u, store.MatchPending, 100)
+		moving, err := s.Matches(ctx, u, store.MatchPending, store.Window{Limit: 100})
 		if err != nil {
 			sd.err = err
 			return
@@ -174,9 +174,11 @@ func (sd *seeder) matches() {
 		for _, m := range moving {
 			if m.Hints.FromTMDB {
 				sd.do("reviewing a move", func() error {
+					festival := aniListMedia{ID: 963001, Format: "MOVIE", English: "Lantern Festival", Romaji: "Chouchin Matsuri",
+						Episodes: 1, Studio: "Studio Example"}
 					return s.SetMatchReview(ctx, u, m.ID, []store.MatchCandidate{
-						{Source: "anilist", ID: "963001", Title: "Lantern Festival", OriginalTitle: "Chouchin Matsuri", ReleaseDate: y(3),
-							Hint: "MOVIE", Score: 0.88},
+						festival.described(store.MatchCandidate{Source: "anilist", ID: "963001", Title: "Lantern Festival",
+							OriginalTitle: "Chouchin Matsuri", ReleaseDate: y(3), Score: 0.88}, "movie"),
 					}, "")
 				})
 			}
@@ -196,17 +198,18 @@ func (sd *seeder) animeReview(matchID int64) {
 	y := sd.yearsAgo
 	moon := []aniListMedia{
 		{ID: 962001, Mal: 862001, Format: "TV", Status: "FINISHED", English: "Clockwork Moon", Romaji: "Tokei Jikake no Tsuki",
-			Native: "時計仕掛けの月", Start: [3]int{y(6), 4, 2}, Episodes: 12},
+			Native: "時計仕掛けの月", Start: [3]int{y(6), 4, 2}, Episodes: 12, Studio: "Studio Example"},
 		{ID: 962002, Mal: 862002, Format: "TV", Status: "FINISHED", Romaji: "Tokei Jikake no Tsuki: Gin no Shou",
-			English: "Clockwork Moon: The Silver Arc", Native: "時計仕掛けの月 銀の章", Start: [3]int{y(5), 10, 5}, Episodes: 12},
+			English: "Clockwork Moon: The Silver Arc", Native: "時計仕掛けの月 銀の章", Start: [3]int{y(5), 10, 5}, Episodes: 12, Studio: "Studio Example"},
 		{ID: 962003, Mal: 862003, Format: "MOVIE", Status: "FINISHED", English: "Clockwork Moon: Eclipse", Romaji: "Tokei Jikake no Tsuki: Gesshoku",
-			Native: "時計仕掛けの月 月食", Start: [3]int{y(4), 8, 20}, Episodes: 1},
+			Native: "時計仕掛けの月 月食", Start: [3]int{y(4), 8, 20}, Episodes: 1, Studio: "Studio Example"},
 	}
 	sd.do("reviewing Clockwork Moon", func() error {
 		return s.SetMatchReview(ctx, u, matchID, []store.MatchCandidate{
-			{Source: "anilist", ID: "962001", Title: "Clockwork Moon", OriginalTitle: "Tokei Jikake no Tsuki", ReleaseDate: sd.released(6),
-				Hint: "TV · 12 episodes", Score: 0.91},
-			{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse", ReleaseDate: sd.released(4), Hint: "MOVIE", Score: 0.66},
+			moon[0].described(store.MatchCandidate{Source: "anilist", ID: "962001", Title: "Clockwork Moon",
+				OriginalTitle: "Tokei Jikake no Tsuki", ReleaseDate: sd.released(6), Score: 0.91}, "show"),
+			moon[2].described(store.MatchCandidate{Source: "anilist", ID: "962003", Title: "Clockwork Moon: Eclipse",
+				ReleaseDate: sd.released(4), Score: 0.66}, "movie"),
 		}, "")
 	})
 	if sd.err != nil {
@@ -259,8 +262,13 @@ func (sd *seeder) steam() {
 	}
 	sd.do("syncing Steam", func() error { return s.SaveSteamGames(ctx, u, games, sd.now) })
 	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910010, 3910012, 3910013, 3910014}
-	found := map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005,
-		3910010: 9910010, 3910012: 9910012, 3910014: 9910014}
+	// Each game with its IGDB cover, but for one IGDB has none of.
+	found := map[int64]store.SteamMatch{}
+	for app, game := range map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005,
+		3910010: 9910010, 3910012: 9910012, 3910014: 9910014} {
+		found[app] = store.SteamMatch{Game: game, CoverURL: igdbCoverURL(game)}
+	}
+	found[3910014] = store.SteamMatch{Game: 9910014}
 	sd.do("matching Steam games", func() error { return s.SetSteamMatches(ctx, u, asked, found, sd.now) })
 	sd.do("ignoring a Steam game", func() error { return s.SetSteamIgnored(ctx, u, 3910013, true) })
 	sd.do("syncing Steam hours", func() error { _, err := s.SyncSteamHours(ctx, u); return err })

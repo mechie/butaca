@@ -114,7 +114,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	byWork := map[int64]store.Match{}
 	for _, st := range store.MatchStatuses {
 		for _, u := range []int64{s.user, s.robin} {
-			ms, err := s.store.Matches(ctx, u, st, 100)
+			ms, err := s.store.Matches(ctx, u, st, store.Window{Limit: 100})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,4 +168,77 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	if err != nil || len(moves) != 0 {
 		t.Errorf("moves again: %+v, %v", moves, err)
 	}
+}
+
+func TestMoveBySeed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newAnimeSetup(t)
+	add := func(w store.CatalogWork) {
+		t.Helper()
+		if _, err := s.store.AddFromCatalog(ctx, s.user, w, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(tmdbShow(5001, "Star Garden", animeSnapshot, "Season 1"))
+	add(store.CatalogWork{Type: "movie", Title: "Paper Sky", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7001}, Metadata: animeSnapshot})
+	add(store.CatalogWork{Type: "movie", Title: "Gone Film", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7002}, Metadata: animeSnapshot})
+	moves, err := (&store.Shared{DB: s.store.DB}).QueueAnimeMoves(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matchOf := map[string]store.UserMatch{}
+	for _, mv := range moves {
+		matchOf[mv.TMDB] = mv.Matches[0]
+	}
+	if len(matchOf) != 3 {
+		t.Fatalf("moves %+v", moves)
+	}
+
+	t.Run("a show is proposed and walked later", func(t *testing.T) {
+		um := matchOf["5001"]
+		done, err := s.m.moveBySeed(ctx, um, "show", "9101")
+		if err != nil || !done {
+			t.Fatalf("done %v, %v", done, err)
+		}
+		mt, err := s.store.Match(ctx, um.UserID, um.MatchID)
+		if err != nil || mt.Proposal == nil || mt.Proposal.Seed != 9101 || mt.Proposal.By != "auto" {
+			t.Errorf("match %+v, %v", mt, err)
+		}
+		if walking, err := s.m.Walking(ctx, um.MatchID, 9101); err != nil || !walking {
+			t.Errorf("walking %v, %v", walking, err)
+		}
+	})
+
+	t.Run("a film AniList has is accepted", func(t *testing.T) {
+		um := matchOf["7001"]
+		done, err := s.m.moveBySeed(ctx, um, "movie", "9401")
+		if err != nil || !done {
+			t.Fatalf("done %v, %v", done, err)
+		}
+		mt, err := s.store.Match(ctx, um.UserID, um.MatchID)
+		if err != nil || mt.Status != store.MatchAccepted || mt.Source != "anilist" {
+			t.Errorf("match %+v, %v", mt, err)
+		}
+	})
+
+	t.Run("a film AniList lost is left to the search", func(t *testing.T) {
+		um := matchOf["7002"]
+		done, err := s.m.moveBySeed(ctx, um, "movie", "9999")
+		if err != nil || done {
+			t.Errorf("done %v, %v; want false, nil", done, err)
+		}
+		if mt, err := s.store.Match(ctx, um.UserID, um.MatchID); err != nil || mt.Status == store.MatchAccepted {
+			t.Errorf("match %+v, %v", mt, err)
+		}
+	})
+
+	t.Run("a match dealt with meanwhile is done", func(t *testing.T) {
+		gone := store.UserMatch{UserID: s.user, MatchID: 987654}
+		for _, typ := range []string{"show", "movie"} {
+			if done, err := s.m.moveBySeed(ctx, gone, typ, "9401"); err != nil || !done {
+				t.Errorf("%s: done %v, %v", typ, done, err)
+			}
+		}
+	})
 }

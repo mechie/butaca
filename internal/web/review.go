@@ -22,9 +22,6 @@ import (
 // a time. Pick a candidate, search again (the matcher's providers for the
 // type), or keep the work as entered.
 
-// reviewListSize caps the list on the review page.
-const reviewListSize = 100
-
 // reviewCandidate is a candidate as the review page shows it.
 type reviewCandidate struct {
 	store.MatchCandidate
@@ -72,6 +69,45 @@ func (s *server) localizeCandidates(ctx context.Context, src provider.Source, ty
 	}
 }
 
+// reviewData is the import review's page: the counts by status, Grow of
+// the matches waiting, and whether a matcher runs (CanMatch), with how
+// many imports it hasn't been asked about. Asked: the page follows a
+// request that queued Queued of them.
+type reviewData struct {
+	Counts   map[string]int
+	Statuses []string
+	Items    []reviewRow
+	Grow     growth
+	CanMatch bool
+	Unqueued int
+	Asked    bool
+	Queued   int
+}
+
+type reviewRow struct {
+	store.Match
+	Percent int
+}
+
+// reviewItemData is one imported title's review: its candidates, and a
+// search of Sources with its results.
+type reviewItemData struct {
+	Match           store.Match
+	Candidates      []reviewCandidate
+	Sources         []provider.Source
+	Open            bool // still to decide
+	Query, Problem  string
+	Links           []string
+	Anime           *animeReview
+	Note            string
+	Results         []reviewCandidate
+	Searched        bool
+	Picked          map[string]bool
+	Failed, Pending []string
+	Again           string
+	SearchProblem   string
+}
+
 func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	counts, err := s.store.MatchCounts(ctx, u)
@@ -79,31 +115,28 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	items, err := s.store.Matches(ctx, u, store.MatchReview, reviewListSize)
+	g := s.growing(r.URL.Query())
+	items, err := s.store.Matches(ctx, u, store.MatchReview, g.window())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	type item struct {
-		store.Match
-		Percent int
-	}
-	list := make([]item, len(items))
+	list := make([]reviewRow, len(items))
 	for i, m := range items {
-		list[i] = item{m, percent(m.Score)}
+		list[i] = reviewRow{m, percent(m.Score)}
 	}
-	data := map[string]any{
-		"Counts": counts, "Statuses": store.MatchStatuses, "Items": list, "More": counts[store.MatchReview] > len(items),
+	data := reviewData{
+		Counts: counts, Statuses: store.MatchStatuses, Items: list, Grow: s.grown(g, counts[store.MatchReview], "/review", nil),
 	}
 	if s.Matcher != nil {
-		data["CanMatch"] = true
-		if data["Unqueued"], err = s.store.UnqueuedImports(ctx, u); err != nil {
+		data.CanMatch = true
+		if data.Unqueued, err = s.store.UnqueuedImports(ctx, u); err != nil {
 			s.fail(w, r, err)
 			return
 		}
 	}
 	if n, err := strconv.Atoi(r.URL.Query().Get("queued")); err == nil {
-		data["Asked"], data["Queued"] = true, n
+		data.Asked, data.Queued = true, n
 	}
 	s.render(w, r, http.StatusOK, "review", "more", "review.title", data)
 }
@@ -150,52 +183,59 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		}
 	}
 	subject := match.SubjectOf(m)
+	refs := make([]store.CatalogRef, len(m.Candidates))
+	for i, c := range m.Candidates {
+		refs[i] = store.CatalogRef{Source: c.Source, ID: c.ID}
+	}
+	entries := s.libraryEntries(ctx, u, m.Type, refs)
 	cands := make([]reviewCandidate, len(m.Candidates))
 	for i, c := range m.Candidates {
-		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: s.libraryEntry(ctx, u, m.Type, c.Source, c.ID),
+		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: entries[i],
 			Page: resultPage(c.Source, m.Type, c.ID, c.URL)}
 	}
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
-	data := map[string]any{
-		"Match": m, "Candidates": cands, "Sources": sources, "Open": m.Status == store.MatchReview || m.Status == store.MatchPending ||
+	data := reviewItemData{
+		Match: m, Candidates: cands, Sources: sources, Open: m.Status == store.MatchReview || m.Status == store.MatchPending ||
 			m.Status == store.MatchFailed,
-		"Query": query, "Links": safeLinks(m.Hints.Links), "Problem": problem, "Anime": anime,
-		"Note": m.Error,
+		Query: query, Links: safeLinks(m.Hints.Links), Problem: problem, Anime: anime,
+		Note: m.Error,
 	}
 	if anime != nil && anime.Error != "" {
-		data["Note"] = anime.Error
+		data.Note = anime.Error
 	}
-	if data["Query"] == "" {
-		data["Query"] = m.Title
+	if data.Query == "" {
+		data.Query = m.Title
 	}
 	if query != "" && len(sources) > 0 {
 		res := s.searchIn(r, sources, m.Type, query, q["src"])
 		found := make([]reviewCandidate, len(res.Results))
 		for i, c := range res.Results {
 			mc := store.MatchCandidate{Source: c.Source, ID: c.ID, Title: c.Title, OriginalTitle: c.OriginalTitle,
-				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Overview: c.Overview, URL: c.URL}
+				ReleaseDate: c.ReleaseDate, Hint: c.Hint, Format: c.Format, Episodes: c.Episodes, Overview: c.Overview, URL: c.URL}
 			mc.Score = match.Score(subject, mc)
 			found[i] = reviewCandidate{MatchCandidate: mc, Percent: percent(mc.Score), EntryID: c.EntryID, Page: c.Page}
 		}
 		for _, src := range res.Sources {
 			s.localizeCandidates(ctx, src, m.Type, query, found)
 		}
-		data["Results"], data["Searched"], data["Failed"], data["Picked"] = found, true, res.Failed, res.picked()
-		data["Pending"], data["Again"], data["SearchProblem"] = res.Pending, searchAgainURL(r), res.Problem
+		data.Results, data.Searched, data.Failed, data.Picked = found, true, res.Failed, res.picked()
+		data.Pending, data.Again, data.SearchProblem = res.Pending, searchAgainURL(r), res.Problem
 	} else if len(sources) > 0 {
-		data["Picked"] = map[string]bool{sources[0].ID(): true}
+		data.Picked = map[string]bool{sources[0].ID(): true}
 	}
 	s.render(w, r, code, "review_item", "more", "review.title", data)
 }
 
-// libraryEntry is the user's entry for a provider work, or 0.
-func (s *server) libraryEntry(ctx context.Context, userID int64, typ, source, id string) int64 {
-	e, err := s.store.CatalogEntry(ctx, userID, typ, source, id)
+// libraryEntries are the user's entries for provider works of type typ,
+// 0 for each not in the library.
+func (s *server) libraryEntries(ctx context.Context, userID int64, typ string, refs []store.CatalogRef) []int64 {
+	ids, err := s.store.CatalogEntries(ctx, userID, typ, refs)
 	if err != nil {
 		s.Log.Error("catalog lookup", "err", err)
+		return make([]int64, len(refs))
 	}
-	return e
+	return ids
 }
 
 // safeLinks keeps the http(s) links of an import's hints, for showing as
@@ -268,7 +308,9 @@ type animeReview struct {
 	Seed    int64
 	Walking bool   // the walk is still to run
 	Error   string // why there's no chain to map onto
-	Picked  string // the picked entry's title
+	Picked  string // the picked entry's title, year and picture
+	Year    int
+	Thumb   string
 	Chain   []chainSeason
 	Seasons []seasonChoice
 }
@@ -327,6 +369,7 @@ func (s *server) animeReview(ctx context.Context, userID int64, m store.Match) (
 		for _, e := range l {
 			if e.ID == p.Seed {
 				a.Picked, _ = e.Titles()
+				a.Year, a.Thumb = e.Start.Year(), s.thumbURL("anilist", e.Cover)
 			}
 		}
 	}
@@ -382,7 +425,7 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 		work, ok := s.IDs.Decode(rest)
 		to, err := strconv.ParseInt(v[0], 10, 64) // an AniList ID
 		if !ok || err != nil {
-			s.renderReviewItem(w, r, http.StatusBadRequest, "review.anime.stale")
+			s.renderReviewItem(w, r, http.StatusConflict, "review.anime.stale")
 			return
 		}
 		seasons[work] = to
@@ -412,7 +455,7 @@ func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
 // nextReview goes on to the next work to review after done (which may
 // still be waiting for its walk), or back to the queue.
 func (s *server) nextReview(w http.ResponseWriter, r *http.Request, done int64) {
-	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, 2)
+	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, store.Window{Limit: 2})
 	if err != nil {
 		s.fail(w, r, err)
 		return

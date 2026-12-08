@@ -3,7 +3,7 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$f := .Form}}{{$type := $e.Work.Type}}{{$start := .Data.Start}}{{$live := eq $type "live_event"}}
 {{with .Data.OnIt}}<a class="notice" href="/passes/{{pid .ID}}/finish?back=/entries/{{pid $e.ID}}">{{icon "check"}}<span>{{t "log.on_it"}}</span></a>{{end}}
-{{with .Data.Previous}}<p class="muted previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
+{{with .Data.Previous}}<p class="muted previous-pass" data-hook="previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   {{with $e.Seasons}}
@@ -11,7 +11,7 @@
     <select name="season">
       {{$s := $f.Get "season"}}
       {{if or (not $s) (gt (len .) 1)}}<option value="">{{t "pass.whole_show"}}</option>{{end}}
-      {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{.Title}}</option>{{end}}
+      {{range .}}<option value="{{pid .ID}}"{{if eq (pid .ID) $s}} selected{{end}}>{{seasonTitle .Title}}</option>{{end}}
     </select></label>
   {{end}}
 
@@ -84,7 +84,7 @@ open from the start when it has a value. dict: Name, Label, Form; Hint,
 List (a datalist's id), People (data-people), Have (names it already
 has, which adding again won't repeat), Invalid, Hours. */}}
 {{define "pass_extra"}}{{$v := .Form.Get .Name}}
-<details class="extra"{{if or $v .Invalid}} open{{end}}>
+<details class="extra" data-hook="extra"{{if or $v .Invalid}} open{{end}}>
   <summary class="field-chip add">{{icon "plus"}}{{t .Label}}</summary>
   <label{{if .Invalid}} class="invalid"{{end}}><span>{{t .Label}}{{with .Hint}} <span class="muted">{{t .}}</span>{{end}}{{with .Have}} <span class="muted">{{t "pass.already" (names .)}}</span>{{end}}</span>
     <input name="{{.Name}}" value="{{$v}}"{{with .List}} list="{{.}}"{{end}}{{with .People}} data-people="{{.}}"{{end}}{{if .Hours}} inputmode="decimal" pattern="[0-9]{1,6}([.,][0-9]+)?" title="{{t "error.hours"}}"{{end}} autocomplete="off"></label>

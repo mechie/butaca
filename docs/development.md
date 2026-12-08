@@ -3,7 +3,7 @@
 Go 1.27 and `make`. No CGO, no Node, no frontend build step.
 
 ```
-make check   # gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
+make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
@@ -11,11 +11,11 @@ make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
 
-Run `make check` before a PR, and `make e2e` too when it touches the UI.
-CI runs the same targets; the `Makefile` has the commands and
-`tools/go.mod` the tool versions. Plain `go test ./...` is fine while
-working; `make test` adds the race detector with the flags that keep it
-fast. govulncheck also runs daily on its own
+Before a PR, `make check`, and `make e2e` too for UI changes: CI runs the
+same targets. The `Makefile` has the commands and `tools/go.mod` the
+tool versions. Plain `go test ./...` is fine while working; `make test`
+adds the race detector, bar the packages the Makefile names and says
+why. govulncheck also runs daily on its own
 (`.github/workflows/security.yml`), `make fuzz` weekly (`fuzz.yml`) over
 the parsers of outside input (`Fuzz*` tests; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix), and Dependabot
@@ -23,14 +23,13 @@ watches Go modules, Actions and images; see `SECURITY.md`.
 
 ## Tests
 
-Tests never touch the network: each provider has synthetic fixtures in
-its `testdata/`. `go test -tags live -run TestLive -v ./cmd/butaca`, with
-the app's keys in the environment, calls each real provider once or twice
-to check its API still matches the fixtures; it never runs in CI. Tests
+`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
+in the environment, calls each real provider once or twice to check its
+API still matches the synthetic fixtures; it never runs in CI. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
-`storetest`, `anilisttest`), never in what `cmd/butaca` links.
+`storetest`, `anilisttest`, `i18ntest`), never in what `cmd/butaca` links.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
@@ -55,11 +54,19 @@ relative to today; `features` in `demo_test.go` lists what it must show.
 `cmd/butaca-demo` serves it behind the header-adding proxy `make demo`
 uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
 there, follows links until it has reached every GET route in
-`internal/web/routes.go` (or `tourSkip`), and fails on errors, sideways
-scrolling, unlabelled fields, images without alt text, pages without an
-`h1`, and tap targets under 44px (counting the hit areas in `app.css`,
-"Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what `make qa` sets) it also
-saves screenshots of each page per setup, and `report.txt`.
+`internal/web/routes.go` (or `tourSkip`), plus the states in
+`tourStates`, and on each page opens every sheet, menu and fold in turn,
+each kind once: a fold of the same shape (its elements, fields and what's
+checked, not its text) on another page of the same route, such as the
+sheets of every entry like the first, stays shut, and so do the header's
+menus after the first page. It asks for reduced motion, so nothing
+slides. It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
+and tours a second, empty library and the 403, 404 and 500 pages. It fails on
+errors, sideways scrolling, unlabelled fields, images without alt text,
+pages without an `h1`, and tap targets under 44px (counting the hit
+areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
+`make qa` sets) it also saves screenshots per setup (`page~sheet.png`
+for what it opened, on the page it first opened it on), and `report.txt`.
 
 ## Migrations
 
@@ -68,21 +75,38 @@ Migrations are `internal/db/migrations/NNNN_name.sql`, numbered from
 described in [`schema.md`](schema.md). Each runs in its own transaction
 along with its `schema_migrations` row. A binary refuses to start on a
 database migrated by a newer version. `internal/db/testdata/upgrade/`
-holds the demo library at each schema version from 13 on; `TestUpgrades`
-migrates each to the newest schema and checks no row or exported value
-was lost.
+holds the demo library at each schema version from 13 on, for
+`TestUpgrades`.
 
 ## Adding a provider
 
 A provider is its package under `internal/provider` (its `Source`,
 budget, synthetic fixtures, and an `Info` saying how it is built from
-its environment variables, credited, linked to, described, and where its
-covers come from), a line in `registry.Sources`, its name as
-`provider.<id>` in both i18n catalogs, its variables in `config.go`'s
-usage, its types in `internal/match`'s `plan`, a query in
-`live_test.go`'s `liveQueries`, its limits and terms in
-`docs/research/providers.md`, and, if its links can be shared to
-Butaca, a parser in `internal/sharelink`.
+its environment variables, credited, linked to, how its links read,
+described, and where its covers come from), a line in
+`registry.Sources`, its name as `provider.<id>` in both i18n catalogs,
+its variables in `config.go`'s usage, its types in `internal/match`'s
+`plan`, a query in `live_test.go`'s `liveQueries`, its limits and terms
+in `docs/research/providers.md`, and a sample page in `sharelink`'s
+`TestParseProviderPages`.
+
+## Releasing
+
+The version is not kept in the source: `main.version` defaults to `dev`
+and the Dockerfile sets it from its `VERSION` build argument
+(`butaca version` prints it).
+
+1. On `main` with CI green, update the image tag the examples name
+   (`compose.example.yml`, and the README's "use X or later" notes if the
+   release matters to them), and commit it.
+2. Tag and push: `git tag v<version> && git push origin v<version>`.
+3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
+   `publish` job then pushes a `linux/amd64,linux/arm64` image to
+   `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
+   with `VERSION=<version>`. Nothing is published from branches.
+4. Deploy by pointing the compose file's `image:` at `<version>` and
+   running `docker compose up -d butaca`; the previous image tag is the
+   rollback (restore the snapshot too if a migration ran).
 
 ## Packages
 

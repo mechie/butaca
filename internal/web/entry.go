@@ -15,48 +15,126 @@ import (
 )
 
 func (s *server) entry(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
 	id, ok := s.pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
-	e, err := s.store.Entry(ctx, u, id)
+	data, err := s.entryPage(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	s.render(w, r, http.StatusOK, "entry", "", "", data)
+}
+
+// entryData is an entry's page.
+type entryData struct {
+	Entry       store.Entry
+	Row         store.Row
+	Passes      []store.Pass
+	Activity    []store.Activity
+	Tags        []store.Tag
+	Collections []store.Collection // the work's
+	// The user's own, to put the entry in.
+	MyCollections []store.Collection
+	MyTags        []store.Tag
+	// Recommendations and People, the names to pick from.
+	Recommendations []store.Recommendation
+	People          store.PeopleChoices
+	Seasons         []season
+	Whole           *wholeShow
+	Walking         bool // a show's seasons are being fetched
+	// A board game's plays: those shown, stats on all, and its players.
+	Plays     []store.Play
+	PlayStats playStats
+	Outcomes  []string
+	Players   []coPlayer
+	Source    *sourceLink
+	AlsoOn    []sourceLink
+	// RefreshFrom is the provider a refresh asks, which last answered
+	// on Fetched.
+	RefreshFrom     string
+	Fetched         fuzzy.Date
+	Description     string
+	LongDescription bool
+	Active          *store.Pass // the pass the top actions act on
+	ActiveCount     int
+	Finished        bool // whether starting now would be a repeat
+}
+
+// entryPage gathers what an entry's page shows.
+func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
+	ctx, u := r.Context(), userID(r)
+	e, err := s.store.Entry(ctx, u, id)
+	if err != nil {
+		return nil, err
 	}
 	passes, err := s.store.Passes(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	activity, err := s.store.Activities(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	recs, err := s.store.Recommendations(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	tags, err := s.store.EntryTags(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
 	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
-	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	row, err := s.store.Row(ctx, u, id)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return nil, err
 	}
+	var plays []store.Play
+	if e.Work.Type == "board_game" {
+		if plays, err = s.store.Plays(ctx, u, id); err != nil {
+			return nil, err
+		}
+	}
+	description, err := s.describe(r, e)
+	if err != nil {
+		return nil, err
+	}
+	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
+	if err != nil {
+		return nil, err
+	}
+	walking := false
+	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
+		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
+			return nil, err
+		}
+	}
+	mine, err := s.store.Collections(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	myTags, err := s.store.Tags(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var refreshFrom string
+	var fetched fuzzy.Date
+	if src := s.refreshSource(e.Work); src != nil {
+		refreshFrom = src.ID()
+		at, err := s.store.EntryFetched(ctx, u, id)
+		if err != nil {
+			return nil, err
+		}
+		if !at.IsZero() {
+			fetched = fuzzy.DayOf(at)
+		}
+	}
+
 	// The top actions act on the current pass: the newest in progress,
 	// else the newest paused (passes come newest first). Finished says
 	// whether starting now would be a repeat.
@@ -73,70 +151,22 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 			finished = true
 		}
 	}
-	var plays []store.Play
-	if e.Work.Type == "board_game" {
-		if plays, err = s.store.Plays(ctx, u, id); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
 	shown := plays
 	if r.URL.Query().Get("plays") != "all" && len(shown) > playsShown {
 		shown = shown[:playsShown]
 	}
-	playStats := statsOf(plays)
 	var source *sourceLink
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
-	description, err := s.describe(r, e)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	collections, err := s.store.WorkCollections(ctx, u, e.Work.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	walking := false
-	if s.Refresh != nil && e.Work.Type == "show" && !e.Work.IsCustom {
-		if walking, err = s.Refresh.Walking(ctx, e.Work.ID); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
-	mine, err := s.store.Collections(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	myTags, err := s.store.Tags(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var refreshFrom string
-	var fetched fuzzy.Date
-	if src := s.refreshSource(e.Work); src != nil {
-		refreshFrom = src.ID()
-		at, err := s.store.EntryFetched(ctx, u, id)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		if !at.IsZero() {
-			fetched = fuzzy.DayOf(at)
-		}
-	}
-	s.render(w, r, http.StatusOK, "entry", "", "", map[string]any{
-		"RefreshFrom": refreshFrom, "Fetched": fetched,
-		"Collections": collections, "MyCollections": mine, "MyTags": myTags,
-		"Entry": e, "Passes": passes, "Activity": activity, "Recommendations": recs, "Tags": tags,
-		"Seasons": seasons, "Whole": wholeShowOf(passes), "Walking": walking, "People": names, "Row": row,
-		"Plays": shown, "PlayStats": playStats, "Outcomes": store.Outcomes, "Players": playersOf(plays), "Source": source, "AlsoOn": alsoOn(e.Work),
-		"Description": description, "LongDescription": longText(description), "Active": active, "ActiveCount": activeCount, "Finished": finished,
-	})
+	return &entryData{
+		RefreshFrom: refreshFrom, Fetched: fetched,
+		Collections: collections, MyCollections: mine, MyTags: myTags,
+		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
+		Seasons: seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
+		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
+		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
+	}, nil
 }
 
 // playsShown is how many of a board game's plays its page lists before
@@ -216,6 +246,14 @@ func nextSeason(seasons []season, passes []store.Pass) int64 {
 	return 0
 }
 
+// entryEditData is an entry's edit form. Images says covers can be
+// uploaded.
+type entryEditData struct {
+	Entry  store.Entry
+	Types  []string
+	Images bool
+}
+
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok {
@@ -241,7 +279,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(e.Score))
 	}
 	dateForm(f, "release", e.Work.ReleaseDate)
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}})
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}})
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +295,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: map[string]any{"Entry": e, "Types": store.WorkTypes, "Images": s.Covers != nil}}
+	p := &page{Title: "entry.edit", Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
@@ -341,9 +379,14 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if r.PostFormValue("before") != "" {
+	if b := r.PostFormValue("before"); b != "" {
 		// A drag and drop (app.js): above that entry.
-		err = s.store.PlaceBacklog(r.Context(), userID(r), id, s.formID(r.PostForm, "before"))
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceBacklog(r.Context(), userID(r), id, before)
 	} else {
 		// Up and down step over the rows the page shows: one type's, or all.
 		typ := r.PostFormValue("type")
@@ -356,11 +399,6 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	if r.PostFormValue("js") == "1" {
-		// app.js has already moved the row; no page to draw.
-		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirect(w, r, "/backlog")
@@ -443,23 +481,42 @@ func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
 		err = s.store.AddActivity(r.Context(), userID(r), id, date, r.PostForm.Get("note"), false)
 	}
 	if err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "activity", err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))
 }
 
-// entryFormError reports a validation error from one of the item page's
-// small forms by showing the page again with the message.
-func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, err error) {
-	var v *store.ValidationError
-	if !errors.As(err, &v) {
+// entryFormData is the page of one of an entry's small forms, the one
+// posting to its page's path plus Kind.
+type entryFormData struct {
+	*entryData
+	Kind string
+}
+
+// entryForms are the titles of an entry's small forms' pages, by Kind.
+var entryForms = map[string]string{
+	"activity":        "activity.title",
+	"collections":     "collections.add",
+	"plays":           "plays.add",
+	"recommendations": "recommendations.title",
+	"tags":            "tags.add",
+}
+
+// entryFormError answers one of an entry's small forms that was refused
+// with that form on a page of its own, filled with what was sent and
+// saying why.
+func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, kind string, err error) {
+	if !errors.As(err, new(*store.ValidationError)) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", map[string]any{
-		"Message": v.Msg, "Back": s.entryURL(id),
-	})
+	d, derr := s.entryPage(r, id)
+	if derr != nil {
+		s.fail(w, r, derr)
+		return
+	}
+	s.formError(w, r, err, "entry_form", &page{Title: entryForms[kind], Data: entryFormData{d, kind}})
 }
 
 func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
@@ -479,7 +536,7 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 		err = s.store.AddRecommendation(ctx, u, id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
 	}
 	if err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "recommendations", err)
 		return
 	}
 	// Who's there already is skipped: say so when that was everyone.
@@ -505,7 +562,7 @@ func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.AddTag(r.Context(), userID(r), id, r.PostFormValue("tag")); err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "tags", err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))
@@ -559,11 +616,7 @@ func (s *server) activityDeleteConfirm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) activityDelete(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.TrashActivity(ctx, u, id)
-	}); ok {
-		redirect(w, r, "/")
-	}
+	s.childDelete(w, r, "activity", s.store.TrashActivity)
 }
 
 func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -571,9 +624,20 @@ func (s *server) recommendationDeleteConfirm(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *server) recommendationDelete(w http.ResponseWriter, r *http.Request) {
+	s.childDelete(w, r, "recommendation", s.store.TrashRecommendation)
+}
+
+// childDelete trashes one of an entry's activities or recommendations,
+// then goes back where the form says, else to the entry.
+func (s *server) childDelete(w http.ResponseWriter, r *http.Request, kind string, trash func(ctx context.Context, u, id int64) error) {
+	var entryID int64
 	if _, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.TrashRecommendation(ctx, u, id)
+		var err error
+		if entryID, err = s.store.EntryOf(ctx, u, kind, id); err != nil {
+			return err
+		}
+		return trash(ctx, u, id)
 	}); ok {
-		redirect(w, r, "/")
+		redirect(w, r, s.entryURL(entryID))
 	}
 }

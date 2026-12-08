@@ -22,9 +22,7 @@ the client sent**. Not set for traffic from tagged devices or Funnel; set
 for users a device has been shared with. Non-ASCII values may be RFC 2047
 encoded (the app decodes them).
 
-- The app requires `Tailscale-User-Login` (mapped to
-  `users.auth_subject`); logins not in `BUTACA_ALLOWED_LOGINS` get 403.
-- `docker exec … butaca sql …` bypasses HTTP by design.
+How the app uses them: the README's "Security model".
 
 ## Docker Desktop and SQLite
 
@@ -36,8 +34,8 @@ encoded (the app decodes them).
   Nothing official covers SQLite WAL specifically; SQLite's own advice is to
   avoid shared/network filesystems for WAL because it relies on shared-memory
   locking.
-- So: live DB + covers in a **named volume**; snapshots written to a
-  **bind-mounted host folder** that the host's backup tool covers.
+- So the live database and covers are in a **named volume**, and
+  snapshots go to a **bind-mounted host folder** (README, "Backups").
 - A named volume lives inside Docker Desktop's VHDX. A host backup tool may
   copy that file, but a live VHDX copy is not a consistent backup. The
   snapshots are the backup.
@@ -59,12 +57,15 @@ encoded (the app decodes them).
   it: WAL, STRICT tables, generated columns,
   JSON, `VACUUM INTO`, read-only connections, concurrent writers with
   `_txlock=immediate` + `busy_timeout`, arm64 cross-compile with
-  `CGO_ENABLED=0`). ncruces won on a smaller dependency tree and a clean
-  per-connection init hook; the decision is "SQLite through
-  ncruces/go-sqlite3" in `../decisions.md`.
-- **Found in the spike:** `mode=ro` + `query_only=1` still permits
-  `ATTACH DATABASE`, which can create files and read other databases.
-  `butaca sql` closes that with `readOnlyAuthorizer` in `internal/db/db.go`.
+  `CGO_ENABLED=0`). **ncruces was chosen** for a smaller dependency tree
+  and a clean per-connection init hook; modernc stays the fallback, with
+  identical DSNs.
+- **Found in the spike:** `mode=ro` + `query_only=1` still permit
+  `ATTACH DATABASE`, which can create files and read other databases, and
+  `VACUUM INTO` runs on a read-only connection and writes a new file. So
+  `butaca sql` adds layers (README, "Commands"): `readOnlyAuthorizer` in
+  `internal/db/db.go`, no attached databases, and only statements SQLite
+  considers read-only.
 
 ## Remote MCP
 

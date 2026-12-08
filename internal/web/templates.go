@@ -10,12 +10,12 @@ import (
 	"io/fs"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/markdown"
 	"github.com/mechie/butaca/internal/pid"
@@ -43,53 +43,38 @@ func hashStatic() string {
 // partials into its own set, so every page can define "content".
 var pages = mustPages()
 
-// funcStubs lets templates parse; the real, locale-bound functions are
-// installed per request in render.
-var funcStubs = template.FuncMap{
-	"t":         func(string, ...any) string { return "" },
-	"tn":        func(string, int, ...any) string { return "" },
-	"date":      func(fuzzy.Date) string { return "" },
-	"passDates": func(string, fuzzy.Date, fuzzy.Date) string { return "" },
-	"num":       func(float64) string { return "" },
-	"names":     func([]string) string { return "" },
-	"month":     func(int) string { return "" },
-	"typ":       func(string) string { return "" },
-	"status":    func(string) string { return "" },
-	"format":    func(string) string { return "" },
-	"seq":       seq,
-	"dict":      dict,
-	"inList":    func(v string, list []string) bool { return slices.Contains(list, v) },
-	"forTypes":  forTypes,
-	"fits":      filterFits,
-	"pct":       pct,
-	"scale":     scale,
-	"fixed":     fixed,
-	"pid":       func(int64) string { return "" },
-	"icon":      icon,
-	"typeIcon":  typeIcon,
-	"json":      jsonText,
-	"list":      func(v ...string) []string { return v },
-	"add":       func(a, b int) int { return a + b },
-	"sub":       func(a, b int) int { return a - b },
-	"hue":       func(id int64) int64 { return id % 8 },
-	"shade":     shade,
+// sharedFuncs are the template functions every request shares; funcsFor adds
+// the ones bound to a request.
+var sharedFuncs = template.FuncMap{
+	"seq":      seq,
+	"dict":     dict,
+	"inList":   func(v string, list []string) bool { return slices.Contains(list, v) },
+	"forTypes": forTypes,
+	"fits":     filterFits,
+	"pct":      pct,
+	"scale":    scale,
+	"fixed":    fixed,
+	"icon":     icon,
+	"typeIcon": typeIcon,
+	"json":     jsonText,
+	"list":     func(v ...string) []string { return v },
+	"add":      func(a, b int) int { return a + b },
+	"sub":      func(a, b int) int { return a - b },
+	"hue":      func(id int64) int64 { return id % 8 },
+	"shade":    shade,
 	"initial": func(name string) string {
 		for _, r := range name {
 			return strings.ToUpper(string(r))
 		}
 		return "?"
 	},
-	"rateKey":   func(store.RateKey) string { return "" },
-	"thumb":     covers.Thumb,
-	"coverSize": func(string) *covers.Size { return nil },
-	"tint":      func(string) string { return "" },
-	"photo":     func(int64) string { return "" },
-	"md":        markdown.Render,
-	"maxNotes":  func() int { return store.MaxNotes },
+	"thumb":    covers.Thumb,
+	"md":       markdown.Render,
+	"maxNotes": func() int { return store.MaxNotes },
 }
 
 func mustPages() map[string]*template.Template {
-	base := template.Must(template.New("").Funcs(funcStubs).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/art.html"))
+	base := template.Must(template.New("").Funcs(sharedFuncs).Funcs(funcsFor(nil, nil, nil, nil)).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/art.html"))
 	names, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {
 		panic(err)
@@ -105,8 +90,11 @@ func mustPages() map[string]*template.Template {
 	return out
 }
 
-func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMap {
+// funcsFor binds the template functions that need the request's locale
+// and the server's codec and covers; photo looks up a person's photo.
+func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int64) (string, error)) template.FuncMap {
 	return template.FuncMap{
+		"photo":     photo,
 		"pid":       ids.Encode,
 		"rateKey":   func(k store.RateKey) string { return rateKey(ids, k) },
 		"coverSize": cs.Size,
@@ -126,8 +114,29 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store) template.FuncMa
 			}
 			return f
 		},
+		"animeFormat": func(f string) string {
+			if slices.Contains(animeFormats, f) {
+				return p.T("anime.format." + f)
+			}
+			return strings.ReplaceAll(f, "_", " ")
+		},
+		"seasonTitle": func(title string) string {
+			if m := untitledSeason.FindStringSubmatch(title); m != nil {
+				n, _ := strconv.Atoi(m[1])
+				return p.T("season.untitled", n)
+			}
+			return title
+		},
 	}
 }
+
+// animeFormats are AniList's formats with a name in each language; the
+// others (OVA, ONA) read the same everywhere.
+var animeFormats = []string{"TV", "TV_SHORT", "MOVIE", "SPECIAL", "MUSIC"}
+
+// untitledSeason is the name of a season without a title of its own
+// (TMDB's, and AniList's through anilist.seasonTitle).
+var untitledSeason = regexp.MustCompile(`^Season (\d{1,4})$`)
 
 // jsonText writes v as JSON, for a data attribute app.js reads.
 func jsonText(v any) (string, error) {

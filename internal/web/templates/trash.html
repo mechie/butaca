@@ -1,19 +1,25 @@
 {{define "content"}}
-{{if .Data.Items}}
+{{$d := .Data}}
+{{if $d.Grow.Total}}
+{{if $d.Grow.Total}}<p class="muted list-count">{{tn "trash.count" $d.Grow.Total}}</p>{{end}}
+<div id="trash-rows">
 <ul class="rows">
-  {{range .Data.Items}}
+  {{range $d.Items}}
   <li class="row trailing">
-    {{if and .EntryID (ne .Kind "entry")}}<a class="title" href="/entries/{{pid .EntryID}}">{{.Label}}</a>{{else}}<span class="title">{{.Label}}</span>{{end}}
+    {{if and .EntryID (ne .Kind "entry")}}<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Label}}</a>{{else}}<span class="title" data-hook="title">{{.Label}}</span>{{end}}
     <span class="meta">{{t (printf "trash.kind.%s" .Kind)}}{{with .Detail}} · {{.}}{{end}}
       {{- if or .From .To}} · {{if eq .From .To}}{{date .From}}{{else}}{{with .From}}{{date .}}{{end}}–{{with .To}}{{date .}}{{end}}{{end}}{{end}}</span>
     <form method="post" action="/trash/restore">
       <input type="hidden" name="kind" value="{{.Kind}}">
       <input type="hidden" name="id" value="{{pid .ID}}">
+      <input type="hidden" name="n" value="{{$d.Grow.Shown}}">
       <button class="small">{{t "action.restore"}}</button>
     </form>
   </li>
   {{end}}
 </ul>
+{{template "grow" $d.Grow}}
+</div>
 {{else}}{{template "empty" dict "Icon" "trash" "Text" (t "trash.empty")}}
 {{end}}
 {{end}}

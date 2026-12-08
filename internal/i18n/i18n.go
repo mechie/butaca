@@ -166,12 +166,3 @@ func Match(acceptLanguage string) string {
 	}
 	return best
 }
-
-// IDs returns every message ID in the default catalog.
-func IDs() []string {
-	ids := make([]string, 0, len(en))
-	for id := range en {
-		ids = append(ids, id)
-	}
-	return ids
-}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/registry"
 )
 
 // All IDs and slugs here are invented.
@@ -19,7 +20,8 @@ func TestParse(t *testing.T) {
 		{"https://m.imdb.com/title/tt0000101", Link{Site: "imdb", Source: "tmdb", Kind: provider.RefIMDb, Ref: "tt0000101"}},
 		{"https://www.imdb.com/es/title/tt0000101/", Link{Site: "imdb", Source: "tmdb", Kind: provider.RefIMDb, Ref: "tt0000101"}},
 		{"https://anilist.co/manga/9001/Glass-Harbor/", Link{Site: "anilist", Source: "anilist", Kind: KindID, Ref: "9001", Type: "comic", Query: "Glass Harbor"}},
-		{"https://anilist.co/anime/9002/Lantern-Days", Link{Site: "anilist", Type: "show", Query: "Lantern Days"}},
+		{"https://anilist.co/anime/9002/Lantern-Days", Link{Site: "anilist", Source: "anilist", Kind: provider.RefAnime, Ref: "9002", Query: "Lantern Days"}},
+		{"https://anilist.co/anime/9002", Link{Site: "anilist", Source: "anilist", Kind: provider.RefAnime, Ref: "9002"}},
 		{"https://myanimelist.net/manga/9003/Glass_Harbor", Link{Site: "myanimelist", Type: "comic", Query: "Glass Harbor"}},
 		{"https://www.igdb.com/games/tidebreaker--1", Link{Site: "igdb", Source: "igdb", Kind: provider.RefSlug, Ref: "tidebreaker--1", Type: "game", Query: "tidebreaker"}},
 		{"https://store.steampowered.com/app/999001/Tidebreaker/", Link{Site: "steam", Source: "igdb", Kind: provider.RefSteam, Ref: "999001", Type: "game", Query: "Tidebreaker"}},
@@ -44,6 +46,7 @@ func TestParse(t *testing.T) {
 		{"https://www.themoviedb.org/person/101", Link{}},
 		{"https://www.imdb.com/name/nm0000101/", Link{}},
 		{"https://anilist.co/manga/abc", Link{}},
+		{"https://anilist.co/anime/abc/Lantern-Days", Link{}},
 		{"https://hardcover.app/books/The%20Orbit", Link{}},
 	}
 	for _, c := range cases {
@@ -62,6 +65,33 @@ func TestParse(t *testing.T) {
 	}
 	if Parse("https://boardgamegeek.com/boardgame/12345").BGGID() != "12345" || Parse("https://www.themoviedb.org/movie/101").BGGID() != "" {
 		t.Error("BGGID")
+	}
+}
+
+// A work's page at its provider, shared back, names that work.
+func TestParseProviderPages(t *testing.T) {
+	samples := map[string][]struct{ typ, id string }{
+		"tmdb":         {{"movie", "101"}, {"show", "201"}},
+		"anilist":      {{"comic", "9001"}, {"show", "9002"}, {"movie", "9003"}},
+		"openlibrary":  {{"book", "OL123W"}},
+		"comicvine":    {{"comic", "4001"}},
+		"podcastindex": {{"podcast", "5001"}},
+		"bgg":          {{"board_game", "12345"}},
+	}
+	for _, p := range registry.Sources {
+		if p.Page == nil {
+			continue
+		}
+		if len(samples[p.ID]) == 0 {
+			t.Errorf("%s: no sample page", p.ID)
+		}
+		for _, s := range samples[p.ID] {
+			page := p.Page(s.typ, s.id)
+			l := Parse(page)
+			if l.Source != p.ID || l.Ref != s.id || (l.Type != "" && l.Type != s.typ) {
+				t.Errorf("Parse(%q) = %+v", page, l)
+			}
+		}
 	}
 }
 

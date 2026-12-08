@@ -8,9 +8,9 @@
 // skip, unless CI is set. Chrome runs sandboxed unless CI or
 // BUTACA_E2E_NO_SANDBOX=1 is set. With BUTACA_E2E_COVERDIR (make cover),
 // the app records which statements the tests ran. The app gets no real provider keys and
-// the tests never search a real provider; the Steam and review tests
-// point the app at fake Steam and TMDB servers on this machine. Nothing
-// leaves the machine.
+// the tests never search a real provider; the tour, and the Steam and
+// review tests, point the app at fake Steam and TMDB servers on this
+// machine. Nothing leaves the machine.
 package e2e
 
 import (
@@ -46,6 +46,10 @@ const (
 	login = "e2e@example.com"
 	// stepTimeout bounds one action: a wait that takes longer is a failure.
 	stepTimeout = 15 * time.Second
+	// tick is how often a wait looks again: about a frame.
+	tick = 20 * time.Millisecond
+	// stillFor is how long a page stays still to count as settled.
+	stillFor = 50 * time.Millisecond
 	// Phone-sized screen (a common Android size).
 	screenW, screenH = 412, 915
 )
@@ -53,6 +57,7 @@ const (
 var (
 	appBinary  string          // the butaca binary built for this run
 	demoBinary string          // butaca-demo, which seeds the sample library
+	scratch    string          // this run's temporary folder
 	browserCtx context.Context // the shared browser; each test gets its own browser context
 	skipReason string          // why tests skip, when no Chrome was found
 )
@@ -78,6 +83,7 @@ func run(m *testing.M) int {
 		return 1
 	}
 	defer os.RemoveAll(tmp)
+	scratch = tmp
 	appBinary = filepath.Join(tmp, "butaca")
 	demoBinary = filepath.Join(tmp, "butaca-demo")
 	// make cover sets BUTACA_E2E_COVERDIR: the binaries are built to
@@ -99,6 +105,10 @@ func run(m *testing.M) int {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome),
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
+		// A mouse (a fine pointer that hovers), which headless Chrome
+		// lacks; tabs that emulate touch (all but the tour's desktop) are
+		// a phone's instead.
+		chromedp.Flag("blink-settings", "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"),
 	)
 	// Ubuntu 24.04 (CI's runners) only lets programs with an AppArmor
 	// profile create user namespaces, which the sandbox needs.
@@ -142,10 +152,15 @@ func findChrome() string {
 	return ""
 }
 
+// app is a running `butaca serve`: its socket and data folder.
+type app struct {
+	sock, data string
+	transport  *http.Transport
+}
+
 // startApp runs `butaca serve` on a fresh database (seeded as c says)
-// with its clock in c.serverTZ, and returns the URL of a proxy in front
-// of it that signs requests in as login.
-func startApp(t *testing.T, c config) string {
+// with its clock in c.serverTZ.
+func startApp(t *testing.T, c config) *app {
 	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"data", "backups"} {
@@ -160,7 +175,13 @@ func startApp(t *testing.T, c config) string {
 		}
 	}
 	if c.seed {
-		seed()
+		demo, err := demoLibrary()
+		if err != nil {
+			t.Fatalf("seeding: %v", err)
+		}
+		if err := os.CopyFS(filepath.Join(dir, "data"), os.DirFS(demo)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if c.imported != "" {
 		file := filepath.Join(dir, "imported.json")
@@ -215,10 +236,9 @@ func startApp(t *testing.T, c config) string {
 		return new(net.Dialer).DialContext(ctx, "unix", sock)
 	}}
 	t.Cleanup(transport.CloseIdleConnections)
-	target := &url.URL{Scheme: "http", Host: "app"}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		res, err := (&http.Client{Transport: transport}).Get(target.String() + "/healthz")
+		res, err := (&http.Client{Transport: transport}).Get("http://app/healthz")
 		if err == nil {
 			res.Body.Close()
 			if res.StatusCode == http.StatusOK {
@@ -230,8 +250,28 @@ func startApp(t *testing.T, c config) string {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return &app{sock: sock, data: filepath.Join(dir, "data"), transport: transport}
+}
 
-	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: transport, Rewrite: func(r *httputil.ProxyRequest) {
+// demoLibrary seeds the demo library once per run, in a data folder each
+// app that starts with it copies.
+var demoLibrary = sync.OnceValues(func() (string, error) {
+	dir := filepath.Join(scratch, "demo")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command(demoBinary, "-db", filepath.Join(dir, "butaca.db"), "-login", login).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("%v\n%s", err, out)
+	}
+	return dir, nil
+})
+
+// proxy returns the URL of a proxy in front of the app that signs
+// requests in as login.
+func (a *app) proxy(t *testing.T, login string) string {
+	t.Helper()
+	target := &url.URL{Scheme: "http", Host: "app"}
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
 		r.Out.Header.Set("Tailscale-User-Login", login)
@@ -264,6 +304,8 @@ func (b *syncBuffer) String() string {
 type session struct {
 	t    *testing.T
 	ctx  context.Context
+	app  *app
+	c    config
 	base string
 	taps int // taps and clicks so far
 
@@ -329,11 +371,21 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	base := startApp(t, c)
+	return newSession(t, startApp(t, c), c, login)
+}
 
+// as opens a tab of its own on the same app, signed in as another login
+// (which the app's BUTACA_ALLOWED_LOGINS must list).
+func (s *session) as(login string) *session {
+	s.t.Helper()
+	return newSession(s.t, s.app, s.c, login)
+}
+
+func newSession(t *testing.T, a *app, c config, login string) *session {
+	t.Helper()
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
-	s := &session{t: t, ctx: ctx, base: base}
+	s := &session{t: t, ctx: ctx, app: a, c: c, base: a.proxy(t, login)}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
@@ -469,7 +521,19 @@ func (s *session) finish() {
 // extra opens a pass form's optional detail (a + chip) to type in it.
 func (s *session) extra(name string) {
 	s.t.Helper()
-	s.tap(`details.extra:has(input[name=` + name + `]) > summary`)
+	s.tap(`[data-hook=extra]:has(input[name=` + name + `]) > summary`)
+	s.eventually(name+" focused", func(ctx context.Context) bool {
+		focused, err := chromedp.Run(ctx, chromedp.Evaluate[string](focusedJS))
+		return err == nil && focused == name
+	})
+}
+
+const focusedJS = `document.activeElement && document.activeElement.name || ""`
+
+// focused is the name of the field that has the focus, if any.
+func (s *session) focused() string {
+	s.t.Helper()
+	return step(s, "focus", chromedp.Evaluate[string](focusedJS))
 }
 
 // step runs one action with a timeout and fails the test if it fails.
@@ -521,8 +585,8 @@ func (s *session) tapToLoad(sel string) {
 // the tap. It fails when something still covers the element.
 func (s *session) reach(sel string) {
 	s.t.Helper()
-	s.settle()
 	step(s, "wait for "+sel, chromedp.WaitVisible(chromedp.CSS(sel)))
+	s.settle()
 	arg, _ := json.Marshal(sel)
 	hit := step(s, "scroll to "+sel, chromedp.Evaluate[bool](`((sel) => {
 		const e = document.querySelector(sel);
@@ -545,20 +609,22 @@ func (s *session) reach(sel string) {
 // scroll-driven ones don't count.
 func (s *session) settle() {
 	s.t.Helper()
-	// Still twice in a row: what an animation does when it ends (a fold
+	time.Sleep(tick)
+	// Still for a while: what an animation does when it ends (a fold
 	// closing its <details>) runs a moment after it stops.
-	time.Sleep(50 * time.Millisecond)
-	calm := 0
+	var since time.Time
 	s.eventually("the page to settle", func(ctx context.Context) bool {
 		still, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.activeViewTransition &&
 			!document.getAnimations().some(a => a.timeline === document.timeline && a.effect &&
 				a.effect.getComputedTiming().endTime <= 1000 && (a.playState === "running" || a.pending))`))
 		if err != nil || !still {
-			calm = 0
+			since = time.Time{}
 			return false
 		}
-		calm++
-		return calm >= 2
+		if since.IsZero() {
+			since = time.Now()
+		}
+		return time.Since(since) >= stillFor
 	})
 }
 
@@ -634,6 +700,14 @@ func (s *session) value(sel string) string {
 func (s *session) text(sel string) string {
 	s.t.Helper()
 	return squash(step(s, "text of "+sel, chromedp.Text(chromedp.CSS(sel))))
+}
+
+// textNow returns an element's visible text, or "" while there's none:
+// for waits, where a region being redrawn is gone for a moment.
+func (s *session) textNow(ctx context.Context, sel string) string {
+	arg, _ := json.Marshal(sel)
+	text, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`(document.querySelector(`+string(arg)+`) || {}).innerText || ""`))
+	return squash(text)
 }
 
 // texts returns the visible text of every matching element.
@@ -730,6 +804,14 @@ func (s *session) attr(sel, name string) string {
 	return step(s, "attribute "+name+" of "+sel, chromedp.AttributeValue(chromedp.CSS(sel), name)).Value
 }
 
+// attrs returns attribute name of every matching element.
+func (s *session) attrs(sel, name string) []string {
+	s.t.Helper()
+	args, _ := json.Marshal([]string{sel, name})
+	return step(s, "attributes "+name+" of "+sel, chromedp.Evaluate[[]string](`(([sel, name]) =>
+		[...document.querySelectorAll(sel)].map(e => e.getAttribute(name) || ""))(`+string(args)+`)`))
+}
+
 // reloadUntil opens path again until ready, for what the app finishes in
 // the background.
 func (s *session) reloadUntil(what, path string, ready func() bool) {
@@ -755,6 +837,6 @@ func (s *session) eventually(what string, cond func(ctx context.Context) bool) {
 		if time.Now().After(deadline) {
 			s.t.Fatalf("timed out waiting for %s", what)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(tick)
 	}
 }

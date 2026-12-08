@@ -34,7 +34,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, s.OAuth.ErrorRedirect(a, ae), http.StatusSeeOther)
 			return
 		}
-		s.render(w, r, http.StatusBadRequest, "message", "", "oauth.title", map[string]any{"Message": "oauth.bad_request"})
+		s.render(w, r, http.StatusBadRequest, "message", "", "oauth.title", messageData{Message: "oauth.bad_request"})
 		return
 	}
 	if err != nil {
@@ -50,7 +50,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		s.render(w, r, http.StatusOK, "consent", "", "oauth.title", map[string]any{"Request": a})
+		s.render(w, r, http.StatusOK, "consent", "", "oauth.title", consentData{Request: a})
 		return
 	}
 	to := s.OAuth.ErrorRedirect(a, oauth.Denied)
@@ -67,6 +67,11 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
+// consentData is the page that asks whether to let a client in.
+type consentData struct {
+	Request *oauth.AuthRequest
+}
+
 // consentCSP is the app's policy, except that forms may also end up at the
 // client's redirect URI: browsers apply form-action to the redirect that
 // answers the consent form.
@@ -78,9 +83,23 @@ func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 		"default-src 'self'; base-uri 'none'; form-action 'self' "+redirectOrigin+"; frame-ancestors 'none'; object-src 'none'")
 }
 
+// remoteData is the Settings section on remote MCP: whether the user may
+// connect, the address to connect to, and the connections made.
+type remoteData struct {
+	Access bool
+	URL    string
+	Grants []grantRow
+}
+
+type grantRow struct {
+	ID               int64
+	Client           string
+	Connected, Until fuzzy.Date // Until: the absolute or idle limit, whichever comes first
+}
+
 // remoteSettings is the Settings section on remote MCP: the user's live
 // connections, or nil when remote access isn't configured.
-func (s *server) remoteSettings(r *http.Request) (map[string]any, error) {
+func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 	if s.OAuth == nil {
 		return nil, nil
 	}
@@ -89,20 +108,15 @@ func (s *server) remoteSettings(r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	loc := s.today(r).Location()
-	type row struct {
-		ID               int64
-		Client           string
-		Connected, Until fuzzy.Date // Until: the absolute or idle limit, whichever comes first
-	}
-	rows := make([]row, len(grants))
+	rows := make([]grantRow, len(grants))
 	for i, g := range grants {
-		rows[i] = row{ID: g.ID, Client: g.ClientName,
+		rows[i] = grantRow{ID: g.ID, Client: g.ClientName,
 			Connected: fuzzy.DayOf(g.CreatedAt.In(loc)), Until: fuzzy.DayOf(earliest(g.ExpiresAt, g.UsedAt.Add(oauth.IdleLimit)).In(loc))}
 	}
-	return map[string]any{
-		"Access": s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login),
-		"URL":    s.OAuth.Resource(),
-		"Grants": rows,
+	return &remoteData{
+		Access: s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login),
+		URL:    s.OAuth.Resource(),
+		Grants: rows,
 	}, nil
 }
 

@@ -1,7 +1,7 @@
 {{define "heading"}}<span></span>{{end}}
 {{define "content"}}
-{{with .Data.Error}}
-<div class="empty error-page">
+{{with .Data}}
+<div class="empty error-page" data-hook="error-page">
   {{template "art" .Art}}
   <div>
     {{with .Code}}<p class="label">{{t "error.code" .}}</p>{{end}}

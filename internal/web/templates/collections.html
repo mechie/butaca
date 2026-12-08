@@ -1,11 +1,22 @@
-{{define "action"}}<a class="button small header-action" href="/collections/new" data-sheet>{{icon "plus"}}<span>{{t "collections.new"}}</span></a>{{end}}
+{{define "action"}}{{if or .Data.Grow.Total .Data.Query}}<a class="button small header-action" href="/collections/new" data-sheet>{{icon "plus"}}<span>{{t "collections.new"}}</span></a>{{end}}{{end}}
 
 {{define "content"}}
-{{if .Data.Collections}}
+{{$d := .Data}}
+{{if or $d.Grow.Total $d.Query}}
+{{template "list_search" dict "Action" "/collections" "Q" $d.Query "Label" (t "collections.search") "Live" "collections-list"}}
+<div id="collections-list">
+{{if $d.Grow.Total}}<p class="muted list-count">{{tn "collections.count" $d.Grow.Total}}</p>{{end}}
+{{if $d.Grow.Total}}
+<div id="collections-rows">
 <ul class="rows">
-  {{range .Data.Collections}}{{template "collection_row" .}}
+  {{range $d.Collections}}{{template "collection_row" .}}
   {{end}}
 </ul>
+{{template "grow" $d.Grow}}
+</div>
+{{else}}{{template "empty" dict "Text" (t "list.none")}}
+{{end}}
+</div>
 {{else}}{{template "empty" dict "Icon" "collections" "Text" (t "collections.empty") "URL" "/collections/new" "Action" (t "collections.new")}}
 {{end}}
 {{end}}

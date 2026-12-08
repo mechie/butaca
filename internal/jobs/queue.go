@@ -73,14 +73,15 @@ func (q *Queue) Pending(ctx context.Context, kind, key string) (bool, error) {
 }
 
 // EnqueueNow adds a job to run now, or moves the pending one with the same
-// kind and key up to now (e.g. waiting out a retry): the user asked.
+// kind and key up to now (e.g. waiting out a retry), with this payload:
+// the user asked, and for this.
 func (q *Queue) EnqueueNow(ctx context.Context, kind, key string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	_, err = q.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, run_after) VALUES (?, ?, ?, ?)
-		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET run_after = min(run_after, excluded.run_after)`,
+		ON CONFLICT (kind, key) WHERE done_at IS NULL DO UPDATE SET payload = excluded.payload, run_after = min(run_after, excluded.run_after)`,
 		kind, key, string(b), db.Time(q.now()))
 	if err == nil {
 		q.poke()

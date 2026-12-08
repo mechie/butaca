@@ -77,7 +77,7 @@ func TestStats(t *testing.T) {
 
 	// Ranking a book makes it the year's best, in ranking order.
 	c.post("/year/2025/rank/book/"+strings.TrimPrefix(book, "/entries/")+"/add", form())
-	contains(t, "review with a ranking", c.get("/stats/2025"), "Salt Roads, #1")
+	contains(t, "review with a ranking", c.get("/stats/2025"), "Salt Roads, First in your ranking")
 
 	// Another user sees none of it.
 	robin := c.as("robin@example.com")

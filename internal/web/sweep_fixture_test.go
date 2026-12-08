@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -68,9 +69,32 @@ func sweepSeries(ctx context.Context, st *store.Store, userID int64, n int) erro
 	return err
 }
 
+// sweepDir holds the fixture's files for the whole run; TestMain
+// removes it.
+var sweepDir string
+
+var sharedSweepFixture = sync.OnceValues(func() (*sweepFixture, error) {
+	dir, err := os.MkdirTemp("", "butaca-sweep-")
+	if err != nil {
+		return nil, err
+	}
+	sweepDir = dir
+	return newSweepFixture(context.Background(), dir)
+})
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if sweepDir != "" {
+		os.RemoveAll(sweepDir)
+	}
+	os.Exit(code)
+}
+
+// loadSweepFixture is the fixture, built once per run: tests only read
+// it, and each app runs on its own copy of the database.
 func loadSweepFixture(t *testing.T) *sweepFixture {
 	t.Helper()
-	f, err := newSweepFixture(t.Context(), t.TempDir())
+	f, err := sharedSweepFixture()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +287,8 @@ func moveIDs(ctx context.Context, d *sql.DB) error {
 			stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET row_id = row_id + %d WHERE table_name = '%s'`, off, table))
 		}
 	}
-	stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET user_id = user_id + %d WHERE user_id IS NOT NULL`, offset["users"]))
+	stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET user_id = user_id + %d WHERE user_id IS NOT NULL`, offset["users"]),
+		fmt.Sprintf(`UPDATE change_log SET entry_id = entry_id + %d WHERE entry_id IS NOT NULL`, offset["library_entries"]))
 	// Row IDs inside JSON: an anime match's proposed season mapping.
 	stmts = append(stmts, fmt.Sprintf(`UPDATE matches SET proposal = json_set(proposal, '$.seasons', json((
 		SELECT json_group_array(json_set(value, '$.work_id', json_extract(value, '$.work_id') + %d))
@@ -307,6 +332,7 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 	}
 	rows.Close()
 	out := map[string]string{}
+	var buf []byte
 	for _, t := range tables {
 		rows, err := d.QueryContext(ctx, `SELECT * FROM "`+t+`" ORDER BY rowid`)
 		if err != nil {
@@ -334,7 +360,8 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 						return nil, err
 					}
 				}
-				fmt.Fprintf(h, "%q;", fmt.Sprint(v))
+				buf = appendValue(buf[:0], v)
+				h.Write(buf)
 			}
 			h.Write([]byte{'\n'})
 		}
@@ -344,14 +371,41 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 	return out, nil
 }
 
+// appendValue writes a column's value unambiguously: its kind, then its
+// length where it has one.
+func appendValue(b []byte, v any) []byte {
+	switch v := v.(type) {
+	case nil:
+		return append(b, 'n')
+	case int64:
+		return strconv.AppendInt(append(b, 'i'), v, 10)
+	case string:
+		b = strconv.AppendInt(append(b, 's'), int64(len(v)), 10)
+		return append(append(b, ':'), v...)
+	case []byte:
+		b = strconv.AppendInt(append(b, 'b'), int64(len(v)), 10)
+		return append(append(b, ':'), v...)
+	default:
+		return fmt.Appendf(b, "%T%q", v, fmt.Sprint(v))
+	}
+}
+
 func isTimeColumn(c string) bool {
 	return c == "at" || strings.HasSuffix(c, "_at") || c == "run_after"
 }
 
+// masked holds maskTimes' results: every copy of the fixture logs the
+// same rows, so each is decoded once per run rather than once per digest.
+var masked sync.Map // raw JSON → masked JSON
+
 // maskTimes is a logged row's JSON with its timestamps reduced to set or not.
 func maskTimes(v any) (any, error) {
+	raw := fmt.Sprint(v)
+	if m, ok := masked.Load(raw); ok {
+		return m, nil
+	}
 	var row map[string]any
-	if err := json.Unmarshal([]byte(fmt.Sprint(v)), &row); err != nil {
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
 		return nil, err
 	}
 	for c, x := range row {
@@ -360,7 +414,11 @@ func maskTimes(v any) (any, error) {
 		}
 	}
 	b, err := json.Marshal(row) // sorts the keys
-	return string(b), err
+	if err != nil {
+		return nil, err
+	}
+	masked.Store(raw, string(b))
+	return string(b), nil
 }
 
 func changed(a, b map[string]string) []string {
@@ -459,6 +517,11 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 }
 
 func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
+	return a.doIn("", method, path, body)
+}
+
+// doIn is do from a browser that asks for lang.
+func (a *sweepApp) doIn(lang, method, path, body string) *httptest.ResponseRecorder {
 	var r *http.Request
 	if method == http.MethodGet {
 		if body != "" {
@@ -471,6 +534,9 @@ func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	}
 	r.Header.Set(loginHeader, sweepAttacker)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if lang != "" {
+		r.Header.Set("Accept-Language", lang)
+	}
 	w := httptest.NewRecorder()
 	a.h.ServeHTTP(w, r)
 	return w

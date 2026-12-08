@@ -23,7 +23,7 @@ import (
 // (store.QueueImportMatches).
 type ImportedWork struct {
 	store.NewEntry
-	Hints        store.KeepHints
+	Hints        store.ImportHints
 	Notes        string
 	Passes       []ImportedPass
 	Plays        []store.PlayInput
@@ -111,7 +111,7 @@ func Add(ctx context.Context, s *store.Store, userID int64, w ImportedWork) (int
 // one go: the hints, source_ref and notes are there from the start, so
 // the entry's history shows no later edit.
 func insert(ctx context.Context, d *sql.DB, userID int64, w ImportedWork) (entryID, workID int64, err error) {
-	hints, err := json.Marshal(map[string]store.KeepHints{"keep": w.Hints})
+	hints, err := json.Marshal(map[string]store.ImportHints{"keep": w.Hints})
 	if err != nil {
 		return 0, 0, err
 	}

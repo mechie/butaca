@@ -2,7 +2,7 @@
 {{$f := .Form}}{{$types := index $f "type"}}{{$d := .Data}}
 <form method="get" action="/library" class="filters" id="library-form">
   <label class="search">{{icon "search"}}
-    <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}" enterkeyhint="search"></label>
+    <input type="search" name="q" value="{{$f.Get "q"}}" placeholder="{{t "library.search"}}" aria-label="{{t "library.search"}}" enterkeyhint="search" data-live="library-count library-sort library-active library-list"></label>
   {{with $d.Views}}
   <nav class="strip views" aria-label="{{t "views.title"}}">
     {{range .}}<a{{if .Current}} aria-current="page"{{end}} href="{{.URL}}">{{icon "bookmark"}}{{.Name}}</a>{{end}}
@@ -111,17 +111,18 @@
     </div>
     </div>
   </details>
-  <details class="menu sort-menu">
+  <details class="menu sort-menu" id="library-sort">
     <summary class="tool">{{icon "sort"}}{{t (printf "sort.%s" $d.Filter.Sort)}}{{if ne $d.Filter.Sort "type"}} {{if $d.Filter.Desc}}↓{{else}}↑{{end}}{{end}}</summary>
     <nav aria-label="{{t "library.sort"}}">
       {{range $d.Sorts}}<a href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{t (printf "sort.%s" .Sort)}}{{if ne .Sort "type"}} {{if .Desc}}↓{{else}}↑{{end}}{{end}}</a>{{end}}
     </nav>
   </details>
-  <span class="muted total">{{tn "library.count" $d.Count}}</span>
+  <span class="muted total" id="library-count">{{tn "library.count" $d.Count}}</span>
   </div>
   {{with $d.Filter.Sort}}{{if ne . "score"}}<input type="hidden" name="sort" value="{{.}}">{{end}}{{end}}
   {{with $f.Get "dir"}}<input type="hidden" name="dir" value="{{.}}">{{end}}
 </form>
+<div id="library-active">
 {{if or $d.Active $d.Query}}
 <div class="active">
   {{range $d.Active}}<a class="chip removable" href="{{.Remove}}" aria-label="{{t "library.remove_filter" .Label}}">{{.Label}}{{icon "close"}}</a>{{end}}
@@ -137,20 +138,26 @@
   {{else}}{{with $d.Current}}<a class="chip add" href="/views/{{pid .ID}}/delete">{{icon "trash"}}{{t "views.delete" .Name}}</a>{{end}}{{end}}
 </div>
 {{end}}
+</div>
+<div id="library-list">
 {{if $d.Count}}
+<div id="library-rows">
 {{range $d.Groups}}{{$g := .}}
-{{with .Type}}<h2 class="group">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{len $g.Rows}}</span></h2>{{end}}
+{{with .Type}}<h2 class="group" data-hook="group" data-key="{{.}}">{{t (printf "stats.type.%s" .)}} <span class="muted">· {{$g.Count}}</span></h2>{{end}}
 <ul class="rows">
   {{range $i, $r := .Rows}}
   <li class="row">
-    {{if $d.Ranked}}<span class="rank">{{add $i 1}}</span>{{end}}
+    {{if $d.Ranked}}<span class="rank">{{add $i $g.Start}}</span>{{end}}
     {{template "row_head" $r}}
-    {{if and (not $r.Score) (eq $r.Status "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
+    {{if and (not $r.Score) (eq (or $r.Status $d.Fixed) "done")}}<span class="trail rate-pill">{{t "home.rate"}}</span>{{end}}
   </li>
   {{end}}
 </ul>
 {{end}}
+{{template "grow" $d.Grow}}
+</div>
 {{else if or $d.Active $d.Query}}{{template "empty" dict "Art" "no_results" "Text" (t "library.none") "URL" "/library" "Action" (t "action.clear")}}
 {{else}}{{template "empty" dict "Icon" "library" "Text" (t "library.empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
+</div>
 {{end}}

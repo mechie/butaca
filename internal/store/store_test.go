@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -24,6 +25,17 @@ func must[T any](t *testing.T) func(T, error) T {
 		}
 		return v
 	}
+}
+
+// trashOf is everything in the user's Trash.
+func trashOf(t *testing.T, s *Store, ctx context.Context, userID int64) []TrashItem {
+	t.Helper()
+	items, n, err := s.Trash(ctx, userID, Window{})
+	check(t, err)
+	if n != len(items) {
+		t.Fatalf("Trash counts %d, lists %d", n, len(items))
+	}
+	return items
 }
 
 func check(t *testing.T, err error) {
@@ -295,7 +307,7 @@ func TestAliasesAndMerge(t *testing.T) {
 	if got := personNames(must[Pass](t)(s.Pass(ctx, u, p3)).Companions); !slices.Equal(got, []string{"Jordan"}) {
 		t.Errorf("old name resolved to %v", got)
 	}
-	trash := must[[]TrashItem](t)(s.Trash(ctx, u))
+	trash := trashOf(t, s, ctx, u)
 	if len(trash) != 1 || trash[0].Kind != "person" || trash[0].Detail != "Jordan" {
 		t.Errorf("trash %+v", trash)
 	}
@@ -448,7 +460,7 @@ func TestTrashAndRestore(t *testing.T) {
 	if got := must[[]Row](t)(s.Library(ctx, u, Filter{})); len(got) != 0 {
 		t.Errorf("trashed entry listed: %v", rowTitles(got))
 	}
-	trash := must[[]TrashItem](t)(s.Trash(ctx, u))
+	trash := trashOf(t, s, ctx, u)
 	if len(trash) != 1 || trash[0].Kind != "entry" || trash[0].Label != "Northbound" {
 		t.Fatalf("trash %+v", trash)
 	}
@@ -487,7 +499,7 @@ func TestTrashOrderWithinASecond(t *testing.T) {
 		check(t, err)
 	}
 	var got []item
-	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, u)) {
+	for _, it := range trashOf(t, s, ctx, u) {
 		got = append(got, item{kind: it.Kind, id: it.ID})
 	}
 	var want []item

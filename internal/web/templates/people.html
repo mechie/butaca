@@ -1,12 +1,18 @@
-{{define "action"}}<a class="button small header-action" href="/people/new" data-sheet>{{icon "plus"}}<span>{{t "people.new_person"}}</span></a>{{end}}
+{{define "action"}}{{if or .Data.Grow.Total .Data.Query}}<a class="button small header-action" href="/people/new" data-sheet>{{icon "plus"}}<span>{{t "people.new_person"}}</span></a>{{end}}{{end}}
 
 {{define "content"}}
-{{if .Data.People}}
+{{$d := .Data}}
+{{if or $d.Grow.Total $d.Query}}
+{{template "list_search" dict "Action" "/people" "Q" $d.Query "Label" (t "people.search") "Live" "people-list"}}
+<div id="people-list">
+{{if $d.Grow.Total}}<p class="muted list-count">{{tn "people.count" $d.Grow.Total}}</p>{{end}}
+{{if $d.Grow.Total}}
+<div id="people-rows">
 <ul class="rows">
-  {{range .Data.People}}
+  {{range $d.People}}
   <li class="row">
     {{template "avatar" dict "ID" .ID "Name" .Name}}
-    <a class="title" href="/people/{{pid .ID}}">{{.Name}}</a>
+    <a class="title" data-hook="title" href="/people/{{pid .ID}}">{{.Name}}</a>
     <span class="meta">
       {{with .Aliases}}{{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}
       {{tn "people.recommended" .Recommended}} · {{tn "people.together" .Together}}
@@ -14,6 +20,11 @@
   </li>
   {{end}}
 </ul>
+{{template "grow" $d.Grow}}
+</div>
+{{else}}{{template "empty" dict "Text" (t "list.none")}}
+{{end}}
+</div>
 {{else}}{{template "empty" dict "Icon" "people" "Text" (t "people.empty") "URL" "/people/new" "Action" (t "people.new_person")}}
 {{end}}
 {{end}}

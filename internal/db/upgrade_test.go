@@ -49,7 +49,13 @@ var upgradeNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 // upgradeChanges are the changes a later migration makes on purpose to
 // rows an older fixture's export holds, keyed "vNNNN table.column" (the
 // fixture's version) or "vNNNN table" (whole rows gone), with why.
-var upgradeChanges = map[string]string{}
+var upgradeChanges = map[string]string{
+	"v0017 works.title": seasonTitles, "v0018 works.title": seasonTitles, "v0019 works.title": seasonTitles,
+	"v0020 works.title": seasonTitles, "v0021 works.title": seasonTitles, "v0022 works.title": seasonTitles,
+	"v0023 works.title": seasonTitles, "v0024 works.title": seasonTitles,
+}
+
+const seasonTitles = `0025: AniList seasons named "Season N: <romaji>" keep the romaji`
 
 // upgradeShrinks are tables a later migration empties or thins on
 // purpose, keyed "vNNNN table", with why.

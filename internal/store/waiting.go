@@ -34,7 +34,7 @@ func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date) (Wa
 			w.Inbox++
 		}
 	}
-	shows, err := s.NewSeasons(ctx, userID, today)
+	shows, err := s.seasonNews(ctx, userID, today)
 	if err != nil {
 		return w, err
 	}

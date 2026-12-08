@@ -26,13 +26,13 @@ func TestShareTarget(t *testing.T) {
 	if n := s.count(addForm + ` input[name=type][value=board_game]:checked`); n != 1 {
 		t.Error("board game isn't picked")
 	}
-	if got := s.attr(`p.shared-link a`, "href"); got != bgg {
+	if got := s.attr(`[data-hook=shared-link] a`, "href"); got != bgg {
 		t.Errorf("shared link %q", got)
 	}
 	s.typeIn(addForm+` input[name=people]`, "Alex")
 	s.tapToLoad(addForm + ` button[name=then][value=backlog]`)
 	s.entryID()
-	s.wantContains("header.item .tags-row", "Backlog")
+	s.wantContains("[data-hook=badges]", "Backlog")
 	s.wantContains("main", "Alex")
 
 	// A provider's link with that provider not configured: its type and

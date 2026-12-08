@@ -2,11 +2,15 @@ package provider
 
 import "context"
 
+// RefID means a reference is the source's own ID, ready for Fetch.
+const RefID = "id"
+
 // Kinds of reference a Resolver understands, besides a source's own ID.
 const (
 	RefSlug  = "slug"  // the source's own web page slug, e.g. hardcover.app/books/<slug>
 	RefIMDb  = "imdb"  // an IMDb title ID, tt…
 	RefSteam = "steam" // a Steam app ID
+	RefAnime = "anime" // an AniList anime ID, which may be a show or a film
 )
 
 // A Resolver is a Source that can find a work by another reference to

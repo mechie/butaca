@@ -216,7 +216,7 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	passYear, gameYear := "", ""
 	args := []any{userID}
 	if year != 0 {
-		passYear = ` AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)`
+		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)`
 		args = append(args, year)
 	}
 	args = append(args, userID)
@@ -258,7 +258,7 @@ func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts
 	if year != 0 {
 		args = append(args, year)
 		items = `SELECT round(avg(p.score)) AS score FROM v_passes p
-		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)
+		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
 		GROUP BY p.entry_id, p.season_work_id`
 		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
 	}

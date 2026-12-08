@@ -36,10 +36,10 @@ const (
 // MatchStatuses in the order the review page counts them.
 var MatchStatuses = []string{MatchPending, MatchReview, MatchAccepted, MatchKeptCustom, MatchFailed}
 
-// KeepHints is what an import knew that helps matching: what a Keep
-// line said (works.metadata.keep), or an AntennaPod feed
-// (works.metadata.antennapod).
-type KeepHints struct {
+// ImportHints is what helps matching a work: what an import knew (a
+// Keep line, works.metadata.keep; an AntennaPod feed,
+// works.metadata.antennapod), or that a TMDB work is anime.
+type ImportHints struct {
 	Key         string   `json:"key,omitempty"`
 	AltTitles   []string `json:"alt_titles,omitempty"`
 	Year        int      `json:"year,omitempty"`
@@ -68,6 +68,8 @@ type MatchCandidate struct {
 	OriginalTitle string     `json:"original_title,omitempty"`
 	ReleaseDate   fuzzy.Date `json:"release_date,omitempty"`
 	Hint          string     `json:"hint,omitempty"`
+	Format        string     `json:"format,omitempty"`   // provider.Candidate.Format
+	Episodes      int        `json:"episodes,omitempty"` // provider.Candidate.Episodes
 	Overview      string     `json:"overview,omitempty"`
 	CoverURL      string     `json:"cover_url,omitempty"`
 	URL           string     `json:"url,omitempty"` // provider.Candidate.URL
@@ -82,7 +84,7 @@ type Match struct {
 	Title      string // the work's title now
 	Release    fuzzy.Date
 	Status     string
-	Hints      KeepHints
+	Hints      ImportHints
 	Candidates []MatchCandidate
 	Score      float64
 	Source     string
@@ -91,7 +93,8 @@ type Match struct {
 	IntoWorkID int64
 	Error      string
 	// FirstSeen is the earliest year the user consumed the work (passes
-	// and activity); 0 if never. A work can't be released much later.
+	// and activity, trashed entries too); 0 if never. A work can't be
+	// released much later.
 	FirstSeen int
 	// Proposal is an anime show's picked AniList entry and season
 	// mapping (anime_match.go); nil if none.
@@ -197,10 +200,12 @@ func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error)
 	return m, notFound(err)
 }
 
-// Matches returns the user's match rows with this status, oldest first.
-func (s *Store) Matches(ctx context.Context, userID int64, status string, limit int) ([]Match, error) {
-	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id LIMIT ?`,
-		userID, status, limit)
+// Matches returns the user's match rows with this status, oldest first:
+// the window w of them.
+func (s *Store) Matches(ctx context.Context, userID int64, status string, w Window) ([]Match, error) {
+	limit, args := w.sql()
+	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
+		append([]any{userID, status}, args...)...)
 }
 
 // MatchCounts counts the user's match rows by status.

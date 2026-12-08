@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -155,17 +154,29 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
 	f := s.libraryFilter(q)
+	counts, err := s.store.LibraryCounts(ctx, u, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	// The filter sheet's "Show N titles", as the filters change.
+	if q.Get("count") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(reqCtx(ctx).printer.N("library.show", total))) // #nosec G705 -- plain text from the catalog and a number
+		return
+	}
+	g := s.growing(q)
+	f.Window = g.window()
 	rows, err := s.store.Library(ctx, u, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// The filter sheet's "Show N titles", as the filters change.
-	if q.Get("count") == "1" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte(reqCtx(ctx).printer.N("library.show", len(rows)))) // #nosec G705 -- plain text from the catalog and a number
-		return
-	}
+	g = s.grown(g, total, "/library", libraryParams(q))
 	saved, err := s.store.SavedViews(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -206,12 +217,47 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := s.activeFilters(r, q, people, tags)
-	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: map[string]any{
-		"Groups": groupRows(rows, f.Sort == "type"), "Count": len(rows), "Ranked": f.Sort == "score" && f.Desc,
-		"Filter": f, "Types": store.WorkTypes, "Statuses": append(slices.Clone(store.Statuses), "backlog"), "People": people,
-		"Tags": tags, "Formats": formats, "Platforms": platforms, "Cities": cities, "Completions": store.Completions,
-		"Sorts": sortLinks(q, f), "Active": active, "Views": views, "Current": current, "Query": query,
+	// A filter on one status says it for every row.
+	fixed := ""
+	if len(f.Statuses) == 1 && slices.Contains(store.Statuses, f.Statuses[0]) {
+		fixed = f.Statuses[0]
+		for i := range rows {
+			rows[i].Status = ""
+		}
+	}
+	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
+		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
+		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
+		Tags: tags, Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
+}
+
+// libraryData is the library: its rows by group, the filter and what it
+// can be set to, the sorts and the saved views (Current, the one shown).
+type libraryData struct {
+	Groups                                  []rowGroup
+	Count                                   int
+	Grow                                    growth
+	Ranked                                  bool
+	Fixed                                   string // the one status filtered on, which rows then leave out
+	Filter                                  store.Filter
+	Types, Statuses                         []string
+	People                                  []store.PersonSummary
+	Tags                                    []store.Tag
+	Formats, Platforms, Cities, Completions []string
+	Sorts                                   []sortLink
+	Active                                  []activeFilter
+	Views                                   []savedView
+	Current                                 *savedView
+	Query                                   string
+}
+
+type backlogData struct {
+	Rows   []store.Row
+	Type   string
+	Counts []store.TypeCount
+	Total  int
 }
 
 // libraryParams keeps the library's own parameters of q.
@@ -225,20 +271,25 @@ func libraryParams(q url.Values) url.Values {
 	return out
 }
 
-// rowGroup is a run of library rows: all of them, or one type's.
+// rowGroup is a run of library rows: all of them, or one type's, with
+// how many the type has in all. The first row is the library's Start-th.
 type rowGroup struct {
-	Type string // "" when not grouped
-	Rows []store.Row
+	Type  string // "" when not grouped
+	Rows  []store.Row
+	Count int
+	Start int
 }
 
-func groupRows(rows []store.Row, byType bool) []rowGroup {
+// groupRows splits rows by type when asked, counting each type as
+// counts does; the first row is the library's from+1-th.
+func groupRows(rows []store.Row, byType bool, counts map[string]int, from int) []rowGroup {
 	if !byType {
-		return []rowGroup{{Rows: rows}}
+		return []rowGroup{{Rows: rows, Start: from + 1}}
 	}
 	var out []rowGroup
 	for _, r := range rows {
 		if len(out) == 0 || out[len(out)-1].Type != r.Type {
-			out = append(out, rowGroup{Type: r.Type})
+			out = append(out, rowGroup{Type: r.Type, Count: counts[r.Type]})
 		}
 		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
 	}
@@ -377,16 +428,16 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 	}
 	query := s.viewQuery(q)
 	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
-		var v *store.ValidationError
-		if !errors.As(err, &v) {
-			s.fail(w, r, err)
-			return
-		}
-		s.render(w, r, http.StatusUnprocessableEntity, "message", "library", "views.title",
-			map[string]any{"Message": v.Msg, "Back": "/library?" + query})
+		s.formError(w, r, err, "view_save", &page{Nav: "library", Data: viewSaveData{Query: query, Back: "/library?" + query}})
 		return
 	}
 	seeOther(w, r, "/library?"+query)
+}
+
+// viewSaveData is the page of the form that saves the library's Query
+// as a view, shown when saving it was refused.
+type viewSaveData struct {
+	Query, Back string
 }
 
 func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {
@@ -456,7 +507,7 @@ func (s *server) backlog(w http.ResponseWriter, r *http.Request) {
 			return cmp.Compare(slices.Index(store.WorkTypes, a.Type), slices.Index(store.WorkTypes, b.Type))
 		})
 	}
-	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", map[string]any{
-		"Rows": rows, "Type": typ, "Counts": counts, "Total": total,
+	s.render(w, r, http.StatusOK, "backlog", "backlog", "backlog.title", backlogData{
+		Rows: rows, Type: typ, Counts: counts, Total: total,
 	})
 }

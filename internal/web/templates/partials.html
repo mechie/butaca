@@ -1,20 +1,22 @@
 {{/* A library row's head: its cover, its title linked to the item, and
-a meta line with type, year and status; its score, if any, trails. */}}
+a meta line with type, status and year (last, so a narrow screen cuts
+it first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
-{{with .Score}}<span class="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+{{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
 {{end}}
 
 {{define "row_lead"}}
 {{template "thumb" dict "Cover" .CoverPath "Type" .Type "Title" .Title}}
 <span class="row-main">
-<a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
-<span class="meta">
-  {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}{{with .ReleaseYear}} · {{.}}{{end}}
+<a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+<span class="meta" data-hook="meta">
+  {{with .SeriesNumber}}{{t "collections.number" .}}{{else}}{{typ .Type}}{{end}}
   {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
   {{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
   {{if .SeasonProgress}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
+  {{with .ReleaseYear}} · {{.}}{{end}}
 </span>
 </span>
 {{end}}
@@ -34,7 +36,7 @@ dict: Cover, Type, Title (picks the ticket's shade) */}}
 {{/* A cover that isn't there: a blank ticket with the type's glyph and
 a dot in its colour. dict: Class (the cover's own: thumb, cover…), Type,
 Title (picks the shade) */}}
-{{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
+{{define "ph"}}<span class="{{.Class}} ph c-{{.Type}} v{{shade .Title}}" data-hook="placeholder" aria-hidden="true">{{typeIcon .Type}}<i></i></span>{{end}}
 
 {{/* A search result's picture over its placeholder, which shows when the
    picture can't be had (/add/thumb then sends a transparent one), or just
@@ -60,19 +62,38 @@ Title (picks the shade) */}}
 {{define "collection_row"}}
 <li class="row">
   {{with .Covers}}{{template "hand" .}}{{end}}
-  <span class="row-main"><a class="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta">{{template "collection_meta" .}}</span></span>
+  <span class="row-main"><a class="title" data-hook="title" href="/collections/{{pid .ID}}">{{.Name}}</a><span class="meta" data-hook="meta">{{template "collection_meta" .}}</span></span>
 </li>
 {{end}}
 
 {{/* A page or a whole list with nothing in it: an illustration or an
 icon, one sentence and, where there is one, the way on. dict: Art (an
-art_ template's name, less the prefix) or Icon, Text; URL and Action. */}}
+art_ template's name, less the prefix) or Icon (neither: a search that
+found nothing), Text; URL and Action. */}}
 {{define "empty"}}
 <div class="empty">
-  {{if .Art}}{{template "art" .Art}}{{else}}<span class="empty-icon">{{icon .Icon}}</span>{{end}}
+  {{if .Art}}{{template "art" .Art}}{{else if .Icon}}<span class="empty-icon">{{icon .Icon}}</span>{{end}}
   <h2>{{.Text}}</h2>
   {{with .URL}}<a class="button primary" href="{{.}}">{{$.Action}}</a>{{end}}
 </div>
+{{end}}
+
+{{/* The end of a list that grows as it's scrolled (decision "Long lists
+grow as you scroll"), while rows are left to show: a link to the page
+with more, which app.js follows by itself well before it comes into
+view. In an element with an id, after the list. dict: a growth. */}}
+{{define "grow"}}{{with .More}}
+<p class="grow"><a class="button" href="{{.}}" data-grow="{{$.Shown}}" data-hook="grow">{{t "list.more"}}</a></p>
+{{end}}{{end}}
+
+{{/* A long list's search, on the server, redrawing Live (ids) as it's
+typed. dict: Action, Q, Label, Live; Show (the inbox tab). */}}
+{{define "list_search"}}
+<form method="get" action="{{.Action}}" class="list-search" role="search">
+  {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  <label class="search">{{icon "search"}}
+    <input type="search" name="q" value="{{.Q}}" placeholder="{{.Label}}" aria-label="{{.Label}}" enterkeyhint="search" data-live="{{.Live}}"></label>
+</form>
 {{end}}
 
 {{/* A page named after one thing (a person, a collection): the link
@@ -87,6 +108,45 @@ back to its list over its name. dict: URL, Label, Name. */}}
 {{/* The heading of a page below an entry's: back to it, and the page's
    title. Takes the page, whose Data has the Entry. */}}
 {{define "entry_heading"}}{{template "named_heading" dict "URL" (printf "/entries/%s" (pid .Data.Entry.ID)) "Label" .Data.Entry.Work.Shown "Name" .Title}}{{end}}
+
+{{/* A board game play's fields, on the play sheet and on its page. A
+   form sent back shows what was sent; a new one starts on today, with
+   whoever played last. Takes the page, whose Data has Outcomes and
+   Players. */}}
+{{define "play_fields"}}{{$f := .Form}}{{$field := .Field}}
+      <div class="extras">
+        <label class="field-chip{{if eq $field "date"}} invalid{{end}}">{{icon "calendar"}}<span class="sr">{{t "plays.date"}}</span>
+          <input type="date" name="date" value="{{if $f}}{{$f.Get "date"}}{{else}}{{.Today}}{{end}}"></label>
+      </div>
+      <fieldset class="chips{{if eq $field "outcome"}} invalid{{end}}">
+        <legend>{{t "plays.how"}}</legend>
+        {{range $i, $o := .Data.Outcomes}}<label class="chip"><input type="radio" name="outcome" value="{{$o}}" required{{if $f}}{{if eq $o ($f.Get "outcome")}} checked{{end}}{{else if eq $i 0}} checked{{end}}><span>{{t (printf "outcome.%s" $o)}}</span></label>{{end}}
+      </fieldset>
+      <fieldset class="players">
+        <legend>{{t "plays.players"}}</legend>
+        <div class="player">
+          <label class="who"><input type="checkbox" name="played" value="1"{{if or (not $f) (eq ($f.Get "played") "1")}} checked{{end}}>{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}<span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
+          <label class="won"><input type="checkbox" name="won" value="1"{{if eq ($f.Get "won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}</span></label>
+        </div>
+        {{range .Data.Players}}
+        <div class="player">
+          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if $f}}{{if inList .Name (index $f "player")}} checked{{end}}{{else if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
+          <label class="won"><input type="checkbox" name="winner" value="{{.Name}}"{{if inList .Name (index $f "winner")}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
+        </div>
+        {{end}}
+        <div class="player new">
+          <label class="who">{{icon "plus"}}<span class="sr">{{t "plays.someone_else"}}</span>
+            <input name="players" value="{{$f.Get "players"}}" list="people" data-people="played" autocomplete="off" placeholder="{{t "plays.someone_else"}}"></label>
+          <label class="won"><input type="checkbox" name="others_won" value="1"{{if eq ($f.Get "others_won") "1"}} checked{{end}}><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{t "plays.someone_else"}}</span></span></label>
+        </div>
+      </fieldset>
+      <div class="pair">
+        <label{{if eq $field "my_score"}} class="invalid"{{end}}><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
+          <input name="my_score" value="{{$f.Get "my_score"}}" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
+        <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
+          <input name="notes" value="{{$f.Get "notes"}}" maxlength="{{maxNotes}}" autocomplete="off"></label>
+      </div>
+{{end}}
 
 {{/* A fuzzy date input: year, optional month, optional day.
 dict: Name, Label, Form, Page */}}
@@ -180,7 +240,7 @@ type colours only stand for types; every chart has its numbers in text. */}}
 {{/* The switch at the top of Stats: a year, with the others to pick
 from, or All time. A statsSwitch. */}}
 {{define "stats_switch"}}
-<div class="seg stats-switch">
+<div class="seg stats-switch" data-hook="stats-switch">
   <details class="menu sort-menu year-pick" data-hook="year-pick">
     <summary{{if .Year}} class="on"{{end}}>{{.Shown}}{{icon "down"}}</summary>
     <nav aria-label="{{t "stats.pick_year"}}">
@@ -238,16 +298,19 @@ is the way without JavaScript. dict or page data: Pending, Again. */}}
 
 {{/* A search result's provider, linked to its page there when it has one. */}}
 {{define "result_source"}}{{$name := t (printf "provider.%s" .Source)}}{{if .Page}}<a href="{{.Page}}" target="_blank" rel="noreferrer" aria-label="{{t "entry.on_source" $name}}">{{$name}}</a>{{else}}{{$name}}{{end}}{{end}}
+{{/* What a search result says about itself (an anime's format and
+   episodes, an author…), each part followed by a separator. */}}
+{{define "hint"}}{{with .Format}}{{animeFormat .}} · {{end}}{{with .Episodes}}{{tn "anime.episodes" .}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{end}}
 {{/* A search result's preview at the top of its sheet: picture, title,
    what else is known and its overview. */}}
 {{define "result_head"}}<div class="sheet-head">
   {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
   <div>
     <h2>{{.Title}}</h2>
-    <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{with .Hint}}{{.}} · {{end}}{{template "result_source" .}}</p>
+    <p class="meta">{{with .ReleaseDate}}{{.Year}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{template "hint" .}}{{template "result_source" .}}</p>
   </div>
 </div>
-{{with .Overview}}<p class="overview">{{.}}</p>{{end}}{{end}}
+{{with .Overview}}<p class="overview" data-hook="overview">{{.}}</p>{{end}}{{end}}
 
 {{/* The sheet that adds a title found elsewhere, on Add's search results
    and on a shared collection's works not in the library: its cover, what
@@ -312,14 +375,17 @@ poster Type and Title, for a circle ID and Name. */}}
 
 {{/* A person's avatar: their photo, else their initial on a colour of
 their own. dict: ID, Name, and Class (big). */}}
-{{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}} av-{{hue .ID}}" data-i="{{initial .Name}}" aria-hidden="true">
-{{- with photo .ID}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}</span>{{end}}
+{{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}}{{with .ID}} av-{{hue .}}{{end}}" data-i="{{initial .Name}}" aria-hidden="true">
+{{- with .ID}}{{with photo .}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}{{end}}</span>{{end}}
+
+{{/* The 1–10 score buttons, the current score (an int) pressed. */}}
+{{define "score_buttons"}}{{$score := .}}{{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}{{end}}
 
 {{/* A person as a chip with their avatar: a link to their page. dict:
 ID (a person; 0 for the user with Self), Name, and for board games Self,
 Winner, Score. */}}
-{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}"><span class="avatar av-self" data-i="{{initial (t "plays.me")}}" aria-hidden="true"></span>{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
-{{- else}}<a class="person{{if .Winner}} winner{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
+{{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}" data-hook="{{if .Winner}}winner{{else}}person{{end}}">{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
+{{- else}}<a class="person{{if .Winner}} winner{{end}}" data-hook="{{if .Winner}}winner{{else}}person{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
 
 {{/* What the library already has that looks like the search: rows
    that open it. Page data with Local. */}}
@@ -332,7 +398,7 @@ Winner, Score. */}}
   <li class="row">
     {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
     <span class="row-main">
-      <a class="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <a class="title" data-hook="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
       <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate}} · {{.Year}}{{end}}</span>
     </span>
   </li>
@@ -354,3 +420,11 @@ Winner, Score. */}}
 {{end}}
 </div>
 {{end}}
+
+{{/* An ⓘ that opens what a screen would otherwise explain in place, as a
+   popover under its heading (in an .info-head). dict: Label (the ⓘ's),
+   Texts */}}
+{{define "info"}}<details class="info" data-hook="info">
+  <summary aria-label="{{.Label}}">{{icon "info"}}</summary>
+  <div class="pop">{{range .Texts}}<p>{{.}}</p>{{end}}</div>
+</details>{{end}}

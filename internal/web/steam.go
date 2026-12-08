@@ -155,7 +155,7 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	switch then {
 	case afterBacklog:
-		redirect(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
+		redirect(w, r, s.steamTabURL(r.PostForm))
 	default:
 		q := url.Values{"platform": {store.SteamPlatform}}
 		if h, err := s.store.SteamHours(ctx, u, entryID); err == nil && h > 0 {
@@ -181,5 +181,15 @@ func (s *server) steamIgnore(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, inboxURL(inboxFilter(r.PostForm.Get("show"))))
+	redirect(w, r, s.steamTabURL(r.PostForm))
+}
+
+// steamTabURL is the inbox tab a Steam game's form was sent from, as
+// long and searched as it was.
+func (s *server) steamTabURL(form url.Values) string {
+	q := url.Values{}
+	if f := inboxFilter(form.Get("show")); f != inboxAll {
+		q.Set("show", f)
+	}
+	return s.growURL("/inbox", q, form)
 }

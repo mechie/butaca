@@ -25,8 +25,8 @@
 <div class="to-go"><span class="muted">{{tn "rate.left" $q.Left}}</span>{{template "bar" (dict "N" (sub $q.Total $q.Left) "Max" $q.Total "Track" $q.Total "Class" "done-fill")}}</div>
 <article class="card rate-card">
   {{template "cover" dict "Class" "rate-cover" "Path" .CoverPath "Type" .Type "Title" .Title}}
-  <h2><a class="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
-  {{with .SeasonTitle}}<p class="season">{{.}}</p>{{end}}
+  <h2><a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a></h2>
+  {{with .SeasonTitle}}<p class="season">{{seasonTitle .}}</p>{{end}}
   <p class="meta">
     {{typ .Type}}{{with .ReleaseYear}} · {{.}}{{end}}
     {{with .Status}} · <span class="status status-{{.}}">{{status .}}</span>{{end}}
@@ -61,9 +61,8 @@
   <form method="post" action="/rate" id="rate-form" data-task>
     <input type="hidden" name="card" value="{{rateKey .Key}}">
     {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
-    {{$score := .Score}}
     <div class="score-buttons" role="group" aria-label="{{t "score.label"}}">
-      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+      {{template "score_buttons" .Score}}
     </div>
     <button class="skip" name="skip" value="1">{{t "rate.skip"}}</button>
   </form>

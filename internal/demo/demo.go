@@ -15,7 +15,10 @@ package demo
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -57,20 +60,42 @@ func (sd *seeder) covers(dir string) {
 			return err
 		})
 	}
-	for title, shape := range demoCovers {
+	// Drawing and shrinking the pictures is the slow part: done at once.
+	titles := slices.Sorted(maps.Keys(demoCovers))
+	names := make([]string, len(titles))
+	errs := make([]error, len(titles))
+	var wg sync.WaitGroup
+	for i, title := range titles {
+		wg.Go(func() { names[i], errs[i] = writeCover(dir, title, demoCovers[title]) })
+	}
+	wg.Wait()
+	for i, title := range titles {
 		sd.do("cover for "+title, func() error {
+			if errs[i] != nil {
+				return errs[i]
+			}
 			work, err := sd.coverWork(title)
 			if err != nil {
 				return err
 			}
-			name, err := writeCover(dir, title, shape)
-			if err != nil {
-				return err
-			}
-			_, err = sd.shared.SetCover(sd.ctx, work, name)
+			_, err = sd.shared.SetCover(sd.ctx, work, names[i])
 			return err
 		})
 	}
+	// Steam games' IGDB covers, as the sync downloads them.
+	sd.do("Steam covers", func() error {
+		todo, err := sd.s.SteamCoversToFetch(sd.ctx, sd.u)
+		for _, c := range todo {
+			if err != nil {
+				break
+			}
+			var name string
+			if name, err = writeCover(dir, strconv.FormatInt(c.AppID, 10), igdbCover); err == nil {
+				_, err = sd.s.SetSteamCover(sd.ctx, sd.u, c.AppID, name)
+			}
+		}
+		return err
+	})
 }
 
 // coverWork is the work a stand-in cover goes on: an entry's, else a

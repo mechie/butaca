@@ -79,6 +79,20 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
+// Help and version don't need a config, so a bad one doesn't hide them.
+func TestHelpWithBadConfig(t *testing.T) {
+	t.Setenv("BUTACA_LOG_LEVEL", "loud")
+	if code, _, _ := runCmd(t, "migrate"); code != 2 {
+		t.Fatalf("bad config accepted: exit %d", code)
+	}
+	if code, out, _ := runCmd(t, "version"); code != 0 || strings.TrimSpace(out) != version {
+		t.Errorf("version: exit %d, %q", code, out)
+	}
+	if code, out, _ := runCmd(t, "help"); code != 0 || out != usage {
+		t.Errorf("help: exit %d, %q", code, out)
+	}
+}
+
 func TestMigrateSnapshotSQL(t *testing.T) {
 	dataDir, backupDir := testEnv(t)
 

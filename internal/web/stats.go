@@ -117,6 +117,22 @@ func newStatsSwitch(vol store.Volume, year, today int) statsSwitch {
 	return sw
 }
 
+// statsAllData is Stats over all time. Today is the current year.
+type statsAllData struct {
+	Switch              statsSwitch
+	Today               int
+	Volume              store.Volume
+	YearBars            []yearBar
+	VolumeTypes         []string
+	FirstYear, LastYear int
+	Recommenders        []store.Recommender
+	RecommendMax        int
+	RecommendAverages   bool
+	MinRecommendScored  int
+	Stalled             []store.StalledPass
+	StalledAll          int
+}
+
 // statsAll is Stats over all time: totals, each year by type, how
 // recommendations went, and what has stalled.
 func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
@@ -152,12 +168,12 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		firstYear, lastYear = vol.Years[n-1].Year, vol.Years[0].Year
 	}
 
-	s.render(w, r, http.StatusOK, "stats_all", "stats", "stats.title", map[string]any{
-		"Switch": newStatsSwitch(vol, 0, today), "Today": today,
-		"Volume": vol, "YearBars": yearBars(vol.Years), "VolumeTypes": presentTypes(vol.Years),
-		"FirstYear": firstYear, "LastYear": lastYear,
-		"Recommenders": recs, "RecommendMax": recMax, "RecommendAverages": recAverages, "MinRecommendScored": minRecommendScored,
-		"Stalled": stalled, "StalledAll": stalledAll,
+	s.render(w, r, http.StatusOK, "stats_all", "stats", "stats.title", statsAllData{
+		Switch: newStatsSwitch(vol, 0, today), Today: today,
+		Volume: vol, YearBars: yearBars(vol.Years), VolumeTypes: presentTypes(vol.Years),
+		FirstYear: firstYear, LastYear: lastYear,
+		Recommenders: recs, RecommendMax: recMax, RecommendAverages: recAverages, MinRecommendScored: minRecommendScored,
+		Stalled: stalled, StalledAll: stalledAll,
 	})
 }
 
@@ -173,7 +189,7 @@ type topItems struct {
 // rows (sorted by type, best score first), using the year's ranking
 // where the type has one.
 func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
-	groups := groupRows(rows, true)
+	groups := groupRows(rows, true, nil, 0)
 	var out []topItems
 	for _, typ := range types {
 		t := topItems{Type: typ}
@@ -204,6 +220,31 @@ func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
 		out = append(out, t)
 	}
 	return out
+}
+
+// statsYearData is a year in review: how much, of what (ByType), the
+// best of each type (Top, with Ranks for the ranked), with whom, how
+// often again (Share), board games, and the spread of scores.
+type statsYearData struct {
+	Switch                      statsSwitch
+	Year                        int
+	SoFar                       bool // the year isn't over
+	Total, TotalDelta, DeltaAbs int
+	ChangeYear                  int // the year TotalDelta is from; 0 for none
+	ByType                      []store.TypeCount
+	MaxType                     int
+	Top                         []topItems
+	HasTop                      bool
+	Ranks                       map[int64]int
+	Companions                  []store.Companion
+	NewPeople                   []store.PersonRef
+	Share                       store.RepeatShare
+	Games                       store.BoardGames
+	GamesTop                    []store.GamePlays
+	Won, Decided                int
+	Finished, Scored            int
+	Spread                      []column
+	SpreadN, MinSpread          int
 }
 
 // statsYear is a year in review: /stats is this year's.
@@ -296,15 +337,15 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	if before.Total > 0 {
 		changeYear = year - 1
 	}
-	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", map[string]any{
-		"Switch": newStatsSwitch(vol, year, today), "Year": year, "SoFar": year == today,
-		"Total": this.Total, "TotalDelta": delta, "DeltaAbs": max(delta, -delta), "ChangeYear": changeYear,
-		"ByType": byType, "MaxType": maxType, "Top": top, "HasTop": hasTop, "Ranks": ranks,
-		"Companions": companions.People, "NewPeople": newPeople,
-		"Share": share,
-		"Games": games, "GamesTop": gamesTop,
-		"Won": games.Competitive.Wins + games.Coop.Wins, "Decided": games.Competitive.Decided + games.Coop.Decided,
-		"Finished": finished, "Scored": scored,
-		"Spread": spreadColumns(spread), "SpreadN": spreadN, "MinSpread": minSpreadScores,
+	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", statsYearData{
+		Switch: newStatsSwitch(vol, year, today), Year: year, SoFar: year == today,
+		Total: this.Total, TotalDelta: delta, DeltaAbs: max(delta, -delta), ChangeYear: changeYear,
+		ByType: byType, MaxType: maxType, Top: top, HasTop: hasTop, Ranks: ranks,
+		Companions: companions.People, NewPeople: newPeople,
+		Share: share,
+		Games: games, GamesTop: gamesTop,
+		Won: games.Competitive.Wins + games.Coop.Wins, Decided: games.Competitive.Decided + games.Coop.Decided,
+		Finished: finished, Scored: scored,
+		Spread: spreadColumns(spread), SpreadN: spreadN, MinSpread: minSpreadScores,
 	})
 }

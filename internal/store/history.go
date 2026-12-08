@@ -35,11 +35,11 @@ type FieldChange struct {
 	ref                  [2]string // a reference's row IDs, before and after
 }
 
-// historyChildren are the tables whose rows hang off an entry by their
-// entry_id; HistoryTables is every table an entry's history shows.
+// entryTables are the tables of an entry's own changes (change_log.entry_id)
+// that its history shows; HistoryTables adds its work's.
 var (
-	historyChildren = []string{"passes", "activity", "recommendations", "entry_tags", "plays"}
-	HistoryTables   = append([]string{"library_entries", "works", "pass_people"}, historyChildren...)
+	entryTables   = []string{"library_entries", "pass_people", "passes", "activity", "recommendations", "entry_tags", "plays"}
+	HistoryTables = append([]string{"works"}, entryTables...)
 )
 
 // History returns the change log of an entry: the entry itself, its work
@@ -71,21 +71,15 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 		l.Fields = diff(l.before, l.after)
 		l.Undoable = undoable(l.Table, l.Op)
 		return l, nil
-	}, `WITH my_passes AS (SELECT id FROM passes WHERE entry_id = ?2)
-		SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,
+	}, `SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,
 			coalesce(CASE c.table_name
 				WHEN 'pass_people' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 				WHEN 'entry_tags' THEN (SELECT name FROM tags WHERE id = coalesce(c.after ->> 'tag_id', c.before ->> 'tag_id'))
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE (c.user_id = ?1 AND (
-				(c.table_name = 'library_entries' AND c.row_id = ?2)
-				OR (c.table_name IN ('`+strings.Join(historyChildren, "', '")+`')
-					AND coalesce(c.after ->> 'entry_id', c.before ->> 'entry_id') = ?2)
-				OR (c.table_name = 'pass_people'
-					AND coalesce(c.after ->> 'pass_id', c.before ->> 'pass_id') IN (SELECT id FROM my_passes))))
-			OR (c.table_name = 'works' AND (c.row_id = ?3 OR c.row_id IN (SELECT id FROM works WHERE parent_id = ?3))
+		WHERE (c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
+			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
 					WHERE e.table_name = 'library_entries' AND e.row_id = ?2

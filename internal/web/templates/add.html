@@ -1,10 +1,10 @@
 {{define "content"}}
 {{$type := .Form.Get "type"}}{{$q := .Form.Get "q"}}{{$shared := .Form.Get "shared"}}{{$d := .Data}}
-{{with $shared}}<p class="shared-link"><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
+{{with $shared}}<p class="shared-link" data-hook="shared-link"><a class="link-chip" href="{{.}}" target="_blank" rel="noreferrer">{{.}}</a></p>{{end}}
 <form method="get" action="/add" class="add-search" data-local="/add/local">
   {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
   <fieldset>
-    <legend class="visually-hidden">{{t "add.type"}}</legend>
+    <legend class="sr">{{t "add.type"}}</legend>
     <div class="chips type-strip">
     {{range $d.Types}}<label class="chip c-{{.}}"><input type="radio" name="type" value="{{.}}" required{{if eq . $type}} checked{{end}}><span>{{typ .}}</span></label>{{end}}
     </div>
@@ -13,7 +13,7 @@
     {{icon "search"}}
     <input type="search" name="q" value="{{$q}}" placeholder="{{t "add.search"}}" aria-label="{{t "add.search"}}" autocomplete="off" enterkeyhint="search"{{if not $q}} autofocus{{end}}>
     {{with $d.Choices}}
-    <details class="menu source-pick"{{if not .Several}} hidden{{end}}>
+    <details class="menu source-pick" data-hook="source-pick"{{if not .Several}} hidden{{end}}>
       <summary>{{/* app.js keeps the label to what's ticked */}}<span class="first">{{with .First}}{{t (printf "provider.%s" .)}}{{end}}</span><span class="others"{{if not .Others}} hidden{{end}}>+{{.Others}}</span>{{icon "down"}}</summary>
       <fieldset class="pop">
         <legend class="label">{{t "add.source"}}</legend>
@@ -23,7 +23,7 @@
     {{end}}
     <button class="go" aria-label="{{t "action.search"}}">{{icon "chevron"}}</button>
   </div>
-  {{with $d.Choices}}{{range .Missing}}<p class="muted" data-for="{{.Type}}"{{if ne .Type $type}} hidden{{end}}>{{t "add.source_missing" (t (printf "provider.%s" .Source))}}</p>{{end}}{{end}}
+  {{with $d.Choices}}{{range .Missing}}<p class="muted" data-for="{{.Type}}"{{if ne .Type $type}} hidden{{end}}>{{t (or (and .Only "add.source_missing_only") "add.source_missing") (t (printf "provider.%s" .Source))}}</p>{{end}}{{end}}
 </form>
 
 {{template "add_local" $d}}
@@ -101,7 +101,7 @@
 {{define "result_row"}}{{with .R}}
 {{template "pic" dict "Src" .Thumb "Type" .Type "Title" .Title}}
 <span class="row-main">
-  {{if $.Href}}<a class="title" href="{{$.Href}}">{{else}}<span class="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
+  {{if $.Href}}<a class="title" data-hook="title" href="{{$.Href}}">{{else}}<span class="title" data-hook="title">{{end}}{{.Title}}{{with .ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}{{if $.Href}}</a>{{else}}</span>{{end}}
   {{with .Overview}}<span class="overview">{{.}}</span>{{end}}
 </span>
 {{if .EntryID}}<span class="trail pill good">{{t "add.in_library_pill"}}</span>{{end}}

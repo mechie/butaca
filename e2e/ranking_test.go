@@ -32,14 +32,14 @@ func TestYearRanking(t *testing.T) {
 	}
 	order := func(want ...string) {
 		t.Helper()
-		if got := s.texts(`ol[data-reorder] li.row a.title`); !slices.Equal(got, titlesOf(want...)) {
+		if got := s.texts(`ol[data-reorder] [data-hook=title]`); !slices.Equal(got, titlesOf(want...)) {
 			t.Errorf("ranking on %s: %q, want %q", s.path(), got, titlesOf(want...))
 		}
 		var places []string
 		for i := range want {
 			places = append(places, "#"+string(rune('1'+i)))
 		}
-		if got := s.texts(`ol[data-reorder] li.row .rank`); !slices.Equal(got, places) {
+		if got := s.texts(`ol[data-reorder] [data-hook=rank]`); !slices.Equal(got, places) {
 			t.Errorf("places on %s: %q, want %q", s.path(), got, places)
 		}
 	}
@@ -47,7 +47,7 @@ func TestYearRanking(t *testing.T) {
 	s.open("/stats")
 	s.tapToLoad(`#best a[href$="/rank/book"]`)
 	page := s.path()
-	if s.count(`ol[data-reorder] li.row`) != 0 {
+	if s.count(`ol[data-reorder] li[data-id]`) != 0 {
 		t.Fatal("a new ranking isn't empty")
 	}
 	// The unranked list is by score; adding puts each at the bottom.
@@ -58,7 +58,7 @@ func TestYearRanking(t *testing.T) {
 		}
 	}
 	order(a, c, b)
-	if s.count(`ul.unranked li.row`) != 0 {
+	if s.count(`[data-hook=unranked] li`) != 0 {
 		t.Error("ranked items are still listed as not ranked")
 	}
 
@@ -75,7 +75,7 @@ func TestYearRanking(t *testing.T) {
 
 	// Drag: the places follow the rows, and the new first row's top and
 	// up buttons are disabled once the server has taken the move.
-	if n := s.count(`ol[data-reorder] .handle`); n != 3 {
+	if n := s.count(`ol[data-reorder] [data-hook=handle]`); n != 3 {
 		t.Fatalf("%d drag handles, want 3", n)
 	}
 	saved := func(first string) {
@@ -96,14 +96,13 @@ func TestYearRanking(t *testing.T) {
 	s.tap(row(a) + ` [data-hook=row-menu] > summary`)
 	s.tapToLoad(`form[action="` + page + `/` + a + `/remove"] button`)
 	order(c, b)
-	if s.count(`ul.unranked `+row(a)) != 1 {
+	if s.count(`[data-hook=unranked] `+row(a)) != 1 {
 		t.Error("the removed item isn't listed as not ranked")
 	}
 
 	// The year's best book is the ranking's first.
 	s.tapToLoad(`header a[href$="#best"]`)
-	best := `#best .covers li:has(a[href="/entries/` + c + `"]) .sr`
-	if got, want := s.texts(best), []string{names[c] + ", #1"}; !slices.Equal(got, want) {
-		t.Errorf("year's best: %q, want %q", got, want)
+	if s.count(`#best li:has(a[href="/entries/`+c+`"]) [data-hook=top]`) != 1 {
+		t.Error("the year's best book has no trophy for leading its ranking")
 	}
 }

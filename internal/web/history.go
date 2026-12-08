@@ -28,6 +28,12 @@ type historyEvent struct {
 	Lines []historyLine
 }
 
+// historyData is an entry's history page.
+type historyData struct {
+	Entry store.Entry
+	Days  []historyDay
+}
+
 type historyDay struct {
 	Label  string
 	Events []historyEvent
@@ -301,7 +307,7 @@ func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "history", "", "history.title", map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)})
+	s.render(w, r, http.StatusOK, "history", "", "history.title", historyData{Entry: e, Days: historyDays(reqCtx(r.Context()).printer, s.today(r), changes)})
 }
 
 func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
@@ -322,10 +328,10 @@ func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, pr := changes[i], reqCtx(r.Context()).printer
-	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", map[string]any{
-		"Message": "confirm.undo", "Label": describeChange(pr, c).Text,
-		"Action": r.URL.Path, "Back": s.entryURL(id) + "/history",
-		"Button": "history.undo",
+	s.render(w, r, http.StatusOK, "confirm", "", "confirm.title", confirmData{
+		Message: "confirm.undo", Label: describeChange(pr, c).Text,
+		Action: r.URL.Path, Back: s.entryURL(id) + "/history",
+		Button: "history.undo",
 	})
 }
 
@@ -351,5 +357,5 @@ func (s *server) undoFailed(w http.ResponseWriter, r *http.Request, id int64, er
 		s.fail(w, r, err)
 		return
 	}
-	s.formError(w, r, err, "history", &page{Title: "history.title", Data: map[string]any{"Entry": e, "Days": historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
+	s.formError(w, r, err, "history", &page{Title: "history.title", Data: historyData{Entry: e, Days: historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
 }

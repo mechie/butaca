@@ -129,9 +129,10 @@ links, no API use. Beyond that:
   one request.
 - Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
   `uid = "<steam appid>"`; the old `category` field is deprecated. Batched:
-  `fields game,uid; where external_game_source = 1 &
+  `fields uid,game.id,game.cover.image_id; where external_game_source = 1 &
   uid = ("620","400",…); limit 500;` maps 500 app IDs in one request;
-  500 is IGDB's maximum `limit`. One row per mapped app; apps
+  500 is IGDB's maximum `limit`; the expanded `game` brings its cover's
+  `image_id` in the same request (no cover: `cover` left out). One row per mapped app; apps
   IGDB doesn't know (tools, redistributables, delisted games) are simply
   missing. A search returns several same-name games (Hades 2020 vs 1995),
   so candidates are ranked by year, platform and popularity. A game can have several Steam apps (editions, re-releases), so

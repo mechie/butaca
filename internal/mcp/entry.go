@@ -12,6 +12,12 @@ import (
 	"github.com/mechie/butaca/internal/db"
 )
 
+type entryRow struct {
+	EntryID, Title, Type, ReleaseYear, OriginalTitle, Status, Ongoing, Score string
+	PassCount, SeasonsTotal, SeasonsDone, InBacklog, Notes, Tags, WorkID     string
+	Added, CanonicalTitle                                                    string
+}
+
 func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
 		ID    json.RawMessage `json:"id"`
@@ -20,38 +26,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
 	}
-	var entryID int64
-	if len(a.ID) > 0 && string(a.ID) != "null" {
-		var err error
-		if entryID, err = l.idArg(a.ID); err != nil {
-			return "", err
-		}
-	}
-	type row struct {
-		EntryID, Title, Type, ReleaseYear, OriginalTitle, Status, Ongoing, Score string
-		PassCount, SeasonsTotal, SeasonsDone, InBacklog, Notes, Tags, WorkID     string
-		Added, CanonicalTitle                                                    string
-	}
-	cols := `l.entry_id, ` + l.title() + ` AS title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
-		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id,
-		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title`
-	var rows []row
-	var err error
-	switch t := strings.TrimSpace(a.Title); {
-	case entryID != 0:
-		rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
-	case t != "":
-		rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
-			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t)
-		if err == nil && len(rows) == 0 {
-			rows, err = scan[row](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
-				AND `+titleLike+`
-				ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t), likePattern(t))
-		}
-	default:
-		return "", errors.New("give id or title")
-	}
+	rows, err := l.findEntry(ctx, a.ID, a.Title)
 	if err != nil {
 		return "", err
 	}
@@ -59,54 +34,100 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	case len(rows) == 0:
 		return "", errors.New("no such entry; try search_library")
 	case len(rows) > 1:
-		var b strings.Builder
-		b.WriteString("Several entries match; call entry again with an id.\n")
-		out := make([][]string, 0, len(rows))
-		for _, r := range rows[:min(len(rows), 20)] {
-			out = append(out, []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear})
-		}
-		table(&b, []string{"entry", "title", "type", "released"}, out)
-		if len(rows) > 20 {
-			b.WriteString("More match; use a longer title.\n")
-		}
-		return b.String(), nil
+		return l.ambiguousEntries(rows), nil
 	}
 	e := rows[0]
-	id := e.EntryID
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s (%s", db.CellText(e.Title), e.Type)
-	if e.ReleaseYear != "" {
-		fmt.Fprintf(&b, ", %s", e.ReleaseYear)
-	}
-	fmt.Fprintf(&b, "), entry %s\n", l.shown(id))
-	line := func(k, v string) {
-		if v != "" {
-			fmt.Fprintf(&b, "%s: %s\n", k, db.CellText(v))
+	writeEntryHeader(&b, l, e)
+	for _, write := range []func(context.Context, *strings.Builder, entryRow) error{
+		l.writeRecommendations, l.writeCollections, l.writeActivity, l.writePlays, l.writePasses,
+	} {
+		if err := write(ctx, &b, e); err != nil {
+			return "", err
 		}
 	}
-	if e.CanonicalTitle != e.Title {
-		line("title in English", e.CanonicalTitle) // the canonical one, when another is shown
+	return b.String(), nil
+}
+
+func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title string) ([]entryRow, error) {
+	var entryID int64
+	if len(rawID) > 0 && string(rawID) != "null" {
+		var err error
+		if entryID, err = l.idArg(rawID); err != nil {
+			return nil, err
+		}
 	}
-	line("original title", e.OriginalTitle)
-	line("status", status(e.Status, e.Ongoing))
-	line("score", e.Score)
-	line("passes", e.PassCount)
+	cols := `l.entry_id, ` + l.title() + ` AS title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
+		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id,
+		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title`
+	switch t := strings.TrimSpace(title); {
+	case entryID != 0:
+		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
+	case t != "":
+		rows, err := scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+			AND (l.title = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value = ? COLLATE NOCASE))
+			ORDER BY l.entry_id LIMIT 21`, l.User.ID, t, t)
+		if err != nil || len(rows) > 0 {
+			return rows, err
+		}
+		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ?
+			AND `+titleLike+`
+			ORDER BY `+l.title()+` COLLATE NOCASE, l.entry_id LIMIT 21`, l.User.ID, likePattern(t), likePattern(t), likePattern(t))
+	}
+	return nil, errors.New("give id or title")
+}
+
+func (l *Library) ambiguousEntries(rows []entryRow) string {
+	var b strings.Builder
+	b.WriteString("Several entries match; call entry again with an id.\n")
+	out := make([][]string, 0, len(rows))
+	for _, r := range rows[:min(len(rows), 20)] {
+		out = append(out, []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear})
+	}
+	table(&b, []string{"entry", "title", "type", "released"}, out)
+	if len(rows) > 20 {
+		b.WriteString("More match; use a longer title.\n")
+	}
+	return b.String()
+}
+
+func writeField(b *strings.Builder, k, v string) {
+	if v != "" {
+		fmt.Fprintf(b, "%s: %s\n", k, db.CellText(v))
+	}
+}
+
+func writeEntryHeader(b *strings.Builder, l *Library, e entryRow) {
+	fmt.Fprintf(b, "%s (%s", db.CellText(e.Title), e.Type)
+	if e.ReleaseYear != "" {
+		fmt.Fprintf(b, ", %s", e.ReleaseYear)
+	}
+	fmt.Fprintf(b, "), entry %s\n", l.shown(e.EntryID))
+	if e.CanonicalTitle != e.Title {
+		writeField(b, "title in English", e.CanonicalTitle) // the canonical one, when another is shown
+	}
+	writeField(b, "original title", e.OriginalTitle)
+	writeField(b, "status", status(e.Status, e.Ongoing))
+	writeField(b, "score", e.Score)
+	writeField(b, "passes", e.PassCount)
 	if e.SeasonsTotal != "" && e.SeasonsTotal != "0" {
-		line("seasons done", e.SeasonsDone+" of "+e.SeasonsTotal)
+		writeField(b, "seasons done", e.SeasonsDone+" of "+e.SeasonsTotal)
 	}
 	if e.InBacklog == "1" {
-		line("in backlog", "yes")
+		writeField(b, "in backlog", "yes")
 	}
-	line("added", e.Added)
-	line("tags", e.Tags)
-	line("notes", cut(e.Notes, maxNotes))
+	writeField(b, "added", e.Added)
+	writeField(b, "tags", e.Tags)
+	writeField(b, "notes", cut(e.Notes, maxNotes))
+}
 
+func (l *Library) writeRecommendations(ctx context.Context, b *strings.Builder, e entryRow) error {
 	recs, err := scan[struct{ Name, Date, Note string }](ctx, l.DB, `
 		SELECT coalesce(pe.name, r.free_text, '?') AS name, r.date, r.note
 		FROM recommendations r LEFT JOIN people pe ON pe.id = r.person_id AND pe.deleted_at IS NULL
-		WHERE r.entry_id = ? AND r.deleted_at IS NULL ORDER BY r.id`, id)
+		WHERE r.entry_id = ? AND r.deleted_at IS NULL ORDER BY r.id`, e.EntryID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	var parts []string
 	for _, r := range recs {
@@ -122,37 +143,49 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		}
 		parts = append(parts, s)
 	}
-	line("recommended by", strings.Join(parts, ", "))
+	writeField(b, "recommended by", strings.Join(parts, ", "))
+	return nil
+}
 
+func (l *Library) writeCollections(ctx context.Context, b *strings.Builder, e entryRow) error {
 	colls, err := column(ctx, l.DB, `
 		SELECT c.name || ' (' || c.kind || ')'
 		FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
 		WHERE cw.work_id = ? AND c.deleted_at IS NULL AND (c.user_id = ? OR c.user_id IS NULL)
 		ORDER BY c.name, c.id`, e.WorkID, l.User.ID)
 	if err != nil {
-		return "", err
+		return err
 	}
-	line("collections", strings.Join(colls, ", "))
+	writeField(b, "collections", strings.Join(colls, ", "))
+	return nil
+}
 
+func (l *Library) writeActivity(ctx context.Context, b *strings.Builder, e entryRow) error {
 	acts, err := column(ctx, l.DB, `
 		SELECT DISTINCT date FROM activity
 		WHERE entry_id = ?1 AND deleted_at IS NULL AND (coalesce(note, '') <> '' OR year NOT IN (
 			SELECT year FROM v_entry_years WHERE entry_id = ?1 AND via IN ('started', 'finished', 'play')))
-		ORDER BY date`, id)
+		ORDER BY date`, e.EntryID)
 	if err != nil {
-		return "", err
+		return err
 	}
-	line("also counted in", strings.Join(acts, ", "))
+	writeField(b, "also counted in", strings.Join(acts, ", "))
+	return nil
+}
 
+func (l *Library) writePlays(ctx context.Context, b *strings.Builder, e entryRow) error {
 	plays, err := scan[struct{ Count, First, Last string }](ctx, l.DB,
-		`SELECT count(*) AS count, min(date) AS first, max(date) AS last FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, id)
+		`SELECT count(*) AS count, min(date) AS first, max(date) AS last FROM plays WHERE entry_id = ? AND deleted_at IS NULL`, e.EntryID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if p := plays[0]; p.Count != "0" {
-		line("plays", p.Count+" ("+span(p.First, p.Last)+")")
+		writeField(b, "plays", p.Count+" ("+span(p.First, p.Last)+")")
 	}
+	return nil
+}
 
+func (l *Library) writePasses(ctx context.Context, b *strings.Builder, e entryRow) error {
 	type pass struct {
 		ID, SortIndex, Status, Ongoing, IsRepeat, Started, Finished, Score string
 		Companions, Format, Platform, Completion, Hours, Progress          string
@@ -165,32 +198,30 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		  p.format, p.platform, p.completion, p.hours, p.progress, p.details, p.notes
 		FROM v_passes p LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.entry_id = ?
-		ORDER BY s.sort_index NULLS FIRST, coalesce(p.started, p.finished) NULLS LAST, p.id`, id)
-	if err != nil {
-		return "", err
+		ORDER BY s.sort_index NULLS FIRST, coalesce(p.started, p.finished) NULLS LAST, p.id`, e.EntryID)
+	if err != nil || len(passes) == 0 {
+		return err
 	}
-	if len(passes) > 0 {
-		out := make([][]string, len(passes))
-		for i, p := range passes {
-			st := status(p.Status, p.Ongoing)
-			if p.IsRepeat == "1" {
-				st += " (repeat)"
-			}
-			var det []string
-			for _, kv := range [][2]string{{"format", p.Format}, {"platform", p.Platform}, {"completion", p.Completion},
-				{"hours", p.Hours}, {"progress", p.Progress}} {
-				if kv[1] != "" {
-					det = append(det, kv[0]+"="+kv[1])
-				}
-			}
-			det = append(det, detailsText(p.Details)...)
-			out[i] = []string{l.shown(p.ID), p.SortIndex, st, p.Started, p.Finished, p.Score, p.Companions,
-				strings.Join(det, "; "), cut(p.Notes, maxNotes)}
+	out := make([][]string, len(passes))
+	for i, p := range passes {
+		st := status(p.Status, p.Ongoing)
+		if p.IsRepeat == "1" {
+			st += " (repeat)"
 		}
-		b.WriteString("passes:\n")
-		table(&b, []string{"pass", "season", "status", "started", "finished", "score", "with", "details", "notes"}, out)
+		var det []string
+		for _, kv := range [][2]string{{"format", p.Format}, {"platform", p.Platform}, {"completion", p.Completion},
+			{"hours", p.Hours}, {"progress", p.Progress}} {
+			if kv[1] != "" {
+				det = append(det, kv[0]+"="+kv[1])
+			}
+		}
+		det = append(det, detailsText(p.Details)...)
+		out[i] = []string{l.shown(p.ID), p.SortIndex, st, p.Started, p.Finished, p.Score, p.Companions,
+			strings.Join(det, "; "), cut(p.Notes, maxNotes)}
 	}
-	return b.String(), nil
+	b.WriteString("passes:\n")
+	table(b, []string{"pass", "season", "status", "started", "finished", "score", "with", "details", "notes"}, out)
+	return nil
 }
 
 // detailsText flattens a pass's details JSON (city, venue, performers)

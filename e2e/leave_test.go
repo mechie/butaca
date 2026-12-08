@@ -41,7 +41,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.set(`input[name=title]`, "Glass Orchard II")
 	s.tapToLoad(saveForm)
 	s.wantPlace("saved", here, home+1)
-	s.wantText("header.item h1", "Glass Orchard II")
+	s.wantText("h1", "Glass Orchard II")
 
 	edit()
 	s.tapToLoad(`main form a[data-leave]`)
@@ -56,7 +56,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.setDate("main", "finished", "2025", "6", "")
 	s.tapToLoad(saveForm)
 	s.wantPlace("fixed and saved", here, home+1)
-	s.wantText("article.pass .dates", "Watched May 2025 – Jun 2025")
+	s.wantText("article[id^=pass-] [data-hook=dates]", "Watched May 2025 – Jun 2025")
 
 	// Deleting a pass passes through its edit form and a question.
 	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
@@ -72,7 +72,7 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.typeIn(`input[name=tag]`, "cosy")
 	s.tapToLoad(`form[action="` + here + `/tags"] button`)
 	s.wantPlace("tagged", here, home+1)
-	s.wantContains(".tag", "cosy")
+	s.wantContains("[data-hook=tags]", "cosy")
 
 	s.tap(`[data-hook=item-menu] > summary`)
 	s.tapToLoad(`a[href="` + here + `/delete"]`)
@@ -110,7 +110,7 @@ func TestFormOffline(t *testing.T) {
 	s.set(`input[name=title]`, "Glass Orchard II")
 	step(s, "go offline", chromedp.Evaluate[bool](`(window.fetch = () => Promise.reject(new TypeError("offline")), true)`))
 	s.tap(saveForm)
-	s.eventually("the message", func(context.Context) bool { return s.count(`.toast[role=alert]`) == 1 })
+	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
 	if v := s.value(`input[name=title]`); v != "Glass Orchard II" {
 		t.Errorf("title %q", v)
 	}
@@ -144,18 +144,18 @@ func TestProviderMenu(t *testing.T) {
 	if s.count(`[data-key="tmdb:101"]`) != 1 {
 		t.Fatal("no result")
 	}
-	const label = ".source-pick > summary"
+	const label = "[data-hook=source-pick] > summary"
 	s.wantText(label, "TMDB")
 	s.tap(label)
 	s.tap(`input[name=src][value=anilist]`)
 	s.wantText(label, "TMDB +1")
 	s.tap("h1")
-	if s.count(".source-pick[open]") != 0 {
+	if s.count("[data-hook=source-pick][open]") != 0 {
 		t.Error("a tap elsewhere leaves the menu open")
 	}
 
-	s.tap(`.type-strip label:has(input[value=book]) span`)
-	if s.count(`.source-pick:not([hidden])`) != 0 || s.count(`.source-pick input:enabled`) != 1 || s.count(`.source-pick input[value=openlibrary]:enabled:checked`) != 1 {
+	s.tap(`form[action="/add"] label:has(input[name=type][value=book])`)
+	if s.count(`[data-hook=source-pick]:not([hidden])`) != 0 || s.count(`[data-hook=source-pick] input:enabled`) != 1 || s.count(`[data-hook=source-pick] input[value=openlibrary]:enabled:checked`) != 1 {
 		t.Error("books offer more than their one provider")
 	}
 	if s.count("[data-key]") != 0 {
@@ -164,6 +164,6 @@ func TestProviderMenu(t *testing.T) {
 	if s.count(`#by-hand input[name=type][value=book]:checked`) != 1 {
 		t.Error("adding by hand keeps the old type")
 	}
-	s.tap(`.type-strip label:has(input[value=show]) span`)
+	s.tap(`form[action="/add"] label:has(input[name=type][value=show])`)
 	s.wantText(label, "TMDB +1")
 }

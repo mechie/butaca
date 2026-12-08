@@ -128,12 +128,66 @@ type Filter struct {
 	Query        string
 	Sort         string // score, title, finished, added, year, type
 	Desc         bool
+	Window       Window // the rows to return; counts ignore it
 }
 
 var Sorts = []string{"score", "title", "finished", "year", "added", "type"}
 
-// Library returns the user's entries matching f.
+// hasPass is a condition on a v_library row l: one of its passes p matches cond.
+func hasPass(cond string) string {
+	return "EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND " + cond + ")"
+}
+
+// Library returns the user's entries matching f, f.Window of them.
 func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, error) {
+	where, args := libraryWhere(userID, f)
+	dir, nulls := "DESC", "NULLS LAST"
+	if !f.Desc {
+		dir = "ASC"
+	}
+	var order string
+	switch f.Sort {
+	case "title":
+		order = byTitle(ctx, "l") + " " + dir
+	case "finished":
+		order = "l.last_finished " + dir + " " + nulls
+	case "year":
+		order = "l.last_year " + dir + " " + nulls
+	case "added":
+		order = "l.added_at " + dir
+	case "type":
+		// Grouped in the types' own order, best first within each.
+		order = typeOrder("l.type") + ", l.score DESC NULLS LAST"
+	default:
+		order = "l.score " + dir + " " + nulls
+	}
+	limit, largs := f.Window.sql()
+	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + where +
+		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id` + limit
+	return queryList(ctx, s.DB, scanRow, q, append(args, largs...)...)
+}
+
+// LibraryCounts counts the user's entries matching f, by type.
+func (s *Store) LibraryCounts(ctx context.Context, userID int64, f Filter) (map[string]int, error) {
+	where, args := libraryWhere(userID, f)
+	type count struct {
+		typ string
+		n   int
+	}
+	rows, err := queryList(ctx, s.DB, func(r scanner) (count, error) {
+		var c count
+		return c, r.Scan(&c.typ, &c.n)
+	}, `SELECT l.type, count(*) FROM v_library l WHERE `+where+` GROUP BY l.type`, args...)
+	out := map[string]int{}
+	for _, c := range rows {
+		out[c.typ] = c.n
+	}
+	return out, err
+}
+
+// libraryWhere is the condition on v_library l picking the user's
+// entries that match f, and its arguments.
+func libraryWhere(userID int64, f Filter) (string, []any) {
 	where := []string{"l.user_id = ?"}
 	args := []any{userID}
 	add := func(cond string, a ...any) {
@@ -171,7 +225,7 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year BETWEEN ? AND ?)", yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 	}
 	if f.FinishedFrom != 0 || f.FinishedTo != 0 {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.finished_year BETWEEN ? AND ?)",
+		add(hasPass("p.finished_year BETWEEN ? AND ?"),
 			yearOr(f.FinishedFrom, 0), yearOr(f.FinishedTo, 9999))
 	}
 	if f.ScoreMin != 0 {
@@ -184,19 +238,19 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		add("l.score IS NULL AND l.pass_count > 0")
 	}
 	if f.Format != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.format = ? COLLATE NOCASE)", f.Format)
+		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
 	}
 	if f.Platform != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.platform = ? COLLATE NOCASE)", f.Platform)
+		add(hasPass("p.platform = ? COLLATE NOCASE"), f.Platform)
 	}
 	if f.HoursMin > 0 {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.hours >= ?)", f.HoursMin)
+		add(hasPass("p.hours >= ?"), f.HoursMin)
 	}
 	if slices.Contains(Completions, f.Completion) {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.completion = ?)", f.Completion)
+		add(hasPass("p.completion = ?"), f.Completion)
 	}
 	if f.City != "" {
-		add("EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.details ->> 'city' = ? COLLATE NOCASE)", f.City)
+		add(hasPass("p.details ->> 'city' = ? COLLATE NOCASE"), f.City)
 	}
 	if f.TagID != 0 {
 		add("EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = l.entry_id AND et.tag_id = ?)", f.TagID)
@@ -215,45 +269,22 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 		}
 	}
 	if f.HasNotes {
-		add("(l.notes IS NOT NULL OR EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.notes IS NOT NULL))")
+		add("(l.notes IS NOT NULL OR " + hasPass("p.notes IS NOT NULL") + ")")
 	}
 	if f.Repeated {
 		add("l.repeated")
 	}
 	if f.OpenSeasons {
-		add(`EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND p.season_work_id IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done'))`)
+		add(hasPass(`p.season_work_id IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done')`))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+		like := likeAny(q)
 		// Any of the work's titles, whatever the viewer's language.
 		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
 			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
 	}
-
-	dir, nulls := "DESC", "NULLS LAST"
-	if !f.Desc {
-		dir = "ASC"
-	}
-	var order string
-	switch f.Sort {
-	case "title":
-		order = byTitle(ctx, "l") + " " + dir
-	case "finished":
-		order = "l.last_finished " + dir + " " + nulls
-	case "year":
-		order = "l.last_year " + dir + " " + nulls
-	case "added":
-		order = "l.added_at " + dir
-	case "type":
-		// Grouped in the types' own order, best first within each.
-		order = typeOrder("l.type") + ", l.score DESC NULLS LAST"
-	default:
-		order = "l.score " + dir + " " + nulls
-	}
-	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id`
-	return queryList(ctx, s.DB, scanRow, q, args...)
+	return strings.Join(where, " AND "), args
 }
 
 // typeOrder is an ORDER BY term putting col's work types in WorkTypes order.

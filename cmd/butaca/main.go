@@ -25,12 +25,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "version":
+		fmt.Fprintln(stdout, version)
+		return 0
+	case "help", "-h", "-help", "--help":
+		fmt.Fprint(stdout, usage)
+		return 0
+	}
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "butaca:", err)
 		return 2
 	}
-	cmd, rest := args[0], args[1:]
 	// The server logs to stdout (the container log); other commands keep
 	// stdout for their output.
 	logOut := stderr
@@ -58,10 +66,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = exportCmd(ctx, cfg, rest, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx, cfg)
-	case "version":
-		fmt.Fprintln(stdout, version)
-	case "help", "-h", "-help", "--help":
-		fmt.Fprint(stdout, usage)
 	default:
 		fmt.Fprintf(stderr, "butaca: unknown command %q\n\n%s", cmd, usage)
 		return 2

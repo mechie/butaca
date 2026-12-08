@@ -22,17 +22,17 @@
 
 <h2>{{t "review.to_review"}}</h2>
 <div id="review-list">
-{{if .Data.Items}}
+{{if .Data.Grow.Total}}
 <ul class="rows" data-append>
   {{range .Data.Items}}
   <li class="row" data-key="{{pid .ID}}">
-    <a class="title" href="/review/{{pid .ID}}">{{.Title}}</a>
+    <a class="title" data-hook="title" href="/review/{{pid .ID}}">{{.Title}}</a>
     <span class="meta">{{typ .Type}} · {{if .Candidates}}{{t "review.best" .Percent}}{{else}}{{t "review.no_candidates"}}{{end}}</span>
   </li>
   {{end}}
 </ul>
 {{else}}{{template "empty" dict "Icon" "check" "Text" (t "review.empty")}}
 {{end}}
-{{if .Data.More}}<p class="muted">{{t "review.more"}}</p>{{end}}
+{{template "grow" .Data.Grow}}
 </div>
 {{end}}

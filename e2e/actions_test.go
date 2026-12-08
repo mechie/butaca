@@ -1,6 +1,9 @@
 package e2e
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // Selectors for an item page's top actions (the div after the header).
 const (
@@ -10,7 +13,7 @@ const (
 	logPast    = `#watches a[href$="/log?status=done"]`
 	topDone    = topActions + ` a[href^="/passes/"][href*="/finish?back="]`
 	repeatBox  = `input[type=checkbox][name=is_repeat]`
-	previous   = `p.previous-pass`
+	previous   = `[data-hook=previous-pass]`
 )
 
 // The item page offers what fits where the item stands, and a second
@@ -49,14 +52,15 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 		t.Errorf("the start sheet asks for a finish or score (%d)", n)
 	}
 	today := s.date("main", "started")
-	if s.count(`main fieldset.date[inert]`) != 1 {
+	if s.count(`main fieldset[inert]`) != 1 {
 		t.Error("with Today on, the picker can still be reached")
 	}
 	s.setDate("main", "started", "2020", "3", "")
-	if s.count(`main fieldset.date[inert]`) != 0 {
+	if s.count(`main fieldset[inert]`) != 0 {
 		t.Error("with Today off, the picker can't be reached")
 	}
 	s.tap(`main label:has(input[role=switch])`)
+	s.eventually("Today back on", func(context.Context) bool { return s.count(`main fieldset[inert]`) == 1 })
 	if got := s.date("main", "started"); got != today {
 		t.Errorf("Today back on: picker shows %v, want %v", got, today)
 	}
@@ -71,15 +75,15 @@ func TestActionsFollowStateAndRepeats(t *testing.T) {
 	if n := s.count(topActions + ` form[action$="/backlog"]`); n != 0 {
 		t.Errorf("in progress, still offers the backlog (%d)", n)
 	}
-	if n := s.count(`article.pass a[href*="/finish"]`); n != 0 {
+	if n := s.count(`article[id^=pass-] a[href*="/finish"]`); n != 0 {
 		t.Errorf("history repeats the top Done (%d)", n)
 	}
 	s.tap(topDone)
-	s.tapToLoad(`.sheet button[name=score][value="8"]`)
+	s.tapToLoad(`[role=dialog] button[name=score][value="8"]`)
 	if p := s.path(); p != here {
 		t.Errorf("after finishing: %s, want %s", p, here)
 	}
-	if n := s.count(`article.pass`); n != 2 {
+	if n := s.count(`article[id^=pass-]`); n != 2 {
 		t.Errorf("%d passes, want 2", n)
 	}
 }
@@ -90,7 +94,7 @@ func TestScoreGridFitsSmallScreens(t *testing.T) {
 	s := start(t, withViewport(320, 640))
 	s.addByHand("board_game", "Harbour Masters", "none", "")
 	s.tap(`[data-hook=change-score] > summary`)
-	widths := s.numbers(`Array.from(document.querySelectorAll('.score-buttons button:not(.none)')).map(b => b.getBoundingClientRect().width)`)
+	widths := s.numbers(`Array.from(document.querySelectorAll('button[name=score]:not([value="0"])')).map(b => b.getBoundingClientRect().width)`)
 	if len(widths) != 10 {
 		t.Fatalf("%d score buttons, want 10", len(widths))
 	}

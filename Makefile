@@ -24,8 +24,12 @@ GOSEC = $(TOOL) gosec -quiet \
 
 # The driver's SQLite is C translated to Go (go-sqlite3-wasm): -race would
 # instrument every memory access inside SQLite and make the tests ~7x
-# slower. Our code and the driver's Go wrapper stay instrumented.
-RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false'
+# slower. x/image's scaler, likewise pure pixel loops, is most of the
+# covers and demo tests' time. Our code and the driver's Go wrapper stay
+# instrumented. Not the standard library's image codecs: their lazily
+# built tables then show up as false races.
+RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
+	-gcflags='golang.org/x/image/...=-race=false'
 
 .PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz
 
@@ -44,7 +48,10 @@ fuzz:
 		done; \
 	done
 
+# No tracked file over 1 MB: a build output or dump swept in with the
+# sources (the largest real one is about 100 KB).
 lint:
+	test -z "$$(git ls-files -z | xargs -0 du -k | awk '$$1 > 1024' | tee /dev/stderr)"
 	test -z "$$(gofmt -l . | tee /dev/stderr)"
 	go mod tidy -diff
 	cd tools && go mod tidy -diff
@@ -71,8 +78,10 @@ e2e-vuln:
 
 # -count=1: the tests build the app in a subprocess, which Go's test cache
 # doesn't track, so a cached pass could hide a change to the app.
+# -parallel 8: the tests spend much of their time waiting on Chrome and
+# the app, so twice as many as CI's cores keep them busy.
 e2e-test: chrome
-	cd e2e && go test -count=1 ./...
+	cd e2e && go test -count=1 -parallel 8 ./...
 
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:
@@ -81,12 +90,13 @@ chrome:
 # Coverage of the unit tests and the browser tests together, which the
 # unit tests' own numbers miss: e2e drives handlers no unit test calls.
 # Writes COVER/index.html (open it), COVER/profile.txt and prints each
-# package's share. A map of what nothing runs, not a target to chase.
+# package's share; the tests' output goes to COVER/*.log, shown
+# when they fail. A map of what nothing runs, not a target to chase.
 COVER ?= $(CURDIR)/coverage
 cover: chrome
 	rm -rf $(COVER) && mkdir -p $(COVER)/unit $(COVER)/e2e
-	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir=$(COVER)/unit > /dev/null
-	cd e2e && BUTACA_E2E_COVERDIR=$(COVER)/e2e go test -count=1 ./... > /dev/null
+	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir=$(COVER)/unit > $(COVER)/unit.log 2>&1 || { cat $(COVER)/unit.log; exit 1; }
+	cd e2e && BUTACA_E2E_COVERDIR=$(COVER)/e2e go test -count=1 ./... > $(COVER)/e2e.log 2>&1 || { cat $(COVER)/e2e.log; exit 1; }
 	go tool covdata textfmt -i=$(COVER)/unit,$(COVER)/e2e -o $(COVER)/profile.txt
 	go tool cover -html=$(COVER)/profile.txt -o $(COVER)/index.html
 	@awk -f e2e/coverpkgs.awk $(COVER)/profile.txt | sort -n
@@ -98,7 +108,7 @@ cover: chrome
 QA_SHOTS ?= $(CURDIR)/qa-shots
 qa: chrome
 	rm -rf $(QA_SHOTS)
-	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour$$' ./...
+	cd e2e && BUTACA_QA_SHOTS=$(QA_SHOTS) go test -count=1 -run '^TestTour' ./...
 
 # Try the app on the demo library (internal/demo) in a scratch folder, at
 # http://127.0.0.1:8080. A clean environment: no provider keys, and the

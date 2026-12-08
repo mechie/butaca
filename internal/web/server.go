@@ -50,6 +50,7 @@ type Config struct {
 	OAuth         *oauth.Server      // remote MCP's consent page and Settings; nil: remote MCP off
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)
 	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
+	ListBatch     int                // rows a long list loads at a time; 0: listBatch
 }
 
 // New returns the app's root handler.

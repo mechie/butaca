@@ -24,7 +24,7 @@ func solid(w, h int, c color.Color) *image.NRGBA {
 
 func encodePNG(img image.Image) []byte {
 	var buf bytes.Buffer
-	if err := imagepng.Encode(&buf, img); err != nil {
+	if err := (&imagepng.Encoder{CompressionLevel: imagepng.BestSpeed}).Encode(&buf, img); err != nil {
 		panic(err)
 	}
 	return buf.Bytes()
@@ -85,15 +85,18 @@ func TestShrinkSizes(t *testing.T) {
 		{"small cover", 230, 328, image.Pt(230, 328), image.Pt(160, 240)},
 		{"tiny cover", 100, 100, image.Pt(100, 100), image.Pt(66, 100)}, // cropped, not enlarged
 	} {
-		cover, thumb, err := Shrink(encodePNG(solid(c.w, c.h, red)))
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		ci, cf := decode(t, cover)
-		ti, tf := decode(t, thumb)
-		if cf != "jpeg" || tf != "jpeg" || size(ci) != c.cover || size(ti) != c.thumb {
-			t.Errorf("%s: cover %v %s, thumb %v %s; want %v and %v JPEGs", c.name, size(ci), cf, size(ti), tf, c.cover, c.thumb)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cover, thumb, err := Shrink(encodePNG(solid(c.w, c.h, red)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ci, cf := decode(t, cover)
+			ti, tf := decode(t, thumb)
+			if cf != "jpeg" || tf != "jpeg" || size(ci) != c.cover || size(ti) != c.thumb {
+				t.Errorf("cover %v %s, thumb %v %s; want %v and %v JPEGs", size(ci), cf, size(ti), tf, c.cover, c.thumb)
+			}
+		})
 	}
 }
 
@@ -333,7 +336,7 @@ func totalAlloc(f func()) uint64 {
 }
 
 // The scaler's buffer grows with the source's height. Without reduce these
-// take 128 MB and 77 MB for it alone.
+// take 32 MB and 77 MB for it alone.
 func TestShrinkBoundsScaler(t *testing.T) {
 	for _, c := range []struct {
 		name         string
@@ -341,7 +344,7 @@ func TestShrinkBoundsScaler(t *testing.T) {
 		limit        uint64
 		cover, thumb image.Point
 	}{
-		{"sliver", 1, 4_000_000, 16 << 20, image.Pt(1, 800), image.Pt(1, 1)},
+		{"sliver", 1, 1_000_000, 8 << 20, image.Pt(1, 800), image.Pt(1, 1)},
 		{"poster", 4000, 6000, 56 << 20, image.Pt(400, 600), image.Pt(160, 240)},
 	} {
 		body := encodePNG(image.NewGray(image.Rect(0, 0, c.w, c.h)))

@@ -3,15 +3,9 @@ package igdb
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strconv"
 
 	"github.com/mechie/butaca/internal/provider"
-)
-
-var (
-	slug     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,200}$`)
-	steamApp = regexp.MustCompile(`^[0-9]{1,10}$`)
 )
 
 var _ provider.Resolver = (*Source)(nil)
@@ -21,9 +15,9 @@ var _ provider.Resolver = (*Source)(nil)
 func (s *Source) Resolve(ctx context.Context, kind, ref string) (typ, id string, err error) {
 	var endpoint, q string
 	switch {
-	case kind == provider.RefSlug && slug.MatchString(ref):
+	case kind == provider.RefSlug && provider.IsSlug(ref):
 		endpoint, q = "games", "fields id; where slug = "+quote(ref)+"; limit 1;"
-	case kind == provider.RefSteam && steamApp.MatchString(ref):
+	case kind == provider.RefSteam && provider.IsNumericID(ref):
 		endpoint, q = "external_games", fmt.Sprintf("fields game; where external_game_source = %d & uid = %s; limit 1;", steamSource, quote(ref))
 	default:
 		return "", "", fmt.Errorf("igdb: can't resolve %s %q", kind, ref)

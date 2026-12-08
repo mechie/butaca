@@ -8,6 +8,20 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+// homeData is the home page, for one Type or all. AllInProgress is how
+// many are in progress when InProgress shows only the first.
+type homeData struct {
+	Type          string
+	Types         []string
+	InProgress    []store.Row
+	AllInProgress int
+	UpNext        []store.Row
+	Recent        []store.RecentPass
+	ToReview      int
+	Unscored      int
+	RateURL       string
+}
+
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	typ := r.URL.Query().Get("type")
@@ -59,9 +73,9 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "home", "home", "", map[string]any{
-		"Type": typ, "Types": types,
-		"InProgress": inProgress, "AllInProgress": more, "UpNext": upNext, "Recent": recent, "ToReview": matches[store.MatchReview],
-		"Unscored": unscored.Total, "RateURL": rateURL(rateFilter, "", ""),
+	s.render(w, r, http.StatusOK, "home", "home", "", homeData{
+		Type: typ, Types: types,
+		InProgress: inProgress, AllInProgress: more, UpNext: upNext, Recent: recent, ToReview: matches[store.MatchReview],
+		Unscored: unscored.Total, RateURL: rateURL(rateFilter, "", ""),
 	})
 }

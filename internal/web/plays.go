@@ -102,7 +102,7 @@ func (s *server) playAdd(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "plays", err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))

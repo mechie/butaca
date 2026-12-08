@@ -76,17 +76,17 @@ func TestReviewQueue(t *testing.T) {
 
 	// The jobs run in the background: Northbound is matched on its own,
 	// the two shows wait for review, and the page shows them as they come.
-	s.wantContains("main p.notice", "waiting to be matched")
-	items := `main ul.rows a.title[href^="/review/"]`
-	s.eventually("the shows to wait for review", func(context.Context) bool {
-		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "1 matched")
+	s.wantContains("main p[role=status]", "waiting to be matched")
+	items := `main [data-hook=title][href^="/review/"]`
+	s.eventually("the shows to wait for review", func(ctx context.Context) bool {
+		return s.count(items) == 2 && strings.Contains(s.textNow(ctx, "#review-status"), "1 matched")
 	})
 	s.open("/")
 	s.tapToLoad(`main a[href="/review"]`)
 
 	// Paper Moons: pick the 2022 show of the two candidates.
 	links := step(s, "review links", chromedp.Evaluate[[][]string](
-		`Array.from(document.querySelectorAll('main ul.rows a.title')).map(a => [a.textContent, a.getAttribute('href')])`))
+		`Array.from(document.querySelectorAll('main [data-hook=title]')).map(a => [a.textContent, a.getAttribute('href')])`))
 	paper := ""
 	for _, l := range links {
 		if l[0] == "Paper Moons" {
@@ -125,8 +125,8 @@ func TestReviewQueue(t *testing.T) {
 		t.Errorf("search again holds %q", v)
 	}
 	s.tap(`form[data-swap] button`)
-	s.eventually("nothing found, under the search", func(context.Context) bool {
-		return strings.Contains(s.text("#search-status"), "Nothing found")
+	s.eventually("nothing found, under the search", func(ctx context.Context) bool {
+		return strings.Contains(s.textNow(ctx, "#search-status"), "Nothing found")
 	})
 	s.tapToLoad(`form[action$="/keep"] button`)
 	if p := s.path(); p != "/review" {
@@ -135,7 +135,7 @@ func TestReviewQueue(t *testing.T) {
 	if n := s.count(items); n != 0 {
 		t.Errorf("%d left to review", n)
 	}
-	if n := s.count(`main p.notice`); n != 0 {
+	if n := s.count(`main p[role=status]`); n != 0 {
 		t.Error("home still asks for a review")
 	}
 
@@ -155,6 +155,6 @@ func TestReviewQueue(t *testing.T) {
 	s.open("/library?q=northbound")
 	s.wantContains(`main a[href^="/entries/"]`, "Rumb al Nord")
 	s.tapToLoad(`main a[href^="/entries/"]`)
-	s.wantText("header.item h1", "Rumb al Nord")
-	s.wantText("header.item p.other-titles", "Northbound")
+	s.wantText("h1", "Rumb al Nord")
+	s.wantText("[data-hook=other-titles]", "Northbound")
 }

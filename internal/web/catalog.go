@@ -62,8 +62,12 @@ type sourceChoice struct {
 	Fits, Checked bool
 }
 
-// missingSource is a type whose main source isn't set up.
-type missingSource struct{ Type, Source string }
+// missingSource is a type whose main source isn't set up; Only: no
+// other source searches it either.
+type missingSource struct {
+	Type, Source string
+	Only         bool
+}
 
 // searchChoices ticks the picked sources that fit typ, else the first.
 func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices {
@@ -95,7 +99,7 @@ func (s *server) searchChoices(typ string, picked map[string]bool) searchChoices
 	}
 	for _, t := range store.WorkTypes {
 		if main := mainSource[t]; main != "" && s.source(main) == nil {
-			c.Missing = append(c.Missing, missingSource{t, main})
+			c.Missing = append(c.Missing, missingSource{t, main, len(s.sourcesFor(t)) == 0})
 		}
 	}
 	return c
@@ -257,12 +261,14 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 			found[i] = run.found
 		}
 	}
-	for _, c := range interleave(found) {
-		id, err := s.store.CatalogEntry(r.Context(), userID(r), typ, c.Source, c.ID)
-		if err != nil {
-			s.Log.Error("catalog lookup", "err", err)
-		}
-		f.Results = append(f.Results, result{Candidate: c, EntryID: id, Thumb: s.thumbURL(c.Source, c.CoverURL),
+	cands := interleave(found)
+	refs := make([]store.CatalogRef, len(cands))
+	for i, c := range cands {
+		refs[i] = store.CatalogRef{Source: c.Source, ID: c.ID}
+	}
+	entries := s.libraryEntries(r.Context(), userID(r), typ, refs)
+	for i, c := range cands {
+		f.Results = append(f.Results, result{Candidate: c, EntryID: entries[i], Thumb: s.thumbURL(c.Source, c.CoverURL),
 			Page: resultPage(c.Source, typ, c.ID, c.URL)})
 	}
 	switch {
@@ -322,7 +328,7 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 		form := url.Values{"type": {typ}, "title": {f.Get("q")}}
 		s.renderPage(w, r, http.StatusBadGateway, "add", &page{Nav: "add", Title: "add.title", Form: form,
 			Error: reqCtx(r.Context()).printer.T(providerProblem(err)),
-			Data:  map[string]any{"Types": store.WorkTypes, "Sources": s.sourcesFor(typ), "Choices": s.searchChoices(typ, nil)}})
+			Data:  &addData{Types: store.WorkTypes, Sources: s.sourcesFor(typ), Choices: s.searchChoices(typ, nil)}})
 		return
 	}
 	added, err := s.addFetched(r, src, typ, work, then == afterBacklog)

@@ -2,7 +2,7 @@
 <div class="heading">
   <a class="back" href="/collections">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
   <div class="named">{{with $c.Covers}}{{template "hand" .}}{{end}}
-    <div><h1>{{$c.Name}}</h1><p class="meta">{{template "collection_meta" $c}}</p></div>
+    <div><h1>{{$c.Name}}</h1><p class="meta" data-hook="meta">{{template "collection_meta" $c}}</p></div>
   </div>
 </div>
 {{end}}
@@ -17,7 +17,7 @@
     <details class="sheet-menu">
       <summary class="row">
         {{template "thumb" dict "Cover" $it.CoverPath "Type" $it.Type "Title" $it.Title}}
-        <span class="row-main"><span class="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
+        <span class="row-main"><span class="title" data-hook="title">{{$it.Title}}</span><span class="meta">{{template "absent_meta" $it}}</span></span>
         <span class="score add" aria-hidden="true">{{icon "plus"}}</span>
       </summary>
       {{template "add_panel" dict "R" . "Action" (printf "%s/works/%s/track" $here (pid $it.WorkID))}}
@@ -61,10 +61,10 @@
 {{if $editing}}
 <h2>{{t "action.edit"}}</h2>
 <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
-  <label>{{t "collections.name"}}<input name="name" value="{{$c.Name}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
+  <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.name"}}<input name="name" value="{{.Form.Get "name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
   <label>{{t "collections.kind"}}
-    <select name="kind">{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $c.Kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
-  <label>{{t "pass.notes"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{$c.Notes}}</textarea></label>
+    <select name="kind">{{$kind := .Form.Get "kind"}}{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>
+  <label>{{t "pass.notes"}}<textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
   <div class="actions">
     <button class="primary" data-hook="save">{{t "action.save"}}</button>
     <a class="button" href="{{$here}}" data-leave>{{t "action.done"}}</a>

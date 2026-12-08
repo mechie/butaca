@@ -14,41 +14,67 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, error) {
+// passData is the log sheet's and a pass's edit form's page. Pass is the
+// pass being edited; OnIt a pass of the same season under way; Previous
+// the pass before this one.
+type passData struct {
+	Entry                      store.Entry
+	Statuses, Completions      []string
+	People                     store.PeopleChoices
+	Formats, Platforms, Cities []string
+	Recommenders               []string // the entry's, on the log sheet
+	Start                      bool     // starting a pass rather than logging one
+	Back                       string
+	Pass, OnIt                 *store.Pass
+	Previous                   *store.PreviousPass
+}
+
+// finishData is the done sheet's page.
+type finishData struct {
+	Pass                 store.Pass
+	Entry                store.Entry
+	Back                 string
+	People               store.PeopleChoices
+	Completions, Formats []string
+	Score                int
+}
+
+func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, *passData, error) {
 	ctx, u := r.Context(), userID(r)
 	names, err := s.store.PeopleChoices(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	formats, err := s.store.FormatsOf(ctx, u, e.Work.Type)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	platforms, err := s.store.Platforms(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cities, err := s.store.Cities(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &page{Title: title, Data: map[string]any{
-		"Cities": cities,
-		"Entry":  e, "Statuses": store.Statuses, "Completions": store.Completions,
-		"People": names, "Formats": suggestions(defaultFormats[e.Work.Type], formats),
-		"Platforms": platforms,
-	}}, nil
+	d := &passData{
+		Cities: cities,
+		Entry:  e, Statuses: store.Statuses, Completions: store.Completions,
+		People: names, Formats: suggestions(defaultFormats[e.Work.Type], formats),
+		Platforms: platforms,
+	}
+	return &page{Title: title, Data: d}, d, nil
 }
 
 // logPage is the page of the sheet that logs a new pass, or starts one.
-func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, error) {
+func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, *passData, error) {
 	title := "log.title"
 	if start {
 		title = "action.start"
 	}
-	p, err := s.passPage(r, e, title)
+	p, d, err := s.passPage(r, e, title)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	recs, err := s.store.Recommendations(r.Context(), userID(r), e.ID)
 	if err == nil {
@@ -56,14 +82,14 @@ func (s *server) logPage(r *http.Request, e store.Entry, start bool) (*page, err
 		for _, rec := range recs {
 			who = append(who, cmp.Or(rec.PersonName, rec.FreeText))
 		}
-		p.Data["Recommenders"] = who
-		p.Data["Start"] = start
-		p.Data["Back"] = queryBack(r, "")
+		d.Recommenders = who
+		d.Start = start
+		d.Back = queryBack(r, "")
 		if b := r.PostFormValue("back"); localPath(b) {
-			p.Data["Back"] = b
+			d.Back = b
 		}
 	}
-	return p, err
+	return p, d, err
 }
 
 // defaultFormats are offered on the log sheet before the user has typed
@@ -116,7 +142,7 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	}
 	live := e.Work.Type == "live_event"
 	start = start && !live
-	p, err := s.logPage(r, e, start)
+	p, data, err := s.logPage(r, e, start)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -172,10 +198,10 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 	// would be a second, so the sheet points at finishing that one.
 	season := s.formID(f, "season")
 	if i := slices.IndexFunc(passes, func(ps store.Pass) bool { return ps.Status == "in_progress" && ps.SeasonID == season }); i >= 0 {
-		p.Data["OnIt"] = passes[i]
+		data.OnIt = &passes[i]
 	}
 	p.Form = f
-	if err := s.previousPass(r, p, id, s.formID(f, "season"), 0, ""); err != nil {
+	if err := s.previousPass(r, data, id, s.formID(f, "season"), 0, ""); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -185,10 +211,10 @@ func (s *server) logSheet(w http.ResponseWriter, r *http.Request, start bool) {
 // previousPass puts the pass before this one (passID, 0 for a new one)
 // on the log sheet's page as Previous: the sheet names it rather than
 // asking whether this is a repeat.
-func (s *server) previousPass(r *http.Request, p *page, entryID, seasonID, passID int64, date fuzzy.Date) error {
+func (s *server) previousPass(r *http.Request, d *passData, entryID, seasonID, passID int64, date fuzzy.Date) error {
 	prev, ok, err := s.store.PreviousPass(r.Context(), userID(r), entryID, seasonID, passID, date)
 	if ok {
-		p.Data["Previous"] = prev
+		d.Previous = &prev
 	}
 	return err
 }
@@ -243,7 +269,7 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 		return
 	}
 	start = start && e.Work.Type != "live_event"
-	p, err := s.logPage(r, e, start)
+	p, d, err := s.logPage(r, e, start)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -259,7 +285,7 @@ func (s *server) logPass(w http.ResponseWriter, r *http.Request, start bool) {
 		err = s.store.AddRecommendation(ctx, u, id, r.PostForm.Get("recommender"), "", "", "")
 	}
 	if err != nil {
-		if perr := s.previousPass(r, p, id, in.SeasonID, 0, ""); perr != nil {
+		if perr := s.previousPass(r, d, id, in.SeasonID, 0, ""); perr != nil {
 			s.fail(w, r, perr)
 			return
 		}
@@ -286,7 +312,7 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p, err := s.passPage(r, e, "pass.edit")
+	p, d, err := s.passPage(r, e, "pass.edit")
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -320,10 +346,10 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Set("companions", strings.Join(names, ", "))
 	p.Form = f
-	p.Data["Pass"] = ps
-	p.Data["Back"] = queryBack(r, "")
+	d.Pass = &ps
+	d.Back = queryBack(r, "")
 	key := store.PassInput{Started: ps.Started, Finished: ps.Finished}
-	if err := s.previousPass(r, p, ps.EntryID, ps.SeasonID, ps.ID, key.Key()); err != nil {
+	if err := s.previousPass(r, d, ps.EntryID, ps.SeasonID, ps.ID, key.Key()); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -347,21 +373,21 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p, err := s.passPage(r, e, "pass.edit")
+	p, d, err := s.passPage(r, e, "pass.edit")
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	p.Data["Pass"] = ps
+	d.Pass = &ps
 	if b := r.PostFormValue("back"); localPath(b) {
-		p.Data["Back"] = b
+		d.Back = b
 	}
 	in, err := s.passInput(r.PostForm)
 	if err == nil {
 		err = s.store.UpdatePass(ctx, u, id, in)
 	}
 	if err != nil {
-		if perr := s.previousPass(r, p, ps.EntryID, in.SeasonID, id, in.Key()); perr != nil {
+		if perr := s.previousPass(r, d, ps.EntryID, in.SeasonID, id, in.Key()); perr != nil {
 			s.fail(w, r, perr)
 			return
 		}
@@ -431,6 +457,7 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(ps.Score))
 	}
 	p.Form = f
+	p.Data.(*finishData).Score = ps.Score
 	s.renderPage(w, r, http.StatusOK, "finish", p)
 }
 
@@ -462,9 +489,9 @@ func (s *server) finishPage(r *http.Request) (*page, store.Pass, error) {
 	if b := r.PostFormValue("back"); localPath(b) {
 		back = b
 	}
-	return &page{Data: map[string]any{
-		"Pass": ps, "Entry": e, "Back": back, "People": names,
-		"Completions": store.Completions, "Formats": suggestions(defaultFormats["book"], formats),
+	return &page{Data: &finishData{
+		Pass: ps, Entry: e, Back: back, People: names,
+		Completions: store.Completions, Formats: suggestions(defaultFormats["book"], formats),
 	}}, ps, nil
 }
 
@@ -516,6 +543,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		p.Form = f
+		p.Data.(*finishData).Score = formInt(f, "score")
 		s.formError(w, r, err, "finish", p)
 		return
 	}

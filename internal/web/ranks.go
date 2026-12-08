@@ -37,6 +37,20 @@ func sortByRank(groups []rowGroup, ranks map[int64]int) {
 	}
 }
 
+// rankingData is a year's ranking of one type, and the Others to add.
+type rankingData struct {
+	Year   int
+	Type   string
+	Ranked []rankPlace
+	Others []store.Row
+	URL    string
+}
+
+type rankPlace struct {
+	store.Row
+	N int // 1 for the top
+}
+
 // ranking shows a year's ranking for one type: the ranked items in order,
 // then what else was consumed that year, to add.
 func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
@@ -51,16 +65,12 @@ func (s *server) ranking(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	type place struct {
-		store.Row
-		N int // 1 for the top
-	}
-	places := make([]place, len(ranked))
+	places := make([]rankPlace, len(ranked))
 	for i, row := range ranked {
-		places[i] = place{row, i + 1}
+		places[i] = rankPlace{row, i + 1}
 	}
-	s.render(w, r, http.StatusOK, "ranking", "stats", "", map[string]any{
-		"Year": year, "Type": typ, "Ranked": places, "Others": others, "URL": rankingURL(year, typ),
+	s.render(w, r, http.StatusOK, "ranking", "stats", "", rankingData{
+		Year: year, Type: typ, Ranked: places, Others: others, URL: rankingURL(year, typ),
 	})
 }
 
@@ -99,8 +109,7 @@ func (s *server) rankingRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // rankingMove moves a ranked item: top, up, down or bottom from the
-// buttons, or above another item (before=ID) from a drag in app.js, which
-// gets 204 and no page.
+// buttons, or above another item (before=ID) from a drag in app.js.
 func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
 	year, typ, id, ok := s.rankingEntry(r)
 	if !ok {
@@ -108,17 +117,18 @@ func (s *server) rankingMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	if r.PostFormValue("before") != "" {
-		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, s.formID(r.PostForm, "before"))
+	if b := r.PostFormValue("before"); b != "" {
+		before, ok := s.IDs.Decode(b)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceInRanking(r.Context(), userID(r), year, typ, id, before)
 	} else {
 		err = s.store.MoveInRanking(r.Context(), userID(r), year, typ, id, r.PostFormValue("move"))
 	}
 	if err != nil {
 		s.fail(w, r, err)
-		return
-	}
-	if r.PostFormValue("js") == "1" {
-		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	redirect(w, r, rankingURL(year, typ))

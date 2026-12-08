@@ -23,6 +23,22 @@ var Info = provider.Info{
 		}
 		return ""
 	},
+	ParseLink:  parseLink,
 	Describe:   Describe,
 	CoverHosts: []string{"images.igdb.com"},
+}
+
+// parseLink reads IGDB's links, and Steam's, which it finds by app ID.
+func parseLink(u provider.SiteURL) (provider.LinkRef, bool) {
+	switch u.Host {
+	case "igdb.com":
+		if u.Seg(0) == "games" && provider.IsSlug(u.Seg(1)) {
+			return provider.LinkRef{Kind: provider.RefSlug, Ref: u.Seg(1), Type: "game", Slug: u.Seg(1)}, true
+		}
+	case "store.steampowered.com", "steamcommunity.com":
+		if u.Seg(0) == "app" && provider.IsNumericID(u.Seg(1)) {
+			return provider.LinkRef{Site: "steam", Kind: provider.RefSteam, Ref: u.Seg(1), Type: "game", Slug: u.Seg(2)}, true
+		}
+	}
+	return provider.LinkRef{}, false
 }

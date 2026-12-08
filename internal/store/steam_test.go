@@ -55,17 +55,19 @@ func TestSteamInbox(t *testing.T) {
 	}, day1))
 	check(t, s.SaveSteamGames(ctx, other, []SteamOwned{{AppID: 10, Name: "Lantern Drift", Minutes: 1}}, day1))
 
-	// IGDB knows 10 and 50; 20 has no match; the rest weren't asked.
+	// IGDB knows 10 (with a cover) and 50; 20 has no match; the rest
+	// weren't asked.
 	todo := must[[]int64](t)(s.SteamToMatch(ctx, u, day1.Add(-24*time.Hour)))
 	if !slices.Equal(todo, []int64{10, 20, 30, 40, 50}) {
 		t.Errorf("to match %v", todo)
 	}
-	check(t, s.SetSteamMatches(ctx, u, []int64{10, 20, 50}, map[int64]int64{10: 7010, 50: 7050}, day1))
+	check(t, s.SetSteamMatches(ctx, u, []int64{10, 20, 50}, map[int64]SteamMatch{10: {7010, "https://images.igdb.com/c.jpg"}, 50: {Game: 7050}}, day1))
 	if got := must[[]int64](t)(s.SteamToMatch(ctx, u, day1.Add(-24*time.Hour))); !slices.Equal(got, []int64{30, 40}) {
 		t.Errorf("to match after %v", got)
 	}
-	// A month on, the unmatched one is asked again.
-	if got := must[[]int64](t)(s.SteamToMatch(ctx, u, day1.Add(time.Hour))); !slices.Equal(got, []int64{20, 30, 40}) {
+	// A month on, the unmatched one and the one without a cover are asked
+	// again.
+	if got := must[[]int64](t)(s.SteamToMatch(ctx, u, day1.Add(time.Hour))); !slices.Equal(got, []int64{20, 30, 40, 50}) {
 		t.Errorf("recheck %v", got)
 	}
 
@@ -147,7 +149,7 @@ func TestSyncSteamHours(t *testing.T) {
 		{AppID: 6, Name: "Two Apps Deluxe", Minutes: 30},
 		{AppID: 7, Name: "Marked Repeat", Minutes: 120},
 	}, now))
-	check(t, s.SetSteamMatches(ctx, u, []int64{5, 6}, map[int64]int64{5: 900, 6: 900}, now))
+	check(t, s.SetSteamMatches(ctx, u, []int64{5, 6}, map[int64]SteamMatch{5: {Game: 900}, 6: {Game: 900}}, now))
 	game := func(app string, passes ...PassInput) (int64, []int64) {
 		t.Helper()
 		e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Game " + app, ExternalIDs: map[string]any{"steam": app}}))

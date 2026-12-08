@@ -60,17 +60,25 @@ var trashKinds = map[string]struct{ table, list string }{
 // Trash lists the user's deleted rows, most recently deleted first.
 // deleted_at is to the second, so rows deleted in the same one follow
 // their last change in change_log; IDs repeat across kinds.
-func (s *Store) Trash(ctx context.Context, userID int64) ([]TrashItem, error) {
+// It returns the window w of them, and how many there are.
+func (s *Store) Trash(ctx context.Context, userID int64, w Window) ([]TrashItem, int, error) {
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(trashKinds)) {
 		parts = append(parts, `SELECT t.*, (SELECT max(c.id) FROM change_log c WHERE c.table_name = '`+trashKinds[k].table+`' AND c.row_id = t.id) AS logged
 			FROM (`+trashList(ctx, k)+`) t`)
 	}
-	return queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
+	all := strings.Join(parts, "\nUNION ALL\n")
+	var total int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM (`+all+`)`, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, args := w.sql()
+	items, err := queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
 		var t TrashItem
 		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.From, &t.To, &t.EntryID, &t.DeletedAt)
-	}, `SELECT kind, id, label, detail, date_from, date_to, entry_id, deleted_at FROM (`+strings.Join(parts, "\nUNION ALL\n")+`)
-		ORDER BY deleted_at DESC, logged DESC, kind, id`, userID)
+	}, `SELECT kind, id, label, detail, date_from, date_to, entry_id, deleted_at FROM (`+all+`)
+		ORDER BY deleted_at DESC, logged DESC, kind, id`+limit, append([]any{userID}, args...)...)
+	return items, total, err
 }
 
 // trashList is the listing query of a kind of trashed row.

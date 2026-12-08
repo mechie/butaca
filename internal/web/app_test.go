@@ -18,6 +18,7 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/i18n/i18ntest"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -137,8 +138,12 @@ func (c *client) checkCatalan(path string) {
 // test data and that Catalan translates differently, HTML-escaped.
 var englishOnly = sync.OnceValue(func() []string {
 	en, ca := i18n.For("en"), i18n.For("ca")
+	ids, err := i18ntest.IDs()
+	if err != nil {
+		panic(err)
+	}
 	var out []string
-	for _, id := range i18n.IDs() {
+	for _, id := range ids {
 		m := en.T(id)
 		if strings.Contains(m, "%") || len(m) < 12 || !strings.Contains(m, " ") || m == ca.T(id) {
 			continue
@@ -347,14 +352,21 @@ func TestBacklogPage(t *testing.T) {
 			t.Errorf("back %q: redirected to %q", back, loc)
 		}
 	}
-	// A drag and drop from app.js: above another row, no page back.
-	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/"), "js", "1"))
-	if w.Code != http.StatusNoContent {
+	// A drag and drop from app.js: above another row.
+	w := c.req(http.MethodPost, a+"/move", form("before", strings.TrimPrefix(b, "/entries/")))
+	if w.Code != http.StatusSeeOther {
 		t.Errorf("drop: %d", w.Code)
 	}
 	got = strings.Join(order(), ",")
 	if got != "Quiet Valley</a>,Hollow Lanterns</a>,Starfall Tactics</a>" {
 		t.Errorf("after drop %s", got)
+	}
+	// A before that isn't an entry is a 404, not a move to the bottom.
+	if w := c.req(http.MethodPost, a+"/move", form("before", "nonsense")); w.Code != http.StatusNotFound {
+		t.Errorf("drop above nonsense: %d", w.Code)
+	}
+	if again := strings.Join(order(), ","); again != got {
+		t.Errorf("drop above nonsense moved: %s", again)
 	}
 	contains(t, "drag markup", c.get("/backlog?type=game"), "data-reorder", `data-id="`)
 
@@ -404,6 +416,26 @@ func TestShowSeasons(t *testing.T) {
 		t.Error("one season not preselected")
 	}
 	lacks(t, "one season", sheet, "Whole show")
+}
+
+// Deleting an entry's activity or recommendation without a back link
+// goes back to the entry, as deleting a play does.
+func TestChildDeleteGoesToEntry(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(e+"/activity", form("date_y", "2024", "note", "Again"))
+	c.post(e+"/recommendations", form("free_text", "a podcast episode"))
+	page := c.get(e)
+	for _, kind := range []string{"activity", "recommendations"} {
+		del := regexp.MustCompile(`/` + kind + `/` + idRE + `/delete`).FindString(page)
+		if del == "" {
+			t.Fatalf("no %s to delete", kind)
+		}
+		if to := c.post(del, form()); to != e {
+			t.Errorf("deleting %s went to %q", kind, to)
+		}
+	}
 }
 
 func TestPeoplePages(t *testing.T) {
@@ -644,9 +676,31 @@ func TestTemplateMessages(t *testing.T) {
 	for _, v := range []string{"entry", "pass", "activity", "recommendation", "play", "person", "tag"} {
 		dynamic = append(dynamic, "trash.kind."+v)
 	}
+	for _, v := range animeFormats {
+		dynamic = append(dynamic, "anime.format."+v)
+	}
 	for _, id := range dynamic {
 		if !p.Has(id) {
 			t.Errorf("no message %s", id)
+		}
+	}
+}
+
+// Provider names that read differently per language are shown in the
+// viewer's.
+func TestProviderNamesTranslated(t *testing.T) {
+	t.Parallel()
+	ca := funcsFor(i18n.For("ca"), nil, nil, nil)
+	format := ca["animeFormat"].(func(string) string)
+	season := ca["seasonTitle"].(func(string) string)
+	for in, want := range map[string]string{"TV": "Sèrie de TV", "MOVIE": "Pel·lícula", "OVA": "OVA", "NEW_KIND": "NEW KIND"} {
+		if got := format(in); got != want {
+			t.Errorf("format %s: %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"Season 4": "Temporada 4", "Season 4: Kaze": "Season 4: Kaze", "The Holiday Season": "The Holiday Season"} {
+		if got := season(in); got != want {
+			t.Errorf("season %q: %q, want %q", in, got, want)
 		}
 	}
 }
@@ -901,7 +955,7 @@ func TestLibraryGroupsAndCounts(t *testing.T) {
 
 	// Sort by type: a heading per type, in the types' order, with a count.
 	byType := c.get("/library?sort=type")
-	contains(t, "grouped", byType, `<h2 class="group">Books <span class="muted">· 2</span></h2>`, `<h2 class="group">Games <span class="muted">· 1</span></h2>`)
+	contains(t, "grouped", byType, `<h2 class="group" data-hook="group" data-key="book">Books <span class="muted">· 2</span></h2>`, `<h2 class="group" data-hook="group" data-key="game">Games <span class="muted">· 1</span></h2>`)
 	if strings.Index(byType, "Books") > strings.Index(byType, "Games") {
 		t.Error("books should come before games")
 	}

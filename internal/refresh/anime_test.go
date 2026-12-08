@@ -38,7 +38,7 @@ func TestAnimeWalk(t *testing.T) {
 	// Picked at the airing season.
 	added, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{
 		Type: "show", Title: "Hoshi 3", Source: "anilist", ExternalIDs: map[string]any{"anilist": 3},
-		Seasons: []store.CatalogSeason{{Number: 1, Title: "Season 1: Hoshi 3", ExternalIDs: map[string]any{"anilist": 3}}},
+		Seasons: []store.CatalogSeason{{Number: 1, Title: "Hoshi 3", ExternalIDs: map[string]any{"anilist": 3}}},
 	}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestAnimeWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.Work.Title != "Hoshi 1" || e.Work.ExternalIDs["anilist"] != 1.0 || len(e.Seasons) != 2 ||
-		e.Seasons[0].Title != "Season 1: Hoshi 1" || e.Seasons[1].Title != "Season 2: Hoshi 3" || e.Seasons[1].ID != added.Season {
+		e.Seasons[0].Title != "Hoshi 1" || e.Seasons[1].Title != "Hoshi 3" || e.Seasons[1].ID != added.Season {
 		t.Errorf("show %+v seasons %+v", e.Work, e.Seasons)
 	}
 	cs, err := st.WorkCollections(ctx, u.ID, added.WorkID)

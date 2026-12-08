@@ -62,7 +62,7 @@ func (s *Shared) QueueAnimeMoves(ctx context.Context, limit int) ([]AnimeMove, e
 			return err
 		}
 		for _, f := range works {
-			hints := KeepHints{Anime: true, FromTMDB: true}
+			hints := ImportHints{Anime: true, FromTMDB: true}
 			if f.original != "" && f.original != f.title {
 				hints.AltTitles = []string{f.original}
 			}

@@ -153,7 +153,6 @@ Before, the defense was not being reachable. Now:
 - **Not restricted to Anthropic's range** (`160.79.104.0/21`): users may
   connect other MCP clients, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits
-  are global, not per client (`internal/remote/remote.go`): behind Funnel
-  and a Unix socket there is no client address to key on.
+  are global, not per client (`internal/remote/remote.go`).
 - A refresh token retried after a lost response counts as reuse and ends
   the grant; reconnecting takes one tap on the tailnet.

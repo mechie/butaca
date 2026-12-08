@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -302,16 +303,25 @@ func (m aniListMedia) raw(kind string) map[string]any {
 		"title":       map[string]any{"romaji": m.Romaji, "english": nullIfEmpty(m.English), "native": m.Native},
 		"startDate":   map[string]any{"year": m.Start[0], "month": m.Start[1], "day": m.Start[2]},
 		"description": m.Description,
-		"coverImage":  map[string]any{"extraLarge": fmt.Sprintf("https://s4.anilist.co/file/anilistcdn/media/%s/cover/large/bx%d-demo.png", map[string]string{"MANGA": "manga", "ANIME": "anime"}[kind], m.ID)},
+		"coverImage":  map[string]any{"extraLarge": m.cover(kind)},
 	}
 	if kind == "MANGA" {
 		media["chapters"], media["volumes"] = nullIfZero(int64(m.Chapters)), nullIfZero(int64(m.Volumes))
 		media["staff"] = map[string]any{"edges": []any{map[string]any{"role": "Story & Art", "node": map[string]any{"name": map[string]any{"full": m.Staff}}}}}
 	} else {
 		media["episodes"] = nullIfZero(int64(m.Episodes))
-		media["studios"] = map[string]any{"nodes": []any{map[string]any{"name": m.Studio}}}
+		studios := []any{}
+		if m.Studio != "" {
+			studios = append(studios, map[string]any{"name": m.Studio})
+		}
+		media["studios"] = map[string]any{"nodes": studios}
 	}
 	return map[string]any{"Media": media}
+}
+
+// cover is the entry's cover image URL; kind is MANGA or ANIME.
+func (m aniListMedia) cover(kind string) string {
+	return fmt.Sprintf("https://s4.anilist.co/file/anilistcdn/media/%s/cover/large/bx%d-demo.png", strings.ToLower(kind), m.ID)
 }
 
 func (m aniListMedia) ids() map[string]any {
@@ -358,6 +368,17 @@ func (m aniListMedia) film() catalogWork {
 	return catalog("movie", "anilist", w, m.raw("ANIME"), m.Plain)
 }
 
+// described is c with what a search says about the entry as a typ (show
+// or movie): its format, a show's episodes, its studio (demo_test.go
+// checks it against what the AniList client makes of raw).
+func (m aniListMedia) described(c store.MatchCandidate, typ string) store.MatchCandidate {
+	c.Format, c.Hint = m.Format, m.Studio
+	if typ == "show" {
+		c.Episodes = m.Episodes
+	}
+	return c
+}
+
 // entry is the media as a walk sees it, with its chain relations.
 func (m aniListMedia) entry(edges ...anilist.Edge) anilist.Entry {
 	e := anilist.Entry{ID: m.ID, MalID: m.Mal, Format: m.Format, Status: m.Status, English: m.English, Romaji: m.Romaji,
@@ -396,6 +417,14 @@ func chain(media []aniListMedia) *anilist.Chain {
 	return ch
 }
 
+// igdbCoverID is the image_id of a demo IGDB game's cover.
+func igdbCoverID(game int64) string { return fmt.Sprintf("co%x", game) }
+
+// igdbCoverURL is where IGDB serves it (igdb.SteamGame.CoverURL).
+func igdbCoverURL(game int64) string {
+	return "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/" + igdbCoverID(game) + ".jpg"
+}
+
 // igdbGame is an IGDB game, from a games query for its id.
 type igdbGame struct {
 	ID         int64
@@ -422,7 +451,7 @@ func (g igdbGame) work() catalogWork {
 	page := fmt.Sprintf("https://www.igdb.com/games/demo-%d", g.ID)
 	game := map[string]any{
 		"id": g.ID, "name": g.Name, "first_release_date": t.Unix(), "summary": g.Summary,
-		"cover": map[string]any{"image_id": fmt.Sprintf("co%x", g.ID)}, "platforms": plats,
+		"cover": map[string]any{"image_id": igdbCoverID(g.ID)}, "platforms": plats,
 		"url": page,
 	}
 	ids := map[string]any{"igdb": g.ID, "igdb_url": page}

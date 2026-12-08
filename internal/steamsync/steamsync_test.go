@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/provider/igdb"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -26,14 +28,14 @@ func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, erro
 }
 
 type fakeIGDB struct {
-	known map[int64]int64
+	known map[int64]igdb.SteamGame
 	asked [][]int64
 	err   error
 }
 
-func (f *fakeIGDB) SteamGames(_ context.Context, apps []int64) (map[int64]int64, error) {
+func (f *fakeIGDB) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.SteamGame, error) {
 	f.asked = append(f.asked, slices.Clone(apps))
-	out := map[int64]int64{}
+	out := map[int64]igdb.SteamGame{}
 	for _, a := range apps {
 		if g, ok := f.known[a]; ok {
 			out[a] = g
@@ -54,10 +56,10 @@ func setup(t *testing.T) (*Syncer, *fakeSteam, *fakeIGDB, *jobs.Runner, int64) {
 		{AppID: 10, Name: "Lantern Drift", Minutes: 90, LastPlayed: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)},
 		{AppID: 20, Name: "Moss Circuit"},
 	}}
-	fi := &fakeIGDB{known: map[int64]int64{10: 7010}}
+	fi := &fakeIGDB{known: map[int64]igdb.SteamGame{10: {ID: 7010, CoverURL: imageBase + "good.jpg"}}}
 	log := slog.New(slog.DiscardHandler)
 	q := &jobs.Queue{DB: d}
-	s := &Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Steam: fs, IGDB: fi, Log: log}
+	s := &Syncer{Store: st, Shared: &store.Shared{DB: st.DB}, Queue: q, Steam: fs, IGDB: fi, Covers: covers.New(t.TempDir(), "test", log), Log: log}
 	return s, fs, fi, &jobs.Runner{Queue: q, Handlers: s.Handlers(), Log: log}, u.ID
 }
 

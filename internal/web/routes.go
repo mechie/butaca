@@ -126,15 +126,14 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	mux.HandleFunc("POST /oauth/authorize", s.authorize)
 
-	mux.HandleFunc("GET /steam", s.steamRedirect)
 	mux.HandleFunc("GET /inbox", s.inbox)
 	mux.HandleFunc("POST /inbox/{id}/backlog", s.inboxBacklog)
 	mux.HandleFunc("POST /inbox/{id}/skip", s.inboxSkip)
 	mux.HandleFunc("POST /inbox/series/{id}/track", s.inboxSeriesTrack)
 	mux.HandleFunc("POST /inbox/series/{id}/skip", s.inboxSeriesSkip)
 	mux.HandleFunc("POST /inbox/series/{id}/unfollow", s.inboxSeriesUnfollow)
-	mux.HandleFunc("POST /steam/{app}/track", s.steamTrack)
-	mux.HandleFunc("POST /steam/{app}/ignore", s.steamIgnore)
+	mux.HandleFunc("POST /inbox/steam/{app}/track", s.steamTrack)
+	mux.HandleFunc("POST /inbox/steam/{app}/ignore", s.steamIgnore)
 
 	mux.HandleFunc("GET /export/{format}", s.export)
 

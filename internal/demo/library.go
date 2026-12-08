@@ -1,8 +1,16 @@
 package demo
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"time"
 
+	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -206,6 +214,7 @@ func (sd *seeder) shows() {
 	if len(ls) == 2 {
 		sd.pass(lamps, store.PassInput{SeasonID: ls[0], Status: "done", Started: sd.day(300), Finished: sd.day(280), Score: 7})
 	}
+	sd.stale(lamps, 120)
 	// Every season watched, and now rewatched: in progress, not done.
 	orchard, os := sd.catalog(tmdbWork{ID: 930008, Title: "The Night Orchard", Released: sd.date(5, 200), IMDb: "tt9300008",
 		Status: "Ended", Overview: "A small town wakes to find its orchard has grown a door.",
@@ -220,6 +229,9 @@ func (sd *seeder) shows() {
 	// its chain (four seasons, the last announced, and a film, in a shared collection), and
 	// linked to TMDB and IMDb through Wikidata.
 	sd.anime()
+	// Another, just added: its walk still to run, and its cover's
+	// download given up.
+	sd.walking()
 
 	// A custom show, with seasons added by hand later: one under way, and
 	// one not started (which can be taken back).
@@ -292,6 +304,57 @@ func (sd *seeder) anime() {
 	sd.do("linking", func() error {
 		return sd.shared.SetLinks(sd.ctx, e.Work.ID, store.Links{"wikidata": {"Q990001"}, "tmdb": {float64(940001)}, "imdb": {"tt9400001"}})
 	})
+}
+
+// stale dates an entry's provider data days back, as if no refresh had
+// reached it since: its menu offers a refresh of data that old.
+func (sd *seeder) stale(entryID int64, days int) {
+	sd.do("ageing a snapshot", func() error {
+		_, err := sd.s.DB.ExecContext(sd.ctx, `UPDATE works SET metadata_at = ? WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`,
+			db.Time(sd.now.AddDate(0, 0, -days)), entryID)
+		return err
+	})
+}
+
+// walking adds an anime show as picking it in Add does, whose walk is
+// queued (for later than anything runs here, as a walk waiting out a
+// retry) and whose cover failed to download.
+func (sd *seeder) walking() {
+	relay := aniListMedia{ID: 964001, Mal: 864001, Format: "TV", Status: "RELEASING", English: "Moonlit Relay",
+		Romaji: "Tsukiyo no Rirē", Native: "月夜のリレー", Start: [3]int{sd.yearsAgo(0), 1, 8}, Studio: "Studio Example",
+		Description: "Night-shift couriers race the tide across a city of bridges.",
+		Plain:       "Night-shift couriers race the tide across a city of bridges."}
+	cw := relay.anime()
+	show, _ := sd.catalog(cw, false)
+	if sd.err != nil {
+		return
+	}
+	e, err := sd.s.Entry(sd.ctx, sd.u, show)
+	if err != nil {
+		sd.err = err
+		return
+	}
+	sd.pass(show, store.PassInput{SeasonID: e.Seasons[0].ID, Status: "in_progress", Ongoing: true, Started: sd.day(3), Progress: "E1"})
+	q := &jobs.Queue{DB: sd.s.DB}
+	sd.do("queueing a walk", func() error {
+		return q.Enqueue(sd.ctx, refresh.KindWalk, fmt.Sprint("work:", e.Work.ID), map[string]any{"work_id": e.Work.ID}, sd.now.AddDate(0, 0, 1))
+	})
+	sd.failCover(e.Work.ID, relay.cover("ANIME"))
+}
+
+// failCover records a cover download for a work that gave up, as the
+// cover job does when the picture isn't one.
+func (sd *seeder) failCover(workID int64, url string) {
+	then := sd.now.AddDate(0, 0, -1)
+	q := &jobs.Queue{DB: sd.s.DB, Now: func() time.Time { return then }}
+	sd.do("queueing a cover", func() error {
+		return q.Enqueue(sd.ctx, refresh.KindCover, fmt.Sprint("work:", workID),
+			map[string]any{"work_id": workID, "url": url, "source": "anilist"}, then)
+	})
+	run := &jobs.Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Handlers: map[string]jobs.Handler{
+		refresh.KindCover: func(context.Context, json.RawMessage) error { return jobs.Permanent(covers.ErrImage) },
+	}}
+	sd.do("failing a cover", func() error { _, err := run.RunOne(sd.ctx); return err })
 }
 
 // walk stores the chain as the AniList walk would, and links its film

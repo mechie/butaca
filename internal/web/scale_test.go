@@ -5,15 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/mechie/butaca/internal/db"
-	"github.com/mechie/butaca/internal/demo"
 	"github.com/mechie/butaca/internal/fuzzy"
-	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
@@ -36,8 +34,16 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 		t.Skip("seeds the demo library")
 	}
 	ctx := t.Context()
+	f := loadSweepFixture(t)
 	var statements atomic.Int64
 	path := filepath.Join(t.TempDir(), "butaca.db")
+	b, err := os.ReadFile(f.golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// The app's own connection settings, plus a statement counter.
 	d, err := driver.Open("file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate",
 		func(c *sqlite3.Conn) error {
@@ -50,28 +56,8 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d, db.Migrations); err != nil {
-		t.Fatal(err)
-	}
 	st := &store.Store{DB: d}
-	u, err := (&store.Shared{DB: st.DB}).EnsureUser(ctx, alex, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := demo.Seed(ctx, st, u.ID, testNow(), ""); err != nil {
-		t.Fatal(err)
-	}
-	ids, err := pid.Load(ctx, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A remote MCP client, for the consent page.
-	if _, err := d.ExecContext(ctx, `INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
-		VALUES ('c1', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', '2026-10-24T11:00:00Z')`); err != nil {
-		t.Fatal(err)
-	}
-	h := New(fullConfig(t, d, ids, t.TempDir()))
-	f := &sweepFixture{ids: ids, users: map[string]int64{alex: u.ID}}
+	h := New(fullConfig(t, d, f.ids, f.coversDir))
 
 	// Every GET route the sweep knows, called as it calls them.
 	type page struct{ name, path string }
@@ -102,7 +88,7 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 		return out
 	}
 	before := count()
-	grow(t, ctx, st, u.ID)
+	grow(t, ctx, st, f.users[alex])
 	after := count()
 	for _, p := range pages {
 		if after[p.name] > before[p.name]+2 {

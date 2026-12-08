@@ -1,5 +1,5 @@
 {{define "content"}}
-{{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}{{$score := .Form.Get "score"}}
+{{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}
 <form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" data-task="page" aria-labelledby="done-title">
   {{/* Enter in a field saves the sheet as it shows, score included, not
      with the first score button. */}}
@@ -9,7 +9,7 @@
     {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
     <div>
       <p class="meta">{{t "finish.title"}}</p>
-      <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{.}}{{end}}</h1>
+      <h1 id="done-title">{{$e.Work.Shown}}{{with $p.SeasonTitle}} · {{seasonTitle .}}{{end}}</h1>
     </div>
   </div>
   <div class="extras">
@@ -30,7 +30,7 @@
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">
-      {{range seq 1 10}}<button name="score" value="{{.}}"{{if eq (printf "%d" .) $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+      {{template "score_buttons" .Data.Score}}
     </div>
   </fieldset>
   <button name="score" value="0" class="link">{{t "finish.no_score_long"}}</button>
