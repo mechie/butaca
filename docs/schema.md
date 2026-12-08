@@ -95,7 +95,8 @@ rows and plays name the list line they came from, and a recommendation is
   passes), `finished` (done at least once, whatever it is now: a show with
   seasons, each season or the whole show), `ongoing`, `score`,
   `pass_count`, `repeated` (consumed more than once: a repeat pass, or two
-  passes of the same work or season), `first_year`/`last_year`,
+  passes of the same work or season), `first_year`/`last_year` (the
+  bounds of its years in `v_entry_years`),
   `last_finished`, `seasons_total`/`seasons_done`, and comma-joined
   `recommenders`, `companions`, `tags`.
 
