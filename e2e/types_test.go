@@ -14,7 +14,7 @@ func TestShowSeasons(t *testing.T) {
 	s := start(t)
 	s.addByHand("show", "Tidewater", "none", "")
 	id := s.entryID()
-	seasons := `section:has(form[action$="/seasons"]) li.row`
+	seasons := `section:has(form[action$="/seasons"]) li[data-hook=season]`
 	s.tapToLoad(`form[action="/entries/` + id + `/seasons"] button`)
 	s.tapToLoad(`form[action="/entries/` + id + `/seasons"] button`)
 	if n := s.count(seasons); n != 2 {
@@ -32,22 +32,22 @@ func TestShowSeasons(t *testing.T) {
 	s.tap(scoreChip(7))
 	s.tapToLoad(saveForm)
 
-	s.wantContains("#seasons .section-head", "1 of 2 done")
-	s.wantContains(seasons+`:nth-child(1) .meta`, "Done")
-	s.wantText(seasons+`:nth-child(1) .score`, "7")
-	s.wantText(seasons+`:nth-child(2) .meta`, "Not started")
-	if got := s.texts("article.pass .card-head"); len(got) != 1 || !strings.Contains(got[0], "· ") {
+	s.wantContains("#seasons", "1 of 2 done")
+	s.wantContains(seasons+`:nth-child(1) [data-hook=meta]`, "Done")
+	s.wantText(seasons+`:nth-child(1) [data-hook=score]`, "7")
+	s.wantText(seasons+`:nth-child(2) [data-hook=meta]`, "Not started")
+	if got := s.texts("article[id^=pass-] [data-hook=card-head]"); len(got) != 1 || !strings.Contains(got[0], "· ") {
 		t.Errorf("passes %q, want one naming its season", got)
 	}
 	// A finished season's row leads to its pass, and offers no Log.
 	if n := s.count(seasons + `:nth-child(1) a[href*="/log?season="]`); n != 0 {
 		t.Errorf("the finished season still ends in Log (%d)", n)
 	}
-	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article.pass[id="`+target+`"]`) != 1 {
+	if target := strings.TrimPrefix(s.attr(seasons+`:nth-child(1) a.row-main`, "href"), "#"); s.count(`article[id^=pass-][id="`+target+`"]`) != 1 {
 		t.Errorf("the finished season's row points at %q, which is no pass card", target)
 	}
 	s.open("/library")
-	s.wantContains(row(id)+" .meta", "1/2 seasons")
+	s.wantContains(row(id)+" [data-hook=meta]", "1/2 seasons")
 
 	// Start the second season: its row ends in a tick that opens the done
 	// sheet, where a score finishes it.
@@ -56,12 +56,12 @@ func TestShowSeasons(t *testing.T) {
 	s.tap(`label:has(input[name=status][value=in_progress]) span`)
 	s.tapToLoad(saveForm)
 	s.tap(seasons + `:nth-child(2) a[href^="/passes/"][href*="/finish"]`)
-	s.tapToLoad(`.sheet button[name=score][value="9"]`)
+	s.tapToLoad(`[role=dialog] button[name=score][value="9"]`)
 	if p := s.path(); p != "/entries/"+id {
 		t.Errorf("after the season's tick: %s, want the show's page", p)
 	}
-	s.wantContains("#seasons .section-head", "2 of 2 done")
-	s.wantText(seasons+`:nth-child(2) .score`, "9")
+	s.wantContains("#seasons", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(2) [data-hook=score]`, "9")
 }
 
 func TestSplitWholeShowPass(t *testing.T) {
@@ -71,7 +71,7 @@ func TestSplitWholeShowPass(t *testing.T) {
 	here := "/entries/" + id
 	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
 	s.tapToLoad(`form[action="` + here + `/seasons"] button`)
-	seasons := `section:has(form[action$="/seasons"]) li.row`
+	seasons := `section:has(form[action$="/seasons"]) li[data-hook=season]`
 	seasonID := func(n int) string {
 		href := s.attr(fmt.Sprintf(`%s:nth-child(%d) a[href^="%s/log?season="]`, seasons, n, here), "href")
 		return strings.TrimPrefix(href, here+"/log?season=")
@@ -83,12 +83,12 @@ func TestSplitWholeShowPass(t *testing.T) {
 	s.set(`select[name=season]`, "")
 	s.tap(scoreChip(8))
 	s.tapToLoad(saveForm)
-	if got := s.text("#seasons .section-head"); strings.Contains(got, "of 2") {
+	if got := s.text("#seasons"); strings.Contains(got, "of 2") {
 		t.Errorf("seasons head %q counts the seasons as not done", got)
 	}
-	s.wantContains(`a.whole-show .meta`, "Watched once")
-	s.wantText(`a.whole-show .score`, "8")
-	if n := s.count(`article.pass`); n != 1 {
+	s.wantContains(`a[href="#watches"] [data-hook=meta]`, "Watched once")
+	s.wantText(`a[href="#watches"] [data-hook=score]`, "8")
+	if n := s.count(`article[id^=pass-]`); n != 1 {
 		t.Errorf("%d pass cards, want the whole-show pass once", n)
 	}
 
@@ -106,22 +106,22 @@ func TestSplitWholeShowPass(t *testing.T) {
 	if p := s.path(); p != here {
 		t.Errorf("after splitting: %s, want %s", p, here)
 	}
-	if n := s.count(`a.whole-show`); n != 0 {
+	if n := s.count(`a[href="#watches"]`); n != 0 {
 		t.Errorf("%d whole-show rows after splitting its only pass", n)
 	}
-	s.wantContains("#seasons .section-head", "2 of 2 done")
-	s.wantText(seasons+`:nth-child(1) .score`, "8")
-	s.wantText(seasons+`:nth-child(2) .score`, "8")
+	s.wantContains("#seasons", "2 of 2 done")
+	s.wantText(seasons+`:nth-child(1) [data-hook=score]`, "8")
+	s.wantText(seasons+`:nth-child(2) [data-hook=score]`, "8")
 
 	// Undo puts the whole-show pass back; split it again.
 	s.tapToLoad(`[data-toast] form[action$="/undo"] button`)
-	if n := s.count(`a.whole-show`); n != 1 {
+	if n := s.count(`a[href="#watches"]`); n != 1 {
 		t.Errorf("%d whole-show rows after undoing the split, want 1", n)
 	}
 	s.tapToLoad(`#watches a[href^="/passes/"][href$="/split"]`)
 	s.tap(split + ` input[name=season][value="` + first + `"]`)
 	s.tapToLoad(split + ` button`)
-	s.wantContains("#seasons .section-head", "1 of 2 done")
+	s.wantContains("#seasons", "1 of 2 done")
 
 	// The whole-show pass waits in the Trash.
 	s.open("/trash")
@@ -146,11 +146,11 @@ func TestLiveEventDetails(t *testing.T) {
 		return s.entryID()
 	}
 	first := event("Midnight Brass", "The Old Mill", "Riverton", "The Brass Owls")
-	if got, want := s.texts("article.pass p.facts span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
+	if got, want := s.texts("article[id^=pass-] p[data-hook=facts] span"), []string{"The Old Mill", "Riverton", "The Brass Owls"}; !slices.Equal(got, want) {
 		t.Errorf("event details: %q, want %q", got, want)
 	}
 	// Its edit page shows them open, without jumping into one.
-	s.tapToLoad(`article.pass a[href^="/passes/"][href$="/edit"]`)
+	s.tapToLoad(`article[id^=pass-] a[href^="/passes/"][href$="/edit"]`)
 	if f := s.focused(); f != "" {
 		t.Errorf("the edit page focuses %q on load", f)
 	}

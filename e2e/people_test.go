@@ -7,12 +7,12 @@ import "testing"
 // usually comes along.
 func TestPeopleChips(t *testing.T) {
 	s := start(t)
-	const field, chips, fresh = `input[name=companions]`, `.person-chip`, `.person-chip.new`
-	usual := `.people-pop.usual [role=option]`
+	const field, chips, fresh = `input[name=companions]`, `[data-hook$=person-chip]`, `[data-hook=new-person-chip]`
+	usual := `[role=listbox] [role=option]`
 
 	s.addByHand("movie", "Harbor Lights", "done", "")
 	s.typeIn(field, "Riley")
-	if s.count(`.people-pop .make[data-value="Riley"]`) != 1 {
+	if s.count(`[data-hook=make][data-value="Riley"]`) != 1 {
 		t.Error("no offer to add Riley as someone new")
 	}
 	s.typeIn(field, ",Morgan\r")
@@ -20,10 +20,10 @@ func TestPeopleChips(t *testing.T) {
 		t.Errorf("%d chips marked new, want Riley and Morgan", n)
 	}
 	s.tapToLoad(saveForm)
-	s.wantText("article.pass .people", "With Morgan Riley")
+	s.wantText("article[id^=pass-] [data-hook=people]", "With Morgan Riley")
 
 	// Both become "the twins".
-	twins := []string{s.attr(`article.pass .people a:nth-of-type(1)`, "href"), s.attr(`article.pass .people a:nth-of-type(2)`, "href")}
+	twins := []string{s.attr(`article[id^=pass-] [data-hook=people] a`, "href"), s.attr(`article[id^=pass-] [data-hook=people] a:nth-of-type(2)`, "href")}
 	for _, p := range twins {
 		s.open(p + "?edit=1")
 		s.typeIn(`input[name=aliases]`, "the twins")
@@ -36,7 +36,7 @@ func TestPeopleChips(t *testing.T) {
 		t.Errorf("the empty field offers %d people, want Morgan and Riley", n)
 	}
 	s.typeIn(field, "the tw")
-	s.wantText(`.people-pop [data-value="the twins"] .muted`, "Morgan + Riley")
+	s.wantContains(`[role=listbox] [data-value="the twins"]`, "Morgan + Riley")
 	s.typeIn(field, "\r")
 	if n, m := s.count(chips), s.count(fresh); n != 2 || m != 0 {
 		t.Errorf("the alias made %d chips (%d new), want two people already known", n, m)
@@ -51,7 +51,7 @@ func TestPeopleChips(t *testing.T) {
 		t.Errorf("%d chips after Backspace, want 2", n)
 	}
 	s.tapToLoad(saveForm)
-	s.wantText("article.pass .people", "With Morgan Riley")
+	s.wantText("article[id^=pass-] [data-hook=people]", "With Morgan Riley")
 
 	// Together twice now, the twins are the usual pick: one tap for both.
 	s.addByHand("movie", "Glass Orchard", "done", "")
@@ -64,5 +64,5 @@ func TestPeopleChips(t *testing.T) {
 		t.Errorf("%d chips from the usual pick, want 2", n)
 	}
 	s.tapToLoad(saveForm)
-	s.wantText("article.pass .people", "With Morgan Riley")
+	s.wantText("article[id^=pass-] [data-hook=people]", "With Morgan Riley")
 }

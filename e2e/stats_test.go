@@ -25,8 +25,8 @@ func TestStats(t *testing.T) {
 	s.tapToLoad(form + ` [data-hook=save]`)
 
 	s.open("/")
-	s.tapToLoad(`nav.tabs a[href="/stats"]`)
-	if s.count(`.stats-switch summary.on`) != 1 {
+	s.tapToLoad(`[data-hook=tabs] a[href="/stats"]`)
+	if s.count(`[data-hook=year-pick] > summary.on`) != 1 {
 		t.Error("Stats doesn't open on a year")
 	}
 	s.tapToLoad(`.stats-switch a[href="/stats/all"]`)
@@ -39,7 +39,7 @@ func TestStats(t *testing.T) {
 		t.Error("an unscored movie is among the year's best")
 	}
 	s.wantContains("#numbers", "Won, 1 of 1")
-	people := `#people ul.bars a[href^="/library?companion="]`
+	people := `#people a[href^="/library?companion="]`
 	if got := s.texts(people); !slices.Equal(got, []string{"Jordan", "Sam"}) {
 		t.Errorf("people: %q", got)
 	}

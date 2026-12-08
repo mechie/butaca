@@ -48,8 +48,8 @@ func (s *session) shot(name string) {
 }
 
 const (
-	imageInput = `.image-field input[name=image]`
-	framerDone = `.framer .panel-foot .primary`
+	imageInput = `[data-image-field] input[name=image]`
+	framerDone = `[data-hook=frame-done]`
 	editSave   = `form[enctype="multipart/form-data"] [data-hook=save]`
 )
 
@@ -62,10 +62,10 @@ func TestCustomCover(t *testing.T) {
 	s.open(entry + "/edit")
 	s.shot("cover-empty")
 	step(s, "pick a landscape image", chromedp.SetUploadFiles(imageInput, []string{picture(t, 900, 600)}))
-	s.reach(`.framer canvas`)
+	s.reach(`[data-hook=framer] canvas`)
 	s.shot("cover-framer")
 	s.tap(framerDone)
-	if s.count(`.image-field .image-now canvas`) != 1 {
+	if s.count(`[data-image-field] canvas`) != 1 {
 		t.Fatal("no preview after framing")
 	}
 	if s.value(`input[name=image_frame]`) == "" {
@@ -78,7 +78,7 @@ func TestCustomCover(t *testing.T) {
 	}
 	s.shot("cover-picked")
 	s.tapToLoad(editSave)
-	if s.count(`header.item img.cover[src^="/covers/"]`) != 1 {
+	if s.count(`header img[src^="/covers/"]`) != 1 {
 		t.Fatal("no cover on the entry page")
 	}
 
@@ -87,18 +87,18 @@ func TestCustomCover(t *testing.T) {
 	s.settle()
 	s.shot("cover-menu")
 	s.tap(`label:has(input[name=image_remove])`)
-	if s.count(`.image-field.removing`) != 1 {
+	if s.count(`[data-image-field].removing`) != 1 {
 		t.Error("Remove didn't mark the cover")
 	}
 	s.shot("cover-removing")
-	s.tap(`.image-note button`)
-	if s.count(`.image-field.removing`) != 0 || s.count(`input[name=image_remove]:checked`) != 0 {
+	s.tap(`[data-image-field] button`)
+	if s.count(`[data-image-field].removing`) != 0 || s.count(`input[name=image_remove]:checked`) != 0 {
 		t.Error("Keep it didn't take Remove back")
 	}
 	s.tap(`[data-hook=image-menu] > summary`)
 	s.tap(`label:has(input[name=image_remove])`)
 	s.tapToLoad(editSave)
-	if s.count(`header.item img.cover`) != 0 {
+	if s.count(`header img[src^="/covers/"]`) != 0 {
 		t.Error("the cover is still there")
 	}
 }
@@ -124,16 +124,16 @@ func TestPersonPhoto(t *testing.T) {
 	s.open(jordan + "?edit=1")
 	s.shot("photo-empty")
 	step(s, "pick a photo", chromedp.SetUploadFiles(imageInput, []string{picture(t, 900, 600)}))
-	s.reach(`.framer canvas`)
+	s.reach(`[data-hook=framer] canvas`)
 	s.shot("photo-framer")
 	s.tap(framerDone)
 	s.shot("photo-picked")
 	s.tapToLoad(editSave)
-	if s.count(`.heading .avatar img[src^="/photos/"]`) != 1 {
+	if s.count(`header img[src^="/photos/"]`) != 1 {
 		t.Fatal("no photo in the person's heading")
 	}
 	s.open("/people")
-	if n := s.count(`.row .avatar img[src^="/photos/"]`); n != 3 {
+	if n := s.count(`li img[src^="/photos/"]`); n != 3 {
 		t.Errorf("%d photos on People, want Alex's, Riley's and Jordan's", n)
 	}
 	s.open(jordan + "?edit=1")

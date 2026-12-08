@@ -77,7 +77,7 @@ func TestMoreResultsJoin(t *testing.T) {
 	s.eventually("the second page", func(context.Context) bool { return s.count("#search-results [data-key]") == 8 })
 	s.wantContains(heading, "1–8 of 8")
 	// None has a poster: each gets the ticket that stands in for a cover.
-	if n := s.count("#search-results .result .thumb.ph.c-movie"); n != 16 {
+	if n := s.count("#search-results [data-hook=placeholder]"); n != 16 {
 		t.Errorf("%d placeholder covers in the results and their previews, want 16", n)
 	}
 	if !step(s, "heading above the list", chromedp.Evaluate[bool](

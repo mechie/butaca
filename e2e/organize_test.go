@@ -35,7 +35,7 @@ func (s *session) confirmDelete() {
 func (s *session) restore(kind, id string) {
 	s.t.Helper()
 	s.open("/trash")
-	s.tapToLoad(`li.row:has(input[name=kind][value=` + kind + `]):has(input[name=id][value="` + id + `"]) button`)
+	s.tapToLoad(`li:has(input[name=kind][value=` + kind + `]):has(input[name=id][value="` + id + `"]) button`)
 }
 
 func TestSavedViews(t *testing.T) {
@@ -77,7 +77,7 @@ func TestSavedViews(t *testing.T) {
 	if p := s.path(); p != view {
 		t.Errorf("after saving: %s, want %s", p, view)
 	}
-	chip := `nav.strip a[href="` + view + `"]`
+	chip := `main nav a[href="` + view + `"]`
 	s.wantText(chip, "Films")
 	if got := s.attr(chip, "aria-current"); got != "page" {
 		t.Errorf("the saved view's chip isn't current: aria-current = %q", got)
@@ -87,7 +87,7 @@ func TestSavedViews(t *testing.T) {
 	}
 
 	// From the unfiltered library, the chip brings the view back.
-	s.tapToLoad(`nav.tabs a[href="/library"]`)
+	s.tapToLoad(`[data-hook=tabs] a[href="/library"]`)
 	if s.count(row(book)) != 1 {
 		t.Error("the unfiltered library misses the book")
 	}
@@ -100,7 +100,7 @@ func TestSavedViews(t *testing.T) {
 	}
 
 	// Deleting asks first; the Trash brings it back.
-	del := `.active a.chip[href^="/views/"][href$="/delete"]`
+	del := `a[href^="/views/"][href$="/delete"]`
 	viewID := strings.Split(s.attr(del, "href"), "/")[2]
 	s.tapToLoad(del)
 	s.confirmDelete()
@@ -130,9 +130,9 @@ func TestCollections(t *testing.T) {
 	s.addByHand("book", "The Lantern Road", "none", "")
 	first := s.entryID()
 	collect("Lantern Cycle")
-	link := `a.title[href^="/collections/"]`
+	link := `[data-hook=title][href^="/collections/"]`
 	s.wantText(link, "Lantern Cycle")
-	s.wantText(`li.row:has(`+link+`) .meta`, "Series · 0 of 1 done")
+	s.wantText(`li:has(`+link+`) [data-hook=meta]`, "Series · 0 of 1 done")
 	here := s.attr(link, "href")
 
 	s.logDone("book", "The Ember Gate", 9, "")
@@ -140,19 +140,19 @@ func TestCollections(t *testing.T) {
 	s.addByHand("book", "The Last Lamp", "backlog", "")
 	third := s.entryID()
 	collect("Lantern Cycle")
-	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Series · 1 of 3 done")
+	s.wantText(`li:has([data-hook=title][href="`+here+`"]) [data-hook=meta]`, "Series · 1 of 3 done")
 
-	s.tapToLoad(`a.title[href="` + here + `"]`)
-	s.wantText("header.top h1", "Lantern Cycle")
-	s.wantText("header.top p.meta", "Series · 1 of 3 done")
+	s.tapToLoad(`[data-hook=title][href="` + here + `"]`)
+	s.wantText("h1", "Lantern Cycle")
+	s.wantText("[data-hook=meta]", "Series · 1 of 3 done")
 	order := func(want ...string) {
 		t.Helper()
-		if got := s.texts(`main ol.rows li.row a.title`); !slices.Equal(got, want) {
+		if got := s.texts(`main ol.rows [data-hook=title]`); !slices.Equal(got, want) {
 			t.Errorf("collection order: %q, want %q", got, want)
 		}
 	}
 	order("The Lantern Road", "The Ember Gate", "The Last Lamp")
-	if s.count(`main ol.rows button`) != 0 {
+	if s.count(`main ol button`) != 0 {
 		t.Error("reorder buttons show outside edit mode")
 	}
 
@@ -165,23 +165,23 @@ func TestCollections(t *testing.T) {
 	order("The Lantern Road", "The Last Lamp", "The Ember Gate")
 	s.tapToLoad(row(first) + ` form[action$="/remove"] button`)
 	order("The Last Lamp", "The Ember Gate")
-	s.wantText("header.top p.meta", "Series · 1 of 2 done")
+	s.wantText("[data-hook=meta]", "Series · 1 of 2 done")
 
 	// Rename and change the kind.
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
 	s.set(`form[action="`+here+`/edit"] select[name=kind]`, "franchise")
 	s.tapToLoad(`form[action="` + here + `/edit"] [data-hook=save]`)
-	s.wantText("header.top h1", "Lantern Saga")
-	s.wantText("header.top p.meta", "Franchise · 1 of 2 done")
+	s.wantText("h1", "Lantern Saga")
+	s.wantText("[data-hook=meta]", "Franchise · 1 of 2 done")
 
 	// The removed book no longer lists it; the others do.
 	s.open("/entries/" + first)
-	if s.count(`a.title[href="`+here+`"]`) != 0 {
+	if s.count(`[data-hook=title][href="`+here+`"]`) != 0 {
 		t.Error("the removed book still lists the collection")
 	}
 	s.open("/collections")
-	s.wantText(`li.row a.title[href="`+here+`"]`, "Lantern Saga")
-	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Franchise · 1 of 2 done")
+	s.wantText(`[data-hook=title][href="`+here+`"]`, "Lantern Saga")
+	s.wantText(`li:has([data-hook=title][href="`+here+`"]) [data-hook=meta]`, "Franchise · 1 of 2 done")
 
 	// Delete it, then restore it from the Trash.
 	s.open(here + "?edit=1")
@@ -191,38 +191,38 @@ func TestCollections(t *testing.T) {
 	if p := s.path(); p != "/collections" {
 		t.Errorf("after deleting: %s, want /collections", p)
 	}
-	if s.count(`a.title[href="`+here+`"]`) != 0 {
+	if s.count(`[data-hook=title][href="`+here+`"]`) != 0 {
 		t.Error("the deleted collection is still listed")
 	}
 	s.restore("collection", strings.TrimPrefix(here, "/collections/"))
 	s.open("/collections")
-	s.wantText(`li.row:has(a.title[href="`+here+`"]) .meta`, "Franchise · 1 of 2 done")
+	s.wantText(`li:has([data-hook=title][href="`+here+`"]) [data-hook=meta]`, "Franchise · 1 of 2 done")
 
 	// A collection made from its own page starts empty.
-	s.tap(`a.header-action[href="/collections/new"]`)
+	s.tap(`header a[href="/collections/new"]`)
 	s.typeIn(`form[action="/collections"] input[name=name]`, "Rainy Day Picks")
 	s.set(`form[action="/collections"] select[name=kind]`, "custom")
 	s.tapToLoad(`form[action="/collections"] [data-hook=save]`)
-	s.wantText("header.top h1", "Rainy Day Picks")
-	s.wantText("header.top p.meta", "Collection · 0 of 0 done")
+	s.wantText("h1", "Rainy Day Picks")
+	s.wantText("[data-hook=meta]", "Collection · 0 of 0 done")
 }
 
 func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s := start(t)
 	first := s.logDone("movie", "Harbor Lights", 0, "Alex")
-	alex := s.attr(`article.pass .people a`, "href")
+	alex := s.attr(`article[id^=pass-] [data-hook=people] a`, "href")
 	second := s.logDone("movie", "Night Ferry", 0, "Alexander")
-	dupe := s.attr(`article.pass .people a`, "href")
+	dupe := s.attr(`article[id^=pass-] [data-hook=people] a`, "href")
 	if alex == dupe {
 		t.Fatalf("Alex and Alexander are one person (%s) before the merge", alex)
 	}
 
 	// Someone added from the people page.
 	s.open("/people")
-	s.tap(`a.header-action[href="/people/new"]`)
+	s.tap(`header a[href="/people/new"]`)
 	s.typeIn(`form[action="/people"] input[name=name]`, "Sam")
 	s.tapToLoad(`form[action="/people"] button`)
-	s.wantText("header.top h1", "Sam")
+	s.wantText("h1", "Sam")
 	sam := s.path()
 
 	// Fold Alexander into Alex.
@@ -236,19 +236,19 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	if p := s.path(); p != alex {
 		t.Errorf("after merging: %s, want %s", p, alex)
 	}
-	s.wantContains("header.top p.meta", "Also Alexander")
+	s.wantContains("[data-hook=meta]", "Also Alexander")
 	for _, id := range []string{first, second} {
 		if s.count(row(id)) != 1 {
 			t.Errorf("entry %s missing from Alex's page after the merge", id)
 		}
 	}
 	s.open("/people")
-	if got := s.texts(`main li.row a.title`); !slices.Equal(got, []string{"Alex", "Sam"}) {
+	if got := s.texts(`main [data-hook=title]`); !slices.Equal(got, []string{"Alex", "Sam"}) {
 		t.Errorf("people after the merge: %q, want Alex and Sam", got)
 	}
 	// The old name now finds Alex.
 	s.logDone("movie", "Cold Current", 0, "Alexander")
-	if got := s.attr(`article.pass .people a`, "href"); got != alex {
+	if got := s.attr(`article[id^=pass-] [data-hook=people] a`, "href"); got != alex {
 		t.Errorf("Alexander now links to %s, want %s", got, alex)
 	}
 
@@ -261,7 +261,7 @@ func TestPeopleMergeAndRecommendations(t *testing.T) {
 	s.typeIn(form+` input[name=people]`, "Sam")
 	s.typeIn(form+` input[name=note]`, "said it's short")
 	s.tapToLoad(form + ` button`)
-	if got := s.attr(`.people a.person[href^="/people/"]`, "href"); got != sam {
+	if got := s.attr(`[data-hook=people] a[href^="/people/"]`, "href"); got != sam {
 		t.Errorf("recommendation links to %s, want %s", got, sam)
 	}
 	s.open(sam)
@@ -282,7 +282,7 @@ func TestTags(t *testing.T) {
 	s.tap(`details:has(form[action$="/tags"]) > summary`)
 	s.typeIn(`form[action$="/tags"] input[name=tag]`, "comfort")
 	s.tapToLoad(`form[action$="/tags"] button`)
-	tag := `.tags a[href^="/library?tag="]`
+	tag := `[data-hook=tags] a[href^="/library?tag="]`
 	s.wantText(tag, "comfort")
 
 	// The tag links to the library filtered by it.

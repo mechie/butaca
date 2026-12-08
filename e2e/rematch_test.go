@@ -38,7 +38,7 @@ func TestFixMatch(t *testing.T) {
 	if n := s.count(`[data-key="tmdb:101"] form input[name=work][value="101"]`); n != 1 {
 		t.Errorf("the current work has %d forms to get its cover", n)
 	}
-	s.wantText(`[data-key="tmdb:101"] .trail`, "Matched now")
+	s.wantContains(`[data-key="tmdb:101"]`, "Matched now")
 
 	s.tap(`[data-key="tmdb:102"] summary`)
 	s.tapToLoad(`[data-key="tmdb:102"] form[action="` + here + `/match"] button`)

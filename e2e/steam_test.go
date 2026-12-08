@@ -38,7 +38,7 @@ func TestSteamInbox(t *testing.T) {
 	// The sync runs in the background; it takes a moment.
 	track := `form[action="/inbox/steam/101/track"]`
 	s.reloadUntil("the synced games to reach the inbox", "/inbox?show=played", func() bool { return s.count(track) > 0 })
-	s.wantContains(`li.row:has(`+track+`)`, "Lantern Drift")
+	s.wantContains(`li:has(`+track+`)`, "Lantern Drift")
 	if s.count(`form[action="/inbox/steam/103/track"]`) != 0 {
 		t.Error("a never-played game is in the played list")
 	}
@@ -51,7 +51,7 @@ func TestSteamInbox(t *testing.T) {
 	}
 	s.tapToLoad(saveForm)
 	s.entryID()
-	s.wantText("header.item h1", "Lantern Drift")
+	s.wantText("h1", "Lantern Drift")
 	s.open("/inbox?show=played")
 	if s.count(track) != 0 {
 		t.Error("a tracked game is still in the inbox")
@@ -65,7 +65,7 @@ func TestSteamInbox(t *testing.T) {
 	if s.count(`form[action="/inbox/steam/102/track"]`) != 0 {
 		t.Error("an ignored game is still in the inbox")
 	}
-	s.tapToLoad(`nav.strip a[href="/inbox?show=ignored"]`)
+	s.tapToLoad(`main nav a[href="/inbox?show=ignored"]`)
 	s.tapToLoad(`form[action="/inbox/steam/102/ignore"] button[name=ignore][value="0"]`)
 	if p := s.path(); p != "/inbox?show=ignored" {
 		t.Errorf("after bringing back: %s", p)

@@ -17,7 +17,7 @@ func TestInboxNewSeasons(t *testing.T) {
 	if s.count(row) != 1 {
 		t.Fatalf("%d shows with a new season out, want 1", s.count(row))
 	}
-	s.wantContains(row+` a.title`, "Saltmarsh Radio")
+	s.wantContains(row+` [data-hook=title]`, "Saltmarsh Radio")
 	skip := row + ` form[action$="/skip"] button`
 	action := s.attr(row+` form[action$="/skip"]`, "action")
 
@@ -48,7 +48,7 @@ func TestInboxSeries(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/inbox")
 	track := `form[action^="/inbox/series/"][action$="/track"]`
-	row := `li.row:has(` + track + ` button[value="done"])`
+	row := `li:has(` + track + ` button[value="done"])`
 	if s.count(row) != 1 {
 		t.Fatalf("%d series with an entry out, want 1", s.count(row))
 	}
@@ -60,7 +60,7 @@ func TestInboxSeries(t *testing.T) {
 		t.Error("a series entry logged as done is still in the inbox")
 	}
 
-	coming := `li.row:has(form[action$="/unfollow"])`
+	coming := `li:has(form[action$="/unfollow"])`
 	n := s.count(coming)
 	if n == 0 {
 		t.Fatal("no announced series entries")
@@ -81,8 +81,8 @@ func TestAddFromCollection(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/collections")
 	links := step(s, "collection links", chromedp.Evaluate[[]string](
-		`[...document.querySelectorAll('a.title[href^="/collections/"]')].map(a => a.getAttribute("href"))`))
-	sheet := `li.result:has(.overview) details.sheet-menu`
+		`[...document.querySelectorAll('[data-hook=title][href^="/collections/"]')].map(a => a.getAttribute("href"))`))
+	sheet := `details:has([data-hook=overview])`
 	for _, l := range links {
 		s.open(l)
 		if s.count(sheet) > 0 {
@@ -97,7 +97,7 @@ func TestAddFromCollection(t *testing.T) {
 	s.tap(sheet + ` > summary`)
 	s.settle()
 	s.shot("collection-add-sheet")
-	s.wantContains(sheet+`[open] .panel h2`, s.text(sheet+` > summary .title`))
+	s.wantContains(sheet+`[open] h2`, s.text(sheet+` > summary [data-hook=title]`))
 	s.tapToLoad(sheet + ` button[value="backlog"]`)
 	if p := s.path(); p != here {
 		t.Errorf("after adding to the backlog: %s", p)

@@ -18,7 +18,7 @@ func TestQuickRating(t *testing.T) {
 	}
 	older := logDone("movie", "Glass Harbor", "2023")
 	newer := logDone("movie", "Paper Moons", "2024")
-	card := func(id string) string { return `article.rate-card a.title[href="/entries/` + id + `"]` }
+	card := func(id string) string { return `article [data-hook=title][href="/entries/` + id + `"]` }
 
 	s.open("/")
 	s.tapToLoad(`main a[href="/rate"]`)
@@ -31,27 +31,27 @@ func TestQuickRating(t *testing.T) {
 	if s.count(card(older)) != 1 {
 		t.Fatalf("after scoring, the next card isn't the older item (%s)", s.path())
 	}
-	s.wantContains(".saved", "Paper Moons: 8")
+	s.wantContains("[data-toast]", "Paper Moons: 8")
 
-	s.tapToLoad(`.rate-pick button[name=skip]`)
-	if n := s.count("article.rate-card"); n != 0 {
+	s.tapToLoad(`button[name=skip]`)
+	if n := s.count("main article"); n != 0 {
 		t.Errorf("%d cards after skipping the last one", n)
 	}
 	s.wantContains("main", "You skipped 1.")
 
-	s.tapToLoad(`nav.tabs a[href="/library"]`)
-	s.wantText(row(newer)+" .score", "8")
-	if s.count(row(older)+" .score") != 0 {
+	s.tapToLoad(`[data-hook=tabs] a[href="/library"]`)
+	s.wantText(row(newer)+" [data-hook=score]", "8")
+	if s.count(row(older)+" [data-hook=score]") != 0 {
 		t.Error("the skipped item has a score")
 	}
 
 	// Filters: no books finished, so nothing to rate.
 	s.open("/rate")
-	s.setToLoad(`form.rate-filters select[name=type]`, "book")
+	s.setToLoad(`form[action="/rate"] select[name=type]`, "book")
 	if p := s.path(); !strings.Contains(p, "type=book") {
 		t.Errorf("filtered to %s", p)
 	}
-	if n := s.count("article.rate-card"); n != 0 {
+	if n := s.count("main article"); n != 0 {
 		t.Errorf("%d cards for books", n)
 	}
 
@@ -63,7 +63,7 @@ func TestQuickRating(t *testing.T) {
 	}
 	s.tap(`label:has(input[name=completion][value=beaten]) span`)
 	s.tapToLoad(`button[name=score][value="9"]`)
-	s.wantContains(".saved", "Lantern Keep: 9")
+	s.wantContains("[data-toast]", "Lantern Keep: 9")
 	s.open("/entries/" + game)
 	s.wantContains("main", "Beaten")
 }

@@ -14,7 +14,7 @@ import (
 )
 
 // passes counts the history entries on an item page.
-const passes = `article.pass`
+const passes = `article[id^=pass-]`
 
 // wantRejected takes the problems a rejected form leaves: its 422, as
 // the network and the console report it.
@@ -69,7 +69,7 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	s.setDate("main", "finished", "2025", "6", "")
 	s.tapToLoad(saveForm)
 	id := s.entryID()
-	const revisited = `#numbers .tiles strong`
+	const revisited = `#numbers li strong`
 
 	s.tapToLoad(logDone)
 	if s.count(previous) != 1 || s.count(repeatBox) != 0 {
@@ -87,7 +87,7 @@ func TestRewatchCountedOnStats(t *testing.T) {
 	// Mark the first time as seen before.
 	// History lists the newest first, each pass with its Edit.
 	s.open("/entries/" + id)
-	s.open(s.attr(`article.pass:last-of-type a[href^="/passes/"][href$="/edit"]`, "href"))
+	s.open(s.attr(`article[id^=pass-]:last-of-type a[href^="/passes/"][href$="/edit"]`, "href"))
 	if s.count(repeatBox) != 1 {
 		t.Fatal("the first pass offers no repeat box")
 	}
@@ -118,8 +118,8 @@ func TestCatalanInput(t *testing.T) {
 	}
 	s.setDate("main", "finished", "2025", "4", "")
 	s.tapToLoad(saveForm)
-	s.wantContains(passes+" .facts", "12,5 h")
-	s.wantContains("header.item .tags-row .status", "Acabat")
+	s.wantContains(passes+" [data-hook=facts]", "12,5 h")
+	s.wantContains("[data-hook=status]", "Acabat")
 }
 
 // The core flows, with JavaScript off: from the backlog through pausing,
@@ -133,29 +133,38 @@ func TestCoreFlowsWithoutJavaScript(t *testing.T) {
 	s.open("/backlog")
 	s.tapToLoad(row(id) + ` a[href$="/start"]`)
 	s.tapToLoad(saveForm)
-	s.wantText("header.item .tags-row .status", "In progress")
+	s.wantText("[data-hook=status]", "In progress")
 
 	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=paused]) button`)
 	if p := s.path(); p != here {
 		t.Errorf("after pausing: %s, want %s", p, here)
 	}
-	s.wantText("header.item .tags-row .status", "Paused")
+	s.wantText("[data-hook=status]", "Paused")
 	s.tapToLoad(topActions + ` form[action$="/status"]:has(input[value=in_progress]) button`)
-	s.wantText("header.item .tags-row .status", "In progress")
+	s.wantText("[data-hook=status]", "In progress")
+
+	// Without scripts a cover is a link to its page.
+	s.open("/")
+	s.tapToLoad(`li[data-hook=tile] ` + entryLink(id))
+	s.wantText("[data-hook=status]", "In progress")
 	s.tapToLoad(topDone)
 	s.tapToLoad(`button[name=score][value="0"]`)
-	s.wantText("header.item .tags-row .status", "Done")
+	s.wantText("[data-hook=status]", "Done")
 
 	s.tap(`details:has(form[action="` + here + `/tags"]) > summary`)
 	s.typeIn(`form[action="`+here+`/tags"] input[name=tag]`, "cosy")
 	s.tapToLoad(`form[action="` + here + `/tags"] button`)
-	s.wantContains(".tags", "cosy")
+	s.wantContains("[data-hook=tags]", "cosy")
 
 	// It finished without a score, so quick rating asks for one.
 	s.open("/rate")
 	s.tapToLoad(`button[name=score][value="7"]`)
 	s.open(here)
-	s.wantText(passes+" .score", "7")
+	s.wantText(passes+" [data-hook=score]", "7")
+
+	if v, ok := s.cookie("tz"); ok {
+		t.Errorf("tz cookie %q is set, so scripts ran", v)
+	}
 }
 
 // A rejected form comes back as typed, with what the sheet showed: the
@@ -178,11 +187,11 @@ func TestLogSheetErrorKeepsInput(t *testing.T) {
 	if s.count(`fieldset.date.invalid`) != 1 {
 		t.Error("the date isn't marked invalid")
 	}
-	if s.count(`fieldset.scores input[value="8"]:checked`) != 1 {
+	if s.count(`input[name=score][value="8"]:checked`) != 1 {
 		t.Error("the score was lost")
 	}
 	// Alex comes back as a chip, still someone new.
-	if n := s.count(`label:has(input[name=companions]) .person-chip.new`); n != 1 {
+	if n := s.count(`label:has(input[name=companions]) [data-hook=new-person-chip]`); n != 1 {
 		t.Errorf("%d new companions after the error, want Alex", n)
 	}
 	if v := s.value(`textarea[name=notes]`); v != "Better the second time." {

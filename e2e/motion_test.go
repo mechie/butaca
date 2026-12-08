@@ -16,17 +16,17 @@ func TestFoldsSlide(t *testing.T) {
 	s := start(t, seeded)
 	s.open("/library?q=Atlas+of+Rain")
 	s.tapToLoad(`main a[href^="/entries/"]`)
-	const d = `details.description`
+	const d = `details[data-hook=description]`
 	state := func() string {
 		t.Helper()
 		return step(s, "fold state", chromedp.Evaluate[string](`(() => {
-			const d = document.querySelector("details.description");
+			const d = document.querySelector("details[data-hook=description]");
 			return (d.open ? "open" : "shut") + "/" + (d.dataset.folding || "") + "/" + getComputedStyle(d).overflow;
 		})()`))
 	}
 	height := func() float64 {
 		t.Helper()
-		return s.numbers(`[document.querySelector("details.description").getBoundingClientRect().height]`)[0]
+		return s.numbers(`[document.querySelector("details[data-hook=description]").getBoundingClientRect().height]`)[0]
 	}
 	// Slowed down, a tap leaves it moving long enough to look at.
 	slow := func(rate float64) {
@@ -51,7 +51,7 @@ func TestFoldsSlide(t *testing.T) {
 	if open <= shut {
 		t.Errorf("opened to %.0fpx from %.0fpx", open, shut)
 	}
-	s.wantText(d+` .less`, "Less")
+	s.wantText(d+` [data-hook=show-less]`, "Less")
 
 	slow(0.05)
 	s.tap(d + ` summary`)
@@ -66,7 +66,7 @@ func TestFoldsSlide(t *testing.T) {
 	if h := height(); h != shut {
 		t.Errorf("shut to %.0fpx, was %.0fpx", h, shut)
 	}
-	s.wantText(d+` .more`, "More")
+	s.wantText(d+` [data-hook=show-more]`, "More")
 }
 
 // TestMenuOverPage checks the menu drops down over the page, not under

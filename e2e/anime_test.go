@@ -122,7 +122,7 @@ func TestReviewAnimeSeasons(t *testing.T) {
 	s.tapToLoad(`form[action="/review/match"] button`)
 	// The job searches AniList, picks Long River and walks it; its third
 	// season matches nothing, so the show waits with proposed seasons.
-	items := `main ul.rows a.title[href^="/review/"]`
+	items := `main [data-hook=title][href^="/review/"]`
 	s.reloadUntil("matching to leave one show to review", "/review", func() bool { return s.count(items) == 1 })
 	s.tapToLoad(items)
 	form := `form[action$="/seasons"]`
