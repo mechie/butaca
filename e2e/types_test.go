@@ -175,51 +175,6 @@ func TestLiveEventDetails(t *testing.T) {
 	}
 }
 
-func TestYearView(t *testing.T) {
-	s := start(t)
-	finished := func(typ, title, y, m string) string {
-		t.Helper()
-		s.addByHand(typ, title, "done", "")
-		s.setDate("main", "finished", y, m, "")
-		s.tapToLoad(saveForm)
-		return s.entryID()
-	}
-	movie := finished("movie", "Amber Coast", "2023", "6")
-	book := finished("book", "The Hollow Bell", "2024", "2")
-	game := finished("game", "Starlit Forge", "2024", "11")
-
-	// The year in review leads to everything from that year in the
-	// Library, by type.
-	s.open("/stats/2024")
-	s.wantText(`[data-hook=year-pick] > summary`, "2024")
-	s.tapToLoad(`#by-type a[href^="/library?year_from="]`)
-	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
-		t.Errorf("everything from 2024 went to %s", p)
-	}
-	if got := s.texts("[data-hook=group]"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
-		t.Errorf("2024's groups: %q", got)
-	}
-	for _, id := range []string{book, game} {
-		if s.count(row(id)) != 1 {
-			t.Errorf("entry %s missing from 2024", id)
-		}
-	}
-	if s.count(row(movie)) != 0 {
-		t.Error("the 2023 movie shows in 2024")
-	}
-
-	// The year picker leads to the other years, and a type's bar to its
-	// titles that year.
-	s.open("/stats/2024")
-	s.tap(`[data-hook=year-pick] > summary`)
-	s.tapToLoad(`[data-hook=year-pick] a[href="/stats/2023"]`)
-	s.wantText(`[data-hook=year-pick] > summary`, "2023")
-	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
-	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 {
-		t.Errorf("2023's movies on %s", s.path())
-	}
-}
-
 // Fields that don't fit the types picked step aside: the library's
 // type-only filters, and Add's seasons, which only shows have. The
 // library's "Unscored only" turns its score range off.

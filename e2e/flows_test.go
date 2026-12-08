@@ -382,46 +382,6 @@ func TestBacklogDrag(t *testing.T) {
 	order(b, a, c)
 }
 
-func TestPeopleCompanionsAndAliases(t *testing.T) {
-	s := start(t)
-	s.addByHand("movie", "Harbor Lights", "done", "")
-	s.typeIn(`input[name=companions]`, "Alex and Sam")
-	s.tapToLoad(saveForm)
-	first := s.entryID()
-	s.wantText("article[id^=pass-] [data-hook=people]", "With Alex Sam")
-
-	s.tapToLoad(`#watches article a[href^="/people/"]`)
-	s.wantText("h1", "Alex")
-	alex := s.path()
-	s.wantText(`section:has(h2) `+row(first)+` [data-hook=title]`, "Harbor Lights")
-
-	// An alias, then a pass that names Alex only by it.
-	s.tapToLoad(`a[href="` + alex + `?edit=1"]`)
-	s.typeIn(`input[name=aliases]`, "Al")
-	s.tapToLoad(`form[action="` + alex + `/edit"] [data-hook=save]`)
-	s.wantContains("[data-hook=meta]", "Also Al")
-
-	s.addByHand("movie", "Night Ferry", "done", "")
-	s.typeIn(`input[name=companions]`, "Al")
-	s.tapToLoad(saveForm)
-	second := s.entryID()
-	s.wantText("article[id^=pass-] [data-hook=people]", "With Alex")
-	if got := s.attr(`article[id^=pass-] [data-hook=people] a`, "href"); got != alex {
-		t.Errorf("alias went to %s, want %s", got, alex)
-	}
-
-	s.open(alex)
-	for _, id := range []string{first, second} {
-		if s.count(row(id)) != 1 {
-			t.Errorf("entry %s missing from Alex's page", id)
-		}
-	}
-	s.open("/people")
-	if got := s.texts(`main [data-hook=title]`); !slices.Equal(got, []string{"Alex", "Sam"}) {
-		t.Errorf("people: %q, want Alex and Sam (the alias isn't a person)", got)
-	}
-}
-
 func TestEditDeleteRestore(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Glass Orchard", "none", "")

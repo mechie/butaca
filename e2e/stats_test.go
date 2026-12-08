@@ -5,19 +5,28 @@ import (
 	"testing"
 )
 
-// Stats: the tab opens this year's review; All time leads to each year's
-// review, whose people and type bars lead to their titles in the Library.
+// Stats: the tab opens this year's review; All time and the year picker
+// lead to each year's review, whose people and type bars lead to their
+// titles in the Library.
 func TestStats(t *testing.T) {
 	s := start(t)
-	s.addByHand("movie", "Amber Coast", "done", "")
-	s.setDate("main", "finished", "2025", "6", "")
-	s.typeIn(`input[name=companions]`, "Sam")
-	s.tapToLoad(saveForm)
-	movie := s.entryID()
+	finished := func(typ, title, y, m, with string) string {
+		t.Helper()
+		s.addByHand(typ, title, "done", "")
+		s.setDate("main", "finished", y, m, "")
+		if with != "" {
+			s.typeIn(`input[name=companions]`, with)
+		}
+		s.tapToLoad(saveForm)
+		return s.entryID()
+	}
+	movie := finished("movie", "Amber Coast", "2025", "6", "Sam")
+	book := finished("book", "The Hollow Bell", "2024", "2", "")
+	game := finished("game", "Starlit Forge", "2024", "11", "")
 
 	s.addByHand("board_game", "Lighthouse Keepers", "none", "")
-	game := s.entryID()
-	form := `form[action="/entries/` + game + `/plays"]`
+	boardGame := s.entryID()
+	form := `form[action="/entries/` + boardGame + `/plays"]`
 	s.tap(`details:has(` + form + `) summary`)
 	s.set(form+` input[name=date]`, "2025-05-10")
 	s.tap(form + ` label:has(input[value=coop_win]) span`)
@@ -45,8 +54,35 @@ func TestStats(t *testing.T) {
 	}
 	if hrefs := s.attrs(people, "href"); len(hrefs) == 2 {
 		s.tapToLoad(`#people a[href="` + hrefs[1] + `"]`)
-		if s.count(row(movie)) != 1 || s.count(row(game)) != 0 {
+		if s.count(row(movie)) != 1 || s.count(row(boardGame)) != 0 {
 			t.Errorf("Sam's titles in 2025 (%s)", s.path())
 		}
+	}
+
+	// The year picker leads to the other years; everything from a year
+	// goes to the Library by type, and a type's bar to its titles.
+	s.open("/stats/2025")
+	s.tap(`[data-hook=year-pick] > summary`)
+	s.tapToLoad(`[data-hook=year-pick] a[href="/stats/2024"]`)
+	s.wantText(`[data-hook=year-pick] > summary`, "2024")
+	s.tapToLoad(`#by-type a[href^="/library?year_from="]`)
+	if p := s.path(); p != "/library?year_from=2024&year_to=2024&sort=type" {
+		t.Errorf("everything from 2024 went to %s", p)
+	}
+	if got := s.texts("[data-hook=group]"); !slices.Equal(got, []string{"Books · 1", "Games · 1"}) {
+		t.Errorf("2024's groups: %q", got)
+	}
+	for _, id := range []string{book, game} {
+		if s.count(row(id)) != 1 {
+			t.Errorf("entry %s missing from 2024", id)
+		}
+	}
+	if s.count(row(movie)) != 0 {
+		t.Error("the 2025 movie shows in 2024")
+	}
+	s.open("/stats/2025")
+	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
+	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
+		t.Errorf("2025's movies on %s", s.path())
 	}
 }
