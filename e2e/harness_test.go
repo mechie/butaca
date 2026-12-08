@@ -675,6 +675,14 @@ func (s *session) text(sel string) string {
 	return squash(step(s, "text of "+sel, chromedp.Text(chromedp.CSS(sel))))
 }
 
+// textNow returns an element's visible text, or "" while there's none:
+// for waits, where a region being redrawn is gone for a moment.
+func (s *session) textNow(ctx context.Context, sel string) string {
+	arg, _ := json.Marshal(sel)
+	text, _ := chromedp.Run(ctx, chromedp.Evaluate[string](`(document.querySelector(`+string(arg)+`) || {}).innerText || ""`))
+	return squash(text)
+}
+
 // texts returns the visible text of every matching element.
 func (s *session) texts(sel string) []string {
 	s.t.Helper()

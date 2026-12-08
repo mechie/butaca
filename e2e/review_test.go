@@ -78,8 +78,8 @@ func TestReviewQueue(t *testing.T) {
 	// the two shows wait for review, and the page shows them as they come.
 	s.wantContains("main p[role=status]", "waiting to be matched")
 	items := `main [data-hook=title][href^="/review/"]`
-	s.eventually("the shows to wait for review", func(context.Context) bool {
-		return s.count(items) == 2 && strings.Contains(s.text("#review-status"), "1 matched")
+	s.eventually("the shows to wait for review", func(ctx context.Context) bool {
+		return s.count(items) == 2 && strings.Contains(s.textNow(ctx, "#review-status"), "1 matched")
 	})
 	s.open("/")
 	s.tapToLoad(`main a[href="/review"]`)
@@ -125,8 +125,8 @@ func TestReviewQueue(t *testing.T) {
 		t.Errorf("search again holds %q", v)
 	}
 	s.tap(`form[data-swap] button`)
-	s.eventually("nothing found, under the search", func(context.Context) bool {
-		return strings.Contains(s.text("#search-status"), "Nothing found")
+	s.eventually("nothing found, under the search", func(ctx context.Context) bool {
+		return strings.Contains(s.textNow(ctx, "#search-status"), "Nothing found")
 	})
 	s.tapToLoad(`form[action$="/keep"] button`)
 	if p := s.path(); p != "/review" {
