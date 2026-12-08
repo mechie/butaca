@@ -464,6 +464,22 @@ wrapping pills, which did three jobs and took several rows on a phone.
   (`window.butaca`) and the one table of every attribute they read.
 - **Settings save as they change**; Save buttons stay for no-JS.
 
+### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
+Every list the user's own actions grow without limit (Library,
+Collections, People, the Steam tabs, Trash, the review queue) is drawn
+the same way: the first 50 rows (`?n=`), the full count, and a Show more
+link to the same page with 50 more.
+- **Loaded before it's reached**: app.js fetches the next rows when the
+  end is two screens away, so the list just keeps going; Show more is
+  only seen while a batch is late, after a failed load (no automatic
+  retry), or without JavaScript. Rejected: pages, which split a list
+  that's read by scrolling; drawing everything, which a library of
+  thousands makes slow on a phone.
+- **The address keeps the length**, so Back and a reload come back to
+  the same rows at the same place, and so do forms sent from the list.
+- **No Show all**: a long list's search runs on the server, finding rows
+  not loaded yet, where find-in-page couldn't.
+
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses
 another, and `TestPageData` checks every field the templates name, on

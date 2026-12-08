@@ -44,7 +44,9 @@ or a person's photo (`image_field`, `internal/web/images.go`, framed by
 image.js), the header's back link on every page below another
 (`named_heading`), a list's add button beside its title (`block
 "action"`), optional fields as + chips that open into them
-(`details.extra`)), cover tints computed from thumbnails
+(`details.extra`), long lists that load as they're scrolled, searched on
+the server (`grow`, `list_search`, `growing` in `internal/web/grow.go`)),
+cover tints computed from thumbnails
 (`internal/covers/tint.go`), and illustrations for empty states and
 error pages (`templates/art.html`: inline SVG coloured by classes, never
 `style`; decision "Two icon marks"). New pages use those components
