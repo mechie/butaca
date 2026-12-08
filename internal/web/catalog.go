@@ -261,12 +261,14 @@ func (s *server) searchIn(r *http.Request, sources []provider.Source, typ, query
 			found[i] = run.found
 		}
 	}
-	for _, c := range interleave(found) {
-		id, err := s.store.CatalogEntry(r.Context(), userID(r), typ, c.Source, c.ID)
-		if err != nil {
-			s.Log.Error("catalog lookup", "err", err)
-		}
-		f.Results = append(f.Results, result{Candidate: c, EntryID: id, Thumb: s.thumbURL(c.Source, c.CoverURL),
+	cands := interleave(found)
+	refs := make([]store.CatalogRef, len(cands))
+	for i, c := range cands {
+		refs[i] = store.CatalogRef{Source: c.Source, ID: c.ID}
+	}
+	entries := s.libraryEntries(r.Context(), userID(r), typ, refs)
+	for i, c := range cands {
+		f.Results = append(f.Results, result{Candidate: c, EntryID: entries[i], Thumb: s.thumbURL(c.Source, c.CoverURL),
 			Page: resultPage(c.Source, typ, c.ID, c.URL)})
 	}
 	switch {

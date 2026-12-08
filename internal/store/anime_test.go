@@ -131,6 +131,12 @@ func TestApplyAnimeChain(t *testing.T) {
 	if id := must[int64](t)(s.CatalogEntry(ctx, u, "show", "anilist", "11")); id != a.EntryID {
 		t.Errorf("search result not marked: %d", id)
 	}
+	// A search's results are looked up together, each in its place.
+	got := must[[]int64](t)(s.CatalogEntries(ctx, u, "show", []CatalogRef{
+		{"anilist", "999"}, {"anilist", "10"}, {"tmdb", "11"}, {"anilist", "11"}, {"anilist", "10"}}))
+	if want := []int64{0, a.EntryID, 0, a.EntryID, a.EntryID}; !slices.Equal(got, want) {
+		t.Errorf("search results marked %v, want %v", got, want)
+	}
 
 	// A walk again, with a new season and the same film: nothing doubles,
 	// and the film is still to fetch until it has a snapshot.

@@ -10,7 +10,7 @@ import (
 // Links are a work's IDs at other sites, found through Wikidata
 // (works.links): by key, "wikidata", "tmdb", "imdb". They never say where
 // the work's data comes from (external_ids does), so refreshes and adds
-// ignore them; CatalogEntry uses them to spot a work already in the
+// ignore them; CatalogEntries uses them to spot a work already in the
 // library under another provider.
 type Links map[string][]any
 

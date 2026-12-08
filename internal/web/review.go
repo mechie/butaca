@@ -185,9 +185,14 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		}
 	}
 	subject := match.SubjectOf(m)
+	refs := make([]store.CatalogRef, len(m.Candidates))
+	for i, c := range m.Candidates {
+		refs[i] = store.CatalogRef{Source: c.Source, ID: c.ID}
+	}
+	entries := s.libraryEntries(ctx, u, m.Type, refs)
 	cands := make([]reviewCandidate, len(m.Candidates))
 	for i, c := range m.Candidates {
-		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: s.libraryEntry(ctx, u, m.Type, c.Source, c.ID),
+		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: entries[i],
 			Page: resultPage(c.Source, m.Type, c.ID, c.URL)}
 	}
 	q := r.URL.Query()
@@ -224,13 +229,15 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	s.render(w, r, code, "review_item", "more", "review.title", data)
 }
 
-// libraryEntry is the user's entry for a provider work, or 0.
-func (s *server) libraryEntry(ctx context.Context, userID int64, typ, source, id string) int64 {
-	e, err := s.store.CatalogEntry(ctx, userID, typ, source, id)
+// libraryEntries are the user's entries for provider works of type typ,
+// 0 for each not in the library.
+func (s *server) libraryEntries(ctx context.Context, userID int64, typ string, refs []store.CatalogRef) []int64 {
+	ids, err := s.store.CatalogEntries(ctx, userID, typ, refs)
 	if err != nil {
 		s.Log.Error("catalog lookup", "err", err)
+		return make([]int64, len(refs))
 	}
-	return e
+	return ids
 }
 
 // safeLinks keeps the http(s) links of an import's hints, for showing as
