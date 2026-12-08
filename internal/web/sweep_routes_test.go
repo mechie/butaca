@@ -167,7 +167,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /collections", form: "name=Sweep&kind=custom", invalid: "name=&kind=series"},
 	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
-	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom"},
+	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom", invalid: "name=&kind=series&notes=Sweep+notes"},
 	{pattern: "GET /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/delete", ids: anyColl},
 	{pattern: "POST /collections/{id}/follow", ids: ownSeries, form: "follow=0"},

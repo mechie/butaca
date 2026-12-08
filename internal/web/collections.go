@@ -74,10 +74,12 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "collection", "more", "", collectionData{
-		Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: r.URL.Query().Get("edit") != "",
-		SourceURL: seriesURL(c), Absent: absent,
-	})
+	s.renderPage(w, r, http.StatusOK, "collection", &page{Nav: "more",
+		Form: url.Values{"name": {c.Name}, "kind": {c.Kind}, "notes": {c.Notes}},
+		Data: collectionData{
+			Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: r.URL.Query().Get("edit") != "",
+			SourceURL: seriesURL(c), Absent: absent,
+		}})
 }
 
 // absentResults are the works of a shared collection the user could add,
