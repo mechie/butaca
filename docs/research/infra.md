@@ -66,6 +66,18 @@ How the app uses them: the README's "Security model".
   `butaca sql` adds layers (README, "Commands"): `readOnlyAuthorizer` in
   `internal/db/db.go`, no attached databases, and only statements SQLite
   considers read-only.
+- **Query plans need statistics.** Without `sqlite_stat1`, SQLite guessed
+  join orders and counted a collection's finished works by walking every
+  library entry, for each collection. `serve` runs `PRAGMA
+  optimize=0x10002` at startup and daily (`db.Optimize`), as SQLite
+  advises for long-lived processes.
+- **The year views are worked out whole.** A filter on `year` or an
+  entry doesn't reach inside `v_entry_years` (recursive) or
+  `v_year_score` (grouped), so each statement using them pays for every
+  pass. Rewrites that let a filter in (a join on a table of years, an
+  unmaterialized `v_year_score`) were no faster; what helps is fewer
+  statements using them per page, and picking rows on cheap columns
+  before filling in `v_library`'s costly ones.
 
 ## Remote MCP
 
