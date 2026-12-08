@@ -145,7 +145,7 @@ func (s *setup) byTitle(t *testing.T) map[string]store.Match {
 	t.Helper()
 	out := map[string]store.Match{}
 	for _, st := range store.MatchStatuses {
-		ms, err := s.store.Matches(t.Context(), s.user, st, 100)
+		ms, err := s.store.Matches(t.Context(), s.user, st, store.Window{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,7 +334,7 @@ func feedMatch(t *testing.T, s *setup, pi *fake, title, feed string, stale func(
 		t.Fatal(err)
 	}
 	s.runAll(t)
-	ms, err := s.store.Matches(ctx, s.user, store.MatchReview, 100)
+	ms, err := s.store.Matches(ctx, s.user, store.MatchReview, store.Window{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestMatchBySameFeed(t *testing.T) {
 		[3]string{"5002", "Small Hours", "https://www.feeds.example.org/small-hours.rss/"},
 	)
 	feedMatch(t, s, pi, "Small Hours", "http://feeds.example.org/small-hours.rss", nil)
-	ms, err := s.store.Matches(t.Context(), s.user, store.MatchAccepted, 100)
+	ms, err := s.store.Matches(t.Context(), s.user, store.MatchAccepted, store.Window{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestRejectedSearchGoesToReview(t *testing.T) {
 	}
 	s.runAll(t)
 	assertNoJobsLeft(t, s)
-	review, err := s.store.Matches(t.Context(), s.user, store.MatchReview, 100)
+	review, err := s.store.Matches(t.Context(), s.user, store.MatchReview, store.Window{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}

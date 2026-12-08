@@ -16,6 +16,12 @@
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
+//   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
+//                      form redraws only those regions
+//   data-grow="n"      a long list's Show more, after its n rows: the next grow
+//                      rows join the list (in the element with an id
+//                      around it) well before it's reached; a heading
+//                      whose data-key is the last one's isn't repeated
 //   data-poll="id…"    something under way: refetch, redraw those regions  entry, review*,
 //                      until it's gone                                     source_pending
 //   data-fallback      by-hand link, hidden while data-poll works          same pages, add
@@ -139,7 +145,7 @@
     busy(ev.submitter, true);
     if (form.dataset.swap && form.method === "get" && window.fetch) {
       ev.preventDefault();
-      swap(form, ev.submitter);
+      swap(form, ev.submitter, form.dataset.swap.split(" "));
       return;
     }
     root.classList.add("loading");
@@ -287,6 +293,42 @@
     sw.addEventListener("change", sync);
     sync();
   });
+  // A list's search runs as it's typed, redrawing the list under it.
+  if (window.fetch) {
+    var search = function (i) {
+      swap(i.form, null, i.dataset.live.split(" "));
+    };
+    document.addEventListener("input", function (ev) {
+      var i = ev.target;
+      if (!i.dataset || !i.dataset.live || !i.form) return;
+      clearTimeout(i.typing);
+      i.typing = setTimeout(search, 300, i);
+    });
+    document.addEventListener("keydown", function (ev) {
+      var i = ev.target;
+      if (ev.key !== "Enter" || ev.isComposing || !i.dataset || !i.dataset.live || !i.form) return;
+      ev.preventDefault();
+      clearTimeout(i.typing);
+      search(i);
+    });
+  }
+  // A long list loads its next rows while two screens away from its end,
+  // so scrolling never reaches it; reached anyway, its Show more is
+  // working, or (with no observer) loads them when tapped.
+  var nearing = window.fetch && window.IntersectionObserver && new IntersectionObserver(function (seen) {
+    seen.forEach(function (e) {
+      if (e.isIntersecting) grow(e.target);
+    });
+  }, { rootMargin: "0px 0px 200% 0px" });
+  watch(document);
+  if (window.fetch) {
+    document.addEventListener("click", function (ev) {
+      var a = ev.target.closest && ev.target.closest("a[data-grow]");
+      if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+      ev.preventDefault();
+      grow(a);
+    });
+  }
   // A filter sheet's button counts what it would show, as the filters
   // change (data-count is the page that counts).
   Array.prototype.forEach.call(document.querySelectorAll("button[data-count]"), function (b) {
@@ -294,7 +336,7 @@
     if (!form || !window.fetch) return;
     var panel = b.closest(".panel");
     var recount = function (ev) {
-      if (panel && !panel.contains(ev.target)) return;
+      if (panel && !panel.contains(ev.target) && !ev.target.dataset.live) return;
       clearTimeout(timer);
       // A field that doesn't hold what it should says so; it's not counted.
       var bad = Array.prototype.some.call(form.querySelectorAll("input:enabled"), function (i) {
@@ -360,14 +402,9 @@
         link.querySelector("span").textContent = from.label;
         link.parentNode.hidden = false;
       }
-    } else if (!/^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) {
-      var h1 = document.querySelector("h1");
-      sessionStorage.setItem("back", JSON.stringify({
-        url: location.pathname + location.search,
-        label: (h1 ? h1.textContent : document.title).trim(),
-      }));
     }
   } catch (e) {}
+  remember();
   // A pass's + chip opens into its field, ready to type in.
   document.addEventListener("click", function (ev) {
     var s = ev.target.closest && ev.target.closest("details.extra > summary");
@@ -590,6 +627,94 @@
     img.addEventListener("error", show, { once: true });
   }
 
+  // remember keeps this page as the one its items link back to, as its
+  // address is now (a search typed, a list grown).
+  function remember() {
+    try {
+      if (document.querySelector("a[data-back]") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
+      var h1 = document.querySelector("h1");
+      sessionStorage.setItem("back", JSON.stringify({
+        url: location.pathname + location.search,
+        label: (h1 ? h1.textContent : document.title).trim(),
+      }));
+    } catch (e) {}
+  }
+
+  // watch starts loading the rows after each Show more in scope as it nears.
+  function watch(scope) {
+    if (!nearing) return;
+    each(scope.querySelectorAll("a[data-grow]"), function (a) {
+      nearing.observe(a);
+    });
+  }
+
+  // grow fetches the rows of a long list after the ones it shows and adds
+  // them to it; the address follows, so Back and a reload show as many.
+  // Forms sent from the list (their hidden n) come back to as many too.
+  // Failing, it says so by its link, which tries again when tapped.
+  function grow(a) {
+    if (a.growing) return;
+    a.growing = true;
+    if (nearing) nearing.unobserve(a);
+    var foot = a.parentNode, box = a.closest("[id]");
+    var failed = foot.querySelector(".grow-failed");
+    if (failed) failed.remove();
+    busy(a, true);
+    var url = new URL(a.href);
+    url.searchParams.set("from", a.dataset.grow);
+    fetchPage(url.href).then(function (doc) {
+      var there = box && doc.getElementById(box.id);
+      if (!there) throw new Error("no list");
+      join(box, there, foot);
+      history.replaceState(history.state, "", a.href);
+      remember();
+      var n = new URL(a.href).searchParams.get("n");
+      each(document.querySelectorAll("form input[type=hidden][name=n]"), function (i) {
+        i.value = n;
+      });
+      watch(box);
+    }).catch(function (err) {
+      if (err.message === "moved") return;
+      a.growing = false;
+      busy(a, false);
+      var p = document.createElement("span");
+      p.className = "grow-failed";
+      p.setAttribute("role", "status");
+      p.textContent = document.body.dataset.growFailed;
+      foot.insertBefore(p, a);
+    });
+  }
+
+  // join adds a fetched batch's rows (there's) to a list's (box), where
+  // its footer foot was: the first list's rows go on the last list here,
+  // after a heading only if it starts a new group; rows already shown
+  // (data-key) are left out. The batch's own footer takes foot's place.
+  function join(box, there, foot) {
+    var heads = box.querySelectorAll(":scope > [data-key]");
+    var head = heads[heads.length - 1], next = null, joining = true, shown = {};
+    each(box.querySelectorAll("li[data-key]"), function (li) {
+      shown[li.dataset.key] = true;
+    });
+    each(there.children, function (c) {
+      if (c.querySelector("a[data-grow]")) {
+        next = c;
+        return;
+      }
+      if (joining && head && c.dataset.key === head.dataset.key) return;
+      var list = foot.previousElementSibling;
+      if (joining && list && list.tagName === c.tagName && /^[OU]L$/.test(c.tagName)) {
+        each(c.children, function (li) {
+          if (!li.dataset.key || !shown[li.dataset.key]) list.appendChild(document.adoptNode(li));
+        });
+      } else {
+        box.insertBefore(document.adoptNode(c), foot);
+      }
+      joining = false;
+    });
+    foot.remove();
+    if (next) box.appendChild(document.adoptNode(next));
+  }
+
   // still reports whether the user asked for less motion.
   function still() {
     return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -656,6 +781,7 @@
       if (!list || !more || !list.querySelector("[data-key]")) {
         if (!add) there.classList.add("redrawn");
         here.replaceWith(document.adoptNode(there));
+        watch(there);
         return true;
       }
       var shown = {};
@@ -681,15 +807,15 @@
         });
         here.insertBefore(document.adoptNode(c), above ? list : null);
       });
+      watch(here);
       return true;
     });
   }
 
-  // swap runs a search form's query and redraws its regions; the address
-  // follows, so a reload shows the same. Should anything fail, the form
-  // loads the page as it would without JavaScript.
-  function swap(form, button) {
-    var ids = form.dataset.swap.split(" ");
+  // swap runs a search form's query and redraws its regions (ids); the
+  // address follows, so a reload shows the same. Should anything fail, the
+  // form loads the page as it would without JavaScript.
+  function swap(form, button, ids) {
     var url = new URL(form.action);
     url.search = new URLSearchParams(button ? new FormData(form, button) : new FormData(form)).toString();
     ids.forEach(function (id) {
@@ -701,6 +827,7 @@
       if (mine !== form.asked) return;
       if (!redraw(doc, ids, false)) throw new Error("no region");
       history.replaceState(null, "", url.href);
+      remember();
       poll();
     }).catch(function (err) {
       if (err.message !== "moved") location.assign(url.href);

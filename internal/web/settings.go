@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -12,26 +13,33 @@ import (
 )
 
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
-	items, err := s.store.Trash(r.Context(), userID(r))
+	data, err := s.trashData(r, r.URL.Query())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "trash", "more", "trash.title", trashData{Items: items})
+	s.render(w, r, http.StatusOK, "trash", "more", "trash.title", data)
+}
+
+// trashData is the Trash as q (or a form sent from it) asks to show it.
+func (s *server) trashData(r *http.Request, q url.Values) (trashData, error) {
+	g := s.growing(q)
+	items, total, err := s.store.Trash(r.Context(), userID(r), g.window())
+	return trashData{Items: items, Grow: s.grown(g, total, "/trash", nil)}, err
 }
 
 func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	if err := s.store.Restore(r.Context(), userID(r), f.Get("kind"), s.formID(f, "id")); err != nil {
-		items, terr := s.store.Trash(r.Context(), userID(r))
+		data, terr := s.trashData(r, url.Values{"n": f["n"]})
 		if terr != nil {
 			s.fail(w, r, terr)
 			return
 		}
-		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: trashData{Items: items}})
+		s.formError(w, r, err, "trash", &page{Nav: "more", Title: "trash.title", Data: data})
 		return
 	}
-	seeOther(w, r, "/trash")
+	seeOther(w, r, s.growURL("/trash", url.Values{}, f))
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +62,10 @@ type credit struct {
 	Home string
 }
 
+// trashData is the Trash: Grow of what was deleted.
 type trashData struct {
 	Items []store.TrashItem
+	Grow  growth
 }
 
 // renderSettings draws the settings page, with a message ID and the

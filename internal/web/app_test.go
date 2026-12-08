@@ -955,7 +955,7 @@ func TestLibraryGroupsAndCounts(t *testing.T) {
 
 	// Sort by type: a heading per type, in the types' order, with a count.
 	byType := c.get("/library?sort=type")
-	contains(t, "grouped", byType, `<h2 class="group" data-hook="group">Books <span class="muted">· 2</span></h2>`, `<h2 class="group" data-hook="group">Games <span class="muted">· 1</span></h2>`)
+	contains(t, "grouped", byType, `<h2 class="group" data-hook="group" data-key="book">Books <span class="muted">· 2</span></h2>`, `<h2 class="group" data-hook="group" data-key="game">Games <span class="muted">· 1</span></h2>`)
 	if strings.Index(byType, "Books") > strings.Index(byType, "Games") {
 		t.Error("books should come before games")
 	}

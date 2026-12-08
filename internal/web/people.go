@@ -11,17 +11,26 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
+// peopleData is the People page: the people whose name or an alias
+// holds Query, Grow of them.
 type peopleData struct {
 	People []store.PersonSummary
+	Query  string
+	Grow   growth
 }
 
 func (s *server) people(w http.ResponseWriter, r *http.Request) {
-	people, err := s.store.People(r.Context(), userID(r))
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	g := s.growing(q)
+	people, total, err := s.store.FindPeople(r.Context(), userID(r), query, g.window())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "people", "more", "people.title", peopleData{People: people})
+	s.render(w, r, http.StatusOK, "people", "more", "people.title", peopleData{
+		People: people, Query: query, Grow: s.grown(g, total, "/people", searchParams(query)),
+	})
 }
 
 func (s *server) personNew(w http.ResponseWriter, r *http.Request) {

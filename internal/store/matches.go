@@ -200,10 +200,12 @@ func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error)
 	return m, notFound(err)
 }
 
-// Matches returns the user's match rows with this status, oldest first.
-func (s *Store) Matches(ctx context.Context, userID int64, status string, limit int) ([]Match, error) {
-	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id LIMIT ?`,
-		userID, status, limit)
+// Matches returns the user's match rows with this status, oldest first:
+// the window w of them.
+func (s *Store) Matches(ctx context.Context, userID int64, status string, w Window) ([]Match, error) {
+	limit, args := w.sql()
+	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
+		append([]any{userID, status}, args...)...)
 }
 
 // MatchCounts counts the user's match rows by status.

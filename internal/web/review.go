@@ -22,9 +22,6 @@ import (
 // a time. Pick a candidate, search again (the matcher's providers for the
 // type), or keep the work as entered.
 
-// reviewListSize caps the list on the review page.
-const reviewListSize = 100
-
 // reviewCandidate is a candidate as the review page shows it.
 type reviewCandidate struct {
 	store.MatchCandidate
@@ -72,15 +69,15 @@ func (s *server) localizeCandidates(ctx context.Context, src provider.Source, ty
 	}
 }
 
-// reviewData is the import review's page: the counts by status, the
-// first matches waiting, and whether a matcher runs (CanMatch), with how
+// reviewData is the import review's page: the counts by status, Grow of
+// the matches waiting, and whether a matcher runs (CanMatch), with how
 // many imports it hasn't been asked about. Asked: the page follows a
 // request that queued Queued of them.
 type reviewData struct {
 	Counts   map[string]int
 	Statuses []string
 	Items    []reviewRow
-	More     bool
+	Grow     growth
 	CanMatch bool
 	Unqueued int
 	Asked    bool
@@ -118,7 +115,8 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	items, err := s.store.Matches(ctx, u, store.MatchReview, reviewListSize)
+	g := s.growing(r.URL.Query())
+	items, err := s.store.Matches(ctx, u, store.MatchReview, g.window())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -128,7 +126,7 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 		list[i] = reviewRow{m, percent(m.Score)}
 	}
 	data := reviewData{
-		Counts: counts, Statuses: store.MatchStatuses, Items: list, More: counts[store.MatchReview] > len(items),
+		Counts: counts, Statuses: store.MatchStatuses, Items: list, Grow: s.grown(g, counts[store.MatchReview], "/review", nil),
 	}
 	if s.Matcher != nil {
 		data.CanMatch = true
@@ -457,7 +455,7 @@ func (s *server) reviewKeep(w http.ResponseWriter, r *http.Request) {
 // nextReview goes on to the next work to review after done (which may
 // still be waiting for its walk), or back to the queue.
 func (s *server) nextReview(w http.ResponseWriter, r *http.Request, done int64) {
-	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, 2)
+	next, err := s.store.Matches(r.Context(), userID(r), store.MatchReview, store.Window{Limit: 2})
 	if err != nil {
 		s.fail(w, r, err)
 		return

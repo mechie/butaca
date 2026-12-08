@@ -231,7 +231,7 @@ func TestApplyAnimeChainMerges(t *testing.T) {
 	if _, err := s.Entry(ctx, alex, alexProv.EntryID); err == nil {
 		t.Error("merged entry still live")
 	}
-	for _, it := range must[[]TrashItem](t)(s.Trash(ctx, alex)) {
+	for _, it := range trashOf(t, s, ctx, alex) {
 		t.Errorf("in the Trash: %+v", it)
 	}
 	var trashedOn int64

@@ -14,8 +14,12 @@ import (
 
 func (s *server) collectionURL(id int64) string { return "/collections/" + s.IDs.Encode(id) }
 
+// collectionsData is the Collections page: the ones whose name holds
+// Query, Grow of them.
 type collectionsData struct {
 	Collections []store.Collection
+	Query       string
+	Grow        growth
 }
 
 // collectionNewData is the form for a new collection, of one of Kinds.
@@ -36,12 +40,17 @@ type collectionData struct {
 }
 
 func (s *server) collections(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.store.Collections(r.Context(), userID(r))
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	g := s.growing(q)
+	cs, total, err := s.store.FindCollections(r.Context(), userID(r), query, g.window())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", collectionsData{Collections: cs})
+	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", collectionsData{
+		Collections: cs, Query: query, Grow: s.grown(g, total, "/collections", searchParams(query)),
+	})
 }
 
 func (s *server) collectionNew(w http.ResponseWriter, r *http.Request) {

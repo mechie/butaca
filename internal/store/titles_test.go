@@ -155,10 +155,10 @@ func TestLocalizedTitles(t *testing.T) {
 		t.Errorf("Catalan collection %+v", items)
 	}
 	check(t, s.TrashEntry(en, alex, nb.EntryID))
-	if tr := must[[]TrashItem](t)(s.Trash(ca, alex)); len(tr) != 1 || tr[0].Label != "Rumb al Nord" {
+	if tr := trashOf(t, s, ca, alex); len(tr) != 1 || tr[0].Label != "Rumb al Nord" {
 		t.Errorf("Catalan trash %+v", tr)
 	}
-	if tr := must[[]TrashItem](t)(s.Trash(en, alex)); len(tr) != 1 || tr[0].Label != "Northbound" {
+	if tr := trashOf(t, s, en, alex); len(tr) != 1 || tr[0].Label != "Northbound" {
 		t.Errorf("English trash %+v", tr)
 	}
 	check(t, s.Restore(ca, alex, "entry", nb.EntryID))

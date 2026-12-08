@@ -22,7 +22,7 @@
 
 <h2>{{t "review.to_review"}}</h2>
 <div id="review-list">
-{{if .Data.Items}}
+{{if .Data.Grow.Total}}
 <ul class="rows" data-append>
   {{range .Data.Items}}
   <li class="row" data-key="{{pid .ID}}">
@@ -33,6 +33,6 @@
 </ul>
 {{else}}{{template "empty" dict "Icon" "check" "Text" (t "review.empty")}}
 {{end}}
-{{if .Data.More}}<p class="muted">{{t "review.more"}}</p>{{end}}
+{{template "grow" .Data.Grow}}
 </div>
 {{end}}

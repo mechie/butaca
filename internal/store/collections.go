@@ -116,8 +116,27 @@ func collectionSource(ids string) (source, id, slug string) {
 // Collections lists the collections the user can see (visibleCollection)
 // by name.
 func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, error) {
-	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
-		WHERE `+visibleCollection+` AND c.deleted_at IS NULL ORDER BY c.name COLLATE NOCASE, c.id`, userID)
+	cs, _, err := s.FindCollections(ctx, userID, "", Window{})
+	return cs, err
+}
+
+// FindCollections lists the window w of the collections the user can see
+// whose name holds q (all, with q ""), by name, and counts them all.
+func (s *Store) FindCollections(ctx context.Context, userID int64, q string, w Window) ([]Collection, int, error) {
+	where := visibleCollection + ` AND c.deleted_at IS NULL`
+	args := []any{userID}
+	if q = strings.TrimSpace(q); q != "" {
+		where += ` AND c.name LIKE ?2 ESCAPE '\'`
+		args = append(args, likeAny(q))
+	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM collections c WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, largs := w.sql()
+	cs, err := queryList(ctx, s.DB, scanCollection, collectionSelect+`
+		WHERE `+where+` ORDER BY c.name COLLATE NOCASE, c.id`+limit, append(args, largs...)...)
+	return cs, total, err
 }
 
 // visibleCollection says whether collection c is one user ?1 can see:

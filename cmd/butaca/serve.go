@@ -117,7 +117,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		Handler: web.New(web.Config{
 			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 			Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
-			Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids,
+			Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,

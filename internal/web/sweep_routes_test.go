@@ -148,7 +148,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /recommendations/{id}/delete", ids: anyRec},
 	{pattern: "POST /recommendations/{id}/delete", ids: anyRec},
 
-	{pattern: "GET /library", form: "status=done&type=movie"},
+	{pattern: "GET /library", form: "status=done&type=movie&sort=type&n=2&from=1"},
 	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone", invalid: "name=&query=status%3Ddone"},
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
@@ -163,7 +163,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /rate"},
 	{pattern: "POST /rate", form: "card=_p{pass}&score=7", invalid: "card=_p{pass}&score=11", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},
 
-	{pattern: "GET /collections"},
+	{pattern: "GET /collections", form: "q=a&n=2&from=1"},
 	{pattern: "POST /collections", form: "name=Sweep&kind=custom", invalid: "name=&kind=series"},
 	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
@@ -176,7 +176,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
 	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep", invalid: "name="},
 
-	{pattern: "GET /people"},
+	{pattern: "GET /people", form: "q=a&n=2&from=1"},
 	{pattern: "POST /people", form: "name=Quinn", invalid: "name="},
 	{pattern: "GET /people/new"},
 	{pattern: "GET /people/{id}", ids: anyPerson},
@@ -186,10 +186,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /people/{id}/delete", ids: anyPerson},
 	{pattern: "POST /people/{id}/delete", ids: anyPerson},
 
-	{pattern: "GET /trash"},
-	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}"},
+	{pattern: "GET /trash", form: "n=2&from=1"},
+	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},
 
-	{pattern: "GET /review"},
+	{pattern: "GET /review", form: "n=2&from=1"},
 	{pattern: "POST /review/match"},
 	{pattern: "GET /review/{id}", ids: reviewItem},
 	{pattern: "POST /review/{id}/pick", ids: reviewFilm, form: "source=tmdb&work=101"},
@@ -205,14 +205,14 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s"},
 	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny"},
 
-	{pattern: "GET /inbox"},
+	{pattern: "GET /inbox", form: "show=played&q=a&n=2&from=1"},
 	{pattern: "POST /inbox/{id}/backlog", ids: anyEntry},
 	{pattern: "POST /inbox/{id}/skip", ids: anyEntry},
 	{pattern: "POST /inbox/series/{id}/track", ids: seriesNext, form: "then=backlog"},
 	{pattern: "POST /inbox/series/{id}/skip", ids: ownSeries},
 	{pattern: "POST /inbox/series/{id}/unfollow", ids: ownSeries},
-	{pattern: "POST /inbox/steam/{app}/track", ids: steamApp, form: "then=start"},
-	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1"},
+	{pattern: "POST /inbox/steam/{app}/track", ids: steamApp, form: "then=start&show=played&q=a&n=60"},
+	{pattern: "POST /inbox/steam/{app}/ignore", ids: steamApp, form: "ignore=1&show=played&q=a&n=60"},
 
 	{pattern: "GET /export/{format}", ids: `SELECT 'json' AS format WHERE ?1`, leaks: "the export is the user's rows, keys and all"},
 

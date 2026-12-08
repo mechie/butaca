@@ -13,7 +13,8 @@
 </nav>
 {{end}}
 {{end}}
-{{if or $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing}}
+{{$steamTab := eq $d.Filter "played" "unplayed" "ignored"}}
+{{if or $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
 {{with $d.Out}}
 <section>
   <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2>{{template "inbox_more" dict "N" (index $all "Out") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
@@ -43,32 +44,28 @@
   </ul>
 </section>
 {{end}}
-{{if $d.Games}}
+{{if $steamTab}}
 <section>
-  <div class="section-head"><h2>{{if eq $d.Filter "unplayed"}}{{t "steam.filter.unplayed"}}{{else if eq $d.Filter "ignored"}}{{t "steam.filter.ignored"}}{{else}}{{t "inbox.steam"}}{{end}}</h2>{{if eq $d.Filter "all"}}{{template "inbox_more" dict "N" (index $c "steam") "Shown" (len $d.Games) "URL" "/inbox?show=played"}}{{end}}</div>
+  <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
+  {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "steam-list"}}
+  <div id="steam-list">
+  <p class="muted list-count">{{tn "steam.count" $d.Grow.Total}}</p>
+  {{if $d.Grow.Total}}
+  <div id="steam-rows">
   <ul class="rows">
-    {{range $d.Games}}
-    <li class="row">
-      {{with .Cover}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb gap" aria-hidden="true"></span>{{end}}
-      <span class="title">{{.Name}}</span>
-      <span class="meta">{{if .Minutes}}{{t "pass.hours" (num .Hours)}} · {{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
-      <div class="actions">
-        {{if .Ignored}}
-        <form method="post" action="/inbox/steam/{{.AppID}}/ignore">
-          <input type="hidden" name="show" value="{{$d.Filter}}">
-          <button class="small" name="ignore" value="0">{{t "steam.unignore"}}</button>
-        </form>
-        {{else}}
-        <form method="post" action="/inbox/steam/{{.AppID}}/track">
-          <input type="hidden" name="show" value="{{$d.Filter}}">
-          <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
-          <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
-        </form>
-        {{template "inbox_menu" dict "Title" .Name "AppID" .AppID "Show" $d.Filter}}
-        {{end}}
-      </div>
-    </li>
-    {{end}}
+    {{range $d.Games}}{{template "steam_row" dict "Game" . "Data" $d}}{{end}}
+  </ul>
+  {{template "grow" $d.Grow}}
+  </div>
+  {{else}}{{template "empty" dict "Text" (t "list.none")}}
+  {{end}}
+  </div>
+</section>
+{{else if $d.Games}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.steam"}}</h2>{{template "inbox_more" dict "N" (index $c "steam") "Shown" (len $d.Games) "URL" "/inbox?show=played"}}</div>
+  <ul class="rows">
+    {{range $d.Games}}{{template "steam_row" dict "Game" . "Data" $d}}{{end}}
   </ul>
 </section>
 {{end}}
@@ -109,7 +106,7 @@
 
 {{/* A row's ⋯ around the actions that don't fit beside its two. dict:
    Title, and the dict of the template it opens: Entry (inbox_actions),
-   AppID (a Steam game's) or Collection (series_actions) */}}
+   AppID (a Steam game's, with Data: the inbox's) or Collection (series_actions) */}}
 {{define "inbox_menu"}}
 <details class="row-menu" data-hook="row-menu">
   <summary aria-label="{{t "backlog.actions" .Title}}">{{icon "more"}}</summary>
@@ -117,11 +114,11 @@
     {{- if .Entry}}{{template "inbox_actions" .}}
     {{- else if .AppID}}
     <form method="post" action="/inbox/steam/{{.AppID}}/track">
-      <input type="hidden" name="show" value="{{.Show}}">
+      {{template "steam_keep" .Data}}
       <button name="then" value="backlog">{{t "steam.track_backlog"}}</button>
     </form>
     <form method="post" action="/inbox/steam/{{.AppID}}/ignore">
-      <input type="hidden" name="show" value="{{.Show}}">
+      {{template "steam_keep" .Data}}
       <button name="ignore" value="1">{{t "steam.ignore"}}</button>
     </form>
     {{- else}}{{template "series_actions" .}}{{end}}
@@ -172,3 +169,36 @@
 
 {{/* Under All, a section's way to the rest of it. dict: N, Shown, URL */}}
 {{define "inbox_more"}}{{if gt .N .Shown}}<a href="{{.URL}}">{{t "home.see_all" .N}}</a>{{end}}{{end}}
+
+{{/* An untracked Steam game in the inbox, with its actions. dict: Game
+   (a steamRow), Data (the inbox's) */}}
+{{define "steam_row"}}{{$d := .Data}}{{with .Game}}
+<li class="row">
+  {{with .Cover}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb gap" aria-hidden="true"></span>{{end}}
+  <span class="title">{{.Name}}</span>
+  <span class="meta">{{if .Minutes}}{{t "pass.hours" (num .Hours)}} · {{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
+  <div class="actions">
+    {{if .Ignored}}
+    <form method="post" action="/inbox/steam/{{.AppID}}/ignore">
+      {{template "steam_keep" $d}}
+      <button class="small" name="ignore" value="0">{{t "steam.unignore"}}</button>
+    </form>
+    {{else}}
+    <form method="post" action="/inbox/steam/{{.AppID}}/track">
+      {{template "steam_keep" $d}}
+      <button class="small primary" name="then" value="start">{{t "steam.track_start"}}</button>
+      <button class="small" name="then" value="done">{{t "steam.track_done"}}</button>
+    </form>
+    {{template "inbox_menu" dict "Title" .Name "AppID" .AppID "Data" $d}}
+    {{end}}
+  </div>
+</li>
+{{end}}{{end}}
+
+{{/* What a Steam game's form keeps of the tab it's sent from: the tab,
+   its search and how far it was scrolled. dict: the inbox's data */}}
+{{define "steam_keep"}}
+<input type="hidden" name="show" value="{{.Filter}}">
+{{with .Query}}<input type="hidden" name="q" value="{{.}}">{{end}}
+{{with .Grow.Shown}}<input type="hidden" name="n" value="{{.}}">{{end}}
+{{end}}

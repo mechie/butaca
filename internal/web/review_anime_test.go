@@ -191,7 +191,7 @@ func TestReviewAnimeOnTMDB(t *testing.T) {
 			break
 		}
 	}
-	ms, err := st.Matches(ctx, u.ID, store.MatchReview, 10)
+	ms, err := st.Matches(ctx, u.ID, store.MatchReview, store.Window{Limit: 10})
 	if err != nil || len(ms) != 1 || !ms[0].Hints.FromTMDB {
 		t.Fatalf("in review: %+v, %v", ms, err)
 	}

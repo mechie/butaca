@@ -114,7 +114,7 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	byWork := map[int64]store.Match{}
 	for _, st := range store.MatchStatuses {
 		for _, u := range []int64{s.user, s.robin} {
-			ms, err := s.store.Matches(ctx, u, st, 100)
+			ms, err := s.store.Matches(ctx, u, st, store.Window{Limit: 100})
 			if err != nil {
 				t.Fatal(err)
 			}

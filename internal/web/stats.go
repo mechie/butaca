@@ -189,7 +189,7 @@ type topItems struct {
 // rows (sorted by type, best score first), using the year's ranking
 // where the type has one.
 func yearTop(rows []store.Row, ranks map[int64]int, types []string) []topItems {
-	groups := groupRows(rows, true)
+	groups := groupRows(rows, true, nil, 0)
 	var out []topItems
 	for _, typ := range types {
 		t := topItems{Type: typ}

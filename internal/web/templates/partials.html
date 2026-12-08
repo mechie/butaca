@@ -68,13 +68,32 @@ Title (picks the shade) */}}
 
 {{/* A page or a whole list with nothing in it: an illustration or an
 icon, one sentence and, where there is one, the way on. dict: Art (an
-art_ template's name, less the prefix) or Icon, Text; URL and Action. */}}
+art_ template's name, less the prefix) or Icon (neither: a search that
+found nothing), Text; URL and Action. */}}
 {{define "empty"}}
 <div class="empty">
-  {{if .Art}}{{template "art" .Art}}{{else}}<span class="empty-icon">{{icon .Icon}}</span>{{end}}
+  {{if .Art}}{{template "art" .Art}}{{else if .Icon}}<span class="empty-icon">{{icon .Icon}}</span>{{end}}
   <h2>{{.Text}}</h2>
   {{with .URL}}<a class="button primary" href="{{.}}">{{$.Action}}</a>{{end}}
 </div>
+{{end}}
+
+{{/* The end of a list that grows as it's scrolled (decision "Long lists
+grow as you scroll"), while rows are left to show: a link to the page
+with more, which app.js follows by itself well before it comes into
+view. In an element with an id, after the list. dict: a growth. */}}
+{{define "grow"}}{{with .More}}
+<p class="grow"><a class="button" href="{{.}}" data-grow="{{$.Shown}}" data-hook="grow">{{t "list.more"}}</a></p>
+{{end}}{{end}}
+
+{{/* A long list's search, on the server, redrawing Live (ids) as it's
+typed. dict: Action, Q, Label, Live; Show (the inbox tab). */}}
+{{define "list_search"}}
+<form method="get" action="{{.Action}}" class="list-search" role="search">
+  {{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  <label class="search">{{icon "search"}}
+    <input type="search" name="q" value="{{.Q}}" placeholder="{{.Label}}" aria-label="{{.Label}}" enterkeyhint="search" data-live="{{.Live}}"></label>
+</form>
 {{end}}
 
 {{/* A page named after one thing (a person, a collection): the link

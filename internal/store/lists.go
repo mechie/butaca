@@ -128,6 +128,7 @@ type Filter struct {
 	Query        string
 	Sort         string // score, title, finished, added, year, type
 	Desc         bool
+	Window       Window // the rows to return; counts ignore it
 }
 
 var Sorts = []string{"score", "title", "finished", "year", "added", "type"}
@@ -137,8 +138,56 @@ func hasPass(cond string) string {
 	return "EXISTS (SELECT 1 FROM v_passes p WHERE p.entry_id = l.entry_id AND " + cond + ")"
 }
 
-// Library returns the user's entries matching f.
+// Library returns the user's entries matching f, f.Window of them.
 func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, error) {
+	where, args := libraryWhere(userID, f)
+	dir, nulls := "DESC", "NULLS LAST"
+	if !f.Desc {
+		dir = "ASC"
+	}
+	var order string
+	switch f.Sort {
+	case "title":
+		order = byTitle(ctx, "l") + " " + dir
+	case "finished":
+		order = "l.last_finished " + dir + " " + nulls
+	case "year":
+		order = "l.last_year " + dir + " " + nulls
+	case "added":
+		order = "l.added_at " + dir
+	case "type":
+		// Grouped in the types' own order, best first within each.
+		order = typeOrder("l.type") + ", l.score DESC NULLS LAST"
+	default:
+		order = "l.score " + dir + " " + nulls
+	}
+	limit, largs := f.Window.sql()
+	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + where +
+		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id` + limit
+	return queryList(ctx, s.DB, scanRow, q, append(args, largs...)...)
+}
+
+// LibraryCounts counts the user's entries matching f, by type.
+func (s *Store) LibraryCounts(ctx context.Context, userID int64, f Filter) (map[string]int, error) {
+	where, args := libraryWhere(userID, f)
+	type count struct {
+		typ string
+		n   int
+	}
+	rows, err := queryList(ctx, s.DB, func(r scanner) (count, error) {
+		var c count
+		return c, r.Scan(&c.typ, &c.n)
+	}, `SELECT l.type, count(*) FROM v_library l WHERE `+where+` GROUP BY l.type`, args...)
+	out := map[string]int{}
+	for _, c := range rows {
+		out[c.typ] = c.n
+	}
+	return out, err
+}
+
+// libraryWhere is the condition on v_library l picking the user's
+// entries that match f, and its arguments.
+func libraryWhere(userID int64, f Filter) (string, []any) {
 	where := []string{"l.user_id = ?"}
 	args := []any{userID}
 	add := func(cond string, a ...any) {
@@ -230,35 +279,12 @@ func (s *Store) Library(ctx context.Context, userID int64, f Filter) ([]Row, err
 			AND NOT EXISTS (SELECT 1 FROM v_passes q WHERE q.entry_id = p.entry_id AND q.season_work_id = p.season_work_id AND q.status = 'done')`))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+		like := likeAny(q)
 		// Any of the work's titles, whatever the viewer's language.
 		add(`(l.title LIKE ? ESCAPE '\' OR l.original_title LIKE ? ESCAPE '\'
 			OR EXISTS (SELECT 1 FROM json_each(l.titles) WHERE value LIKE ? ESCAPE '\'))`, like, like, like)
 	}
-
-	dir, nulls := "DESC", "NULLS LAST"
-	if !f.Desc {
-		dir = "ASC"
-	}
-	var order string
-	switch f.Sort {
-	case "title":
-		order = byTitle(ctx, "l") + " " + dir
-	case "finished":
-		order = "l.last_finished " + dir + " " + nulls
-	case "year":
-		order = "l.last_year " + dir + " " + nulls
-	case "added":
-		order = "l.added_at " + dir
-	case "type":
-		// Grouped in the types' own order, best first within each.
-		order = typeOrder("l.type") + ", l.score DESC NULLS LAST"
-	default:
-		order = "l.score " + dir + " " + nulls
-	}
-	q := `SELECT ` + rowColumns(ctx) + ` FROM v_library l WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY ` + order + `, ` + byTitle(ctx, "l") + `, l.entry_id`
-	return queryList(ctx, s.DB, scanRow, q, args...)
+	return strings.Join(where, " AND "), args
 }
 
 // typeOrder is an ORDER BY term putting col's work types in WorkTypes order.

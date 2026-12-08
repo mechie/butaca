@@ -90,7 +90,7 @@ func (sd *seeder) matches() {
 	if sd.err != nil {
 		return
 	}
-	pending, err := s.Matches(ctx, u, store.MatchPending, 100)
+	pending, err := s.Matches(ctx, u, store.MatchPending, store.Window{Limit: 100})
 	if err != nil {
 		sd.err = err
 		return
@@ -166,7 +166,7 @@ func (sd *seeder) matches() {
 	// AniList's entry, or keeping it on TMDB.
 	sd.do("finding anime on TMDB", func() error { _, err := sd.shared.QueueAnimeMoves(ctx, 20); return err })
 	if sd.err == nil {
-		moving, err := s.Matches(ctx, u, store.MatchPending, 100)
+		moving, err := s.Matches(ctx, u, store.MatchPending, store.Window{Limit: 100})
 		if err != nil {
 			sd.err = err
 			return

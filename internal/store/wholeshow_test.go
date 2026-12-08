@@ -43,7 +43,7 @@ func TestSplitPass(t *testing.T) {
 	if _, err := s.Pass(ctx, u, whole); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the whole-show pass is still live: %v", err)
 	}
-	trash := must[[]TrashItem](t)(s.Trash(ctx, u))
+	trash := trashOf(t, s, ctx, u)
 	if !slices.ContainsFunc(trash, func(it TrashItem) bool { return it.Kind == "pass" && it.ID == whole }) {
 		t.Error("the whole-show pass isn't in the Trash")
 	}

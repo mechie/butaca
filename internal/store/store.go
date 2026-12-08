@@ -147,6 +147,26 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
+// Window is the part of a long list a page shows: Limit rows after the
+// first Offset. A zero Limit is all of them.
+type Window struct {
+	Offset, Limit int
+}
+
+// sql is w's LIMIT clause and its arguments.
+func (w Window) sql() (string, []any) {
+	if w.Limit <= 0 {
+		return "", nil
+	}
+	return ` LIMIT ? OFFSET ?`, []any{w.Limit, w.Offset}
+}
+
+// likeAny is a LIKE pattern finding q anywhere, its wildcards taken
+// literally (ESCAPE '\').
+func likeAny(q string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+}
+
 // User is a person signed in through Tailscale.
 type User struct {
 	ID          int64

@@ -154,17 +154,29 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
 	f := s.libraryFilter(q)
+	counts, err := s.store.LibraryCounts(ctx, u, f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	// The filter sheet's "Show N titles", as the filters change.
+	if q.Get("count") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte(reqCtx(ctx).printer.N("library.show", total))) // #nosec G705 -- plain text from the catalog and a number
+		return
+	}
+	g := s.growing(q)
+	f.Window = g.window()
 	rows, err := s.store.Library(ctx, u, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// The filter sheet's "Show N titles", as the filters change.
-	if q.Get("count") == "1" {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte(reqCtx(ctx).printer.N("library.show", len(rows)))) // #nosec G705 -- plain text from the catalog and a number
-		return
-	}
+	g = s.grown(g, total, "/library", libraryParams(q))
 	saved, err := s.store.SavedViews(ctx, u)
 	if err != nil {
 		s.fail(w, r, err)
@@ -214,7 +226,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
-		Groups: groupRows(rows, f.Sort == "type"), Count: len(rows), Ranked: f.Sort == "score" && f.Desc,
+		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
 		Tags: tags, Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
@@ -226,6 +238,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 type libraryData struct {
 	Groups                                  []rowGroup
 	Count                                   int
+	Grow                                    growth
 	Ranked                                  bool
 	Fixed                                   string // the one status filtered on, which rows then leave out
 	Filter                                  store.Filter
@@ -258,20 +271,25 @@ func libraryParams(q url.Values) url.Values {
 	return out
 }
 
-// rowGroup is a run of library rows: all of them, or one type's.
+// rowGroup is a run of library rows: all of them, or one type's, with
+// how many the type has in all. The first row is the library's Start-th.
 type rowGroup struct {
-	Type string // "" when not grouped
-	Rows []store.Row
+	Type  string // "" when not grouped
+	Rows  []store.Row
+	Count int
+	Start int
 }
 
-func groupRows(rows []store.Row, byType bool) []rowGroup {
+// groupRows splits rows by type when asked, counting each type as
+// counts does; the first row is the library's from+1-th.
+func groupRows(rows []store.Row, byType bool, counts map[string]int, from int) []rowGroup {
 	if !byType {
-		return []rowGroup{{Rows: rows}}
+		return []rowGroup{{Rows: rows, Start: from + 1}}
 	}
 	var out []rowGroup
 	for _, r := range rows {
 		if len(out) == 0 || out[len(out)-1].Type != r.Type {
-			out = append(out, rowGroup{Type: r.Type})
+			out = append(out, rowGroup{Type: r.Type, Count: counts[r.Type]})
 		}
 		out[len(out)-1].Rows = append(out[len(out)-1].Rows, r)
 	}

@@ -368,6 +368,11 @@ nav.strip.views a { border-radius: 17px; background: transparent; font-weight: 6
 nav.strip.views svg.icon { width: 14px; height: 14px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
 .toolbar .total { flex: 1; text-align: right; font-size: 0.8125rem; white-space: nowrap; }
+/* A long list: its search, its count, and the end it grows from. */
+.list-search { margin: 0 0 var(--s-2); }
+.list-count { margin: var(--s-2) 0; font-size: 0.8125rem; }
+.grow { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin: var(--s-4) 0; text-align: center; }
+.grow-failed { color: var(--muted); font-size: 0.875rem; }
 summary.tool {
   display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 14px; position: relative;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--fg);
@@ -917,8 +922,8 @@ a[target="_blank"]::after { content: "\2009\2197" / ""; }
 /* Working (app.js): the tapped button spins; a page on its way shows a
    bar along the top, a region being redrawn dims and takes no taps. Both
    wait a moment, so a quick answer doesn't flicker. */
-button.busy { cursor: progress; }
-button.busy::after {
+:is(button, .button).busy { cursor: progress; }
+:is(button, .button).busy::after {
   content: ""; width: 0.9em; height: 0.9em; margin-left: 0.5em; flex: none;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
   animation: spin 0.7s linear infinite;
@@ -965,7 +970,7 @@ nav.tabs { view-transition-name: tabs; }
   @keyframes arrive { from { opacity: 0; } }
   @keyframes pop-in { from { opacity: 0; } }
   @keyframes again { 50% { opacity: 0.5; } }
-  button.busy::after { animation-duration: 2s; }
+  :is(button, .button).busy::after { animation-duration: 2s; }
   html.loading body::before { animation: none; transform: none; opacity: 0.6; }
   input[role=switch]::after { transition: none; }
   main > .toast.float { transition-property: opacity; translate: none; }

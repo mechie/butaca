@@ -57,7 +57,7 @@ func reviewSetup(t *testing.T) (alexC, robin *client, st *store.Store, alexID in
 func matchID(t *testing.T, st *store.Store, userID int64, key string) int64 {
 	t.Helper()
 	for _, status := range store.MatchStatuses {
-		ms, err := st.Matches(t.Context(), userID, status, 100)
+		ms, err := st.Matches(t.Context(), userID, status, store.Window{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestTypeChangeSearchesAgain(t *testing.T) {
 	t.Parallel()
 	c, _, st, u := reviewSetup(t)
 	ctx := t.Context()
-	inReview, err := st.Matches(ctx, u, store.MatchReview, 100)
+	inReview, err := st.Matches(ctx, u, store.MatchReview, store.Window{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
@@ -57,6 +58,8 @@ type inboxData struct {
 	Out, Coming          []newSeasonsRow
 	Series, SeriesComing []seriesRow
 	Games                []steamRow
+	Query                string // a Steam tab's search
+	Grow                 growth // a Steam tab's rows
 	HasSteam             bool
 	Steam                steamSettings
 	Back                 string
@@ -112,6 +115,8 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		}
 	}
 	var games []steamRow
+	var query string
+	var grow growth
 	if hasSteam && (filter == inboxAll || slices.Contains(steamFilters, filter)) {
 		steamFilter := filter
 		if filter == inboxAll {
@@ -121,6 +126,16 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if filter != inboxAll {
+			form := r.URL.Query()
+			if r.Method == http.MethodPost {
+				form = r.PostForm
+			}
+			if query = strings.TrimSpace(form.Get("q")); query != "" {
+				gs = slices.DeleteFunc(gs, func(g store.SteamGame) bool { return !nameHolds(g.Name, query) })
+			}
+			gs, grow = rowsOf(s, gs, s.growing(form), "/inbox", url.Values{"show": {filter}, "q": searchParams(query)["q"]})
 		}
 		for _, g := range gs {
 			games = append(games, steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)})
@@ -146,7 +161,7 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		out, series, coming, seriesComing = nil, nil, nil, nil
 	}
 	p := &page{Title: "inbox.title", Data: inboxData{
-		Filter: filter, Out: out, Coming: coming, Games: games, Series: series, SeriesComing: seriesComing,
+		Filter: filter, Out: out, Coming: coming, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
 		HasSteam: hasSteam, Steam: st, Back: inboxURL(filter), Counts: counts, All: all,
 		IGDB: s.source("igdb") != nil, SteamFilters: steamFilters,
 	}}

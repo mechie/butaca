@@ -81,6 +81,24 @@ type PersonSummary struct {
 
 // People lists the user's live people by name, with their aliases.
 func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, error) {
+	ps, _, err := s.FindPeople(ctx, userID, "", Window{})
+	return ps, err
+}
+
+// FindPeople lists the window w of the user's live people whose name or
+// an alias holds q (all, with q ""), by name, and counts them all.
+func (s *Store) FindPeople(ctx context.Context, userID int64, q string, w Window) ([]PersonSummary, int, error) {
+	where := `p.user_id = ?1 AND p.deleted_at IS NULL`
+	args := []any{userID}
+	if q = strings.TrimSpace(q); q != "" {
+		where += ` AND (p.name LIKE ?2 ESCAPE '\' OR EXISTS (SELECT 1 FROM person_aliases a WHERE a.person_id = p.id AND a.alias LIKE ?2 ESCAPE '\'))`
+		args = append(args, likeAny(q))
+	}
+	var total int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM people p WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, largs := w.sql()
 	ps, err := queryList(ctx, s.DB, func(r scanner) (PersonSummary, error) {
 		var p PersonSummary
 		var aliases string
@@ -94,9 +112,9 @@ func (s *Store) People(ctx context.Context, userID int64) ([]PersonSummary, erro
 		(SELECT count(DISTINCT r.entry_id) FROM recommendations r JOIN library_entries e ON e.id = r.entry_id AND e.deleted_at IS NULL
 		 WHERE r.person_id = p.id AND r.deleted_at IS NULL),
 		(SELECT count(DISTINCT vp.entry_id) FROM pass_people pp JOIN v_passes vp ON vp.id = pp.pass_id WHERE pp.person_id = p.id)
-		FROM people p WHERE p.user_id = ? AND p.deleted_at IS NULL
-		ORDER BY p.name COLLATE NOCASE, p.id`, userID)
-	return ps, err
+		FROM people p WHERE `+where+`
+		ORDER BY p.name COLLATE NOCASE, p.id`+limit, append(args, largs...)...)
+	return ps, total, err
 }
 
 // Person returns one of the user's live people.
