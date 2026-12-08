@@ -375,7 +375,7 @@ summary.tool .count { min-width: 20px; height: 20px; font-size: 0.6875rem; backg
 .sort-menu { position: relative; }
 .sort-menu > nav { display: none; }
 .sort-menu[open] > nav {
-  display: flex; flex-direction: column; position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 13rem; padding: 6px;
+  display: flex; flex-direction: column; position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; min-width: 13rem; padding: 6px;
   border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-2); animation: rise 0.14s ease-out;
 }
 .sort-menu nav a { display: flex; align-items: center; min-height: var(--tap); padding: 0 10px; border-radius: 8px; color: var(--fg); text-decoration: none; }
@@ -591,7 +591,8 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .card.group > p { margin: 0; }
 .card.group .plain { margin: 0; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
-.setting-row form { margin: 0; }
+.setting-row form { margin: 0; flex: none; }
+.setting-row .status { white-space: normal; }
 .links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }

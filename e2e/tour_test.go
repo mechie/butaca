@@ -70,10 +70,7 @@ var tourStates = map[string][]string{
 // tourKnown are pages, or folds on them (by setup, path prefix and fold
 // name), known to scroll sideways: the tour reports them without failing
 // until they're fixed. Each is a bug to fix, not a design.
-var tourKnown = []struct{ setup, path, fold, why string }{
-	{"small-phone-ca", "/settings", "", "the remote MCP URL doesn't wrap at 320px"},
-	{"small-phone-ca", "/library", "menu-sort-menu", "the sort menu opens rightwards, past a 320px screen"},
-}
+var tourKnown = []struct{ setup, path, fold, why string }{}
 
 // known says why the page or fold is in tourKnown, or "".
 func (tr *tour) known(path, fold string) string {
