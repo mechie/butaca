@@ -420,7 +420,7 @@ func (s *server) reviewSeasons(w http.ResponseWriter, r *http.Request) {
 		work, ok := s.IDs.Decode(rest)
 		to, err := strconv.ParseInt(v[0], 10, 64) // an AniList ID
 		if !ok || err != nil {
-			s.renderReviewItem(w, r, http.StatusBadRequest, "review.anime.stale")
+			s.renderReviewItem(w, r, http.StatusConflict, "review.anime.stale")
 			return
 		}
 		seasons[work] = to

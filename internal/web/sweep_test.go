@@ -31,8 +31,9 @@ import (
 // ten-digit numbers, which no other number in a page looks like. Each
 // request runs as robin on a fresh copy of that database: first with
 // robin's own IDs (it must succeed, which shows the form is valid), then
-// with one ID swapped for alex's, then for an ID that names no row. The
-// last two must answer alike and change the database alike.
+// with one ID swapped for alex's, then for an ID that names no row, then
+// for one that isn't an ID. They must answer alike and change the
+// database alike.
 
 const (
 	sweepVictim   = alex
@@ -244,6 +245,13 @@ func TestRouteSweep(t *testing.T) {
 				// missing one would both write.
 				if c := changed(f.digest, dm); wm.Code == http.StatusNotFound && len(c) > 0 {
 					t.Errorf("a missing %s: 404, but changed %v", col, c)
+				}
+				// So does a malformed one.
+				if !rawCols[col] {
+					wg, dg := try("not-an-id")
+					if c := changed(dm, dg); wg.Code != wm.Code || len(c) > 0 {
+						t.Errorf("a malformed %s: %d, changed %v; a missing one: %d", col, wg.Code, c, wm.Code)
+					}
 				}
 				norm := func(w *httptest.ResponseRecorder, id string) string {
 					return strings.ReplaceAll(w.Body.String()+w.Header().Get("Location"), id, "ID")
