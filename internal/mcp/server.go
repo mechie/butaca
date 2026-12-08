@@ -1,10 +1,16 @@
 // Package mcp is a minimal Model Context Protocol server: JSON-RPC 2.0
-// over newline-delimited stdio, with tools and static resources. It
-// implements what a read-only server needs (initialize, ping, tools/list,
-// tools/call, resources/list, resources/read) and nothing it would have to
-// send unprompted. library.go defines Butaca's tools.
+// over newline-delimited stdio or Streamable HTTP, with tools and static
+// resources. It implements what a read-only server needs (server/discover,
+// tools/list, tools/call, resources/list, resources/read, and initialize
+// and ping for older clients) and nothing it would have to send
+// unprompted. library.go defines Butaca's tools.
 //
-// Spec: https://modelcontextprotocol.io/specification/2025-11-25
+// It speaks both eras of the protocol, chosen per request as the spec's
+// dual-era servers do: a request whose _meta names its protocol version
+// is served by 2026-07-28's rules
+// (https://modelcontextprotocol.io/specification/2026-07-28), anything
+// else by those of the version initialize negotiated
+// (https://modelcontextprotocol.io/specification/2025-11-25).
 package mcp
 
 import (
@@ -16,23 +22,41 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 )
 
-// ProtocolVersions are the versions this server speaks, newest first. The
-// tools and resources it uses are the same in all of them. Clients of
-// 2026-07-28 (stateless) try server/discover first; its method-not-found
-// error sends them back to initialize, as that version's spec asks.
-var ProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+// The versions this server speaks, newest first. Per-request versions
+// carry the version and the client's capabilities in every request's
+// _meta; the others negotiate once, in initialize. The tools and resources
+// are the same in all of them.
+var (
+	perRequestVersions = []string{"2026-07-28"}
+	initializeVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+	ProtocolVersions   = slices.Concat(perRequestVersions, initializeVersions)
+)
 
 const (
-	codeParse          = -32700
-	codeInvalidRequest = -32600
-	codeNoMethod       = -32601
-	codeInvalidParams  = -32602
-	codeInternal       = -32603
+	codeParse              = -32700
+	codeInvalidRequest     = -32600
+	codeNoMethod           = -32601
+	codeInvalidParams      = -32602
+	codeInternal           = -32603
+	codeHeaderMismatch     = -32020
+	codeUnsupportedVersion = -32022
 )
+
+// Request _meta keys of per-request versions.
+const (
+	metaVersion      = "io.modelcontextprotocol/protocolVersion"
+	metaCapabilities = "io.modelcontextprotocol/clientCapabilities"
+	metaClientInfo   = "io.modelcontextprotocol/clientInfo"
+)
+
+// listTTL is how long a per-request client may keep a list or discovery
+// result: they change only with a new release of the server.
+const listTTL = time.Hour
 
 // maxLine bounds one incoming message.
 const maxLine = 1 << 20
@@ -81,6 +105,13 @@ type response struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+	status  int    // over HTTP, when not 200
+}
+
+func unsupportedVersion(requested string) *rpcError {
+	return &rpcError{Code: codeUnsupportedVersion, Message: "unsupported protocol version", status: http.StatusBadRequest,
+		Data: map[string]any{"supported": ProtocolVersions, "requested": requested}}
 }
 
 var nullID = json.RawMessage("null")
@@ -210,7 +241,13 @@ func (s *Server) handleMessage(ctx context.Context, msg json.RawMessage) *respon
 		// one at a time and briefly) and anything else: nothing to do.
 		return nil
 	}
-	result, rerr := s.safeDispatch(ctx, req.Method, req.Params)
+	var result any
+	var rerr *rpcError
+	if m, ok := perRequestMeta(req.Method, req.Params); ok {
+		result, rerr = s.perRequest(ctx, req.Method, req.Params, m)
+	} else {
+		result, rerr = s.safeDispatch(ctx, req.Method, req.Params)
+	}
 	if rerr != nil {
 		return &response{JSONRPC: "2.0", ID: req.ID, Error: rerr}
 	}
@@ -238,7 +275,7 @@ func errorResponse(id json.RawMessage, code int, msg string) *response {
 }
 
 // safeDispatch keeps a bug in one handler from ending the session.
-func (s *Server) safeDispatch(ctx context.Context, method string, params json.RawMessage) (result any, rerr *rpcError) {
+func (s *Server) safeDispatch(ctx context.Context, method string, params json.RawMessage) (result map[string]any, rerr *rpcError) {
 	defer func() {
 		if v := recover(); v != nil {
 			s.Log.Error("mcp handler panicked", "method", method, "panic", fmt.Sprint(v))
@@ -248,12 +285,12 @@ func (s *Server) safeDispatch(ctx context.Context, method string, params json.Ra
 	return s.dispatch(ctx, method, params)
 }
 
-func (s *Server) dispatch(ctx context.Context, method string, params json.RawMessage) (any, *rpcError) {
+func (s *Server) dispatch(ctx context.Context, method string, params json.RawMessage) (map[string]any, *rpcError) {
 	switch method {
 	case "initialize":
 		return s.initialize(params)
 	case "ping":
-		return struct{}{}, nil
+		return map[string]any{}, nil
 	case "tools/list":
 		return s.listTools(), nil
 	case "tools/call":
@@ -268,6 +305,86 @@ func (s *Server) dispatch(ctx context.Context, method string, params json.RawMes
 	return nil, &rpcError{Code: codeNoMethod, Message: "method not found: " + method}
 }
 
+// requestMeta is the _meta of a request in a per-request version.
+type requestMeta struct {
+	Version      *string         `json:"io.modelcontextprotocol/protocolVersion"`
+	Capabilities json.RawMessage `json:"io.modelcontextprotocol/clientCapabilities"`
+	ClientInfo   struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	} `json:"io.modelcontextprotocol/clientInfo"`
+}
+
+// perRequestMeta returns the request's _meta and whether the request is
+// in a per-request version: its _meta names a version, or its method
+// exists only there.
+func perRequestMeta(method string, params json.RawMessage) (requestMeta, bool) {
+	var p struct {
+		Meta requestMeta `json:"_meta"`
+	}
+	_ = json.Unmarshal(params, &p)
+	return p.Meta, p.Meta.Version != nil || method == "server/discover"
+}
+
+// perRequest serves a request in a per-request version: it stands alone,
+// and its result says it is complete and who answered.
+func (s *Server) perRequest(ctx context.Context, method string, params json.RawMessage, m requestMeta) (map[string]any, *rpcError) {
+	switch {
+	case m.Version == nil:
+		return nil, &rpcError{Code: codeInvalidParams, Message: "missing _meta " + metaVersion, status: http.StatusBadRequest}
+	case !slices.Contains(perRequestVersions, *m.Version):
+		return nil, unsupportedVersion(*m.Version)
+	case len(m.Capabilities) == 0 || string(m.Capabilities) == "null":
+		return nil, &rpcError{Code: codeInvalidParams, Message: "missing _meta " + metaCapabilities, status: http.StatusBadRequest}
+	}
+	var result map[string]any
+	var rerr *rpcError
+	switch method {
+	case "initialize", "ping":
+		rerr = &rpcError{Code: codeNoMethod, Message: "method not found: " + method}
+	case "server/discover":
+		s.Log.Info("mcp discover", "client", m.ClientInfo.Name, "client_version", m.ClientInfo.Version, "protocol", *m.Version)
+		result = s.discover()
+	default:
+		result, rerr = s.safeDispatch(ctx, method, params)
+	}
+	if rerr != nil {
+		if rerr.Code == codeNoMethod {
+			rerr.status = http.StatusNotFound
+		}
+		return nil, rerr
+	}
+	switch method {
+	case "server/discover", "tools/list", "resources/list", "resources/templates/list":
+		// Private: the instructions name the user.
+		result["ttlMs"] = listTTL.Milliseconds()
+		result["cacheScope"] = "private"
+	}
+	result["resultType"] = "complete"
+	result["_meta"] = map[string]any{"io.modelcontextprotocol/serverInfo": s.info()}
+	return result, nil
+}
+
+func (s *Server) discover() map[string]any {
+	r := map[string]any{"supportedVersions": perRequestVersions, "capabilities": s.capabilities()}
+	if s.Instructions != "" {
+		r["instructions"] = s.Instructions
+	}
+	return r
+}
+
+func (s *Server) capabilities() map[string]any {
+	caps := map[string]any{"tools": map[string]any{}}
+	if len(s.Resources) > 0 {
+		caps["resources"] = map[string]any{}
+	}
+	return caps
+}
+
+func (s *Server) info() map[string]any {
+	return map[string]any{"name": s.Name, "title": s.Title, "version": s.Version}
+}
+
 func decodeParams(params json.RawMessage, v any) *rpcError {
 	if len(params) == 0 || string(params) == "null" {
 		params = json.RawMessage("{}")
@@ -278,7 +395,7 @@ func decodeParams(params json.RawMessage, v any) *rpcError {
 	return nil
 }
 
-func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
+func (s *Server) initialize(params json.RawMessage) (map[string]any, *rpcError) {
 	var p struct {
 		ProtocolVersion string `json:"protocolVersion"`
 		ClientInfo      struct {
@@ -291,20 +408,16 @@ func (s *Server) initialize(params json.RawMessage) (any, *rpcError) {
 	}
 	// The client's version if we speak it, else our latest; the client
 	// disconnects if it can't use that.
-	version := ProtocolVersions[0]
-	if slices.Contains(ProtocolVersions, p.ProtocolVersion) {
+	version := initializeVersions[0]
+	if slices.Contains(initializeVersions, p.ProtocolVersion) {
 		version = p.ProtocolVersion
 	}
 	s.Log.Info("mcp initialize", "client", p.ClientInfo.Name, "client_version", p.ClientInfo.Version,
 		"requested", p.ProtocolVersion, "protocol", version)
-	caps := map[string]any{"tools": map[string]any{}}
-	if len(s.Resources) > 0 {
-		caps["resources"] = map[string]any{}
-	}
 	return map[string]any{
 		"protocolVersion": version,
-		"capabilities":    caps,
-		"serverInfo":      map[string]any{"name": s.Name, "title": s.Title, "version": s.Version},
+		"capabilities":    s.capabilities(),
+		"serverInfo":      s.info(),
 		"instructions":    s.Instructions,
 	}, nil
 }
@@ -314,7 +427,7 @@ var readOnlyAnnotations = map[string]any{
 	"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
 }
 
-func (s *Server) listTools() any {
+func (s *Server) listTools() map[string]any {
 	tools := make([]map[string]any, len(s.Tools))
 	for i, t := range s.Tools {
 		tools[i] = map[string]any{
@@ -325,7 +438,7 @@ func (s *Server) listTools() any {
 	return map[string]any{"tools": tools}
 }
 
-func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rpcError) {
+func (s *Server) callTool(ctx context.Context, params json.RawMessage) (map[string]any, *rpcError) {
 	var p struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -365,7 +478,7 @@ func toolResult(text string, isError bool) map[string]any {
 	return r
 }
 
-func (s *Server) listResources() any {
+func (s *Server) listResources() map[string]any {
 	res := make([]map[string]any, len(s.Resources))
 	for i, r := range s.Resources {
 		res[i] = map[string]any{
@@ -376,7 +489,7 @@ func (s *Server) listResources() any {
 	return map[string]any{"resources": res}
 }
 
-func (s *Server) readResource(params json.RawMessage) (any, *rpcError) {
+func (s *Server) readResource(params json.RawMessage) (map[string]any, *rpcError) {
 	var p struct {
 		URI string `json:"uri"`
 	}

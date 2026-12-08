@@ -121,8 +121,8 @@ func TestInitialize(t *testing.T) {
 		{"2025-11-25", "2025-11-25"},
 		{"2025-06-18", "2025-06-18"},
 		{"2024-11-05", "2024-11-05"},
-		{"2026-07-28", ProtocolVersions[0]}, // not spoken here: our latest
-		{"1999-01-01", ProtocolVersions[0]},
+		{"2026-07-28", initializeVersions[0]}, // has no initialize: our latest that does
+		{"1999-01-01", initializeVersions[0]},
 	} {
 		c := connect(t, echoServer())
 		r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + tc.requested +
@@ -228,8 +228,7 @@ func TestRoundTrips(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nope"}}`, "12", codeInvalidParams},
 		{`{"jsonrpc":"2.0","id":13,"method":"tools/call","params":[1]}`, "13", codeInvalidParams},
 		{`{"jsonrpc":"2.0","id":14,"method":"prompts/list"}`, "14", codeNoMethod},
-		// 2026-07-28 clients fall back to initialize on this error.
-		{`{"jsonrpc":"2.0","id":15,"method":"server/discover","params":{}}`, "15", codeNoMethod},
+		{`{"jsonrpc":"2.0","id":15,"method":"server/discover","params":{}}`, "15", codeInvalidParams}, // without _meta
 		{`{"jsonrpc":"2.0","id":16,"method":`, "null", codeParse},
 		{`not json`, "null", codeParse},
 		{`{"id":17,"method":"ping"}`, "17", codeInvalidRequest},
@@ -280,5 +279,65 @@ func TestServeLastLineWithoutNewline(t *testing.T) {
 	want := `{"jsonrpc":"2.0","id":1,"result":{}}` + "\n" + `{"jsonrpc":"2.0","id":2,"result":{}}` + "\n"
 	if out.String() != want {
 		t.Errorf("got %q, want %q", out.String(), want)
+	}
+}
+
+// meta is the _meta a 2026-07-28 client sends with every request.
+const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},` +
+	`"io.modelcontextprotocol/clientInfo":{"name":"t","version":"0"}}`
+
+func TestPerRequest(t *testing.T) {
+	t.Parallel()
+	c := connect(t, echoServer())
+	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + meta + `}}`)
+	var disc struct {
+		ResultType        string                     `json:"resultType"`
+		SupportedVersions []string                   `json:"supportedVersions"`
+		Capabilities      map[string]json.RawMessage `json:"capabilities"`
+		Instructions      string
+		TTLMs             int64  `json:"ttlMs"`
+		CacheScope        string `json:"cacheScope"`
+		Meta              struct {
+			ServerInfo struct{ Name string } `json:"io.modelcontextprotocol/serverInfo"`
+		} `json:"_meta"`
+	}
+	if r.Error != nil || json.Unmarshal(r.Result, &disc) != nil {
+		t.Fatalf("discover: %+v", r)
+	}
+	if disc.ResultType != "complete" || len(disc.SupportedVersions) != 1 || disc.SupportedVersions[0] != "2026-07-28" ||
+		disc.Capabilities["tools"] == nil || disc.Instructions != "Be brief." || disc.TTLMs <= 0 ||
+		disc.CacheScope != "private" || disc.Meta.ServerInfo.Name != "test" {
+		t.Errorf("discover: %s", r.Result)
+	}
+
+	// No initialize first: every request stands alone.
+	r = c.roundTrip(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + meta + `}}`)
+	if s := string(r.Result); r.Error != nil || !strings.Contains(s, `"name":"echo"`) || !strings.Contains(s, `"resultType":"complete"`) ||
+		!strings.Contains(s, `"cacheScope":"private"`) {
+		t.Errorf("tools/list: %+v %s", r.Error, r.Result)
+	}
+	r = c.roundTrip(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"s":"hi"},` + meta + `}}`)
+	if s := string(r.Result); r.Error != nil || !strings.Contains(s, `"text":"hi"`) || !strings.Contains(s, `"resultType":"complete"`) ||
+		strings.Contains(s, "ttlMs") || !strings.Contains(s, "serverInfo") {
+		t.Errorf("tools/call: %+v %s", r.Error, r.Result)
+	}
+
+	for _, tc := range []struct {
+		line string
+		code int
+	}{
+		{`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}`, codeUnsupportedVersion},
+		{`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, codeInvalidParams},
+		{`{"jsonrpc":"2.0","id":4,"method":"ping","params":{` + meta + `}}`, codeNoMethod},
+		{`{"jsonrpc":"2.0","id":4,"method":"initialize","params":{` + meta + `}}`, codeNoMethod},
+	} {
+		if r := c.roundTrip(tc.line); r.Error == nil || r.Error.Code != tc.code || string(r.ID) != "4" {
+			t.Errorf("%.90s: got %+v, want code %d", tc.line, r.Error, tc.code)
+		}
+	}
+
+	// A legacy request on the same connection is still served as before.
+	if r := c.roundTrip(`{"jsonrpc":"2.0","id":5,"method":"tools/list"}`); r.Error != nil || strings.Contains(string(r.Result), "resultType") {
+		t.Errorf("legacy tools/list: %+v %s", r.Error, r.Result)
 	}
 }
