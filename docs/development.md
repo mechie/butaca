@@ -88,6 +88,24 @@ its variables in `config.go`'s usage, its types in `internal/match`'s
 in `docs/research/providers.md`, and a sample page in `sharelink`'s
 `TestParseProviderPages`.
 
+## Releasing
+
+The version is not kept in the source: `main.version` defaults to `dev`
+and the Dockerfile sets it from its `VERSION` build argument
+(`butaca version` prints it).
+
+1. On `main` with CI green, update the image tag the examples name
+   (`compose.example.yml`, and the README's "use X or later" notes if the
+   release matters to them), and commit it.
+2. Tag and push: `git tag v<version> && git push origin v<version>`.
+3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
+   `publish` job then pushes a `linux/amd64,linux/arm64` image to
+   `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
+   with `VERSION=<version>`. Nothing is published from branches.
+4. Deploy by pointing the compose file's `image:` at `<version>` and
+   running `docker compose up -d butaca`; the previous image tag is the
+   rollback (restore the snapshot too if a migration ran).
+
 ## Packages
 
 | Package | Holds |
