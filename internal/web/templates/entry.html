@@ -350,7 +350,7 @@
   <summary class="chip add">{{t "collections.add_chip"}}</summary>
   <form method="post" action="{{.Here}}/collections" class="inline-form">
     <input name="name" autocomplete="off" list="my-collections" placeholder="{{t "collections.placeholder"}}" aria-label="{{t "collections.add"}}" required pattern=".*\S.*" title="{{t "error.required"}}">
-    <datalist id="my-collections">{{range .Page.Data.MyCollections}}{{if not .Shared}}<option value="{{.Name}}">{{end}}{{end}}</datalist>
+    <datalist id="my-collections">{{range .Page.Data.MyCollections}}<option value="{{.}}">{{end}}</datalist>
     <button class="small primary">{{t "action.add"}}</button>
   </form>
 </details>
