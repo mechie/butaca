@@ -150,7 +150,7 @@ type tour struct {
 	setup tourSetup
 	shots string
 	rep   *report
-	// chrome are the folds outside main already opened.
+	// chrome are the folds outside main already opened, by their text.
 	chrome map[string]bool
 }
 
@@ -620,7 +620,8 @@ func (tr *tour) visit(path string) {
 // is marked (data-tour) to find again, and named for its screenshot by
 // its data-hook, id or classes, numbered when several share them; of
 // those in a list's rows (each row's menu), only the first counts. Those
-// outside main (the header's More) are marked as the page's chrome.
+// outside main (the header's menus) come with their text, to open each
+// once however many pages share it.
 const foldsJS = `(within => {
 	const root = within ? document.querySelector('[data-tour="' + within + '"]') : document;
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
@@ -633,7 +634,8 @@ const foldsJS = `(within => {
 		if (n > 1 && d.closest("li, tr")) continue;
 		seen.set(name, n);
 		d.dataset.tour ||= String(document.querySelectorAll("[data-tour]").length + 1);
-		out.push([d.dataset.tour, n > 1 ? name + "-" + n : name, d.closest("main") ? "" : "chrome"]);
+		const same = d.closest("main") ? "" : name + d.textContent.replace(/\s+/g, " ");
+		out.push([d.dataset.tour, n > 1 ? name + "-" + n : name, same]);
 	}
 	return out;
 })`
@@ -657,11 +659,10 @@ func (tr *tour) openEach(path, within, prefix string) {
 	for _, f := range folds {
 		id, name := f[0], prefix+f[1]
 		if f[2] != "" {
-			// The same on every page: once per setup is enough.
-			if tr.chrome[name] {
+			if tr.chrome[f[2]] {
 				continue
 			}
-			tr.chrome[name] = true
+			tr.chrome[f[2]] = true
 		}
 		arg, _ := json.Marshal(id)
 		step(s, "open "+name, chromedp.Evaluate[bool](toggleJS+"("+string(arg)+")"))
