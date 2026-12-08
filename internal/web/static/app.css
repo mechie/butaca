@@ -53,8 +53,10 @@
   --c-live_event: light-dark(#6250d6, #9085e9);
   --c-board_game: light-dark(#e34948, #e66767);
   --c-other: light-dark(#8a8178, #8f877f);
-  /* How much of its type's colour a ticket without a cover takes. */
+  /* How much of its type's colour a ticket without a cover takes; a
+     row's small one takes more, to read as an object beside covers. */
   --ph-mix: 26%;
+  --ph-mix-small: 55%;
   /* The illustrations' own colours (templates/art.html). */
   --art-shade: light-dark(#861a2d, #d4566c);
   --art-paper: light-dark(#fffdf9, #f6f1e9);
@@ -295,8 +297,12 @@ nav.tabs .side { display: none; }
 .tile:has(.ph) { background: none; box-shadow: none; }
 /* A title without a cover keeps to one line, clear of the badge. */
 .covers a:has(.corner) .ph > span { -webkit-line-clamp: 1; line-clamp: 1; margin-bottom: 16px; }
-.thumb.ph, .pic > .ph { --notch: 3px; display: grid; border-radius: var(--r-xs); }
-:is(.thumb.ph, .pic > .ph)::after { margin-top: -0.5px; border-top-width: 1px; }
+.thumb.ph, .pic > .ph {
+  --notch: 3px; display: grid; border-radius: var(--r-xs); box-shadow: none;
+  background: color-mix(in oklab, var(--tone) var(--ph-mix-small), var(--card)); color: color-mix(in oklab, var(--tone) 30%, var(--fg));
+}
+:is(.thumb.ph, .pic > .ph)::after { margin-top: -0.5px; border-top-width: 1px; border-top-color: color-mix(in oklab, var(--tone) 35%, var(--fg)); }
+:is(.thumb.ph, .pic > .ph) > i { background: color-mix(in oklab, var(--tone) 45%, var(--fg)); }
 .thumb.pic { position: relative; background: none; }
 .pic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .tile .reveal { display: none; position: absolute; inset: 0; pointer-events: none; border-radius: var(--r-md); overflow: hidden; }
