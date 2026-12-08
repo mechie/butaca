@@ -21,7 +21,7 @@ import (
 
 func animeShow(key, title string, uncertain bool, titles map[int]string, seasons ...int) storetest.ImportedWork {
 	w := storetest.ImportedWork{NewEntry: store.NewEntry{Type: "show", Title: title},
-		Hints: store.KeepHints{Key: "show:" + key, Anime: true, Uncertain: uncertain, SeasonTitles: titles}}
+		Hints: store.ImportHints{Key: "show:" + key, Anime: true, Uncertain: uncertain, SeasonTitles: titles}}
 	for _, n := range seasons {
 		year := fuzzy.Date(strconv.Itoa(2010 + n))
 		w.Seasons = max(w.Seasons, n)

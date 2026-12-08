@@ -30,32 +30,32 @@ func (sd *seeder) keepHistory() {
 	}
 	entry := func(typ, title string) store.NewEntry { return store.NewEntry{Type: typ, Title: title} }
 	works := []storetest.ImportedWork{
-		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.KeepHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
+		{NewEntry: entry("movie", "The Long Way Round"), Hints: store.ImportHints{Key: "movie:the-long-way-round", Year: sd.yearsAgo(9)},
 			Passes: done(4, "A")},
-		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.KeepHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
+		{NewEntry: entry("book", "Winter in the Valley"), Hints: store.ImportHints{Key: "book:winter-in-the-valley", Year: sd.yearsAgo(6),
 			Creator: "R. Okafor", Series: "Valley Quartet", SeriesIndex: 1}, Recommenders: []string{"Sam"}, Passes: done(5)},
-		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.KeepHints{Key: "show:harbour-watch"},
+		{NewEntry: store.NewEntry{Type: "show", Title: "Harbour Watch", Seasons: 2}, Hints: store.ImportHints{Key: "show:harbour-watch"},
 			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(4), Finished: y(4)}),
 				pass(2, store.PassInput{Status: "done", Started: y(3), Finished: y(3), Companions: []string{"S&J"}}),
 			}},
-		{NewEntry: entry("game", "Ironbark"), Hints: store.KeepHints{Key: "game:ironbark"},
+		{NewEntry: entry("game", "Ironbark"), Hints: store.ImportHints{Key: "game:ironbark"},
 			Passes: []storetest.ImportedPass{pass(0, store.PassInput{Status: "done", Started: y(3), Finished: y(3),
 				Platform: "PC", Hours: 30, Completion: "beaten"})}},
-		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.KeepHints{Key: "board_game:lantern-lake"},
+		{NewEntry: entry("board_game", "Lantern Lake"), Hints: store.ImportHints{Key: "board_game:lantern-lake"},
 			Plays: []store.PlayInput{{Date: y(4), Outcome: "competitive", Played: true, IWon: true, Others: []string{"S&J"}}}},
-		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.KeepHints{Key: "movie:sunday-rain"}, Passes: done(4)},
+		{NewEntry: entry("movie", "Sunday Rain"), Hints: store.ImportHints{Key: "movie:sunday-rain"}, Passes: done(4)},
 		{NewEntry: store.NewEntry{Type: "show", Title: "Clockwork Moon", Seasons: 2},
-			Hints: store.KeepHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
+			Hints: store.ImportHints{Key: "show:clockwork-moon", Anime: true, SeasonTitles: map[int]string{2: "The Silver Arc"}},
 			Passes: []storetest.ImportedPass{
 				pass(1, store.PassInput{Status: "done", Started: y(5), Finished: y(5)}),
 				pass(2, store.PassInput{Status: "dropped", Started: y(4), Notes: "Lost track."}),
 			}},
-		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.KeepHints{Key: "movie:velvet-tide"}, Passes: done(6)},
+		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.ImportHints{Key: "movie:velvet-tide"}, Passes: done(6)},
 		{NewEntry: entry("movie", "Lighthouse Keeper"),
-			Hints: store.KeepHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
+			Hints: store.ImportHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
 		{NewEntry: store.NewEntry{Type: "book", Title: "The Salt Road", Backlog: true},
-			Hints: store.KeepHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
+			Hints: store.ImportHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
 	}
 	for _, w := range works {
 		sd.do("adding imported history", func() error { _, err := storetest.Add(ctx, s, u, w); return err })

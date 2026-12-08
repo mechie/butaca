@@ -36,10 +36,10 @@ const (
 // MatchStatuses in the order the review page counts them.
 var MatchStatuses = []string{MatchPending, MatchReview, MatchAccepted, MatchKeptCustom, MatchFailed}
 
-// KeepHints is what an import knew that helps matching: what a Keep
-// line said (works.metadata.keep), or an AntennaPod feed
-// (works.metadata.antennapod).
-type KeepHints struct {
+// ImportHints is what helps matching a work: what an import knew (a
+// Keep line, works.metadata.keep; an AntennaPod feed,
+// works.metadata.antennapod), or that a TMDB work is anime.
+type ImportHints struct {
 	Key         string   `json:"key,omitempty"`
 	AltTitles   []string `json:"alt_titles,omitempty"`
 	Year        int      `json:"year,omitempty"`
@@ -84,7 +84,7 @@ type Match struct {
 	Title      string // the work's title now
 	Release    fuzzy.Date
 	Status     string
-	Hints      KeepHints
+	Hints      ImportHints
 	Candidates []MatchCandidate
 	Score      float64
 	Source     string
