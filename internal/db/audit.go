@@ -39,6 +39,21 @@ var auditOwners = map[string]string{
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
 
+// auditEntries are the audited tables whose rows belong to a library
+// entry, each with an SQL expression for it (change_log.entry_id, which
+// an entry's history is read by); X stands for OLD or NEW.
+var auditEntries = map[string]string{
+	"library_entries": "X.id",
+	"recommendations": "X.entry_id",
+	"entry_tags":      "X.entry_id",
+	"passes":          "X.entry_id",
+	"pass_people":     "(SELECT entry_id FROM passes WHERE id = X.pass_id)",
+	"activity":        "X.entry_id",
+	"plays":           "X.entry_id",
+	"play_players":    "(SELECT entry_id FROM plays WHERE id = X.play_id)",
+	"year_ranks":      "X.entry_id",
+}
+
 // unaudited tables are deliberately left out of change_log. A test fails
 // on any table in neither list, so each new table gets a decision.
 var unaudited = map[string]bool{
@@ -100,6 +115,11 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
+	logCols, err := queryStrings(ctx, tx, `SELECT name FROM pragma_table_info('change_log')`)
+	if err != nil {
+		return err
+	}
+	byEntry := slices.Contains(logCols, "entry_id") // not before its migration
 	for _, t := range tables {
 		owner, ok := auditOwners[t]
 		if !ok {
@@ -115,7 +135,11 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 		if c, ok := strings.CutPrefix(owner, "X."); ok && !slices.Contains(cols, c) {
 			owner = "NULL"
 		}
-		for _, stmt := range auditTriggers(t, owner, cols) {
+		entry := ""
+		if byEntry {
+			entry = auditEntries[t]
+		}
+		for _, stmt := range auditTriggers(t, owner, entry, cols) {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				return fmt.Errorf("audit trigger on %s: %w", t, err)
 			}
@@ -124,7 +148,9 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func auditTriggers(table, owner string, cols []string) []string {
+// auditTriggers writes table's triggers; entry is "" when its rows belong
+// to no entry.
+func auditTriggers(table, owner, entry string, cols []string) []string {
 	softDelete := false
 	for _, c := range cols {
 		if c == "deleted_at" {
@@ -145,10 +171,14 @@ func auditTriggers(table, owner string, cols []string) []string {
 		}
 		return "json_object(" + strings.Join(args, ", ") + ")"
 	}
+	insert := `INSERT INTO change_log (user_id, table_name, row_id, op, before, after) VALUES `
 	own := func(x string) string { return strings.ReplaceAll(owner, "X.", x+".") }
+	if entry != "" {
+		insert = `INSERT INTO change_log (user_id, entry_id, table_name, row_id, op, before, after) VALUES `
+		own = func(x string) string { return strings.ReplaceAll(owner+", "+entry, "X.", x+".") }
+	}
 	q := QuoteIdent(table)
 	name := func(op string) string { return QuoteIdent(auditPrefix + table + "_" + op) }
-	insert := `INSERT INTO change_log (user_id, table_name, row_id, op, before, after) VALUES `
 
 	updateOp := "'update'"
 	deleteOp := "'delete'"

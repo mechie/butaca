@@ -287,7 +287,8 @@ func moveIDs(ctx context.Context, d *sql.DB) error {
 			stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET row_id = row_id + %d WHERE table_name = '%s'`, off, table))
 		}
 	}
-	stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET user_id = user_id + %d WHERE user_id IS NOT NULL`, offset["users"]))
+	stmts = append(stmts, fmt.Sprintf(`UPDATE change_log SET user_id = user_id + %d WHERE user_id IS NOT NULL`, offset["users"]),
+		fmt.Sprintf(`UPDATE change_log SET entry_id = entry_id + %d WHERE entry_id IS NOT NULL`, offset["library_entries"]))
 	// Row IDs inside JSON: an anime match's proposed season mapping.
 	stmts = append(stmts, fmt.Sprintf(`UPDATE matches SET proposal = json_set(proposal, '$.seasons', json((
 		SELECT json_group_array(json_set(value, '$.work_id', json_extract(value, '$.work_id') + %d))

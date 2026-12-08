@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -66,9 +67,18 @@ func TestEveryTableHasAuditDecision(t *testing.T) {
 			}
 		}
 	}
-	for table := range auditOwners {
+	for table, owner := range auditOwners {
 		if n := scalar[int](t, db, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, table); n != 1 {
 			t.Errorf("auditOwners lists %s, which doesn't exist", table)
+		}
+		hasEntry := scalar[int](t, db, `SELECT count(*) FROM pragma_table_info(?) WHERE name = 'entry_id'`, table) == 1
+		if _, ok := auditEntries[table]; !ok && (hasEntry || strings.Contains(owner, "library_entries")) {
+			t.Errorf("table %s belongs to an entry: list it in auditEntries", table)
+		}
+	}
+	for table := range auditEntries {
+		if _, ok := auditOwners[table]; !ok {
+			t.Errorf("auditEntries lists %s, which isn't audited", table)
 		}
 	}
 }
@@ -271,6 +281,23 @@ func TestChangeLog(t *testing.T) {
 	}
 	if g := got[3]; g.After.Valid || !strings.Contains(g.Before.String, `"person_id":1`) {
 		t.Errorf("link removal logged as %+v", g)
+	}
+
+	// Each change names its entry, the way the migration that added
+	// entry_id filled it in for the rows before.
+	mustExec(t, db, `UPDATE play_players SET score = coalesce(score, 0) + 1 WHERE rowid = (SELECT min(rowid) FROM play_players)`)
+	mustExec(t, db, `INSERT INTO year_ranks (user_id, year, entry_id, rank) SELECT user_id, 2998, id, 'a' FROM library_entries LIMIT 1`)
+	for _, table := range slices.Sorted(maps.Keys(auditEntries)) {
+		if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE table_name = ? AND entry_id IS NOT NULL`, table); n == 0 {
+			t.Errorf("no %s change names its entry", table)
+		}
+	}
+	if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE entry_id IS NOT CASE table_name
+			WHEN 'library_entries' THEN row_id
+			WHEN 'pass_people' THEN (SELECT entry_id FROM passes WHERE id = coalesce(after ->> 'pass_id', before ->> 'pass_id'))
+			WHEN 'play_players' THEN (SELECT entry_id FROM plays WHERE id = coalesce(after ->> 'play_id', before ->> 'play_id'))
+			ELSE coalesce(after ->> 'entry_id', before ->> 'entry_id') END`); n != 0 {
+		t.Errorf("%d changes name the wrong entry", n)
 	}
 
 	// A failed write leaves no log row.
