@@ -43,10 +43,8 @@ func TestFoldsSlide(t *testing.T) {
 		t.Errorf("opening: %s, want open/open/hidden", got)
 	}
 	slow(1)
-	s.settle()
-	if got := state(); got != "open//visible" {
-		t.Errorf("opened: %s", got)
-	}
+	// It ends as the animation does, a moment after it stops.
+	s.eventually("the fold opened", func(context.Context) bool { return state() == "open//visible" })
 	open := height()
 	if open <= shut {
 		t.Errorf("opened to %.0fpx from %.0fpx", open, shut)
@@ -59,10 +57,7 @@ func TestFoldsSlide(t *testing.T) {
 		t.Errorf("shutting: %s, want open/shut/hidden (still open, clipped)", got)
 	}
 	slow(1)
-	s.settle()
-	if got := state(); got != "shut//visible" {
-		t.Errorf("shut: %s", got)
-	}
+	s.eventually("the fold shut", func(context.Context) bool { return state() == "shut//visible" })
 	if h := height(); h != shut {
 		t.Errorf("shut to %.0fpx, was %.0fpx", h, shut)
 	}

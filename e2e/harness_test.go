@@ -46,6 +46,10 @@ const (
 	login = "e2e@example.com"
 	// stepTimeout bounds one action: a wait that takes longer is a failure.
 	stepTimeout = 15 * time.Second
+	// tick is how often a wait looks again: about a frame.
+	tick = 20 * time.Millisecond
+	// stillFor is how long a page stays still to count as settled.
+	stillFor = 50 * time.Millisecond
 	// Phone-sized screen (a common Android size).
 	screenW, screenH = 412, 915
 )
@@ -584,20 +588,22 @@ func (s *session) reach(sel string) {
 // scroll-driven ones don't count.
 func (s *session) settle() {
 	s.t.Helper()
-	// Still twice in a row: what an animation does when it ends (a fold
+	time.Sleep(tick)
+	// Still for a while: what an animation does when it ends (a fold
 	// closing its <details>) runs a moment after it stops.
-	time.Sleep(50 * time.Millisecond)
-	calm := 0
+	var since time.Time
 	s.eventually("the page to settle", func(ctx context.Context) bool {
 		still, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.activeViewTransition &&
 			!document.getAnimations().some(a => a.timeline === document.timeline && a.effect &&
 				a.effect.getComputedTiming().endTime <= 1000 && (a.playState === "running" || a.pending))`))
 		if err != nil || !still {
-			calm = 0
+			since = time.Time{}
 			return false
 		}
-		calm++
-		return calm >= 2
+		if since.IsZero() {
+			since = time.Now()
+		}
+		return time.Since(since) >= stillFor
 	})
 }
 
@@ -810,6 +816,6 @@ func (s *session) eventually(what string, cond func(ctx context.Context) bool) {
 		if time.Now().After(deadline) {
 			s.t.Fatalf("timed out waiting for %s", what)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(tick)
 	}
 }
