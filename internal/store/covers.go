@@ -10,7 +10,7 @@ import (
 func (s *Shared) SetCover(ctx context.Context, workID int64, file string) (string, error) {
 	var old string
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM works WHERE id = ?`, workID).Scan(&old)
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(cover_path, '') FROM works WHERE id = ? AND deleted_at IS NULL`, workID).Scan(&old)
 		if err != nil {
 			return notFound(err)
 		}

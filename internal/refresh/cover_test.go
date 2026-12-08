@@ -105,8 +105,21 @@ func TestCoverJob(t *testing.T) {
 		t.Errorf("after the download: cover %q, files %v", name, files)
 	}
 
-	// For a work gone meanwhile, the download isn't kept.
-	job("https://image.tmdb.org/cover.png", a.WorkID+1000)
+	// For a work gone meanwhile (merged, or never there), the job is done
+	// and nothing is downloaded.
+	b := addShow(t, st, d, 202, 0)
+	if _, err := d.Exec(`UPDATE works SET merged_into = ?, deleted_at = '2026-10-24T12:00:00Z' WHERE id = ?`, a.WorkID, b.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{b.WorkID, a.WorkID + 1000} {
+		if job("https://image.tmdb.org/cover.png", id) {
+			t.Errorf("work %d: the cover job failed", id)
+		}
+		var pending bool
+		if err := d.QueryRow(`SELECT done_at IS NULL FROM jobs WHERE key = ?`, "https://image.tmdb.org/cover.png"+fmt.Sprint(id)).Scan(&pending); err != nil || pending {
+			t.Errorf("work %d: the cover job is still to run (%v)", id, err)
+		}
+	}
 	if _, after := state(); !slices.Equal(after, files) {
 		t.Errorf("a missing work's cover left files: %v", after)
 	}
