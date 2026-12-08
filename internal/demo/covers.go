@@ -24,17 +24,17 @@ type coverShape struct {
 }
 
 var (
-	tmdbPoster     = coverShape{500, 750, "jpg"}   // TMDB w500
-	tmdbShort      = coverShape{500, 732, "jpg"}   // TMDB, a slightly short poster
-	aniList        = coverShape{460, 640, "png"}   // AniList coverImage.extraLarge, a PNG one
-	igdbCover      = coverShape{528, 704, "jpg"}   // IGDB t_cover_big_2x, always this size
-	openLibrary    = coverShape{313, 500, "jpg"}   // Open Library -L
-	hardcoverCover = coverShape{1695, 2560, "jpg"} // Hardcover serves originals
-	squarish       = coverShape{485, 500, "jpg"}   // an odd edition's scan
-	comicVine      = coverShape{400, 618, "jpg"}   // ComicVine medium_url
-	comicGIF       = coverShape{467, 720, "gif"}   // ComicVine, a GIF one
-	bggWide        = coverShape{3500, 2500, "jpg"} // BoardGameGeek original, a wide box
-	bggSquare      = coverShape{1000, 1002, "png"} // BoardGameGeek, a square PNG
+	tmdbPoster     = coverShape{500, 750, "jpg"}  // TMDB w500
+	tmdbShort      = coverShape{500, 732, "jpg"}  // TMDB, a slightly short poster
+	aniList        = coverShape{460, 640, "png"}  // AniList coverImage.extraLarge, a PNG one
+	igdbCover      = coverShape{528, 704, "jpg"}  // IGDB t_cover_big_2x, always this size
+	openLibrary    = coverShape{313, 500, "jpg"}  // Open Library -L
+	hardcoverCover = coverShape{800, 1208, "jpg"} // Hardcover serves originals, larger than the 400 px kept
+	squarish       = coverShape{485, 500, "jpg"}  // an odd edition's scan
+	comicVine      = coverShape{400, 618, "jpg"}  // ComicVine medium_url
+	comicGIF       = coverShape{467, 720, "gif"}  // ComicVine, a GIF one
+	bggWide        = coverShape{800, 571, "jpg"}  // BoardGameGeek original, a wide box
+	bggSquare      = coverShape{500, 501, "png"}  // BoardGameGeek, a square PNG
 )
 
 // demoCovers gives some of the library's works a stand-in cover, by
