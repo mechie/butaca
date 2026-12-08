@@ -12,6 +12,7 @@ import (
 // TestCSSClassesAreUsed fails on a class app.css defines that no template,
 // Go source or script mentions, nor builds from a prefix (`c-{{.Type}}`).
 func TestCSSClassesAreUsed(t *testing.T) {
+	t.Parallel()
 	css, err := os.ReadFile("static/app.css")
 	if err != nil {
 		t.Fatal(err)

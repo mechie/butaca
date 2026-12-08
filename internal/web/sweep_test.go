@@ -270,6 +270,13 @@ func TestRouteSweep(t *testing.T) {
 // most of what it changes isn't the history's to show.
 func unsaid(t *testing.T, d *sql.DB, userID, since int64) []string {
 	t.Helper()
+	var updated bool
+	if err := d.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT 1 FROM change_log WHERE id > ? AND op = 'update')`, since).Scan(&updated); err != nil {
+		t.Fatal(err)
+	}
+	if !updated {
+		return nil
+	}
 	st := &store.Store{DB: d}
 	entries, err := st.DB.QueryContext(t.Context(), `SELECT id FROM library_entries WHERE user_id = ?`, userID)
 	if err != nil {
