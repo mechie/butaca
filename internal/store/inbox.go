@@ -131,12 +131,3 @@ func (s *Store) SkipNews(ctx context.Context, userID, entryID int64) error {
 	return mustAffect(s.DB.ExecContext(ctx, `UPDATE library_entries SET news_seen_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, entryID, userID))
 }
-
-// extraScan scans a row's leading columns into the caller's targets and
-// the rest into dst.
-type extraScan struct {
-	r   scanner
-	dst []any
-}
-
-func (e extraScan) Scan(dest ...any) error { return e.r.Scan(append(dest, e.dst...)...) }
