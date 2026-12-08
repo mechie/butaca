@@ -99,6 +99,10 @@ func run(m *testing.M) int {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome),
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")),
+		// A mouse (a fine pointer that hovers), which headless Chrome
+		// lacks; tabs that emulate touch (all but the tour's desktop) are
+		// a phone's instead.
+		chromedp.Flag("blink-settings", "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"),
 	)
 	// Ubuntu 24.04 (CI's runners) only lets programs with an AppArmor
 	// profile create user namespaces, which the sandbox needs.

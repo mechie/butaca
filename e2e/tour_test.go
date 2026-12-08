@@ -201,6 +201,10 @@ func TestTour(t *testing.T) {
 // prepare sets a tab up for the setup: its screen and language.
 func (tr *tour) prepare(s *session) {
 	s.emulate(tr.setup)
+	s.open("/offline")
+	if mouse := step(s, "pointer", chromedp.Evaluate[bool](`matchMedia("(hover: hover) and (pointer: fine)").matches`)); mouse == tr.setup.mobile {
+		s.t.Errorf("%s: a mouse = %v", tr.setup.name, mouse)
+	}
 	if tr.setup.locale != "en" {
 		s.open("/settings")
 		s.tapToLoad("input[name=locale][value=" + tr.setup.locale + "] + span")
@@ -487,6 +491,12 @@ func (s *session) emulate(setup tourSetup) {
 		}); err != nil {
 			return err
 		}
+		// A phone has a touch screen; a desktop a mouse, which hovers.
+		if _, err := cdp.Call(ctx, tg, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{
+			Enabled: setup.mobile, MaxTouchPoints: 5,
+		}); err != nil {
+			return err
+		}
 		_, err := cdp.Call(ctx, tg, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
 			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
 		})
@@ -543,6 +553,9 @@ var tourScript = `(root => {
 		// A chart's bars and segments link too, but each figure also has a
 		// text link of full size (its label, or "The numbers").
 		if (el.closest("svg")) continue;
+		// Kept from assistive technology and the keyboard: a mouse's
+		// convenience (a strip's arrows), not a tap target.
+		if (el.matches('[aria-hidden=true][tabindex="-1"]')) continue;
 		if (!visible(target)) continue;
 		const r = hitArea(target);
 		if (r.width < min - 0.5 || r.height < min - 0.5) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
@@ -678,9 +691,13 @@ func (tr *tour) audit(s *session, path, fold string, within *string) {
 		root = `document.querySelector('[data-tour="` + *within + `"]')`
 		where += " ~" + fold
 	}
-	// Chrome's synthetic mouse moves after a tap show a mouse's controls
-	// (app.js, "mouse"); the tour's setups tap.
-	a := step(s, "audit "+where, chromedp.Evaluate[audit](`(document.documentElement.classList.remove("mouse"), `+tourScript+"("+root+"))"))
+	script := tourScript + "(" + root + ")"
+	if tr.setup.mobile {
+		// Chrome's synthetic mouse moves after a tap show a mouse's
+		// controls (app.js, "mouse"), which a phone doesn't.
+		script = `(document.documentElement.classList.remove("mouse"), ` + script + `)`
+	}
+	a := step(s, "audit "+where, chromedp.Evaluate[audit](script))
 	if a.Overflow > 0 {
 		if why := tr.known(path, fold); why != "" {
 			s.t.Logf("%s: scrolls sideways by %dpx (known: %s)", where, a.Overflow, why)
