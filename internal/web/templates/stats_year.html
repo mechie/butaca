@@ -151,19 +151,19 @@ ever) */}}
 </svg>
 {{end}}
 
-{{/* A row of covers with a corner badge: the place in a ranking, else
-the score. dict: Rows (store.Row), Ranks (entry → place), Ranked */}}
+{{/* A row of covers with the score in a corner badge, and a trophy by
+the type of one that leads the year's ranking. dict: Top (topItems),
+Ranks (entry → place) */}}
 {{define "stat_covers"}}{{$ranks := .Ranks}}
 <ul class="covers balanced">
-  {{- range .Top}}{{$top := .}}{{range .Rows}}{{$place := index $ranks .EntryID}}
+  {{- range .Top}}{{$top := .}}{{range .Rows}}{{$first := and $top.Ranked (eq (index $ranks .EntryID) 1)}}
   <li>
     <a href="/entries/{{pid .EntryID}}">
       {{template "poster" .}}
-      <span class="sr">{{.Title}}{{if $top.Ranked}}, {{t "rank.number" $place}}{{else if .Score}}, {{t "score.label"}} {{num .Score}}{{end}}</span>
-      {{if $top.Ranked}}<span class="corner" data-hook="score" aria-hidden="true">{{t "rank.number" $place}}</span>
-      {{- else if .Score}}<span class="corner" data-hook="score" aria-hidden="true">{{num .Score}}</span>{{end}}
+      <span class="sr">{{.Title}}{{if .Score}}, {{t "score.label"}} {{num .Score}}{{end}}{{if $first}}, {{t "rank.top"}}{{end}}</span>
+      {{with .Score}}<span class="corner score" data-hook="score" aria-hidden="true">{{num .}}</span>{{end}}
     </a>
-    <span class="cover-type">{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
+    <span class="cover-type">{{if $first}}<span class="top" data-hook="top" title="{{t "rank.top"}}">{{icon "trophy"}}</span>{{end}}{{if eq $top.Type "show"}}{{t "stats.shows_label"}}{{else}}{{t (printf "stats.type.%s" $top.Type)}}{{end}}</span>
   </li>
   {{- end}}{{end}}
 </ul>

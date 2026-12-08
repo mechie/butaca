@@ -102,8 +102,7 @@ func TestYearRanking(t *testing.T) {
 
 	// The year's best book is the ranking's first.
 	s.tapToLoad(`header a[href$="#best"]`)
-	best := `#best li:has(a[href="/entries/` + c + `"]) [data-hook=score]`
-	if got, want := s.texts(best), []string{"#1"}; !slices.Equal(got, want) {
-		t.Errorf("year's best: %q, want %q", got, want)
+	if s.count(`#best li:has(a[href="/entries/`+c+`"]) [data-hook=top]`) != 1 {
+		t.Error("the year's best book has no trophy for leading its ranking")
 	}
 }

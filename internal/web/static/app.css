@@ -1291,6 +1291,7 @@ a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
 .stats .years .bar-head .n { color: var(--muted); font-weight: 600; }
 .stats .bars .meta { margin-top: 2px; font-size: 0.8125rem; }
 .cover-type { display: block; margin-top: var(--s-1); font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-type .top svg.icon { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; color: var(--accent); stroke-width: 2.2; }
 .covers + .rank-links, .not-enough + .rank-links { margin-top: var(--s-3); }
 .rank-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .rank-links .label { margin: 0 var(--s-1) 0 0; }
@@ -1303,6 +1304,11 @@ svg.spread .value { font-weight: 700; }
 svg.spread .hit { fill: transparent; }
 svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
 .stats .tiles { margin: var(--s-4) 0; }
+/* A year's numbers go two by two; an odd last one takes the whole row,
+   its number beside its label. */
+#numbers .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#numbers .tiles li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#numbers .tiles li:last-child:nth-child(odd):not(:has(> a)), #numbers .tiles li:last-child:nth-child(odd) > a { display: flex; align-items: baseline; gap: var(--s-3); }
 .stats .tiles strong { font-size: clamp(1.25rem, 6.4vw, 1.625rem); white-space: nowrap; }
 .stats .tiles li span { display: block; margin-top: 2px; line-height: 1.3; color: var(--muted); font-size: 0.85rem; }
 .stats .tiles li:has(> a) { padding: 0; }

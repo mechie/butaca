@@ -558,6 +558,7 @@ var en = map[string]string{
 	"rank.title":                 "%[1]v ranking, %[2]d",
 	"rank.back":                  "Stats %d",
 	"rank.number":                "#%d",
+	"rank.top":                   "First in your ranking",
 	"rank.empty":                 "Nothing ranked yet: add titles from the list below.",
 	"rank.others":                "Not ranked",
 	"rank.add_title":             "Add %s to the ranking",

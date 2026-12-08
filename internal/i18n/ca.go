@@ -805,6 +805,7 @@ var ca = map[string]string{
 	"rank.title":                 "%[1]v: rànquing del %[2]d",
 	"rank.back":                  "Estadístiques %d",
 	"rank.number":                "#%d",
+	"rank.top":                   "Primer de la teva classificació",
 	"rank.empty":                 "Encara no hi ha res classificat: afegeix-hi títols de la llista de sota.",
 	"rank.others":                "Sense classificar",
 	"rank.add_title":             "Afegeix %s al rànquing",
