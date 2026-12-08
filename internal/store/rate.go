@@ -119,7 +119,7 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		gameArgs = append(gameArgs, f.Type)
 	}
 	if f.Year != 0 {
-		passWhere = append(passWhere, "p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)")
+		passWhere = append(passWhere, "EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)")
 		passArgs = append(passArgs, f.Year)
 		gameWhere = append(gameWhere, "e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)")
 		gameArgs = append(gameArgs, f.Year)

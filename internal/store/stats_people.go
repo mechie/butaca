@@ -31,7 +31,7 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 	passYear, playYear := "", ""
 	args := []any{userID}
 	if year != 0 {
-		passYear = ` AND p.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?)`
+		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)`
 		args = append(args, year)
 	}
 	args = append(args, userID)
