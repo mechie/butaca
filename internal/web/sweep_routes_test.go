@@ -119,7 +119,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again", invalid: "started_y=2026&started_m=13&notes=Again"},
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},
 	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again", invalid: "date_y=2026&date_m=13&note=Again"},
-	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026", invalid: "people=Sam&date_y=2026&date_m=13"},
+	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026", invalid: "people=&free_text=&note=Sweep+note"},
 	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep", invalid: "tag="},
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},

@@ -72,38 +72,7 @@
     {{/* Won toggles show only for a competitive play (app.css, :has). */}}
     <form method="post" action="{{$here}}/plays" class="play-form">
       <div class="panel-body stack">
-      <div class="extras">
-        <label class="field-chip">{{icon "calendar"}}<span class="sr">{{t "plays.date"}}</span>
-          <input type="date" name="date" value="{{.Today}}"></label>
-      </div>
-      <fieldset class="chips">
-        <legend>{{t "plays.how"}}</legend>
-        {{range $i, $o := .Data.Outcomes}}<label class="chip"><input type="radio" name="outcome" value="{{$o}}" required{{if eq $i 0}} checked{{end}}><span>{{t (printf "outcome.%s" $o)}}</span></label>{{end}}
-      </fieldset>
-      <fieldset class="players">
-        <legend>{{t "plays.players"}}</legend>
-        <div class="player">
-          <label class="who"><input type="checkbox" name="played" value="1" checked>{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}<span class="name">{{t "plays.me"}}</span>{{icon "check"}}</label>
-          <label class="won"><input type="checkbox" name="won" value="1"><span>{{icon "trophy"}}{{t "plays.winner"}}</span></label>
-        </div>
-        {{range .Data.Players}}
-        <div class="player">
-          <label class="who"><input type="checkbox" name="player" value="{{.Name}}"{{if .Last}} checked{{end}}>{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="name">{{.Name}}</span>{{icon "check"}}</label>
-          <label class="won"><input type="checkbox" name="winner" value="{{.Name}}"><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{.Name}}</span></span></label>
-        </div>
-        {{end}}
-        <div class="player new">
-          <label class="who">{{icon "plus"}}<span class="sr">{{t "plays.someone_else"}}</span>
-            <input name="players" list="people" data-people="played" autocomplete="off" placeholder="{{t "plays.someone_else"}}"></label>
-          <label class="won"><input type="checkbox" name="others_won" value="1"><span>{{icon "trophy"}}{{t "plays.winner"}}<span class="sr"> · {{t "plays.someone_else"}}</span></span></label>
-        </div>
-      </fieldset>
-      <div class="pair">
-        <label><span>{{t "plays.my_score"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="my_score" inputmode="numeric" pattern="-?[0-9]+" title="{{t "error.my_score"}}" autocomplete="off"></label>
-        <label><span>{{t "form.notes"}} <span class="muted">{{t "form.optional"}}</span></span>
-          <input name="notes" maxlength="{{maxNotes}}" autocomplete="off"></label>
-      </div>
+      {{template "play_fields" .}}
       </div>
       <div class="panel-foot"><button class="primary" data-hook="save">{{t "plays.save"}}</button></div>
     </form>

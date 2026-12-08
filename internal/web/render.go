@@ -53,6 +53,7 @@ var pageData = map[string]reflect.Type{
 	"consent":        reflect.TypeFor[consentData](),
 	"entry":          reflect.TypeFor[*entryData](),
 	"entry_edit":     reflect.TypeFor[entryEditData](),
+	"entry_form":     reflect.TypeFor[entryFormData](),
 	"error":          reflect.TypeFor[errorPage](),
 	"finish":         reflect.TypeFor[*finishData](),
 	"history":        reflect.TypeFor[historyData](),
@@ -75,6 +76,7 @@ var pageData = map[string]reflect.Type{
 	"stats_all":      reflect.TypeFor[statsAllData](),
 	"stats_year":     reflect.TypeFor[statsYearData](),
 	"trash":          reflect.TypeFor[trashData](),
+	"view_save":      reflect.TypeFor[viewSaveData](),
 }
 
 // render writes a page with the request's locale. Rendering goes to a
@@ -202,20 +204,16 @@ func (s *server) serverError(w http.ResponseWriter, r *http.Request, err error) 
 }
 
 // fail answers a handler's error: 404 for anything missing, 422 saying
-// why for anything refused, 500 otherwise.
+// why for anything refused (leading back to the form's back, else home),
+// 500 otherwise.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	s.failTo(w, r, err, "")
-}
-
-// failTo is fail whose refusal leads back to back, else to the form's
-// back, else home.
-func (s *server) failTo(w http.ResponseWriter, r *http.Request, err error, back string) {
 	var v *store.ValidationError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	case errors.As(err, &v):
-		if b := r.PostFormValue("back"); back == "" && localPath(b) {
+		back := ""
+		if b := r.PostFormValue("back"); localPath(b) {
 			back = b
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "message", "", "error.title", messageData{Message: v.Msg, Back: back})

@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -411,16 +410,16 @@ func (s *server) viewSave(w http.ResponseWriter, r *http.Request) {
 	}
 	query := s.viewQuery(q)
 	if _, err := s.store.SaveView(r.Context(), userID(r), r.PostFormValue("name"), query); err != nil {
-		var v *store.ValidationError
-		if !errors.As(err, &v) {
-			s.fail(w, r, err)
-			return
-		}
-		s.render(w, r, http.StatusUnprocessableEntity, "message", "library", "views.title",
-			messageData{Message: v.Msg, Back: "/library?" + query})
+		s.formError(w, r, err, "view_save", &page{Nav: "library", Data: viewSaveData{Query: query, Back: "/library?" + query}})
 		return
 	}
 	seeOther(w, r, "/library?"+query)
+}
+
+// viewSaveData is the page of the form that saves the library's Query
+// as a view, shown when saving it was refused.
+type viewSaveData struct {
+	Query, Back string
 }
 
 func (s *server) viewDeleteConfirm(w http.ResponseWriter, r *http.Request) {

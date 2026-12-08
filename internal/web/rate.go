@@ -1,7 +1,7 @@
 package web
 
 import (
-	"errors"
+	"cmp"
 	"net/http"
 	"net/url"
 	"slices"
@@ -105,16 +105,33 @@ type rateData struct {
 func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	q := r.URL.Query()
-	f := s.rateFilter(q)
-	queue, err := s.store.RateQueue(ctx, u, f)
+	data, err := s.ratePage(r, s.rateFilter(q), nil)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	// The card just scored, so a mis-tap can be put right.
+	if k, ok := s.parseRateKey(q.Get("saved")); ok {
+		if c, err := s.store.RateCard(ctx, u, k.Kind, k.ID); err == nil {
+			data.Saved = &c
+		}
+	}
+	s.render(w, r, http.StatusOK, "rate", "more", "rate.title", data)
+}
+
+// ratePage is the rating queue for f, showing card (nil: the next one).
+func (s *server) ratePage(r *http.Request, f store.RateFilter, card *store.RateCard) (rateData, error) {
+	ctx, u := r.Context(), userID(r)
+	queue, err := s.store.RateQueue(ctx, u, f)
+	if err != nil {
+		return rateData{}, err
+	}
+	if card != nil {
+		queue.Card = card
+	}
 	years, err := s.store.Years(ctx, u)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return rateData{}, err
 	}
 	data := rateData{
 		Queue: queue, Filter: f, Types: store.WorkTypes, Years: years, Completions: store.Completions,
@@ -135,13 +152,7 @@ func (s *server) rate(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Formats = suggestions(defaultFormats[c.Type], typed)
 	}
-	// The card just scored, so a mis-tap can be put right.
-	if k, ok := s.parseRateKey(q.Get("saved")); ok {
-		if c, err := s.store.RateCard(ctx, u, k.Kind, k.ID); err == nil {
-			data.Saved = &c
-		}
-	}
-	s.render(w, r, http.StatusOK, "rate", "more", "rate.title", data)
+	return data, nil
 }
 
 // rateSave saves a card and moves on to the next one: its score, or
@@ -160,18 +171,6 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	invalid := func(msg string) {
-		s.render(w, r, http.StatusUnprocessableEntity, "message", "more", "rate.title",
-			messageData{Message: msg, Back: rateURL(f, "", "")})
-	}
-	skip := r.PostFormValue("skip") != ""
-	score := 0
-	if !skip {
-		if score = formInt(r.PostForm, "score"); score < 1 || score > 10 {
-			invalid("error.score")
-			return
-		}
-	}
 	var completion, format string
 	switch c.Asks() {
 	case "completion":
@@ -179,18 +178,30 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 	case "format":
 		format = r.PostFormValue("format")
 	}
+	skip := r.PostFormValue("skip") != ""
+	score := 0
+	if !skip {
+		if score = formInt(r.PostForm, "score"); score < 1 || score > 10 {
+			err = &store.ValidationError{Field: "score", Msg: "error.score"}
+		}
+	}
 	switch {
+	case err != nil:
 	case k.IsPass():
 		err = s.store.RatePass(ctx, u, k.ID, score, completion, format)
 	case score > 0:
 		err = s.store.SetEntryScore(ctx, u, k.ID, score)
 	}
-	if v := (*store.ValidationError)(nil); errors.As(err, &v) {
-		invalid(v.Msg)
-		return
-	}
 	if err != nil {
-		s.fail(w, r, err)
+		// The card again, as it was sent.
+		c.Completion = cmp.Or(completion, c.Completion)
+		c.Format = cmp.Or(format, c.Format)
+		data, derr := s.ratePage(r, f, &c)
+		if derr != nil {
+			s.fail(w, r, derr)
+			return
+		}
+		s.formError(w, r, err, "rate", &page{Nav: "more", Title: "rate.title", Data: data})
 		return
 	}
 	saved := rateKey(s.IDs, k)

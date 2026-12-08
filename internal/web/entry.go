@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -480,16 +481,42 @@ func (s *server) entryActivity(w http.ResponseWriter, r *http.Request) {
 		err = s.store.AddActivity(r.Context(), userID(r), id, date, r.PostForm.Get("note"), false)
 	}
 	if err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "activity", err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))
 }
 
-// entryFormError reports a validation error from one of the item page's
-// small forms by showing the page again with the message.
-func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, err error) {
-	s.failTo(w, r, err, s.entryURL(id))
+// entryFormData is the page of one of an entry's small forms, the one
+// posting to its page's path plus Kind.
+type entryFormData struct {
+	*entryData
+	Kind string
+}
+
+// entryForms are the titles of an entry's small forms' pages, by Kind.
+var entryForms = map[string]string{
+	"activity":        "activity.title",
+	"collections":     "collections.add",
+	"plays":           "plays.add",
+	"recommendations": "recommendations.title",
+	"tags":            "tags.add",
+}
+
+// entryFormError answers one of an entry's small forms that was refused
+// with that form on a page of its own, filled with what was sent and
+// saying why.
+func (s *server) entryFormError(w http.ResponseWriter, r *http.Request, id int64, kind string, err error) {
+	if !errors.As(err, new(*store.ValidationError)) {
+		s.fail(w, r, err)
+		return
+	}
+	d, derr := s.entryPage(r, id)
+	if derr != nil {
+		s.fail(w, r, derr)
+		return
+	}
+	s.formError(w, r, err, "entry_form", &page{Title: entryForms[kind], Data: entryFormData{d, kind}})
 }
 
 func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
@@ -509,7 +536,7 @@ func (s *server) entryRecommend(w http.ResponseWriter, r *http.Request) {
 		err = s.store.AddRecommendation(ctx, u, id, recommenders(f), f.Get("free_text"), f.Get("note"), date)
 	}
 	if err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "recommendations", err)
 		return
 	}
 	// Who's there already is skipped: say so when that was everyone.
@@ -535,7 +562,7 @@ func (s *server) entryTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.AddTag(r.Context(), userID(r), id, r.PostFormValue("tag")); err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "tags", err)
 		return
 	}
 	redirect(w, r, s.entryURL(id))

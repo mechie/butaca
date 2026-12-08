@@ -17,10 +17,26 @@ var (
 	messageID = regexp.MustCompile(`\[[a-z_]+(\.[a-z_]+)+\]`)
 )
 
+// taps are buttons, with nothing typed to keep: a refused one answers
+// with a message rather than a form.
+var taps = map[string]bool{
+	"POST /entries/{id}/score":                true,
+	"POST /passes/{id}/status":                true,
+	"POST /year/{year}/rank/{type}/{id}/move": true,
+}
+
+// choice says whether a page offers field name as a choice of values
+// (a select, or several buttons or boxes), which can't show one it
+// doesn't offer.
+func choice(page, name string) bool {
+	attr := `name="` + name + `"`
+	return strings.Contains(page, "<select "+attr) || strings.Count(page, attr) > 1
+}
+
 // TestFormErrors posts each route's invalid form (sweepRoutes) as robin,
 // in each language. The answer is a 422 in that language that says what
-// is wrong and writes nothing; a form shown again (its error is an
-// alert) is filled with what was sent.
+// is wrong and writes nothing; unless the route is a tap, it is the form
+// again (its error an alert), filled with what was sent.
 func TestFormErrors(t *testing.T) {
 	t.Parallel()
 	f := loadSweepFixture(t)
@@ -63,13 +79,16 @@ func TestFormErrors(t *testing.T) {
 				}
 				m := alertRE.FindStringSubmatch(page)
 				if m == nil {
+					if !taps[r.pattern] {
+						t.Errorf("%s: the form isn't shown again, with its error", lang)
+					}
 					said[lang] = pageMessage(page)
 					continue
 				}
 				said[lang] = m[1]
 				for name, vals := range sent {
 					for _, v := range vals {
-						if v != "" && !strings.Contains(v, "{") && !strings.Contains(page, html.EscapeString(v)) {
+						if v != "" && !strings.Contains(v, "{") && !strings.Contains(page, html.EscapeString(v)) && !choice(page, name) {
 							t.Errorf("%s: the form doesn't show the %s sent, %q", lang, name, v)
 						}
 					}

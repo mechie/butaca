@@ -270,7 +270,7 @@ func (s *server) entryCollect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.store.CollectEntry(ctx, u, id, name, "series"); err != nil {
-		s.entryFormError(w, r, id, err)
+		s.entryFormError(w, r, id, "collections", err)
 		return
 	}
 	s.setToast(w, t)

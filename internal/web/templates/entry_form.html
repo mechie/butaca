@@ -1,0 +1,34 @@
+{{define "heading"}}{{template "entry_heading" .}}{{end}}
+
+{{/* One of an entry's small forms on a page of its own: what its sheet
+   or + chip shows when sending it was refused. */}}
+{{define "content"}}
+{{$d := .Data}}{{$f := .Form}}{{$here := printf "/entries/%s" (pid $d.Entry.ID)}}
+<form method="post" action="{{$here}}/{{$d.Kind}}" class="{{if eq $d.Kind "plays"}}play-form {{end}}stack" data-task="page"
+  {{- if eq $d.Kind "recommendations"}} data-needs="people free_text" data-needs-msg="{{t "error.recommender"}}"{{end}}>
+  {{if eq $d.Kind "plays"}}{{template "play_fields" .}}
+  {{else if eq $d.Kind "recommendations"}}
+  <label{{if eq .Field "recommender"}} class="invalid"{{end}}>{{t "recommendations.people"}}
+    <input name="people" value="{{$f.Get "people"}}" list="people" data-people="recommended" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
+  <label{{if eq .Field "recommender"}} class="invalid"{{end}}>{{t "recommendations.free_text"}}
+    <input name="free_text" value="{{$f.Get "free_text"}}" autocomplete="off" placeholder="{{t "recommendations.free_text_hint"}}"></label>
+  <label>{{t "form.note"}} <input name="note" value="{{$f.Get "note"}}" autocomplete="off"></label>
+  {{else if eq $d.Kind "collections"}}
+  <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.add"}}
+    <input name="name" value="{{$f.Get "name"}}" list="my-collections" placeholder="{{t "collections.placeholder"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
+  <datalist id="my-collections">{{range $d.MyCollections}}{{if not .Shared}}<option value="{{.Name}}">{{end}}{{end}}</datalist>
+  {{else if eq $d.Kind "tags"}}
+  <label{{if eq .Field "tag"}} class="invalid"{{end}}>{{t "tags.add"}}
+    <input name="tag" value="{{$f.Get "tag"}}" list="my-tags" placeholder="{{t "tags.placeholder"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
+  <datalist id="my-tags">{{range $d.MyTags}}<option value="{{.Name}}">{{end}}</datalist>
+  {{else if eq $d.Kind "activity"}}
+  {{template "date_input" dict "Name" "date" "Label" "activity.date" "Form" $f "Page" .}}
+  <label>{{t "form.note"}} <input name="note" value="{{$f.Get "note"}}" autocomplete="off"></label>
+  {{end}}
+  <div class="actions">
+    <button class="primary" data-hook="save">{{if eq $d.Kind "plays"}}{{t "plays.save"}}{{else}}{{t "action.add"}}{{end}}</button>
+    <a class="button" href="{{$here}}" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{template "people_list" $d.People}}
+{{end}}

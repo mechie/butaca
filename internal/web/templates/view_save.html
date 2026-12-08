@@ -1,0 +1,12 @@
+{{define "content"}}
+<form method="post" action="/views" class="stack" data-task="page" aria-labelledby="view-title">
+  <div class="sheet-head"><h1 id="view-title">{{t "views.save"}}</h1></div>
+  <input type="hidden" name="query" value="{{.Data.Query}}">
+  <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "views.name"}}
+    <input name="name" value="{{.Form.Get "name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off" autofocus></label>
+  <div class="actions">
+    <button class="primary" data-hook="save">{{t "action.save"}}</button>
+    <a class="button" href="{{.Data.Back}}" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}
