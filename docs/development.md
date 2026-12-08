@@ -56,14 +56,18 @@ relative to today; `features` in `demo_test.go` lists what it must show.
 uses in place of Tailscale Serve. The tour (`e2e/tour_test.go`) starts
 there, follows links until it has reached every GET route in
 `internal/web/routes.go` (or `tourSkip`), plus the states in
-`tourStates`, and on each page opens every sheet, menu and fold in turn.
-It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
+`tourStates`, and on each page opens every sheet, menu and fold in turn,
+each kind once: a fold of the same shape (its elements, fields and what's
+checked, not its text) on another page of the same route, such as the
+sheets of every entry like the first, stays shut, and so do the header's
+menus after the first page. It asks for reduced motion, so nothing
+slides. It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
 and tours a second, empty library and the 403, 404 and 500 pages. It fails on
 errors, sideways scrolling, unlabelled fields, images without alt text,
 pages without an `h1`, and tap targets under 44px (counting the hit
 areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
-for what it opened), and `report.txt`.
+for what it opened, on the page it first opened it on), and `report.txt`.
 
 ## Migrations
 

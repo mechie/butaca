@@ -147,8 +147,8 @@ type tour struct {
 	setup tourSetup
 	shots string
 	rep   *report
-	// chrome are the folds outside main already opened, by their text.
-	chrome map[string]bool
+	// checked are the folds already opened, by kind (see openEach).
+	checked map[string]bool
 }
 
 // TestTour visits every page with the demo library in several setups,
@@ -169,7 +169,7 @@ func TestTour(t *testing.T) {
 				"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
 				"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
 				"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))
-			tr := &tour{s: s, setup: setup, shots: shots, rep: &rep, chrome: map[string]bool{}}
+			tr := &tour{s: s, setup: setup, shots: shots, rep: &rep, checked: map[string]bool{}}
 			tr.prepare(s)
 			tr.connectClaude(mcp)
 			s.crawl(routes, tr.visit)
@@ -620,12 +620,31 @@ func (tr *tour) visit(path string) {
 // those showing in the page, or inside the one marked open (within). Each
 // is marked (data-tour) to find again, and named for its screenshot by
 // its data-hook, id or classes, numbered when several share them; of
-// those in a list's rows (each row's menu), only the first counts. Those
-// outside main (the header's menus) come with their text, to open each
-// once however many pages share it.
+// those in a list's rows (each row's menu), only the first counts. Each
+// comes with its shape (a hash of its elements with their classes, hooks
+// and fields, and which are checked, but not their text, links or how
+// many times a row repeats) and whether it is in main.
 const foldsJS = `(within => {
 	const root = within ? document.querySelector('[data-tour="' + within + '"]') : document;
 	const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+	const shape = el => {
+		let s = el.tagName;
+		for (const a of ["class", "name", "type", "role", "data-hook", "hidden", "open", "disabled"]) {
+			if (el.hasAttribute(a)) s += "[" + a + "=" + el.getAttribute(a) + "]";
+		}
+		if (el.matches("input[type=radio], input[type=checkbox]")) s += "[" + el.value + (el.checked ? "*" : "") + "]";
+		const kids = [];
+		for (const c of el.children) {
+			const k = shape(c);
+			if (k !== kids.at(-1)) kids.push(k);
+		}
+		return s + "(" + kids.join() + ")";
+	};
+	const hash = str => {
+		let h = 2166136261;
+		for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+		return (h >>> 0).toString(36);
+	};
 	const seen = new Map(), out = [];
 	for (const d of root.querySelectorAll("details:not([open])")) {
 		const s = d.querySelector(":scope > summary");
@@ -635,8 +654,7 @@ const foldsJS = `(within => {
 		if (n > 1 && d.closest("li, tr")) continue;
 		seen.set(name, n);
 		d.dataset.tour ||= String(document.querySelectorAll("[data-tour]").length + 1);
-		const same = d.closest("main") ? "" : name + d.textContent.replace(/\s+/g, " ");
-		out.push([d.dataset.tour, n > 1 ? name + "-" + n : name, same]);
+		out.push([d.dataset.tour, n > 1 ? name + "-" + n : name, hash(shape(d)), String(!!d.closest("main"))]);
 	}
 	return out;
 })`
@@ -650,21 +668,31 @@ const toggleJS = `(id => {
 	return true;
 })`
 
+// idSegment is a row ID in a path (internal/pid).
+var idSegment = regexp.MustCompile(`/[a-z2-7]{13}(/|$)`)
+
 // openEach opens, checks and closes each fold within the open one marked
-// within ("" for the page), and those inside each in turn.
+// within ("" for the page), and those inside each in turn. It opens one
+// fold of each kind: its name and shape, on the same route (an entry's
+// sheets are the same on every entry of its kind and state), or on any
+// page for those outside main (the header's menus).
 func (tr *tour) openEach(path, within, prefix string) {
 	s := tr.s
 	s.t.Helper()
 	arg, _ := json.Marshal(within)
-	folds := step(s, "folds on "+path, chromedp.Evaluate[[][3]string](foldsJS+"("+string(arg)+")"))
+	folds := step(s, "folds on "+path, chromedp.Evaluate[[][4]string](foldsJS+"("+string(arg)+")"))
+	route, _, _ := strings.Cut(path, "?")
+	route = idSegment.ReplaceAllString(route, "/{id}$1")
 	for _, f := range folds {
 		id, name := f[0], prefix+f[1]
-		if f[2] != "" {
-			if tr.chrome[f[2]] {
-				continue
-			}
-			tr.chrome[f[2]] = true
+		kind := name + " " + f[2]
+		if f[3] == "true" {
+			kind = route + " " + kind
 		}
+		if tr.checked[kind] {
+			continue
+		}
+		tr.checked[kind] = true
 		arg, _ := json.Marshal(id)
 		step(s, "open "+name, chromedp.Evaluate[bool](toggleJS+"("+string(arg)+")"))
 		s.settle()
