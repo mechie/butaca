@@ -11,6 +11,10 @@ type sweepRoute struct {
 	ids string
 	// form is the POST body, or the GET query, with {column} placeholders.
 	form string
+	// invalid is a POST body the route refuses, with {column}
+	// placeholders; {long} is text longer than any field takes
+	// (TestFormErrors).
+	invalid string
 	// want is the status of robin's own request; 0 means 200 for GET, 303
 	// for POST.
 	want int
@@ -91,7 +95,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /add", form: "type=movie&q=Northbound&src=tmdb"},
 	{pattern: "GET /add/local", form: "type=movie&q=North"},
-	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020"},
+	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020", invalid: "type=movie&title=&original_title=Sweep+Original&release_y=2020&shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F101&people=Sam&note=Sweep+note"},
 	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
 	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
 	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
@@ -101,7 +105,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /entries/{id}", ids: anyEntry},
 	{pattern: "GET /entries/{id}/edit", ids: anyEntry},
-	{pattern: "POST /entries/{id}/edit", ids: anyEntry, form: "title=Renamed&release_y=2020"},
+	{pattern: "POST /entries/{id}/edit", ids: anyEntry, form: "title=Renamed&release_y=2020", invalid: "title=Renamed&notes={long}"},
 	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},
@@ -110,13 +114,13 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /entries/{id}/seasons", ids: showEntry},
 	{pattern: "POST /entries/{id}/seasons/{season}/remove", ids: lastSeason},
 	{pattern: "GET /entries/{id}/log", ids: anyEntry},
-	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8"},
+	{pattern: "POST /entries/{id}/log", ids: anyEntry, form: "status=done&finished_y=2026&score=8", invalid: "status=done&finished_y=2026&finished_m=13&score=8&notes=Sweep+notes"},
 	{pattern: "GET /entries/{id}/start", ids: gameEntry},
-	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again"},
+	{pattern: "POST /entries/{id}/start", ids: gameEntry, form: "started_today=1&started_y=2026&notes=Again", invalid: "started_y=2026&started_m=13&notes=Again"},
 	{pattern: "POST /entries/{id}/still", ids: anyEntry},
-	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again"},
-	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026"},
-	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep"},
+	{pattern: "POST /entries/{id}/activity", ids: anyEntry, form: "date_y=2026&note=Again", invalid: "date_y=2026&date_m=13&note=Again"},
+	{pattern: "POST /entries/{id}/recommendations", ids: anyEntry, form: "people=Sam&date_y=2026", invalid: "people=Sam&date_y=2026&date_m=13"},
+	{pattern: "POST /entries/{id}/tags", ids: anyEntry, form: "tag=sweep", invalid: "tag="},
 	{pattern: "POST /entries/{id}/tags/{tag}/remove", ids: entryTag},
 	{pattern: "GET /entries/{id}/match", ids: providerFilm, form: "q=Northbound&src=tmdb"},
 	{pattern: "POST /entries/{id}/match", ids: providerFilm, form: "source=tmdb&work=101"},
@@ -125,16 +129,16 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/history/{change}/undo", ids: entryEdit},
 	{pattern: "POST /entries/{id}/undo", ids: entryEdit, form: "from={change}&to={change}"},
-	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam"},
+	{pattern: "POST /entries/{id}/plays", ids: gameEntry, form: "date=2026-10-01&outcome=competitive&won=1&player=Sam&winner=Sam", invalid: "date=2026-13-01&outcome=competitive&won=1&players=Sam"},
 	{pattern: "GET /plays/{id}/delete", ids: anyPlay},
 	{pattern: "POST /plays/{id}/delete", ids: anyPlay},
 
 	{pattern: "GET /passes/{id}/edit", ids: anyPass},
-	{pattern: "POST /passes/{id}/edit", ids: anyPass, form: "status=done&finished_y=2026&score=6"},
+	{pattern: "POST /passes/{id}/edit", ids: anyPass, form: "status=done&finished_y=2026&score=6", invalid: "status=done&finished_y=2026&finished_m=13&score=6&notes=Sweep+notes"},
 	{pattern: "GET /passes/{id}/delete", ids: anyPass},
 	{pattern: "POST /passes/{id}/delete", ids: anyPass},
 	{pattern: "GET /passes/{id}/finish", ids: openPass},
-	{pattern: "POST /passes/{id}/finish", ids: openPass, form: "score=9"},
+	{pattern: "POST /passes/{id}/finish", ids: openPass, form: "score=9", invalid: "score=11&notes=Sweep+notes"},
 	{pattern: "POST /passes/{id}/status", ids: openPass, form: "status=paused"},
 	{pattern: "GET /passes/{id}/split", ids: wholePass},
 	{pattern: "POST /passes/{id}/split", ids: wholeSplit, form: "season={season}"},
@@ -145,7 +149,7 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /recommendations/{id}/delete", ids: anyRec},
 
 	{pattern: "GET /library", form: "status=done&type=movie"},
-	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone"},
+	{pattern: "POST /views", form: "name=Sweep&query=status%3Ddone", invalid: "name=&query=status%3Ddone"},
 	{pattern: "GET /views/{id}/delete", ids: anyView},
 	{pattern: "POST /views/{id}/delete", ids: anyView},
 	{pattern: "GET /year/{year}/rank/{type}", ids: ranked},
@@ -157,10 +161,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /stats/all"},
 	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
 	{pattern: "GET /rate"},
-	{pattern: "POST /rate", form: "card=_p{pass}&score=7", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},
+	{pattern: "POST /rate", form: "card=_p{pass}&score=7", invalid: "card=_p{pass}&score=11", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},
 
 	{pattern: "GET /collections"},
-	{pattern: "POST /collections", form: "name=Sweep&kind=custom"},
+	{pattern: "POST /collections", form: "name=Sweep&kind=custom", invalid: "name=&kind=series"},
 	{pattern: "GET /collections/new"},
 	{pattern: "GET /collections/{id}", ids: anyColl},
 	{pattern: "POST /collections/{id}/edit", ids: anyColl, form: "name=Renamed&kind=custom"},
@@ -170,13 +174,13 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /collections/{id}/works/{work}/move", ids: collWork, form: "dir=down"},
 	{pattern: "POST /collections/{id}/works/{work}/remove", ids: collWork},
 	{pattern: "POST /collections/{id}/works/{work}/track", ids: seriesWork, form: "then=backlog"},
-	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep"},
+	{pattern: "POST /entries/{id}/collections", ids: anyEntry, form: "name=Sweep", invalid: "name="},
 
 	{pattern: "GET /people"},
-	{pattern: "POST /people", form: "name=Quinn"},
+	{pattern: "POST /people", form: "name=Quinn", invalid: "name="},
 	{pattern: "GET /people/new"},
 	{pattern: "GET /people/{id}", ids: anyPerson},
-	{pattern: "POST /people/{id}/edit", ids: anyPerson, form: "name=Renamed"},
+	{pattern: "POST /people/{id}/edit", ids: anyPerson, form: "name=Renamed", invalid: "name=&aliases=Sweep+alias&notes=Sweep+notes"},
 	{pattern: "GET /people/{id}/merge", ids: twoPeople, form: "from={from}"},
 	{pattern: "POST /people/{id}/merge", ids: twoPeople, form: "from={from}"},
 	{pattern: "GET /people/{id}/delete", ids: anyPerson},
@@ -194,7 +198,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /settings"},
 	{pattern: "POST /settings", form: "locale=ca"},
-	{pattern: "POST /settings/steam", form: "steam_id="},
+	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
 	{pattern: "POST /settings/steam/sync"},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
 

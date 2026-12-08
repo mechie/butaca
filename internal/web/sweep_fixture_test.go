@@ -459,6 +459,11 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 }
 
 func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
+	return a.doIn("", method, path, body)
+}
+
+// doIn is do from a browser that asks for lang.
+func (a *sweepApp) doIn(lang, method, path, body string) *httptest.ResponseRecorder {
 	var r *http.Request
 	if method == http.MethodGet {
 		if body != "" {
@@ -471,6 +476,9 @@ func (a *sweepApp) do(method, path, body string) *httptest.ResponseRecorder {
 	}
 	r.Header.Set(loginHeader, sweepAttacker)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if lang != "" {
+		r.Header.Set("Accept-Language", lang)
+	}
 	w := httptest.NewRecorder()
 	a.h.ServeHTTP(w, r)
 	return w
