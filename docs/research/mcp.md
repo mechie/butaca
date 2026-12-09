@@ -107,8 +107,9 @@ tailnet.** Only the user's browser visits the authorization endpoint, so
 it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
 No password, no new identity. The phone must be on the tailnet to
-connect (fine: it always is). The consent page names the client and the
-user, asks how long the connection lasts, and warns to allow only a
+connect (fine: it always is). The consent page names the client, the user
+and where it sends the code (the one thing on it a client can't pick
+for itself), asks how long the connection lasts, and warns to allow only a
 connection the user started. Gone back to after allowing (its code
 issued for that client and PKCE challenge), it says so instead of asking
 again, so no second, unused grant is made. Its POST passes `CrossOriginProtection` like every

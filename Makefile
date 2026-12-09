@@ -112,14 +112,18 @@ qa: chrome
 
 # Try the app on the demo library (internal/demo) in a scratch folder, at
 # http://127.0.0.1:8080. A clean environment: no provider keys, and the
-# keyless providers point at a closed port. Ctrl-C stops it and deletes
-# the folder.
+# keyless providers point at a closed port. Remote MCP is on (Settings
+# lists the demo's connections and makes tokens) on a socket in the
+# folder: curl --unix-socket reaches it. Ctrl-C stops it and deletes the
+# folder.
 demo:
 	@dir=$$(mktemp -d) && mkdir $$dir/data $$dir/backups && \
 	go build -o $$dir/butaca ./cmd/butaca && go build -o $$dir/butaca-demo ./cmd/butaca-demo && \
 	$$dir/butaca-demo -db $$dir/data/butaca.db && \
 	{ env -i PATH="$$PATH" HOME="$$HOME" BUTACA_ADDR=127.0.0.1:8081 BUTACA_DATA_DIR=$$dir/data \
 		BUTACA_BACKUP_DIR=$$dir/backups BUTACA_ALLOWED_LOGINS=demo@example.com \
+		BUTACA_MCP_ADDR=unix:$$dir/mcp.sock BUTACA_MCP_URL=https://butaca-mcp.example.ts.net \
+		BUTACA_APP_URL=https://butaca.example.ts.net BUTACA_MCP_LOGINS=demo@example.com \
 		BUTACA_OPENLIBRARY_API_BASE=http://127.0.0.1:9 BUTACA_ANILIST_API_BASE=http://127.0.0.1:9 \
 		BUTACA_WIKIDATA_API_BASE=http://127.0.0.1:9 \
 		$$dir/butaca serve & } && app=$$! && \

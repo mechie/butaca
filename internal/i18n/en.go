@@ -744,6 +744,7 @@ var en = map[string]string{
 	"oauth.consent_intro":   "%s wants to read your Butaca library.",
 	"oauth.consent_user":    "Library: %s (%s)",
 	"oauth.read_only":       "Read-only access",
+	"oauth.destination":     "Destination: %s",
 	"oauth.keep_connection": "Keep this connection",
 	"oauth.lifetime_30d":    "30 days",
 	"oauth.lifetime_90d":    "90 days",

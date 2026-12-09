@@ -37,7 +37,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 	page := c.get("/oauth/authorize?" + q.Encode())
 	contains(t, "consent", page, "Claude wants to read your Butaca library", `name="code_challenge" value="aaaa`, `value="allow"`,
-		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.")
+		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
 	// Allowing records a code; the grant itself appears in Settings once
 	// the client redeems it, which internal/remote tests.

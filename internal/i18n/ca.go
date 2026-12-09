@@ -655,6 +655,7 @@ var ca = map[string]string{
 	"oauth.consent_intro":   "%s vol llegir la teva biblioteca de Butaca.",
 	"oauth.consent_user":    "Biblioteca: %s (%s)",
 	"oauth.read_only":       "Accés de només lectura",
+	"oauth.destination":     "Destinació: %s",
 	"oauth.keep_connection": "Mantén aquesta connexió",
 	"oauth.lifetime_30d":    "30 dies",
 	"oauth.lifetime_90d":    "90 dies",
