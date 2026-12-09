@@ -11,7 +11,7 @@
 # outbound traffic only), so each can restart on its own and no sidecar
 # can reach the others.
 #
-# Remote MCP (Claude on the phone) is optional and public:
+# Remote MCP (assistants on the phone) is optional and public:
 # compose.mcp.example.yml adds it on top of this file.
 
 # Docker keeps logs forever unless told.

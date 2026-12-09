@@ -116,8 +116,8 @@ func tooMany(w http.ResponseWriter, retry time.Duration) {
 }
 
 func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
-	// MCP's transport spec: refuse foreign Origins (DNS rebinding). Claude
-	// calls from its servers, without one.
+	// MCP's transport spec: refuse foreign Origins (DNS rebinding). Hosted
+	// assistants and CLI agents send none.
 	if o := r.Header.Get("Origin"); o != "" && o != h.origin {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return

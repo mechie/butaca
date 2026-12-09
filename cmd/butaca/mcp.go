@@ -20,7 +20,7 @@ const mcpUsage = `usage: butaca mcp [-db FILE] [-login LOGIN] [-timeout D]
        butaca mcp grants [-db FILE] [-all]
        butaca mcp revoke [-db FILE] ID
 
-Serves the library to an MCP client (Claude Code, Claude Desktop) over
+Serves the library to an MCP client on this machine (a CLI agent) over
 stdin and stdout, read-only: the same connection as butaca sql, which
 cannot write, attach other files or change settings. Run by the client,
 e.g. docker exec -i butaca butaca mcp. LOGIN picks the user whose library

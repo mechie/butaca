@@ -25,7 +25,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 	c := newApp(t, d, func(c *Config) { c.OAuth = auth })
 
-	contains(t, "settings", c.get("/settings"), "Claude connections", "https://butaca-mcp.example.ts.net/mcp", "No connections.")
+	contains(t, "settings", c.get("/settings"), "Assistant connections", "https://butaca-mcp.example.ts.net/mcp", "No connections.")
 
 	if _, err := d.Exec(`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
 		VALUES ('c1', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', '2026-10-24T11:00:00Z')`); err != nil {
@@ -81,5 +81,5 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 		t.Errorf("consent page with remote MCP off: %d", w.Code)
 	}
-	lacks(t, "settings with remote MCP off", off.get("/settings"), "Claude connections")
+	lacks(t, "settings with remote MCP off", off.get("/settings"), "Assistant connections")
 }

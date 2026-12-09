@@ -17,7 +17,7 @@ import (
 )
 
 // TestRemoteMCPConnection connects a client to the remote MCP endpoint the
-// way Claude does: it registers and exchanges tokens on the public socket,
+// way a hosted assistant does: it registers and exchanges tokens on the public socket,
 // while the user consents in the browser on the app and later revokes the
 // connection in Settings. The client's redirect URI is a server on this
 // machine, so the browser never leaves it.

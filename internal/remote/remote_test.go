@@ -137,7 +137,7 @@ func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	return m
 }
 
-// register registers a client the way Claude does.
+// register registers a client the way a hosted assistant does.
 func (e *env) register() string {
 	e.t.Helper()
 	w := e.do(http.MethodPost, "/oauth/register", "application/json",

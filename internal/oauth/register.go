@@ -36,6 +36,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, u := range m.RedirectURIs {
 		if !s.allowedRedirect(u) {
+			s.log.Info("oauth register: redirect URI not allowed", "client", cleanName(m.ClientName), "redirect_uri", u[:min(len(u), 200)])
 			writeJSON(w, http.StatusBadRequest, oauthErr("invalid_redirect_uri", "this server accepts only known clients' redirect URIs"))
 			return
 		}

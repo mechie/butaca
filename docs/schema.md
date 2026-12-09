@@ -7,7 +7,7 @@ Query the live database read-only with
 `docker exec butaca butaca sql "<query>"` (add `-json` for JSON), or a
 snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 `butaca mcp` serves this page, the same read-only connection and a few
-task-shaped tools to Claude (see the README).
+task-shaped tools to MCP clients (see the README).
 
 ## Conventions
 
