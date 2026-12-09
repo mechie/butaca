@@ -73,3 +73,40 @@ func TestPKCEAndResource(t *testing.T) {
 		t.Error("unknown scope accepted")
 	}
 }
+
+func TestRedirectMatching(t *testing.T) {
+	t.Parallel()
+	s, err := New(Config{Issuer: "https://a.example", AppURL: "https://b.example", RedirectURIs: []string{"https://c.example/cb"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for u, want := range map[string]bool{
+		"https://c.example/cb": true, "https://c.example/cb/": false, "https://c.example/cb?x=1": false,
+		"http://127.0.0.1:8123/callback": true, "http://[::1]/callback": true, "http://localhost:1/cb": true,
+		"https://127.0.0.1/cb": false, "http://127.0.0.2/cb": false, "http://localhost.example/cb": false,
+		"http://u@127.0.0.1/cb": false, "http://127.0.0.1/cb#x": false,
+	} {
+		if s.allowedRedirect(u) != want {
+			t.Errorf("allowedRedirect(%s) = %t", u, !want)
+		}
+	}
+	registered := []string{"https://c.example/cb", "http://127.0.0.1:8123/callback"}
+	for u, want := range map[string]bool{
+		"https://c.example/cb":                true,
+		"http://127.0.0.1:8123/callback":      true,
+		"http://127.0.0.1:50000/callback":     true,
+		"http://127.0.0.1/callback":           true,
+		"http://127.0.0.1:50000/other":        false,
+		"http://127.0.0.1:50000/callback?x=1": false,
+		"http://localhost:8123/callback":      false,
+		"http://[::1]:8123/callback":          false,
+		"https://c.example:444/cb":            false,
+	} {
+		if s.matchRedirect(registered, u) != want {
+			t.Errorf("matchRedirect(%s) = %t", u, !want)
+		}
+	}
+	if s.matchRedirect([]string{"https://gone.example/cb"}, "https://gone.example/cb") {
+		t.Error("a registered URI no longer allowed still matched")
+	}
+}

@@ -1,7 +1,7 @@
 // Package oauth makes Butaca its own OAuth 2.1 authorization server for
 // the remote MCP endpoint, as MCP's authorization spec asks of HTTP
 // servers: authorization code with PKCE (S256) only, Dynamic Client
-// Registration limited to known redirect URIs, opaque tokens bound to the
+// Registration limited to known or loopback redirect URIs, opaque tokens bound to the
 // MCP URL (RFC 8707), rotating refresh tokens with reuse detection, and
 // revocation. The design and its lifetimes are in docs/research/mcp.md.
 //
@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,6 +192,44 @@ const (
 	prefixAccess  = "butaca_a_"
 	prefixRefresh = "butaca_r_"
 )
+
+// allowedRedirect reports whether a client may register u: one of the
+// configured URIs, or a native app's loopback redirect.
+func (s *Server) allowedRedirect(u string) bool {
+	_, ok := loopback(u)
+	return ok || s.redirectURIs[u]
+}
+
+// matchRedirect reports whether u is one of a client's registered
+// redirect URIs: exactly, or for loopback ones on any port (RFC 8252
+// §7.3), since native apps listen wherever they can.
+func (s *Server) matchRedirect(registered []string, u string) bool {
+	if slices.Contains(registered, u) {
+		return s.allowedRedirect(u)
+	}
+	want, ok := loopback(u)
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(registered, func(r string) bool {
+		got, ok := loopback(r)
+		return ok && got.Hostname() == want.Hostname() && got.Path == want.Path && got.RawQuery == want.RawQuery
+	})
+}
+
+// loopback parses u if it's a loopback redirect: plain http to this
+// device, whose code reaches only the device the user consented on.
+func loopback(u string) (*url.URL, bool) {
+	p, err := url.Parse(u)
+	if err != nil || p.Scheme != "http" || p.User != nil || p.Fragment != "" || p.Opaque != "" {
+		return nil, false
+	}
+	switch p.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return p, true
+	}
+	return nil, false
+}
 
 // parseScope checks a requested scope: library:read, plus offline_access,
 // which some clients add to ask for refresh tokens (always issued here).

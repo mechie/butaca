@@ -12,7 +12,7 @@ import (
 
 // HandleRegister is Dynamic Client Registration (RFC 7591). Clients are
 // public (no secret) and may register only redirect URIs on the allowed
-// list; at most maxClients exist at once.
+// list or loopback ones; at most maxClients exist at once.
 func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
@@ -35,7 +35,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, u := range m.RedirectURIs {
-		if !s.redirectURIs[u] {
+		if !s.allowedRedirect(u) {
 			writeJSON(w, http.StatusBadRequest, oauthErr("invalid_redirect_uri", "this server accepts only known clients' redirect URIs"))
 			return
 		}

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"time"
 )
 
@@ -67,9 +66,7 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 	if a.RedirectURI == "" && len(c.RedirectURIs) == 1 {
 		a.RedirectURI = c.RedirectURIs[0]
 	}
-	// Exact match, against what the client registered and what is still
-	// allowed.
-	if !slices.Contains(c.RedirectURIs, a.RedirectURI) || !s.redirectURIs[a.RedirectURI] {
+	if !s.matchRedirect(c.RedirectURIs, a.RedirectURI) {
 		return nil, &AuthError{Code: "invalid_request", Description: "redirect_uri not registered for this client"}
 	}
 	fail := func(code, desc string) (*AuthRequest, error) {

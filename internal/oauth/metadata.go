@@ -18,7 +18,7 @@ func (s *Server) HandleServerMetadata(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
 		"revocation_endpoint_auth_methods_supported":     []string{"none"},
-		"scopes_supported":                               []string{Scope},
+		"scopes_supported":                               []string{Scope, "offline_access"},
 		"authorization_response_iss_parameter_supported": true,
 	})
 }
