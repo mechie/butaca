@@ -11,9 +11,12 @@ import (
 	"image/jpeg"
 	imagepng "image/png"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/mechie/butaca/internal/covers/jpeg16"
 )
 
 func solid(w, h int, c color.Color) *image.NRGBA {
@@ -250,8 +253,8 @@ func TestJPEGBytesPerPixel(t *testing.T) {
 		"4:2:0":              {jpegHeader(0xc0, 8, 8, false, ycbcr420...), 1.5},
 		"4:4:4":              {jpegHeader(0xc0, 8, 8, false, ycbcr444...), 3},
 		"extended 4:2:0":     {jpegHeader(0xc1, 8, 8, false, ycbcr420...), 1.5},
-		"progressive 4:2:0":  {jpegHeader(0xc2, 8, 8, false, ycbcr420...), 7.5},
-		"progressive 4:4:4":  {jpegHeader(0xc2, 8, 8, false, ycbcr444...), 15},
+		"progressive 4:2:0":  {jpegHeader(0xc2, 8, 8, false, ycbcr420...), 4.5},
+		"progressive 4:4:4":  {jpegHeader(0xc2, 8, 8, false, ycbcr444...), 9},
 		"RGB by ID":          {jpegHeader(0xc0, 8, 8, false, rgb...), 7},
 		"RGB by Adobe":       {jpegHeader(0xc0, 8, 8, true, ycbcr444...), 7},
 		"CMYK":               {jpegHeader(0xc0, 8, 8, false, cmyk...), 8},
@@ -308,12 +311,21 @@ func pngHeader(w, h uint32) []byte {
 }
 
 // The survey's largest cover (docs/research/covers.md) stays within the
-// budget; the same size saved another way doesn't.
+// budget, as does a full-size book cover saved progressive at full colour
+// resolution; the survey's size saved another way doesn't.
 func TestShrinkMemoryBudget(t *testing.T) {
 	t.Parallel()
-	survey := image.Config{ColorModel: color.YCbCrModel, Width: 6478, Height: 4673}
-	if need := decodedBytes(survey, "jpeg", jpegHeader(0xc0, 6478, 4673, false, ycbcr420...)); need > maxDecodedBytes {
-		t.Errorf("a 30-megapixel JPEG takes %d bytes", need)
+	for name, c := range map[string]struct {
+		w, h int
+		body []byte
+	}{
+		"30-megapixel JPEG":       {6478, 4673, jpegHeader(0xc0, 6478, 4673, false, ycbcr420...)},
+		"progressive 4:4:4 cover": {1800, 2700, jpegHeader(0xc2, 1800, 2700, false, ycbcr444...)},
+	} {
+		cfg := image.Config{ColorModel: color.YCbCrModel, Width: c.w, Height: c.h}
+		if need := decodedBytes(cfg, "jpeg", c.body); need > maxDecodedBytes {
+			t.Errorf("%s takes %d MB", name, need>>20)
+		}
 	}
 	for name, body := range map[string][]byte{
 		"progressive": jpegHeader(0xc2, 6478, 4673, false, ycbcr420...),
@@ -424,5 +436,32 @@ func TestShrinkOrientsLargeImages(t *testing.T) {
 	out, _ := decode(t, cover)
 	if size(out) != image.Pt(400, 800) || !near(out.At(200, 100), red) || !near(out.At(200, 700), blue) {
 		t.Errorf("%v, top %v, bottom %v", size(out), out.At(200, 100), out.At(200, 700))
+	}
+}
+
+// The estimate is what jpeg16 allocates, give or take its tables and the
+// padding to whole blocks (a few dozen kilobytes): image/jpeg's progressive
+// coefficients would take up to twice as much. Not parallel: other tests'
+// allocations would count.
+func TestJPEGEstimateMatchesDecode(t *testing.T) {
+	paths, err := filepath.Glob("jpeg16/testdata/*.jpeg")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no test images: %v", err)
+	}
+	const slack = 48 << 10
+	for _, p := range paths {
+		body, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		need := decodedBytes(cfg, "jpeg", body)
+		used := totalAlloc(func() { _, _ = jpeg16.Decode(bytes.NewReader(body)) })
+		if int64(used) > need+slack {
+			t.Errorf("%s: estimated %d bytes, decoding allocated %d", filepath.Base(p), need, used)
+		}
 	}
 }
