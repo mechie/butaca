@@ -5,7 +5,7 @@
 -- an ended grant keeps revoked_at (or its expires_at passes).
 
 -- A client registered by Dynamic Client Registration (RFC 7591), e.g. one
--- per Claude connection. Public clients: no secret. A client that never
+-- per assistant connection. Public clients: no secret. A client that never
 -- got a grant is pruned a day after registering.
 CREATE TABLE oauth_clients (
     id            TEXT PRIMARY KEY,          -- client_id, random

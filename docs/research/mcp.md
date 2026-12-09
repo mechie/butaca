@@ -1,35 +1,40 @@
 # Remote MCP
 
 `butaca mcp` serves the library to an MCP client on the server, over
-stdio. The remote endpoint lets Claude on the phone (claude.ai and the
-Claude apps) ask the same questions. It is built and off by default
+stdio. The remote endpoint lets assistants on the phone (Claude,
+ChatGPT, …) ask the same questions. It is built and off by default
 (`BUTACA_MCP_ADDR`); how to turn it on is in the README ("Remote MCP").
 Code: `internal/remote` (the public listener), `internal/oauth` (the
 authorization server), `internal/mcp/http.go` (the transport), the
 consent page and Settings section in `internal/web/oauth.go`.
 
-## What Claude needs (checked 2026-10-28)
+## What clients need
+
+Hosted assistants run their MCP client in the vendor's cloud, so the
+endpoint must be public with a publicly trusted certificate; a
+tailnet-only name can't work. Only the user's browser visits the consent
+page, so that can stay on the tailnet. CLI agents call from the user's
+machine and redirect to loopback.
+
+### Claude (checked 2026-10-28)
 
 From Anthropic's connector docs ("Authentication for connectors"):
 - **Custom connectors run in Anthropic's cloud.** One is added once (on
   the web, Settings → Connectors, by URL) and then works in every Claude
-  app, but the MCP traffic goes from Anthropic's servers to the URL, from
-  `160.79.104.0/21`. So the endpoint must be public with a publicly
-  trusted certificate; a tailnet-only name can't work.
+  app; the MCP traffic comes from `160.79.104.0/21`.
 - **Discovery**: a `401` with `WWW-Authenticate: Bearer
   resource_metadata="…"` starts sign-in (a header on a `200` is
   ignored). The protected resource metadata's `resource` must equal the
   URL as the user typed it, path included; only the first
   `authorization_servers` entry is used. A `scope` in the header is what
   Claude asks for; `offline_access` is added only if the server's metadata
-  lists it (Butaca doesn't, and issues refresh tokens anyway).
+  lists it (Butaca does, for ChatGPT, and issues refresh tokens either way).
 - **Registration**: Dynamic Client Registration, as a public client
   (`none`), unless the server advertises Client ID Metadata Documents
   (`client_id_metadata_document_supported` plus `none`). Butaca doesn't:
   CIMD would have it fetch URLs a client names.
 - **Redirect**: `https://claude.ai/api/mcp/auth_callback` for the hosted
-  apps. Claude Code uses a loopback redirect on any port; Butaca doesn't
-  allow those (Claude Code on the server uses `butaca mcp`).
+  apps; Claude Code redirects to loopback on any port.
 - **Protocol version**: Claude tries MCP 2026-07-28 first
   (`server/discover`, version and capabilities in each request's `_meta`,
   `Mcp-Method`/`Mcp-Name` headers) and falls back to `initialize` on a
@@ -39,6 +44,37 @@ From Anthropic's connector docs ("Authentication for connectors"):
   `invalid_grant`; public clients' refresh tokens must rotate. Claude
   waits 10 s for discovery, registration and token requests, 30 s for a
   refresh.
+
+### Other assistants (checked 2026-12-09)
+
+From each vendor's docs unless marked otherwise:
+- **ChatGPT** (developer mode; added on the web only; the docs list
+  Business and Enterprise/Edu plans): OAuth with CIMD, DCR or a static
+  client. Its stable callback,
+  `https://chatgpt.com/connector_platform_oauth_redirect`, is used only
+  for servers that send `iss` (RFC 9207) and advertise
+  `authorization_response_iss_parameter_supported`, as Butaca does;
+  otherwise the callback differs per server. Asks for `offline_access`
+  to get refresh tokens when the metadata lists it. Tools without
+  `readOnlyHint` need confirmation on every call.
+- **Grok** (grok.com): public URL; auth and callback undocumented. Users
+  report DCR, a new registration on every reconnect, and
+  `https://grok.com/connectors-oauth-exchange-code/`.
+- **Mistral Le Chat**: Streamable HTTP, OAuth 2.1 with DCR; callback
+  unpublished.
+- **Gemini app** (US, personal accounts): DCR, callbacks
+  `https://oauth-redirect.googleusercontent.com/r/*` and `/a/*`, and asks
+  servers not to rotate refresh tokens. Both go against RFC 9700, so it
+  isn't supported.
+- **CLI agents**: Codex CLI and Kimi CLI register by DCR (Codex prefers
+  CIMD) with a loopback callback on a port of their own;
+  Antigravity CLI (Gemini CLI's successor) redirects to
+  `https://antigravity.google/oauth-callback`.
+- **API tools** (OpenAI Responses, xAI, Gemini, Kimi hosted agents):
+  call from the vendor's cloud with a bearer token the caller pastes in;
+  none runs an OAuth flow.
+- **DeepSeek**, the Kimi chat app and consumer Copilot don't take
+  user-added MCP servers.
 
 ## How it's built
 
@@ -71,15 +107,20 @@ tailnet.** Only the user's browser visits the authorization endpoint, so
 it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
 No password, no new identity. The phone must be on the tailnet to
-connect (fine: it always is). The consent page names the client, the
-user and the redirect host, and warns to allow only a connection the
-user just started. Its POST passes `CrossOriginProtection` like every
+connect (fine: it always is). The consent page names the client, the user
+and where it sends the code (the one thing on it a client can't pick
+for itself), asks how long the connection lasts, and warns to allow only a
+connection the user started. Gone back to after allowing (its code
+issued for that client and PKCE challenge), it says so instead of asking
+again, so no second, unused grant is made. Its POST passes `CrossOriginProtection` like every
 form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 
 - Authorization code with PKCE S256 only; exact redirect URI match,
   against both what the client registered and the allow-list
-  (`BUTACA_MCP_REDIRECT_URIS`, Claude's callback by default).
+  (`BUTACA_MCP_REDIRECT_URIS`, Claude's callback by default), except
+  loopback callbacks (RFC 8252 §7.3): `http` to `127.0.0.1`, `[::1]` or
+  `localhost`, registered once and matched on any port.
 - DCR accepts only allowed redirect URIs, at most 100 clients at once;
   clients that never got a grant are pruned after a day.
 - Tokens are opaque 256-bit strings, stored as SHA-256 hashes, looked up
@@ -92,10 +133,21 @@ form; its Content-Security-Policy adds the redirect origin to
 | --- | --- | --- |
 | Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
 | Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
-| Refresh token | rotated on every use; reuse of an old one revokes the whole grant | RFC 9700 §4.14 |
-| Idle limit | 30 days without a refresh ends the grant | a phone that stopped asking needs no access |
-| Absolute limit (re-consent) | 90 days from consent, however active | caps a stolen refresh chain; consent is one tap on the tailnet |
+| Refresh token | rotated on every use; reuse of an old one revokes the whole grant (rotated-out ones are kept 30 days to catch it) | RFC 9700 §4.14 |
+| Grant | 30 days, 90 days, a year (the default) or until revoked, as the user picks at consent; being unused doesn't end it | the user weighs convenience against a stolen refresh chain; Settings shows when each was last seen |
+| Token the user made | one access token, 90 days by default, otherwise as a grant | for clients that take a pasted token; shown once |
 | Revocation | per grant in Settings, `butaca mcp revoke`, and RFC 7009; immediate | tokens are looked up, not self-contained |
+
+**Tokens.** API tools (OpenAI's, xAI's, Gemini's) call from the
+vendor's cloud with a bearer token the caller pastes in, and run no
+OAuth flow. A user makes one in Settings: a grant with no client, whose
+one access token (`butaca_p_…`) lasts as long as the grant. It goes
+through the same checks, scope, rate limits and revocation as an OAuth
+connection. The page it's made on shows it once: it's held in memory
+for ten minutes until that page takes it, and the page isn't stored
+(`no-store`), so Back, a reload or a restart only say it was shown.
+Settings tells tokens with one name apart by their last four
+characters. A grant's last-seen time is written at most once a minute.
 
 A grant also ends when its login leaves either list (checked on every
 request and refresh; `revoked_by = 'access'`). Grants are never deleted;
@@ -104,7 +156,7 @@ expired codes and tokens are pruned daily.
 **Several users.** Identity flows from consent: the grant stores the
 `user_id` of the Tailscale login that consented, and every request goes
 token → grant → user and builds the tools for that user. No tool takes a
-user ID. Users see and revoke only their own grants (Settings → Claude
+user ID. Users see and revoke only their own grants (Settings → Assistant
 connections); the operator lists and revokes any from the CLI. There is
 no admin role in the web app. `BUTACA_ALLOWED_LOGINS` stays the list of
 who may use Butaca at all; `BUTACA_MCP_LOGINS`, empty by default, opts
@@ -128,25 +180,30 @@ KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
 Before, the defense was not being reachable. Now:
 - **Anyone on the internet can reach** the public socket: Go's HTTP
   server, the OAuth routes and `/mcp`, with the limits above.
-  Registration is capped and limited to Claude's redirect URI.
+  Registration is capped and limited to the allowed and loopback
+  callbacks; a refused callback is logged, to find a new assistant's.
   `*.ts.net` certificates are in Certificate Transparency logs, so the
   name will be found and scanned; Funnel adds no filtering of its own.
 - **A bearer token reads its user's whole library**: names of friends,
   notes, history. Hence the short access tokens, rotation, the read-only
   scope, revocation, and tokens never logged (requests log method, path
-  and status only).
+  and status only). A connection or token without an end, once leaked,
+  works until revoked: the user picks that risk, and Settings shows when
+  each was last seen to spot one in use that shouldn't be.
 - **Identity headers mean nothing** on the public socket: it
   authenticates by token only (tested).
-- **Consent phishing.** Anyone can register a client with Claude's
-  callback and get a user on the tailnet to open its consent link; if
-  they allow it, the attacker's Claude account gets the connection. The
-  consent page's warning is the defense, as with any OAuth provider.
+- **Consent phishing.** Anyone can register a client with an allowed
+  hosted callback and get a user on the tailnet to open its consent link;
+  if they allow it, the attacker's account at that assistant gets the
+  connection. The consent page's warning is the defense, as with any
+  OAuth provider, and each callback allowed widens it. Loopback callbacks
+  don't: their code goes to the device the user consented on.
 - **Prompt injection through data.** Titles and descriptions from
   providers, and imported notes, reach the model; a conversation with
   other connectors or web access could be steered to send library data
   elsewhere. Read-only tools cap the harm. The owner accepted this.
-- **Anthropic's cloud sees the results**, as it does when Claude Code on
-  the server runs `butaca mcp`; the TMDB judgment in `decisions.md` is
+- **The assistant's vendor sees the results**, as it does when an agent
+  on the server runs `butaca mcp`; the TMDB judgment in `decisions.md` is
   unchanged.
 - **Denial of service**: the read-only connection can't corrupt
   anything; the global concurrency limit keeps the app responsive. A
@@ -157,8 +214,8 @@ Before, the defense was not being reachable. Now:
 
 - Access is per deployment: every login in `BUTACA_MCP_LOGINS` gets their
   own.
-- **Not restricted to Anthropic's range** (`160.79.104.0/21`): users may
-  connect other MCP clients, self-hosted ones included. The OAuth flow, the
+- **Not restricted to any vendor's addresses**: users may connect any MCP
+  client, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits
   are global, not per client (`internal/remote/remote.go`).
 - A refresh token retried after a lost response counts as reuse and ends

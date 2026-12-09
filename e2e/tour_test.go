@@ -31,11 +31,12 @@ const strictTapTargets = true
 const minTarget = 44
 
 // tourSkip are GET routes the crawl doesn't look for: files rather than
-// pages, and OAuth's consent, which needs a registered client (the tour
-// opens it as Claude connects; see connectClaude).
+// pages, OAuth's consent, which needs a registered client (the tour opens
+// it as a hosted assistant connects; see connectAssistant), and a token
+// just made, which only its form leads to (makeToken).
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
-	"/oauth/authorize", "/add/thumb",
+	"/oauth/authorize", "/add/thumb", "/settings/tokens/{id}",
 }
 
 // tourExtra are pages the crawl wouldn't reach from links alone. It
@@ -196,7 +197,8 @@ func tourIn(t *testing.T, setup tourSetup) {
 	}
 	tr := &tour{s: s, setup: setup, shots: shots, rep: &tourFindings, checked: map[string]bool{}}
 	tr.prepare(s)
-	tr.connectClaude(mcp)
+	tr.connectAssistant(mcp)
+	tr.makeToken()
 	s.crawl(routes, tr.visit)
 	for _, p := range s.doneSheets() {
 		s.open(p)
@@ -223,15 +225,31 @@ func (tr *tour) prepare(s *session) {
 	}
 }
 
-// connectClaude connects the remote MCP client as Claude does, touring
+// connectAssistant connects the remote MCP client as a hosted assistant does, touring
 // the consent page on the way, so Settings lists the connection.
-func (tr *tour) connectClaude(c *claude) {
+func (tr *tour) connectAssistant(c *assistant) {
 	s := tr.s
 	path, verifier := c.authorize(s.t)
 	s.open(path)
 	tr.visit("/oauth/authorize")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	c.exchange(s.t, path, verifier)
+	s.history("back", "/oauth/authorize")
+	s.waitText(`main a[href="/settings#connections"]`, "")
+	tr.audit(s, "/oauth/authorize (allowed)", "", nil)
+}
+
+// makeToken makes a token as Settings' form does and tours the page that
+// shows it, then that page drawn again, when it no longer does.
+func (tr *tour) makeToken() {
+	s := tr.s
+	s.open("/settings/tokens/new")
+	s.typeIn(`form[action="/settings/tokens"] input[name=name]`, "Tour laptop")
+	s.tapToLoad(`form[action="/settings/tokens"] button.primary`)
+	shown := s.path()
+	tr.audit(s, "/settings/tokens/{id}", "", nil)
+	s.open(shown)
+	tr.audit(s, "/settings/tokens/{id} (shown before)", "", nil)
 }
 
 // errorPage opens a page that answers with an error status, and tours it
@@ -249,10 +267,10 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 
 // empty tours a second user's library, with nothing in it: each page's
 // empty state, and consent refused to a login remote MCP doesn't allow.
-func (tr *tour) empty(c *claude) {
+func (tr *tour) empty(c *assistant) {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
-	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats"} {
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats", "/settings"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}

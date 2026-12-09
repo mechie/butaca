@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/oauth"
@@ -49,13 +48,35 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	answered, err := s.OAuth.Answered(r.Context(), userID(r), a)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if answered {
+		s.alreadyAllowed(w, r)
+		return
+	}
 	if r.Method == http.MethodGet {
-		s.render(w, r, http.StatusOK, "consent", "", "oauth.title", consentData{Request: a})
+		pick, err := s.OAuth.LastLifetime(r.Context(), userID(r), false, oauth.DefaultConnection)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusOK, "consent", "", "oauth.title", consentData{Request: a, Lifetimes: s.lifetimes(r, pick)})
 		return
 	}
 	to := s.OAuth.ErrorRedirect(a, oauth.Denied)
 	if r.PostForm.Get("decision") == "allow" {
-		to, err = s.OAuth.IssueCode(r.Context(), userID(r), login, a)
+		l, ok := oauth.ParseLifetime(r.PostForm.Get("lifetime"))
+		if !ok {
+			l = oauth.DefaultConnection
+		}
+		to, err = s.OAuth.IssueCode(r.Context(), userID(r), login, a, l)
+		if errors.Is(err, oauth.ErrAnswered) {
+			s.alreadyAllowed(w, r)
+			return
+		}
 		if errors.As(err, &ae) {
 			to = s.OAuth.ErrorRedirect(a, ae)
 		} else if err != nil {
@@ -67,9 +88,38 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// consentData is the page that asks whether to let a client in.
+// alreadyAllowed answers a consent page gone back to after allowing it:
+// the client has its code, and allowing again would make a connection
+// nobody uses.
+func (s *server) alreadyAllowed(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.already_allowed", Back: "/settings#connections"})
+}
+
+// consentData is the page that asks whether to let a client in, and for
+// how long.
 type consentData struct {
-	Request *oauth.AuthRequest
+	Request   *oauth.AuthRequest
+	Lifetimes []lifetimeChoice
+}
+
+// lifetimeChoice is one of the lengths a connection or token can last,
+// with the day it would end if made today.
+type lifetimeChoice struct {
+	Value   oauth.Lifetime
+	Until   fuzzy.Date // zero: no end
+	Checked bool
+}
+
+func (s *server) lifetimes(r *http.Request, pick oauth.Lifetime) []lifetimeChoice {
+	today := s.today(r)
+	out := make([]lifetimeChoice, len(oauth.Lifetimes))
+	for i, l := range oauth.Lifetimes {
+		out[i] = lifetimeChoice{Value: l, Checked: l == pick}
+		if end := l.End(today); end.Before(oauth.NoEnd) {
+			out[i].Until = fuzzy.DayOf(end.In(today.Location()))
+		}
+	}
+	return out
 }
 
 // consentCSP is the app's policy, except that forms may also end up at the
@@ -84,21 +134,25 @@ func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 }
 
 // remoteData is the Settings section on remote MCP: whether the user may
-// connect, the address to connect to, and the connections made.
+// connect, the address to connect to, the assistants connected and the
+// tokens made.
 type remoteData struct {
-	Access bool
-	URL    string
-	Grants []grantRow
+	Access      bool
+	URL         string
+	Connections []grantRow
+	Tokens      []grantRow
 }
 
 type grantRow struct {
-	ID               int64
-	Client           string
-	Connected, Until fuzzy.Date // Until: the absolute or idle limit, whichever comes first
+	ID    int64
+	Name  string
+	Tail  string     // a token's last four characters
+	Seen  fuzzy.Date // zero: never
+	Until fuzzy.Date // zero: no end
 }
 
 // remoteSettings is the Settings section on remote MCP: the user's live
-// connections, or nil when remote access isn't configured.
+// connections and tokens, or nil when remote access isn't configured.
 func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 	if s.OAuth == nil {
 		return nil, nil
@@ -107,24 +161,28 @@ func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 	if err != nil {
 		return nil, err
 	}
-	loc := s.today(r).Location()
-	rows := make([]grantRow, len(grants))
-	for i, g := range grants {
-		rows[i] = grantRow{ID: g.ID, Client: g.ClientName,
-			Connected: fuzzy.DayOf(g.CreatedAt.In(loc)), Until: fuzzy.DayOf(earliest(g.ExpiresAt, g.UsedAt.Add(oauth.IdleLimit)).In(loc))}
+	d := &remoteData{Access: s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login), URL: s.OAuth.Resource()}
+	for _, g := range grants {
+		row := s.grantRow(r, g)
+		if g.Token() {
+			d.Tokens = append(d.Tokens, row)
+		} else {
+			d.Connections = append(d.Connections, row)
+		}
 	}
-	return &remoteData{
-		Access: s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login),
-		URL:    s.OAuth.Resource(),
-		Grants: rows,
-	}, nil
+	return d, nil
 }
 
-func earliest(a, b time.Time) time.Time {
-	if b.Before(a) {
-		return b
+func (s *server) grantRow(r *http.Request, g oauth.GrantInfo) grantRow {
+	loc := s.today(r).Location()
+	row := grantRow{ID: g.ID, Name: g.Name, Tail: g.TokenTail}
+	if !g.UsedAt.IsZero() {
+		row.Seen = fuzzy.DayOf(g.UsedAt.In(loc))
 	}
-	return a
+	if g.Ends() {
+		row.Until = fuzzy.DayOf(g.ExpiresAt.In(loc))
+	}
+	return row
 }
 
 func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {

@@ -12,6 +12,7 @@ var icons = map[string]string{
 	"home":        "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
 	"library":     "M4 4h4v16H4zM10 4h4v16h-4zM15.5 5.2l3.4-.9 3.1 14.8-3.4.9z",
 	"plus":        "M12 5v14M5 12h14",
+	"copy":        "M9 9h10v10H9zM5 15V5h10",
 	"backlog":     "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
 	"stats":       "M5 20V11M11 20V5M17 20v-6M3 20h18",
 	"search":      "M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.2-4.2",

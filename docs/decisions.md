@@ -656,8 +656,8 @@ the process, so there's no port.
   sql`; a remote endpoint must not offer it.
 
 ### Remote MCP: a Funnel node of its own, Butaca as the OAuth server (2026-10-28)
-Claude's connectors call from Anthropic's cloud, so the endpoint is
-public; the design and threat model are in `research/mcp.md`.
+Hosted assistants (Claude's connectors, ChatGPT's) call from their
+vendor's cloud, so the endpoint is public; the design and threat model are in `research/mcp.md`.
 - **A second sidecar node** is the only one with Funnel. Rejected: Funnel
   on the app's node, where one wrong key in a shared `serve.json` would
   publish the app, and the two would share cookies.
@@ -673,8 +673,24 @@ public; the design and threat model are in `research/mcp.md`.
 - **Both protocol eras, picked per request** (2026-12-08): 2026-07-28
   drops `initialize` for a version in every request, the spec's way for
   stateless servers like this one; older clients still need the
-  handshake. Serving both costs a branch in the dispatcher, and Claude,
-  which probes the new era first, connects without a failed request.
+  handshake. Serving both costs a branch in the dispatcher, and clients
+  that probe the new era first (Claude) connect without a failed request.
+- **Any MCP client, callbacks opted in** (2026-12-09): nothing is
+  specific to one assistant. Hosted assistants' callbacks are allowed by
+  the operator, one by one, since each widens consent phishing; loopback
+  callbacks are always allowed, since their code stays on the consenting
+  device. Rejected: the Gemini app's wildcard callbacks and unrotated
+  refresh tokens (RFC 9700).
+- **Each connection's user picks how long it lasts** (2026-12-09):
+  30 days, 90 days, a year or until revoked, on the consent page (the
+  last choice offered first). No idle limit: "until revoked" wouldn't be,
+  and "last seen" in Settings shows a connection forgotten. Rejected: a
+  per-user setting, since an assistant in a vendor's cloud and a script
+  on the user's laptop deserve different answers.
+- **Tokens for clients that take a pasted one** (2026-12-09): a grant
+  with no client and one long-lived access token, so revocation, limits
+  and listing are the connections'. Shown once; the last four characters
+  tell tokens apart.
 - **Rate limits in memory**, global for unauthenticated routes: there's no
   reliable client address behind Funnel and a socket.
 

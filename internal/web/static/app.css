@@ -615,6 +615,17 @@ a.setting-link { border-top: 1px solid var(--line); }
 .hint, .card.group .hint { display: flex; flex-direction: column; margin: 0; }
 .providers { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .card.group code { overflow-wrap: anywhere; }
+/* Assistant connections and tokens: each row's second line, and the end
+   date of the lifetime picked (no script). */
+.grant-meta { display: block; }
+.card.group > .new-token { align-self: flex-start; }
+.token-scope { margin: 0; }
+input.secret { font-family: ui-monospace, monospace; font-size: 0.875rem; }
+.lifetime .until { display: none; }
+.lifetime:has(input[value="30d"]:checked) .until-30d,
+.lifetime:has(input[value="90d"]:checked) .until-90d,
+.lifetime:has(input[value="1y"]:checked) .until-1y,
+.lifetime:has(input[value="none"]:checked) .until-none { display: flex; }
 
 /* Add: a type, a title, and the providers asked only on Enter or →. */
 .chips.type-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-4)); padding: 0 var(--s-4); }

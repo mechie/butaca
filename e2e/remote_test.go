@@ -14,13 +14,18 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/chromedp/chromedp"
 )
 
 // TestRemoteMCPConnection connects a client to the remote MCP endpoint the
-// way Claude does: it registers and exchanges tokens on the public socket,
-// while the user consents in the browser on the app and later revokes the
-// connection in Settings. The client's redirect URI is a server on this
-// machine, so the browser never leaves it.
+// way a hosted assistant does: it registers and exchanges tokens on the
+// public socket, while the user consents in the browser on the app,
+// picking how long the connection lasts, and later revokes it in
+// Settings. Going back to the consent page after allowing finds it
+// answered. Then the user makes a token, which is shown once, works as a
+// bearer token, and is revoked too. The client's redirect URI is a server
+// on this machine, so the browser never leaves it.
 func TestRemoteMCPConnection(t *testing.T) {
 	var mu sync.Mutex
 	var got url.Values
@@ -85,14 +90,23 @@ func TestRemoteMCPConnection(t *testing.T) {
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
 		"resource": {mcpURL + "/mcp"},
 	}
-	s.open("/oauth/authorize?" + q.Encode())
+	consent := "/oauth/authorize?" + q.Encode()
+	s.open(consent)
 	s.wantContains("main", "Claude")
+	s.tap(`input[name=lifetime][value=none] + span`)
+	s.wantText(`.lifetime .until-none`, "Until you revoke it.")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	mu.Lock()
 	params := got
 	mu.Unlock()
 	if params.Get("state") != "e2e" || params.Get("code") == "" {
 		t.Fatalf("callback got %v", params)
+	}
+	// Back on the consent page, there's nothing left to allow.
+	s.history("back", "/oauth/authorize")
+	s.waitText("main", "You already allowed this connection.")
+	if n := s.count(`button[name=decision]`); n != 0 {
+		t.Errorf("the consent page gone back to still asks (%d buttons)", n)
 	}
 
 	code, body = call(http.MethodPost, "/oauth/token", "application/x-www-form-urlencoded", url.Values{
@@ -114,17 +128,86 @@ func TestRemoteMCPConnection(t *testing.T) {
 		t.Fatalf("tools/list: %d", code)
 	}
 
-	// Settings lists the connection; revoking it cuts the client off.
+	// Settings lists the connection, as lasting until revoked; revoking
+	// it cuts the client off.
 	s.open("/settings")
-	revoke := `form[action^="/settings/connections/"] button`
+	revoke := `[data-hook=connections] form[action^="/settings/connections/"] button`
 	if n := s.count(revoke); n != 1 {
 		t.Fatalf("%d connections in Settings, want 1", n)
 	}
+	s.wantContains(`[data-hook=connections]`, "Seen today · no end date")
 	s.tapToLoad(revoke)
 	if s.count(revoke) != 0 {
 		t.Error("the revoked connection is still listed")
 	}
+	s.wantContains(`[data-hook=connections]`, "None yet.")
 	if code := tools(); code != http.StatusUnauthorized {
 		t.Errorf("tools/list after revoking: %d", code)
 	}
+
+	// A token, made in its sheet, is shown once with a button to copy it.
+	s.tap(`a[href="/settings/tokens/new"]`)
+	s.typeIn(`form[action="/settings/tokens"] input[name=name]`, "Steve laptop")
+	s.tap(`form[action="/settings/tokens"] input[name=lifetime][value="30d"] + span`)
+	s.tapToLoad(`form[action="/settings/tokens"] button.primary`)
+	shown := s.path()
+	if !strings.HasPrefix(shown, "/settings/tokens/") {
+		t.Fatalf("after making a token: %s", shown)
+	}
+	token := s.attr(`[data-hook=token]`, "value")
+	if !strings.HasPrefix(token, "butaca_p_") {
+		t.Fatalf("token shown: %q", token)
+	}
+	if s.count(`button[data-copy]:not([hidden])`) != 1 {
+		t.Error("no copy button")
+	}
+	code, _ = call(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "Authorization", "Bearer "+token)
+	if code != http.StatusOK {
+		t.Errorf("tools/list with the token: %d", code)
+	}
+	// Back goes to Settings, which tells the token apart; forward, or a
+	// reload, doesn't show it again, and no second token was made.
+	s.history("back", "/settings")
+	s.waitText("main", "Steve laptop")
+	tokens := `[data-hook=tokens] form button`
+	if n := s.count(tokens); n != 1 {
+		t.Errorf("%d tokens in Settings after going back, want 1", n)
+	}
+	s.wantContains(`[data-hook=tokens]`, "…"+token[len(token)-4:]+" · Seen today")
+	s.history("forward", shown)
+	s.waitText("main", "was shown once")
+	if s.count(`[data-hook=token]`) != 0 {
+		t.Error("the token is shown again")
+	}
+	s.tapToLoad(`main a[href="/settings#connections"]`)
+	if n := s.count(tokens); n != 1 {
+		t.Errorf("%d tokens in Settings, want 1", n)
+	}
+	s.tapToLoad(tokens)
+	if s.count(tokens) != 0 {
+		t.Error("the revoked token is still listed")
+	}
+	code, _ = call(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "Authorization", "Bearer "+token)
+	if code != http.StatusUnauthorized {
+		t.Errorf("tools/list with the revoked token: %d", code)
+	}
+
+	// The form's Cancel leaves no form behind Back.
+	s.open("/settings/tokens/new")
+	s.tapToLoad(`main a[data-leave]`)
+	if p := s.path(); p != "/settings" {
+		t.Errorf("after cancelling: %s", p)
+	}
+}
+
+// waitText waits for the page just gone to by history to show text in
+// sel: its address changes before its document is there to read.
+func (s *session) waitText(sel, text string) {
+	s.t.Helper()
+	args, _ := json.Marshal([]string{sel, text})
+	s.eventually(sel+" to show "+text, func(ctx context.Context) bool {
+		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(([sel, text]) => !!document.querySelector(sel)?.textContent.includes(text))(`+string(args)+`)`))
+		return err == nil && ok
+	})
+	s.settle()
 }

@@ -59,7 +59,8 @@ environment:
                          users consent; required with BUTACA_MCP_ADDR, not BUTACA_MCP_URL
   BUTACA_MCP_LOGINS      comma-separated logins (also in BUTACA_ALLOWED_LOGINS) that may
                          connect remotely (default: none)
-  BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs clients may register
+  BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs hosted clients may register; loopback
+                         ones are always allowed
                          (default https://claude.ai/api/mcp/auth_callback)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info); debug also logs
                          successful health checks

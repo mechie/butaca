@@ -17,7 +17,7 @@ type Grant struct {
 	Login    string
 	UserName string
 	Locale   string // the user's language setting; "" = the browser's
-	ClientID string
+	ClientID string // "" for a token the user made
 }
 
 // Bearer token errors (RFC 6750 §3.1).
@@ -39,11 +39,12 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 	g := &Grant{}
 	var expires, grantExpiry, scope, resource string
 	var revoked sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT t.expires_at, g.id, g.user_id, g.client_id, g.scope, g.resource,
-			g.expires_at, g.revoked_at, u.auth_subject, u.display_name, coalesce(u.locale, '')
+	var used string
+	err := s.db.QueryRowContext(ctx, `SELECT t.expires_at, g.id, g.user_id, coalesce(g.client_id, ''), g.scope, g.resource,
+			g.expires_at, g.revoked_at, coalesce(g.used_at, ''), u.auth_subject, u.display_name, coalesce(u.locale, '')
 		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
 		WHERE t.hash = ? AND t.kind = 'access'`, hashSecret(strings.TrimSpace(token))).
-		Scan(&expires, &g.ID, &g.UserID, &g.ClientID, &scope, &resource, &grantExpiry, &revoked, &g.Login, &g.UserName, &g.Locale)
+		Scan(&expires, &g.ID, &g.UserID, &g.ClientID, &scope, &resource, &grantExpiry, &revoked, &used, &g.Login, &g.UserName, &g.Locale)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrInvalidToken
 	}
@@ -61,6 +62,11 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 		}
 		s.log.Info("oauth grant ended: login lost remote access", "grant_id", g.ID, "user_id", g.UserID)
 		return nil, ErrInvalidToken
+	}
+	if seen := s.now().Add(-seenEvery); used == "" || used < ts(seen) {
+		if _, err := s.db.ExecContext(ctx, `UPDATE oauth_grants SET used_at = ? WHERE id = ?`, now, g.ID); err != nil {
+			return nil, err
+		}
 	}
 	return g, nil
 }

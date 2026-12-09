@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"time"
 )
 
@@ -67,9 +66,7 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 	if a.RedirectURI == "" && len(c.RedirectURIs) == 1 {
 		a.RedirectURI = c.RedirectURIs[0]
 	}
-	// Exact match, against what the client registered and what is still
-	// allowed.
-	if !slices.Contains(c.RedirectURIs, a.RedirectURI) || !s.redirectURIs[a.RedirectURI] {
+	if !s.matchRedirect(c.RedirectURIs, a.RedirectURI) {
 		return nil, &AuthError{Code: "invalid_request", Description: "redirect_uri not registered for this client"}
 	}
 	fail := func(code, desc string) (*AuthRequest, error) {
@@ -165,21 +162,34 @@ func (s *Server) ErrorRedirect(a *AuthRequest, e *AuthError) string {
 // Denied is the error for a user who declined.
 var Denied = &AuthError{Code: "access_denied", Description: "the user declined", Redirect: true}
 
+// Answered reports whether the user already allowed this request: a
+// page gone back to after allowing, whose code the client has had.
+func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,
+		a.Client.ID, a.CodeChallenge, userID).Scan(&n)
+	return n > 0, err
+}
+
 // IssueCode records the consent of the user with this ID and login to a
-// checked request and returns where to send the browser: the client's
-// redirect URI with a single-use code. The login must have remote access.
-func (s *Server) IssueCode(ctx context.Context, userID int64, login string, a *AuthRequest) (string, error) {
+// checked request, for a grant lasting l, and returns where to send the
+// browser: the client's redirect URI with a single-use code. The login
+// must have remote access; ErrAnswered if the request was allowed before.
+func (s *Server) IssueCode(ctx context.Context, userID int64, login string, a *AuthRequest, l Lifetime) (string, error) {
 	if !s.HasAccess(login) {
 		return "", &AuthError{Code: "access_denied", Description: "remote access is off for this user", Redirect: true}
 	}
 	code, hash := newSecret(prefixCode)
 	now := s.now()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
-		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, a.Scope, a.Resource, ts(now.Add(CodeTTL)))
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
+		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
+		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, a.Scope, a.Resource, string(l), ts(now.Add(CodeTTL)))
 	if err != nil {
 		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", ErrAnswered
 	}
 	s.log.Info("oauth consent", "user_id", userID, "client_id", a.Client.ID)
 	q := url.Values{"code": {code}, "iss": {s.issuer}}

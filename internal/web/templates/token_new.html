@@ -1,0 +1,16 @@
+{{define "content"}}
+<form method="post" action="/settings/tokens" class="stack" data-task="page" aria-labelledby="new-title">
+  <div class="sheet-head"><h1 id="new-title">{{t "oauth.new_token"}}</h1></div>
+  <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "oauth.token_name"}}
+    <input name="name" value="{{.Form.Get "name"}}" required maxlength="80" pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off" autofocus></label>
+  <ul class="token-scope">
+    <li>{{t "oauth.consent_user" .User.DisplayName .Login}}</li>
+    <li>{{t "oauth.read_only"}}</li>
+  </ul>
+  {{template "lifetime_field" dict "Legend" "oauth.token_lasts" "Choices" .Data.Lifetimes "Invalid" (eq .Field "lifetime")}}
+  <div class="actions">
+    <button class="primary">{{t "oauth.create_token"}}</button>
+    <a class="button" href="/settings#connections" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{end}}

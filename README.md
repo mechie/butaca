@@ -40,8 +40,8 @@ What it does:
 - **Extras**: year rankings ("my #1 book of 2024"), stats (each year in
   review, and all time), an Android share target (share a link into the backlog, with a
   "Recommended by" prompt), a full export as JSON or CSV.
-- **Claude**: `butaca mcp`, a read-only MCP server for Claude Code on the
-  server, and an opt-in remote MCP endpoint for Claude on the phone.
+- **AI assistants**: `butaca mcp`, a read-only MCP server for agents on the
+  server, and an opt-in remote MCP endpoint for assistants on the phone.
 - **Languages**: English and Catalan (Settings → Language, or the
   browser's). In Catalan, movies and shows go by TMDB's Catalan titles.
 - **Looks**: light and dark themes (Settings → Appearance, or the
@@ -55,7 +55,7 @@ offline, purging the Trash, runtimes, page counts and genres in stats.
 ```
 butaca serve        run the app (applies pending migrations first)
 butaca sql QUERY    run one read-only query and print the rows
-butaca mcp          serve the library read-only to Claude (MCP over stdio)
+butaca mcp          serve the library read-only to an MCP client (over stdio)
 butaca snapshot     write a verified snapshot to the backup folder, prune old ones
 butaca restore FILE replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
@@ -76,13 +76,13 @@ reads, functions and read-only pragmas, and refuses any statement SQLite
 doesn't consider read-only (such as `VACUUM INTO`, which would write a new
 file). It runs one statement per call.
 
-### Asking Claude: `butaca mcp`
+### Asking an assistant: `butaca mcp`
 
 `butaca mcp` is a read-only [Model Context Protocol](https://modelcontextprotocol.io)
-server on stdin/stdout, for an MCP client on the server itself (Claude
-Code, Claude Desktop). It opens the database exactly as `butaca sql`
+server on stdin/stdout, for an MCP client on the server itself (a CLI agent
+such as Claude Code or Codex). It opens the database exactly as `butaca sql`
 does, so it cannot write, attach other files or change settings, and it
-opens no port. Register it with Claude Code:
+opens no port. Register it with your client, e.g. Claude Code:
 
 ```
 claude mcp add butaca -- docker exec -i butaca butaca mcp
@@ -117,28 +117,50 @@ only return the `-login` user's rows; `query` reads the
 whole file, as `butaca sql` does (anyone who can run it can run that).
 Output is tab-separated text, sorted deterministically. Logs go to stderr.
 
-### Claude on the phone: remote MCP
+### Assistants on the phone: remote MCP
 
 Off unless `BUTACA_MCP_ADDR` is set (setup: "Remote MCP" under
 Deploying). Design, threat model, token lifetimes and rate limits:
 [`docs/research/mcp.md`](docs/research/mcp.md).
 
-- **Connecting**: in Claude (claude.ai → Settings → Connectors, once; it
-  then works in every Claude app), add a custom connector with the URL
-  shown in Butaca's Settings, `https://<mcp node>.<tailnet>.ts.net/mcp`.
-  Claude opens Butaca's consent page, on the tailnet: the phone must be on
-  it. Allow, and the connection appears in Settings → Claude connections,
-  where it can be revoked.
+- **Connecting**: add the URL shown in Butaca's Settings,
+  `https://<mcp node>.<tailnet>.ts.net/mcp`, to the assistant as a remote
+  MCP server (often a "custom connector"). It opens Butaca's consent page,
+  on the tailnet: the device must be on it. Allow, and the connection
+  appears in Settings → Assistant connections, where it can be revoked.
+- **Which assistants**: any MCP client that signs in with OAuth and
+  Dynamic Client Registration, once its callback is allowed. CLI agents
+  (Codex CLI, Kimi CLI, …) use loopback callbacks, always allowed. Hosted
+  assistants call from their vendor's cloud and need their callback in
+  `BUTACA_MCP_REDIRECT_URIS`; each one added lets anyone with an account
+  there try to get a user to approve their connection, so allow only the
+  ones your users use:
+
+  | Assistant | Callback |
+  | --- | --- |
+  | Claude (add it on the web; then every Claude app has it) | `https://claude.ai/api/mcp/auth_callback` (the default) |
+  | ChatGPT (developer mode, on the web) | `https://chatgpt.com/connector_platform_oauth_redirect` |
+  | Antigravity | `https://antigravity.google/oauth-callback` |
+  | Others (Grok, Le Chat, …) | unpublished: a refused registration logs the callback it asked for |
+
+  The Gemini app can't connect: it needs wildcard callbacks.
+- **Tokens**: for clients that take a pasted bearer token rather than
+  signing in (the OpenAI, xAI and Gemini APIs, scripts), Settings →
+  Assistant connections → New token makes one, shown once. It reads what
+  a connection reads; send it as `Authorization: Bearer <token>` to the
+  same URL.
 - **Who**: logins in `BUTACA_MCP_LOGINS` that are also in
   `BUTACA_ALLOWED_LOGINS`. Each connection reads only its own user's
   library. Taking a login off either list ends its connections at their
   next use.
 - **Tools**: the task tools above; no `query` or `schema`, which read
   every user's rows.
-- **Expiry**: a connection ends after 30 days unused or 90 days after
-  consent; then connect again.
-- **Operator**: `butaca mcp grants` lists every user's connections,
-  `butaca mcp revoke ID` ends one.
+- **Expiry**: each connection or token lasts as long as its user picks
+  when making it (30 days, 90 days, a year, or until revoked; the last
+  choice is offered next). Being unused doesn't end one; Settings shows
+  when each was last seen.
+- **Operator**: `butaca mcp grants` lists every user's connections and
+  tokens, `butaca mcp revoke ID` ends one.
 
 ## Configuration
 
@@ -168,7 +190,7 @@ people's photos go there too, as 320 px squares.
 | `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
 | `BUTACA_MCP_LOGINS` | (none) | Comma-separated logins that may connect remotely; each must also be in `BUTACA_ALLOWED_LOGINS`. Empty: nobody. |
-| `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth redirect URIs clients may register: Claude's callback. |
+| `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callbacks hosted assistants may register (see "Assistants on the phone"). Loopback ones (`http://127.0.0.1:<any port>/…`) are always allowed. |
 
 A type without a configured provider is added by hand. `butaca help`
 lists the rest: `BUTACA_LOG_LEVEL`, `BUTACA_INSECURE_TCP`, and the
@@ -298,7 +320,7 @@ users too) and allow shared users only the app's port:
    tailnet: `curl https://<mcp node>.<tailnet>.ts.net/.well-known/oauth-protected-resource`
    answers JSON and `curl https://<mcp node>.<tailnet>.ts.net/` 404s. Then
    revoke the key and blank the env file, as for the first sidecar.
-5. Connect from Claude (see "Claude on the phone").
+5. Connect from an assistant (see "Assistants on the phone").
 
 ## Backups
 

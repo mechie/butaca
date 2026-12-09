@@ -77,7 +77,8 @@ const (
 		json_extract(proposal, '$.seasons[0].work_id') AS s1, json_extract(proposal, '$.seasons[0].anilist') AS anilist1,
 		json_extract(proposal, '$.seasons[1].work_id') AS s2, json_extract(proposal, '$.seasons[1].anilist') AS anilist2
 		FROM matches WHERE user_id = ?1 AND status = 'review' AND proposal IS NOT NULL ORDER BY id LIMIT 1`
-	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 ORDER BY id LIMIT 1`
+	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NOT NULL ORDER BY id LIMIT 1`
+	token        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NULL ORDER BY id LIMIT 1`
 	ranked       = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
 	steamApp     = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
 	providerFilm = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL
@@ -201,6 +202,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/steam", form: "steam_id=", invalid: "steam_id=not+a+number"},
 	{pattern: "POST /settings/steam/sync"},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
+	{pattern: "GET /settings/tokens/new"},
+	{pattern: "POST /settings/tokens", form: "name=Laptop&lifetime=90d", invalid: "name={long}&lifetime=90d"},
+	{pattern: "GET /settings/tokens/{id}", ids: token},
 
 	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s"},
 	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny"},

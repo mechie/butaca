@@ -1,7 +1,7 @@
 // Package oauth makes Butaca its own OAuth 2.1 authorization server for
 // the remote MCP endpoint, as MCP's authorization spec asks of HTTP
 // servers: authorization code with PKCE (S256) only, Dynamic Client
-// Registration limited to known redirect URIs, opaque tokens bound to the
+// Registration limited to known or loopback redirect URIs, opaque tokens bound to the
 // MCP URL (RFC 8707), rotating refresh tokens with reuse detection, and
 // revocation. The design and its lifetimes are in docs/research/mcp.md.
 //
@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,15 +40,26 @@ const Scope = "library:read"
 const (
 	CodeTTL   = 60 * time.Second
 	AccessTTL = time.Hour
-	IdleLimit = 30 * 24 * time.Hour // without a refresh, the grant ends
-	GrantTTL  = 90 * 24 * time.Hour // from consent, however active
+	// A spent or expired code is kept this long, so going back to the
+	// consent page finds the request answered.
+	codeMemory = 24 * time.Hour
+	// A rotated-out refresh token is kept this long to catch its reuse.
+	spentRefreshMemory = 30 * 24 * time.Hour
+	// A grant's last-seen time is written at most this often.
+	seenEvery = time.Minute
 
 	maxClients      = 100            // registered clients at once
 	unusedClientTTL = 24 * time.Hour // a client with no grant is pruned after this
 )
 
-// ErrNotFound: no such grant for this user (or no longer live).
-var ErrNotFound = errors.New("not found")
+var (
+	// ErrNotFound: no such grant for this user (or no longer live).
+	ErrNotFound = errors.New("not found")
+	// ErrNoAccess: the login doesn't have remote access.
+	ErrNoAccess = errors.New("remote access is off for this user")
+	// ErrAnswered: the user already allowed this authorization request.
+	ErrAnswered = errors.New("authorization request already answered")
+)
 
 // Config is what the authorization server needs.
 type Config struct {
@@ -190,7 +202,46 @@ const (
 	prefixCode    = "butaca_c_"
 	prefixAccess  = "butaca_a_"
 	prefixRefresh = "butaca_r_"
+	prefixToken   = "butaca_p_" // a token a user made (personal)
 )
+
+// allowedRedirect reports whether a client may register u: one of the
+// configured URIs, or a native app's loopback redirect.
+func (s *Server) allowedRedirect(u string) bool {
+	_, ok := loopback(u)
+	return ok || s.redirectURIs[u]
+}
+
+// matchRedirect reports whether u is one of a client's registered
+// redirect URIs: exactly, or for loopback ones on any port (RFC 8252
+// §7.3), since native apps listen wherever they can.
+func (s *Server) matchRedirect(registered []string, u string) bool {
+	if slices.Contains(registered, u) {
+		return s.allowedRedirect(u)
+	}
+	want, ok := loopback(u)
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(registered, func(r string) bool {
+		got, ok := loopback(r)
+		return ok && got.Hostname() == want.Hostname() && got.Path == want.Path && got.RawQuery == want.RawQuery
+	})
+}
+
+// loopback parses u if it's a loopback redirect: plain http to this
+// device, whose code reaches only the device the user consented on.
+func loopback(u string) (*url.URL, bool) {
+	p, err := url.Parse(u)
+	if err != nil || p.Scheme != "http" || p.User != nil || p.Fragment != "" || p.Opaque != "" {
+		return nil, false
+	}
+	switch p.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return p, true
+	}
+	return nil, false
+}
 
 // parseScope checks a requested scope: library:read, plus offline_access,
 // which some clients add to ask for refresh tokens (always issued here).

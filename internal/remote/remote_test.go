@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -137,7 +139,7 @@ func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	return m
 }
 
-// register registers a client the way Claude does.
+// register registers a client the way a hosted assistant does.
 func (e *env) register() string {
 	e.t.Helper()
 	w := e.do(http.MethodPost, "/oauth/register", "application/json",
@@ -172,8 +174,10 @@ func (e *env) appReq(login, method, path string, form url.Values, site string) *
 	return w
 }
 
+// pkce makes a new verifier and its challenge, as a client does for each
+// sign-in.
 func pkce() (verifier, challenge string) {
-	verifier = strings.Repeat("v", 20) + base64.RawURLEncoding.EncodeToString([]byte("a verifier of enough length"))
+	verifier = strings.Repeat("v", 20) + rand.Text()
 	sum := sha256.Sum256([]byte(verifier))
 	return verifier, base64.RawURLEncoding.EncodeToString(sum[:])
 }
@@ -190,12 +194,21 @@ func (e *env) authQuery(clientID, challenge string) url.Values {
 // redirect to the client.
 func (e *env) consent(login, clientID, challenge string) string {
 	e.t.Helper()
+	return e.consentFor(login, clientID, challenge, "")
+}
+
+// consentFor is consent picking a lifetime ("" leaves the page's).
+func (e *env) consentFor(login, clientID, challenge, lifetime string) string {
+	e.t.Helper()
 	q := e.authQuery(clientID, challenge)
 	w := e.appReq(login, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
 	if w.Code != http.StatusOK {
 		e.t.Fatalf("consent page as %s: %d\n%s", login, w.Code, w.Body)
 	}
 	q.Set("decision", "allow")
+	if lifetime != "" {
+		q.Set("lifetime", lifetime)
+	}
 	w = e.appReq(login, http.MethodPost, "/oauth/authorize", q, "same-origin")
 	if w.Code != http.StatusSeeOther {
 		e.t.Fatalf("consent as %s: %d\n%s", login, w.Code, w.Body)
@@ -242,11 +255,17 @@ func tokensOf(t *testing.T, w *httptest.ResponseRecorder) tokens {
 // connect runs the whole flow as login and returns its tokens.
 func (e *env) connect(login string) tokens {
 	e.t.Helper()
+	return e.connectFor(login, "")
+}
+
+// connectFor is connect picking a lifetime.
+func (e *env) connectFor(login, lifetime string) tokens {
+	e.t.Helper()
 	if e.clientID == "" {
 		e.clientID = e.register()
 	}
 	verifier, challenge := pkce()
-	tk, w := e.exchange(e.clientID, e.consent(login, e.clientID, challenge), verifier)
+	tk, w := e.exchange(e.clientID, e.consentFor(login, e.clientID, challenge, lifetime), verifier)
 	if w.Code != http.StatusOK {
 		e.t.Fatalf("token exchange: %d %s", w.Code, w.Body)
 	}
@@ -306,14 +325,14 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	}
 	e.clientID = e.register()
 
-	// The consent page names the client, the user and where it goes back.
+	// The consent page names the client and the user, and asks how long.
 	verifier, challenge := pkce()
 	q := e.authQuery(e.clientID, challenge)
 	w = e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
 	if w.Code != http.StatusOK {
 		t.Fatalf("consent page: %d %s", w.Code, w.Body)
 	}
-	for _, want := range []string{"Claude wants to read your Butaca library", "claude.ai", "Alex (alex@example.com)", `name="decision" value="allow"`} {
+	for _, want := range []string{"Claude wants to read your Butaca library", "Alex (alex@example.com)", `name="decision" value="allow"`, `name="lifetime" value="1y" checked`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("consent page lacks %q", want)
 		}
@@ -346,8 +365,18 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusBadRequest {
 		t.Errorf("code after a failed attempt: %d", w.Code)
 	}
+	// The consent page gone back to, or sent again, finds the request
+	// answered rather than making a second code.
+	w = e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "You already allowed this connection.") {
+		t.Errorf("consent page after allowing: %d", w.Code)
+	}
+	if w := e.appReq(alex, http.MethodPost, "/oauth/authorize", allow, "same-origin"); w.Code != http.StatusOK || w.Header().Get("Location") != "" {
+		t.Errorf("allowing twice: %d %s", w.Code, w.Header().Get("Location"))
+	}
 
 	// The right one gets tokens; using the code again revokes the grant.
+	verifier, challenge = pkce()
 	code = e.consent(alex, e.clientID, challenge)
 	first, w := e.exchange(e.clientID, code, verifier)
 	if w.Code != http.StatusOK {
@@ -499,24 +528,31 @@ func TestExpiry(t *testing.T) {
 		t.Fatalf("refresh: %d %s", w.Code, w.Body)
 	}
 
-	// 30 days without a refresh end the grant.
-	e.clock.advance(30*24*time.Hour + time.Minute)
-	if _, w := e.refresh(e.clientID, tk.refresh); w.Code != http.StatusBadRequest {
-		t.Errorf("refresh after 30 idle days: %d", w.Code)
+	// Nothing ends a grant for being idle: two months later, a refresh
+	// still works (the page offers a year by default).
+	e.clock.advance(60 * 24 * time.Hour)
+	if tk, w = e.refresh(e.clientID, tk.refresh); w.Code != http.StatusOK {
+		t.Fatalf("refresh after 60 idle days: %d %s", w.Code, w.Body)
 	}
 
-	// However active, a grant ends 90 days after consent.
-	tk = e.connect(alex)
-	for range 4 {
-		e.clock.advance(20 * 24 * time.Hour)
-		var w *httptest.ResponseRecorder
-		if tk, w = e.refresh(e.clientID, tk.refresh); w.Code != http.StatusOK {
-			t.Fatalf("refresh within 90 days: %d %s", w.Code, w.Body)
+	// A grant lasts as long as its user chose, however active.
+	month := e.connectFor(alex, "30d")
+	for range 2 {
+		e.clock.advance(14 * 24 * time.Hour)
+		if month, w = e.refresh(e.clientID, month.refresh); w.Code != http.StatusOK {
+			t.Fatalf("refresh within 30 days: %d %s", w.Code, w.Body)
 		}
 	}
-	e.clock.advance(10*24*time.Hour + time.Minute)
-	if _, w := e.refresh(e.clientID, tk.refresh); w.Code != http.StatusBadRequest {
-		t.Errorf("refresh after 90 days: %d %s", w.Code, w.Body)
+	e.clock.advance(2*24*time.Hour + time.Minute)
+	if _, w := e.refresh(e.clientID, month.refresh); w.Code != http.StatusBadRequest {
+		t.Errorf("refresh after 30 days: %d %s", w.Code, w.Body)
+	}
+
+	// One with no limit lasts until revoked.
+	forever := e.connectFor(alex, "none")
+	e.clock.advance(3 * 365 * 24 * time.Hour)
+	if _, w := e.refresh(e.clientID, forever.refresh); w.Code != http.StatusOK {
+		t.Errorf("refresh of a grant with no limit, years later: %d %s", w.Code, w.Body)
 	}
 
 	// An authorization code lasts a minute.
@@ -527,15 +563,17 @@ func TestExpiry(t *testing.T) {
 		t.Errorf("code after a minute: %d", w.Code)
 	}
 
-	// Pruning drops expired tokens and codes, keeps grants.
+	// Pruning drops expired tokens and those of ended grants, keeps
+	// grants and the live one's refresh token.
 	if _, err := e.auth.Prune(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	var tokensLeft, grants int
-	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens`).Scan(&tokensLeft)
+	var ended, live, grants int
+	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE g.expires_at <= ?`, db.Time(e.clock.Now())).Scan(&ended)
+	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens WHERE kind = 'refresh' AND used_at IS NULL`).Scan(&live)
 	e.rw.QueryRow(`SELECT count(*) FROM oauth_grants`).Scan(&grants)
-	if grants != 2 || tokensLeft != 0 {
-		t.Errorf("after pruning: %d grants, %d tokens", grants, tokensLeft)
+	if grants != 3 || ended != 0 || live != 1 {
+		t.Errorf("after pruning: %d grants, %d tokens of ended ones, %d live refresh tokens", grants, ended, live)
 	}
 }
 
@@ -826,5 +864,88 @@ func TestAuthorizeStateTooLong(t *testing.T) {
 	loc, _ := url.Parse(w.Header().Get("Location"))
 	if w.Code != http.StatusSeeOther || loc == nil || !strings.HasPrefix(loc.String(), callback+"?") || loc.Query().Get("error") != "invalid_request" {
 		t.Errorf("state of 1025 bytes: %d %s", w.Code, w.Header().Get("Location"))
+	}
+}
+
+// TestTokens makes a token in Settings and uses it as a client that
+// takes a pasted one does: shown once, read-only like a connection,
+// seen in Settings, and gone when revoked or when its time is up.
+func TestTokens(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, []string{alex}, Limits{})
+	page := func(path string) string {
+		t.Helper()
+		w := e.appReq(alex, http.MethodGet, path, nil, "same-origin")
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(page("/settings/tokens/new"), `name="lifetime" value="90d" checked`) {
+		t.Error("a first token isn't offered 90 days")
+	}
+	w := e.appReq(alex, http.MethodPost, "/settings/tokens", url.Values{"name": {"Steve laptop"}, "lifetime": {"30d"}}, "same-origin")
+	shown := w.Header().Get("Location")
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(shown, "/settings/tokens/") {
+		t.Fatalf("making a token: %d %s", w.Code, shown)
+	}
+	w = e.appReq(alex, http.MethodGet, shown, nil, "same-origin")
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Error("the token's page may be stored")
+	}
+	token := regexp.MustCompile(`value="(butaca_p_[^"]+)"`).FindStringSubmatch(w.Body.String())
+	if token == nil {
+		t.Fatalf("no token on its page:\n%s", w.Body)
+	}
+	if again := page(shown); strings.Contains(again, token[1]) || !strings.Contains(again, "was shown once") {
+		t.Error("the token is shown twice")
+	}
+	if !strings.Contains(page("/settings"), "…"+token[1][len(token[1])-4:]+" · Never seen") {
+		t.Error("Settings doesn't tell the token apart, or says it was seen")
+	}
+	if !strings.Contains(page("/settings/tokens/new"), `name="lifetime" value="30d" checked`) {
+		t.Error("the next token isn't offered the last one's lifetime")
+	}
+
+	if _, code := e.callTool(token[1], "backlog", `{}`); code != http.StatusOK {
+		t.Fatalf("calling a tool with the token: %d", code)
+	}
+	if !strings.Contains(page("/settings"), "· Seen today ·") {
+		t.Error("Settings doesn't say the token was seen")
+	}
+
+	// It lasts its 30 days, then works no more.
+	e.clock.advance(29 * 24 * time.Hour)
+	if _, code := e.callTool(token[1], "backlog", `{}`); code != http.StatusOK {
+		t.Errorf("token on day 29: %d", code)
+	}
+	e.clock.advance(24*time.Hour + time.Minute)
+	if _, code := e.callTool(token[1], "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("token after 30 days: %d", code)
+	}
+
+	// Revoking one ends it at once.
+	w = e.appReq(alex, http.MethodPost, "/settings/tokens", url.Values{"name": {"Script"}, "lifetime": {"none"}}, "same-origin")
+	second := w.Header().Get("Location")
+	token = regexp.MustCompile(`value="(butaca_p_[^"]+)"`).FindStringSubmatch(page(second))
+	if token == nil {
+		t.Fatal("no second token")
+	}
+	if !strings.Contains(page("/settings"), "no end date") {
+		t.Error("a token with no limit doesn't say so")
+	}
+	id := strings.TrimPrefix(second, "/settings/tokens/")
+	if w := e.appReq(alex, http.MethodPost, "/settings/connections/"+id+"/revoke", url.Values{}, "same-origin"); w.Code != http.StatusSeeOther {
+		t.Fatalf("revoking: %d", w.Code)
+	}
+	if _, code := e.callTool(token[1], "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("revoked token: %d", code)
+	}
+	if w := e.appReq(alex, http.MethodGet, second, nil, "same-origin"); w.Code != http.StatusNotFound {
+		t.Errorf("a revoked token's page: %d", w.Code)
+	}
+	// A login without remote access makes none.
+	if w := e.appReq(robin, http.MethodGet, "/settings/tokens/new", nil, "same-origin"); w.Code != http.StatusNotFound {
+		t.Errorf("new token without remote access: %d", w.Code)
 	}
 }

@@ -88,9 +88,9 @@ func tourWikidata(t *testing.T) string {
 	return srv.URL
 }
 
-// claude is a remote MCP client, as Claude connects: registered on the
+// assistant is a remote MCP client, as a hosted assistant connects: registered on the
 // app's public socket, with a redirect URI on this machine.
-type claude struct {
+type assistant struct {
 	public   *http.Client
 	redirect string
 	codes    chan url.Values
@@ -98,9 +98,9 @@ type claude struct {
 
 // tourMCP turns remote MCP on for login and returns the app's
 // environment for it and the client that will connect.
-func tourMCP(t *testing.T) (*claude, []string) {
+func tourMCP(t *testing.T) (*assistant, []string) {
 	t.Helper()
-	c := &claude{codes: make(chan url.Values, 1)}
+	c := &assistant{codes: make(chan url.Values, 1)}
 	callback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case c.codes <- r.URL.Query():
@@ -126,7 +126,7 @@ func tourMCP(t *testing.T) (*claude, []string) {
 
 const tourMCPURL = "https://butaca-mcp.example.ts.net"
 
-func (c *claude) post(t *testing.T, path, contentType, body string) string {
+func (c *assistant) post(t *testing.T, path, contentType, body string) string {
 	t.Helper()
 	res, err := c.public.Post("http://mcp"+path, contentType, strings.NewReader(body))
 	if err != nil {
@@ -142,7 +142,7 @@ func (c *claude) post(t *testing.T, path, contentType, body string) string {
 
 // authorize registers the client and returns the consent page's path,
 // and the verifier that exchanges its code.
-func (c *claude) authorize(t *testing.T) (path, verifier string) {
+func (c *assistant) authorize(t *testing.T) (path, verifier string) {
 	t.Helper()
 	var reg struct {
 		ClientID string `json:"client_id"`
@@ -163,7 +163,7 @@ func (c *claude) authorize(t *testing.T) (path, verifier string) {
 
 // exchange trades the code the consent sent for tokens: the grant
 // Settings lists as a connection.
-func (c *claude) exchange(t *testing.T, authorize, verifier string) {
+func (c *assistant) exchange(t *testing.T, authorize, verifier string) {
 	t.Helper()
 	var got url.Values
 	select {
