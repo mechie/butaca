@@ -684,7 +684,9 @@ public; the design and threat model are in `research/mcp.md`.
 For `net/http.CrossOriginProtection`. Every `go.mod` names the patch
 release, as the Dockerfile does, so CI and local `GOTOOLCHAIN=auto` build
 with the same standard library (a bare `go 1.27` allowed 1.27.0, which
-`make vuln` fails on). Bump them all together.
+`make vuln` fails on). Bump them all together; a bump that changes
+`image/jpeg` fails `TestUpstreamUnchanged` until `internal/covers/jpeg16`
+is redone from it.
 
 ### gosec, and check tools in their own module (2026-10-28)
 - **Check tools live in `tools/go.mod`**, run with `go tool`. Rejected:
