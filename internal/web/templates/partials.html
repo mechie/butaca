@@ -83,7 +83,7 @@ grow as you scroll"), while rows are left to show: a link to the page
 with more, which app.js follows by itself well before it comes into
 view. In an element with an id, after the list. dict: a growth. */}}
 {{define "grow"}}{{with .More}}
-<p class="grow"><a class="button" href="{{.}}" data-grow="{{$.Shown}}" data-hook="grow">{{t "list.more"}}</a></p>
+<p class="list-more"><a class="button" href="{{.}}" data-grow="{{$.Shown}}" data-hook="grow">{{t "list.more"}}</a></p>
 {{end}}{{end}}
 
 {{/* A long list's search, on the server, redrawing Live (ids) as it's

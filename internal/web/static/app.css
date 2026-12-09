@@ -371,7 +371,7 @@ nav.strip.views svg.icon { width: 14px; height: 14px; }
 /* A long list: its search, its count, and the end it grows from. */
 .list-search { margin: 0 0 var(--s-2); }
 .list-count { margin: var(--s-2) 0; font-size: 0.8125rem; }
-.grow { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin: var(--s-4) 0; text-align: center; }
+.list-more { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); margin: var(--s-4) 0; text-align: center; }
 .grow-failed { color: var(--muted); font-size: 0.875rem; }
 summary.tool {
   display: flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 14px; position: relative;

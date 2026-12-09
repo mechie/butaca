@@ -388,7 +388,7 @@ func TestEditDeleteRestore(t *testing.T) {
 	id := s.entryID()
 	here := "/entries/" + id
 	s.tap(`[data-hook=item-menu] > summary`)
-	if h := s.numbers(`[...document.querySelectorAll("[data-hook=item-menu] a")].map(a => a.getBoundingClientRect().height)`); len(h) == 0 || slices.Min(h) < 44 {
+	if h := s.numbers(`[...document.querySelectorAll("[data-hook=item-menu] a")].map(a => a.offsetHeight)`); len(h) == 0 || slices.Min(h) < 44 {
 		s.t.Errorf("item menu links are %v px tall, want rows of at least 44", h)
 	}
 	s.tapToLoad(`[data-hook=item-menu] a[href="` + here + `/edit"]`)
