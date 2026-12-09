@@ -86,8 +86,11 @@ waits, so the last of such a burst shows no picture.
   sliver the worst case of all. Reducing first bounds it at about 20 MB.
 - **`image.DecodeConfig` hides most of the cost of a JPEG**: it says
   `YCbCr` for 4:2:0 and 4:4:4 alike, and nothing about progressive files,
-  which keep 4 bytes of coefficients per sample until the end, or RGB
-  ones, which get a further 4-byte copy.
+  which keep their coefficients until the end (4 bytes a sample in
+  `image/jpeg`, 2 in the `jpeg16` copy Butaca decodes with), or RGB ones,
+  which get a further 4-byte copy. With `jpeg16`, a 1616×2445 progressive
+  4:4:4 cover takes 34 MiB instead of 57, and an 1800×2700 one 42 MiB
+  instead of 70.
 - **A WebP's size can be trusted**: the decoder refuses a frame that doesn't
   match the `VP8X` canvas. Its colour model can't: a `VP8X` header says
   `YCbCr` even over a lossless frame, hence 4 B/px for all of them.

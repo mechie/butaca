@@ -372,6 +372,11 @@ The UI's typeface, Figtree (SIL Open Font License, `internal/web/static/fonts/OF
 is served from `static/fonts/` as two variable woff2 subsets (Latin and
 Latin Extended, ~30 KB together): the CSP allows no other origin.
 
+`internal/covers/jpeg16` is a copy of the standard library's JPEG decoder
+(BSD-style licence, in its `LICENSE`), changed to keep progressive files'
+coefficients in half the memory, so large book covers fit the decoding
+budget (`docs/decisions.md`, "Covers").
+
 Its own dependencies (`ncruces/go-sqlite3-wasm`, `ncruces/julianday`,
 `golang.org/x/sys`) come from the same author or the Go project.
 

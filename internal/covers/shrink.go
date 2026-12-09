@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/mechie/butaca/internal/covers/jpeg16"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -130,7 +131,12 @@ func load(body []byte) (decoded, error) {
 	if f >= 2 {
 		debug.FreeOSMemory() // garbage from the last image goes before this one arrives
 	}
-	img, _, err := image.Decode(bytes.NewReader(body))
+	var img image.Image
+	if d.format == "jpeg" {
+		img, err = jpeg16.Decode(bytes.NewReader(body))
+	} else {
+		img, _, err = image.Decode(bytes.NewReader(body))
+	}
 	if err != nil {
 		return d, fmt.Errorf("%w: %w", ErrImage, err)
 	}
@@ -207,9 +213,9 @@ func decodedBytes(cfg image.Config, format string, body []byte) int64 {
 	return int64(float64(cfg.Width) * float64(cfg.Height) * perPixel)
 }
 
-// jpegBytesPerPixel works out what the standard library's decoder needs for
-// a JPEG, which image.DecodeConfig doesn't tell: 1 byte for each sample a
-// pixel has after subsampling, 4 more per sample for a progressive file's
+// jpegBytesPerPixel works out what jpeg16 needs for a JPEG, which
+// image.DecodeConfig doesn't tell: 1 byte for each sample a pixel has
+// after subsampling, 2 more per sample for a progressive file's
 // coefficients, and a 4-byte copy for RGB and CMYK. A header it can't
 // walk counts as the worst case.
 func jpegBytesPerPixel(jpg []byte) float64 {
@@ -255,7 +261,7 @@ func jpegBytesPerPixel(jpg []byte) float64 {
 		return worst
 	}
 	if progressive {
-		samples *= 5
+		samples *= 3
 	}
 	if copied {
 		samples += 4

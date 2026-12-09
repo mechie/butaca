@@ -120,6 +120,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/provider` | the client every provider call goes through (pacing, backoff, circuit breaker, response cache), and one package per provider |
 | `internal/provider/registry` | the list of providers the app builds, credits, links to and takes covers from |
 | `internal/covers` | cover downloads from allow-listed hosts, shrunk; cover tints |
+| `internal/covers/jpeg16` | the standard library's JPEG decoder, copied, with progressive coefficients in 16 bits |
 | `internal/jobs` | the nightly snapshot; the job queue and its runner |
 | `internal/refresh` | background refreshes, the sweep and cover retries |
 | `internal/match` | matching imported works to providers |
