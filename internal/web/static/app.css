@@ -735,7 +735,6 @@ svg.art { display: block; max-width: 100%; height: auto; }
 .art .s-accent { stroke: var(--accent); }
 .art .f-bg { fill: var(--bg); }
 .art .s-bg { stroke: var(--bg); }
-.art .f-card { fill: var(--card); }
 .art .f-shade { fill: var(--art-shade); }
 .art .s-shade { stroke: var(--art-shade); }
 .art .f-paper { fill: var(--art-paper); }
