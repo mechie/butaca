@@ -122,6 +122,9 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /settings/steam", s.steamIDSave)
 	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
 	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
+	mux.HandleFunc("GET /settings/tokens/new", s.tokenNew)
+	mux.HandleFunc("POST /settings/tokens", s.tokenCreate)
+	mux.HandleFunc("GET /settings/tokens/{id}", s.tokenShown)
 
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	mux.HandleFunc("POST /oauth/authorize", s.authorize)

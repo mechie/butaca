@@ -428,3 +428,16 @@ Winner, Score. */}}
   <summary aria-label="{{.Label}}">{{icon "info"}}</summary>
   <div class="pop">{{range .Texts}}<p>{{.}}</p>{{end}}</div>
 </details>{{end}}
+
+{{/* lifetime_field: how long a connection or token lasts (Choices, a
+     []lifetimeChoice), with the day each choice ends shown for the one
+     picked (app.css). */}}
+{{define "lifetime_field"}}<fieldset class="seg-row lifetime{{if .Invalid}} invalid{{end}}">
+  <legend>{{t .Legend}}</legend>
+  <span class="seg">{{range .Choices}}<label><input type="radio" name="lifetime" value="{{.Value}}"{{if .Checked}} checked{{end}}><span>{{t (printf "oauth.lifetime_%s" .Value)}}</span></label>{{end}}</span>
+  {{range .Choices}}<p class="hint until until-{{.Value}}"><span>{{if .Until}}{{t "oauth.lasts_until" (date .Until)}}{{else}}{{t "oauth.lasts_forever"}}{{end}}</span></p>{{end}}
+</fieldset>{{end}}
+
+{{/* grant_row: a connection or token in Settings, with its revoke button. */}}
+{{define "grant_row"}}{{$today := .Today}}{{with .G}}<li class="setting-row"><span>{{.Name}} <span class="meta grant-meta">{{with .Tail}}…{{.}} · {{end}}{{if not .Seen}}{{t "oauth.never_seen"}}{{else if eq .Seen $today}}{{t "oauth.seen_today"}}{{else}}{{t "oauth.seen" (date .Seen)}}{{end}} · {{with .Until}}{{t "oauth.ends" (date .)}}{{else}}{{t "oauth.no_end"}}{{end}}</span></span>
+  <form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form></li>{{end}}{{end}}

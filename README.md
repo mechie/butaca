@@ -143,19 +143,24 @@ Deploying). Design, threat model, token lifetimes and rate limits:
   | Antigravity | `https://antigravity.google/oauth-callback` |
   | Others (Grok, Le Chat, …) | unpublished: a refused registration logs the callback it asked for |
 
-  Assistants that only take a pasted token (the OpenAI, xAI and Gemini
-  APIs) can't connect yet, nor can the Gemini app (it needs wildcard
-  callbacks).
+  The Gemini app can't connect: it needs wildcard callbacks.
+- **Tokens**: for clients that take a pasted bearer token rather than
+  signing in (the OpenAI, xAI and Gemini APIs, scripts), Settings →
+  Assistant connections → New token makes one, shown once. It reads what
+  a connection reads; send it as `Authorization: Bearer <token>` to the
+  same URL.
 - **Who**: logins in `BUTACA_MCP_LOGINS` that are also in
   `BUTACA_ALLOWED_LOGINS`. Each connection reads only its own user's
   library. Taking a login off either list ends its connections at their
   next use.
 - **Tools**: the task tools above; no `query` or `schema`, which read
   every user's rows.
-- **Expiry**: a connection ends after 30 days unused or 90 days after
-  consent; then connect again.
-- **Operator**: `butaca mcp grants` lists every user's connections,
-  `butaca mcp revoke ID` ends one.
+- **Expiry**: each connection or token lasts as long as its user picks
+  when making it (30 days, 90 days, a year, or until revoked; the last
+  choice is offered next). Being unused doesn't end one; Settings shows
+  when each was last seen.
+- **Operator**: `butaca mcp grants` lists every user's connections and
+  tokens, `butaca mcp revoke ID` ends one.
 
 ## Configuration
 

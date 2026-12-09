@@ -46,6 +46,8 @@
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
 //   data-toast         a toast to float                                    layout, rate
+//   data-copy="id"     hidden button shown here: copies that field's       token_shown
+//                      value, then says data-copied
 //
 // Translated text the script shows comes in data-* too (body, the
 // datalist, the image field); <html data-tz> is the zone a page was drawn in.
@@ -109,6 +111,17 @@
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);
+  // A field shown to copy (a token) gets a button that copies it.
+  each(document.querySelectorAll("button[data-copy]"), function (b) {
+    var field = document.getElementById(b.dataset.copy);
+    if (!field || !navigator.clipboard) return;
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      navigator.clipboard.writeText(field.value).then(function () {
+        b.querySelector("span").textContent = b.dataset.copied;
+      });
+    });
+  });
   // A form that needs one of some fields (data-needs="a b") says so on
   // the first of them instead of being sent. People chips only reach the
   // form's data, so that's what is checked.

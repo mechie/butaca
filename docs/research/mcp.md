@@ -107,9 +107,11 @@ tailnet.** Only the user's browser visits the authorization endpoint, so
 it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
 No password, no new identity. The phone must be on the tailnet to
-connect (fine: it always is). The consent page names the client, the
-user and the redirect host, and warns to allow only a connection the
-user just started. Its POST passes `CrossOriginProtection` like every
+connect (fine: it always is). The consent page names the client and the
+user, asks how long the connection lasts, and warns to allow only a
+connection the user started. Gone back to after allowing (its code
+issued for that client and PKCE challenge), it says so instead of asking
+again, so no second, unused grant is made. Its POST passes `CrossOriginProtection` like every
 form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 
@@ -130,10 +132,21 @@ form; its Content-Security-Policy adds the redirect origin to
 | --- | --- | --- |
 | Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
 | Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
-| Refresh token | rotated on every use; reuse of an old one revokes the whole grant | RFC 9700 §4.14 |
-| Idle limit | 30 days without a refresh ends the grant | a phone that stopped asking needs no access |
-| Absolute limit (re-consent) | 90 days from consent, however active | caps a stolen refresh chain; consent is one tap on the tailnet |
+| Refresh token | rotated on every use; reuse of an old one revokes the whole grant (rotated-out ones are kept 30 days to catch it) | RFC 9700 §4.14 |
+| Grant | 30 days, 90 days, a year (the default) or until revoked, as the user picks at consent; being unused doesn't end it | the user weighs convenience against a stolen refresh chain; Settings shows when each was last seen |
+| Token the user made | one access token, 90 days by default, otherwise as a grant | for clients that take a pasted token; shown once |
 | Revocation | per grant in Settings, `butaca mcp revoke`, and RFC 7009; immediate | tokens are looked up, not self-contained |
+
+**Tokens.** API tools (OpenAI's, xAI's, Gemini's) call from the
+vendor's cloud with a bearer token the caller pastes in, and run no
+OAuth flow. A user makes one in Settings: a grant with no client, whose
+one access token (`butaca_p_…`) lasts as long as the grant. It goes
+through the same checks, scope, rate limits and revocation as an OAuth
+connection. The page it's made on shows it once: it's held in memory
+for ten minutes until that page takes it, and the page isn't stored
+(`no-store`), so Back, a reload or a restart only say it was shown.
+Settings tells tokens with one name apart by their last four
+characters. A grant's last-seen time is written at most once a minute.
 
 A grant also ends when its login leaves either list (checked on every
 request and refresh; `revoked_by = 'access'`). Grants are never deleted;
@@ -173,7 +186,9 @@ Before, the defense was not being reachable. Now:
 - **A bearer token reads its user's whole library**: names of friends,
   notes, history. Hence the short access tokens, rotation, the read-only
   scope, revocation, and tokens never logged (requests log method, path
-  and status only).
+  and status only). A connection or token without an end, once leaked,
+  works until revoked: the user picks that risk, and Settings shows when
+  each was last seen to spot one in use that shouldn't be.
 - **Identity headers mean nothing** on the public socket: it
   authenticates by token only (tested).
 - **Consent phishing.** Anyone can register a client with an allowed

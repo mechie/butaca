@@ -6,24 +6,33 @@ import (
 	"time"
 )
 
-// GrantInfo is a grant as Settings and the operator's CLI list it.
+// GrantInfo is a grant as Settings and the operator's CLI list it: a
+// client's connection, or a token the user made.
 type GrantInfo struct {
-	ID         int64
-	UserID     int64
-	Login      string
-	ClientID   string
-	ClientName string
-	CreatedAt  time.Time // consent
-	ExpiresAt  time.Time // absolute limit
-	UsedAt     time.Time // last tokens issued
-	RevokedAt  time.Time // zero: not revoked
-	RevokedBy  string
-	State      string // active, revoked, expired or idle
+	ID        int64
+	UserID    int64
+	Login     string
+	ClientID  string // "" for a token
+	Name      string // the client's name, or the token's
+	TokenTail string // a token's last four characters
+	CreatedAt time.Time
+	ExpiresAt time.Time // NoEnd: until revoked
+	UsedAt    time.Time // last seen; zero: never
+	RevokedAt time.Time // zero: not revoked
+	RevokedBy string
+	State     string // active, revoked or expired
 }
 
-const grantColumns = `g.id, g.user_id, u.auth_subject, g.client_id, c.name, g.created_at, g.expires_at, g.used_at,
+// Token reports whether the grant is a token the user made.
+func (g GrantInfo) Token() bool { return g.ClientID == "" }
+
+// Ends reports whether the grant has an end other than revocation.
+func (g GrantInfo) Ends() bool { return g.ExpiresAt.Before(NoEnd) }
+
+const grantColumns = `g.id, g.user_id, u.auth_subject, coalesce(g.client_id, ''), coalesce(c.name, g.name),
+	coalesce(g.token_tail, ''), g.created_at, g.expires_at, coalesce(g.used_at, ''),
 	coalesce(g.revoked_at, ''), coalesce(g.revoked_by, '')
-	FROM oauth_grants g JOIN users u ON u.id = g.user_id JOIN oauth_clients c ON c.id = g.client_id`
+	FROM oauth_grants g JOIN users u ON u.id = g.user_id LEFT JOIN oauth_clients c ON c.id = g.client_id`
 
 func scanGrants(rows *sql.Rows, now time.Time) ([]GrantInfo, error) {
 	defer rows.Close()
@@ -31,10 +40,14 @@ func scanGrants(rows *sql.Rows, now time.Time) ([]GrantInfo, error) {
 	for rows.Next() {
 		var g GrantInfo
 		var created, expires, used, revoked string
-		if err := rows.Scan(&g.ID, &g.UserID, &g.Login, &g.ClientID, &g.ClientName, &created, &expires, &used, &revoked, &g.RevokedBy); err != nil {
+		if err := rows.Scan(&g.ID, &g.UserID, &g.Login, &g.ClientID, &g.Name, &g.TokenTail,
+			&created, &expires, &used, &revoked, &g.RevokedBy); err != nil {
 			return nil, err
 		}
-		g.CreatedAt, g.ExpiresAt, g.UsedAt = parseTS(created), parseTS(expires), parseTS(used)
+		g.CreatedAt, g.ExpiresAt = parseTS(created), parseTS(expires)
+		if used != "" {
+			g.UsedAt = parseTS(used)
+		}
 		if revoked != "" {
 			g.RevokedAt = parseTS(revoked)
 		}
@@ -50,8 +63,6 @@ func grantState(g GrantInfo, now time.Time) string {
 		return "revoked"
 	case !now.Before(g.ExpiresAt):
 		return "expired"
-	case !now.Before(g.UsedAt.Add(IdleLimit)):
-		return "idle"
 	}
 	return "active"
 }
@@ -60,12 +71,64 @@ func grantState(g GrantInfo, now time.Time) string {
 func (s *Server) Grants(ctx context.Context, userID int64) ([]GrantInfo, error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
-		WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.expires_at > ? AND g.used_at > ?
-		ORDER BY g.created_at DESC, g.id DESC`, userID, ts(now), ts(now.Add(-IdleLimit)))
+		WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.expires_at > ?
+		ORDER BY g.created_at DESC, g.id DESC`, userID, ts(now))
 	if err != nil {
 		return nil, err
 	}
 	return scanGrants(rows, now)
+}
+
+// Grant returns one of the user's live grants. ErrNotFound if the user
+// has no such grant.
+func (s *Server) Grant(ctx context.Context, userID, grantID int64) (GrantInfo, error) {
+	now := s.now()
+	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
+		WHERE g.id = ? AND g.user_id = ? AND g.revoked_at IS NULL AND g.expires_at > ?`, grantID, userID, ts(now))
+	if err != nil {
+		return GrantInfo{}, err
+	}
+	gs, err := scanGrants(rows, now)
+	if err != nil {
+		return GrantInfo{}, err
+	}
+	if len(gs) == 0 {
+		return GrantInfo{}, ErrNotFound
+	}
+	return gs[0], nil
+}
+
+// NewToken makes a token for the user with this ID and login, for a
+// client that takes a pasted bearer token rather than signing in. It
+// reads what a connection reads, until it ends or is revoked. The token
+// is returned once and stored only as its hash.
+func (s *Server) NewToken(ctx context.Context, userID int64, login, name string, l Lifetime) (token string, grantID int64, err error) {
+	if !s.HasAccess(login) {
+		return "", 0, ErrNoAccess
+	}
+	now := s.now()
+	end := l.End(now)
+	token, hash := newSecret(prefixToken)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, cleanName(name), token[len(token)-4:], Scope, s.resource, ts(now), ts(end))
+	if err != nil {
+		return "", 0, err
+	}
+	grantID, _ = res.LastInsertId()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at) VALUES (?, ?, 'access', ?)`,
+		hash, grantID, ts(end)); err != nil {
+		return "", 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", 0, err
+	}
+	s.log.Info("oauth token created", "grant_id", grantID, "user_id", userID)
+	return token, grantID, nil
 }
 
 // RevokeGrant ends one of the user's live grants at once: its tokens stop
@@ -83,7 +146,7 @@ func (s *Server) RevokeGrant(ctx context.Context, userID, grantID int64) error {
 	return nil
 }
 
-// Prune deletes expired codes and tokens, and clients that registered
+// Prune deletes expired tokens, codes a day after they expire, and clients that registered
 // over a day ago and never got a grant. Grants are kept.
 func (s *Server) Prune(ctx context.Context) (int64, error) { return Prune(ctx, s.db, s.now()) }
 
@@ -96,9 +159,14 @@ func Prune(ctx context.Context, d *sql.DB, now time.Time) (int64, error) {
 		arg string
 	}{
 		{`DELETE FROM oauth_tokens WHERE expires_at <= ?`, ts(now)},
-		{`DELETE FROM oauth_codes WHERE expires_at <= ?`, ts(now)},
+		// Rotated-out refresh tokens are kept to catch their reuse, for a
+		// while; tokens of ended grants work no more.
+		{`DELETE FROM oauth_tokens WHERE used_at <= ?`, ts(now.Add(-spentRefreshMemory))},
+		{`DELETE FROM oauth_tokens WHERE grant_id IN
+			(SELECT id FROM oauth_grants WHERE revoked_at IS NOT NULL OR expires_at <= ?)`, ts(now)},
+		{`DELETE FROM oauth_codes WHERE expires_at <= ?`, ts(now.Add(-codeMemory))},
 		{`DELETE FROM oauth_clients WHERE created_at <= ?
-			AND id NOT IN (SELECT client_id FROM oauth_grants)
+			AND id NOT IN (SELECT client_id FROM oauth_grants WHERE client_id IS NOT NULL)
 			AND id NOT IN (SELECT client_id FROM oauth_codes)`, ts(now.Add(-unusedClientTTL))},
 	} {
 		res, err := d.ExecContext(ctx, q.sql, q.arg)

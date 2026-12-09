@@ -40,15 +40,26 @@ const Scope = "library:read"
 const (
 	CodeTTL   = 60 * time.Second
 	AccessTTL = time.Hour
-	IdleLimit = 30 * 24 * time.Hour // without a refresh, the grant ends
-	GrantTTL  = 90 * 24 * time.Hour // from consent, however active
+	// A spent or expired code is kept this long, so going back to the
+	// consent page finds the request answered.
+	codeMemory = 24 * time.Hour
+	// A rotated-out refresh token is kept this long to catch its reuse.
+	spentRefreshMemory = 30 * 24 * time.Hour
+	// A grant's last-seen time is written at most this often.
+	seenEvery = time.Minute
 
 	maxClients      = 100            // registered clients at once
 	unusedClientTTL = 24 * time.Hour // a client with no grant is pruned after this
 )
 
-// ErrNotFound: no such grant for this user (or no longer live).
-var ErrNotFound = errors.New("not found")
+var (
+	// ErrNotFound: no such grant for this user (or no longer live).
+	ErrNotFound = errors.New("not found")
+	// ErrNoAccess: the login doesn't have remote access.
+	ErrNoAccess = errors.New("remote access is off for this user")
+	// ErrAnswered: the user already allowed this authorization request.
+	ErrAnswered = errors.New("authorization request already answered")
+)
 
 // Config is what the authorization server needs.
 type Config struct {
@@ -191,6 +202,7 @@ const (
 	prefixCode    = "butaca_c_"
 	prefixAccess  = "butaca_a_"
 	prefixRefresh = "butaca_r_"
+	prefixToken   = "butaca_p_" // a token a user made (personal)
 )
 
 // allowedRedirect reports whether a client may register u: one of the

@@ -26,7 +26,7 @@ cannot write, attach other files or change settings. Run by the client,
 e.g. docker exec -i butaca butaca mcp. LOGIN picks the user whose library
 the tools read; without it, the database must have exactly one user.
 
-grants lists the remote MCP connections (OAuth grants) of every user,
+grants lists the remote MCP connections and tokens (grants) of every user,
 live ones only unless -all; revoke ends one at once (its tokens stop
 working on their next use). Users see and revoke their own in Settings.
 `
@@ -108,7 +108,7 @@ func mcpGrantsCmd(ctx context.Context, cfg config, cmd string, args []string, st
 		return err
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tLOGIN\tCLIENT\tSTATE\tCONSENTED\tLAST REFRESH\tEXPIRES")
+	fmt.Fprintln(tw, "ID\tLOGIN\tCLIENT\tSTATE\tMADE\tLAST SEEN\tEXPIRES")
 	for _, g := range grants {
 		if !*all && g.State != "active" {
 			continue
@@ -117,8 +117,18 @@ func mcpGrantsCmd(ctx context.Context, cfg config, cmd string, args []string, st
 		if g.RevokedBy != "" {
 			state += " (" + g.RevokedBy + ")"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", g.ID, g.Login, g.ClientName, state,
-			g.CreatedAt.Format(time.DateTime), g.UsedAt.Format(time.DateTime), g.ExpiresAt.Format(time.DateTime))
+		client, seen, expires := g.Name, "never", "never"
+		if g.Token() {
+			client = "token " + g.Name + " (…" + g.TokenTail + ")"
+		}
+		if !g.UsedAt.IsZero() {
+			seen = g.UsedAt.Format(time.DateTime)
+		}
+		if g.Ends() {
+			expires = g.ExpiresAt.Format(time.DateTime)
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", g.ID, g.Login, client, state,
+			g.CreatedAt.Format(time.DateTime), seen, expires)
 	}
 	return tw.Flush()
 }

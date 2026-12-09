@@ -681,6 +681,16 @@ vendor's cloud, so the endpoint is public; the design and threat model are in `r
   callbacks are always allowed, since their code stays on the consenting
   device. Rejected: the Gemini app's wildcard callbacks and unrotated
   refresh tokens (RFC 9700).
+- **Each connection's user picks how long it lasts** (2026-12-09):
+  30 days, 90 days, a year or until revoked, on the consent page (the
+  last choice offered first). No idle limit: "until revoked" wouldn't be,
+  and "last seen" in Settings shows a connection forgotten. Rejected: a
+  per-user setting, since an assistant in a vendor's cloud and a script
+  on the user's laptop deserve different answers.
+- **Tokens for clients that take a pasted one** (2026-12-09): a grant
+  with no client and one long-lived access token, so revocation, limits
+  and listing are the connections'. Shown once; the last four characters
+  tell tokens apart.
 - **Rate limits in memory**, global for unauthenticated routes: there's no
   reliable client address behind Funnel and a socket.
 

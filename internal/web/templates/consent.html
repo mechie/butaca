@@ -1,15 +1,15 @@
 {{define "content"}}
 {{with .Data.Request}}
-<p>{{t "oauth.consent_intro" .Client.Name .RedirectHost}}</p>
+<p>{{t "oauth.consent_intro" .Client.Name}}</p>
 <ul>
   <li>{{t "oauth.consent_user" $.User.DisplayName $.Login}}</li>
-  <li>{{t "oauth.consent_scope"}}</li>
-  <li>{{t "oauth.consent_lifetime"}}</li>
+  <li>{{t "oauth.read_only"}}</li>
 </ul>
-<p class="error">{{t "oauth.consent_warning"}}</p>
 <form method="post" action="/oauth/authorize" class="stack" data-native>
   {{range $name, $v := .Fields}}<input type="hidden" name="{{$name}}" value="{{index $v 0}}">
   {{end}}
+  {{template "lifetime_field" dict "Legend" "oauth.keep_connection" "Choices" $.Data.Lifetimes}}
+  <p class="error">{{t "oauth.consent_warning"}}</p>
   <button class="primary" name="decision" value="allow">{{t "oauth.allow"}}</button>
   <button name="decision" value="deny">{{t "oauth.deny"}}</button>
 </form>

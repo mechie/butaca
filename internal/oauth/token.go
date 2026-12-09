@@ -130,13 +130,13 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 	defer tx.Rollback()
 	hash := hashSecret(code)
 	var c struct {
-		clientID, redirectURI, challenge, scope, resource, expires string
-		userID                                                     int64
-		grantID                                                    sql.NullInt64
+		clientID, redirectURI, challenge, scope, resource, expires, lifetime string
+		userID                                                               int64
+		grantID                                                              sql.NullInt64
 	}
-	err = tx.QueryRowContext(ctx, `SELECT client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at, grant_id
+	err = tx.QueryRowContext(ctx, `SELECT client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at, grant_id
 		FROM oauth_codes WHERE hash = ?`, hash).
-		Scan(&c.clientID, &c.userID, &c.redirectURI, &c.challenge, &c.scope, &c.resource, &c.expires, &c.grantID)
+		Scan(&c.clientID, &c.userID, &c.redirectURI, &c.challenge, &c.scope, &c.resource, &c.lifetime, &c.expires, &c.grantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, invalidGrant("unknown or expired code")
 	}
@@ -178,8 +178,9 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 	} else if !ok {
 		return refuse(invalidGrant("remote access is off for this user"))
 	}
+	end := Lifetime(c.lifetime).End(now)
 	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, client_id, scope, resource, created_at, expires_at, used_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, c.userID, c.clientID, c.scope, c.resource, ts(now), ts(now.Add(GrantTTL)), ts(now))
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, c.userID, c.clientID, c.scope, c.resource, ts(now), ts(end), ts(now))
 	if err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
@@ -187,7 +188,7 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 	if _, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET grant_id = ? WHERE hash = ?`, grantID, hash); err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
-	out, err := issueTokens(ctx, tx, grantID, c.scope, now.Add(GrantTTL), now)
+	out, err := issueTokens(ctx, tx, grantID, c.scope, end, now)
 	if err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
@@ -217,16 +218,15 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 	defer tx.Rollback()
 	hash := hashSecret(token)
 	var t struct {
-		grantID, userID                          int64
-		expires, grantClient, scope, grantExpiry string
-		grantUsed                                string
-		used, revoked                            sql.NullString
+		grantID, userID             int64
+		expires, scope, grantExpiry string
+		grantClient, used, revoked  sql.NullString
 	}
 	err = tx.QueryRowContext(ctx, `SELECT t.grant_id, t.expires_at, t.used_at, g.client_id, g.user_id, g.scope,
-			g.expires_at, g.used_at, g.revoked_at
+			g.expires_at, g.revoked_at
 		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
 		WHERE t.hash = ? AND t.kind = 'refresh'`, hash).
-		Scan(&t.grantID, &t.expires, &t.used, &t.grantClient, &t.userID, &t.scope, &t.grantExpiry, &t.grantUsed, &t.revoked)
+		Scan(&t.grantID, &t.expires, &t.used, &t.grantClient, &t.userID, &t.scope, &t.grantExpiry, &t.revoked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, invalidGrant("unknown or expired refresh token")
 	}
@@ -243,7 +243,7 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 		return nil, e
 	}
 	switch {
-	case t.grantClient != clientID:
+	case t.grantClient.String != clientID:
 		return nil, invalidGrant("refresh token issued to another client")
 	case t.revoked.Valid:
 		return nil, invalidGrant("the grant was revoked")
@@ -252,7 +252,7 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 		// (or the client lost the new one). End the whole grant.
 		s.log.Warn("oauth refresh token reused: grant revoked", "grant_id", t.grantID, "user_id", t.userID)
 		return end("reuse", invalidGrant("refresh token already used; the grant is revoked"))
-	case t.expires <= ts(now), t.grantExpiry <= ts(now), parseTS(t.grantUsed).Add(IdleLimit).Before(now):
+	case t.expires <= ts(now), t.grantExpiry <= ts(now):
 		return nil, invalidGrant("the grant expired; connect again")
 	}
 	if ok, err := s.userHasAccess(ctx, tx, t.userID); err != nil {
@@ -279,7 +279,7 @@ func issueTokens(ctx context.Context, tx *sql.Tx, grantID int64, scope string, g
 	access, accessHash := newSecret(prefixAccess)
 	refresh, refreshHash := newSecret(prefixRefresh)
 	accessExp := minTime(now.Add(AccessTTL), grantExpiry)
-	refreshExp := minTime(now.Add(IdleLimit), grantExpiry)
+	refreshExp := grantExpiry
 	if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at) VALUES (?, ?, 'access', ?), (?, ?, 'refresh', ?)`,
 		accessHash, grantID, ts(accessExp), refreshHash, grantID, ts(refreshExp)); err != nil {
 		return nil, err

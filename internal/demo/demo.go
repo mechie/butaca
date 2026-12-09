@@ -300,4 +300,5 @@ func (sd *seeder) run() {
 	sd.matches()
 	sd.steam()
 	sd.organize()
+	sd.connections()
 }

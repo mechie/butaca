@@ -142,6 +142,11 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 			VALUES (?, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-24T11:00:00Z', '2027-01-22T11:00:00Z', '2026-10-24T11:00:00Z')`, u.ID); err != nil {
 			return nil, err
 		}
+		// And a token, never used.
+		if _, err := d.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
+			VALUES (?, 'Laptop', 'Ab3x', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-24T11:00:00Z', '9999-12-31T23:59:59Z')`, u.ID); err != nil {
+			return nil, err
+		}
 	}
 	if err := moveIDs(ctx, d); err != nil {
 		return nil, fmt.Errorf("moving IDs: %w", err)

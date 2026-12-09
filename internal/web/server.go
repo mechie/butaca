@@ -86,6 +86,7 @@ type server struct {
 	// each start.
 	thumbKey []byte
 	searches searchRuns
+	shown    shownTokens // tokens just made, until their page shows them
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
