@@ -11,4 +11,12 @@
 // reader.go (no format registration, no image/internal import) and
 // dct.go (no forward DCT, which only the encoder uses). The copy is
 // under Go's licence, in LICENSE.
+//
+// TestUpstreamUnchanged fails when the Go that runs the tests has a
+// different image/jpeg, so bumping Go (decision "Go 1.27") shows when the
+// copy needs redoing, security fixes included. To redo it, diff the Go
+// release named above's src/image/jpeg against the new one's (under `go
+// env GOROOT`), make the same changes here, keep the #nosec lines gosec
+// needs, and update the hashes and the version. The equality tests and
+// FuzzDecode then show whether it still decodes as image/jpeg does.
 package jpeg16
