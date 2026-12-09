@@ -4,8 +4,8 @@ What each provider's cover URL serves, measured from the URL the client builds
 (`internal/provider/*`) and fetched like `internal/covers` does: no `Accept`
 header, redirects followed. Survey of 2026-10-31: about 10 popular works per
 provider plus outliers (very old books, indie games, wide boxes, works without
-a cover), and 40 consecutive BoardGameGeek IDs for a less popular sample. Done
-through a paced exploration script.
+a cover), and 40 consecutive BoardGameGeek IDs for a less popular sample, fetched
+at a slow, steady pace.
 
 ## Per provider
 

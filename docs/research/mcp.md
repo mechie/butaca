@@ -3,7 +3,8 @@
 `butaca mcp` serves the library to an MCP client on the server, over
 stdio. The remote endpoint lets assistants on the phone (Claude,
 ChatGPT, …) ask the same questions. It is built and off by default
-(`BUTACA_MCP_ADDR`); how to turn it on is in the README ("Remote MCP").
+(`BUTACA_MCP_ADDR`); how to turn it on is in
+[self-hosting.md](../self-hosting.md#remote-mcp-optional).
 Code: `internal/remote` (the public listener), `internal/oauth` (the
 authorization server), `internal/mcp/http.go` (the transport), the
 consent page and Settings section in `internal/web/oauth.go`.
@@ -107,13 +108,13 @@ tailnet.** Only the user's browser visits the authorization endpoint, so
 it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
 No password, no new identity. The phone must be on the tailnet to
-connect (fine: it always is). The consent page names the client, the user
-and where it sends the code (the one thing on it a client can't pick
-for itself), asks how long the connection lasts, and warns to allow only a
-connection the user started. Gone back to after allowing (its code
-issued for that client and PKCE challenge), it says so instead of asking
-again, so no second, unused grant is made. Its POST passes `CrossOriginProtection` like every
-form; its Content-Security-Policy adds the redirect origin to
+connect. The consent page names the client, the user and where the
+code goes (the redirect host, which the client registered), asks how long
+the connection lasts, and warns to allow only a connection the user just
+started. Opened again after allowing, with the same client and PKCE
+challenge, it says the connection was allowed instead of asking again,
+so no second, unused grant is made. Its POST passes
+`CrossOriginProtection` like every form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 
 - Authorization code with PKCE S256 only; exact redirect URI match,
@@ -166,7 +167,7 @@ users in to remote access on top.
 `year_summary`, `person`, `backlog`), each reading only the grant's user's
 entries. Works and shared collections are reached only through that
 user's entries, so another user's custom titles never show. No `query`
-(it reads the whole file) and no `schema` (it only serves `query`). Raw SQL later would need a per-user copy built from `internal/export`'s row selection.
+(it reads the whole file) and no `schema` (it only serves `query`). Serving raw SQL remotely would need a per-user copy of the database, built from `internal/export`'s row selection.
 
 **Limits** (in memory; a restart resets them): 60 MCP requests a minute
 per grant, 120 per user, one at a time per user and two overall (a
@@ -177,7 +178,7 @@ KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
 
 ## Threat model
 
-Before, the defense was not being reachable. Now:
+Without remote MCP, Butaca is reachable only on the tailnet. With it:
 - **Anyone on the internet can reach** the public socket: Go's HTTP
   server, the OAuth routes and `/mcp`, with the limits above.
   Registration is capped and limited to the allowed and loopback
@@ -201,10 +202,10 @@ Before, the defense was not being reachable. Now:
 - **Prompt injection through data.** Titles and descriptions from
   providers, and imported notes, reach the model; a conversation with
   other connectors or web access could be steered to send library data
-  elsewhere. Read-only tools cap the harm. The owner accepted this.
+  elsewhere. Read-only tools cap the harm; we accept the rest.
 - **The assistant's vendor sees the results**, as it does when an agent
-  on the server runs `butaca mcp`; the TMDB judgment in `decisions.md` is
-  unchanged.
+  on the server runs `butaca mcp`; the reasoning in `decisions.md`, "TMDB's
+  AI clause needs no special handling", applies here too.
 - **Denial of service**: the read-only connection can't corrupt
   anything; the global concurrency limit keeps the app responsive. A
   flood of token requests can delay refreshes (the limit is global, since

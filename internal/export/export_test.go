@@ -306,7 +306,7 @@ func TestReadOnly(t *testing.T) {
 	}
 }
 
-// Every table is exported or deliberately left out, and each exported
+// Every table is exported or left out, and each exported
 // table's query runs.
 func TestEveryTableDecided(t *testing.T) {
 	t.Parallel()

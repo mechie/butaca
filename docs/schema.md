@@ -7,7 +7,7 @@ Query the live database read-only with
 `docker exec butaca butaca sql "<query>"` (add `-json` for JSON), or a
 snapshot with `butaca sql -db <file> "<query>"`. One statement per call.
 `butaca mcp` serves this page, the same read-only connection and a few
-task-shaped tools to MCP clients (see the README).
+task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 
 ## Conventions
 
@@ -56,8 +56,8 @@ task-shaped tools to MCP clients (see the README).
 
 Imported rows carry `source_ref` (where they came from) and, for entries
 and passes, `source_order` (position in the source list). Rows from the
-Keep import (a one-off migration, since retired; the tag
-`keep-import-final` holds its code) start `keep:`: an entry
+Google Keep import (yearly lists from a Keep export; no longer in the
+app, the tag `keep-import-final` has its code) start `keep:`: an entry
 is `keep:work:<item key>` (what matching looks for), its passes, activity
 rows and plays name the list line they came from, and a recommendation is
 `keep:work:<item key>#rec:<person>`. AntennaPod import rows are
@@ -102,7 +102,7 @@ rows and plays name the list line they came from, and a recommendation is
 
 ## Example queries
 
-The acceptance questions, and a few more, answered in SQL. `internal/db/schema_test.go`
+Common questions answered in SQL. `internal/db/schema_test.go`
 runs each of these against sample data, so they stay correct.
 
 ### 1. Top 10 books finished 2023–2026, by score

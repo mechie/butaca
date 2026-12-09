@@ -108,7 +108,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      # The image runs as the README deploys it (deploy/smoke.sh): healthy,
+      # The image runs as docs/self-hosting.md deploys it (deploy/smoke.sh): healthy,
       # migrated, a snapshot, a clean stop, a restore and a restart.
       # Both builds take the same VERSION, so the second reuses this one's
       # amd64 layers and only compiles arm64.

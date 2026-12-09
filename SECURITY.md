@@ -8,9 +8,7 @@ fixes. Update to it before reporting.
 ## Reporting a vulnerability
 
 Please don't open a public issue. Use GitHub's private reporting: the
-repository's **Security** tab, then **Report a vulnerability** (it is
-turned on when the repository goes public; until then, contact the
-maintainer privately on GitHub). Include
+repository's **Security** tab, then **Report a vulnerability**. Include
 the version, what an attacker needs (a tailnet login, a login on the
 allow list, access to the host), the steps to reproduce, and what they
 gain.
@@ -20,9 +18,9 @@ the advisory is published once that release is out.
 
 ## Scope
 
-Butaca's threat model is in the README's "Security model" section: it
+Butaca's threat model is in [docs/security.md](docs/security.md): it
 trusts the `Tailscale-User-Login` header and must be reachable only
-through Tailscale Serve. Reports that need that setup broken on purpose
+through Tailscale Serve. Reports that need that setup broken first
 (publishing the port, exposing the socket) are out of scope; anything
 that lets one login read or change another login's data, or lets a
 request without a valid login through, is in scope. So is remote MCP,

@@ -1,7 +1,7 @@
 name: Fuzz
 
-# Weekly, not daily: the repo is private, so runner minutes are metered.
-# Fuzz longer by hand after touching a parser (make fuzz FUZZTIME=10m).
+# Weekly is enough while the parsers don't change; after touching one,
+# fuzz it longer by hand (make fuzz FUZZTIME=10m).
 on:
   schedule:
     - cron: "0 2 * * 0"

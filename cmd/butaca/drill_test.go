@@ -26,7 +26,7 @@ import (
 	"github.com/mechie/butaca/internal/web"
 )
 
-// TestRestoreDrill is the README's restore drill, end to end, on the
+// TestRestoreDrill is the restore drill of docs/self-hosting.md, end to end, on the
 // demo library: the nightly job's snapshot, a change made after it, a
 // lost cover, then `butaca restore`. Everything the snapshot held must
 // come back exactly, and nothing the restore replaced may be deleted.

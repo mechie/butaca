@@ -4,16 +4,13 @@ Self-hosted, single-binary tracker for everything you watch, read, play and
 listen to: Go + SQLite + server-rendered HTML (a little plain JavaScript,
 no htmx), installed on a phone as a PWA, reachable over a tailnet only.
 
-**If `private/` exists, read `private/CLAUDE.md` first.** It holds the
-owner's spec, data and machine details, which are deliberately kept out of
-this repo.
-
 ## Where things stand
 
-v0.1.0 is in daily use as the owner's only library, so changes to the
-schema or to imported data must keep it intact (`TestUpgrades`, the
-restore drill). `README.md` lists what the app does and what isn't built
-yet; `docs/development.md` has the checks, tests and packages.
+v0.1.0 holds real libraries, so changes to the schema or to imported
+data must keep them intact (`TestUpgrades`, the restore drill). `README.md`
+lists what the app does and what isn't built yet;
+`docs/development.md` has the checks, tests and packages, and
+`docs/self-hosting.md` how the app is deployed.
 
 Where things live that the package names don't say:
 
@@ -32,8 +29,7 @@ Where things live that the package names don't say:
   seasons of finished shows (`store.NewSeasons`) and new entries in
   followed series (`store.NewInSeries`).
 
-The UI is the "Matinee" design (decided in `private/design/visual-design.md`;
-from 60rem the bottom bar is a side rail and sheets are dialogs):
+The UI is the "Matinee" design (decision "The Matinee design"; from 60rem the bottom bar is a side rail and sheets are dialogs):
 tokens in `light-dark()` at the top of `app.css` (`users.theme` picks
 light or dark), a few shared components (rows, chips, segmented
 controls, `<details>` bottom sheets that work without JavaScript, the
@@ -63,15 +59,14 @@ rather than new styles.
 - `docs/research/infra.md`: why the deployment, storage and SQLite driver
   look the way they do.
 
-## Keep this repo publishable
+## No personal data
 
-The repo is meant to go public later without rewriting history. Tracked
-files, code comments, test fixtures, commit messages and PR text hold no
-personal information, numbers from running code on the owner's data
-included: no real names or nicknames, hostnames, tailnet names, IPs,
-local paths or excerpts from real lists. Use placeholders (`<host>`,
-`example.ts.net`) and invented data ("watched with Alex"); personal
-material, or anything in doubt, goes in `private/` (gitignored).
+The repo is public. Tracked files, code comments, test fixtures, commit
+messages and PR text hold no personal information, numbers from running
+code on someone's real library included: no real names or nicknames,
+hostnames, tailnet names, IPs, local paths or excerpts from real lists.
+Use placeholders (`<host>`, `example.ts.net`) and invented data
+("watched with Alex"); leave out anything in doubt.
 
 ## Rules that are easy to break
 
@@ -159,7 +154,7 @@ material, or anything in doubt, goes in `private/` (gitignored).
   does: Playwright's injected styles (screenshot `style`, caret hiding)
   trip the CSP and look like the app's own console errors.
 - **Docs before a PR.** Before opening any non-trivial PR, reread the docs
-  it touches, here and in `private/`. Fix what the change made stale, and
+  it touches. Fix what the change made stale, and
   cut finished plans, one-off incidents, history `git log` keeps, and
   anything that repeats the code or another doc. Every session reads
   these files, so each line should help someone act or avoid a mistake.

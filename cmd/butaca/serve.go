@@ -282,7 +282,7 @@ func listen(addr string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o660); err != nil { // #nosec G302 -- group-writable on purpose
+	if err := os.Chmod(path, 0o660); err != nil { // #nosec G302 -- group-writable so a proxy in another container can connect
 		ln.Close()
 		return nil, err
 	}

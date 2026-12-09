@@ -166,7 +166,7 @@ func TestCollectAndTagSay(t *testing.T) {
 	lacks(t, "tag list", c.get(b), ">cosy</a>")
 }
 
-// Taps that used to change things silently leave a toast: removing a
+// Taps that change something leave a toast: removing a
 // tag (with Undo), a season added by hand or a collection's title, and
 // "Still on it this year", which says when the year already counts.
 func TestQuietTapsSay(t *testing.T) {
