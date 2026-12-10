@@ -138,7 +138,8 @@ starts from the shipped library.
 The app answers one request at a time on the worker's only thread, so
 anything that can be a plain file must not reach it, or pages wait
 behind it: static files come from the static host, covers and photos
-from the worker.
+from the worker, and Add's result pictures (`/add/thumb`) straight from
+the provider's image host, through the worker.
 
 The app's covers folder is `/covers` in an in-memory filesystem
 (`site/fs.js`, the Node-style `fs` Go's `syscall/js` calls): what the app

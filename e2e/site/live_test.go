@@ -34,6 +34,7 @@ func TestSiteLive(t *testing.T) {
 	for _, w := range []struct{ typ, q string }{{"book", "Dune Frank Herbert"}, {"show", "Cowboy Bebop"}} {
 		open(t, ctx, base+"/add?type="+w.typ+"&q="+url.QueryEscape(w.q))
 		waitLong(t, ctx, w.typ+" results", `!!document.querySelector("li.result details summary")`, false)
+		waitLong(t, ctx, w.typ+" result pictures", `[...document.querySelectorAll("li.result img")].some(i => i.complete && i.naturalWidth > 1)`, false)
 		eval[bool](t, ctx, `(() => {
 			const d = document.querySelector("li.result details");
 			d.open = true;

@@ -93,11 +93,35 @@ async function cover(path) {
   return new Response(data, { headers: { "Content-Type": type, "Cache-Control": "no-cache" } });
 }
 
+// thumb answers a search result's picture straight from the provider's
+// image host, which the app would fetch and shrink on its only thread
+// (internal/web/thumbs.go). It is sent as the site's own, as the page's
+// CSP wants; a host that refuses cross-origin requests, or a failure, gets
+// the app's transparent GIF, so the placeholder shows.
+const NO_PICTURE = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="), (c) => c.charCodeAt(0));
+async function thumb(url) {
+  const u = url.searchParams.get("u") ?? "";
+  if (u.startsWith("https://")) {
+    try {
+      const res = await fetch(u, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
+      if (res.ok) {
+        const type = res.headers.get("Content-Type") ?? "";
+        if (type.startsWith("image/")) return new Response(await res.blob(), { headers: { "Content-Type": type } });
+      }
+    } catch {}
+  }
+  return new Response(NO_PICTURE, { headers: { "Content-Type": "image/gif" } });
+}
+
 self.addEventListener("install", (e) => e.waitUntil(start().then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || STATIC.test(url.pathname)) return;
+  if (url.pathname === "/add/thumb") {
+    e.respondWith(thumb(url));
+    return;
+  }
   const file = url.pathname.match(/^\/(?:covers|photos)\/([^/]+)$/);
   if (file) {
     e.respondWith(cover("/covers/" + file[1]));
