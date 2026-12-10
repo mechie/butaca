@@ -4,12 +4,16 @@ on:
   schedule:
     - cron: "0 1 * * *"
   workflow_dispatch:
+  # The secret scans then cover just the PR's commits.
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
   govulncheck:
+    # ci.yml already runs it on pull requests.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -27,3 +31,30 @@ jobs:
             tools/go.sum
       - run: make ${{ matrix.target }}
 
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+
+  trufflehog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          # Test files whose URLs carry placeholder credentials.
+          extra_args: --exclude-paths=.github/trufflehog-exclude.txt
