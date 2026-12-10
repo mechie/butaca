@@ -22,6 +22,8 @@ make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make live    # the real providers' APIs, with their keys in the environment
+make site    # the demo site, the app built for the browser, into _site/
+make site-test  # make site, then drive it in Chrome
 ```
 
 Plain `go test ./...` is fine while working; `make test` adds the race
@@ -116,6 +118,33 @@ areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
 for what it opened, on the page it first opened it on), and `report.txt`.
 
+## The demo site
+
+The demo site runs the app in the visitor's browser, on the demo library,
+from static files: GitHub Pages, on its own domain, since the app's links
+are root-absolute. `make site` writes it to `_site/`:
+- `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
+  `Build`) with its covers, the app's static files, `site/sw.js` and the
+  landing page (`site/index.html`, also `404.html`);
+- the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`.
+
+The service worker (`site/sw.js`) answers every request the static host
+can't with the app, through `demosite.Server`. That keeps the app's
+cookies and takes the request's mode, time zone and whole URL, which a
+worker otherwise hides from it. After each write it keeps the library in
+IndexedDB, under the schema version in `demo/meta.json`, so a new schema
+starts from the shipped library.
+
+The app answers one request at a time on the worker's only thread, so
+anything that can be a plain file (static files, covers, photos) must
+come from the static host, or pages wait behind it.
+
+There are no providers (Add searches only the library) and no jobs. `make
+site-test` (`e2e/site`, behind the `site` build tag) serves `_site/` as
+Pages does and drives it in Chrome. `make lint` vets the `js` build, and
+`.github/workflows/site.yml` builds, tests and deploys the site on each
+`v*` tag or by hand.
+
 ## Migrations
 
 Migrations are `internal/db/migrations/NNNN_name.sql`, numbered from
@@ -156,7 +185,8 @@ and the Dockerfile sets it from its `VERSION` build argument
    generated notes and the `make dist` binaries, attested too, with the
    attestation bundle as `butaca_<version>.sigstore.json` and its signed
    provenance as `butaca_<version>.intoto.jsonl` (the name Scorecard
-   looks for). Nothing is published from branches.
+   looks for). Nothing is published from branches. The tag also deploys
+   the demo site (`site.yml`).
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
@@ -166,7 +196,8 @@ and the Dockerfile sets it from its `VERSION` build argument
 | Package | Holds |
 | --- | --- |
 | `cmd/butaca` | the subcommands (`butaca help` lists them) |
-| `cmd/butaca-demo` | the demo library behind a header-adding proxy |
+| `cmd/butaca-demo` | the demo library behind a header-adding proxy; the demo site's files |
+| `cmd/butaca-wasm` | the app for the demo site, run by its service worker (`GOOS=js`) |
 | `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore |
 | `internal/store` | every read and write the app makes, scoped to the signed-in user |
 | `internal/web` | handlers, middleware, templates, static files |
@@ -190,3 +221,4 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/mcp` | the MCP server |
 | `internal/oauth`, `internal/remote` | remote MCP's OAuth server and public listener |
 | `internal/demo` | the sample library |
+| `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |
