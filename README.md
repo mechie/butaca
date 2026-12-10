@@ -1,5 +1,7 @@
 # Butaca
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mechie/butaca/badge)](https://scorecard.dev/viewer/?uri=github.com/mechie/butaca)
+
 ![Butaca banner: "Watch, read, play, listen, log."](docs/banner.png)
 
 A self-hosted media library meant as a one-stop shop for reading, watching, playing, and listening lists.
