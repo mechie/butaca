@@ -865,6 +865,11 @@ var en = map[string]string{
 	"offline.form":   "Couldn't reach Butaca. Nothing was lost: try again.",
 	"offline.title":  "Offline",
 	"offline.body":   "Butaca can't be reached right now. Check that you're on the tailnet and try again.",
+	"site.title":     "Butaca demo",
+	"site.lede":      "Butaca tracks what you watch, read, play and listen to. This demo runs in your browser on an invented library; changes stay on this device.",
+	"site.open":      "Open the demo",
+	"site.starting":  "Starting…",
+	"site.failed":    "The demo can't run in this browser.",
 
 	"error.title":                   "Something's not right",
 	"image.cover":                   "Cover",

@@ -32,7 +32,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets live dist
+.PHONY: site check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets live dist
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -93,6 +93,16 @@ dist:
 		tar -C dist -czf dist/$$dir.tar.gz $$dir || exit 1; \
 	done
 	cd dist && sha256sum *.tar.gz > SHA256SUMS
+
+# The demo site (site/, internal/demosite): the app built for the browser,
+# run by a service worker on the demo library, into _site/ for GitHub
+# Pages.
+site:
+	rm -rf _site
+	go run ./cmd/butaca-demo -site _site
+	GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w -X main.version=$(VERSION)' \
+		-o _site/demo/butaca.wasm ./cmd/butaca-wasm
+	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" _site/demo/
 
 # The browser tests (e2e/, its own module): what CI's e2e job runs.
 e2e: e2e-lint e2e-vuln e2e-test

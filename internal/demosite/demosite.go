@@ -119,7 +119,7 @@ func (s *Server) Do(r *http.Request, mode, tz string) *http.Response {
 		}
 	}
 	if tz != "" {
-		r.AddCookie(&http.Cookie{Name: "tz", Value: tz})
+		r.AddCookie(&http.Cookie{Name: "tz", Value: tz}) // #nosec G124 -- a request's cookie: only its name and value are sent
 	}
 	if mode != "" {
 		r.Header.Set("Sec-Fetch-Mode", mode)

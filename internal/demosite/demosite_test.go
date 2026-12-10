@@ -62,6 +62,21 @@ func do(t *testing.T, s *Server, method, target, form, mode string) (*http.Respo
 	return res, string(b)
 }
 
+// The worker passes the page's whole URL, so a form posted from the site
+// itself passes the app's cross-origin protection and one from elsewhere
+// doesn't.
+func TestCrossOrigin(t *testing.T) {
+	s := open(t)
+	target := "https://demo.example" + anyEntry(t, s) + "/still"
+	for origin, want := range map[string]int{"https://demo.example": http.StatusSeeOther, "https://elsewhere.example": http.StatusForbidden} {
+		r := httptest.NewRequest("POST", target, nil)
+		r.Header.Set("Origin", origin)
+		if got := s.Do(r, "navigate", "").StatusCode; got != want {
+			t.Errorf("POST from %s: %d, want %d", origin, got, want)
+		}
+	}
+}
+
 func TestBuild(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "demo.db")
 	covers := filepath.Join(t.TempDir(), "covers")

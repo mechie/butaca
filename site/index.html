@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t "site.title"}}</title>
+<link rel="icon" href="/static/favicon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main>
+<h1>{{t "site.title"}}</h1>
+<p>{{t "site.lede"}}</p>
+<p><button class="primary" type="button" data-open>{{t "site.open"}}</button></p>
+<p class="meta" role="status" data-starting hidden>{{t "site.starting"}}</p>
+<p class="meta" role="alert" data-failed hidden>{{t "site.failed"}}</p>
+</main>
+<script>
+"use strict";
+// Installing the worker starts the app; the button waits for it, then
+// goes to the page asked for (this page is the site's 404 page too).
+(() => {
+  const ready = "serviceWorker" in navigator
+    ? navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready)
+    : Promise.reject(new Error("no service workers"));
+  ready.catch(() => {});
+  const go = location.pathname === "/index.html" || location.pathname === "/404.html" ? "/" : location.pathname + location.search;
+  document.querySelector("[data-open]").addEventListener("click", (e) => {
+    e.currentTarget.disabled = true;
+    document.querySelector("[data-starting]").hidden = false;
+    ready.then(() => location.replace(go), () => {
+      document.querySelector("[data-starting]").hidden = true;
+      document.querySelector("[data-failed]").hidden = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>

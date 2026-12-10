@@ -713,6 +713,11 @@ var ca = map[string]string{
 	"offline.form":   "No s'ha pogut connectar amb Butaca. No s'ha perdut res: torna-ho a provar.",
 	"offline.title":  "Sense connexió",
 	"offline.body":   "Ara mateix no es pot accedir a Butaca. Comprova que tens connexió a la tailnet i torna-ho a provar.",
+	"site.title":     "Demo de Butaca",
+	"site.lede":      "Butaca porta el registre del que mires, llegeixes, jugues i escoltes. Aquesta demo funciona al navegador amb una biblioteca inventada; els canvis es queden en aquest dispositiu.",
+	"site.open":      "Obre la demo",
+	"site.starting":  "S'està iniciant…",
+	"site.failed":    "La demo no funciona en aquest navegador.",
 
 	"error.title":                   "Alguna cosa no va bé",
 	"image.cover":                   "Coberta",

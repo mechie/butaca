@@ -8,8 +8,10 @@
 //	request:  {method, url, headers: [[name, value]…], body, mode, tz}
 //	response: {status, headers: [[name, value]…], body, db}
 //
-// body and db are Uint8Arrays; db (the whole library) comes with every
-// response to a request that may have changed it, for the worker to keep.
+// url is the whole URL, so the app's cross-origin protection compares the
+// page's Origin with its real host. body and db are Uint8Arrays; db (the
+// whole library) comes with every response to a request that may have
+// changed it, for the worker to keep.
 package main
 
 import (
