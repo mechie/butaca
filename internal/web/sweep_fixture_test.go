@@ -505,7 +505,7 @@ func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 	auth, err := oauth.New(oauth.Config{
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
-		AllowedLogins: []string{sweepVictim, sweepAttacker}, MCPLogins: []string{sweepVictim, sweepAttacker}, Now: testNow,
+		AllowedLogins: []string{sweepVictim, sweepAttacker}, Now: testNow,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -52,29 +52,21 @@
 <section id="connections" class="settings">
   <h2 class="label">{{t "oauth.settings"}}</h2>
   <div class="card group">
-  {{if .Access}}
   <p>{{t "oauth.settings_hint"}}</p>
   <p><code>{{.URL}}</code></p>
-  {{else}}
-  <p class="muted">{{t "oauth.settings_off"}}</p>
-  {{end}}
-  {{if or .Access .Connections}}
   <p class="label">{{t "oauth.connected"}}</p>
   <ul class="plain" data-hook="connections">
     {{range .Connections}}{{template "grant_row" dict "G" . "Today" $.Today}}
     {{else}}<li class="muted">{{t "oauth.none_yet"}}</li>
     {{end}}
   </ul>
-  {{end}}
-  {{if or .Access .Tokens}}
   <p class="label">{{t "oauth.tokens"}}</p>
-  {{if .Access}}<p class="hint"><span>{{t "oauth.tokens_hint"}}</span></p>{{end}}
+  <p class="hint"><span>{{t "oauth.tokens_hint"}}</span></p>
   {{with .Tokens}}<ul class="plain" data-hook="tokens">
     {{range .}}{{template "grant_row" dict "G" . "Today" $.Today}}
     {{end}}
   </ul>{{end}}
-  {{if .Access}}<a class="button small new-token" href="/settings/tokens/new" data-sheet>{{icon "plus"}}<span>{{t "oauth.new_token"}}</span></a>{{end}}
-  {{end}}
+  <a class="button small new-token" href="/settings/tokens/new" data-sheet>{{icon "plus"}}<span>{{t "oauth.new_token"}}</span></a>
   </div>
 </section>
 {{end}}

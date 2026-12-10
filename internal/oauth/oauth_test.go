@@ -34,18 +34,6 @@ func TestNewChecksConfig(t *testing.T) {
 	}
 }
 
-func TestAccessNeedsBothLists(t *testing.T) {
-	t.Parallel()
-	s, err := New(Config{Issuer: "https://a.example", AppURL: "https://b.example", RedirectURIs: []string{"https://c.example/cb"},
-		AllowedLogins: []string{"alex@example.com", "robin@example.com"}, MCPLogins: []string{"ALEX@example.com", "sam@example.com"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.HasAccess("alex@example.com") || s.HasAccess("robin@example.com") || s.HasAccess("sam@example.com") {
-		t.Error("remote access is the intersection of both lists")
-	}
-}
-
 func TestPKCEAndResource(t *testing.T) {
 	t.Parallel()
 	v := strings.Repeat("k", 50)

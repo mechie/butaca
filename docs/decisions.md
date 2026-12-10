@@ -671,8 +671,9 @@ vendor's cloud, so the endpoint is public; the design and threat model are in `r
   provider: consent happens on the tailnet, where Tailscale already says
   who the user is, so no password and no new party holding keys.
   Rejected: CIMD, which would make the server fetch client-named URLs.
-- **Opt-in per user**, checked on every request; users revoke their own
-  grants, the operator any from the CLI. No admin role in the app.
+- **Every allowed login can connect**: remote MCP is a feature like any other,
+  and each connection still takes its user's consent on the tailnet. A
+  login taken off `BUTACA_ALLOWED_LOGINS` loses its grants on next use.
 - **Task tools only remotely**: no `query`, no `schema`.
 - **Stateless Streamable HTTP, no SDK**: its transport is the small part,
   and it has no authorization server.

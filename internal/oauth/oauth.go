@@ -55,8 +55,6 @@ const (
 var (
 	// ErrNotFound: no such grant for this user (or no longer live).
 	ErrNotFound = errors.New("not found")
-	// ErrNoAccess: the login doesn't have remote access.
-	ErrNoAccess = errors.New("remote access is off for this user")
 	// ErrAnswered: the user already allowed this authorization request.
 	ErrAnswered = errors.New("authorization request already answered")
 )
@@ -72,11 +70,11 @@ type Config struct {
 	AppURL string
 	// RedirectURIs are the only redirect URIs a client may register.
 	RedirectURIs []string
-	// A user has remote access when their login is in both lists
-	// (BUTACA_ALLOWED_LOGINS and BUTACA_MCP_LOGINS).
-	AllowedLogins, MCPLogins []string
-	Now                      func() time.Time // nil: time.Now
-	Log                      *slog.Logger
+	// AllowedLogins are BUTACA_ALLOWED_LOGINS: a grant ends once its
+	// login is no longer among them.
+	AllowedLogins []string
+	Now           func() time.Time // nil: time.Now
+	Log           *slog.Logger
 }
 
 // Server is the authorization server. Its methods are safe for
@@ -87,7 +85,7 @@ type Server struct {
 	appURL       string
 	resource     string
 	redirectURIs map[string]bool
-	access       map[string]bool
+	logins       map[string]bool
 	now          func() time.Time
 	log          *slog.Logger
 }
@@ -106,7 +104,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	s := &Server{
 		db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
-		redirectURIs: map[string]bool{}, access: map[string]bool{},
+		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins),
 		now: cfg.Now, log: cfg.Log,
 	}
 	if s.now == nil {
@@ -124,12 +122,6 @@ func New(cfg Config) (*Server, error) {
 	}
 	if len(s.redirectURIs) == 0 {
 		return nil, errors.New("no redirect URIs allowed")
-	}
-	allowed := loginSet(cfg.AllowedLogins)
-	for l := range loginSet(cfg.MCPLogins) {
-		if allowed[l] {
-			s.access[l] = true
-		}
 	}
 	return s, nil
 }
@@ -166,13 +158,10 @@ func (s *Server) ResourceMetadataURL() string {
 	return s.issuer + "/.well-known/oauth-protected-resource/mcp"
 }
 
-// HasAccess reports whether login may use the remote endpoint.
-func (s *Server) HasAccess(login string) bool {
-	return s.access[strings.ToLower(strings.TrimSpace(login))]
+// allowed reports whether login may still use Butaca.
+func (s *Server) allowed(login string) bool {
+	return s.logins[strings.ToLower(strings.TrimSpace(login))]
 }
-
-// AnyAccess reports whether anyone may use the remote endpoint.
-func (s *Server) AnyAccess() bool { return len(s.access) > 0 }
 
 func ts(t time.Time) string { return db.Time(t) }
 

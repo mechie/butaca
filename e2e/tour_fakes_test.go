@@ -96,7 +96,7 @@ type assistant struct {
 	codes    chan url.Values
 }
 
-// tourMCP turns remote MCP on for login and returns the app's
+// tourMCP turns remote MCP on and returns the app's
 // environment for it and the client that will connect.
 func tourMCP(t *testing.T) (*assistant, []string) {
 	t.Helper()
@@ -119,7 +119,6 @@ func tourMCP(t *testing.T) (*assistant, []string) {
 		"BUTACA_MCP_ADDR=unix:" + sock,
 		"BUTACA_MCP_URL=" + tourMCPURL,
 		"BUTACA_APP_URL=https://butaca.example.ts.net",
-		"BUTACA_MCP_LOGINS=" + login,
 		"BUTACA_MCP_REDIRECT_URIS=" + c.redirect,
 	}
 }

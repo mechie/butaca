@@ -44,7 +44,6 @@ The main variables:
 | `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
 | `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
-| `BUTACA_MCP_LOGINS` |  | Comma-separated logins that may connect remotely. Each must also be in `BUTACA_ALLOWED_LOGINS`. |
 `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#assistants-on-the-phone-remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
 
 Additional variables that are seldom used, or only for testing,

@@ -98,14 +98,11 @@ func (s *Server) Grant(ctx context.Context, userID, grantID int64) (GrantInfo, e
 	return gs[0], nil
 }
 
-// NewToken makes a token for the user with this ID and login, for a
+// NewToken makes a token for the user with this ID, for a
 // client that takes a pasted bearer token rather than signing in. It
 // reads what a connection reads, until it ends or is revoked. The token
 // is returned once and stored only as its hash.
-func (s *Server) NewToken(ctx context.Context, userID int64, login, name string, l Lifetime) (token string, grantID int64, err error) {
-	if !s.HasAccess(login) {
-		return "", 0, ErrNoAccess
-	}
+func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Lifetime) (token string, grantID int64, err error) {
 	now := s.now()
 	end := l.End(now)
 	token, hash := newSecret(prefixToken)

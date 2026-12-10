@@ -173,10 +173,10 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 	case !s.checkResource(form["resource"]):
 		return refuse(&tokenError{status: http.StatusBadRequest, code: "invalid_target", desc: "resource must be " + s.resource})
 	}
-	if ok, err := s.userHasAccess(ctx, tx, c.userID); err != nil {
+	if ok, err := s.userAllowed(ctx, tx, c.userID); err != nil {
 		return nil, &tokenError{internalErr: err}
 	} else if !ok {
-		return refuse(invalidGrant("remote access is off for this user"))
+		return refuse(invalidGrant("this user is no longer allowed"))
 	}
 	end := Lifetime(c.lifetime).End(now)
 	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, client_id, scope, resource, created_at, expires_at, used_at)
@@ -255,10 +255,10 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 	case t.expires <= ts(now), t.grantExpiry <= ts(now):
 		return nil, invalidGrant("the grant expired; connect again")
 	}
-	if ok, err := s.userHasAccess(ctx, tx, t.userID); err != nil {
+	if ok, err := s.userAllowed(ctx, tx, t.userID); err != nil {
 		return nil, &tokenError{internalErr: err}
 	} else if !ok {
-		return end("access", invalidGrant("remote access is off for this user"))
+		return end("access", invalidGrant("this user is no longer allowed"))
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET used_at = ? WHERE hash = ?`, ts(now), hash); err != nil {
 		return nil, &tokenError{internalErr: err}
@@ -300,9 +300,9 @@ func minTime(a, b time.Time) time.Time {
 	return a
 }
 
-// userHasAccess checks a user's login against the access lists now: a
-// grant ends when its login loses remote access.
-func (s *Server) userHasAccess(ctx context.Context, q interface {
+// userAllowed checks a user's login against BUTACA_ALLOWED_LOGINS now: a
+// grant ends when its login is taken off it.
+func (s *Server) userAllowed(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, userID int64) (bool, error) {
 	var login string
@@ -310,5 +310,5 @@ func (s *Server) userHasAccess(ctx context.Context, q interface {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return err == nil && s.HasAccess(login), err
+	return err == nil && s.allowed(login), err
 }

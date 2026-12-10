@@ -106,7 +106,7 @@ else follows what `initialize` negotiated, 2025-11-25 or older.
 **Authorization: Butaca is its own OAuth 2.1 server, with consent on the
 tailnet.** Only the user's browser visits the authorization endpoint, so
 it lives on the app's tailnet origin (`/oauth/authorize`), behind the
-same `Tailscale-User-Login` check as every page, plus `BUTACA_MCP_LOGINS`.
+same `Tailscale-User-Login` check as every page.
 No password, no new identity. The phone must be on the tailnet to
 connect. The consent page names the client, the user and where the
 code goes (the redirect host, which the client registered), asks how long
@@ -159,9 +159,9 @@ expired codes and tokens are pruned daily.
 token → grant → user and builds the tools for that user. No tool takes a
 user ID. Users see and revoke only their own grants (Settings → Assistant
 connections); the operator lists and revokes any from the CLI. There is
-no admin role in the web app. `BUTACA_ALLOWED_LOGINS` stays the list of
-who may use Butaca at all; `BUTACA_MCP_LOGINS`, empty by default, opts
-users in to remote access on top.
+no admin role in the web app. `BUTACA_ALLOWED_LOGINS` is the list of
+who may use Butaca, remotely too: a login taken off it loses its grants
+on their next use.
 
 **Tools: the task tools only** (`search_library`, `entry`,
 `year_summary`, `person`, `backlog`), each reading only the grant's user's
@@ -213,8 +213,8 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
 
 ## Known limits
 
-- Access is per deployment: every login in `BUTACA_MCP_LOGINS` gets their
-  own.
+- Remote MCP is on or off for the whole deployment: every allowed login
+  can connect.
 - **Not restricted to any vendor's addresses**: users may connect any MCP
   client, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits

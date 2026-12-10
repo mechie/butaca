@@ -37,7 +37,7 @@ func fuzzServer(f *testing.F) *Server {
 		f.Fatal(err)
 	}
 	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
-		RedirectURIs: []string{fuzzRedirect}, AllowedLogins: []string{"alex@example.com"}, MCPLogins: []string{"alex@example.com"},
+		RedirectURIs: []string{fuzzRedirect}, AllowedLogins: []string{"alex@example.com"},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
 	if err != nil {
 		f.Fatal(err)
@@ -86,7 +86,7 @@ func FuzzCheckAuthorize(f *testing.F) {
 		}
 		var to string
 		if err == nil {
-			if to, err = s.IssueCode(t.Context(), 1, "alex@example.com", a, Year); err != nil {
+			if to, err = s.IssueCode(t.Context(), 1, a, Year); err != nil {
 				t.Fatalf("%q: issuing a code: %v", query, err)
 			}
 			if again, err := s.CheckAuthorize(t.Context(), a.Fields()); err != nil || again.RedirectURI != a.RedirectURI {

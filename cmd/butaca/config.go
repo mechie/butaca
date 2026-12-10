@@ -57,8 +57,6 @@ environment:
                          required with BUTACA_MCP_ADDR
   BUTACA_APP_URL         the app's tailnet origin (https://butaca.<tailnet>.ts.net), where
                          users consent; required with BUTACA_MCP_ADDR, not BUTACA_MCP_URL
-  BUTACA_MCP_LOGINS      comma-separated logins (also in BUTACA_ALLOWED_LOGINS) that may
-                         connect remotely (default: none)
   BUTACA_MCP_REDIRECT_URIS  OAuth redirect URIs hosted clients may register; loopback
                          ones are always allowed
                          (default https://claude.ai/api/mcp/auth_callback)
@@ -103,7 +101,6 @@ type config struct {
 	SteamBase       string
 	MCPAddr         string // "": remote MCP off
 	MCPURL, AppURL  string
-	MCPLogins       []string
 	MCPRedirectURIs []string
 	ListBatch       int // 0: the app's default
 }
@@ -129,7 +126,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 		MCPAddr:         get("BUTACA_MCP_ADDR", ""),
 		MCPURL:          get("BUTACA_MCP_URL", ""),
 		AppURL:          get("BUTACA_APP_URL", ""),
-		MCPLogins:       list(getenv("BUTACA_MCP_LOGINS")),
 		MCPRedirectURIs: list(get("BUTACA_MCP_REDIRECT_URIS", "https://claude.ai/api/mcp/auth_callback")),
 	}
 	for _, p := range registry.All {

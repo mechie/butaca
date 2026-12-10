@@ -11,8 +11,8 @@ import (
 // authorize is the OAuth consent page for remote MCP (GET shows it, POST
 // answers it). It lives here, on the tailnet origin, so the person
 // consenting is the Tailscale login, allowed by BUTACA_ALLOWED_LOGINS
-// like any page and, on top, by BUTACA_MCP_LOGINS. The POST passes the
-// app's cross-origin protection like every form: it comes from this page.
+// like any page. The POST passes the app's cross-origin protection like
+// every form: it comes from this page.
 func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	if s.OAuth == nil {
 		s.notFound(w, r)
@@ -40,14 +40,6 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	login := reqCtx(r.Context()).identity.Login
-	if !s.OAuth.HasAccess(login) {
-		e := errorPage{Art: "error_403", Code: http.StatusForbidden, Title: "oauth.title", Text: "oauth.no_access", URL: "/", Action: "nav.home"}
-		if err := s.writeError(w, r, http.StatusForbidden, e); err != nil {
-			s.serverError(w, r, err)
-		}
-		return
-	}
 	answered, err := s.OAuth.Answered(r.Context(), userID(r), a)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -72,7 +64,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			l = oauth.DefaultConnection
 		}
-		to, err = s.OAuth.IssueCode(r.Context(), userID(r), login, a, l)
+		to, err = s.OAuth.IssueCode(r.Context(), userID(r), a, l)
 		if errors.Is(err, oauth.ErrAnswered) {
 			s.alreadyAllowed(w, r)
 			return
@@ -137,7 +129,6 @@ func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 // connect, the address to connect to, the assistants connected and the
 // tokens made.
 type remoteData struct {
-	Access      bool
 	URL         string
 	Connections []grantRow
 	Tokens      []grantRow
@@ -161,7 +152,7 @@ func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &remoteData{Access: s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login), URL: s.OAuth.Resource()}
+	d := &remoteData{URL: s.OAuth.Resource()}
 	for _, g := range grants {
 		row := s.grantRow(r, g)
 		if g.Token() {
