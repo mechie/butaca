@@ -2,8 +2,8 @@
 
 // Command butaca-wasm is the app for the demo site, run by its service
 // worker (site/sw.js). The worker sets globalThis.butaca to
-// {snapshot, ready} before running it; once the library is open, it adds
-// butaca.serve(request) and calls ready(error).
+// {snapshot, ready, save} before running it; once the library is open, it
+// adds butaca.serve(request) and calls ready(error).
 //
 //	request:  {method, url, headers: [[name, value]…], body, mode, tz}
 //	response: {status, headers: [[name, value]…], body, db}
@@ -11,7 +11,8 @@
 // url is the whole URL, so the app's cross-origin protection compares the
 // page's Origin with its real host. body and db are Uint8Arrays; db (the
 // whole library) comes with every response to a request that may have
-// changed it, for the worker to keep.
+// changed it, and goes to save(db) after a background job, for the worker
+// to keep. Covers are files in /covers, which the worker's fs provides.
 package main
 
 import (
@@ -32,7 +33,10 @@ func main() {
 	ctx := context.Background()
 	b := js.Global().Get("butaca")
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	s, err := demosite.Open(ctx, bytesFromJS(b.Get("snapshot")), version, log)
+	s, err := demosite.Open(ctx, bytesFromJS(b.Get("snapshot")), demosite.Config{
+		Version: version, Log: log, Providers: true, CoversDir: "/covers",
+		Saved: func(lib []byte) { b.Call("save", bytesToJS(lib)) },
+	})
 	if err != nil {
 		b.Call("ready", err.Error())
 		return
@@ -43,6 +47,7 @@ func main() {
 		return promise(func() (js.Value, error) { return serve(ctx, s, req) })
 	}))
 	b.Call("ready", js.Null())
+	s.Run(ctx)
 	select {}
 }
 

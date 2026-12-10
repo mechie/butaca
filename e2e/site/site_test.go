@@ -163,11 +163,32 @@ func TestSite(t *testing.T) {
 	})()`)))
 	waitFor(t, ctx, "the toast", `!!document.querySelector('[data-hook="toast"]')`)
 
+	// A photo is a file the app writes: fs.js holds it, the worker serves
+	// and keeps it.
+	open(t, ctx, base+"/people")
+	person := eval[string](t, ctx, `document.querySelector('main a[href^="/people/"]').getAttribute("href")`)
+	open(t, ctx, base+person+"?edit=1")
+	eval[bool](t, ctx, `(async () => {
+		const c = new OffscreenCanvas(64, 64), g = c.getContext("2d");
+		g.fillStyle = "#c0392b"; g.fillRect(0, 0, 64, 64);
+		const file = new File([await c.convertToBlob({type: "image/png"})], "photo.png", {type: "image/png"});
+		const input = document.querySelector('input[type=file][name=image]'), dt = new DataTransfer();
+		dt.items.add(file); input.files = dt.files;
+		input.form.requestSubmit();
+		return true;
+	})()`)
+	waitFor(t, ctx, "the saved person", `!location.search.includes("edit")`)
+	open(t, ctx, base+person)
+	const photo = `[...document.querySelectorAll('img[src^="/photos/"]')].some(i => i.complete && i.naturalWidth > 0)`
+	waitFor(t, ctx, "the photo", photo)
+
 	stopWorkers(t, ctx)
 	open(t, ctx, base+entry)
 	if !eval[bool](t, ctx, hasTag) {
 		t.Error("the tag is gone after the worker restarted")
 	}
+	open(t, ctx, base+person)
+	waitFor(t, ctx, "the photo after the worker restarted", photo)
 
 	tab, closeTab := chromedp.NewContext(ctx)
 	defer closeTab()

@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -22,9 +23,16 @@ import (
 	"github.com/ncruces/go-sqlite3/ext/serdes"
 	"github.com/ncruces/go-sqlite3/vfs/memdb"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/demo"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+	"github.com/mechie/butaca/internal/provider/registry"
+	"github.com/mechie/butaca/internal/refresh"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/web"
 )
@@ -62,18 +70,32 @@ func Build(ctx context.Context, path, coversDir string, now time.Time) (int, err
 
 // Server is the app on one in-memory library.
 type Server struct {
-	DB   *sql.DB
-	IDs  *pid.Codec
-	name string // memdb's
-	app  http.Handler
-	jar  *cookiejar.Jar
+	DB     *sql.DB
+	IDs    *pid.Codec
+	name   string // memdb's
+	app    http.Handler
+	jar    *cookiejar.Jar
+	runner *jobs.Runner // nil: no jobs run
+}
+
+// Config is what Open runs the app with.
+type Config struct {
+	Version string
+	Log     *slog.Logger
+	// Providers turns on the providers that need no key, called from the
+	// visitor's browser with its own User-Agent.
+	Providers bool
+	// CoversDir keeps covers and photos; "" for none.
+	CoversDir string
+	// Saved gets the library after a job changed it (Run).
+	Saved func([]byte)
 }
 
 var opened atomic.Int64
 
 // Open opens a library from a snapshot (Build's file, or Serialize's
 // bytes) and serves the app on it.
-func Open(ctx context.Context, snapshot []byte, version string, log *slog.Logger) (*Server, error) {
+func Open(ctx context.Context, snapshot []byte, cfg Config) (*Server, error) {
 	name := "demo" + strconv.FormatInt(opened.Add(1), 10) + ".db"
 	memdb.Create(name, snapshot)
 	d, err := driver.Open("file:/" + name + "?vfs=memdb&_pragma=foreign_keys(1)&_txlock=immediate")
@@ -94,8 +116,72 @@ func Open(ctx context.Context, snapshot []byte, version string, log *slog.Logger
 	if err != nil {
 		return fail(err)
 	}
-	app := web.New(web.Config{DB: d, AllowedLogins: []string{Login}, Log: log, Version: version, IDs: ids})
-	return newServer(d, ids, name, app), nil
+	wc := web.Config{DB: d, AllowedLogins: []string{Login}, Log: cfg.Log, Version: cfg.Version, IDs: ids}
+	if cfg.CoversDir != "" {
+		wc.Covers = covers.New(cfg.CoversDir, "", cfg.Log)
+	}
+	var runner *jobs.Runner
+	if cfg.Providers {
+		runner = withProviders(&wc)
+	}
+	s := newServer(d, ids, name, web.New(wc))
+	if runner != nil {
+		runner.Ran = func() {
+			if cfg.Saved == nil {
+				return
+			}
+			if b, err := s.Serialize(ctx); err == nil {
+				cfg.Saved(b)
+			} else {
+				cfg.Log.Error("demosite: save after a job", "err", err)
+			}
+		}
+		s.runner = runner
+	}
+	return s, nil
+}
+
+// withProviders adds the keyless providers to cfg, as cmd/butaca's serve
+// does, and returns the runner for the jobs they queue. There is no
+// Wikidata: it wants a contact in the User-Agent, which a browser can't
+// send.
+func withProviders(cfg *web.Config) *jobs.Runner {
+	cache, state := &provider.Cache{DB: cfg.DB}, &provider.State{DB: cfg.DB}
+	setup := provider.Setup{
+		State: state,
+		Client: func(name string, lim provider.Limits) *provider.Client {
+			return provider.NewClient(name, "", lim, cache, cfg.Log)
+		},
+		Uncached: func(name string, lim provider.Limits) *provider.Client {
+			return provider.NewClient(name, "", lim, nil, cfg.Log)
+		},
+	}
+	for _, p := range registry.Sources {
+		if len(p.Env) == 0 {
+			cfg.Sources = append(cfg.Sources, p.New(setup))
+		}
+	}
+	shared, queue := &store.Shared{DB: cfg.DB}, &jobs.Queue{DB: cfg.DB}
+	refresher := &refresh.Refresher{Shared: shared, Queue: queue, Sources: cfg.Sources, Covers: cfg.Covers, Log: cfg.Log}
+	for _, src := range cfg.Sources {
+		if a, ok := src.(*anilist.Source); ok {
+			refresher.AniList = a
+		}
+	}
+	matcher := &match.Matcher{Store: &store.Store{DB: cfg.DB}, Shared: shared, Queue: queue, Sources: cfg.Sources,
+		Refresh: refresher, Log: cfg.Log}
+	handlers := refresher.Handlers()
+	maps.Copy(handlers, matcher.Handlers())
+	cfg.Refresh, cfg.Matcher = refresher, matcher
+	return &jobs.Runner{Queue: queue, Handlers: handlers, Log: cfg.Log}
+}
+
+// Run works the job queue until ctx is done; without providers there
+// are none.
+func (s *Server) Run(ctx context.Context) {
+	if s.runner != nil {
+		s.runner.Run(ctx)
+	}
 }
 
 func newServer(d *sql.DB, ids *pid.Codec, name string, app http.Handler) *Server {

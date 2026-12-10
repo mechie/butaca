@@ -35,12 +35,14 @@ func buildSite(ctx context.Context, dir, src string) error {
 	if err := os.CopyFS(filepath.Join(dir, "static"), web.StaticFS()); err != nil {
 		return err
 	}
-	sw, err := os.ReadFile(filepath.Join(src, "sw.js"))
-	if err != nil {
-		return err
-	}
-	if err := writeFile(filepath.Join(dir, "sw.js"), sw); err != nil {
-		return err
+	for name, to := range map[string]string{"sw.js": "sw.js", "fs.js": "demo/fs.js"} {
+		b, err := os.ReadFile(filepath.Join(src, name))
+		if err != nil {
+			return err
+		}
+		if err := writeFile(filepath.Join(dir, to), b); err != nil {
+			return err
+		}
 	}
 	return writeLanding(dir, src)
 }

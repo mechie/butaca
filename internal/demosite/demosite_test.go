@@ -33,7 +33,7 @@ func open(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(t.Context(), b, "test", slog.New(slog.DiscardHandler))
+	s, err := Open(t.Context(), b, Config{Version: "test", Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,12 +148,47 @@ func TestSerializeKeepsEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := Open(t.Context(), b, "test", slog.New(slog.DiscardHandler))
+	again, err := Open(t.Context(), b, Config{Version: "test", Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer again.Close()
 	if _, body := do(t, again, "GET", entry, "", "navigate"); !strings.Contains(body, "kept-in-the-browser") {
 		t.Error("the tag is gone after Serialize and Open")
+	}
+}
+
+// With providers, a demo book can be refreshed from Open Library (its ID
+// is out of the real ones' range: it fails rather than finds another
+// book), and covers come from the covers folder. Nothing here reaches a
+// provider.
+func TestProvidersAndCovers(t *testing.T) {
+	dir := t.TempDir()
+	path, coversDir := filepath.Join(dir, "demo.db"), filepath.Join(dir, "covers")
+	if _, err := Build(t.Context(), path, coversDir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(t.Context(), b, Config{Version: "test", Log: slog.New(slog.DiscardHandler), Providers: true, CoversDir: coversDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var book int64
+	var cover string
+	if err := s.DB.QueryRowContext(t.Context(), `
+		SELECT e.id, w.cover_path FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE w.external_ids ->> 'openlibrary' IS NOT NULL AND w.cover_path IS NOT NULL LIMIT 1`).Scan(&book, &cover); err != nil {
+		t.Fatal(err)
+	}
+	entry := "/entries/" + s.IDs.Encode(book)
+	if _, body := do(t, s, "GET", entry, "", "navigate"); !strings.Contains(body, `action="`+entry+`/refresh"`) {
+		t.Error("a demo book offers no refresh from Open Library")
+	}
+	if res, _ := do(t, s, "GET", "/covers/"+cover, "", "no-cors"); res.StatusCode != http.StatusOK {
+		t.Errorf("cover %s: %d", cover, res.StatusCode)
 	}
 }
