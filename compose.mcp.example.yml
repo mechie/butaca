@@ -19,7 +19,6 @@ services:
       - BUTACA_MCP_ADDR=unix:/run/butaca-mcp/mcp.sock
       - BUTACA_MCP_URL=https://butaca-mcp.<tailnet>.ts.net # the second sidecar's name
       - BUTACA_APP_URL=https://butaca.<tailnet>.ts.net # where users consent, on the tailnet
-      - BUTACA_MCP_LOGINS=<tailnet login> # who may connect remotely; a subset of BUTACA_ALLOWED_LOGINS
     volumes:
       - butaca-mcp-sock:/run/butaca-mcp # remote MCP's socket, for the Funnel sidecar
 

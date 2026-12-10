@@ -29,7 +29,7 @@ var (
 // Authenticate resolves a request's bearer token (Authorization header
 // only, never the query string) to its grant. The token must be a live
 // access token minted for this MCP endpoint, its grant live, and its
-// user's login still allowed remote access (if not, the grant ends).
+// user's login still in BUTACA_ALLOWED_LOGINS (if not, the grant ends).
 func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, error) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
@@ -56,11 +56,11 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 		!slices.Contains(strings.Fields(scope), Scope) {
 		return nil, ErrInvalidToken
 	}
-	if !s.HasAccess(g.Login) {
+	if !s.allowed(g.Login) {
 		if err := revokeGrant(ctx, s.db, g.ID, "access", s.now()); err != nil {
 			return nil, err
 		}
-		s.log.Info("oauth grant ended: login lost remote access", "grant_id", g.ID, "user_id", g.UserID)
+		s.log.Info("oauth grant ended: login no longer allowed", "grant_id", g.ID, "user_id", g.UserID)
 		return nil, ErrInvalidToken
 	}
 	if seen := s.now().Add(-seenEvery); used == "" || used < ts(seen) {

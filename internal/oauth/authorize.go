@@ -171,14 +171,11 @@ func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (bo
 	return n > 0, err
 }
 
-// IssueCode records the consent of the user with this ID and login to a
-// checked request, for a grant lasting l, and returns where to send the
-// browser: the client's redirect URI with a single-use code. The login
-// must have remote access; ErrAnswered if the request was allowed before.
-func (s *Server) IssueCode(ctx context.Context, userID int64, login string, a *AuthRequest, l Lifetime) (string, error) {
-	if !s.HasAccess(login) {
-		return "", &AuthError{Code: "access_denied", Description: "remote access is off for this user", Redirect: true}
-	}
+// IssueCode records the consent of the user with this ID to a checked
+// request, for a grant lasting l, and returns where to send the browser:
+// the client's redirect URI with a single-use code. ErrAnswered if the
+// request was allowed before.
+func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime) (string, error) {
 	code, hash := newSecret(prefixCode)
 	now := s.now()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes

@@ -134,8 +134,8 @@ type tourSetup struct {
 	others bool
 }
 
-// emptyLogin is the second user of the setup with others: allowed in the
-// app with nothing in their library, and not allowed remote MCP.
+// emptyLogin is the second user of the setup with others, with nothing
+// in their library.
 const emptyLogin = "empty@example.com"
 
 // tour is one setup's run: where its screenshots and findings go.
@@ -207,7 +207,7 @@ func tourIn(t *testing.T, setup tourSetup) {
 	// A missing entry is the 404 page, toured like any other.
 	tr.errorPage(s, "/entries/999999", "/entries/999999", http.StatusNotFound)
 	if setup.others {
-		tr.empty(mcp)
+		tr.empty()
 		tr.serverError()
 	}
 }
@@ -266,16 +266,14 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 }
 
 // empty tours a second user's library, with nothing in it: each page's
-// empty state, and consent refused to a login remote MCP doesn't allow.
-func (tr *tour) empty(c *assistant) {
+// empty state.
+func (tr *tour) empty() {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
 	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats", "/settings"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}
-	path, _ := c.authorize(s.t)
-	tr.errorPage(s, path, "empty:/oauth/authorize", http.StatusForbidden)
 }
 
 // serverError tours the 500 page: a photo that can't be saved, as the

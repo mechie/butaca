@@ -18,7 +18,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	auth, err := oauth.New(oauth.Config{
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
-		AllowedLogins: []string{alex}, MCPLogins: []string{alex}, Now: testNow,
+		AllowedLogins: []string{alex}, Now: testNow,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -72,24 +72,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		t.Errorf("revoking twice: %d", w.Code)
 	}
 
-	// A login the app allows but remote MCP doesn't is told so in its
-	// own terms, not in the server's configuration.
-	other, err := oauth.New(oauth.Config{
-		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
-		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
-		AllowedLogins: []string{alex, "sam@example.com"}, MCPLogins: []string{"sam@example.com"}, Now: testNow,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	q.Del("decision")
-	w := newApp(t, d, func(c *Config) { c.OAuth = other }).req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("consent page for a login without remote access: %d", w.Code)
-	}
-	contains(t, "no remote access", w.Body.String(), "Ask whoever runs this Butaca to turn it on for you.")
-	lacks(t, "no remote access", w.Body.String(), "BUTACA_")
-
 	// Without remote MCP configured, there is no consent page and no section.
 	off := newApp(t, d)
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {

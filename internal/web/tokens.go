@@ -30,7 +30,7 @@ type tokenShownData struct {
 }
 
 func (s *server) tokenNew(w http.ResponseWriter, r *http.Request) {
-	if !s.remoteAccess(r) {
+	if s.OAuth == nil {
 		s.notFound(w, r)
 		return
 	}
@@ -43,7 +43,7 @@ func (s *server) tokenNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) tokenCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.remoteAccess(r) {
+	if s.OAuth == nil {
 		s.notFound(w, r)
 		return
 	}
@@ -63,7 +63,7 @@ func (s *server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, invalid, "token_new", &page{Nav: "more", Data: tokenNewData{Lifetimes: s.lifetimes(r, l)}})
 		return
 	}
-	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), reqCtx(r.Context()).identity.Login, name, l)
+	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), name, l)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -93,11 +93,6 @@ func (s *server) tokenShown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, http.StatusOK, "token_shown", "more", "",
 		tokenShownData{Name: g.Name, Token: s.shown.take(userID(r), id, s.now())})
-}
-
-// remoteAccess reports whether the signed-in user may connect remotely.
-func (s *server) remoteAccess(r *http.Request) bool {
-	return s.OAuth != nil && s.OAuth.HasAccess(reqCtx(r.Context()).identity.Login)
 }
 
 // shownTokens holds tokens just made until their page shows them, for a

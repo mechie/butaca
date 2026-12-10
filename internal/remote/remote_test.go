@@ -68,7 +68,7 @@ type env struct {
 	ids      *pid.Codec
 }
 
-func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
+func newEnv(t *testing.T, limits Limits) *env {
 	t.Helper()
 	rw, path := dbtest.MigratedFile(t)
 	b, err := os.ReadFile(filepath.Join("..", "db", "testdata", "seed.sql"))
@@ -87,7 +87,7 @@ func newEnv(t *testing.T, mcpLogins []string, limits Limits) *env {
 	log := slog.New(slog.NewJSONHandler(&lockedWriter{w: e.logs}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.auth, err = oauth.New(oauth.Config{
 		DB: rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
-		AllowedLogins: []string{alex, robin}, MCPLogins: mcpLogins, Now: e.clock.Now, Log: log,
+		AllowedLogins: []string{alex, robin}, Now: e.clock.Now, Log: log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +299,7 @@ func (e *env) callTool(token, name, args string) (string, int) {
 
 func TestOAuthFlowAndMCP(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex, robin}, Limits{})
+	e := newEnv(t, Limits{})
 
 	// Discovery: a request without a token points at the metadata.
 	w := e.do(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
@@ -515,7 +515,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 
 func TestExpiry(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	tk := e.connect(alex)
 
 	// The access token lasts an hour; refreshing gets a new one.
@@ -579,19 +579,11 @@ func TestExpiry(t *testing.T) {
 
 func TestAccess(t *testing.T) {
 	t.Parallel()
-	// Robin is allowed in the app but not remotely.
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	e.clientID = e.register()
 	_, challenge := pkce()
 	q := e.authQuery(e.clientID, challenge)
-	if w := e.appReq(robin, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site"); w.Code != http.StatusForbidden ||
-		!strings.Contains(w.Body.String(), "Ask whoever runs this Butaca") {
-		t.Errorf("consent without remote access: %d", w.Code)
-	}
 	q.Set("decision", "allow")
-	if w := e.appReq(robin, http.MethodPost, "/oauth/authorize", q, "same-origin"); w.Code != http.StatusForbidden {
-		t.Errorf("consent post without remote access: %d", w.Code)
-	}
 	// Someone not in the allow-list never reaches the page.
 	if w := e.appReq("mallory@example.com", http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site"); w.Code != http.StatusForbidden {
 		t.Errorf("consent as a stranger: %d", w.Code)
@@ -636,9 +628,9 @@ func TestAccess(t *testing.T) {
 	verifier, challenge := pkce()
 	pending := e.consent(alex, e.clientID, challenge)
 
-	// Taking Alex off BUTACA_MCP_LOGINS ends his grant on its next use.
+	// Taking Alex off BUTACA_ALLOWED_LOGINS ends his grant on its next use.
 	off, err := oauth.New(oauth.Config{DB: e.rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
-		AllowedLogins: []string{alex}, Now: e.clock.Now})
+		AllowedLogins: []string{robin}, Now: e.clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,7 +643,7 @@ func TestAccess(t *testing.T) {
 	tw := httptest.NewRecorder()
 	h.ServeHTTP(tw, tr)
 	if tw.Code != http.StatusBadRequest || decode(t, tw)["error"] != "invalid_grant" {
-		t.Errorf("code redeemed after losing remote access: %d %s", tw.Code, tw.Body)
+		t.Errorf("code redeemed after the login was taken off: %d %s", tw.Code, tw.Body)
 	}
 	r := httptest.NewRequest(http.MethodPost, mcpURL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
 	r.Header.Set("Content-Type", "application/json")
@@ -659,7 +651,7 @@ func TestAccess(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusUnauthorized {
-		t.Errorf("after losing remote access: %d", w.Code)
+		t.Errorf("after the login was taken off: %d", w.Code)
 	}
 	var by string
 	e.rw.QueryRow(`SELECT revoked_by FROM oauth_grants ORDER BY id DESC LIMIT 1`).Scan(&by)
@@ -670,7 +662,7 @@ func TestAccess(t *testing.T) {
 
 func TestPublicHandlerServesNothingElse(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	for _, p := range []string{"/", "/settings", "/entries/1", "/healthz", "/oauth/authorize", "/static/app.css",
 		"/library", "/export/json", "/mcp/", "/.well-known/openid-configuration"} {
 		for _, m := range []string{http.MethodGet, http.MethodPost} {
@@ -728,7 +720,7 @@ func TestPublicHandlerServesNothingElse(t *testing.T) {
 
 func TestRateLimits(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex, robin}, Limits{
+	e := newEnv(t, Limits{
 		PerGrant: 3, PerUser: 4, UserConcurrency: 1, Concurrency: 2, Wait: 50 * time.Millisecond,
 		Token: 100, Register: 2, FailedAuth: 2,
 	})
@@ -813,7 +805,7 @@ func TestSlots(t *testing.T) {
 // A request that differs in any is refused, and the code is spent.
 func TestCodeExchangeRefusals(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	e.clientID = e.register()
 	other := e.register()
 	short := strings.Repeat("a", 42) // one under RFC 7636's minimum
@@ -855,7 +847,7 @@ func TestCodeExchangeRefusals(t *testing.T) {
 // code.
 func TestAuthorizeStateTooLong(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	e.clientID = e.register()
 	_, challenge := pkce()
 	q := e.authQuery(e.clientID, challenge)
@@ -872,7 +864,7 @@ func TestAuthorizeStateTooLong(t *testing.T) {
 // seen in Settings, and gone when revoked or when its time is up.
 func TestTokens(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, []string{alex}, Limits{})
+	e := newEnv(t, Limits{})
 	page := func(path string) string {
 		t.Helper()
 		w := e.appReq(alex, http.MethodGet, path, nil, "same-origin")
@@ -944,8 +936,8 @@ func TestTokens(t *testing.T) {
 	if w := e.appReq(alex, http.MethodGet, second, nil, "same-origin"); w.Code != http.StatusNotFound {
 		t.Errorf("a revoked token's page: %d", w.Code)
 	}
-	// A login without remote access makes none.
-	if w := e.appReq(robin, http.MethodGet, "/settings/tokens/new", nil, "same-origin"); w.Code != http.StatusNotFound {
-		t.Errorf("new token without remote access: %d", w.Code)
+	// Every login the app allows can make one.
+	if w := e.appReq(robin, http.MethodGet, "/settings/tokens/new", nil, "same-origin"); w.Code != http.StatusOK {
+		t.Errorf("new token as another user: %d", w.Code)
 	}
 }

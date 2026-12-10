@@ -45,7 +45,6 @@ func TestRemoteMCPConnection(t *testing.T) {
 		"BUTACA_MCP_ADDR=unix:"+sock,
 		"BUTACA_MCP_URL="+mcpURL,
 		"BUTACA_APP_URL=https://butaca.example.ts.net",
-		"BUTACA_MCP_LOGINS="+login,
 		"BUTACA_MCP_REDIRECT_URIS="+redirect,
 	))
 	// The public listener: what the Funnel sidecar would proxy to.

@@ -70,18 +70,17 @@ func TestMcpCmd(t *testing.T) {
 
 func TestLoadConfigRemoteMCP(t *testing.T) {
 	env := map[string]string{
-		"BUTACA_ADDR":       "unix:/run/butaca/butaca.sock",
-		"BUTACA_MCP_ADDR":   "unix:/run/butaca-mcp/mcp.sock",
-		"BUTACA_MCP_URL":    "https://butaca-mcp.example.ts.net",
-		"BUTACA_APP_URL":    "https://butaca.example.ts.net",
-		"BUTACA_MCP_LOGINS": "alex@example.com, ",
+		"BUTACA_ADDR":     "unix:/run/butaca/butaca.sock",
+		"BUTACA_MCP_ADDR": "unix:/run/butaca-mcp/mcp.sock",
+		"BUTACA_MCP_URL":  "https://butaca-mcp.example.ts.net",
+		"BUTACA_APP_URL":  "https://butaca.example.ts.net",
 	}
 	get := func(k string) string { return env[k] }
 	c, err := loadConfig(get)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.MCPLogins) != 1 || len(c.MCPRedirectURIs) != 1 || c.MCPRedirectURIs[0] != "https://claude.ai/api/mcp/auth_callback" {
+	if len(c.MCPRedirectURIs) != 1 || c.MCPRedirectURIs[0] != "https://claude.ai/api/mcp/auth_callback" {
 		t.Errorf("remote MCP config: %+v", c)
 	}
 	for k, v := range map[string]string{

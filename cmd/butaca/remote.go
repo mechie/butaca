@@ -33,13 +33,10 @@ func remoteSetup(ctx context.Context, cfg config, d *sql.DB, ids *pid.Codec, log
 	}
 	auth, err := oauth.New(oauth.Config{
 		DB: d, Issuer: cfg.MCPURL, AppURL: cfg.AppURL, RedirectURIs: cfg.MCPRedirectURIs,
-		AllowedLogins: cfg.AllowedLogins, MCPLogins: cfg.MCPLogins, Log: log,
+		AllowedLogins: cfg.AllowedLogins, Log: log,
 	})
 	if err != nil {
 		return nil, err
-	}
-	if !auth.AnyAccess() {
-		log.Warn("remote MCP is on but no login in BUTACA_MCP_LOGINS is also in BUTACA_ALLOWED_LOGINS: nobody can connect")
 	}
 	ro, err := db.OpenReadOnly(ctx, cfg.dbPath())
 	if err != nil {
