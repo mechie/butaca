@@ -7,6 +7,7 @@
 TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
 STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck
+ACTIONLINT = $(TOOL) actionlint
 
 # Rules off: G101 takes "pass" (a viewing pass) for a password, G104 flags
 # deferred Closes and ResponseWriter writes, G304 any file opened by name
@@ -31,21 +32,27 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz
+.PHONY: check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets live dist
 
 # The app module: what CI's test job runs.
 check: lint test vuln
 
-# Fuzzing: every Fuzz* test in turn, for FUZZTIME each (weekly in
-# .github/workflows/fuzz.yml). make test already runs their seeds and
-# every failing input saved under a package's testdata/fuzz/; commit those.
+# Fuzzing: every Fuzz* test in turn, for FUZZTIME each, or the one
+# FUZZ names as its folder/name (internal/fuzzy/FuzzParse). Nightly,
+# .github/workflows/fuzz.yml runs each target of fuzz-targets in its own
+# job. make test already runs their seeds and every failing input saved
+# under a package's testdata/fuzz/; commit those.
 FUZZTIME ?= 1m
-fuzz:
+FUZZ ?=
+fuzz-targets:
 	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal cmd | xargs -n1 dirname | sort -u); do \
-		for name in $$(grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6-); do \
-			echo "$$dir $$name"; \
-			go test ./$$dir -run '^$$' -fuzz "^$$name$$" -fuzztime $(FUZZTIME) || exit 1; \
-		done; \
+		grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6- | sed "s|^|$$dir/|"; \
+	done
+
+fuzz:
+	@$(MAKE) -s fuzz-targets | grep -x '$(if $(FUZZ),$(FUZZ),.*)' | while read -r target; do \
+		echo "$$target"; \
+		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime $(FUZZTIME) || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the
@@ -58,12 +65,32 @@ lint:
 	go vet ./...
 	$(STATICCHECK) ./...
 	$(GOSEC) ./...
+	$(ACTIONLINT)
 
 test:
 	go test $(RACE) ./...
 
 vuln:
 	$(GOVULNCHECK) ./...
+
+# The providers' real APIs (cmd/butaca/live_test.go), with their keys in
+# the environment; weekly in .github/workflows/live.yml.
+live:
+	go test -tags live -count=1 -run TestLive -v ./cmd/butaca
+
+# Release binaries for the image's platforms, archived with their
+# checksums into dist/: what CI attaches to a v* tag's release.
+VERSION ?= dev
+dist:
+	rm -rf dist && mkdir dist
+	for p in linux/amd64 linux/arm64; do \
+		dir=butaca_$(VERSION)_$$(echo $$p | tr / _); \
+		CGO_ENABLED=0 GOOS=$${p%/*} GOARCH=$${p#*/} go build -trimpath \
+			-ldflags='-s -w -X main.version=$(VERSION)' -o dist/$$dir/butaca ./cmd/butaca || exit 1; \
+		cp LICENSE README.md dist/$$dir/; \
+		tar -C dist -czf dist/$$dir.tar.gz $$dir || exit 1; \
+	done
+	cd dist && sha256sum *.tar.gz > SHA256SUMS
 
 # The browser tests (e2e/, its own module): what CI's e2e job runs.
 e2e: e2e-lint e2e-vuln e2e-test

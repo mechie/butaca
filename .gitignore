@@ -7,3 +7,4 @@ coverage/
 /cmd/butaca/butaca
 /cmd/butaca-demo/butaca-demo
 *.exe
+/dist/
