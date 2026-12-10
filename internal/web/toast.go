@@ -37,9 +37,8 @@ func (s *server) setToast(w http.ResponseWriter, t toast) {
 		v.Set("f", s.IDs.Encode(t.From))
 		v.Set("to", s.IDs.Encode(t.To))
 	}
-	// #nosec G124 -- what the page says next, not a credential; TLS ends at the tailnet proxy
 	http.SetCookie(w, &http.Cookie{Name: toastCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v.Encode())),
-		Path: "/", MaxAge: 60, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		Path: "/", MaxAge: 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
 // takeToast reads the toast left for this page and clears it. Only a
@@ -52,8 +51,7 @@ func (s *server) takeToast(w http.ResponseWriter, r *http.Request) *toast {
 	if m := r.Header.Get("Sec-Fetch-Mode"); m == "cors" || m == "same-origin" {
 		return nil
 	}
-	// #nosec G124 -- clears the cookie above
-	http.SetCookie(w, &http.Cookie{Name: toastCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: toastCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
 	if err != nil {
 		return nil

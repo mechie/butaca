@@ -410,7 +410,8 @@
     var link = document.querySelector("a[data-back]");
     if (link) {
       var from = JSON.parse(sessionStorage.getItem("back") || "null");
-      if (from) {
+      // Only a path on this site: "//host" would leave it.
+      if (from && /^\/(?![\/\\])/.test(from.url)) {
         link.href = from.url;
         link.querySelector("span").textContent = from.label;
         link.parentNode.hidden = false;

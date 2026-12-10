@@ -37,9 +37,8 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(q.Get("q"))
 	if typ != "" {
-		// #nosec G124 -- a UI preference, not a credential; TLS ends at the tailnet proxy
 		http.SetCookie(w, &http.Cookie{Name: addTypeCookie, Value: typ, Path: "/add", MaxAge: 365 * 24 * 3600,
-			HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 	} else if c, err := r.Cookie(addTypeCookie); err == nil && query == "" && slices.Contains(store.WorkTypes, c.Value) {
 		typ = c.Value
 	}

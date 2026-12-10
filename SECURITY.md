@@ -8,7 +8,8 @@ fixes. Update to it before reporting.
 ## Reporting a vulnerability
 
 Please don't open a public issue. Use GitHub's private reporting: the
-repository's **Security** tab, then **Report a vulnerability**. Include
+repository's **Security** tab, then **Report a vulnerability**
+(<https://github.com/mechie/butaca/security/advisories/new>). Include
 the version, what an attacker needs (a tailnet login, a login on the
 allow list, access to the host), the steps to reproduce, and what they
 gain.
