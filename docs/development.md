@@ -124,8 +124,8 @@ The demo site runs the app in the visitor's browser, on the demo library,
 from static files: GitHub Pages, on its own domain, since the app's links
 are root-absolute. `make site` writes it to `_site/`:
 - `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
-  `Build`) with its covers, the app's static files, `site/sw.js` and the
-  landing page (`site/index.html`, also `404.html`);
+  `Build`) with its covers, the app's static files, `site/sw.js`,
+  `site/fs.js` and the landing page (`site/index.html`, also `404.html`);
 - the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`.
 
 The service worker (`site/sw.js`) answers every request the static host
@@ -136,14 +136,25 @@ IndexedDB, under the schema version in `demo/meta.json`, so a new schema
 starts from the shipped library.
 
 The app answers one request at a time on the worker's only thread, so
-anything that can be a plain file (static files, covers, photos) must
-come from the static host, or pages wait behind it.
+anything that can be a plain file must not reach it, or pages wait
+behind it: static files come from the static host, covers and photos
+from the worker.
 
-There are no providers (Add searches only the library) and no jobs. `make
+The app's covers folder is `/covers` in an in-memory filesystem
+(`site/fs.js`, the Node-style `fs` Go's `syscall/js` calls): what the app
+writes there is kept in IndexedDB beside the library, and a shipped
+cover is fetched from the static host the first time the app opens it.
+A filesystem call Go makes that `fs.js` lacks fails as "not implemented
+on js".
+
+Providers that need no key run, from the visitor's browser and with no
+User-Agent of the app's own (Open Library refuses one set by a page),
+and so does the job runner; the library is kept after each job too. `make
 site-test` (`e2e/site`, behind the `site` build tag) serves `_site/` as
-Pages does and drives it in Chrome. `make lint` vets the `js` build, and
-`.github/workflows/site.yml` builds, tests and deploys the site on each
-`v*` tag or by hand.
+Pages does and drives it in Chrome; with `-tags site,live`, `TestSiteLive`
+adds a book and an anime from the real APIs. `make lint` vets the `js`
+build, and `.github/workflows/site.yml` builds, tests and deploys the
+site on each `v*` tag or by hand.
 
 ## Migrations
 

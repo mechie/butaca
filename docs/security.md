@@ -55,7 +55,8 @@ and `internal/demosite` sets the identity header itself. That is only
 safe because nothing is behind it: no server, no other users, and only
 the invented demo library, kept in that browser. `demosite` must never be
 wired into `cmd/butaca`. The app's cross-origin protection still checks
-each request against the page's own host.
+each request against the page's own host. Only providers that need no
+key run there: the site is public, so a key built into it would be too.
 
 ## Between users
 

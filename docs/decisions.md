@@ -656,10 +656,15 @@ filter.
   memory, so the demo is the app itself on GitHub Pages, with no server.
   Rejected: a crawled static copy (forms, search and Undo dead); a hosted
   demo server (a public server to run and keep safe).
-- **No providers**: Add says each one "isn't set up on this server", as
-  for a self-hoster without keys. Rejected: stubs that answer nothing,
-  which would claim a provider found no results; canned providers, more
-  to keep for little.
+- **Only the providers that need no key** (Open Library, AniList), called
+  from the visitor's browser with its own User-Agent and IP, with the job
+  runner that follows up on what they add; Add says the others "aren't
+  set up on this server", as for a self-hoster without keys. Rejected:
+  keyed providers (the keys would ship with the site); stubs that answer
+  nothing, which would claim a provider found no results.
+- **Covers are files in memory**: the worker gives the app a filesystem
+  for its covers folder (`site/fs.js`) and keeps what it writes in
+  IndexedDB beside the library.
 - **Edits stay in the visitor's browser**, in IndexedDB under the schema
   version; a new schema starts from the shipped library. No reset.
 - **The worker gives the app what a worker hides**: it keeps the app's
@@ -667,7 +672,7 @@ filter.
   whole URL (cross-origin protection checks the real host).
 - **Plain files skip the app**: it answers one request at a time on one
   thread, so a page of cover 404s rendered by the app once kept the next
-  page waiting over a second.
+  page waiting over a second. The worker serves covers itself.
 - **Its own domain**: the app's links are root-absolute, and a project
   page under `/butaca/` would need a base path in every template.
 - **Built on release tags or by hand**, not on every push: `make lint`
