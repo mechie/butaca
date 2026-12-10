@@ -1,113 +1,81 @@
 # Self-hosting
 
-How to run, configure, update and back up Butaca. For a first install,
-the [quickstart](quickstart.md) is shorter; this is the reference.
+How to run, configure, update and backup Butaca.
+For a first install, see the [quickstart](quickstart.md).
 
 ## Commands
 
 ```
-butaca serve        run the app (applies pending migrations first)
-butaca sql QUERY    run one read-only query and print the rows
-butaca mcp          serve the library read-only to an MCP client (over stdio)
-butaca snapshot     write a verified snapshot to the backup folder, prune old ones
-butaca restore FILE replace the database with a snapshot (app must be stopped)
+butaca serve                               run the app (applies pending migrations first)
+butaca sql QUERY                           run one read-only query and print the rows
+butaca mcp                                 serve the library read-only to an MCP client (MCP over stdio)
+butaca snapshot                            write a verified snapshot to the backup folder, prune old ones
+butaca restore FILE                        replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
 butaca import antennapod -login L BACKUP   import L's podcast history (-plan previews)
-butaca version      print the version
+butaca version                             print the version
+butaca help                                list every command, flag, and environment variable
+butaca <command> -h                        explain <command>
 ```
-
-`butaca help` lists every command, flag and environment variable, and
-`butaca <command> -h` explains one command. In the container, run them
-with `docker exec butaca butaca ...`. `sql` and `mcp` are described in
-[assistants.md](assistants.md).
 
 ## Configuration
 
-Butaca reads environment variables. Keep secrets (provider keys) in an
-env file outside any repository. Covers, downloaded or uploaded, go in
-`covers/` inside `BUTACA_DATA_DIR`, shrunk to a 400 px wide JPEG (at
-most 800 px tall) and a 160×240 thumbnail; people's photos go there too,
-as 320 px squares.
+Butaca uses environment variables for configuration.
 
-| Variable | Default | |
+The main variables:
+
+| Variable | Default | Notes |
 | --- | --- | --- |
-| `BUTACA_ALLOWED_LOGINS` | (none) | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
-| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`. |
+| `BUTACA_ALLOWED_LOGINS` |  | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
+| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db` and any images Butaca stores (covers, portraits). |
 | `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
-| `BUTACA_ADDR` | `127.0.0.1:8080`; in the image, `unix:/run/butaca/butaca.sock` | `unix:/path` for a Unix socket (as in the Compose setup), or `host:port`. Anything that can connect can claim to be any login, so Butaca refuses a TCP address other than loopback. |
+| `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
 | `TZ` | UTC | Time zone for snapshot names, the snapshot schedule, and the dates the AntennaPod import reads. |
-| `BUTACA_CONTACT` | (none) | An email address to put in the User-Agent sent to providers; Open Library allows more requests with one. |
-| `TMDB_READ_ACCESS_TOKEN` | (none) | TMDB v4 read access token; turns on movie and show search. |
-| `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; data that couldn't be refreshed in time is dropped (the provider data and cover, never your entries). **TMDB's terms allow at most 6 months, so a value above about 180, or `0` (no limit), breaks them.** |
-| `HARDCOVER_API_KEY` | (none) | Hardcover token; turns on book search there. Open Library (books) and AniList (manga, anime) need no key and are always on. |
-| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | (none) | Twitch application credentials; turn on game search on IGDB. |
-| `COMICVINE_API_KEY` | (none) | Turns on comics search on ComicVine. |
-| `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` | (none) | Turn on podcast search on Podcast Index. |
-| `BGG_TOKEN` | (none) | BoardGameGeek application token (boardgamegeek.com/applications); turns on board game search. |
-| `STEAM_API_KEY` | (none) | Steam Web API key; turns on the Steam sync. Each user then sets their SteamID64 in Settings, and their profile's game details must be public. With IGDB configured, owned games are matched to IGDB by Steam app ID. |
-| `BUTACA_MCP_ADDR` | (off) | `unix:/path` of remote MCP's public socket; turns remote MCP on. A socket only, never a port. |
-| `BUTACA_MCP_URL` | (none) | Remote MCP's public origin, `https://<mcp node>.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
-| `BUTACA_APP_URL` | (none) | The app's tailnet origin, `https://<app node>.<tailnet>.ts.net`, where users give consent. Required with `BUTACA_MCP_ADDR`; must differ from `BUTACA_MCP_URL`. |
-| `BUTACA_MCP_LOGINS` | (none) | Comma-separated logins that may connect remotely; each must also be in `BUTACA_ALLOWED_LOGINS`. Empty: nobody. |
-| `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callbacks that hosted assistants may register ([assistants.md](assistants.md#assistants-on-the-phone-remote-mcp) lists them). Loopback ones (`http://127.0.0.1:<any port>/…`) are always allowed. |
+| `BUTACA_CONTACT` |  | An email address to put in the User-Agent sent to providers. Open Library allows more requests with one. |
+| `TMDB_READ_ACCESS_TOKEN` |  | TMDB v4 read access token. Enables movie and show search via TMDB. |
+| `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; metadata that isn't refreshed in time is deleted. **TMDB's terms allow at most 6 months, so a value above about 180, or 0 (no limit), breaks them.** |
+| `HARDCOVER_API_KEY` |  | Hardcover token. Enables book search via Hardcover. |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` |  | Twitch application credentials. Enables game search via IGDB. |
+| `COMICVINE_API_KEY` |  | ComicVine API key. Enables comics search via ComicVine. |
+| `PODCASTINDEX_API_KEY`, `PODCASTINDEX_API_SECRET` |  | PodcastIndex API key. Enables podcast search via Podcast Index. |
+| `BGG_TOKEN` |  | BoardGameGeek application token. Enables board game search via BGG. |
+| `STEAM_API_KEY` |  | Steam API key. Enables Steam sync for users that set their SteamID. |
+| `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
+| `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
+| `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
+| `BUTACA_MCP_LOGINS` |  | Comma-separated logins that may connect remotely. Each must also be in `BUTACA_ALLOWED_LOGINS`. |
+`https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#assistants-on-the-phone-remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
 
-A type with no provider configured is still tracked; you add its titles
-by hand. `butaca help` lists the rest: `BUTACA_LOG_LEVEL`,
-`BUTACA_INSECURE_TCP`, and the provider addresses that only tests change.
+Additional variables that are seldom used, or only for testing,
+can be listed using the `butaca help` command.
 
 ## Deploying
 
-Butaca trusts Tailscale to say who each request is from, so it must be
-reachable only through Tailscale Serve. The Compose setup does that with
-a Tailscale sidecar container, a node of its own on your tailnet, which
-proxies to Butaca over a Unix socket; [security.md](security.md) explains
-why.
+Butaca uses Tailscale as its authentication layer,
+so it must only be reachable through Tailscale Serve.
+The default Docker Compose setup does this with a tagged Tailscale sidecar container,
+which proxies traffic to and from Butaca over a unix socket.
 
-Pull the image (`ghcr.io/mechie/butaca`, published from `v*` tags) or
-build it (`docker build -t butaca:<version> --build-arg
-VERSION=<version> .`), then add both services from
-[`compose.example.yml`](../compose.example.yml) to your stack:
+Pull the image (`ghcr.io/mechie/butaca`, published from `v*` tags)
+or build it (`docker build --tag butaca:<version> --build-arg VERSION=<version> .` from the repo),
+then add both services from [`compose.example.yml`](../compose.example.yml) to your stack:
 
-1. In the Tailscale admin console, turn on MagicDNS and HTTPS
-   Certificates (DNS page), add a tag such as `tag:butaca` to
-   `tagOwners`, and create an auth key with that tag. Tagged nodes don't
-   expire. Requests from your own devices still carry your login; only
-   requests from tagged devices don't.
-2. Put `TS_AUTHKEY=<key>` in `butaca/tailscale.env` next to the compose
-   file, and copy [`deploy/tailscale/serve.json`](../deploy/tailscale/serve.json)
-   into `butaca/serve/`.
-3. Run `docker compose up -d butaca butaca-ts`. The sidecar registers as
-   `https://<hostname>.<tailnet>.ts.net` and fetches its certificate. It
-   keeps its state in the `butaca-ts-state` volume and uses the key only
-   once, so you can then revoke the key and empty the env file.
-
-If you don't know your login, leave `BUTACA_ALLOWED_LOGINS` empty, open
-the URL from a tailnet device, and copy the login from the `refused login
-not in BUTACA_ALLOWED_LOGINS` line in `docker logs butaca`.
+1. In the [Tailscale admin console](https://login.tailscale.com/admin),
+   turn on MagicDNS and HTTPS Certificates,
+   add a tag such as `tag:butaca` to `tagOwners`,
+   and create a one-use auth key with that tag.
+1. Put `TS_AUTHKEY=<key>` in `butaca/tailscale.env` next to the compose file,
+   and copy [`deploy/tailscale/serve.json`](../deploy/tailscale/serve.json) into `butaca/serve/`.
+1. Run `docker compose up --detach butaca butaca-ts`.
+   The sidecar registers as `https://<hostname>.<tailnet>.ts.net` and fetches its certificate.
+   It keeps its state in the `butaca-ts-state` volume and uses the key only once.
 
 ### Letting other people in
 
-Share the app's node with them rather than inviting them to your
-tailnet: admin console → Machines → `butaca` → Share, with a single-use
-invite. Whoever accepts can reach that machine and nothing else of
-yours, and it can't connect to their devices. Add their login to
-`BUTACA_ALLOWED_LOGINS` from the refused-login log line, as above: it's
-the account they accepted the invite with, which may not be the address
-you sent it to.
-
-A tailnet *member* can reach whatever the access policy lets `*` reach;
-with the default allow-all rule, that's every machine on the tailnet,
-including the host's other services. If you keep that rule, narrow it to
-your own devices (`autogroup:member`, since `*` includes shared users
-too) and allow shared users only the app's port:
-
-```json
-"grants": [
-  {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
-  {"src": ["autogroup:shared"], "dst": ["*"], "ip": ["443"]}
-]
-```
+Anyone else on your tailnet,
+or that has the `butaca` node shared with them,
+can be given access to Butaca by setting their username in `BUTACA_ALLOWED_LOGINS`.
 
 ### Remote MCP (optional)
 

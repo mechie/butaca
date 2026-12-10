@@ -1,109 +1,101 @@
 # Quickstart
 
-The shortest path from nothing to Butaca on your phone, with Docker
-Compose and Tailscale. [Self-hosting](self-hosting.md) explains each
-piece and the options this skips.
+Quick guide for getting Butaca up and running.
+For full details and all options this skips,
+see [Self-hosting](self-hosting.md).
 
-You need a machine that stays on, with Docker and Docker Compose, and a
-Tailscale account with the Tailscale app signed in on your phone.
+## Requirements
 
-## 1. Prepare the tailnet
+- The machine that will serve Butaca, with Docker and Docker Compose
+- a Tailscale account (free, [tailscale.com](https://login.tailscale.com/start))
+- a TMDB account (free, [themoviedb.org](https://www.themoviedb.org/signup))
+
+## Configure the tailnet
 
 In the [Tailscale admin console](https://login.tailscale.com/admin):
 
-1. **DNS**: turn on MagicDNS and HTTPS Certificates, and note your
-   tailnet name (`example.ts.net` below).
-2. **Access controls**: add a tag for the server to `tagOwners`:
+1. **DNS**: turn on MagicDNS and HTTPS Certificates,
+   and grab your tailnet name (`example.ts.net` below).
+
+1. **Access controls**: add a tag for Butaca to `tagOwners`:
 
    ```json
-   "tagOwners": {"tag:butaca": ["autogroup:admin"]}
+   "tagOwners": { "tag:butaca": [ "autogroup:admin" ] }
    ```
 
-   A tagged node doesn't expire when your own sign-in does.
-3. **Settings → Keys**: generate an auth key with the tag `tag:butaca`.
-   Leave the page open; you'll paste the key in step 3.
+1. **Settings > Keys**: generate a one-use auth key with the tag `tag:butaca`.
 
-## 2. Get the files
+## Get Butaca's config files
 
 In an empty folder on the server:
 
-```bash
-mkdir -p butaca/serve backups
-curl -fsSLo compose.yml https://raw.githubusercontent.com/mechie/butaca/main/compose.example.yml
-curl -fsSLo butaca/serve/serve.json https://raw.githubusercontent.com/mechie/butaca/main/deploy/tailscale/serve.json
+```sh
+mkdir --parents butaca/serve backups
+curl --fail --silent --show-error --location --output compose.yml \
+  https://raw.githubusercontent.com/mechie/butaca/main/compose.example.yml
+curl --fail --silent --show-error --location --output butaca/serve/serve.json \
+  https://raw.githubusercontent.com/mechie/butaca/main/deploy/tailscale/serve.json
 ```
 
-On Linux, Butaca's container user (uid 65532) needs to own the backups
-folder:
+On Linux, Butaca's container user (65532, standard distroless nonroot user) needs to own the backups folder:
 
-```bash
+```sh
 sudo chown 65532:65532 backups
 ```
 
-## 3. Add your keys
+## Add your keys
 
-The Tailscale auth key, for the sidecar that puts Butaca on your tailnet:
+Write the Tailscale auth key from earlier, so Butaca can join your tailnet:
 
-```bash
+```sh
 echo 'TS_AUTHKEY=tskey-auth-...' > butaca/tailscale.env
+chmod 600 butaca/tailscale.env
 ```
 
-A TMDB key, for movies and shows. Create a free account on
-[themoviedb.org](https://www.themoviedb.org/signup), then go to Settings
-→ API, request a developer key, and copy the **API Read Access Token**
-(the long one):
+On TMDB, go to `Settings > API`, request a developer key, and grab the **API Read Access Token** (the long one):
 
-```bash
+```sh
 echo 'TMDB_READ_ACCESS_TOKEN=eyJ...' > butaca/.env
-chmod 600 butaca/.env butaca/tailscale.env
+chmod 600 butaca/.env
 ```
 
-Books, anime and manga work without any key. Other providers can be
-added later ([Configuration](self-hosting.md#configuration)).
+Books, anime, and manga work without any keys. Other providers can be
+added later (see [Configuration](self-hosting.md#configuration)).
 
-## 4. Fill in compose.yml
+## Set up compose.yml
 
 Replace the three placeholders in the `butaca` service:
 
-- `TZ`: your time zone, such as `Europe/Madrid`.
-- `BUTACA_ALLOWED_LOGINS`: your Tailscale login, as the admin console
-  shows it at the top right (usually your email address, or
-  `name@github` if you signed in with GitHub).
+- `TZ`: your time zone, such as `America/New_York`.
+- `BUTACA_ALLOWED_LOGINS`: your Tailscale username (usually your email address,
+  or `name@github` if you signed in with GitHub).
 - `<backups dir>`: `./backups`.
 
-## 5. Start it
+## Start Butaca
 
-```bash
-docker compose up -d
+```sh
+docker compose up --detach
 ```
 
-The sidecar joins your tailnet as a machine called `butaca`. Open
-`https://butaca.example.ts.net` on your phone, with your own tailnet
-name; the first load can take a few seconds while the certificate is
-issued.
+Shortly, you should see a new machine on your tailnet called `butaca`.
+Open `https://butaca.example.ts.net` on any other device
+(e.g. smartphone, laptop) while on the tailnet.
+The first load will be slow due to certs being issued.
 
-If you get a 403, the login didn't match. Butaca logs the one it saw:
+Once Butaca is up and running, you can delete `butaca/tailscale.env`.
 
-```bash
+### 403 errors
+
+If you get a 403 then the username didn't match, check the logs:
+
+```sh
 docker compose logs butaca | grep 'refused login'
 ```
 
-Copy it into `BUTACA_ALLOWED_LOGINS` and run `docker compose up -d`
-again.
+Copy the username into `BUTACA_ALLOWED_LOGINS`
+and run `docker compose up --detach` again.
 
-## 6. Install it on your phone
+### Install it on your phone
 
-- **Android** (Chrome): menu → **Add to home screen** → **Install**.
-- **iPhone** (Safari): Share → **Add to Home Screen**.
-
-## 7. Tidy up
-
-The sidecar keeps its identity in a Docker volume, so it won't need the
-auth key again. Revoke the key in the admin console and empty
-`butaca/tailscale.env`.
-
-## Next
-
-- Let someone else in: [Letting other people in](self-hosting.md#letting-other-people-in).
-- Check where snapshots go and how to restore one: [Backups](self-hosting.md#backups).
-- Ask an AI assistant about your library: [AI assistants](assistants.md).
+- Android (Chrome): menu > **Add to home screen** > **Install**.
+- iOS (Safari): Share > **Add to Home Screen**.

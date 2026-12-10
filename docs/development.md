@@ -1,7 +1,7 @@
 # Development
 
-You need Go 1.27, `git` and `make`. No CGO, no Node, no frontend build
-step. The check tools (staticcheck, gosec, govulncheck) are pinned in
+You need the project's version of Go, `git` and `make`.
+The check tools (staticcheck, gosec, govulncheck) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
