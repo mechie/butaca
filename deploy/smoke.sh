@@ -1,5 +1,5 @@
 #!/bin/sh
-# Smoke test of a built image, as the README deploys and restores it:
+# Smoke test of a built image, as docs/self-hosting.md deploys and restores it:
 # fresh named volumes, the image's own user, socket and healthcheck. CI's
 # image job runs it on every build; by hand: sh deploy/smoke.sh IMAGE.
 set -eu
@@ -52,7 +52,7 @@ case "$snap" in /backups/butaca-*.sqlite3) ;; *) fail "snapshot: $snap" ;; esac
 docker stop -t 20 "$name" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ] || fail "exit code $(docker inspect -f '{{.State.ExitCode}}' "$name") after SIGTERM"
 
-# Restore with a one-off container on the same volumes, as the README
+# Restore with a one-off container on the same volumes, as docs/self-hosting.md
 # says, then start again on the restored database.
 # shellcheck disable=SC2086
 docker run --rm $vols "$image" restore "$(basename "$snap")" || fail "restore"

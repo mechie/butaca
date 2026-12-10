@@ -46,7 +46,7 @@ var upgradeLogins = []string{"alex@example.com", "robin@example.com"}
 // are relative to it.
 var upgradeNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 
-// upgradeChanges are the changes a later migration makes on purpose to
+// upgradeChanges are the changes a later migration makes to
 // rows an older fixture's export holds, keyed "vNNNN table.column" (the
 // fixture's version) or "vNNNN table" (whole rows gone), with why.
 var upgradeChanges = map[string]string{
@@ -277,7 +277,7 @@ func rowCounts(t *testing.T, d *sql.DB) map[string]int {
 }
 
 // userExport is the user's export, without the header (its time and
-// schema version change by design).
+// schema version change).
 func userExport(t *testing.T, d *sql.DB, login string) json.RawMessage {
 	t.Helper()
 	id, err := export.UserID(t.Context(), d, login)

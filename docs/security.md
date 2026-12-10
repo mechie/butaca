@@ -1,0 +1,83 @@
+# Security model
+
+How Butaca decides who a request is from, what each user can see, and
+what is exposed. To report a vulnerability, see
+[SECURITY.md](../SECURITY.md).
+
+## Identity
+
+Butaca has no passwords or sessions of its own. Tailscale Serve adds a
+`Tailscale-User-Login` header to each request (and strips it from what
+clients send), and Butaca answers only logins listed in
+`BUTACA_ALLOWED_LOGINS`; anything else gets 403.
+
+That is only safe if nothing but Serve can reach the app, so:
+
+- Serve runs in a Tailscale sidecar container that is its own tailnet
+  node, and talks to Butaca over a Unix socket in a volume only the two
+  containers mount.
+- Butaca listens on no TCP port and publishes none, so other containers
+  and processes on the host have nothing to connect to. What you still
+  trust is the Docker engine and anyone who can run `docker` on the
+  host.
+- Don't replace this with a published loopback port and Serve on the
+  host: on Docker Desktop every container can reach those
+  ([decisions.md](decisions.md#identity-from-serve-through-a-sidecar-and-a-socket-2026-10-23-2026-10-31)).
+
+`/healthz` needs no identity, since the container's healthcheck calls
+it, and says only whether the database answers. It is reachable from the
+tailnet.
+
+## The container
+
+It runs as a non-root user with a read-only root filesystem, no
+capabilities, and a network of its own; the sidecars share only their
+socket's volume with it (`compose.example.yml`). Logs are rotated:
+Docker keeps them forever by default, and with remote MCP on, anyone on
+the internet can add lines to them.
+
+## In the browser
+
+- Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
+- Every response has a strict same-origin Content-Security-Policy and
+  `Cross-Origin-Resource-Policy: same-origin`, so other sites can't load
+  anything from it, not even an image.
+- Notes go through Butaca's own Markdown renderer (`internal/markdown`).
+  The note's text is always escaped and raw HTML shows as typed; the only
+  tags are the renderer's own, and links go only to http(s) URLs with a
+  host and no credentials. A fuzz test checks the output against that
+  list.
+
+## Between users
+
+Each user's queries are scoped to their login, and so is what hangs off
+the shared catalog of works:
+
+- A work's history shows only your own edits, and provider changes since
+  you added it.
+- Covers and shared collections reach only users who have the work.
+- IDs in URLs, forms and remote MCP are opaque (`internal/pid`), so they
+  don't reveal how many rows other users have added.
+
+Two things are shared:
+
+- Provider responses are cached for everyone (searches for 7 days), so a
+  search that answers instantly was made recently by someone.
+- Deleting an entry removes it from your library but not from the
+  catalog, though no one without that work can see it.
+
+`butaca sql` and local `butaca mcp` read the whole database file. They
+are for whoever runs the server.
+
+## Logs
+
+Logs record the login, method, path and status, and never other
+headers, query strings or environment values.
+
+## Remote MCP
+
+When turned on, remote MCP is the only public surface: a second socket,
+published by a second sidecar node that alone has Funnel. It answers
+`/mcp` and the OAuth routes and returns 404 for everything else. Only a
+bearer token counts there, and users give consent on the tailnet.
+[research/mcp.md](research/mcp.md) has the design and threat model.

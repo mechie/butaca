@@ -1,25 +1,60 @@
 # Development
 
-Go 1.27 and `make`. No CGO, no Node, no frontend build step.
+You need the project's version of Go, `git` and `make`.
+The check tools (staticcheck, gosec, govulncheck) are pinned in
+`tools/go.mod` and built by `go tool` on first use, so there is nothing
+else to install.
+
+```
+git clone https://github.com/mechie/butaca && cd butaca
+make check   # should pass on a fresh clone
+make demo    # the app on an invented library at http://127.0.0.1:8080
+```
+
+`make demo` needs no provider keys and no Tailscale: a small proxy signs
+you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
 
 ```
 make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
-make demo    # the app on an invented sample library, at http://127.0.0.1:8080
 make qa      # screenshots of every page, in four setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m)
 ```
 
-Before a PR, `make check`, and `make e2e` too for UI changes: CI runs the
-same targets. The `Makefile` has the commands and `tools/go.mod` the
-tool versions. Plain `go test ./...` is fine while working; `make test`
-adds the race detector, bar the packages the Makefile names and says
-why. govulncheck also runs daily on its own
-(`.github/workflows/security.yml`), `make fuzz` weekly (`fuzz.yml`) over
-the parsers of outside input (`Fuzz*` tests; a failing input lands in the
-package's `testdata/fuzz/`, to commit with the fix), and Dependabot
-watches Go modules, Actions and images; see `SECURITY.md`.
+Plain `go test ./...` is fine while working; `make test` adds the race
+detector, bar the packages the `Makefile` names and says why.
+
+## What CI checks
+
+On every pull request and push to `main`
+(`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
+the Docker image that `deploy/smoke.sh` then starts, snapshots, restores
+and restarts. The commands live in the `Makefile`, so a local `make
+check` and `make e2e` run what CI runs. govulncheck also runs daily
+(`security.yml`) and `make fuzz` weekly (`fuzz.yml`) over the parsers
+of outside input (`Fuzz*` tests; a failing input lands in the package's
+`testdata/fuzz/`, to commit with the fix). Dependabot watches Go
+modules, Actions and images; see `SECURITY.md` for reporting a
+vulnerability.
+
+## Contributing
+
+Open an issue before a large change, so we can agree on the approach.
+Then send a pull request from a branch, with commits in
+[Conventional Commits](https://www.conventionalcommits.org/) form
+(`fix(web): …`, `feat(store): …`). A PR needs:
+
+- `make check` passing, and `make e2e` too when it touches the UI.
+- Tests for what it changes; a new core UI flow gets an e2e test.
+- The docs it makes stale fixed: [`decisions.md`](decisions.md) before
+  re-deciding anything, [`schema.md`](schema.md) with any migration.
+- A new migration with an upgrade fixture, a new route with a line in
+  `sweepRoutes`, new UI text in both i18n catalogs, and new features
+  shown in the demo library. `CLAUDE.md` at the repo root lists these
+  and the other rules that are easy to break; read it before a first PR.
+- No personal data in code, fixtures or PR text: use invented names
+  and placeholders (`<host>`, `example.ts.net`).
 
 ## Tests
 
@@ -36,7 +71,8 @@ it on scratch data, and tap through the core flows in headless Chrome at
 phone size. `make e2e` runs `e2e/getchrome.sh`, which fetches the pinned
 Chrome for Testing headless shell that CI uses too (version and checksum
 at the script's top), plus any missing libraries, into
-`~/.cache/butaca-e2e` (no root). The tests use `BUTACA_E2E_CHROME`, else
+`~/.cache/butaca-e2e` (no root; Linux x86-64 only, so elsewhere point
+`BUTACA_E2E_CHROME` at a Chrome and run `cd e2e && go test ./...`). The tests use `BUTACA_E2E_CHROME`, else
 that copy, else Chrome or Chromium on `PATH`, and skip when none is found
 (CI fails instead). Chrome runs sandboxed unless `CI` or
 `BUTACA_E2E_NO_SANDBOX=1` is set. A failing test saves a screenshot and
@@ -59,7 +95,7 @@ there, follows links until it has reached every GET route in
 each kind once: a fold of the same shape (its elements, fields and what's
 checked, not its text) on another page of the same route, such as the
 sheets of every entry like the first, stays shut, and so do the header's
-menus after the first page. It asks for reduced motion, so nothing
+menus after the first page. It runs with reduced motion, so nothing
 slides. It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
 and tours a second, empty library and the 403, 404 and 500 pages. It fails on
 errors, sideways scrolling, unlabelled fields, images without alt text,
@@ -97,8 +133,8 @@ and the Dockerfile sets it from its `VERSION` build argument
 (`butaca version` prints it).
 
 1. On `main` with CI green, update the image tag the examples name
-   (`compose.example.yml`, and the README's "use X or later" notes if the
-   release matters to them), and commit it.
+   (`compose.example.yml`, and any "use X or later" notes in the docs if
+   the release matters to them), and commit it.
 2. Tag and push: `git tag v<version> && git push origin v<version>`.
 3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
    `publish` job then pushes a `linux/amd64,linux/arm64` image to

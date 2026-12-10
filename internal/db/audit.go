@@ -54,7 +54,7 @@ var auditEntries = map[string]string{
 	"year_ranks":      "X.entry_id",
 }
 
-// unaudited tables are deliberately left out of change_log. A test fails
+// unaudited tables are left out of change_log. A test fails
 // on any table in neither list, so each new table gets a decision.
 var unaudited = map[string]bool{
 	"schema_migrations": true,

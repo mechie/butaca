@@ -1,8 +1,8 @@
 # Metadata providers: limits, auth, terms
 
 Each section gives the published rules first, then the
-budget Butaca uses. The budgets sit well under the published ceilings on
-purpose: nothing Butaca does is urgent, and a bulk job (matching an
+budget Butaca uses. The budgets sit well under the published ceilings:
+nothing Butaca does is urgent, and a bulk job (matching an
 import) takes minutes at these rates, as a background job.
 
 ## Summary
@@ -57,7 +57,7 @@ links, no API use. Beyond that:
 | TMDB | An approved logo, unmodified, less prominent than the app's own mark, plus the notice "This product uses the TMDB API but is not endorsed or certified by TMDB." in an About/Credits section ([FAQ](https://developer.themoviedb.org/docs/faq), [logos](https://www.themoviedb.org/about/logos-attribution)) | The "alt short" logo (`static/brands/tmdb.svg`, as downloaded) at text height next to the notice |
 | ComicVine | "On any page you use our data, please link back to us"; don't use the ComicVine name to promote your work ([API page](https://comicvine.gamespot.com/api/)) | The link on every ComicVine work's page; no logo |
 | Open Library | A courtesy link back "is appreciated" ([covers API](https://openlibrary.org/dev/docs/api/covers)) | The link on each work's page |
-| Podcast Index | Show the attributions its API docs ask for (none found); a license to show its brand features to promote that you use the API; no implied endorsement ([terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md), §7) | Name and link (its logo is allowed, not asked for: a lone icon misaligned the list) |
+| Podcast Index | Show the attributions its API docs ask for (none found); a license to show its brand features to promote that you use the API; no implied endorsement ([terms](https://github.com/Podcastindex-org/legal/blob/main/TermsOfService.md), §7) | Name and link (its logo is allowed, not required) |
 | IGDB | User-facing attribution only for commercial partners ([docs](https://api-docs.igdb.com/)); Twitch's brand rules otherwise | Name and link |
 | AniList | Naming guidelines only: an app with "AniList" in its name must say it's unofficial ([terms](https://docs.anilist.co/guide/terms-of-use)) | Name and link |
 | Hardcover | Nothing published | Name and link |
@@ -386,4 +386,4 @@ Checked 2026-10-31: [User-Agent policy](https://foundation.wikimedia.org/wiki/Po
 | AniList | None: `title` is `romaji`/`english`/`native` (+ `synonyms`), descriptions in English |
 | ComicVine | None: English names, free-text `aliases` |
 | Podcast Index | None: titles as the feed publishes them, and its own `language` |
-| Wikidata / Viquipèdia (2026-10-31) | Labels and generated one-line descriptions (`rdfs:label`/`schema:description` with `lang ca`); a Catalan Wikipedia article (CC BY-SA) for ~29% of films, 6% of shows, 9% of anime, 5% of manga and board games, 3% of games and books (`prop=extracts&exintro&explaintext`, 20 pages a request) |
+| Wikidata / Viquipèdia (2026-10-31) | Labels and generated one-line descriptions (`rdfs:label`/`schema:description` with `lang ca`); a Catalan Wikipedia article (CC BY-SA) for a minority of works, films most often (`prop=extracts&exintro&explaintext`, 20 pages a request) |

@@ -1,7 +1,7 @@
 # Infrastructure research
 
-Researched 2026-10-23, deployment revised 2026-10-24. Target: Docker
-Desktop (WSL2) on Windows today, a Linux host later.
+Researched 2026-10-23 and 2026-10-24, for Docker on a Linux host or
+Docker Desktop (WSL2) on Windows.
 
 ## Deployment shape
 
@@ -22,7 +22,7 @@ the client sent**. Not set for traffic from tagged devices or Funnel; set
 for users a device has been shared with. Non-ASCII values may be RFC 2047
 encoded (the app decodes them).
 
-How the app uses them: the README's "Security model".
+How the app uses them: [security.md](../security.md).
 
 ## Docker Desktop and SQLite
 
@@ -35,40 +35,40 @@ How the app uses them: the README's "Security model".
   avoid shared/network filesystems for WAL because it relies on shared-memory
   locking.
 - So the live database and covers are in a **named volume**, and
-  snapshots go to a **bind-mounted host folder** (README, "Backups").
+  snapshots go to a **bind-mounted host folder**
+  ([self-hosting.md](../self-hosting.md#backups)).
 - A named volume lives inside Docker Desktop's VHDX. A host backup tool may
   copy that file, but a live VHDX copy is not a consistent backup. The
   snapshots are the backup.
 - `VACUUM INTO` output is in rollback-journal mode (`journal_mode=delete`,
-  verified in the spike), so stock `sqlite3` on the host opens a snapshot
+  verified), so stock `sqlite3` on the host opens a snapshot
   with no `-wal`/`-shm` files. Make sure the host's backup tool doesn't
   exclude `.sqlite3`.
 
 ## Go and the SQLite driver
 
-- `net/http.CrossOriginProtection` exists since Go 1.25. Verified in the
-  spike: same-origin POST allowed; cross-site and same-site-other-port POST
+- `net/http.CrossOriginProtection` exists since Go 1.25. Verified:
+  same-origin POST allowed; cross-site and same-site-other-port POST
   rejected (so another app on the same host's :443 can't post into Butaca);
   GET always allowed; header-less clients (curl, CLI) allowed. Behind Serve
   the `Host` stays the ts.net name and modern browsers send
   `Sec-Fetch-Site`, so the Origin/Host fallback rarely matters.
 - Both pure-Go drivers (`ncruces/go-sqlite3`, `modernc.org/sqlite`) passed
-  the whole driver spike (a throwaway module, retired; git history has
-  it: WAL, STRICT tables, generated columns,
+  a test of everything Butaca needs (WAL, STRICT tables, generated columns,
   JSON, `VACUUM INTO`, read-only connections, concurrent writers with
   `_txlock=immediate` + `busy_timeout`, arm64 cross-compile with
   `CGO_ENABLED=0`). **ncruces was chosen** for a smaller dependency tree
   and a clean per-connection init hook; modernc stays the fallback, with
   identical DSNs.
-- **Found in the spike:** `mode=ro` + `query_only=1` still permit
+- **Read-only isn't enough:** `mode=ro` + `query_only=1` still permit
   `ATTACH DATABASE`, which can create files and read other databases, and
   `VACUUM INTO` runs on a read-only connection and writes a new file. So
-  `butaca sql` adds layers (README, "Commands"): `readOnlyAuthorizer` in
+  `butaca sql` ([assistants.md](../assistants.md)) adds layers: `readOnlyAuthorizer` in
   `internal/db/db.go`, no attached databases, and only statements SQLite
   considers read-only.
-- **Query plans need statistics.** Without `sqlite_stat1`, SQLite guessed
-  join orders and counted a collection's finished works by walking every
-  library entry, for each collection. `serve` runs `PRAGMA
+- **Query plans need statistics.** Without `sqlite_stat1`, SQLite guesses
+  join orders, and some guesses walk every library entry once per
+  collection. `serve` runs `PRAGMA
   optimize=0x10002` at startup and daily (`db.Optimize`), as SQLite
   advises for long-lived processes.
 - **The year views are worked out whole.** A filter on `year` or an
