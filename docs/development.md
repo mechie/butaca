@@ -34,10 +34,12 @@ and restarts. The commands live in the `Makefile`, so a local `make
 check` and `make e2e` run what CI runs. gitleaks and trufflehog scan
 each pull request's commits, and daily the whole git history alongside
 govulncheck (`security.yml`); `make fuzz` runs weekly (`fuzz.yml`) over
-the parsers of outside input (`Fuzz*` tests; a failing input lands in the package's
-`testdata/fuzz/`, to commit with the fix). Dependabot watches Go
-modules, Actions and images; see `SECURITY.md` for reporting a
-vulnerability.
+the parsers of outside input (`Fuzz*` tests; a failing input lands in
+the package's `testdata/fuzz/`, to commit with the fix). CodeQL scans
+the Go, JavaScript and workflows on every pull request and push to
+`main`, and weekly (`codeql.yml`); its alerts are in the Security tab.
+Dependabot watches Go modules, Actions and images; see `SECURITY.md`
+for reporting a vulnerability.
 
 ## Contributing
 
