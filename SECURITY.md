@@ -36,6 +36,8 @@ or reads beyond the read-only tools.
 - Remote MCP's OAuth flow is tested end to end (`internal/remote`), and
   its endpoints, the MCP message handler and the parsers of outside
   input are fuzzed weekly (`make fuzz`, `.github/workflows/fuzz.yml`).
+- CodeQL scans the Go, the JavaScript and the workflows on every pull
+  request and push to `main` (`.github/workflows/codeql.yml`).
 
 ## How dependencies are watched
 
