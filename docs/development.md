@@ -31,9 +31,10 @@ On every pull request and push to `main`
 (`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
 the Docker image that `deploy/smoke.sh` then starts, snapshots, restores
 and restarts. The commands live in the `Makefile`, so a local `make
-check` and `make e2e` run what CI runs. govulncheck, gitleaks and
-trufflehog (the whole git history) also run daily (`security.yml`), and `make fuzz` weekly (`fuzz.yml`) over the parsers
-of outside input (`Fuzz*` tests; a failing input lands in the package's
+check` and `make e2e` run what CI runs. gitleaks and trufflehog scan
+each pull request's commits, and daily the whole git history alongside
+govulncheck (`security.yml`); `make fuzz` runs weekly (`fuzz.yml`) over
+the parsers of outside input (`Fuzz*` tests; a failing input lands in the package's
 `testdata/fuzz/`, to commit with the fix). Dependabot watches Go
 modules, Actions and images; see `SECURITY.md` for reporting a
 vulnerability.
