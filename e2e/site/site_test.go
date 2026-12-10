@@ -1,0 +1,185 @@
+//go:build site
+
+// Package site drives the demo site (make site, into _site/) in headless
+// Chrome, served as GitHub Pages serves it: run by make site-test.
+package site
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/serviceworker"
+	"github.com/chromedp/chromedp"
+)
+
+const dir = "../../_site"
+
+// pages serves dir as GitHub Pages does: a missing file gets 404.html.
+// With newSchema set, demo/meta.json names the next schema.
+func pages(newSchema *atomic.Bool) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/demo/meta.json" && newSchema.Load() {
+			b, _ := os.ReadFile(filepath.Join(dir, "demo", "meta.json"))
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(strings.Replace(string(b), `"schema":`, `"schema":1`, 1)))
+			return
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(r.URL.Path))); err != nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusNotFound)
+			b, _ := os.ReadFile(filepath.Join(dir, "404.html"))
+			w.Write(b)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+func browser(t *testing.T) context.Context {
+	t.Helper()
+	chrome := os.Getenv("BUTACA_E2E_CHROME")
+	if cache, err := os.UserCacheDir(); chrome == "" && err == nil {
+		chrome = filepath.Join(cache, "butaca-e2e", "chrome")
+	}
+	if _, err := os.Stat(chrome); err != nil {
+		if chrome, err = exec.LookPath("chromium"); err != nil {
+			t.Skip("no Chrome: make chrome")
+		}
+	}
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath(chrome), chromedp.UserDataDir(t.TempDir()), chromedp.WindowSize(412, 900))
+	if os.Getenv("CI") != "" || os.Getenv("BUTACA_E2E_NO_SANDBOX") == "1" {
+		opts = append(opts, chromedp.NoSandbox)
+	}
+	actx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)
+	t.Cleanup(cancel)
+	actx, cancel = context.WithTimeout(actx, 4*time.Minute)
+	t.Cleanup(cancel)
+	ctx, cancel := chromedp.NewContext(actx)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func run[T any](t *testing.T, ctx context.Context, what string, a chromedp.Action[T]) T {
+	t.Helper()
+	v, err := chromedp.Run(ctx, a)
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	return v
+}
+
+func eval[T any](t *testing.T, ctx context.Context, js string) T {
+	t.Helper()
+	return run(t, ctx, js, chromedp.Evaluate[T](js, chromedp.EvalAwaitPromise))
+}
+
+// open goes to url and waits for an app page.
+func open(t *testing.T, ctx context.Context, url string) string {
+	t.Helper()
+	run(t, ctx, "go to "+url, chromedp.Navigate(url))
+	run(t, ctx, "app page at "+url, chromedp.WaitVisible(chromedp.CSS("nav a[href='/library']")))
+	return eval[string](t, ctx, `document.title`)
+}
+
+func waitFor(t *testing.T, ctx context.Context, what, js string) {
+	t.Helper()
+	for range 100 {
+		if ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js)); err == nil && ok {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func stopWorkers(t *testing.T, ctx context.Context) {
+	t.Helper()
+	run(t, ctx, "stop the worker", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, tg, serviceworker.Enable, cdp.Empty{}); err != nil {
+			return err
+		}
+		_, err := cdp.Call(ctx, tg, serviceworker.StopAllWorkers, cdp.Empty{})
+		return err
+	}))
+}
+
+const hasTag = `!!document.body?.innerText.includes("site-test")`
+
+func TestSite(t *testing.T) {
+	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
+		t.Skip("no site: make site")
+	}
+	var newSchema atomic.Bool
+	srv := httptest.NewServer(pages(&newSchema))
+	t.Cleanup(srv.Close)
+	base := srv.URL
+	ctx := browser(t)
+
+	// A deep link opened before the worker exists gets the landing page,
+	// and opening the demo goes on to it.
+	run(t, ctx, "deep link", chromedp.Navigate(base+"/stats"))
+	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+	run(t, ctx, "stats after the landing", chromedp.WaitVisible(chromedp.CSS("main")))
+	waitFor(t, ctx, "/stats", `location.pathname === "/stats" && !!document.querySelector("nav a[href='/library']")`)
+
+	for _, p := range []string{"/", "/library", "/people", "/collections", "/inbox", "/settings", "/add"} {
+		if title := open(t, ctx, base+p); !strings.Contains(title, "Butaca") {
+			t.Errorf("%s: title %q", p, title)
+		}
+	}
+
+	open(t, ctx, base+"/library")
+	waitFor(t, ctx, "a cover", `[...document.querySelectorAll('img[src^="/covers/"]')].some(i => i.complete && i.naturalWidth > 0)`)
+	entry := eval[string](t, ctx, `document.querySelector('a[href^="/entries/"]').getAttribute("href")`)
+
+	open(t, ctx, base+entry)
+	eval[bool](t, ctx, `(() => {
+		const f = [...document.querySelectorAll("form")].find(f => f.querySelector("input[name=tag]"));
+		f.querySelector("input[name=tag]").value = "site-test";
+		f.requestSubmit();
+		return true;
+	})()`)
+	waitFor(t, ctx, "the tag", hasTag)
+
+	// The toast travels in a cookie the worker keeps for the page.
+	open(t, ctx, base+entry)
+	run(t, ctx, "still on it", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Evaluate[bool](`(() => {
+		const f = document.createElement("form");
+		f.method = "post"; f.action = "`+entry+`/still";
+		document.body.append(f); f.submit();
+		return true;
+	})()`)))
+	waitFor(t, ctx, "the toast", `!!document.querySelector('[data-hook="toast"]')`)
+
+	stopWorkers(t, ctx)
+	open(t, ctx, base+entry)
+	if !eval[bool](t, ctx, hasTag) {
+		t.Error("the tag is gone after the worker restarted")
+	}
+
+	tab, closeTab := chromedp.NewContext(ctx)
+	defer closeTab()
+	open(t, tab, base+entry)
+	if !eval[bool](t, tab, hasTag) {
+		t.Error("the tag is missing in a new tab")
+	}
+
+	newSchema.Store(true)
+	stopWorkers(t, tab)
+	open(t, tab, base+entry)
+	if eval[bool](t, tab, hasTag) {
+		t.Error("a library saved under an older schema was kept")
+	}
+}
