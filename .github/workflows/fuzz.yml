@@ -1,35 +1,65 @@
 name: Fuzz
 
-# Weekly is enough while the parsers don't change; after touching one,
-# fuzz it longer by hand (make fuzz FUZZTIME=10m).
+# Nightly, each target in its own job. After touching a parser, fuzz it
+# longer by hand too (make fuzz FUZZ=<folder>/<name> FUZZTIME=30m).
 on:
   schedule:
-    - cron: "0 2 * * 0"
+    - cron: "0 2 * * *"
   workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: How long to fuzz each target
+        default: 10m
 
 permissions:
   contents: read
 
 jobs:
-  # Each fuzz target in turn (make fuzz). A failing input is saved under
-  # its package's testdata/fuzz/: download it from the artifact, commit it
-  # with the fix, and make test keeps checking it.
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: list
+        run: echo "targets=$(make -s fuzz-targets | jq -Rsc 'split("\n") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
+  # A failing input is saved under its package's testdata/fuzz/: download
+  # it from the artifact, commit it with the fix, and make test keeps
+  # checking it.
   fuzz:
+    needs: targets
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-      - run: make fuzz
+      - id: corpus
+        run: |
+          echo "dir=$(go env GOCACHE)/fuzz/$(go list -m)/$TARGET" >> "$GITHUB_OUTPUT"
+          echo "key=fuzz-$(echo "$TARGET" | tr / -)" >> "$GITHUB_OUTPUT"
+        env:
+          TARGET: ${{ matrix.target }}
+      # The inputs earlier runs found, so each night carries on from them.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.corpus.outputs.dir }}
+          key: ${{ steps.corpus.outputs.key }}-${{ github.run_id }}
+          restore-keys: ${{ steps.corpus.outputs.key }}-
+      - run: make fuzz FUZZ="$TARGET" FUZZTIME="$FUZZTIME"
+        env:
+          TARGET: ${{ matrix.target }}
+          FUZZTIME: ${{ inputs.fuzztime || '10m' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-failures
+          name: fuzz-failures-${{ steps.corpus.outputs.key }}
           path: "**/testdata/fuzz/"
           if-no-files-found: ignore
           retention-days: 14
