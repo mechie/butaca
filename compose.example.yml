@@ -23,7 +23,7 @@ x-logging: &logging
 
 services:
   butaca:
-    image: ghcr.io/mechie/butaca:0.1.0
+    image: ghcr.io/mechie/butaca:0.2.0
     container_name: butaca
     restart: unless-stopped
     env_file: ./butaca/.env # provider keys (e.g. TMDB_READ_ACCESS_TOKEN); never in the repo
