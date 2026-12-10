@@ -31,11 +31,20 @@
     };
   }
 
-  // find makes sure a shipped cover is here before Go looks at it.
-  async function find(path) {
-    if (files.has(path) || dirs.has(path) || gone.has(path) || !shipped(path)) return;
-    const res = await fetch(path);
-    if (res.ok) files.set(path, { data: new Uint8Array(await res.arrayBuffer()), mtime: Date.now() });
+  // find makes sure a shipped cover is here before Go looks at it. Calls
+  // for one path share a fetch, and what the app did to the file while it
+  // ran wins over it.
+  const finding = new Map();
+  function find(path) {
+    if (files.has(path) || dirs.has(path) || gone.has(path) || !shipped(path)) return Promise.resolve();
+    if (!finding.has(path)) {
+      finding.set(path, (async () => {
+        const res = await fetch(path);
+        const data = res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+        if (data && !files.has(path) && !gone.has(path)) files.set(path, { data, mtime: Date.now() });
+      })().finally(() => finding.delete(path)));
+    }
+    return finding.get(path);
   }
 
   // changed tells sw.js what to keep: the file, null for a removed shipped

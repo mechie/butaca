@@ -1,6 +1,7 @@
 package demosite
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -155,6 +156,22 @@ func TestSerializeKeepsEdits(t *testing.T) {
 	defer again.Close()
 	if _, body := do(t, again, "GET", entry, "", "navigate"); !strings.Contains(body, "kept-in-the-browser") {
 		t.Error("the tag is gone after Serialize and Open")
+	}
+}
+
+// An edit changes the opened library, not the snapshot it was opened from.
+func TestOpenCopiesTheSnapshot(t *testing.T) {
+	b, err := snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := bytes.Clone(b)
+	s := open(t)
+	if res, _ := do(t, s, "POST", anyEntry(t, s)+"/tags", "tag=only-in-memory", "navigate"); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("tag: %d", res.StatusCode)
+	}
+	if !bytes.Equal(b, before) {
+		t.Error("an edit wrote into the snapshot")
 	}
 }
 

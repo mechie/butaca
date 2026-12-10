@@ -20,17 +20,41 @@
 // Installing the worker starts the app; the button waits for it, then
 // goes to the page asked for (this page is the site's 404 page too).
 (() => {
-  const ready = "serviceWorker" in navigator
-    ? navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready)
-    : Promise.reject(new Error("no service workers"));
-  ready.catch(() => {});
-  const go = location.pathname === "/index.html" || location.pathname === "/404.html" ? "/" : location.pathname + location.search;
-  document.querySelector("[data-open]").addEventListener("click", (e) => {
-    e.currentTarget.disabled = true;
-    document.querySelector("[data-starting]").hidden = false;
+  // install registers the worker and waits for it to run the app; a
+  // worker whose install failed turns redundant, which ready would wait
+  // on forever.
+  const install = () => navigator.serviceWorker.register("/sw.js").then((reg) => new Promise((resolve, reject) => {
+    if (reg.active) return resolve();
+    const w = reg.installing ?? reg.waiting;
+    w.addEventListener("statechange", () => {
+      if (w.state === "activated") resolve();
+      else if (w.state === "redundant") reject(new Error("the demo didn't start"));
+    });
+  }));
+  const attempt = () => {
+    const p = "serviceWorker" in navigator ? install() : Promise.reject(new Error("no service workers"));
+    p.catch(() => { failedOnce = true; });
+    return p;
+  };
+  let failedOnce = false;
+  let ready = attempt();
+  // One leading slash: "//host/x" would leave the site.
+  const path = "/" + location.pathname.replace(/^[\/\\]+/, "");
+  const go = path === "/index.html" || path === "/404.html" ? "/" : path + location.search;
+  const button = document.querySelector("[data-open]");
+  const starting = document.querySelector("[data-starting]"), failed = document.querySelector("[data-failed]");
+  button.addEventListener("click", () => {
+    if (failedOnce) {
+      failedOnce = false;
+      ready = attempt();
+    }
+    button.disabled = true;
+    starting.hidden = false;
+    failed.hidden = true;
     ready.then(() => location.replace(go), () => {
-      document.querySelector("[data-starting]").hidden = true;
-      document.querySelector("[data-failed]").hidden = false;
+      starting.hidden = true;
+      failed.hidden = false;
+      button.disabled = false;
     });
   });
 })();

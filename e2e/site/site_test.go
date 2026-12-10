@@ -204,3 +204,38 @@ func TestSite(t *testing.T) {
 		t.Error("a library saved under an older schema was kept")
 	}
 }
+
+// The landing page says when the demo didn't start and lets it be tried
+// again, and a deep link opens on this site whatever its slashes.
+func TestLanding(t *testing.T) {
+	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
+		t.Skip("no site: make site")
+	}
+	var newSchema, broken atomic.Bool
+	site := pages(&newSchema)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if broken.Load() && r.URL.Path == "/demo/butaca.wasm" {
+			http.NotFound(w, r)
+			return
+		}
+		site.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ctx := browser(t)
+
+	broken.Store(true)
+	run(t, ctx, "deep link", chromedp.Navigate(srv.URL+"//evil.example/x"))
+	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "the failure", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
+
+	broken.Store(false)
+	run(t, ctx, "open it again", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x"`)
+
+	// Only an <img> gets the worker's picture; a page asking goes to the
+	// app, which refuses an unsigned URL.
+	run(t, ctx, "a thumb as a page", chromedp.Navigate(srv.URL+"/add/thumb?u=https%3A%2F%2Fexample.invalid%2Fx.svg"))
+	if typ := eval[string](t, ctx, `document.contentType`); typ != "text/html" {
+		t.Errorf("/add/thumb as a page: %s", typ)
+	}
+}

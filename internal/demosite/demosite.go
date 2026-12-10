@@ -5,6 +5,7 @@
 package demosite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -97,7 +98,7 @@ var opened atomic.Int64
 // bytes) and serves the app on it.
 func Open(ctx context.Context, snapshot []byte, cfg Config) (*Server, error) {
 	name := "demo" + strconv.FormatInt(opened.Add(1), 10) + ".db"
-	memdb.Create(name, snapshot)
+	memdb.Create(name, bytes.Clone(snapshot)) // memdb writes into the bytes it's given
 	d, err := driver.Open("file:/" + name + "?vfs=memdb&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		memdb.Delete(name)

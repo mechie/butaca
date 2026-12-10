@@ -11,6 +11,16 @@ const STATIC = /^\/(static|demo)\/|^\/(index|404)\.html$/;
 // fresh revalidates the app's files, so a new release's are used together.
 const fresh = { cache: "no-cache" };
 const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+const PICTURES = new Set(Object.values(TYPES));
+
+// picture is an image the worker serves as the site's own: never run as a
+// page, whatever it holds.
+function picture(body, type) {
+  return new Response(body, { headers: {
+    "Content-Type": type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Cache-Control": "no-cache",
+  } });
+}
 
 function store(mode, f) {
   return new Promise((resolve, reject) => {
@@ -21,7 +31,7 @@ function store(mode, f) {
       const tx = open.result.transaction("libraries", mode);
       const req = f(tx.objectStore("libraries"));
       tx.oncomplete = () => resolve(req.result);
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB: transaction aborted"));
     };
   });
 }
@@ -90,14 +100,16 @@ async function cover(path) {
   if (data === undefined) return fetch(path);
   if (data === null) return new Response(null, { status: 404 });
   const type = TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
-  return new Response(data, { headers: { "Content-Type": type, "Cache-Control": "no-cache" } });
+  return picture(data, type);
 }
 
 // thumb answers a search result's picture straight from the provider's
 // image host, which the app would fetch and shrink on its only thread
 // (internal/web/thumbs.go). It is sent as the site's own, as the page's
-// CSP wants; a host that refuses cross-origin requests, or a failure, gets
-// the app's transparent GIF, so the placeholder shows.
+// CSP wants, and only for an <img>: anything else asking goes to the app.
+// A host that refuses cross-origin requests, a type that isn't a plain
+// picture, or a failure gets the app's transparent GIF, so the placeholder
+// shows.
 const NO_PICTURE = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="), (c) => c.charCodeAt(0));
 async function thumb(url) {
   const u = url.searchParams.get("u") ?? "";
@@ -105,12 +117,12 @@ async function thumb(url) {
     try {
       const res = await fetch(u, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
       if (res.ok) {
-        const type = res.headers.get("Content-Type") ?? "";
-        if (type.startsWith("image/")) return new Response(await res.blob(), { headers: { "Content-Type": type } });
+        const type = (res.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+        if (PICTURES.has(type)) return picture(await res.blob(), type);
       }
     } catch {}
   }
-  return new Response(NO_PICTURE, { headers: { "Content-Type": "image/gif" } });
+  return picture(NO_PICTURE, "image/gif");
 }
 
 self.addEventListener("install", (e) => e.waitUntil(start().then(() => self.skipWaiting())));
@@ -118,7 +130,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || STATIC.test(url.pathname)) return;
-  if (url.pathname === "/add/thumb") {
+  if (url.pathname === "/add/thumb" && e.request.destination === "image") {
     e.respondWith(thumb(url));
     return;
   }
