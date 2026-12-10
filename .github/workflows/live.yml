@@ -1,0 +1,37 @@
+name: Live
+
+# The providers' real APIs, which every other test fakes: catches one
+# that changed under the synthetic fixtures. Weekly, a few requests per
+# provider through the app's own clients and budgets (make live). A
+# provider whose secret isn't set is skipped.
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make live
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+          HARDCOVER_API_KEY: ${{ secrets.HARDCOVER_API_KEY }}
+          COMICVINE_API_KEY: ${{ secrets.COMICVINE_API_KEY }}
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+          BGG_TOKEN: ${{ secrets.BGG_TOKEN }}
+          PODCASTINDEX_API_KEY: ${{ secrets.PODCASTINDEX_API_KEY }}
+          PODCASTINDEX_API_SECRET: ${{ secrets.PODCASTINDEX_API_SECRET }}
+          STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
+          BUTACA_LIVE_STEAM_ID: ${{ secrets.BUTACA_LIVE_STEAM_ID }}

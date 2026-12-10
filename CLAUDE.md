@@ -74,8 +74,8 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   provider's `provider.Client` (limiter, backoff, breaker, cache), with the
   budgets in `docs/research/providers.md`. No loops calling a provider
   directly; tests never hit the network (synthetic fixtures in each
-  provider's `testdata/`), except `-tags live` (`cmd/butaca/live_test.go`),
-  run by hand.
+  provider's `testdata/`), except `-tags live` (`cmd/butaca/live_test.go`,
+  `make live`), run weekly by CI and by hand.
 - **Secrets** live in `.env` (gitignored). Never copy values into docs,
   logs, fixtures or commits.
 - **Dependencies.** Standard library and `golang.org/x` first; each direct
