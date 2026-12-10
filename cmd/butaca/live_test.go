@@ -2,11 +2,12 @@
 
 // The live tests call the real providers, which every other test fakes:
 // they catch an API that changed under the synthetic fixtures. Not part
-// of make test or CI. Run by hand with the app's keys, a few requests per
-// provider, through the app's own clients and budgets:
+// of make test; CI runs them weekly (.github/workflows/live.yml). By hand,
+// with the app's keys, a few requests per provider, through the app's
+// own clients and budgets:
 //
 //	set -a; . ./.env; set +a
-//	go test -tags live -run TestLive -v ./cmd/butaca
+//	make live
 //
 // A provider without its key is skipped. BUTACA_LIVE_STEAM_ID (a public
 // profile) adds the Steam library call.

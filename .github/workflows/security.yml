@@ -31,6 +31,13 @@ jobs:
             tools/go.sum
       - run: make ${{ matrix.target }}
 
+  # A pull request that adds or bumps a dependency with a known advisory
+  # fails here, before Dependabot or govulncheck would see it on main.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
   gitleaks:
     runs-on: ubuntu-latest

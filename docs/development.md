@@ -1,7 +1,7 @@
 # Development
 
 You need the project's version of Go, `git` and `make`.
-The check tools (staticcheck, gosec, govulncheck) are pinned in
+The check tools (staticcheck, gosec, govulncheck, actionlint) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
@@ -15,11 +15,12 @@ make demo    # the app on an invented library at http://127.0.0.1:8080
 you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
 
 ```
-make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, tests with -race, govulncheck
+make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, actionlint, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in four setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
-make fuzz    # each fuzz target for FUZZTIME (default 1m)
+make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
+make live    # the real providers' APIs, with their keys in the environment
 ```
 
 Plain `go test ./...` is fine while working; `make test` adds the race
@@ -29,15 +30,20 @@ detector, bar the packages the `Makefile` names and says why.
 
 On every pull request and push to `main`
 (`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
-the Docker image that `deploy/smoke.sh` then starts, snapshots, restores
-and restarts. The commands live in the `Makefile`, so a local `make
+the Docker image, on an amd64 and an arm64 runner, that `deploy/smoke.sh`
+then starts, snapshots, restores and restarts. The commands live in the `Makefile`, so a local `make
 check` and `make e2e` run what CI runs. gitleaks and trufflehog scan
 each pull request's commits, and daily the whole git history alongside
-govulncheck (`security.yml`); `make fuzz` runs weekly (`fuzz.yml`) over
-the parsers of outside input (`Fuzz*` tests; a failing input lands in
-the package's `testdata/fuzz/`, to commit with the fix). CodeQL scans
-the Go, JavaScript and workflows on every pull request and push to
-`main`, and weekly (`codeql.yml`); its alerts are in the Security tab.
+govulncheck (`security.yml`), which also reviews the dependencies a
+pull request adds. Each fuzz target of the parsers of outside input
+runs nightly for 10 minutes in its own job, carrying on from the inputs
+earlier nights found (`fuzz.yml`; a failing input lands in the
+package's `testdata/fuzz/`, to commit with the fix). `make live` runs
+weekly (`live.yml`) with the providers' keys as repository secrets.
+CodeQL scans the Go, JavaScript and workflows on every pull request and
+push to `main`, and weekly (`codeql.yml`), and OpenSSF Scorecard rates
+the repo's supply-chain practices (`scorecard.yml`); both report to the
+Security tab.
 Dependabot watches Go modules, Actions and images; see `SECURITY.md`
 for reporting a vulnerability.
 
@@ -61,9 +67,9 @@ Then send a pull request from a branch, with commits in
 
 ## Tests
 
-`go test -tags live -run TestLive -v ./cmd/butaca`, with the app's keys
-in the environment, calls each real provider once or twice to check its
-API still matches the synthetic fixtures; it never runs in CI. Tests
+`make live`, with the app's keys in the environment, calls each real
+provider once or twice to check its API still matches the synthetic
+fixtures; CI runs it weekly, never on a pull request. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
@@ -142,7 +148,10 @@ and the Dockerfile sets it from its `VERSION` build argument
 3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
    `publish` job then pushes a `linux/amd64,linux/arm64` image to
    `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
-   with `VERSION=<version>`. Nothing is published from branches.
+   with `VERSION=<version>`, with its SBOM and an attestation of where
+   it was built. The `release` job then creates the GitHub release with
+   generated notes and the `make dist` binaries, attested too. Nothing
+   is published from branches.
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
