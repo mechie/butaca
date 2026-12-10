@@ -150,8 +150,9 @@ and the Dockerfile sets it from its `VERSION` build argument
    `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
    with `VERSION=<version>`, with its SBOM and an attestation of where
    it was built. The `release` job then creates the GitHub release with
-   generated notes and the `make dist` binaries, attested too. Nothing
-   is published from branches.
+   generated notes and the `make dist` binaries, attested too, with the
+   attestation bundle as `butaca_<version>.sigstore.json`. Nothing is
+   published from branches.
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
