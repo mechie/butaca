@@ -142,7 +142,7 @@ func (sd *seeder) matches() {
 		store.MatchCandidate{Source: "hardcover", ID: "970010", Title: "Winter in the Valley", ReleaseDate: y(6),
 			Hint: "Rosa Okafor · Valley Quartet", Overview: "A schoolteacher snowed in with the village's only radio.", Score: 0.86,
 			URL: "https://hardcover.app/books/winter-in-the-valley"},
-		store.MatchCandidate{Source: "openlibrary", ID: "OL9800010W", Title: "Winter in the Valley", ReleaseDate: y(6), Hint: "Rosa Okafor", Score: 0.81},
+		store.MatchCandidate{Source: "openlibrary", ID: "OL999800010W", Title: "Winter in the Valley", ReleaseDate: y(6), Hint: "Rosa Okafor", Score: 0.81},
 		store.MatchCandidate{Source: "hardcover", ID: "970011", Title: "Winter in the Valley: Stories", ReleaseDate: y(31), Hint: "M. Okafor", Score: 0.58},
 	)
 	review("Harbour Watch", "Two shows share this title.",
