@@ -459,3 +459,20 @@ func TestGraphQLErrorsNotCached(t *testing.T) {
 		t.Errorf("%d requests: the error was cached, or the answer wasn't", hits.Load())
 	}
 }
+
+// With no User-Agent the client sends none of its own: in a browser,
+// where a set one would make Open Library refuse the request's preflight.
+func TestNoUserAgent(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ua := r.Header.Get("User-Agent"); !strings.HasPrefix(ua, "Go-http-client/") {
+			t.Errorf("User-Agent %q, want Go's own", ua)
+		}
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, nil)
+	c.UserAgent = ""
+	if _, err := c.Do(t.Context(), Request{URL: srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+}
