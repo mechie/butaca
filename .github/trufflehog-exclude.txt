@@ -1,0 +1,2 @@
+^internal/antennapod/antennapod_test\.go$
+^internal/covers/covers_test\.go$
