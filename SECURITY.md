@@ -35,7 +35,7 @@ or reads beyond the read-only tools.
   can't be added without a line in `sweep_routes_test.go`.
 - Remote MCP's OAuth flow is tested end to end (`internal/remote`), and
   its endpoints, the MCP message handler and the parsers of outside
-  input are fuzzed weekly (`make fuzz`, `.github/workflows/fuzz.yml`).
+  input are fuzzed nightly (`make fuzz`, `.github/workflows/fuzz.yml`).
 - CodeQL scans the Go, the JavaScript and the workflows on every pull
   request and push to `main` (`.github/workflows/codeql.yml`).
 
@@ -48,4 +48,10 @@ or reads beyond the read-only tools.
 - CI runs `govulncheck` on every push and pull request, and
   `.github/workflows/security.yml` runs it again daily, so advisories
   published between pushes still fail a run.
-- Actions and base images are pinned by commit SHA or digest.
+- A pull request that adds a dependency with a known advisory fails its
+  dependency review.
+- Actions and base images are pinned by commit SHA or digest, and
+  OpenSSF Scorecard checks that and the rest of the repo's supply-chain
+  practices weekly.
+- Release images and binaries carry build provenance attestations;
+  `docs/self-hosting.md` shows how to verify them.
