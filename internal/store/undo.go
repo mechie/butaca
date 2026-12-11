@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -47,15 +48,14 @@ func undoable(table, op string) bool {
 // changed again since (undo the later change first). The undo is itself
 // a change, logged like any other.
 func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64) error {
-	changes, err := s.History(ctx, userID, entryID)
+	changes, err := s.history(ctx, userID, entryID, changeID, changeID, 1)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(changes, func(c Change) bool { return c.ID == changeID })
-	if i < 0 || !changes[i].Undoable {
+	if len(changes) == 0 || !changes[0].Undoable {
 		return ErrNotFound
 	}
-	return s.tx(ctx, func(tx *sql.Tx) error { return undoChange(ctx, tx, changes[i]) })
+	return s.tx(ctx, func(tx *sql.Tx) error { return undoChange(ctx, tx, changes[0]) })
 }
 
 func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
@@ -225,7 +225,7 @@ func linkKeys(state string, cols []string) linkRow {
 // LastChange is the newest change in an entry's history, 0 when it has
 // none: taken before and after a tap, it brackets what the tap changed.
 func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, error) {
-	changes, err := s.History(ctx, userID, entryID)
+	changes, err := s.history(ctx, userID, entryID, 0, math.MaxInt64, 1)
 	if err != nil || len(changes) == 0 {
 		return 0, err
 	}
@@ -236,11 +236,11 @@ func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, e
 // first: everything one tap did, for its toast's Undo. Either all of them
 // are undone or none is.
 func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
-	changes, err := s.History(ctx, userID, entryID)
+	changes, err := s.history(ctx, userID, entryID, from, to, -1)
 	if err != nil {
 		return err
 	}
-	changes = slices.DeleteFunc(changes, func(c Change) bool { return c.ID < from || c.ID > to || !c.inRange })
+	changes = slices.DeleteFunc(changes, func(c Change) bool { return !c.inRange })
 	if len(changes) == 0 {
 		return ErrNotFound
 	}
