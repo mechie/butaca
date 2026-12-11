@@ -134,7 +134,15 @@ func TestSite(t *testing.T) {
 	run(t, ctx, "stats after the landing", chromedp.WaitVisible(chromedp.CSS("main")))
 	waitFor(t, ctx, "/stats", `location.pathname === "/stats" && !!document.querySelector("nav a[href='/library']")`)
 
-	for _, p := range []string{"/", "/library", "/people", "/collections", "/inbox", "/settings", "/add"} {
+	// The site's address is the landing page even with the worker running;
+	// the app's own link home is the app's.
+	run(t, ctx, "the site's address", chromedp.Navigate(base+"/"))
+	run(t, ctx, "the landing page", chromedp.WaitVisible(chromedp.CSS("[data-open]")))
+	open(t, ctx, base+"/library")
+	run(t, ctx, "the app's link home", chromedp.Click(chromedp.CSS(`nav a[href="/"]`)))
+	waitFor(t, ctx, "the app's home", `location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
+
+	for _, p := range []string{"/library", "/people", "/collections", "/inbox", "/settings", "/add"} {
 		if title := open(t, ctx, base+p); !strings.Contains(title, "Butaca") {
 			t.Errorf("%s: title %q", p, title)
 		}

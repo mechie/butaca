@@ -154,6 +154,10 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || STATIC.test(url.pathname)) return;
+  // The site's address is the landing page, unless it's the app's own
+  // link home: only the app (and the landing page's button) sends this
+  // site as the referrer.
+  if (url.pathname === "/" && e.request.mode === "navigate" && !e.request.referrer.startsWith(location.origin + "/")) return;
   if (url.pathname === "/add/thumb" && e.request.destination === "image") {
     e.respondWith(thumb(url));
     return;

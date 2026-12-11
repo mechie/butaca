@@ -143,7 +143,10 @@ browser's language, and a deep link goes along to the other language's
 page as `?to=`.
 
 The service worker (`site/sw.js`) answers every request the static host
-can't with the app, through `demosite.Server`. That keeps the app's
+can't with the app, through `demosite.Server`. The site's address stays
+the landing page: the worker gives `/` to the app only when the site
+itself is the referrer (the app sends `Referrer-Policy: same-origin`), so
+a typed address, a bookmark or another site's link gets the landing page. That keeps the app's
 cookies and takes the request's mode, time zone and whole URL, which a
 worker otherwise hides from it. After each write it keeps the library in
 IndexedDB, under the schema version in `demo/meta.json`, so a new schema
