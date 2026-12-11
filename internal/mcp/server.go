@@ -171,6 +171,10 @@ func readLine(br *bufio.Reader) ([]byte, error) {
 	}
 }
 
+// maxBatch is how many messages a batch can hold: each answer is kept
+// until the batch is done, and counts as one request against the limits.
+const maxBatch = 10
+
 // handleLine returns what to write for one line: a response, a batch of
 // them, or nil.
 func (s *Server) handleLine(ctx context.Context, line []byte) any {
@@ -186,6 +190,9 @@ func (s *Server) handleLine(ctx context.Context, line []byte) any {
 		}
 		if len(batch) == 0 {
 			return errorResponse(nullID, codeInvalidRequest, "empty batch")
+		}
+		if len(batch) > maxBatch {
+			return errorResponse(nullID, codeInvalidRequest, "batch too large")
 		}
 		var out []*response
 		for _, m := range batch {

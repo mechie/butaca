@@ -237,6 +237,7 @@ func TestRoundTrips(t *testing.T) {
 		{`{"jsonrpc":"2.0","id":18}`, "18", codeInvalidRequest},
 		{`42`, "null", codeInvalidRequest},
 		{`[]`, "null", codeInvalidRequest},
+		{`[` + strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"ping"},`, maxBatch) + `{"jsonrpc":"2.0","id":1,"method":"ping"}]`, "null", codeInvalidRequest},
 		{`{"jsonrpc":"2.0","id":19,"method":"ping"}` + strings.Repeat(" ", maxLine), "null", codeParse},
 	} {
 		r := c.roundTrip(tc.line)
