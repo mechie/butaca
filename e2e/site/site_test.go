@@ -205,7 +205,8 @@ func TestSite(t *testing.T) {
 	}
 }
 
-// The landing page says when the demo didn't start and lets it be tried
+// The landing page shows a mark's picture, keeps a deep link when its
+// language changes, says when the demo didn't start and lets it be tried
 // again, and a deep link opens on this site whatever its slashes.
 func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
@@ -225,6 +226,10 @@ func TestLanding(t *testing.T) {
 
 	broken.Store(true)
 	run(t, ctx, "deep link", chromedp.Navigate(srv.URL+"//evil.example/x"))
+	run(t, ctx, "pick a mark", chromedp.Click(chromedp.CSS(`a[href="#note3"]`)))
+	waitFor(t, ctx, "its picture", `!document.getElementById("note3").hidden && document.getElementById("home").hidden`)
+	run(t, ctx, "the other language", chromedp.Click(chromedp.CSS(`a[hreflang="ca"]`)))
+	waitFor(t, ctx, "the Catalan page", `document.documentElement.lang === "ca" && location.pathname === "/ca.html"`)
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the failure", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
 

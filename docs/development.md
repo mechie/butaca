@@ -125,8 +125,18 @@ from static files: GitHub Pages, on its own domain, since the app's links
 are root-absolute. `make site` writes it to `_site/`:
 - `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
   `Build`) with its covers, the app's static files, `site/sw.js`,
-  `site/fs.js` and the landing page (`site/index.html`, also `404.html`);
+  `site/fs.js` and the landing page (`site/index.html`, as `index.html` and
+  `404.html` in English and `ca.html` in Catalan, with `site/landing/`);
 - the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`.
+
+The landing page's pictures (`site/landing/*.webp`) are cut from
+screenshots of a library of real, mostly old titles that isn't in the
+repo; they're made again by hand, with their sizes in
+`cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
+picture in one slot, the home page's by default: CSS `:target` without
+JavaScript, hover, focus or a tap with it. Its English page turns to the
+browser's language, and a deep link goes along to the other language's
+page as `?to=`.
 
 The service worker (`site/sw.js`) answers every request the static host
 can't with the app, through `demosite.Server`. That keeps the app's

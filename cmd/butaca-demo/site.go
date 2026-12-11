@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/demosite"
@@ -47,23 +48,65 @@ func buildSite(ctx context.Context, dir, src string) error {
 	return writeLanding(dir, src)
 }
 
+// landingPages names each language's landing page; English's is the
+// site's index, and its 404 page too.
+var landingPages = map[string]string{"en": "/", "ca": "/ca.html"}
+
+// landingNote is one of the pictures the landing page's numbered marks
+// show: site/landing/note<N>.webp, W×H being the size it's shown at.
+type landingNote struct {
+	N, W, H      int
+	Alt, Caption string
+}
+
+var landingNotes = []landingNote{
+	{1, 450, 256, "site.note1.alt", "site.note1.caption"},
+	{2, 327, 182, "site.note2.alt", "site.note2.caption"},
+	{3, 410, 203, "site.note3.alt", "site.note3.caption"},
+	{4, 450, 349, "site.note4.alt", "site.note4.caption"},
+	{5, 840, 265, "site.note5.alt", "site.note5.caption"},
+}
+
+// writeLanding writes the landing page in each language, and its pictures,
+// font and stylesheet into landing/.
 func writeLanding(dir, src string) error {
-	p := i18n.For("en")
-	tpl, err := template.New("index.html").Funcs(template.FuncMap{"t": p.T}).ParseFiles(filepath.Join(src, "index.html"))
-	if err != nil {
+	if err := os.CopyFS(filepath.Join(dir, "landing"), os.DirFS(filepath.Join(src, "landing"))); err != nil {
 		return err
 	}
-	for _, name := range []string{"index.html", "404.html"} {
-		f, err := os.Create(filepath.Join(dir, name))
+	for lang, page := range landingPages {
+		p := i18n.For(lang)
+		tpl, err := template.New("index.html").Funcs(template.FuncMap{"t": p.T}).ParseFiles(filepath.Join(src, "index.html"))
 		if err != nil {
 			return err
 		}
-		err = tpl.Execute(f, struct{ Lang string }{p.Lang})
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		other := "ca"
+		if lang == "ca" {
+			other = "en"
 		}
-		if err != nil {
-			return err
+		data := struct {
+			Lang    string
+			Default bool
+			Other   struct{ Lang, Page string }
+			Pages   map[string]string
+			Notes   []landingNote
+		}{Lang: p.Lang, Default: page == "/", Pages: landingPages, Notes: landingNotes}
+		data.Other.Lang, data.Other.Page = other, landingPages[other]
+		names := []string{strings.TrimPrefix(page, "/")}
+		if page == "/" {
+			names = []string{"index.html", "404.html"}
+		}
+		for _, name := range names {
+			f, err := os.Create(filepath.Join(dir, name))
+			if err != nil {
+				return err
+			}
+			err = tpl.Execute(f, data)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return nil

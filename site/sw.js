@@ -7,7 +7,7 @@
 "use strict";
 importScripts("/demo/fs.js", "/demo/wasm_exec.js");
 
-const STATIC = /^\/(static|demo)\/|^\/(index|404)\.html$/;
+const STATIC = /^\/(static|demo|landing)\/|^\/(index|404|ca)\.html$/;
 // fresh revalidates the app's files, so a new release's are used together.
 const fresh = { cache: "no-cache" };
 const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };

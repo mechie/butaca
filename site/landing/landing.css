@@ -1,0 +1,89 @@
+@font-face {
+  font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(/landing/atkinson-400.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url(/landing/atkinson-700.woff2) format("woff2");
+}
+
+:root {
+  --ink: #191919; --muted: #4f4f4f; --quiet: #6a6a6a; --rule: #e6e6e6;
+  --accent: #a8233a; --paper: #ffffff; --well: #f4efe8; --edge: #ddd6cb;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 1.0625rem/1.6 "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+p, h1, figure { margin: 0; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.page {
+  max-width: 85rem; margin: 0 auto; padding: 1.25rem 1rem 2rem;
+  display: flex; flex-direction: column; gap: 1.125rem;
+}
+.facts { display: contents; }
+.brand { order: -1; font-weight: 700; font-size: 1.375rem; color: var(--accent); }
+.about { order: 3; display: flex; flex-direction: column; gap: 1rem; font-size: 0.9375rem; line-height: 1.5; border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.about dl { margin: 0; display: flex; flex-direction: column; gap: 1rem; }
+.about dt { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--quiet); }
+.about dd { margin: 0.25rem 0 0; display: flex; flex-direction: column; align-items: flex-start; }
+.about dd a, .lang { min-height: 44px; display: inline-flex; align-items: center; }
+.lang { align-self: flex-start; color: var(--quiet); font-size: 0.875rem; }
+
+main { display: flex; flex-direction: column; gap: 1.125rem; }
+h1 { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.015em; }
+.lede { font-size: 1.1875rem; }
+.go { display: flex; flex-direction: column; gap: 0.5rem; }
+.go button {
+  font: inherit; font-weight: 700; color: #ffffff; background: var(--accent);
+  border: 0; border-radius: 6px; min-height: 52px; padding: 0 1.625rem; cursor: pointer;
+}
+.go button:hover { background: #861a2d; }
+.go button:disabled { opacity: 0.7; cursor: progress; }
+.meta { font-size: 0.9375rem; color: var(--muted); }
+
+/* A mark is small to keep the line's spacing; its tap area isn't. */
+.fn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 4px; margin: 0 2px 0 3px;
+  border: 1.5px solid var(--accent); border-radius: 11px;
+  font-size: 0.75rem; font-weight: 700; line-height: 1; text-decoration: none; vertical-align: super;
+}
+.fn::after { content: ""; position: absolute; inset: -11px; }
+.fn[aria-current], .fn:hover { background: var(--accent); color: #ffffff; }
+
+.slot { order: 2; display: grid; }
+.slot figure { grid-area: 1 / 1; display: none; flex-direction: column; gap: 0.5rem; scroll-margin: 1rem; }
+html:not(.js) .slot figure:target, html:not(.js) #home { display: flex; }
+html:not(.js) .slot figure:target ~ #home { display: none; }
+.js .slot figure { display: flex; }
+.frame {
+  aspect-ratio: 9 / 8; overflow: hidden; border: 1px solid var(--edge); border-radius: 8px;
+  background: var(--well); display: flex; align-items: center; justify-content: center;
+}
+.frame img { display: block; max-width: calc(100% - 2rem); max-height: calc(100% - 2rem); height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 1px 3px #0000001f; }
+#home .frame img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; object-position: top; border-radius: 0; box-shadow: none; }
+figcaption { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; min-height: 44px; font-size: 0.875rem; color: var(--muted); }
+figcaption b { color: var(--accent); }
+figcaption a { min-height: 44px; display: inline-flex; align-items: center; white-space: nowrap; }
+
+@media (min-width: 60rem) {
+  body { font-size: 1.125rem; }
+  .page {
+    display: grid; grid-template-columns: 13.75rem minmax(20rem, 1fr) minmax(0, 35rem);
+    column-gap: 3.5rem; align-items: start; padding: 2.25rem 2.5rem 4rem;
+  }
+  .facts { display: flex; flex-direction: column; gap: 1.375rem; border-right: 1px solid var(--rule); padding-right: 1.75rem; }
+  .about { border-top: 0; padding-top: 0; }
+  .about dd a { min-height: 2rem; }
+  main { padding-top: 0.25rem; }
+  h1 { font-size: 2.75rem; }
+  .lede { font-size: 1.25rem; }
+  .go { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 1.125rem; margin-top: 0.5rem; }
+  .frame { aspect-ratio: 16 / 10; }
+}
