@@ -281,14 +281,18 @@ measurements).
   would still leave the worst image up to whoever serves it. The cost is
   worked out from the header before decoding, and two downloads run at a
   time across all hosts (per-host limits don't help when podcast art comes
-  from many). Very large PNGs, progressive JPEGs and WebPs get no cover.
+  from many). Very large PNGs, progressive JPEGs and WebPs get no cover,
+  nor does an image over 32768 pixels on a side (row buffers grow with
+  the width).
 - **Progressive JPEGs decode with 16-bit coefficients**
   (`internal/covers/jpeg16`, a copy of `image/jpeg` under Go's licence):
   Go keeps them as int32, twice what libjpeg does, which refused ordinary
   1600×2400 book covers saved progressive at full colour resolution.
   Nothing in the standard library or `golang.org/x` decodes them in less.
   Its output is `image/jpeg`'s, which tests and a fuzz target check; the
-  cost is redoing the copy when Go fixes something in its decoder.
+  cost is redoing the copy when Go fixes something in its decoder. Unlike
+  `image/jpeg`, it refuses a file whose scans go over its blocks more
+  than 32 times (encoders use about 5), as libjpeg limits scans.
 - **Job attempts are counted before a job runs**, so one that kills the
   process gives up instead of crash-looping.
 
