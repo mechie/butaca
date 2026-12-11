@@ -52,7 +52,7 @@
       <span class="meta">{{range $i, $p := .Passes}}{{if $i}}; {{end}}<span class="status status-{{$p.Status}}">{{status $p.Status}}{{with $p.Years}} {{.}}{{end}}</span>{{else}}{{t "review.anime.no_passes"}}{{end}}</span></span>
       <select name="season_{{pid .WorkID}}">
         <option value="0"{{if not $sel}} selected{{end}}>{{t "review.anime.none"}}</option>
-        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{t "review.anime.is" .Number (seasonTitle .Title)}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
+        {{range $d.Anime.Chain}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{t "review.anime.season" .Number (seasonTitle .Title)}}{{with .Year}} ({{.}}){{end}}</option>{{end}}
       </select></label>
     {{end}}
     </div>

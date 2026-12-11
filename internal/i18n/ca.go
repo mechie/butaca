@@ -956,7 +956,7 @@ var ca = map[string]string{
 	"review.how":                       "Com funciona la coincidència aquí",
 	"review.anime.how":                 "Com funcionen les temporades d'anime",
 	"review.anime.change":              "Canvia",
-	"review.anime.is":                  "és la %d. %s",
+	"review.anime.season":              "T%d · %s",
 	"review.anime.seasons":             "Temporades",
 	"review.anime.walking":             "Cercant les temporades a AniList…",
 	"review.anime.hint":                "Per a cada temporada de les teves llistes, tria quina temporada d'AniList era. N'hi pot haver diverses que siguin la mateixa (una temporada llarga d'AniList); «cap» la deixa com estava, després de les altres.",
