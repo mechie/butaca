@@ -212,11 +212,28 @@ func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
 		t.Skip("no site: make site")
 	}
-	var newSchema, broken atomic.Bool
+	var newSchema, broken, slow atomic.Bool
 	site := pages(&newSchema)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if broken.Load() && r.URL.Path == "/demo/butaca.wasm" {
+		switch {
+		case r.URL.Path != "/demo/butaca.wasm":
+		case broken.Load():
 			http.NotFound(w, r)
+			return
+		case slow.Load():
+			b, err := os.ReadFile(filepath.Join(dir, "demo", "butaca.wasm"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/wasm")
+			for len(b) > 0 {
+				n := min(len(b), 1<<20)
+				w.Write(b[:n])
+				w.(http.Flusher).Flush()
+				b = b[n:]
+				time.Sleep(50 * time.Millisecond)
+			}
 			return
 		}
 		site.ServeHTTP(w, r)
@@ -227,14 +244,20 @@ func TestLanding(t *testing.T) {
 	broken.Store(true)
 	run(t, ctx, "deep link", chromedp.Navigate(srv.URL+"//evil.example/x"))
 	run(t, ctx, "pick a mark", chromedp.Click(chromedp.CSS(`a[href="#note3"]`)))
-	waitFor(t, ctx, "its picture", `!document.getElementById("note3").hidden && document.getElementById("home").hidden`)
+	waitFor(t, ctx, "its picture", `!document.getElementById("note3").inert && document.getElementById("home").inert`)
 	run(t, ctx, "the other language", chromedp.Click(chromedp.CSS(`a[hreflang="ca"]`)))
 	waitFor(t, ctx, "the Catalan page", `document.documentElement.lang === "ca" && location.pathname === "/ca.html"`)
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the failure", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
 
 	broken.Store(false)
+	slow.Store(true)
 	run(t, ctx, "open it again", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "the download's progress", `(() => {
+		const b = document.querySelector("[data-open]"), part = parseFloat(b.style.getPropertyValue("--downloaded"));
+		return b.textContent === b.dataset.downloading && part > 0 && part < 100;
+	})()`)
+	slow.Store(false)
 	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x"`)
 
 	// Only an <img> gets the worker's picture; a page asking goes to the

@@ -45,6 +45,30 @@ function keep(f) {
   return saving;
 }
 
+// download fetches the app, telling the open pages how much of its size
+// (meta.json's bytes) has come, at most every 100 ms and once at the end.
+function download(url, size) {
+  return fetch(url, fresh).then((res) => {
+    if (!size || !res.ok || !res.body) return res;
+    const tell = async (part) => {
+      for (const c of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) c.postMessage({ downloaded: part });
+    };
+    let got = 0, last = 0;
+    const counted = res.body.pipeThrough(new TransformStream({
+      transform(chunk, out) {
+        got += chunk.byteLength;
+        if (Date.now() - last > 100) {
+          last = Date.now();
+          tell(Math.min(got / size, 1));
+        }
+        out.enqueue(chunk);
+      },
+      flush() { tell(1); },
+    }));
+    return new Response(counted, { status: res.status, headers: res.headers });
+  });
+}
+
 // start opens the saved library for this schema, or the shipped one, and
 // its covers; what was saved under an older schema is dropped. Covers are
 // kept as "<library key>:<path>".
@@ -71,7 +95,7 @@ function start() {
         save: (db) => keep((s) => s.put(db, key)),
       };
     });
-    const { instance } = await WebAssembly.instantiateStreaming(fetch("/demo/butaca.wasm", fresh), go.importObject);
+    const { instance } = await WebAssembly.instantiateStreaming(download("/demo/butaca.wasm", meta.bytes), go.importObject);
     go.run(instance);
     await ready;
     return { key, serve: globalThis.butaca.serve };

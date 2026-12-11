@@ -46,9 +46,9 @@
   <p class="lede">{{t "site.note1"}}{{template "mark" 1}} {{t "site.note2"}}{{template "mark" 2}}</p>
   <p>{{t "site.note3"}}{{template "mark" 3}} {{t "site.note4"}}{{template "mark" 4}} {{t "site.note5"}}{{template "mark" 5}}</p>
   <div class="go">
-    <button type="button" data-open>{{t "site.open"}}</button>
+    <button type="button" data-open data-downloading="{{t "site.downloading"}}" data-starting="{{t "site.starting"}}">{{t "site.open"}}</button>
     <p class="meta">{{t "site.limits"}}</p>
-    <p class="meta" role="status" data-starting hidden>{{t "site.starting"}}</p>
+    <p class="vh" role="status" data-status></p>
     <p class="meta" role="alert" data-failed hidden>{{t "site.failed"}}</p>
   </div>
 </main>
@@ -56,13 +56,18 @@
 <div class="slot" aria-live="polite">
   {{- range .Notes}}
   <figure id="note{{.N}}">
-    <div class="frame"><img src="/landing/note{{.N}}.webp" width="{{.W}}" height="{{.H}}" alt="{{t .Alt}}" loading="lazy"></div>
+    <div class="frame"><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/note{{.N}}-dark.webp">
+      <img src="/landing/note{{.N}}.webp" width="{{.W}}" height="{{.H}}" alt="{{t .Alt}}" fetchpriority="low">
+    </picture></div>
     <figcaption><span><b>{{.N}}</b> · {{t .Caption}}</span><a href="#home" data-note="0">{{t "site.home"}}</a></figcaption>
   </figure>
   {{- end}}
   <figure id="home">
     <div class="frame"><picture>
+      <source media="(min-width: 60rem) and (prefers-color-scheme: dark)" srcset="/landing/home-desktop-dark.webp" width="560" height="350">
       <source media="(min-width: 60rem)" srcset="/landing/home-desktop.webp" width="560" height="350">
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/home-phone-dark.webp" width="358" height="320">
       <img src="/landing/home-phone.webp" width="358" height="320" alt="{{t "site.home.alt"}}">
     </picture></div>
     <figcaption><span>{{t "site.home.caption"}}</span></figcaption>
@@ -85,16 +90,21 @@
   if (go !== "/") lang.href += "?to=" + encodeURIComponent(go);
   lang.addEventListener("click", () => sessionStorage.setItem("butaca-lang", lang.dataset.lang));
 
-  // Each mark shows its picture in the slot: on hover or focus, and on a
-  // tap, which on a narrow screen brings the slot into view.
+  // Each mark shows its picture in the slot, fading from the last one: on
+  // hover or focus, and on a tap, which on a narrow screen brings the slot
+  // into view.
   const slot = document.querySelector(".slot");
   const figures = [...slot.querySelectorAll("figure")];
   const marks = [...document.querySelectorAll(".fn")];
   const show = (n) => {
-    figures.forEach((f) => { f.hidden = f.id !== (n ? "note" + n : "home"); });
+    figures.forEach((f) => {
+      f.inert = f.id !== (n ? "note" + n : "home");
+      f.classList.toggle("off", f.inert);
+    });
     marks.forEach((m) => m.toggleAttribute("aria-current", m.dataset.note === String(n)));
   };
   show(/^#note[1-5]$/.test(location.hash) ? Number(location.hash.slice(5)) : 0);
+  requestAnimationFrame(() => slot.classList.add("fades"));
   for (const a of document.querySelectorAll("[data-note]")) {
     const n = Number(a.dataset.note);
     if (n) {
@@ -120,6 +130,23 @@
       else if (w.state === "redundant") reject(new Error("the demo didn't start"));
     });
   }));
+  // While it waits, the button fills as the worker tells how much of the
+  // app has downloaded, then says it's starting.
+  let downloaded = 0;
+  const button = document.querySelector("[data-open]");
+  const label = button.textContent, status = document.querySelector("[data-status]");
+  const progress = () => {
+    if (!button.disabled) return;
+    const text = downloaded < 1 ? button.dataset.downloading : button.dataset.starting;
+    if (button.textContent !== text) button.textContent = status.textContent = text;
+    button.style.setProperty("--downloaded", downloaded * 100 + "%");
+  };
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (typeof e.data?.downloaded !== "number") return;
+    downloaded = e.data.downloaded;
+    progress();
+  });
+  navigator.serviceWorker?.startMessages();
   let failedOnce = false;
   const attempt = () => {
     const p = "serviceWorker" in navigator ? install() : Promise.reject(new Error("no service workers"));
@@ -127,20 +154,21 @@
     return p;
   };
   let ready = attempt();
-  const button = document.querySelector("[data-open]");
-  const starting = document.querySelector("[data-starting]"), failed = document.querySelector("[data-failed]");
+  const failed = document.querySelector("[data-failed]");
   button.addEventListener("click", () => {
     if (failedOnce) {
       failedOnce = false;
+      downloaded = 0;
       ready = attempt();
     }
     button.disabled = true;
-    starting.hidden = false;
     failed.hidden = true;
+    progress();
     ready.then(() => location.replace(go), () => {
-      starting.hidden = true;
-      failed.hidden = false;
       button.disabled = false;
+      button.textContent = label;
+      status.textContent = "";
+      failed.hidden = false;
     });
   });
 })();

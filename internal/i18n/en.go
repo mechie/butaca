@@ -877,6 +877,7 @@ var en = map[string]string{
 	"site.open":          "Open the demo",
 	"site.limits":        "Runs on your browser with a sample library and limited providers.",
 	"site.starting":      "Starting…",
+	"site.downloading":   "Downloading…",
 	"site.failed":        "The demo can't run in this browser.",
 	"site.tracks":        "Tracks",
 	"site.tracks.what":   "Movies, shows, board games, books, comics, games, anime, podcasts, live events.",

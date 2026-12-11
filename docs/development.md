@@ -123,18 +123,22 @@ for what it opened, on the page it first opened it on), and `report.txt`.
 The demo site runs the app in the visitor's browser, on the demo library,
 from static files: GitHub Pages, on its own domain, since the app's links
 are root-absolute. `make site` writes it to `_site/`:
-- `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
+- the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`;
+- then `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
   `Build`) with its covers, the app's static files, `site/sw.js`,
   `site/fs.js` and the landing page (`site/index.html`, as `index.html` and
-  `404.html` in English and `ca.html` in Catalan, with `site/landing/`);
-- the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`.
+  `404.html` in English and `ca.html` in Catalan, with `site/landing/`),
+  and `demo/meta.json` with the schema version and the app's size.
 
-The landing page's pictures (`site/landing/*.webp`) are cut from
-screenshots of a library of real, mostly old titles that isn't in the
-repo; they're made again by hand, with their sizes in
+The landing page follows the device's light or dark theme, pictures
+included. Its pictures (`site/landing/*.webp`, light and `-dark`) are
+cut from screenshots of a library of real, mostly old titles that isn't
+in the repo; they're made again by hand, with their sizes in
 `cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
 picture in one slot, the home page's by default: CSS `:target` without
-JavaScript, hover, focus or a tap with it. Its English page turns to the
+JavaScript, hover, focus or a tap with it. While the app downloads, the
+worker tells the page how much has come, counted against `meta.json`'s
+size since the host may send it compressed, and the button fills. Its English page turns to the
 browser's language, and a deep link goes along to the other language's
 page as `?to=`.
 

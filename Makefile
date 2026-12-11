@@ -99,10 +99,10 @@ dist:
 # Pages. site-test drives it in Chrome (make chrome).
 site:
 	rm -rf _site
-	go run ./cmd/butaca-demo -site _site
 	GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w -X main.version=$(VERSION)' \
 		-o _site/demo/butaca.wasm ./cmd/butaca-wasm
 	cp "$$(go env GOROOT)/lib/wasm/wasm_exec.js" _site/demo/
+	go run ./cmd/butaca-demo -site _site
 
 site-test: chrome site
 	cd e2e && go test -tags site -count=1 ./site

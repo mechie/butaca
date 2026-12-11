@@ -725,6 +725,7 @@ var ca = map[string]string{
 	"site.open":          "Obre la demo",
 	"site.limits":        "Funciona al navegador amb una biblioteca d'exemple i pocs proveïdors de dades.",
 	"site.starting":      "S'està iniciant…",
+	"site.downloading":   "S'està baixant…",
 	"site.failed":        "La demo no funciona en aquest navegador.",
 	"site.tracks":        "Registra",
 	"site.tracks.what":   "Pel·lícules, sèries, jocs de taula, llibres, còmics, videojocs, anime, pòdcasts, directes.",

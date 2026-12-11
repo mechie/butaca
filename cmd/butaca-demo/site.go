@@ -14,11 +14,17 @@ import (
 	"github.com/mechie/butaca/internal/web"
 )
 
-// buildSite writes the demo site to dir: the library and its covers, the
-// app's static files, the service worker and the landing page (also the
-// 404 page, so a deep link starts the demo and then goes there). The
-// worker reads demo/meta.json to tell a saved library of an older schema.
+// buildSite writes the demo site to dir, beside the app already built
+// into dir/demo/butaca.wasm: the library and its covers, the app's static
+// files, the service worker and the landing page (also the 404 page, so a
+// deep link starts the demo and then goes there). The worker reads
+// demo/meta.json to tell a saved library of an older schema, and the
+// app's size to count its download (the host may send it compressed).
 func buildSite(ctx context.Context, dir, src string) error {
+	wasm, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm"))
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "demo"), 0o755); err != nil { // #nosec G301 -- a public website's folder
 		return err
 	}
@@ -26,7 +32,7 @@ func buildSite(ctx context.Context, dir, src string) error {
 	if err != nil {
 		return err
 	}
-	meta, err := json.Marshal(map[string]int{"schema": schema})
+	meta, err := json.Marshal(map[string]int64{"schema": int64(schema), "bytes": wasm.Size()})
 	if err != nil {
 		return err
 	}
