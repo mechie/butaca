@@ -16,13 +16,13 @@
   color-scheme: light dark;
   --ink: #191919; --muted: #4f4f4f; --quiet: #6a6a6a; --rule: #e6e6e6;
   --accent: #a8233a; --paper: #ffffff; --well: #f4efe8; --edge: #ddd6cb;
-  --on-accent: #ffffff; --accent-hover: #861a2d; --fill: #ffffffb3; --shadow: #0000001f;
+  --on-accent: #ffffff; --accent-hover: #861a2d; --shadow: #0000001f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #f3eee8; --muted: #c9bfb5; --quiet: #a89e94; --rule: #403b36;
     --accent: #f0788c; --paper: #262320; --well: #33302c; --edge: #57514a;
-    --on-accent: #262320; --accent-hover: #f598a8; --fill: #262320b3; --shadow: #00000066;
+    --on-accent: #262320; --accent-hover: #f598a8; --shadow: #00000066;
   }
 }
 * { box-sizing: border-box; }
@@ -64,11 +64,11 @@ h1 { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.015em; }
 .go button[data-state="downloading"] > [data-state="downloading"],
 .go button[data-state="starting"] > [data-state="starting"] { visibility: visible; }
 .go button:hover { background: var(--accent-hover); }
-/* While the demo downloads, a bar along the button's foot fills. */
+/* While the demo downloads, its hover shade fills it from the left. */
 .go button:disabled {
   cursor: progress; background: var(--accent);
-  background-image: linear-gradient(var(--fill), var(--fill)); background-repeat: no-repeat;
-  background-position: left bottom; background-size: var(--downloaded, 0%) 4px;
+  background-image: linear-gradient(var(--accent-hover), var(--accent-hover)); background-repeat: no-repeat;
+  background-size: var(--downloaded, 0%) 100%;
   transition: background-size 0.2s linear;
 }
 .meta { font-size: 0.9375rem; color: var(--muted); }
