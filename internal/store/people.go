@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strings"
 )
 
@@ -22,8 +21,10 @@ type Person struct {
 func SplitNames(s string) []string {
 	s = strings.NewReplacer(" and ", ",", " & ", ",", "/", ",", "+", ",", ";", ",").Replace(s)
 	var out []string
+	seen := map[string]bool{}
 	for n := range strings.SplitSeq(s, ",") {
-		if n = strings.Join(strings.Fields(n), " "); n != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, n) }) {
+		if n = strings.Join(strings.Fields(n), " "); n != "" && !seen[strings.ToLower(n)] {
+			seen[strings.ToLower(n)] = true
 			out = append(out, n)
 		}
 	}
@@ -35,8 +36,10 @@ func SplitNames(s string) []string {
 // ignoring case. Unknown names become new people.
 func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string) ([]int64, error) {
 	var ids []int64
+	seen := map[int64]bool{}
 	add := func(id int64) {
-		if !slices.Contains(ids, id) {
+		if !seen[id] {
+			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
@@ -151,6 +154,9 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 	if err := checkNotes(notes); err != nil {
 		return err
 	}
+	if len(aliases) > MaxPeople {
+		return invalid("aliases", "error.aliases_many")
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE people SET name = ?, notes = ?, updated_at = `+nowSQL+`
 			WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, name, nullString(notes), id, userID)); err != nil {
@@ -160,18 +166,23 @@ func (s *Store) UpdatePerson(ctx context.Context, userID, id int64, name, notes 
 		if err != nil {
 			return err
 		}
-		keep := func(list []string, a string) bool {
-			return slices.ContainsFunc(list, func(b string) bool { return strings.EqualFold(a, b) })
+		folded := func(list []string) map[string]bool {
+			m := make(map[string]bool, len(list))
+			for _, a := range list {
+				m[strings.ToLower(strings.TrimSpace(a))] = true
+			}
+			return m
 		}
+		wanted, had := folded(aliases), folded(old)
 		for _, a := range old {
-			if !keep(aliases, a) {
+			if !wanted[strings.ToLower(a)] {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM person_aliases WHERE person_id = ? AND alias = ?`, id, a); err != nil {
 					return err
 				}
 			}
 		}
 		for _, a := range aliases {
-			if a = strings.TrimSpace(a); a != "" && !keep(old, a) {
+			if a = strings.TrimSpace(a); a != "" && !had[strings.ToLower(a)] {
 				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO person_aliases (user_id, alias, person_id) VALUES (?, ?, ?)`,
 					userID, a, id); err != nil {
 					return err

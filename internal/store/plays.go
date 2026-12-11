@@ -67,6 +67,12 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 	if err := checkNotes(in.Notes); err != nil {
 		return 0, err
 	}
+	if err := checkPeople("players", in.Others); err != nil {
+		return 0, err
+	}
+	if err := checkPeople("players", in.Winners); err != nil {
+		return 0, err
+	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		_, typ, err := entryWork(ctx, tx, userID, entryID)
@@ -93,8 +99,12 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 		}
 		// Winners named but not listed as players still played.
 		names := slices.Clone(in.Others)
+		listed := map[string]bool{}
+		for _, n := range names {
+			listed[strings.ToLower(n)] = true
+		}
 		for _, w := range in.Winners {
-			if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, w) }) {
+			if !listed[strings.ToLower(w)] {
 				names = append(names, w)
 			}
 		}

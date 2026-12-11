@@ -27,13 +27,23 @@ func (s *Store) SetBacklog(ctx context.Context, userID, id int64, on bool) error
 }
 
 func backlogKeyAtEnd(ctx context.Context, tx *sql.Tx, userID int64) (string, error) {
-	var last string
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(backlog_rank), '') FROM library_entries
-		WHERE user_id = ? AND in_backlog = 1 AND deleted_at IS NULL`, userID).Scan(&last)
+	list, err := backlogOf(ctx, tx, userID)
 	if err != nil {
 		return "", err
 	}
-	return rank.Between(last, "")
+	return placeKey(list, len(list), setBacklogKey(ctx, tx))
+}
+
+func backlogOf(ctx context.Context, tx *sql.Tx, userID int64) ([]ordered, error) {
+	return queryList(ctx, tx, scanOrdered, `SELECT e.id, w.type, e.backlog_rank FROM library_entries e JOIN works w ON w.id = e.work_id
+		WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL ORDER BY e.backlog_rank, e.id`, userID)
+}
+
+func setBacklogKey(ctx context.Context, tx *sql.Tx) func(id int64, key string) error {
+	return func(id int64, key string) error {
+		_, err := tx.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = ?, updated_at = `+nowSQL+` WHERE id = ?`, key, id)
+		return err
+	}
 }
 
 const (
@@ -95,15 +105,11 @@ func (s *Store) PlaceBacklog(ctx context.Context, userID, id, before int64) erro
 // placeBacklog moves entry id within the backlog (reorder).
 func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		all, err := queryList(ctx, tx, scanOrdered, `SELECT e.id, w.type, e.backlog_rank FROM library_entries e JOIN works w ON w.id = e.work_id
-			WHERE e.user_id = ? AND e.in_backlog = 1 AND e.deleted_at IS NULL ORDER BY e.backlog_rank, e.id`, userID)
+		all, err := backlogOf(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
-		return reorder(all, id, where, func(id int64, key string) error {
-			_, err := tx.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = ?, updated_at = `+nowSQL+` WHERE id = ?`, key, id)
-			return err
-		})
+		return reorder(all, id, where, setBacklogKey(ctx, tx))
 	})
 }
 
@@ -123,9 +129,8 @@ func scanOrdered(r scanner) (ordered, error) {
 // reorder moves item id within list, which is in key order. where
 // receives the other items and id's position among them, and says before
 // which of them it goes (len(others) for the end), or false when the
-// target isn't there. set writes an item's new key: only id's, unless the
-// keys either side of its new place collide (imported data, a hand-edited
-// database), and then the others are renumbered first.
+// target isn't there. set writes an item's new key: only id's, unless
+// the others need renumbering first (placeKey).
 func reorder(list []ordered, id int64, where func(others []ordered, pos int) (int, bool), set func(id int64, key string) error) error {
 	pos := slices.IndexFunc(list, func(x ordered) bool { return x.id == id })
 	if pos < 0 {
@@ -139,33 +144,40 @@ func reorder(list []ordered, id int64, where func(others []ordered, pos int) (in
 	if to == pos {
 		return nil
 	}
-	bounds := func() (a, b string) {
-		if to > 0 {
-			a = others[to-1].key
-		}
-		if to < len(others) {
-			b = others[to].key
-		}
-		return a, b
-	}
-	a, b := bounds()
-	if b != "" && a >= b {
-		prev := ""
-		for i := range others {
-			key, err := rank.Between(prev, "")
-			if err != nil {
-				return err
-			}
-			if err := set(others[i].id, key); err != nil {
-				return err
-			}
-			others[i].key, prev = key, key
-		}
-		a, b = bounds()
-	}
-	key, err := rank.Between(a, b)
+	key, err := placeKey(others, to, set)
 	if err != nil {
 		return err
 	}
 	return set(id, key)
+}
+
+// longKey is the key length past which a list is renumbered: moving to
+// the same end again and again adds a digit every few moves.
+const longKey = 16
+
+// placeKey returns a key for a new item before list[to] (len(list) for
+// the end). When the keys either side collide (imported data, a
+// hand-edited database) or the new key would be long, it first gives the
+// whole list fresh keys through set.
+func placeKey(list []ordered, to int, set func(id int64, key string) error) (string, error) {
+	between := func() (string, error) {
+		a, b := "", ""
+		if to > 0 {
+			a = list[to-1].key
+		}
+		if to < len(list) {
+			b = list[to].key
+		}
+		return rank.Between(a, b)
+	}
+	if key, err := between(); err == nil && len(key) <= longKey {
+		return key, nil
+	}
+	for i, key := range rank.Spread(len(list)) {
+		if err := set(list[i].id, key); err != nil {
+			return "", err
+		}
+		list[i].key = key
+	}
+	return between()
 }

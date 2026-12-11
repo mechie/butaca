@@ -22,7 +22,7 @@
     {{if .Data.Images}}{{template "image_field" dict "Shape" "circle" "Noun" "photo" "File" $p.Photo "Invalid" (eq .Field "image") "ID" $p.ID "Name" $p.Name}}{{end}}
     <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "people.name"}}
       <input name="name" value="{{.Form.Get "name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
-    <label><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>
+    <label{{if eq .Field "aliases"}} class="invalid"{{end}}><span>{{t "people.aliases"}} <span class="muted">{{t "people.aliases_hint"}}</span></span>
       <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
     <label>{{t "form.notes"}}
       <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>

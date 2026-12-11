@@ -1,6 +1,8 @@
 package web
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,13 +13,13 @@ import (
 
 // localPath guards every redirect and back link (seeOther, redirect,
 // queryBack). Whatever it accepts must stay on the site as a browser
-// reads it: browsers drop tabs and newlines and take a backslash for a
-// slash.
+// reads it once http.Redirect has cleaned it: browsers drop tabs and
+// newlines and take a backslash for a slash.
 func FuzzLocalPath(f *testing.F) {
 	for _, s := range []string{
 		"/", "/entries/abcdefghijklm", "/library?status=done&type=movie#x", "//evil.example", `/\evil.example`,
 		"/\t/evil.example", "/\n/evil.example", "https://evil.example/", "javascript:alert(1)", "/%2F%2Fevil.example",
-		" /x", "", `\\evil.example`, "/./", "/..//evil.example",
+		" /x", "", `\\evil.example`, "/./", "/..//evil.example", `/a/../\evil.example`,
 	} {
 		f.Add(s)
 	}
@@ -25,7 +27,9 @@ func FuzzLocalPath(f *testing.F) {
 		if !localPath(p) {
 			return
 		}
-		browser := strings.NewReplacer("\t", "", "\n", "", "\r", "", `\`, "/").Replace(p)
+		rec := httptest.NewRecorder()
+		http.Redirect(rec, httptest.NewRequest(http.MethodGet, "/", nil), p, http.StatusSeeOther)
+		browser := strings.NewReplacer("\t", "", "\n", "", "\r", "", `\`, "/").Replace(rec.Header().Get("Location"))
 		if !strings.HasPrefix(browser, "/") || strings.HasPrefix(browser, "//") {
 			t.Fatalf("localPath(%q) is true, but a browser goes to %q", p, browser)
 		}

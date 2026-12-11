@@ -68,6 +68,7 @@ func TestInboxNewSeasons(t *testing.T) {
 		t.Error("announced seasons before aired ones")
 	}
 	contains(t, "menu", c.get("/"), `<a href="/inbox" class="waiting">`, `<b class="count">1</b>`)
+	lacks(t, "offline page, cached for whoever comes next", c.get("/offline"), `class="waiting"`, `class="count"`)
 	c.checkCatalan("/inbox")
 	lacks(t, "robin's inbox", c.as("robin@example.com").get("/inbox"), "Saltmarsh Radio")
 

@@ -30,7 +30,8 @@ func testImages(t testing.TB) map[string][]byte {
 
 // same reports whether this copy decodes b as image/jpeg does: the same
 // image, or an error from both. A file image/jpeg decodes but whose
-// coefficients don't fit in 16 bits may be refused instead.
+// coefficients don't fit in 16 bits, or with too many scans, may be
+// refused instead.
 func same(t *testing.T, b []byte) {
 	t.Helper()
 	want, wantErr := jpeg.Decode(bytes.NewReader(b))
@@ -38,6 +39,7 @@ func same(t *testing.T, b []byte) {
 	switch {
 	case err != nil && wantErr != nil:
 	case err != nil && err == FormatError("coefficient out of range"):
+	case err == errTooManyScans:
 	case err != nil || wantErr != nil:
 		t.Fatalf("error %v, image/jpeg's %v", err, wantErr)
 	case !reflect.DeepEqual(got, want):

@@ -76,3 +76,22 @@ func TestRepeatedTop(t *testing.T) {
 		t.Errorf("key grew to %d characters", len(first))
 	}
 }
+
+func TestSpread(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 61, 62, 63, 3843, 3844, 5000} {
+		keys := Spread(n)
+		if len(keys) != n || !slices.IsSorted(keys) || len(slices.Compact(slices.Clone(keys))) != n {
+			t.Fatalf("Spread(%d): %d keys, sorted %v", n, len(keys), slices.IsSorted(keys))
+		}
+		for _, k := range keys {
+			if !valid(k) || k == "" || len(k) > 3 {
+				t.Fatalf("Spread(%d) made %q", n, k)
+			}
+		}
+		if n > 0 {
+			if _, err := Between("", keys[0]); err != nil {
+				t.Errorf("Spread(%d): no room before %q: %v", n, keys[0], err)
+			}
+		}
+	}
+}

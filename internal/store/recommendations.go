@@ -29,6 +29,9 @@ func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, na
 	if len(people) == 0 && freeText == "" {
 		return invalid("recommender", "error.recommender")
 	}
+	if err := checkPeople("recommender", people); err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, _, err := entryWork(ctx, tx, userID, entryID); err != nil {
 			return err

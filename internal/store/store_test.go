@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -335,6 +337,41 @@ func TestSplitNames(t *testing.T) {
 		if got := SplitNames(in); !slices.Equal(got, want) {
 			t.Errorf("SplitNames(%q) = %q", in, got)
 		}
+	}
+}
+
+// One field names at most MaxPeople people, refused before anyone is
+// looked up or written.
+func TestTooManyPeople(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	crowd := make([]string, MaxPeople+1)
+	for i := range crowd {
+		crowd[i] = fmt.Sprintf("Guest %d", i)
+	}
+	if _, err := s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Others: crowd, Winners: crowd}); !isInvalid(err, "players") {
+		t.Errorf("play: %v", err)
+	}
+	if err := s.AddRecommendation(ctx, u, game, strings.Join(crowd, ", "), "", "a note", ""); !isInvalid(err, "recommender") {
+		t.Errorf("recommendation: %v", err)
+	}
+	if _, err := s.AddPass(ctx, u, game, PassInput{Status: "done", Companions: crowd}); !isInvalid(err, "companions") {
+		t.Errorf("pass: %v", err)
+	}
+	sam := must[int64](t)(s.AddPerson(ctx, u, "Sam"))
+	if err := s.UpdatePerson(ctx, u, sam, "Sam", "", crowd); !isInvalid(err, "aliases") {
+		t.Errorf("aliases: %v", err)
+	}
+	if people := must[[]PersonSummary](t)(s.People(ctx, u)); len(people) != 1 {
+		t.Errorf("people written: %d", len(people))
+	}
+	check(t, s.UpdatePerson(ctx, u, sam, "Sam", "", crowd[:MaxPeople]))
+	check(t, s.UpdatePerson(ctx, u, sam, "Sam", "", []string{"guest 1", "Sammy"}))
+	if p := must[Person](t)(s.Person(ctx, u, sam)); !slices.Equal(p.Aliases, []string{"Guest 1", "Sammy"}) {
+		t.Errorf("aliases kept %q", p.Aliases)
 	}
 }
 

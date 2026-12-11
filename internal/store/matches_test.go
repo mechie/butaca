@@ -256,7 +256,7 @@ func TestAcceptMatchMerges(t *testing.T) {
 	custom := must[store.Entry](t)(s.Entry(ctx, alex, pm.EntryID))
 	// The import's custom show also has a season 5 no provider knows of.
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, is_custom, created_by)
-		VALUES ('show', 'Paper Moons S5', ?, 5, 1, ?)`, pm.WorkID, alex)
+		VALUES ('show', 'Paper Moons, with Alex''s notes', ?, 5, 1, ?)`, pm.WorkID, alex)
 	check(t, err)
 	customPasses := entryPasses(t, s, pm.EntryID)
 	var s5 int64
@@ -295,8 +295,10 @@ func TestAcceptMatchMerges(t *testing.T) {
 	if mergedEntry != mine.EntryID || mergedWork != theirs.WorkID {
 		t.Errorf("merged_into: entry %d, work %d", mergedEntry, mergedWork)
 	}
-	// Robin's entry and seasons are untouched; the hints are kept.
-	if r := must[store.Entry](t)(s.Entry(ctx, robin, theirs.EntryID)); len(r.Seasons) != 3 || len(entryPasses(t, s, r.ID)) != 0 {
+	// Robin's entry and seasons are untouched, but for the moved season,
+	// named after the shared show; the hints are kept.
+	if r := must[store.Entry](t)(s.Entry(ctx, robin, theirs.EntryID)); len(r.Seasons) != 3 || len(entryPasses(t, s, r.ID)) != 0 ||
+		r.Seasons[2].Title != "Paper Moons S3" {
 		t.Errorf("robin's entry %+v", r)
 	}
 	if m := must[store.Match](t)(s.Match(ctx, alex, pm.ID)); m.Status != store.MatchAccepted || m.IntoWorkID != theirs.WorkID ||

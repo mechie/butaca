@@ -44,15 +44,16 @@ check: lint test vuln
 # under a package's testdata/fuzz/; commit those.
 FUZZTIME ?= 1m
 FUZZ ?=
+export FUZZTIME FUZZ
 fuzz-targets:
 	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal cmd | xargs -n1 dirname | sort -u); do \
 		grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6- | sed "s|^|$$dir/|"; \
 	done
 
 fuzz:
-	@$(MAKE) -s fuzz-targets | grep -x '$(if $(FUZZ),$(FUZZ),.*)' | while read -r target; do \
+	@$(MAKE) -s fuzz-targets | grep -x -- "$${FUZZ:-.*}" | while read -r target; do \
 		echo "$$target"; \
-		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime $(FUZZTIME) || exit 1; \
+		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime "$$FUZZTIME" || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the

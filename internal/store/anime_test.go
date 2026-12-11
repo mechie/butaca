@@ -287,3 +287,27 @@ func TestAnimeShowsToWalk(t *testing.T) {
 		t.Errorf("walked without descriptions: %v", got)
 	}
 }
+
+// A custom movie that kept an AniList ID stays private: the chain's film
+// is a provider work of its own.
+func TestApplyAnimeChainSkipsCustomFilms(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	mine := must[int64](t)(s.AddEntry(ctx, user(t, s, "robin@example.com"), NewEntry{
+		Type: "movie", Title: "Robin's notes on film 20", ExternalIDs: map[string]any{"anilist": 20}}))
+	custom := must[Entry](t)(s.Entry(ctx, user(t, s, "robin@example.com"), mine)).Work.ID
+	a := anime(t, s, u, 10)
+	res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10}, 20)))
+	if film := res.Unfetched[20]; film == 0 || film == custom {
+		t.Fatalf("film %d, custom movie %d", film, custom)
+	}
+	cs := must[[]Collection](t)(s.WorkCollections(ctx, u, a.WorkID))
+	_, items := must2c(t)(s.Collection(ctx, u, cs[0].ID))
+	for _, it := range items {
+		if it.WorkID == custom {
+			t.Errorf("custom movie in the shared collection: %+v", items)
+		}
+	}
+}

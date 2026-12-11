@@ -137,6 +137,8 @@ func TestShrinkRefuses(t *testing.T) {
 		// A GIF header claiming 10,000×10,000: refused before decoding.
 		"too many pixels": []byte("GIF89a\x10\x27\x10\x27\x00\x00\x00"),
 		"cut off":         encodePNG(solid(300, 300, red))[:200],
+		// Few pixels, but reduce's row spans the width.
+		"too wide": encodePNG(image.NewGray(image.Rect(0, 0, 100_000, 1))),
 	} {
 		if _, _, err := Shrink(body); !errors.Is(err, ErrImage) {
 			t.Errorf("%s: %v", name, err)
@@ -258,7 +260,15 @@ func TestJPEGBytesPerPixel(t *testing.T) {
 		"RGB by ID":          {jpegHeader(0xc0, 8, 8, false, rgb...), 7},
 		"RGB by Adobe":       {jpegHeader(0xc0, 8, 8, true, ycbcr444...), 7},
 		"CMYK":               {jpegHeader(0xc0, 8, 8, false, cmyk...), 8},
-		"no frame header":    {[]byte{0xff, 0xd8, 0xff, 0xd9}, 24},
+		"RGB by Adobe after the scan": {
+			append(jpegHeader(0xc0, 8, 8, false, ycbcr444...), "\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00"...), 7,
+		},
+		// Samplings without a YCbCr layout of their own get full-size planes.
+		"Cb, Cr differ":             {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0x22}, [2]byte{2, 0x11}, [2]byte{3, 0x21}), 3},
+		"progressive Cb, Cr differ": {jpegHeader(0xc2, 8, 8, false, [2]byte{1, 0x22}, [2]byte{2, 0x11}, [2]byte{3, 0x21}), 6.5},
+		"chroma sampled more":       {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0x11}, [2]byte{2, 0x22}, [2]byte{3, 0x22}), 3},
+		"4:4:1":                     {jpegHeader(0xc0, 8, 8, false, [2]byte{1, 0x14}, [2]byte{2, 0x11}, [2]byte{3, 0x11}), 3},
+		"no frame header":           {[]byte{0xff, 0xd8, 0xff, 0xd9}, 24},
 		"restart marker hides the frame": {
 			append([]byte{0xff, 0xd8, 0xff, 0xd0, 0, 2}, jpegHeader(0xc0, 8, 8, false, ycbcr420...)[2:]...), 24,
 		},
@@ -347,8 +357,8 @@ func totalAlloc(f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// The scaler's buffer grows with the source's height. Without reduce these
-// take 32 MB and 77 MB for it alone.
+// The scaler's buffer grows with the source's height. Without reduce the
+// poster takes 77 MB for it alone.
 func TestShrinkBoundsScaler(t *testing.T) {
 	for _, c := range []struct {
 		name         string
@@ -356,7 +366,7 @@ func TestShrinkBoundsScaler(t *testing.T) {
 		limit        uint64
 		cover, thumb image.Point
 	}{
-		{"sliver", 1, 1_000_000, 8 << 20, image.Pt(1, 800), image.Pt(1, 1)},
+		{"sliver", 1, maxSide, 8 << 20, image.Pt(1, 800), image.Pt(1, 1)},
 		{"poster", 4000, 6000, 56 << 20, image.Pt(400, 600), image.Pt(160, 240)},
 	} {
 		body := encodePNG(image.NewGray(image.Rect(0, 0, c.w, c.h)))
@@ -458,10 +468,19 @@ func TestJPEGEstimateMatchesDecode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		need := decodedBytes(cfg, "jpeg", body)
-		used := totalAlloc(func() { _, _ = jpeg16.Decode(bytes.NewReader(body)) })
-		if int64(used) > need+slack {
-			t.Errorf("%s: estimated %d bytes, decoding allocated %d", filepath.Base(p), need, used)
+		// Segments after the scans can still make the decoder copy the
+		// image as RGB: an APP0 other than JFIF's, and Adobe's.
+		eoi := bytes.LastIndex(body, []byte{0xff, 0xd9})
+		if eoi < 0 {
+			eoi = len(body)
+		}
+		rgb := append(body[:eoi:eoi], "\xff\xe0\x00\x07JFXX\x00\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00\xff\xd9"...)
+		for name, body := range map[string][]byte{filepath.Base(p): body, filepath.Base(p) + " as RGB": rgb} {
+			need := decodedBytes(cfg, "jpeg", body)
+			used := totalAlloc(func() { _, _ = jpeg16.Decode(bytes.NewReader(body)) })
+			if int64(used) > need+slack {
+				t.Errorf("%s: estimated %d bytes, decoding allocated %d", name, need, used)
+			}
 		}
 	}
 }

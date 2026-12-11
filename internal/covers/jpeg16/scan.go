@@ -57,6 +57,15 @@ func (d *decoder) makeImg(mxx, myy int) {
 	}
 }
 
+// maxScanPasses bounds how many times scans go over the image's blocks.
+// A scan visits all of its components' blocks however short it is (an
+// end-of-band run skips 32,767 in two bytes), so a file of a few
+// kilobytes could keep the decoder busy for minutes. Encoders' progressive
+// scans go over the blocks about 5 times.
+const maxScanPasses = 32
+
+var errTooManyScans = UnsupportedError("too many scans")
+
 // Specified in section B.2.3.
 func (d *decoder) processSOS(n int) error {
 	if d.nComp == 0 {
@@ -158,6 +167,17 @@ func (d *decoder) processSOS(n int) error {
 	// For flex mode, Y may not have the maximum factors.
 	mxx := (d.width + 8*d.maxH - 1) / (8 * d.maxH)
 	myy := (d.height + 8*d.maxV - 1) / (8 * d.maxV)
+	perMCU := 0
+	for _, c := range d.comp[:d.nComp] {
+		perMCU += c.h * c.v
+	}
+	for _, sc := range scan[:nComp] {
+		c := d.comp[sc.compIndex]
+		d.scanned += c.h * c.v
+	}
+	if d.scanned > maxScanPasses*perMCU {
+		return errTooManyScans
+	}
 	if d.img1 == nil && d.img3 == nil {
 		d.makeImg(mxx, myy)
 	}

@@ -37,7 +37,7 @@
 
   {{if not $start}}{{template "score_input" dict "Name" "score" "Value" ($f.Get "score")}}{{end}}
 
-  <label>{{t "pass.companions"}}
+  <label{{if eq .Field "companions"}} class="invalid"{{end}}>{{t "pass.companions"}}
     <input name="companions" list="people" data-people="with" value="{{$f.Get "companions"}}" autocomplete="off" placeholder="{{t "people.placeholder"}}"></label>
 
   {{if eq $type "game"}}{{if not $start}}{{template "completion_chips" dict "Completions" .Data.Completions "Cur" ($f.Get "completion")}}{{end}}

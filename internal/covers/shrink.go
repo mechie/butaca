@@ -12,6 +12,7 @@ import (
 	_ "image/png"
 	"iter"
 	"runtime/debug"
+	"slices"
 	"sync"
 
 	"github.com/mechie/butaca/internal/covers/jpeg16"
@@ -28,9 +29,11 @@ const (
 	thumbWidth, thumbHeight = 160, 240
 	jpegQuality             = 80
 	// maxPixels bounds the time an image can take, maxDecodedBytes the
-	// memory (same decision).
+	// memory (same decision), and maxSide the decoders' and reduce's
+	// buffers for a row.
 	maxPixels       = 40_000_000
 	maxDecodedBytes = 44 << 20
+	maxSide         = 1 << 15
 	// reduceTo is the longest side at which scaling starts; see reduce.
 	reduceTo = 800
 )
@@ -121,7 +124,7 @@ func load(body []byte) (decoded, error) {
 	if err != nil {
 		return d, fmt.Errorf("%w: %w", ErrImage, err)
 	}
-	if d.cfg.Width <= 0 || d.cfg.Height <= 0 || int64(d.cfg.Width)*int64(d.cfg.Height) > maxPixels {
+	if d.cfg.Width <= 0 || d.cfg.Height <= 0 || max(d.cfg.Width, d.cfg.Height) > maxSide || int64(d.cfg.Width)*int64(d.cfg.Height) > maxPixels {
 		return d, fmt.Errorf("%w: %d×%d pixels", ErrImage, d.cfg.Width, d.cfg.Height)
 	}
 	if need := decodedBytes(d.cfg, d.format, body); need > maxDecodedBytes {
@@ -215,58 +218,68 @@ func decodedBytes(cfg image.Config, format string, body []byte) int64 {
 
 // jpegBytesPerPixel works out what jpeg16 needs for a JPEG, which
 // image.DecodeConfig doesn't tell: 1 byte for each sample a pixel has
-// after subsampling, 2 more per sample for a progressive file's
-// coefficients, and a 4-byte copy for RGB and CMYK. A header it can't
-// walk counts as the worst case.
+// after subsampling (3 for a sampling image.YCbCr has no layout for,
+// which is stored at full size), 2 more per coded sample for a
+// progressive file's coefficients, and a 4-byte copy for RGB and CMYK. A
+// header it can't walk counts as the worst case.
 func jpegBytesPerPixel(jpg []byte) float64 {
 	const worst = 24
-	var (
-		samples     float64
-		progressive bool
-		copied      bool
-	)
 	for marker, seg := range jpegSegments(jpg) {
-		switch marker {
-		case 0xc0, 0xc1, 0xc2:
-			if samples != 0 || len(seg) < 6 || len(seg) < 6+3*int(seg[5]) || seg[5] == 0 {
+		if marker != 0xc0 && marker != 0xc1 && marker != 0xc2 {
+			continue
+		}
+		if len(seg) < 6 || seg[5] == 0 || len(seg) < 6+3*int(seg[5]) {
+			return worst
+		}
+		comps := seg[6 : 6+3*int(seg[5])]
+		var sum, maxH, maxV int
+		for i := 1; i < len(comps); i += 3 {
+			h, v := int(comps[i]>>4), int(comps[i]&15)
+			if h == 0 || v == 0 {
 				return worst
 			}
-			progressive = marker == 0xc2
-			comps := seg[6:]
-			var sum, maxH, maxV int
-			for i := range int(seg[5]) {
-				h, v := int(comps[3*i+1]>>4), int(comps[3*i+1]&15)
-				if h == 0 || v == 0 {
-					return worst
-				}
-				sum += h * v
-				maxH, maxV = max(maxH, h), max(maxV, v)
+			sum += h * v
+			maxH, maxV = max(maxH, h), max(maxV, v)
+		}
+		coded := float64(sum) / float64(maxH*maxV)
+		stored, copied := coded, true
+		switch len(comps) / 3 {
+		case 1:
+			coded, stored, copied = 1, 1, false
+		case 3:
+			y, cb, cr := comps[1], comps[4], comps[7]
+			ratio := (maxH/int(cb>>4))<<4 | maxV/int(cb&15)
+			if cb != cr || int(y>>4) != maxH || int(y&15) != maxV || !slices.Contains([]int{0x11, 0x12, 0x21, 0x22, 0x41, 0x42}, ratio) {
+				stored = 3
 			}
-			samples = float64(sum) / float64(maxH*maxV)
-			switch seg[5] {
-			case 1:
-				samples = 1
-			case 3:
-				copied = copied || string([]byte{comps[0], comps[3], comps[6]}) == "RGB"
-			default:
-				copied = true
-			}
-		case 0xee: // Adobe's marker: transform 0 means stored as RGB
-			if len(seg) >= 12 && bytes.HasPrefix(seg, []byte("Adobe")) && seg[11] == 0 {
-				copied = true
-			}
+			copied = string([]byte{comps[0], comps[3], comps[6]}) == "RGB" || adobeRGB(jpg)
+		}
+		need := stored
+		if marker == 0xc2 {
+			need += 2 * coded
+		}
+		if copied {
+			need += 4
+		}
+		return need
+	}
+	return worst
+}
+
+// adobeRGB reports whether jpg has an Adobe segment saying it's stored as
+// RGB (transform 0) anywhere, as the decoder also reads segments between
+// scans.
+func adobeRGB(jpg []byte) bool {
+	for {
+		i := bytes.Index(jpg, []byte{0xff, 0xee})
+		if i < 0 {
+			return false
+		}
+		jpg = jpg[i+2:]
+		if len(jpg) >= 14 && bytes.HasPrefix(jpg[2:], []byte("Adobe")) && jpg[13] == 0 {
+			return true
 		}
 	}
-	if samples == 0 {
-		return worst
-	}
-	if progressive {
-		samples *= 3
-	}
-	if copied {
-		samples += 4
-	}
-	return samples
 }
 
 // jpegSegments yields a JPEG's marker segments up to the image data. It

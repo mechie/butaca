@@ -341,6 +341,9 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 				return err
 			}
 		}
+		if err := retitleCustomSeasons(ctx, tx, target); err != nil {
+			return err
+		}
 		res.WorkID = target
 		if res.EntryID, err = liveEntry(ctx, tx, userID, target); err != nil {
 			return err
@@ -374,6 +377,15 @@ func openStatuses(by string) (string, error) {
 	}
 	b, err := json.Marshal(open)
 	return string(b), err
+}
+
+// retitleCustomSeasons names a now shared show's own seasons after it, as
+// insertSeason does: their titles came from the custom show's, which
+// other users mustn't see.
+func retitleCustomSeasons(ctx context.Context, tx *sql.Tx, showID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE works SET title = (SELECT title FROM works WHERE id = ?1) || ' S' || sort_index,
+		updated_at = `+nowSQL+` WHERE parent_id = ?1 AND is_custom = 1 AND deleted_at IS NULL`, showID)
+	return err
 }
 
 // convertCustom turns a custom work into the provider work w: titles,

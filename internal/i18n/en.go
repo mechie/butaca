@@ -902,6 +902,8 @@ var en = map[string]string{
 	"error.completion":              "Pick a completion from the list.",
 	"error.hours":                   "Hours must be a number.",
 	"error.notes_long":              "Notes can be up to 10,000 characters.",
+	"error.people_many":             "Up to 100 people at once.",
+	"error.aliases_many":            "A person can have up to 100 aliases.",
 	"error.my_score":                "Points must be a whole number.",
 	"error.recommender":             "Say who or what recommended it.",
 	"error.move":                    "Unknown move.",

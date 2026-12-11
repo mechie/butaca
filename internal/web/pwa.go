@@ -1,9 +1,12 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/mechie/butaca/internal/store"
 )
 
 // manifest makes the app installable. Names stay "Butaca" in every
@@ -78,7 +81,12 @@ self.addEventListener("fetch", (e) => {
 `))
 }
 
+// offline is the page the service worker caches and shows to whoever
+// uses the browser later, so it carries nobody's library: no counts.
 func (s *server) offline(w http.ResponseWriter, r *http.Request) {
+	rc := *reqCtx(r.Context())
+	rc.identity, rc.user = Identity{}, store.User{Theme: rc.user.Theme}
+	r = r.WithContext(context.WithValue(r.Context(), reqKey{}, &rc))
 	e := errorPage{Art: "offline", Title: "offline.title", Text: "offline.body", URL: "/", Action: "action.retry"}
 	if err := s.writeError(w, r, http.StatusOK, e); err != nil {
 		s.serverError(w, r, err)

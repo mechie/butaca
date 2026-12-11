@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 )
@@ -52,6 +53,12 @@ var (
 // catalog), and provider changes show from when the entry got this work,
 // so they don't say when someone else added it.
 func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, error) {
+	return s.history(ctx, userID, entryID, 0, math.MaxInt64, -1)
+}
+
+// history is History's changes with IDs from from to to, at most limit
+// of them (-1 for all).
+func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, limit int) ([]Change, error) {
 	var workID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
 	if err != nil {
@@ -78,13 +85,13 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE (c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
+		WHERE c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
 			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
 					WHERE e.table_name = 'library_entries' AND e.row_id = ?2
-						AND (e.op = 'insert' OR e.before ->> 'work_id' IS NOT e.after ->> 'work_id')))))
-		ORDER BY c.id DESC`, userID, entryID, workID)
+						AND (e.op = 'insert' OR e.before ->> 'work_id' IS NOT e.after ->> 'work_id'))))))
+		ORDER BY c.id DESC LIMIT ?6`, userID, entryID, workID, from, to, limit)
 	if err != nil {
 		return nil, err
 	}

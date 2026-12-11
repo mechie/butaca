@@ -26,6 +26,27 @@ func Between(a, b string) (string, error) {
 	return midpoint(a, b), nil
 }
 
+// Spread returns n keys in order, evenly spaced and as short as n allows,
+// for giving a list whose keys grew long fresh ones.
+func Spread(n int) []string {
+	width, room := 1, len(digits)
+	for room <= n {
+		width++
+		room *= len(digits)
+	}
+	keys := make([]string, n)
+	buf := make([]byte, width)
+	for i := range keys {
+		v := (i + 1) * room / (n + 1)
+		for j := width - 1; j >= 0; j-- {
+			buf[j] = digits[v%len(digits)]
+			v /= len(digits)
+		}
+		keys[i] = strings.TrimRight(string(buf), digits[:1])
+	}
+	return keys
+}
+
 func valid(k string) bool {
 	if strings.HasSuffix(k, "0") {
 		return false
