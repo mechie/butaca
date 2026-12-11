@@ -1296,8 +1296,9 @@ svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
 
 /* An item's link back to the list it was opened from (app.js). */
 /* A link back to where the page was opened from (app.js names it). */
-a.back { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); padding: 0 var(--s-3) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; }
+a.back { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: var(--tap); padding: 0 var(--s-3) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; }
 a.back svg.icon { width: 18px; height: 18px; stroke-width: 2.4; }
+a.back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .stats > .seg { margin: var(--s-2) 0 var(--s-5); }
 .stats-switch > details { flex: 1; display: flex; }
