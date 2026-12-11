@@ -57,18 +57,18 @@
   {{- range .Notes}}
   <figure id="note{{.N}}">
     <div class="frame"><picture>
-      <source media="(prefers-color-scheme: dark)" srcset="/landing/note{{.N}}-dark.webp">
-      <img src="/landing/note{{.N}}.webp" width="{{.W}}" height="{{.H}}" alt="{{t .Alt}}" fetchpriority="low">
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/note{{.N}}{{$.Pictures}}-dark.webp">
+      <img src="/landing/note{{.N}}{{$.Pictures}}.webp" width="{{.W}}" height="{{.H}}" alt="{{t .Alt}}" fetchpriority="low">
     </picture></div>
     <figcaption><span><b>{{.N}}</b> · {{t .Caption}}</span><a href="#home" data-note="0">{{t "site.home"}}</a></figcaption>
   </figure>
   {{- end}}
   <figure id="home">
     <div class="frame"><picture>
-      <source media="(min-width: 60rem) and (prefers-color-scheme: dark)" srcset="/landing/home-desktop-dark.webp" width="560" height="350">
-      <source media="(min-width: 60rem)" srcset="/landing/home-desktop.webp" width="560" height="350">
-      <source media="(prefers-color-scheme: dark)" srcset="/landing/home-phone-dark.webp" width="358" height="320">
-      <img src="/landing/home-phone.webp" width="358" height="320" alt="{{t "site.home.alt"}}">
+      <source media="(min-width: 60rem) and (prefers-color-scheme: dark)" srcset="/landing/home-desktop{{.Pictures}}-dark.webp" width="560" height="350">
+      <source media="(min-width: 60rem)" srcset="/landing/home-desktop{{.Pictures}}.webp" width="560" height="350">
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/home-phone{{.Pictures}}-dark.webp" width="358" height="320">
+      <img src="/landing/home-phone{{.Pictures}}.webp" width="358" height="320" alt="{{t "site.home.alt"}}">
     </picture></div>
     <figcaption><span>{{t "site.home.caption"}}</span></figcaption>
   </figure>

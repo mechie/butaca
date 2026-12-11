@@ -131,10 +131,10 @@ are root-absolute. `make site` writes it to `_site/`:
   and `demo/meta.json` with the schema version and the app's size.
 
 The landing page follows the device's light or dark theme, pictures
-included. Its pictures (`site/landing/*.webp`, light and `-dark`) are
-cut from screenshots of a library of real, mostly old titles that isn't
-in the repo; they're made again by hand, with their sizes in
-`cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
+included. Its pictures (`site/landing/*.webp`: `-ca` for the Catalan
+page, `-dark` for the dark theme) are cut from screenshots of a library
+of real, mostly old titles that isn't in the repo; they're made again by
+hand, with their sizes in `cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
 picture in one slot, the home page's by default: CSS `:target` without
 JavaScript, hover, focus or a tap with it. While the app downloads, the
 worker tells the page how much has come, counted against `meta.json`'s

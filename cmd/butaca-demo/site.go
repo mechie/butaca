@@ -59,7 +59,8 @@ func buildSite(ctx context.Context, dir, src string) error {
 var landingPages = map[string]string{"en": "/", "ca": "/ca.html"}
 
 // landingNote is one of the pictures the landing page's numbered marks
-// show: site/landing/note<N>.webp, W×H being the size it's shown at.
+// show: site/landing/note<N>[-ca][-dark].webp, W×H being the size it's
+// shown at.
 type landingNote struct {
 	N, W, H      int
 	Alt, Caption string
@@ -68,7 +69,7 @@ type landingNote struct {
 var landingNotes = []landingNote{
 	{1, 450, 256, "site.note1.alt", "site.note1.caption"},
 	{2, 327, 182, "site.note2.alt", "site.note2.caption"},
-	{3, 410, 203, "site.note3.alt", "site.note3.caption"},
+	{3, 450, 203, "site.note3.alt", "site.note3.caption"},
 	{4, 450, 349, "site.note4.alt", "site.note4.caption"},
 	{5, 840, 265, "site.note5.alt", "site.note5.caption"},
 }
@@ -90,12 +91,16 @@ func writeLanding(dir, src string) error {
 			other = "en"
 		}
 		data := struct {
-			Lang    string
-			Default bool
-			Other   struct{ Lang, Page string }
-			Pages   map[string]string
-			Notes   []landingNote
+			Lang     string
+			Default  bool
+			Other    struct{ Lang, Page string }
+			Pages    map[string]string
+			Notes    []landingNote
+			Pictures string // the pictures' suffix: none for English's
 		}{Lang: p.Lang, Default: page == "/", Pages: landingPages, Notes: landingNotes}
+		if lang != "en" {
+			data.Pictures = "-" + lang
+		}
 		data.Other.Lang, data.Other.Page = other, landingPages[other]
 		names := []string{strings.TrimPrefix(page, "/")}
 		if page == "/" {
