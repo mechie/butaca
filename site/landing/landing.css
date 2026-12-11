@@ -48,10 +48,16 @@ main { display: flex; flex-direction: column; gap: 1.125rem; }
 h1 { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.015em; }
 .lede { font-size: 1.1875rem; }
 .go { display: flex; flex-direction: column; gap: 0.5rem; }
+/* The button's labels share one cell, so it keeps the longest one's width. */
 .go button {
   font: inherit; font-weight: 700; color: var(--on-accent); background: var(--accent);
   border: 0; border-radius: 6px; min-height: 52px; padding: 0 1.625rem; cursor: pointer;
+  display: inline-grid; place-items: center;
 }
+.go button > span { grid-area: 1 / 1; }
+.go button > span + span, .go button[data-state] > span:first-child { visibility: hidden; }
+.go button[data-state="downloading"] > [data-state="downloading"],
+.go button[data-state="starting"] > [data-state="starting"] { visibility: visible; }
 .go button:hover { background: var(--accent-hover); }
 /* While the demo downloads, a bar along the button's foot fills. */
 .go button:disabled {
@@ -62,9 +68,11 @@ h1 { font-size: 2.125rem; line-height: 1.12; letter-spacing: -0.015em; }
 }
 .meta { font-size: 0.9375rem; color: var(--muted); }
 
-/* A mark is small to keep the line's spacing; its tap area isn't. */
+/* A mark is small to keep the line's spacing; its tap area isn't. On its
+   own layer, its circle and number snap to the same pixel, as the app's
+   cover badges do. */
 .fn {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  position: relative; will-change: transform; display: inline-flex; align-items: center; justify-content: center;
   min-width: 22px; height: 22px; padding: 0 4px; margin: 0 2px 0 3px;
   border: 1.5px solid var(--accent); border-radius: 11px;
   font-size: 0.75rem; font-weight: 700; line-height: 1; text-decoration: none; vertical-align: super;

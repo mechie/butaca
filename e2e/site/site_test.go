@@ -255,7 +255,7 @@ func TestLanding(t *testing.T) {
 	run(t, ctx, "open it again", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the download's progress", `(() => {
 		const b = document.querySelector("[data-open]"), part = parseFloat(b.style.getPropertyValue("--downloaded"));
-		return b.textContent === b.dataset.downloading && part > 0 && part < 100;
+		return b.dataset.state === "downloading" && part > 0 && part < 100;
 	})()`)
 	slow.Store(false)
 	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x"`)

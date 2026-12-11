@@ -46,7 +46,7 @@
   <p class="lede">{{t "site.note1"}}{{template "mark" 1}} {{t "site.note2"}}{{template "mark" 2}}</p>
   <p>{{t "site.note3"}}{{template "mark" 3}} {{t "site.note4"}}{{template "mark" 4}} {{t "site.note5"}}{{template "mark" 5}}</p>
   <div class="go">
-    <button type="button" data-open data-downloading="{{t "site.downloading"}}" data-starting="{{t "site.starting"}}">{{t "site.open"}}</button>
+    <button type="button" data-open><span>{{t "site.open"}}</span><span data-state="downloading">{{t "site.downloading"}}</span><span data-state="starting">{{t "site.starting"}}</span></button>
     <p class="meta">{{t "site.limits"}}</p>
     <p class="vh" role="status" data-status></p>
     <p class="meta" role="alert" data-failed hidden>{{t "site.failed"}}</p>
@@ -134,11 +134,14 @@
   // app has downloaded, then says it's starting.
   let downloaded = 0;
   const button = document.querySelector("[data-open]");
-  const label = button.textContent, status = document.querySelector("[data-status]");
+  const status = document.querySelector("[data-status]");
   const progress = () => {
     if (!button.disabled) return;
-    const text = downloaded < 1 ? button.dataset.downloading : button.dataset.starting;
-    if (button.textContent !== text) button.textContent = status.textContent = text;
+    const state = downloaded < 1 ? "downloading" : "starting";
+    if (button.dataset.state !== state) {
+      button.dataset.state = state;
+      status.textContent = button.querySelector(`[data-state="${state}"]`).textContent;
+    }
     button.style.setProperty("--downloaded", downloaded * 100 + "%");
   };
   navigator.serviceWorker?.addEventListener("message", (e) => {
@@ -166,7 +169,7 @@
     progress();
     ready.then(() => location.replace(go), () => {
       button.disabled = false;
-      button.textContent = label;
+      delete button.dataset.state;
       status.textContent = "";
       failed.hidden = false;
     });
