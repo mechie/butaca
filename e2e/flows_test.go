@@ -623,3 +623,36 @@ func TestBackLink(t *testing.T) {
 		t.Errorf("back to %s", p)
 	}
 }
+
+// A long list name cuts the back link short: the page doesn't scroll
+// sideways, and focusing the header's links keeps the arrow in view.
+func TestLongBackLinkFits(t *testing.T) {
+	s := start(t, withViewport(400, 800))
+	s.addByHand("movie", "The Extraordinary Voyage Through Forgotten Mountain Villages and Across the Great Northern Sea", "none", "")
+	id := s.entryID()
+	form := `form[action="/entries/` + id + `/collections"]`
+	s.tap(`details:has(` + form + `) > summary`)
+	s.typeIn(form+` input[name=name]`, "The Extraordinary Collection of Quiet Films for Long Winter Evenings and Rainy Sunday Afternoons")
+	s.tapToLoad(form + ` button`)
+	s.tapToLoad(`[data-hook=title][href^="/collections/"]`)
+	here := s.path()
+	s.tapToLoad(entryLink(id))
+	back := `a[data-back][href="` + here + `"]`
+	s.wantContains(back, "Extraordinary Collection")
+	fits := func(when string) {
+		t.Helper()
+		got := s.numbers(`(() => {
+			const r = document.querySelector('` + back + ` svg').getBoundingClientRect();
+			const d = document.documentElement;
+			return [d.scrollWidth - d.clientWidth, window.scrollX, r.left, d.clientWidth - r.right];
+		})()`)
+		if got[0] > 0 || got[1] != 0 || got[2] < 0 || got[3] < 0 {
+			t.Errorf("%s: page scrolls sideways by %vpx, scrolled to %v, arrow at %v from the left and %v from the right", when, got[0], got[1], got[2], got[3])
+		}
+	}
+	fits("on load")
+	for _, sel := range []string{`[data-hook=item-menu] > summary`, back} {
+		step(s, "focus "+sel, chromedp.Focus(chromedp.CSS(sel), chromedp.NodeVisible))
+	}
+	fits("after focusing the menu and the back link")
+}
