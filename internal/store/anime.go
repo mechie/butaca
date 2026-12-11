@@ -262,7 +262,7 @@ func upsertFilms(ctx context.Context, tx *sql.Tx, ch AnimeChain, unfetched map[i
 	films := make([]int64, len(ch.Films))
 	for i, f := range ch.Films {
 		var isNew bool
-		err := tx.QueryRowContext(ctx, `SELECT id, metadata IS NULL FROM works WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL
+		err := tx.QueryRowContext(ctx, `SELECT id, metadata IS NULL FROM works WHERE type = 'movie' AND parent_id IS NULL AND is_custom = 0 AND deleted_at IS NULL
 			AND external_ids ->> '$.anilist' = ? ORDER BY id LIMIT 1`, f.AniList).Scan(&films[i], &isNew)
 		if errors.Is(err, sql.ErrNoRows) {
 			r, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, original_title, release_date, external_ids, is_custom)
