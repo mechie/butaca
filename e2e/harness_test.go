@@ -175,7 +175,11 @@ func startApp(t *testing.T, c config) *app {
 		}
 	}
 	if c.seed {
-		demo, err := demoLibrary()
+		library := demoLibrary
+		if c.long {
+			library = longDemoLibrary
+		}
+		demo, err := library()
 		if err != nil {
 			t.Fatalf("seeding: %v", err)
 		}
@@ -254,17 +258,24 @@ func startApp(t *testing.T, c config) *app {
 }
 
 // demoLibrary seeds the demo library once per run, in a data folder each
-// app that starts with it copies.
-var demoLibrary = sync.OnceValues(func() (string, error) {
-	dir := filepath.Join(scratch, "demo")
+// app that starts with it copies; longDemoLibrary, the same with every
+// name, title and note long.
+var (
+	demoLibrary     = sync.OnceValues(func() (string, error) { return seedDemo("demo") })
+	longDemoLibrary = sync.OnceValues(func() (string, error) { return seedDemo("demo-long", "-long") })
+)
+
+func seedDemo(name string, args ...string) (string, error) {
+	dir := filepath.Join(scratch, name)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return "", err
 	}
-	if out, err := exec.Command(demoBinary, "-db", filepath.Join(dir, "butaca.db"), "-login", login).CombinedOutput(); err != nil {
+	args = append([]string{"-db", filepath.Join(dir, "butaca.db"), "-login", login}, args...)
+	if out, err := exec.Command(demoBinary, args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("%v\n%s", err, out)
 	}
 	return dir, nil
-})
+}
 
 // proxy returns the URL of a proxy in front of the app that signs
 // requests in as login.
@@ -317,6 +328,7 @@ type config struct {
 	serverTZ, browserTZ string
 	noJS                bool
 	seed                bool     // start with the demo library (internal/demo)
+	long                bool     // with seed: its long version (butaca-demo -long)
 	imported            string   // works to add first, as JSON (butaca-demo -imported)
 	env                 []string // extra app environment, KEY=value
 	width, height       int64    // the screen, in CSS pixels; 0: the default phone
@@ -328,6 +340,9 @@ const closedURL = "http://127.0.0.1:9"
 
 // seeded starts the app with the demo library in the login's account.
 func seeded(c *config) { c.seed = true }
+
+// seededLong starts it with the demo library made long.
+func seededLong(c *config) { c.seed, c.long = true, true }
 
 type option func(*config)
 

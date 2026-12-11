@@ -132,6 +132,8 @@ type tourSetup struct {
 	locale        string
 	// others tours a second user's empty library too.
 	others bool
+	// long tours the demo library with every name, title and note long.
+	long bool
 }
 
 // emptyLogin is the second user of the setup with others, with nothing
@@ -171,6 +173,12 @@ func TestTourSmallPhone(t *testing.T) {
 	tourIn(t, tourSetup{name: "small-phone-ca", width: 320, height: 640, mobile: true, locale: "ca"})
 }
 
+// The demo library with every name, title and note long, on the
+// narrowest phone.
+func TestTourLongText(t *testing.T) {
+	tourIn(t, tourSetup{name: "small-phone-long", width: 320, height: 640, mobile: true, locale: "en", long: true})
+}
+
 func TestTourDesktop(t *testing.T) {
 	tourIn(t, tourSetup{name: "desktop-en", width: 1280, height: 800, locale: "en"})
 }
@@ -182,7 +190,11 @@ func tourIn(t *testing.T, setup tourSetup) {
 	shots := os.Getenv("BUTACA_QA_SHOTS")
 	routes := getRoutes(t)
 	mcp, mcpEnv := tourMCP(t)
-	s := start(t, seeded, withEnv(append(mcpEnv,
+	library := seeded
+	if setup.long {
+		library = seededLong
+	}
+	s := start(t, library, withEnv(append(mcpEnv,
 		"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
 		"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
 		"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
@@ -543,6 +555,7 @@ type audit struct {
 	H1        bool     `json:"h1"`
 	Small     []string `json:"small"`
 	Spills    []string `json:"spills"`
+	Wide      []string `json:"wide"`
 }
 
 // tourScript measures the page, or what's inside root (an open sheet):
@@ -598,7 +611,19 @@ var tourScript = `(root => {
 		if (!labelled) unlabeled.push(el.tagName.toLowerCase() + "[name=" + el.name + "]");
 	}
 	const doc = document.documentElement;
+	// What makes the page scroll sideways: each element past the screen's
+	// right edge whose box (its parent's) isn't, outside anything that
+	// clips or scrolls it.
+	const wide = [];
+	const clips = el => { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible") return true; return false; };
+	if (doc.scrollWidth > doc.clientWidth) for (const el of document.body.querySelectorAll("*")) {
+		const r = el.getBoundingClientRect(), p = el.parentElement.getBoundingClientRect();
+		if (r.right > doc.clientWidth + 0.5 && (p.right <= doc.clientWidth + 0.5 || el.parentElement === document.body) && r.width > 0 &&
+			getComputedStyle(el).position !== "fixed" && !clips(el))
+			wide.push(el.tagName.toLowerCase() + [...el.classList].map(c => "." + c).join("") + ' "' + name(el) + '" by ' + Math.round(r.right - doc.clientWidth) + "px");
+	}
 	return {
+		wide: wide.slice(0, 3),
 		overflow: doc.scrollWidth - doc.clientWidth,
 		unlabeled,
 		noAlt: [...root.querySelectorAll("img")].filter(i => !i.hasAttribute("alt")).length,
@@ -762,7 +787,7 @@ func (tr *tour) audit(s *session, path, fold string, within *string) {
 		if why := tr.known(path, fold); why != "" {
 			s.t.Logf("%s: scrolls sideways by %dpx (known: %s)", where, a.Overflow, why)
 		} else {
-			s.t.Errorf("%s: scrolls sideways by %dpx", where, a.Overflow)
+			s.t.Errorf("%s: scrolls sideways by %dpx: %v", where, a.Overflow, a.Wide)
 		}
 	}
 	if len(a.Unlabeled) > 0 {
