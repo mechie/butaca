@@ -49,6 +49,17 @@ func invalid(field, msg string) error { return &ValidationError{Field: field, Ms
 // MaxNotes is how many characters a note can hold.
 const MaxNotes = 10_000
 
+// MaxPeople is how many people one field can name, and how many aliases
+// a person can have.
+const MaxPeople = 100
+
+func checkPeople(field string, names []string) error {
+	if len(names) > MaxPeople {
+		return invalid(field, "error.people_many")
+	}
+	return nil
+}
+
 func checkNotes(notes string) error {
 	if utf8.RuneCountInString(notes) > MaxNotes {
 		return invalid("notes", "error.notes_long")

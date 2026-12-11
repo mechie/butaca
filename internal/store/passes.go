@@ -112,6 +112,9 @@ func (in *PassInput) validate() error {
 	if err := checkNotes(in.Notes); err != nil {
 		return err
 	}
+	if err := checkPeople("companions", in.Companions); err != nil {
+		return err
+	}
 	if in.Ongoing && in.Status != "in_progress" {
 		in.Ongoing = false
 	}

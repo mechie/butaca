@@ -750,6 +750,8 @@ var ca = map[string]string{
 	"error.completion":              "Tria una compleció de la llista.",
 	"error.hours":                   "Les hores han de ser un número.",
 	"error.notes_long":              "Les notes poden tenir fins a 10.000 caràcters.",
+	"error.people_many":             "Fins a 100 persones alhora.",
+	"error.aliases_many":            "Una persona pot tenir fins a 100 àlies.",
 	"error.my_score":                "Els punts han de ser un nombre enter.",
 	"error.recommender":             "Digues qui o què ho ha recomanat.",
 	"error.move":                    "Moviment desconegut.",
