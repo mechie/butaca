@@ -70,6 +70,9 @@ func FuzzCheckAuthorize(f *testing.F) {
 		if err != nil {
 			return
 		}
+		if _, err := s.db.Exec(`DELETE FROM oauth_codes`); err != nil {
+			t.Fatal(err)
+		}
 		a, err := s.CheckAuthorize(t.Context(), v)
 		var ae *AuthError
 		switch {
