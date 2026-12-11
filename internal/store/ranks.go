@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-
-	"github.com/mechie/butaca/internal/rank"
 )
 
 // A year ranking ("my #1 book of 2024") orders some of what the user
@@ -92,14 +90,10 @@ func (s *Store) AddToRanking(ctx context.Context, userID int64, year int, typ st
 		if err != nil {
 			return err
 		}
-		last := ""
-		for _, x := range list {
-			if x.id == entryID {
-				return nil
-			}
-			last = max(last, x.key)
+		if slices.ContainsFunc(list, func(x ordered) bool { return x.id == entryID }) {
+			return nil
 		}
-		key, err := rank.Between(last, "")
+		key, err := placeKey(list, len(list), setYearRank(ctx, tx, userID, year))
 		if err != nil {
 			return err
 		}
@@ -166,12 +160,16 @@ func (s *Store) placeInRanking(ctx context.Context, userID int64, year int, typ 
 		if err != nil {
 			return err
 		}
-		return reorder(list, entryID, where, func(entry int64, key string) error {
-			_, err := tx.ExecContext(ctx, `UPDATE year_ranks SET rank = ?, updated_at = `+nowSQL+`
-				WHERE user_id = ? AND year = ? AND entry_id = ?`, key, userID, year, entry)
-			return err
-		})
+		return reorder(list, entryID, where, setYearRank(ctx, tx, userID, year))
 	})
+}
+
+func setYearRank(ctx context.Context, tx *sql.Tx, userID int64, year int) func(entry int64, key string) error {
+	return func(entry int64, key string) error {
+		_, err := tx.ExecContext(ctx, `UPDATE year_ranks SET rank = ?, updated_at = `+nowSQL+`
+			WHERE user_id = ? AND year = ? AND entry_id = ?`, key, userID, year, entry)
+		return err
+	}
 }
 
 // inYear checks that entryID is one of the user's live entries, of type

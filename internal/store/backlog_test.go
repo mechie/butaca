@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -129,5 +130,33 @@ func TestBacklogDuplicateKeys(t *testing.T) {
 	check(t, s.DB.QueryRowContext(ctx, `SELECT count(DISTINCT backlog_rank) FROM library_entries WHERE user_id = ?`, u).Scan(&keys))
 	if keys != 3 {
 		t.Errorf("%d distinct keys, want 3", keys)
+	}
+}
+
+// Moving to the same end again and again, or adding at the bottom, keeps
+// keys short: the backlog is renumbered once they grow long.
+func TestBacklogKeysStayShort(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	add := func(title string) int64 {
+		return must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title, Backlog: true}))
+	}
+	a, b := add("A"), add("B")
+	for i := range 300 {
+		check(t, s.MoveBacklog(ctx, u, []int64{a, b}[i%2], "", MoveBottom))
+	}
+	for i := range 300 {
+		add(fmt.Sprintf("Book %d", i))
+	}
+	got := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "book", 0)))
+	if len(got) != 302 || got[0] != "A" || got[1] != "B" || got[301] != "Book 299" {
+		t.Errorf("order %v…", got[:3])
+	}
+	var longest int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT max(length(backlog_rank)) FROM library_entries WHERE user_id = ?`, u).Scan(&longest))
+	if longest > 16 {
+		t.Errorf("keys grew to %d characters", longest)
 	}
 }
