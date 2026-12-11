@@ -210,3 +210,21 @@ func TestReviewMatchNeedsMatcher(t *testing.T) {
 		t.Errorf("without a matcher: %d", w.Code)
 	}
 }
+
+// A candidate from a source this server can't use (its key was removed,
+// or the demo site, which has none) says so rather than offering a pick
+// that would fail.
+func TestReviewSourceMissing(t *testing.T) {
+	t.Parallel()
+	_, _, st, alexID := reviewSetup(t)
+	id := matchID(t, st, alexID, "show:iron-garden")
+	if _, err := st.DB.ExecContext(t.Context(), `UPDATE matches SET candidates = ? WHERE id = ?`,
+		`[{"source":"tmdb","id":"101","title":"Iron Garden","score":0.9}]`, id); err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(t, st.DB, func(c *Config) { c.Matcher = &match.Matcher{Store: st, Shared: &store.Shared{DB: st.DB}} })
+	path := "/review/" + a.id(id)
+	item := a.get(path)
+	contains(t, "item", item, "Iron Garden", "TMDB isn&#39;t set up on this server.")
+	lacks(t, "item", item, `action="`+path+`/pick"`)
+}

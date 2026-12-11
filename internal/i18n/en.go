@@ -973,6 +973,7 @@ var en = map[string]string{
 	"review.candidates":                "Candidates",
 	"review.score":                     "%d%% match",
 	"review.in_library":                "Already in your library: picking it merges the two.",
+	"review.source_missing":            "%s isn't set up on this server.",
 	"review.pick":                      "This one",
 	"rematch.title":                    "Fix match",
 	"rematch.about":                    "Matched to the wrong work? Pick the right one. Only your entry moves, with everything you've logged on it.",

@@ -28,6 +28,7 @@ type reviewCandidate struct {
 	Percent int    // the score, as a percentage (may pass 100 with a year or author match)
 	EntryID int64  // the user already has this work: picking merges
 	Page    string // its page at the source
+	Missing bool   // its source isn't set up here: it can't be picked
 	// LocalTitle and LocalOverview are in the viewer's language, when it
 	// isn't the catalog's and the source has them; shown, never scored.
 	LocalTitle, LocalOverview string
@@ -191,7 +192,7 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 	cands := make([]reviewCandidate, len(m.Candidates))
 	for i, c := range m.Candidates {
 		cands[i] = reviewCandidate{MatchCandidate: c, Percent: percent(c.Score), EntryID: entries[i],
-			Page: resultPage(c.Source, m.Type, c.ID, c.URL)}
+			Page: resultPage(c.Source, m.Type, c.ID, c.URL), Missing: s.Matcher == nil || s.source(c.Source) == nil}
 	}
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
