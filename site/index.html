@@ -37,7 +37,7 @@
       <div><dt>{{t "site.runs"}}</dt><dd>{{t "site.runs.where"}}</dd></div>
       <div><dt>{{t "site.code"}}</dt><dd><a href="https://github.com/mechie/butaca" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/mechie/butaca/blob/main/docs/quickstart.md" target="_blank" rel="noreferrer">{{t "site.start"}}</a></dd></div>
     </dl>
-    <a class="lang" href="{{.Other.Page}}" lang="{{.Other.Lang}}" hreflang="{{.Other.Lang}}" data-lang="{{.Other.Lang}}">{{t "site.other"}}</a>
+    <a class="lang" href="{{.Other.Page}}" rel="noreferrer" lang="{{.Other.Lang}}" hreflang="{{.Other.Lang}}" data-lang="{{.Other.Lang}}">{{t "site.other"}}</a>
   </div>
 </aside>
 
@@ -119,10 +119,11 @@
     });
   }
 
-  // Installing the worker starts the app; the button waits for it, then
-  // goes to the page asked for. A worker whose install failed turns
-  // redundant, which ready would wait on forever.
-  const install = () => navigator.serviceWorker.register("/sw.js").then((reg) => new Promise((resolve, reject) => {
+  // Installing the worker downloads and starts the app, once the button
+  // asks for it; the button waits, then goes to the page asked for. A
+  // worker whose install failed turns redundant, which would be waited on
+  // forever.
+  const install = () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => new Promise((resolve, reject) => {
     if (reg.active) return resolve();
     const w = reg.installing ?? reg.waiting;
     w.addEventListener("statechange", () => {
@@ -150,23 +151,13 @@
     progress();
   });
   navigator.serviceWorker?.startMessages();
-  let failedOnce = false;
-  const attempt = () => {
-    const p = "serviceWorker" in navigator ? install() : Promise.reject(new Error("no service workers"));
-    p.catch(() => { failedOnce = true; });
-    return p;
-  };
-  let ready = attempt();
   const failed = document.querySelector("[data-failed]");
   button.addEventListener("click", () => {
-    if (failedOnce) {
-      failedOnce = false;
-      downloaded = 0;
-      ready = attempt();
-    }
+    downloaded = 0;
     button.disabled = true;
     failed.hidden = true;
     progress();
+    const ready = "serviceWorker" in navigator ? install() : Promise.reject(new Error("no service workers"));
     ready.then(() => location.replace(go), () => {
       button.disabled = false;
       delete button.dataset.state;
