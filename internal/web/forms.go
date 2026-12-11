@@ -56,10 +56,11 @@ func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 // localPath says whether a redirect to p stays on this site. Browsers read
 // a backslash as a slash and drop tabs and newlines, so "/\evil.example"
 // and "/\t/evil.example" leave it like "//evil.example"; url.Parse refuses
-// control characters.
+// control characters. http.Redirect cleans dot segments, so a backslash
+// anywhere can become the second character: "/a/../\evil.example".
 func localPath(p string) bool {
 	_, err := url.Parse(p)
-	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`)
+	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.Contains(p, `\`)
 }
 
 // pathID decodes a row's opaque ID (internal/pid) from the path.
