@@ -134,10 +134,15 @@ func TestSite(t *testing.T) {
 	run(t, ctx, "stats after the landing", chromedp.WaitVisible(chromedp.CSS("main")))
 	waitFor(t, ctx, "/stats", `location.pathname === "/stats" && !!document.querySelector("nav a[href='/library']")`)
 
-	// The site's address is the landing page even with the worker running;
-	// the app's own link home is the app's.
+	// The site's address is the landing page even with the worker running,
+	// from the other language's page too; the app's own link home is the
+	// app's.
 	run(t, ctx, "the site's address", chromedp.Navigate(base+"/"))
 	run(t, ctx, "the landing page", chromedp.WaitVisible(chromedp.CSS("[data-open]")))
+	run(t, ctx, "the Catalan page", chromedp.Click(chromedp.CSS(`a[hreflang="ca"]`)))
+	waitFor(t, ctx, "/ca.html", `location.pathname === "/ca.html"`)
+	run(t, ctx, "back to English", chromedp.Click(chromedp.CSS(`a[hreflang="en"]`)))
+	waitFor(t, ctx, "the English landing page", `location.pathname === "/" && document.documentElement.lang === "en" && !!document.querySelector("[data-open]")`)
 	open(t, ctx, base+"/library")
 	run(t, ctx, "the app's link home", chromedp.Click(chromedp.CSS(`nav a[href="/"]`)))
 	waitFor(t, ctx, "the app's home", `location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
@@ -213,16 +218,20 @@ func TestSite(t *testing.T) {
 	}
 }
 
-// The landing page shows a mark's picture, keeps a deep link when its
-// language changes, says when the demo didn't start and lets it be tried
+// The landing page downloads nothing of the app until its button is
+// pressed, shows a mark's picture, keeps a deep link when its language
+// changes, says when the demo didn't start and lets it be tried
 // again, and a deep link opens on this site whatever its slashes.
 func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
 		t.Skip("no site: make site")
 	}
-	var newSchema, broken, slow atomic.Bool
+	var newSchema, broken, slow, clicked atomic.Bool
 	site := pages(&newSchema)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/demo/") && !clicked.Load() {
+			t.Errorf("%s before the button was pressed", r.URL.Path)
+		}
 		switch {
 		case r.URL.Path != "/demo/butaca.wasm":
 		case broken.Load():
@@ -255,6 +264,7 @@ func TestLanding(t *testing.T) {
 	waitFor(t, ctx, "its picture", `!document.getElementById("note3").inert && document.getElementById("home").inert`)
 	run(t, ctx, "the other language", chromedp.Click(chromedp.CSS(`a[hreflang="ca"]`)))
 	waitFor(t, ctx, "the Catalan page", `document.documentElement.lang === "ca" && location.pathname === "/ca.html"`)
+	clicked.Store(true)
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the failure", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
 

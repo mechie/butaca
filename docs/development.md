@@ -136,8 +136,9 @@ page, `-dark` for the dark theme) are cut from screenshots of a library
 of real, mostly old titles that isn't in the repo; they're made again by
 hand, with their sizes in `cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
 picture in one slot, the home page's by default: CSS `:target` without
-JavaScript, hover, focus or a tap with it. While the app downloads, the
-worker tells the page how much has come, counted against `meta.json`'s
+JavaScript, hover, focus or a tap with it. Nothing of the app downloads
+until "Open the demo" is pressed (it's about 9 MB compressed). While it
+downloads, the worker tells the page how much has come, counted against `meta.json`'s
 size since the host may send it compressed, and the button fills. Its English page turns to the
 browser's language, and a deep link goes along to the other language's
 page as `?to=`.
@@ -146,7 +147,11 @@ The service worker (`site/sw.js`) answers every request the static host
 can't with the app, through `demosite.Server`. The site's address stays
 the landing page: the worker gives `/` to the app only when the site
 itself is the referrer (the app sends `Referrer-Policy: same-origin`), so
-a typed address, a bookmark or another site's link gets the landing page. That keeps the app's
+a typed address, a bookmark, another site's link or the landing page's
+language link (`rel="noreferrer"`) gets the landing page. The worker and
+the app register it with `updateViaCache: "none"`: Pages caches files for
+10 minutes, and the worker's imported `wasm_exec.js` must match the app's
+Go version. That keeps the app's
 cookies and takes the request's mode, time zone and whole URL, which a
 worker otherwise hides from it. After each write it keeps the library in
 IndexedDB, under the schema version in `demo/meta.json`, so a new schema
