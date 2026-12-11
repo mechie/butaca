@@ -3,6 +3,7 @@
 (function () {
   var B = window.butaca;
   var each = B.each, icon = B.icon, paths = B.paths;
+  var popups = 0;
   B.enhancers.push(peopleFields);
   peopleFields(document);
   // A field that names people (data-people="role") becomes chips, one
@@ -15,7 +16,6 @@
     each(scope.querySelectorAll("input[data-people]"), peopleField);
   }
 
-  var popups = 0;
   function peopleField(input) {
     var list = document.getElementById(input.getAttribute("list"));
     if (!list || input.dataset.chips) return;
