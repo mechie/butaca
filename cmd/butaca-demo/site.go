@@ -82,7 +82,7 @@ func writeLanding(dir, src string) error {
 	}
 	for lang, page := range landingPages {
 		p := i18n.For(lang)
-		tpl, err := template.New("index.html").Funcs(template.FuncMap{"t": p.T}).ParseFiles(filepath.Join(src, "index.html"))
+		tpl, err := template.New("index.html").Funcs(template.FuncMap{"t": p.T, "lastWord": lastWord}).ParseFiles(filepath.Join(src, "index.html"))
 		if err != nil {
 			return err
 		}
@@ -125,4 +125,11 @@ func writeLanding(dir, src string) error {
 
 func writeFile(path string, b []byte) error {
 	return os.WriteFile(path, b, 0o644) // #nosec G306 G703 -- a public website's file, in the folder the caller chose
+}
+
+// lastWord splits s before its last word, which a note's mark keeps on
+// its line.
+func lastWord(s string) []string {
+	i := strings.LastIndex(s, " ") + 1
+	return []string{s[:i], s[i:]}
 }

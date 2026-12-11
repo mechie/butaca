@@ -43,8 +43,8 @@
 
 <main>
   <h1>{{t "site.heading"}}</h1>
-  <p class="lede">{{t "site.note1"}}{{template "mark" 1}} {{t "site.note2"}}{{template "mark" 2}}</p>
-  <p>{{t "site.note3"}}{{template "mark" 3}} {{t "site.note4"}}{{template "mark" 4}} {{t "site.note5"}}{{template "mark" 5}}</p>
+  <p class="lede">{{template "note" 1}} {{template "note" 2}}</p>
+  <p>{{template "note" 3}} {{template "note" 4}} {{template "note" 5}}</p>
   <div class="go">
     <button type="button" data-open><span>{{t "site.open"}}</span><span data-state="downloading">{{t "site.downloading"}}</span><span data-state="starting">{{t "site.starting"}}</span></button>
     <p class="meta">{{t "site.limits"}}</p>
@@ -178,4 +178,5 @@
 </script>
 </body>
 </html>
+{{define "note"}}{{$w := lastWord (t (printf "site.note%d" .))}}{{index $w 0}}<span class="nb">{{index $w 1}}{{template "mark" .}}</span>{{end}}
 {{define "mark"}}<a class="fn" href="#note{{.}}" data-note="{{.}}"><span class="vh">{{t "site.picture"}} </span>{{.}}</a>{{end}}
