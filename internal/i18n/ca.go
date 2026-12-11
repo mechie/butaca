@@ -972,6 +972,7 @@ var ca = map[string]string{
 	"review.candidates":                "Candidats",
 	"review.score":                     "coincidència del %d %%",
 	"review.in_library":                "Ja és a la teva biblioteca: si el tries, es fusionen tots dos.",
+	"review.source_missing":            "%s no està configurat en aquest servidor.",
 	"review.pick":                      "Aquest",
 	"rematch.title":                    "Corregeix la coincidència",
 	"rematch.about":                    "Coincideix amb l'obra equivocada? Tria la bona. Només es mou la teva entrada, amb tot el que hi has anotat.",

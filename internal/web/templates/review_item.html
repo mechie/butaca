@@ -111,13 +111,14 @@
     <span class="title">{{or .LocalTitle .Title}}{{with .ReleaseDate}} <span class="muted">({{.Year}})</span>{{end}}</span>
     <span class="meta">{{if .LocalTitle}}{{.Title}} · {{end}}{{with .OriginalTitle}}{{.}} · {{end}}{{template "hint" .}}{{template "result_source" .}} · {{t "review.score" .Percent}}</span>
     {{with or .LocalOverview .Overview}}<p class="overview">{{.}}</p>{{end}}
-    {{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
+    {{if .Missing}}<p class="muted">{{t "review.source_missing" (t (printf "provider.%s" .Source))}}</p>
+    {{else}}{{if .EntryID}}<p class="muted">{{t "review.in_library"}}</p>{{end}}
     <form method="post" action="/review/{{pid $m.ID}}/pick" data-task>
       <input type="hidden" name="source" value="{{.Source}}">
       <input type="hidden" name="work" value="{{.ID}}">
       <input type="hidden" name="score" value="{{.Score}}">
       <button class="small primary">{{t "review.pick"}}</button>
-    </form>
+    </form>{{end}}
   </li>
   {{end}}
 </ul>
