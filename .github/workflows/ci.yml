@@ -205,7 +205,8 @@ jobs:
           subject-checksums: dist/SHA256SUMS
       - run: |
           cp "$BUNDLE" "dist/butaca_$VERSION.sigstore.json"
-          gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json --verify-tag --generate-notes \
+          jq -c .dsseEnvelope "$BUNDLE" > "dist/butaca_$VERSION.intoto.jsonl"
+          gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS dist/*.sigstore.json dist/*.intoto.jsonl --verify-tag --generate-notes \
             --notes "Image: \`ghcr.io/$GITHUB_REPOSITORY:$VERSION\`"
         env:
           GH_TOKEN: ${{ github.token }}

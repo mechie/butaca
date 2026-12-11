@@ -151,8 +151,9 @@ and the Dockerfile sets it from its `VERSION` build argument
    with `VERSION=<version>`, with its SBOM and an attestation of where
    it was built. The `release` job then creates the GitHub release with
    generated notes and the `make dist` binaries, attested too, with the
-   attestation bundle as `butaca_<version>.sigstore.json`. Nothing is
-   published from branches.
+   attestation bundle as `butaca_<version>.sigstore.json` and its signed
+   provenance as `butaca_<version>.intoto.jsonl` (the name Scorecard
+   looks for). Nothing is published from branches.
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
