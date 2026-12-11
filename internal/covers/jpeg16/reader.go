@@ -142,6 +142,7 @@ type decoder struct {
 	adobeTransformValid bool
 	adobeTransform      uint8
 	eobRun              uint16 // End-of-Band run, specified in section G.1.2.2.
+	scanned             int    // Blocks per MCU in the scans so far, within maxScanPasses.
 
 	comp       [maxComponents]component
 	progCoeffs [maxComponents][]block16 // Saved state between progressive-mode scans.
