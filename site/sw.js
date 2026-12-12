@@ -97,6 +97,7 @@ function load() {
 function start() {
   app ??= (async () => {
     const { meta, module } = await load();
+    await saving; // what an app that stopped had left to save
     const key = "schema-" + meta.schema;
     const range = IDBKeyRange.bound(key + ":", key + ":\uffff");
     let [snapshot, paths, files] = await store("readonly", (s) => [s.get(key), s.getAllKeys(range), s.getAll(range)]);
@@ -146,7 +147,7 @@ function start() {
 
 async function answer(req) {
   const { serve } = await start();
-  const tz = self.cookieStore ? (await self.cookieStore.get("tz"))?.value ?? "" : "";
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
   const body = req.method === "GET" || req.method === "HEAD" ? null : new Uint8Array(await req.arrayBuffer());
   const res = await serve({
     method: req.method, url: req.url, headers: [...req.headers], body, mode: req.mode, tz,
@@ -190,7 +191,9 @@ async function thumb(url) {
 }
 
 self.addEventListener("install", (e) => e.waitUntil(load().then(() => self.skipWaiting())));
-self.addEventListener("activate", (e) => e.waitUntil(start().then(() => self.clients.claim())));
+// Pages are claimed even when the app didn't start, so that asking again
+// reaches this worker, which tries again.
+self.addEventListener("activate", (e) => e.waitUntil(start().finally(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || STATIC.test(url.pathname)) return;

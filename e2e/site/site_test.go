@@ -235,7 +235,7 @@ func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
 		t.Skip("no site: make site")
 	}
-	var newSchema, broken, slow, clicked, release atomic.Bool
+	var newSchema, broken, noLibrary, slow, clicked, release atomic.Bool
 	var delay atomic.Int64
 	delay.Store(int64(50 * time.Millisecond))
 	site := pages(&newSchema)
@@ -251,6 +251,10 @@ func TestLanding(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(append(b, "\n// the next release\n"...))
+			return
+		}
+		if r.URL.Path == "/demo/demo.db" && noLibrary.Load() {
+			http.NotFound(w, r)
 			return
 		}
 		switch {
@@ -289,7 +293,9 @@ func TestLanding(t *testing.T) {
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the failure", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
 
+	// The app downloads but can't start: the worker activates all the same.
 	broken.Store(false)
+	noLibrary.Store(true)
 	slow.Store(true)
 	run(t, ctx, "open it again", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the download's progress", `(() => {
@@ -297,6 +303,10 @@ func TestLanding(t *testing.T) {
 		return b.dataset.state === "downloading" && part > 0 && part < 100;
 	})()`)
 	slow.Store(false)
+	waitFor(t, ctx, "the failure to start", `!document.querySelector("[data-failed]").hidden && !document.querySelector("[data-open]").disabled`)
+
+	noLibrary.Store(false)
+	run(t, ctx, "open it once more", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x" && `+drawn)
 
 	// A deep link the browser would read as another site's (it drops the

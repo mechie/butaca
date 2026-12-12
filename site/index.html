@@ -126,9 +126,9 @@
   }
 
   // Installing the worker downloads and starts the app, once the button
-  // asks for it; the button waits, then goes to the page asked for. A
-  // worker whose install failed turns redundant, which would be waited on
-  // forever.
+  // asks for it; the button waits, then goes to the page asked for once the
+  // app answers. A worker whose install failed turns redundant, which would
+  // be waited on forever; one whose app didn't start still activates.
   const install = () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => new Promise((resolve, reject) => {
     if (reg.active) return resolve();
     const w = reg.installing ?? reg.waiting;
@@ -136,7 +136,9 @@
       if (w.state === "activated") resolve();
       else if (w.state === "redundant") reject(new Error("the demo didn't start"));
     });
-  }));
+  })).then(() => fetch("/healthz", { cache: "no-store" })).then((res) => {
+    if (!res.ok) throw new Error("the demo didn't start");
+  });
   // While it waits, the button fills as the worker tells how much of the
   // app has downloaded, then says it's starting.
   let downloaded = 0;
