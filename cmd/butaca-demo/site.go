@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"os"
 	"path/filepath"
@@ -24,6 +25,9 @@ func buildSite(ctx context.Context, dir, src string) error {
 	wasm, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm"))
 	if err != nil {
 		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, "demo", "demo.db")); err == nil {
+		return fmt.Errorf("%s already has a site: start from one with only the app in demo/, as make site does", dir)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "demo"), 0o755); err != nil { // #nosec G301 -- a public website's folder
 		return err

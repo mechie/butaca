@@ -128,7 +128,8 @@ function start() {
     // The app runs until it fails; then the next request starts it again,
     // from what was saved.
     const exited = go.run(await WebAssembly.instantiate(module, go.importObject));
-    exited.then(() => { app = null; });
+    const restart = () => { app = null; };
+    exited.then(restart, restart);
     await Promise.race([ready, exited.then(() => { throw new Error("the demo app stopped before it was ready"); })]);
     return { save, serve: globalThis.butaca.serve };
   })();
