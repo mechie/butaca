@@ -33,10 +33,10 @@ func TestSiteLive(t *testing.T) {
 	var added []string
 	for _, w := range []struct{ typ, q string }{{"book", "Dune Frank Herbert"}, {"show", "Cowboy Bebop"}} {
 		open(t, ctx, base+"/add?type="+w.typ+"&q="+url.QueryEscape(w.q))
-		waitLong(t, ctx, w.typ+" results", `!!document.querySelector("li.result details summary")`, false)
-		waitLong(t, ctx, w.typ+" result pictures", `[...document.querySelectorAll("li.result img")].some(i => i.complete && i.naturalWidth > 1)`, false)
+		waitLong(t, ctx, w.typ+" results", `!!document.querySelector("li[data-key] details summary")`, false)
+		waitLong(t, ctx, w.typ+" result pictures", `[...document.querySelectorAll("li[data-key] img")].some(i => i.complete && i.naturalWidth > 1)`, false)
 		eval[bool](t, ctx, `(() => {
-			const d = document.querySelector("li.result details");
+			const d = document.querySelector("li[data-key] details");
 			d.open = true;
 			d.querySelector('button[name=then][value=none]').click();
 			return true;
