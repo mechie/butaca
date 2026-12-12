@@ -618,9 +618,29 @@ filter.
   Rejected: a `style-src` nonce, more policy for no gain; a chart
   library, which breaks the no-JS rule, sets inline styles and adds a
   dependency.
-- **Runtimes, page counts and genres**, when built, are read from
-  `works.metadata` at query time, showing coverage: copying TMDB's into
-  columns wouldn't escape its six-month limit.
+- **Page counts and genres**, when built, are read from `works.metadata`
+  at query time, showing coverage: copying TMDB's into columns wouldn't
+  escape its six-month limit. Runtimes went another way (below).
+
+### Runtimes and episode counts (2026-12-12)
+- **Columns kept by triggers**: `works.minutes`, `episodes` and
+  `aired_episodes` follow `metadata` in the database, so every write path,
+  restore and migration agrees, and data dropped at TMDB's age limit takes
+  them along. Rejected: reading `metadata` at query time, as planned for
+  Stats; sorting a list by length parses every work's snapshot (~8 ms per
+  1,000 works), and an anime season's length sits in its show's walk.
+- **Counted as of the fetch**: a season's minutes are its aired episodes'
+  runtimes (AniList: episodes out × duration); aired counts lag until the
+  next refresh (weekly while a show airs).
+- **TMDB episodes are a request per season**, trimmed to number, air date
+  and runtime: crew and guest stars make a season 50–800 KB. Rejected:
+  `append_to_response=season/N`, which brings those into the show's fetch.
+- **Watched time is done passes**: a film's runtime, a season's (the
+  whole show's for a whole-show pass), rewatches again. In progress and
+  given up add nothing, and unknown lengths count as nothing, without a
+  coverage line (it read as noise).
+- **Durations read "2h 12min"** in both languages, a no-break space
+  between hours and minutes; from 10h, whole hours.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

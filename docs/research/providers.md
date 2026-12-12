@@ -84,6 +84,12 @@ links, no API use. Beyond that:
   second fetch costs ~1.5 KB. The add page's search asks in the viewer's
   language. Background refreshes are the age-cap ones plus the daily
   sweep's bounded share: `internal/refresh/sweep.go`.
+- Episodes: `/tv/<id>/season/<n>`, one request per season, after a show
+  is added or refreshed (`internal/refresh/episodes.go`). Each episode has
+  `air_date` and `runtime` (null until it airs); the response also lists
+  every episode's crew and guest stars, 50–800 KB a season, so it's cut
+  to number, air date and runtime before it's cached or stored. The show's
+  own `episode_run_time` is mostly empty and isn't read.
 - Catalan: an empty `ca` translation `title` means "same as the original",
   not missing; with `language=ca-ES` the top-level `title`/`name` is filled
   with the default title, so it is never empty. Season and episode names
@@ -235,6 +241,10 @@ docs.hardcover.app itself blocks non-browser clients.
   (A says SEQUEL → B, B says PARENT → A), and branch. PARENT can point at
   another franchise's root. Announced entries can have `format: null`,
   null episodes and no start date. Split cours are separate entries.
+- **Lengths**: `duration` is minutes per episode (a film's runtime), null
+  until announced. `episodes` is often null while a long show airs;
+  `nextAiringEpisode { episode }` gives how many are out (it minus one).
+  Both come with the walk's and the fetch's fields, no extra request.
 - **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
   a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
   two levels of relations, each entry with its description), at most 10
