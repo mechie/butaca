@@ -125,7 +125,7 @@
 <div id="library-active">
 {{if or $d.Active $d.Query}}
 <div class="active">
-  {{range $d.Active}}<a class="chip removable" href="{{.Remove}}" aria-label="{{t "library.remove_filter" .Label}}">{{.Label}}{{icon "close"}}</a>{{end}}
+  {{range $d.Active}}<a class="chip removable" href="{{.Remove}}" aria-label="{{t "library.remove_filter" .Label}}"><span class="clip">{{.Label}}</span>{{icon "close"}}</a>{{end}}
   {{if not $d.Current}}
   <details class="save-view" data-hook="save-view">
     <summary class="chip add">{{icon "bookmark"}}{{t "views.save"}}</summary>
@@ -135,7 +135,7 @@
       <button class="small primary">{{t "action.save"}}</button>
     </form>
   </details>
-  {{else}}{{with $d.Current}}<a class="chip add" href="/views/{{pid .ID}}/delete">{{icon "trash"}}{{t "views.delete" .Name}}</a>{{end}}{{end}}
+  {{else}}{{with $d.Current}}<a class="chip add" href="/views/{{pid .ID}}/delete">{{icon "trash"}}<span class="clip">{{t "views.delete" .Name}}</span></a>{{end}}{{end}}
 </div>
 {{end}}
 </div>

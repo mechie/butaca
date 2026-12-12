@@ -148,11 +148,12 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   line to `features` in `demo_test.go`.
   Invented data only.
 - **Looking at the UI.** `make qa` screenshots every page on the demo
-  library (phone, dark Catalan, Catalan at 320px, desktop) into
-  `qa-shots/`; read the images to review a UI change. `make demo` serves
-  that library for poking by hand. Drive pages with chromedp as `e2e/`
-  does: Playwright's injected styles (screenshot `style`, caret hiding)
-  trip the CSP and look like the app's own console errors.
+  library (phone, dark Catalan, Catalan at 320px, desktop, and every
+  name and title long at 320px) into `qa-shots/`; read the images to
+  review a UI change. `make demo` serves that library for poking by
+  hand. Drive pages with chromedp as `e2e/` does: Playwright's injected
+  styles (screenshot `style`, caret hiding) trip the CSP and look like
+  the app's own console errors.
 - **Docs before a PR.** Before opening any non-trivial PR, reread the docs
   it touches. Fix what the change made stale, and
   cut finished plans, one-off incidents, history `git log` keeps, and

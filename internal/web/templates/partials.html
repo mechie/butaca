@@ -385,7 +385,7 @@ their own. dict: ID, Name, and Class (big). */}}
 ID (a person; 0 for the user with Self), Name, and for board games Self,
 Winner, Score. */}}
 {{define "person"}}{{if .Self}}<span class="person{{if .Winner}} winner{{end}}" data-hook="{{if .Winner}}winner{{else}}person{{end}}">{{template "avatar" dict "Name" (t "plays.me") "Class" "av-self"}}{{t "plays.me"}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</span>
-{{- else}}<a class="person{{if .Winner}} winner{{end}}" data-hook="{{if .Winner}}winner{{else}}person{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}{{.Name}}{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
+{{- else}}<a class="person{{if .Winner}} winner{{end}}" data-hook="{{if .Winner}}winner{{else}}person{{end}}" href="/people/{{pid .ID}}">{{template "avatar" dict "ID" .ID "Name" .Name}}<span class="clip">{{.Name}}</span>{{if .Winner}}{{icon "trophy"}}{{end}}{{with .Score}} <span class="muted">{{.}}</span>{{end}}</a>{{end}}{{end}}
 
 {{/* What the library already has that looks like the search: rows
    that open it. Page data with Local. */}}

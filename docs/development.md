@@ -13,11 +13,12 @@ make demo    # the app on an invented library at http://127.0.0.1:8080
 
 `make demo` needs no provider keys and no Tailscale: a small proxy signs
 you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
+`make demo LONG=1` makes every name, title and note in it long.
 
 ```
 make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, actionlint, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
-make qa      # screenshots of every page, in four setups, into qa-shots/
+make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make live    # the real providers' APIs, with their keys in the environment
@@ -106,8 +107,10 @@ checked, not its text) on another page of the same route, such as the
 sheets of every entry like the first, stays shut, and so do the header's
 menus after the first page. It runs with reduced motion, so nothing
 slides. It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
-and tours a second, empty library and the 403, 404 and 500 pages. It fails on
-errors, sideways scrolling, unlabelled fields, images without alt text,
+and tours a second, empty library and the 403, 404 and 500 pages; one
+setup tours the library made long (`butaca-demo -long`) on a 320px phone,
+so a chip or button cuts long text short (`.clip`) and running text
+wraps. It fails on errors, sideways scrolling (naming what sticks out), unlabelled fields, images without alt text,
 pages without an `h1`, and tap targets under 44px (counting the hit
 areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`

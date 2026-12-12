@@ -2,8 +2,9 @@
 // (internal/demo) and, for trying it in a browser, runs a proxy that adds
 // the identity header Tailscale Serve adds in production.
 //
-//	butaca-demo -db FILE [-login L]          add the sample library to L's,
-//	                                         with stand-in covers in covers/ beside FILE
+//	butaca-demo -db FILE [-login L] [-long]  add the sample library to L's,
+//	                                         with stand-in covers in covers/ beside FILE;
+//	                                         -long makes every name, title and note long
 //	butaca-demo -db FILE -imported JSON [-login L]  add only the works in JSON (a list
 //	                                         of storetest.ImportedWork) to L's library,
 //	                                         as the Keep import left its history
@@ -37,12 +38,13 @@ func main() {
 	proxy := flag.String("proxy", "", "address to serve the header-adding proxy on, e.g. 127.0.0.1:8080")
 	to := flag.String("to", "", "with -proxy: the app's address, e.g. 127.0.0.1:8081")
 	imported := flag.String("imported", "", "with -db: a JSON file of imported works to add instead of the sample library")
+	long := flag.Bool("long", false, "with -db: make every name, title and note in the sample library long")
 	flag.Parse()
 	var err error
 	switch {
-	case *dbPath != "" && *proxy == "":
-		err = seed(context.Background(), *dbPath, *login, *imported)
-	case *proxy != "" && *to != "" && *dbPath == "" && *imported == "":
+	case *dbPath != "" && *proxy == "" && !(*long && *imported != ""):
+		err = seed(context.Background(), *dbPath, *login, *imported, *long)
+	case *proxy != "" && *to != "" && *dbPath == "" && *imported == "" && !*long:
 		err = serveProxy(*proxy, *to, *login)
 	default:
 		flag.Usage()
@@ -54,7 +56,7 @@ func main() {
 	}
 }
 
-func seed(ctx context.Context, path, login, imported string) error {
+func seed(ctx context.Context, path, login, imported string, long bool) error {
 	d, err := db.Open(ctx, path)
 	if err != nil {
 		return err
@@ -78,9 +80,19 @@ func seed(ctx context.Context, path, login, imported string) error {
 	if n > 0 {
 		return errors.New(login + " already has a library here; seed an empty database")
 	}
+	if long {
+		if err := demo.Fresh(ctx, d, u.ID); err != nil {
+			return fmt.Errorf("-long rewrites every row: %w", err)
+		}
+	}
 	// The app keeps covers in covers/ inside its data folder, beside the database.
 	if err := demo.Seed(ctx, s, u.ID, time.Now(), filepath.Join(filepath.Dir(path), "covers")); err != nil {
 		return err
+	}
+	if long {
+		if err := demo.Lengthen(ctx, d, u.ID); err != nil {
+			return fmt.Errorf("-long rewrites every row: %w", err)
+		}
 	}
 	fmt.Println("seeded", path, "for", login)
 	return nil

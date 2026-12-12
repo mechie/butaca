@@ -89,7 +89,7 @@
     {{if .Ongoing}}
     {{if lt $row.LastYear $.Year}}<form method="post" action="{{$here}}/still" class="grow"><input type="hidden" name="back" value="{{$here}}"><button class="primary">{{t "action.still"}}</button></form>{{end}}
     {{else}}
-    <a class="button primary grow" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{icon "check"}}{{if .SeasonTitle}}{{t "entry.done_with" (seasonTitle .SeasonTitle)}}{{else}}{{t "action.done"}}{{end}}</a>
+    <a class="button primary grow" href="/passes/{{pid .ID}}/finish?back={{$here}}" data-sheet>{{icon "check"}}<span class="clip">{{if .SeasonTitle}}{{t "entry.done_with" (seasonTitle .SeasonTitle)}}{{else}}{{t "action.done"}}{{end}}</span></a>
     {{end}}
     <form method="post" action="/passes/{{pid .ID}}/status">
       <input type="hidden" name="back" value="{{$here}}"><input type="hidden" name="status" value="paused">
@@ -257,7 +257,7 @@
   <div class="people" data-hook="people">
     {{range .}}
     <span class="removable">
-      <span class="person-x">{{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person">{{.FreeText}}</span>{{end}}
+      <span class="person-x">{{if .PersonID}}{{template "person" dict "ID" .PersonID "Name" .PersonName}}{{else}}<span class="person"><span class="clip">{{.FreeText}}</span></span>{{end}}
         <a class="x" href="/recommendations/{{pid .ID}}/delete?back={{$here}}" aria-label="{{t "recommendations.remove" (or .PersonName .FreeText)}}">{{icon "close"}}</a></span>
       {{if or .Date .Note}}<span class="muted">{{with .Date}}{{date .}}{{end}}{{if and .Date .Note}} · {{end}}{{.Note}}</span>{{end}}
     </span>

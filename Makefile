@@ -143,11 +143,11 @@ qa: chrome
 # keyless providers point at a closed port. Remote MCP is on (Settings
 # lists the demo's connections and makes tokens) on a socket in the
 # folder: curl --unix-socket reaches it. Ctrl-C stops it and deletes the
-# folder.
+# folder. `make demo LONG=1` makes every name, title and note long.
 demo:
 	@dir=$$(mktemp -d) && mkdir $$dir/data $$dir/backups && \
 	go build -o $$dir/butaca ./cmd/butaca && go build -o $$dir/butaca-demo ./cmd/butaca-demo && \
-	$$dir/butaca-demo -db $$dir/data/butaca.db && \
+	$$dir/butaca-demo -db $$dir/data/butaca.db $(if $(LONG),-long) && \
 	{ env -i PATH="$$PATH" HOME="$$HOME" BUTACA_ADDR=127.0.0.1:8081 BUTACA_DATA_DIR=$$dir/data \
 		BUTACA_BACKUP_DIR=$$dir/backups BUTACA_ALLOWED_LOGINS=demo@example.com \
 		BUTACA_MCP_ADDR=unix:$$dir/mcp.sock BUTACA_MCP_URL=https://butaca-mcp.example.ts.net \
