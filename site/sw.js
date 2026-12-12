@@ -30,10 +30,22 @@ function store(mode, f) {
     open.onupgradeneeded = () => open.result.createObjectStore("libraries");
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const tx = open.result.transaction("libraries", mode);
-      const req = f(tx.objectStore("libraries"));
-      tx.oncomplete = () => resolve(Array.isArray(req) ? req.map((r) => r.result) : req.result);
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB: transaction aborted"));
+      const db = open.result;
+      try {
+        const tx = db.transaction("libraries", mode);
+        const req = f(tx.objectStore("libraries"));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(Array.isArray(req) ? req.map((r) => r.result) : req.result);
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(tx.error ?? new Error("IndexedDB: transaction aborted"));
+        };
+      } catch (err) {
+        db.close();
+        reject(err);
+      }
     };
   });
 }
@@ -101,30 +113,34 @@ function start() {
       snapshot = new Uint8Array(await (await fetch("/demo/demo.db", fresh)).arrayBuffer());
     }
     demoFS.changed = (path, data) => keep((s) => data === undefined ? s.delete(key + ":" + path) : s.put(data, key + ":" + path));
+    // save keeps a library newer than the last one kept: they can come
+    // out of order, each with its revision.
+    let kept = 0;
+    const save = (db, rev) => {
+      if (rev <= kept) return saving;
+      kept = rev;
+      return keep((s) => s.put(db, key));
+    };
     const go = new Go();
     const ready = new Promise((resolve, reject) => {
-      globalThis.butaca = {
-        snapshot,
-        ready: (err) => (err ? reject(new Error(err)) : resolve()),
-        save: (db) => keep((s) => s.put(db, key)),
-      };
+      globalThis.butaca = { snapshot, save, ready: (err) => (err ? reject(new Error(err)) : resolve()) };
     });
     go.run(await WebAssembly.instantiate(module, go.importObject));
     await ready;
-    return { key, serve: globalThis.butaca.serve };
+    return { save, serve: globalThis.butaca.serve };
   })();
   app.catch(() => { app = null; });
   return app;
 }
 
 async function answer(req) {
-  const { key, serve } = await start();
+  const { save, serve } = await start();
   const tz = self.cookieStore ? (await self.cookieStore.get("tz"))?.value ?? "" : "";
   const body = req.method === "GET" || req.method === "HEAD" ? null : new Uint8Array(await req.arrayBuffer());
   const res = await serve({
     method: req.method, url: req.url, headers: [...req.headers], body, mode: req.mode, tz,
   });
-  if (res.db) await keep((s) => s.put(res.db, key));
+  if (res.db) await save(res.db, res.rev);
   const empty = res.status === 204 || res.status === 205 || res.status === 304;
   return new Response(empty ? null : res.body, { status: res.status, headers: res.headers });
 }
