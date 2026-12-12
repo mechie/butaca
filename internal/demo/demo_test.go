@@ -210,6 +210,17 @@ var features = []struct{ name, query string }{
 		GROUP BY season_work_id HAVING count(*) > 1)`},
 	{"a season under way that isn't still coming out", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'in_progress' AND NOT ongoing AND deleted_at IS NULL`},
 	{"a season finished without a score", `SELECT count(*) FROM passes WHERE season_work_id IS NOT NULL AND status = 'done' AND score IS NULL AND deleted_at IS NULL`},
+
+	// Lengths (works.minutes and friends).
+	{"a film with a runtime", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.type = 'movie' AND w.minutes > 0`},
+	{"a film with a runtime of hours", `SELECT count(*) FROM works WHERE type = 'movie' AND minutes >= 180`},
+	{"a provider film of no known runtime", `SELECT count(*) FROM works WHERE type = 'movie' AND is_custom = 0 AND metadata IS NOT NULL AND minutes IS NULL`},
+	{"an anime film with a runtime", `SELECT count(*) FROM works WHERE type = 'movie' AND external_ids ->> '$.anilist' IS NOT NULL AND minutes > 0`},
+	{"a season aired whole", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND episodes > 0 AND aired_episodes = episodes`},
+	{"a season airing, of a known total", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND aired_episodes > 0 AND episodes > aired_episodes`},
+	{"a season airing, of no known total", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND aired_episodes > 0 AND episodes IS NULL`},
+	{"a season listed with no episodes out", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND aired_episodes = 0`},
+	{"a show of ten hours or more", `SELECT count(*) FROM works WHERE type = 'show' AND parent_id IS NULL AND minutes >= 600`},
 	{"a season announced, not out yet", `SELECT count(*) FROM works WHERE parent_id IS NOT NULL AND release_date > '2026-10-31' AND deleted_at IS NULL`},
 	{"a TMDB season announced with no air date or episodes", `SELECT count(*) FROM works sh, json_each(sh.metadata, '$.seasons') j
 		WHERE j.value ->> 'season_number' > 0 AND j.value ->> 'air_date' = '' AND j.value ->> 'episode_count' = 0`},
