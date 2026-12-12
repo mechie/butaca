@@ -104,14 +104,19 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 		"date":      p.Date,
 		"passDates": p.PassDates,
 		"num":       p.Number,
-		"runtime":   func(minutes int) string { return runtime(p, minutes) },
-		"hours":     func(minutes int) string { return hours(p, minutes) },
-		"played":    func(hours float64) string { return runtime(p, int(math.Round(hours*60))) },
-		"episodes":  func(l store.Length) string { return episodes(p, l) },
-		"names":     func(names []string) string { return andList(p, names) },
-		"month":     p.MonthName,
-		"typ":       func(t string) string { return p.T("type." + t) },
-		"status":    func(s string) string { return p.T("status." + s) },
+		"runtime": func(minutes any) string {
+			if m, ok := minutes.(int64); ok {
+				return runtime(p, int(m))
+			}
+			return runtime(p, minutes.(int))
+		},
+		"hours":    func(minutes int) string { return hours(p, minutes) },
+		"played":   func(hours float64) string { return runtime(p, int(math.Round(hours*60))) },
+		"episodes": func(l store.Length) string { return episodes(p, l) },
+		"names":    func(names []string) string { return andList(p, names) },
+		"month":    p.MonthName,
+		"typ":      func(t string) string { return p.T("type." + t) },
+		"status":   func(s string) string { return p.T("status." + s) },
 		"format": func(f string) string {
 			if knownFormat(f) {
 				return p.T("format." + f)
