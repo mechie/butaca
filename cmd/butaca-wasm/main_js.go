@@ -87,9 +87,10 @@ func serve(ctx context.Context, s *demosite.Server, req js.Value) (js.Value, err
 }
 
 // promise runs f off the JavaScript event loop, as js.FuncOf requires of
-// anything that blocks.
+// anything that blocks. The Promise calls its executor before New
+// returns, so the executor is released then.
 func promise(f func() (js.Value, error)) js.Value {
-	return js.Global().Get("Promise").New(js.FuncOf(func(_ js.Value, a []js.Value) any {
+	executor := js.FuncOf(func(_ js.Value, a []js.Value) any {
 		resolve, reject := a[0], a[1]
 		go func() {
 			v, err := f()
@@ -100,7 +101,9 @@ func promise(f func() (js.Value, error)) js.Value {
 			resolve.Invoke(v)
 		}()
 		return nil
-	}))
+	})
+	defer executor.Release()
+	return js.Global().Get("Promise").New(executor)
 }
 
 func bytesFromJS(v js.Value) []byte {
