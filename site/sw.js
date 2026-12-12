@@ -125,8 +125,11 @@ function start() {
     const ready = new Promise((resolve, reject) => {
       globalThis.butaca = { snapshot, save, ready: (err) => (err ? reject(new Error(err)) : resolve()) };
     });
-    go.run(await WebAssembly.instantiate(module, go.importObject));
-    await ready;
+    // The app runs until it fails; then the next request starts it again,
+    // from what was saved.
+    const exited = go.run(await WebAssembly.instantiate(module, go.importObject));
+    exited.then(() => { app = null; });
+    await Promise.race([ready, exited.then(() => { throw new Error("the demo app stopped before it was ready"); })]);
     return { save, serve: globalThis.butaca.serve };
   })();
   app.catch(() => { app = null; });
