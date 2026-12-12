@@ -308,6 +308,10 @@ func TestLanding(t *testing.T) {
 	run(t, ctx, "a deep link with no host", chromedp.Navigate(srv.URL+"/ca.html?to=%09%2F"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && `+appPage)
+	// A landing page's own query isn't a deep link.
+	run(t, ctx, "a landing page with a query", chromedp.Navigate(srv.URL+"/ca.html?utm_source=example"))
+	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && `+appPage)
 	// Nor one whose dots resolve to two slashes.
 	run(t, ctx, "a deep link with dots", chromedp.Navigate(srv.URL+"/ca.html?to=%2F.%2F%2Fexample.invalid%2Fx"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
