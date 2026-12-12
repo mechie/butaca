@@ -155,8 +155,10 @@ link (`rel="noreferrer"`) gets the landing page.
 
 After each write the worker keeps the library in IndexedDB, under the
 schema version in `demo/meta.json`, so a new schema starts from the
-shipped library; each snapshot carries a revision, so one that arrives
-late never replaces a newer one. A new release's worker downloads the
+shipped library. The app hands the worker each copy as it makes it, so
+they arrive in order, and the covers changed since the last one are kept
+with it in one transaction; a failed save shows as an error page, and
+its covers wait for the next. A new release's worker downloads the
 app while it installs and opens the library only once it has taken
 over, so it starts from what the last one saved. The worker and the app
 register it with `updateViaCache: "none"`: Pages caches files for 10

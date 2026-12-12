@@ -145,12 +145,9 @@ func TestSerializeKeepsEdits(t *testing.T) {
 	if res, _ := do(t, s, "POST", entry+"/tags", "tag=kept-in-the-browser", "navigate"); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("tag: %d", res.StatusCode)
 	}
-	b, rev, err := s.Serialize(t.Context())
+	b, err := s.Serialize(t.Context())
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, next, err := s.Serialize(t.Context()); err != nil || next <= rev {
-		t.Errorf("a later snapshot's revision is %d after %d (%v)", next, rev, err)
 	}
 	again, err := Open(t.Context(), b, Config{Version: "test", Log: slog.New(slog.DiscardHandler)})
 	if err != nil {

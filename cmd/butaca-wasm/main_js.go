@@ -6,13 +6,14 @@
 // adds butaca.serve(request) and calls ready(error).
 //
 //	request:  {method, url, headers: [[name, value]…], body, mode, tz}
-//	response: {status, headers: [[name, value]…], body, db, rev}
+//	response: {status, headers: [[name, value]…], body, saved}
 //
 // url is the whole URL, so the app's cross-origin protection compares the
-// page's Origin with its real host. body and db are Uint8Arrays; db (the
-// whole library) comes with every response to a request that may have
-// changed it, and goes to save(db, rev) after a background job, for the
-// worker to keep; rev orders them, as they can arrive out of order. Covers are files in /covers, which the worker's fs provides.
+// page's Origin with its real host. body is a Uint8Array. After a request
+// that may have changed the library, and after a background job, the app
+// copies the library out and passes it to save(db) at once, so the worker
+// gets them in order; saved is that call's promise. Covers are files in
+// /covers, which the worker's fs provides.
 package main
 
 import (
@@ -36,7 +37,7 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	s, err := demosite.Open(ctx, bytesFromJS(b.Get("snapshot")), demosite.Config{
 		Version: version, Log: log, Providers: true, CoversDir: "/covers",
-		Saved: func(lib []byte, rev int64) { b.Call("save", bytesToJS(lib), rev) },
+		Saved: func(lib []byte) { b.Call("save", bytesToJS(lib)) },
 	})
 	if err != nil {
 		b.Call("ready", err.Error())
@@ -78,12 +79,11 @@ func serve(ctx context.Context, s *demosite.Server, req js.Value) (js.Value, err
 	o.Set("headers", headers)
 	o.Set("body", bytesToJS(out.Bytes()))
 	if method != http.MethodGet && method != http.MethodHead {
-		lib, rev, err := s.Serialize(ctx)
+		lib, err := s.Serialize(ctx)
 		if err != nil {
 			return js.Undefined(), err
 		}
-		o.Set("db", bytesToJS(lib))
-		o.Set("rev", rev)
+		o.Set("saved", js.Global().Get("butaca").Call("save", bytesToJS(lib)))
 	}
 	return o, nil
 }

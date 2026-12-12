@@ -53,10 +53,12 @@ function store(mode, f) {
 let app = null;
 let saving = Promise.resolve();
 
-// keep queues a write, in order with the others.
+// keep queues a write, in order with the others; one that fails fails
+// for its caller, and the next still runs.
 function keep(f) {
-  saving = saving.then(() => store("readwrite", f)).catch((err) => console.error("butaca: saving", err));
-  return saving;
+  const done = saving.then(() => store("readwrite", f));
+  saving = done.catch((err) => console.error("butaca: saving", err));
+  return done;
 }
 
 // download fetches the app, telling the open pages how much of its size
@@ -112,14 +114,20 @@ function start() {
       await store("readwrite", (s) => s.clear());
       snapshot = new Uint8Array(await (await fetch("/demo/demo.db", fresh)).arrayBuffer());
     }
-    demoFS.changed = (path, data) => keep((s) => data === undefined ? s.delete(key + ":" + path) : s.put(data, key + ":" + path));
-    // save keeps a library newer than the last one kept: they can come
-    // out of order, each with its revision.
-    let kept = 0;
-    const save = (db, rev) => {
-      if (rev <= kept) return saving;
-      kept = rev;
-      return keep((s) => s.put(db, key));
+    // save keeps a library with the covers changed before it, in one
+    // transaction, so a kept library never names a cover that isn't. The
+    // app calls it as it copies the library out, so saves come in order;
+    // covers whose save failed go with the next one.
+    let changed = new Map();
+    demoFS.changed = (path, data) => changed.set(path, data);
+    const save = (db) => {
+      const files = changed;
+      changed = new Map();
+      return keep((s) => [s.put(db, key), ...[...files].map(([path, data]) =>
+        data === undefined ? s.delete(key + ":" + path) : s.put(data, key + ":" + path))]).catch((err) => {
+        changed = new Map([...files, ...changed]);
+        throw err;
+      });
     };
     const go = new Go();
     const ready = new Promise((resolve, reject) => {
@@ -131,20 +139,20 @@ function start() {
     const restart = () => { app = null; };
     exited.then(restart, restart);
     await Promise.race([ready, exited.then(() => { throw new Error("the demo app stopped before it was ready"); })]);
-    return { save, serve: globalThis.butaca.serve };
+    return { serve: globalThis.butaca.serve };
   })();
   app.catch(() => { app = null; });
   return app;
 }
 
 async function answer(req) {
-  const { save, serve } = await start();
+  const { serve } = await start();
   const tz = self.cookieStore ? (await self.cookieStore.get("tz"))?.value ?? "" : "";
   const body = req.method === "GET" || req.method === "HEAD" ? null : new Uint8Array(await req.arrayBuffer());
   const res = await serve({
     method: req.method, url: req.url, headers: [...req.headers], body, mode: req.mode, tz,
   });
-  if (res.db) await save(res.db, res.rev);
+  await res.saved;
   const empty = res.status === 204 || res.status === 205 || res.status === 304;
   return new Response(empty ? null : res.body, { status: res.status, headers: res.headers });
 }
@@ -175,7 +183,7 @@ async function thumb(url) {
       const res = await fetch(u, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
       if (res.ok) {
         const type = (res.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
-        if (PICTURES.has(type)) return picture(await res.blob(), type);
+        if (PICTURES.has(type)) return picture(res.body, type);
       }
     } catch {}
   }

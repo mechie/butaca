@@ -77,7 +77,6 @@ type Server struct {
 	app    http.Handler
 	jar    *cookiejar.Jar
 	runner *jobs.Runner // nil: no jobs run
-	rev    atomic.Int64 // the last snapshot's revision
 }
 
 // Config is what Open runs the app with.
@@ -89,9 +88,8 @@ type Config struct {
 	Providers bool
 	// CoversDir keeps covers and photos; "" for none.
 	CoversDir string
-	// Saved gets the library after a job changed it (Run), with its
-	// revision (Serialize).
-	Saved func(lib []byte, rev int64)
+	// Saved gets the library after a job changed it (Run).
+	Saved func(lib []byte)
 }
 
 var opened atomic.Int64
@@ -133,8 +131,8 @@ func Open(ctx context.Context, snapshot []byte, cfg Config) (*Server, error) {
 			if cfg.Saved == nil {
 				return
 			}
-			if b, rev, err := s.Serialize(ctx); err == nil {
-				cfg.Saved(b, rev)
+			if b, err := s.Serialize(ctx); err == nil {
+				cfg.Saved(b)
 			} else {
 				cfg.Log.Error("demosite: save after a job", "err", err)
 			}
@@ -223,28 +221,24 @@ func (s *Server) Do(r *http.Request, mode, tz string) *http.Response {
 	return res
 }
 
-// Serialize copies the library out, for the worker to keep, with its
-// revision: a later snapshot has a higher one, whatever order they reach
-// the worker in. The library has one connection, so snapshots and writes
-// take turns.
-func (s *Server) Serialize(ctx context.Context) ([]byte, int64, error) {
+// Serialize copies the library out, for the worker to keep. The library
+// has one connection, so snapshots and writes take turns.
+func (s *Server) Serialize(ctx context.Context) ([]byte, error) {
 	c, err := s.DB.Conn(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer c.Close()
 	var out []byte
-	var rev int64
 	err = c.Raw(func(dc any) error {
 		raw, ok := dc.(interface{ Raw() *sqlite3.Conn })
 		if !ok {
 			return fmt.Errorf("demosite: %T isn't a SQLite connection", dc)
 		}
 		out, err = serdes.Serialize(raw.Raw(), "main")
-		rev = s.rev.Add(1)
 		return err
 	})
-	return out, rev, err
+	return out, err
 }
 
 // Close closes the library and frees its memory.
