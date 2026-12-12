@@ -79,11 +79,10 @@ func serve(ctx context.Context, s *demosite.Server, req js.Value) (js.Value, err
 	o.Set("headers", headers)
 	o.Set("body", bytesToJS(out.Bytes()))
 	if method != http.MethodGet && method != http.MethodHead {
-		lib, err := s.Serialize(ctx)
+		err := s.Save(ctx, func(lib []byte) { o.Set("saved", js.Global().Get("butaca").Call("save", bytesToJS(lib))) })
 		if err != nil {
 			return js.Undefined(), err
 		}
-		o.Set("saved", js.Global().Get("butaca").Call("save", bytesToJS(lib)))
 	}
 	return o, nil
 }

@@ -1,21 +1,27 @@
 // Package demosite runs the app on the demo library inside a browser:
 // cmd/butaca-wasm hands it each request a service worker catches. The
 // library lives in memory, opened from a snapshot that Build writes, and
-// Serialize gives it back for the worker to keep.
+// Save gives it back for the worker to keep.
 package demosite
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base32"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -61,12 +67,63 @@ func Build(ctx context.Context, path, coversDir string, now time.Time) (int, err
 	if err := demo.Seed(ctx, s, u.ID, now, coversDir); err != nil {
 		return 0, err
 	}
+	if err := nameByContent(ctx, d, coversDir); err != nil {
+		return 0, err
+	}
 	for _, q := range []string{`PRAGMA wal_checkpoint(TRUNCATE)`, `PRAGMA journal_mode=DELETE`, `VACUUM`} {
 		if _, err := d.ExecContext(ctx, q); err != nil {
 			return 0, err
 		}
 	}
 	return db.SchemaVersion(ctx, d)
+}
+
+// nameByContent renames the covers and photos Seed drew after what they
+// hold, so a library a visitor saved from an earlier build of the same
+// schema still finds them on the site.
+func nameByContent(ctx context.Context, d *sql.DB, dir string) error {
+	if dir == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	paths, err := fs.Glob(root.FS(), "*.jpg")
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		old := strings.TrimSuffix(path, ".jpg")
+		if strings.HasSuffix(old, "-t") {
+			continue // a thumbnail, renamed with its cover
+		}
+		b, err := root.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		name := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16]))
+		for _, suffix := range []string{".jpg", "-t.jpg"} {
+			if _, err := root.Stat(name + suffix); err == nil {
+				return fmt.Errorf("demosite: covers %s and %s are the same picture", old, name)
+			}
+			if err := root.Rename(old+suffix, name+suffix); err != nil && !(suffix != ".jpg" && os.IsNotExist(err)) {
+				return err
+			}
+		}
+		for _, q := range []string{
+			`UPDATE works SET cover_path = ? WHERE cover_path = ?`,
+			`UPDATE people SET photo_path = ? WHERE photo_path = ?`,
+			`UPDATE steam_games SET cover_path = ? WHERE cover_path = ?`,
+		} {
+			if _, err := d.ExecContext(ctx, q, name+".jpg", old+".jpg"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Server is the app on one in-memory library.
@@ -77,6 +134,7 @@ type Server struct {
 	app    http.Handler
 	jar    *cookiejar.Jar
 	runner *jobs.Runner // nil: no jobs run
+	saving sync.Mutex   // Save's: a copy is handed over before the next is made
 }
 
 // Config is what Open runs the app with.
@@ -131,9 +189,7 @@ func Open(ctx context.Context, snapshot []byte, cfg Config) (*Server, error) {
 			if cfg.Saved == nil {
 				return
 			}
-			if b, err := s.Serialize(ctx); err == nil {
-				cfg.Saved(b)
-			} else {
+			if err := s.Save(ctx, cfg.Saved); err != nil {
 				cfg.Log.Error("demosite: save after a job", "err", err)
 			}
 		}
@@ -221,8 +277,21 @@ func (s *Server) Do(r *http.Request, mode, tz string) *http.Response {
 	return res
 }
 
-// Serialize copies the library out, for the worker to keep. The library
-// has one connection, so snapshots and writes take turns.
+// Save copies the library out and hands it to keep before the next copy
+// is made, so copies reach the worker in the order they were made.
+func (s *Server) Save(ctx context.Context, keep func(lib []byte)) error {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	b, err := s.Serialize(ctx)
+	if err != nil {
+		return err
+	}
+	keep(b)
+	return nil
+}
+
+// Serialize copies the library out. The library has one connection, so
+// copies and writes take turns.
 func (s *Server) Serialize(ctx context.Context) ([]byte, error) {
 	c, err := s.DB.Conn(ctx)
 	if err != nil {

@@ -3,12 +3,14 @@ package demosite
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -93,6 +95,41 @@ func TestBuild(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(covers); len(files) == 0 {
 		t.Error("no covers written")
+	}
+}
+
+// A library saved from one build finds its covers on the next.
+func TestBuildNamesCoversAlike(t *testing.T) {
+	names := func() []string {
+		dir := t.TempDir()
+		if _, err := Build(t.Context(), filepath.Join(dir, "demo.db"), filepath.Join(dir, "covers"), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		files, err := os.ReadDir(filepath.Join(dir, "covers"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name())
+		}
+		d, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "demo.db")+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		var missing int
+		if err := d.QueryRow(`SELECT count(*) FROM (SELECT cover_path p FROM works UNION ALL SELECT photo_path FROM people) WHERE p IS NOT NULL AND p NOT IN (SELECT value FROM json_each(?))`,
+			"[\""+strings.Join(names, "\",\"")+"\"]").Scan(&missing); err != nil {
+			t.Fatal(err)
+		}
+		if missing > 0 {
+			t.Errorf("%d covers or photos named in the library aren't in the folder", missing)
+		}
+		return names
+	}
+	if a, b := names(), names(); !slices.Equal(a, b) {
+		t.Errorf("two builds name their covers differently:\n%v\n%v", a, b)
 	}
 }
 
