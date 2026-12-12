@@ -92,7 +92,7 @@ func TestReviewAnimeShow(t *testing.T) {
 	season := func(i int) string { return "season_" + alexC.id(ws[i].WorkID) }
 	page := alexC.get(lrPath)
 	contains(t, "Long River", page, "marked this as anime", `data-hook="picked"`, "Long River", `action="`+lrPath+`/seasons"`,
-		`name="seed" value="9301"`, `name="`+season(0)+`"`, `name="`+season(2)+`"`, `<option value="9302" selected>is 2. Long River: Kaigan Arc (2012)</option>`,
+		`name="seed" value="9301"`, `name="`+season(0)+`"`, `name="`+season(2)+`"`, `<option value="9302" selected>S2 · Long River: Kaigan Arc (2012)</option>`,
 		"Your S3 · Epilogue", "Done 2013", `value="anilist"`)
 	if w := robin.req(http.MethodGet, lrPath, nil); w.Code != http.StatusNotFound {
 		t.Errorf("robin saw alex's anime match: %d", w.Code)

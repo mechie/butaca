@@ -957,7 +957,7 @@ var en = map[string]string{
 	"review.how":                       "How matching works here",
 	"review.anime.how":                 "How anime seasons work",
 	"review.anime.change":              "Change",
-	"review.anime.is":                  "is %d. %s",
+	"review.anime.season":              "S%d · %s",
 	"review.anime.seasons":             "Seasons",
 	"review.anime.walking":             "Finding the seasons on AniList…",
 	"review.anime.hint":                "For each season on your lists, pick the AniList season it was. Several can be the same one (one long AniList season); \"none\" keeps it as entered, after the others.",
