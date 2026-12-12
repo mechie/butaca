@@ -32,7 +32,7 @@ func (r *Refresher) queueAnimeMoves(ctx context.Context, delay time.Duration) er
 }
 
 // AfterAdd queues what a newly added provider work needs next: its
-// series' other entries, an anime show's other seasons, an anime's links
+// series' other entries, a TMDB show's episodes, an anime show's other seasons, an anime's links
 // to TMDB and IMDb, and a check that a TMDB show or film isn't anime.
 func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int64) error {
 	if err := r.queueSeries(ctx, source, workID); err != nil {
@@ -42,6 +42,11 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 		return nil
 	}
 	if source == "tmdb" {
+		if typ == "show" {
+			if err := r.queueEpisodes(ctx, workID, time.Time{}); err != nil {
+				return err
+			}
+		}
 		return r.queueAnimeMoves(ctx, movesAfterAdd)
 	}
 	if source != "anilist" {

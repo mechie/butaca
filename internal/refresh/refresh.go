@@ -72,11 +72,12 @@ func (r *Refresher) source(id string) provider.Source {
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (r *Refresher) Handlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{
-		KindRefresh: r.refresh,
-		KindCover:   r.cover,
-		KindWalk:    r.walk,
-		KindLinks:   r.links,
-		KindSeries:  r.syncSeries,
+		KindRefresh:  r.refresh,
+		KindCover:    r.cover,
+		KindWalk:     r.walk,
+		KindLinks:    r.links,
+		KindSeries:   r.syncSeries,
+		KindEpisodes: r.episodes,
 	}
 }
 
@@ -122,6 +123,11 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 		lead := min(r.Lead, maxAge/2)
 		// Past the cap: drop. A refresh may still be queued; if it
 		// succeeds later the data comes back.
+		if n, err := r.Shared.DropExpiredSeasons(ctx, src, now.Add(-maxAge)); err != nil {
+			return err
+		} else if n > 0 {
+			r.Log.Warn("refresh: dropped seasons' provider data past its age limit", "source", src, "seasons", n)
+		}
 		expired, err := r.Shared.ProviderWorks(ctx, src, now.Add(-maxAge))
 		if err != nil {
 			return err
@@ -195,6 +201,11 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	}
 	if err := r.Shared.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
 		return err
+	}
+	if j.Source == "tmdb" && w.Type == "show" {
+		if err := r.queueEpisodes(ctx, w.ID, time.Time{}); err != nil {
+			return err
+		}
 	}
 	// A cover dropped at the cap (or never fetched) comes back.
 	if w.Cover == "" && fetched.CoverURL != "" && r.Covers != nil {

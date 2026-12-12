@@ -114,8 +114,15 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 // in other languages (when it can't be refreshed in time, under TMDB's
 // terms). Its title, IDs and every bit of user data stay.
 func (s *Shared) DropProviderData(ctx context.Context, workID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
-		titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
+			titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`
+			WHERE parent_id = ? AND metadata IS NOT NULL AND is_custom = 0`, workID)
+		return err
+	})
 }
 
 // UntitledTMDBWorks returns live, top-level TMDB works with a snapshot

@@ -2,6 +2,7 @@ package match
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -65,6 +66,10 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	// Star Garden: Wikidata knows it, and TMDB's three seasons are the
 	// chain's three. Alex watched the first two.
 	garden := add(s.user, tmdbShow(5001, "Star Garden", animeSnapshot, "Season 1", "Season 2", "Season 3"))
+	sh := &store.Shared{DB: s.store.DB}
+	if err := sh.SetSeasonEpisodes(ctx, garden.Seasons[0], json.RawMessage(`{"episodes":[{"episode_number":1,"runtime":24}]}`)); err != nil {
+		t.Fatal(err)
+	}
 	for i, year := range []string{"2020", "2021"} {
 		d, _ := fuzzy.Parse(year)
 		if _, err := s.store.AddPass(ctx, s.user, garden.EntryID, store.PassInput{SeasonID: garden.Seasons[i], Status: "done",
@@ -105,8 +110,18 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	if !slices.Equal(passes[9101], []string{"done 2020"}) || !slices.Equal(passes[9102], []string{"done 2021"}) {
 		t.Errorf("Star Garden passes %v", passes)
 	}
-	if w, err := (&store.Shared{DB: s.store.DB}).Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
+	if w, err := sh.Work(ctx, garden.WorkID, "tmdb"); err != nil || w.SourceID != "" {
 		t.Errorf("Star Garden still refreshes from TMDB: %+v, %v", w, err)
+	}
+	// Its seasons' TMDB episodes went with it, and a fetch under way
+	// can't store them again.
+	var tmdbSeasons int
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM works WHERE parent_id = ? AND json_type(metadata, '$.episodes') = 'array'`,
+		garden.WorkID).Scan(&tmdbSeasons); err != nil || tmdbSeasons != 0 {
+		t.Errorf("Star Garden keeps %d seasons' TMDB episodes (%v)", tmdbSeasons, err)
+	}
+	if err := sh.SetSeasonEpisodes(ctx, garden.Seasons[0], json.RawMessage(`{"episodes":[]}`)); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("stored TMDB episodes on a moved season: %v", err)
 	}
 
 	// Long River's arc maps by its name, but TMDB split it differently:

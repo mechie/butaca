@@ -41,7 +41,9 @@ func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, e
 		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: "Paper Moons (renamed)", ReleaseDate: "2022-04-01"},
 		ExternalIDs: map[string]any{"tmdb": 201, "imdb": "tt0000201"},
 		Seasons: []provider.Season{
-			{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}, {Number: 3, Title: "Season 3"},
+			{Number: 1, Title: "Season 1", ExternalIDs: map[string]any{"tmdb": 3001}},
+			{Number: 2, Title: "Season 2", ExternalIDs: map[string]any{"tmdb": 3002}},
+			{Number: 3, Title: "Season 3", ExternalIDs: map[string]any{"tmdb": 3003}},
 		},
 		Raw:    []byte(`{"id":201,"v":2}`),
 		Titles: map[string]string{"ca": "Llunes de Paper"},
@@ -74,7 +76,10 @@ func addShow(t *testing.T, st *store.Store, d *sql.DB, tmdbID, ageDays int) stor
 	a, err := st.AddFromCatalog(t.Context(), u.ID, store.CatalogWork{
 		Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": tmdbID},
 		Metadata: []byte(`{"id":201}`), Titles: map[string]string{},
-		Seasons: []store.CatalogSeason{{Number: 1, Title: "Season 1"}, {Number: 2, Title: "Season 2"}},
+		Seasons: []store.CatalogSeason{
+			{Number: 1, Title: "Season 1", ExternalIDs: map[string]any{"tmdb": 3001}},
+			{Number: 2, Title: "Season 2", ExternalIDs: map[string]any{"tmdb": 3002}},
+		},
 	}, false)
 	if err != nil {
 		t.Fatal(err)
