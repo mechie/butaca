@@ -30,6 +30,12 @@ INSERT INTO works (id, type, title, parent_id, sort_index, release_date, is_cust
   (17, 'live_event', 'Night Choir',      NULL, NULL, NULL, 1),
   (18, 'book',       'Lanterns at Sea',  NULL, NULL, NULL, 1);
 
+-- Lengths come from provider data (works.minutes and friends follow by
+-- trigger): a film's runtime, a season's episodes.
+UPDATE works SET metadata = '{"runtime":132}' WHERE id = 9;
+UPDATE works SET metadata = '{"episodes":[{"episode_number":1,"air_date":"2022-01-07","runtime":50},{"episode_number":2,"air_date":"2022-01-14","runtime":45}]}' WHERE id = 7;
+UPDATE works SET metadata = '{"episodes":[{"episode_number":1,"air_date":"2024-02-02","runtime":40},{"episode_number":2,"air_date":"2024-02-09","runtime":40},{"episode_number":3,"air_date":"2099-01-01","runtime":null}]}' WHERE id = 8;
+
 INSERT INTO library_entries (id, user_id, work_id, in_backlog, backlog_rank, score) VALUES
   (1, 1, 1, 0, NULL, NULL), (2, 1, 2, 0, NULL, NULL), (3, 1, 3, 0, NULL, NULL),
   (4, 1, 4, 0, NULL, NULL), (5, 1, 5, 0, NULL, NULL), (6, 1, 6, 0, NULL, NULL),
