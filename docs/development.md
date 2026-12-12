@@ -163,7 +163,8 @@ save shows as an error page, and its covers wait for the next. A new release's w
 app while it installs and opens the library only once it has taken
 over, so it starts from what the last one saved; `sw.js` ends with the
 app's hash, so a release that changes only the app still updates the
-worker. The worker and the app
+worker, and a worker of an older release refuses the new app and asks
+for its update. The worker and the app
 register it with `updateViaCache: "none"`: Pages caches files for 10
 minutes, and the worker's imported `wasm_exec.js` must match the app's
 Go version. The app embeds `time/tzdata`, since a browser has no

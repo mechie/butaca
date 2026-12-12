@@ -78,11 +78,17 @@ function download(url, size) {
 }
 
 // load downloads and compiles the app, once per worker: installing it
-// does, so that it's ready when the worker takes over.
+// does, so that it's ready when the worker takes over. The site holds one
+// release; a worker of an older one (APP, which the site's build appends,
+// names its app) asks for the new one instead of running its app.
 let loading = null;
 function load() {
   loading ??= (async () => {
     const meta = await (await fetch("/demo/meta.json", fresh)).json();
+    if (meta.app !== APP) {
+      self.registration.update();
+      throw new Error("a new release of the demo is on its way: reload the page in a moment");
+    }
     const module = await WebAssembly.compileStreaming(download("/demo/butaca.wasm", meta.bytes));
     return { meta, module };
   })();

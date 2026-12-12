@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,6 +25,13 @@ func TestSiteWorkerNamesTheApp(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(dir, "sw.js"))
 		if err != nil {
 			t.Fatal(err)
+		}
+		var meta struct{ App string }
+		if m, err := os.ReadFile(filepath.Join(dir, "demo", "meta.json")); err != nil || json.Unmarshal(m, &meta) != nil {
+			t.Fatalf("meta.json: %v", err)
+		}
+		if !bytes.HasSuffix(b, []byte("const APP = \""+meta.App+"\";\n")) {
+			t.Errorf("the worker doesn't end with meta.json's app, %q", meta.App)
 		}
 		return b
 	}
