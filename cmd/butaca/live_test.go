@@ -111,22 +111,17 @@ func TestLiveProviders(t *testing.T) {
 func liveLengths(t *testing.T, src provider.Source, typ, id string, raw json.RawMessage) {
 	t.Helper()
 	var snap struct {
-		Runtime *int `json:"runtime"`
-		Media   struct {
-			Duration *int `json:"duration"`
-		}
-	}
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatal(err)
+		Runtime int
+		Media   struct{ Duration int }
 	}
 	switch src.ID() + "/" + typ {
 	case "tmdb/movie":
-		if snap.Runtime == nil || *snap.Runtime == 0 {
-			t.Errorf("%s has no runtime", id)
+		if err := json.Unmarshal(raw, &snap); err != nil || snap.Runtime == 0 {
+			t.Errorf("%s has no runtime (%v)", id, err)
 		}
 	case "anilist/movie":
-		if snap.Media.Duration == nil || *snap.Media.Duration == 0 {
-			t.Errorf("%s has no duration", id)
+		if err := json.Unmarshal(raw, &snap); err != nil || snap.Media.Duration == 0 {
+			t.Errorf("%s has no duration (%v)", id, err)
 		}
 	case "tmdb/show":
 		body, err := src.(*tmdb.Source).Episodes(t.Context(), id, 1)
