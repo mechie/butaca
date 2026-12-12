@@ -83,8 +83,11 @@
   // (before and after the URL's dots are resolved), and only ever this site.
   const pages = {{.Pages}};
   const asked = new URLSearchParams(location.search).get("to") ?? location.pathname + location.search;
-  const target = new URL("/" + asked.replace(/^[\/\\]+/, ""), location.origin);
-  const path = target.origin === location.origin ? "/" + target.pathname.replace(/^\/+/, "") + target.search : "/";
+  let path = "/";
+  try {
+    const target = new URL("/" + asked.replace(/^[\/\\]+/, ""), location.origin);
+    if (target.origin === location.origin) path = "/" + target.pathname.replace(/^\/+/, "") + target.search;
+  } catch {}
   const go = ["/index.html", "/404.html", ...Object.values(pages)].includes(path) ? "/" : path;
 
   // The language link remembers the pick and takes the deep link along.
