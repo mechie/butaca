@@ -312,7 +312,6 @@ var en = map[string]string{
 	"pass.platform":                    "Platform",
 	"pass.completion":                  "Completion",
 	"pass.hours_label":                 "Hours played",
-	"pass.hours":                       "%s h",
 	"pass.progress":                    "Progress",
 	"pass.progress_hint":               "(e.g. vol 7)",
 	"pass.is_repeat":                   "Seen, read or played before (not logged here)",

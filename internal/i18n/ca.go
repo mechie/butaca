@@ -306,7 +306,6 @@ var ca = map[string]string{
 	"pass.platform":                    "Plataforma",
 	"pass.completion":                  "Compleció",
 	"pass.hours_label":                 "Hores de joc",
-	"pass.hours":                       "%s h",
 	"pass.progress":                    "Progrés",
 	"pass.progress_hint":               "(p. ex. vol. 7)",
 	"pass.is_repeat":                   "Ja ho havies vist, llegit o jugat (no apuntat aquí)",

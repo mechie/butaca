@@ -130,7 +130,7 @@ func TestSteamInbox(t *testing.T) {
 	runJobs(t, r)
 
 	page := c.get("/inbox?show=played")
-	contains(t, "inbox", page, "Lantern Drift", "Moss Circuit", "12.6 h", `action="/inbox/steam/10/track"`, `action="/inbox/steam/20/ignore"`)
+	contains(t, "inbox", page, "Lantern Drift", "Moss Circuit", "13h", `action="/inbox/steam/10/track"`, `action="/inbox/steam/20/ignore"`)
 	lacks(t, "inbox", page, "Paper Harbor")
 	if strings.Index(page, "Lantern Drift") > strings.Index(page, "Moss Circuit") {
 		t.Error("not most recently played first")

@@ -640,7 +640,7 @@ filter.
   given up add nothing, and unknown lengths count as nothing, without a
   coverage line (it read as noise).
 - **Durations read "2h 12min"** in both languages, a no-break space
-  between hours and minutes; from 10h, whole hours.
+  between hours and minutes; from 10h, whole hours. Game playtime too.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

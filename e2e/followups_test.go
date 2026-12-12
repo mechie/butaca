@@ -118,7 +118,7 @@ func TestCatalanInput(t *testing.T) {
 	}
 	s.setDate("main", "finished", "2025", "4", "")
 	s.tapToLoad(saveForm)
-	s.wantContains(passes+" [data-hook=facts]", "12,5 h")
+	s.wantContains(passes+" [data-hook=facts]", "13h")
 	s.wantContains("[data-hook=status]", "Acabat")
 }
 

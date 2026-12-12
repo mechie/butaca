@@ -44,7 +44,7 @@
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
         {{if $e.InBacklog}}<span class="pill">{{t "badge.backlog"}}</span>{{end}}
-        {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
+        {{with $active}}{{with .Hours}}<span class="pill">{{played .}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
         {{with $e.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
         <details class="sheet-menu change-score" data-hook="change-score">
@@ -224,7 +224,7 @@
       {{with .Format}}<span>{{format .}}</span>{{end}}
       {{with .Platform}}<span>{{.}}</span>{{end}}
       {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
-      {{with .Hours}}<span>{{t "pass.hours" (num .)}}</span>{{end}}
+      {{with .Hours}}<span>{{played .}}</span>{{end}}
       {{with .Progress}}<span>{{.}}</span>{{end}}
       {{with .Venue}}<span>{{.}}</span>{{end}}{{with .City}}<span>{{.}}</span>{{end}}{{with .Performers}}<span>{{.}}</span>{{end}}
     </p>
