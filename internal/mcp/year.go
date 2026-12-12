@@ -74,8 +74,24 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		}
 		g.rows = append(g.rows, []string{r.Pos, l.shown(r.EntryID), r.Title, status(r.Status, r.Ongoing), r.Score, when})
 	}
+	watched, err := scan[struct{ Type, Minutes, Episodes string }](ctx, l.DB, `
+		SELECT ew.type, sum(lw.minutes) AS minutes, sum(lw.aired_episodes) AS episodes
+		FROM v_passes p JOIN works ew ON ew.id = p.work_id JOIN works lw ON lw.id = coalesce(p.season_work_id, p.work_id)
+		WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND ew.type IN ('movie', 'show') AND lw.minutes > 0
+		AND (?3 = '' OR ew.type = ?3)
+		GROUP BY ew.type ORDER BY ew.type`, l.User.ID, a.Year, a.Type)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
+	for _, w := range watched {
+		fmt.Fprintf(&b, "watched %s: %s minutes", w.Type, w.Minutes)
+		if w.Type == "show" && w.Episodes != "" {
+			fmt.Fprintf(&b, ", %s episodes", w.Episodes)
+		}
+		b.WriteString(" (done passes of known length)\n")
+	}
 	for _, g := range groups {
 		fmt.Fprintf(&b, "%s: %d (", g.typ, len(g.rows))
 		for i, st := range slices.Sorted(maps.Keys(g.statuses)) {
