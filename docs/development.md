@@ -134,30 +134,35 @@ The landing page follows the device's light or dark theme, pictures
 included. Its pictures (`site/landing/*.webp`: `-ca` for the Catalan
 page, `-dark` for the dark theme) are cut from screenshots of a library
 of real, mostly old titles that isn't in the repo; they're made again by
-hand, with their sizes in `cmd/butaca-demo/site.go`. Each numbered mark in its text shows its
-picture in one slot, the home page's by default: CSS `:target` without
-JavaScript, hover, focus or a tap with it. Nothing of the app downloads
-until "Open the demo" is pressed (it's about 9 MB compressed). While it
-downloads, the worker tells the page how much has come, counted against `meta.json`'s
-size since the host may send it compressed, and the button fills. Its English page turns to the
+hand, with their sizes in `cmd/butaca-demo/site.go`. Each numbered mark
+in its text shows its picture in one slot, the home page's by default:
+CSS `:target` without JavaScript, hover, focus or a tap with it. Nothing
+of the app downloads until "Open the demo" is pressed (about 9 MB
+compressed); while it downloads, the worker tells the page how much has
+come, counted against `meta.json`'s size since the host may send it
+compressed, and the button fills. Its English page turns to the
 browser's language, and a deep link goes along to the other language's
-page as `?to=`.
+page as `?to=`, kept on this site.
 
 The service worker (`site/sw.js`) answers every request the static host
-can't with the app, through `demosite.Server`. The site's address stays
-the landing page: the worker gives `/` to the app only when the site
-itself is the referrer (the app sends `Referrer-Policy: same-origin`), so
-a typed address, a bookmark, another site's link or the landing page's
-language link (`rel="noreferrer"`) gets the landing page. The worker and
-the app register it with `updateViaCache: "none"`: Pages caches files for
-10 minutes, and the worker's imported `wasm_exec.js` must match the app's
-Go version. That keeps the app's
+can't with the app, through `demosite.Server`, which keeps the app's
 cookies and takes the request's mode, time zone and whole URL, which a
-worker otherwise hides from it. After each write it keeps the library in
-IndexedDB, under the schema version in `demo/meta.json`, so a new schema
-starts from the shipped library. A new release's worker downloads the app while it
-installs and opens the library only once it has taken over, so it starts
-from what the last one saved.
+worker otherwise hides from it. The site's address stays the landing
+page: the worker gives `/` to the app only when the site itself is the
+referrer (the app sends `Referrer-Policy: same-origin`), so a typed
+address, a bookmark, another site's link or the landing page's language
+link (`rel="noreferrer"`) gets the landing page.
+
+After each write the worker keeps the library in IndexedDB, under the
+schema version in `demo/meta.json`, so a new schema starts from the
+shipped library; each snapshot carries a revision, so one that arrives
+late never replaces a newer one. A new release's worker downloads the
+app while it installs and opens the library only once it has taken
+over, so it starts from what the last one saved. The worker and the app
+register it with `updateViaCache: "none"`: Pages caches files for 10
+minutes, and the worker's imported `wasm_exec.js` must match the app's
+Go version. The app embeds `time/tzdata`, since a browser has no
+zoneinfo for the visitor's time zone.
 
 The app answers one request at a time on the worker's only thread, so
 anything that can be a plain file must not reach it, or pages wait
