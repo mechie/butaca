@@ -114,7 +114,10 @@
         chip.className = "chip removable person-chip" + (c.isNew ? " new" : "") + (c.again ? " again" : "");
         chip.dataset.hook = c.isNew ? "new-person-chip" : "person-chip";
         c.again = false;
-        chip.appendChild(document.createTextNode(c.name));
+        var name = document.createElement("span");
+        name.className = "clip";
+        name.textContent = c.name;
+        chip.appendChild(name);
         if (c.isNew) {
           var badge = document.createElement("small");
           badge.className = "badge";

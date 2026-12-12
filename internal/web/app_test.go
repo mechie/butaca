@@ -759,7 +759,7 @@ func TestBoardGamePlays(t *testing.T) {
 	c.post(e+"/plays", form("date", "2026-10-02", "outcome", "competitive", "played", "1", "players", "Sam, Jordan", "others_won", "1"))
 	c.post(e+"/score", form("score", "7"))
 	item = c.get(e)
-	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", `<span class="muted">82</span>`, `Jordan<svg class="icon icon-trophy"`, ">7<")
+	contains(t, "plays", item, "1 Oct 2026", "Competitive", "Won", "Me", `<span class="muted">82</span>`, `Jordan</span><svg class="icon icon-trophy"`, ">7<")
 	// Who it was played with become rows, most played first; the latest
 	// play's players start included. A row's Won marks that player alone.
 	contains(t, "player rows", item, `name="player" value="Sam" checked`, `name="player" value="Jordan" checked`, `name="winner" value="Sam"`)
@@ -768,8 +768,8 @@ func TestBoardGamePlays(t *testing.T) {
 	}
 	c.post(e+"/plays", form("date", "2026-10-20", "outcome", "competitive", "played", "1", "player", "Sam", "winner", "Sam", "players", "Robin"))
 	item = c.get(e)
-	contains(t, "rows' play", item, `Sam<svg class="icon icon-trophy"`, `name="player" value="Robin" checked`, `name="player" value="Jordan">`)
-	lacks(t, "rows' play", item, `Robin<svg class="icon icon-trophy"`)
+	contains(t, "rows' play", item, `Sam</span><svg class="icon icon-trophy"`, `name="player" value="Robin" checked`, `name="player" value="Jordan">`)
+	lacks(t, "rows' play", item, `Robin</span><svg class="icon icon-trophy"`)
 	if w := c.req(http.MethodPost, e+"/plays", form("date", "2026-13-01", "outcome", "competitive")); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("bad date: %d", w.Code)
 	}
