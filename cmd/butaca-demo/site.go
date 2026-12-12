@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -21,8 +22,10 @@ import (
 // deep link starts the demo and then goes there). The worker reads
 // demo/meta.json to tell a saved library of an older schema, and the
 // app's size to count its download (the host may send it compressed).
+// The worker ends with the app's hash: a browser updates a worker only
+// when its scripts change, and a release may change only the app.
 func buildSite(ctx context.Context, dir, src string) error {
-	wasm, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm"))
+	app, err := os.ReadFile(filepath.Join(dir, "demo", "butaca.wasm"))
 	if err != nil {
 		return err
 	}
@@ -36,7 +39,7 @@ func buildSite(ctx context.Context, dir, src string) error {
 	if err != nil {
 		return err
 	}
-	meta, err := json.Marshal(map[string]int64{"schema": int64(schema), "bytes": wasm.Size()})
+	meta, err := json.Marshal(map[string]int64{"schema": int64(schema), "bytes": int64(len(app))})
 	if err != nil {
 		return err
 	}
@@ -50,6 +53,9 @@ func buildSite(ctx context.Context, dir, src string) error {
 		b, err := os.ReadFile(filepath.Join(src, name))
 		if err != nil {
 			return err
+		}
+		if name == "sw.js" {
+			b = fmt.Appendf(b, "// app %x\n", sha256.Sum256(app))
 		}
 		if err := writeFile(filepath.Join(dir, to), b); err != nil {
 			return err
