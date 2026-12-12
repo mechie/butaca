@@ -53,14 +53,6 @@ function store(mode, f) {
 let app = null;
 let saving = Promise.resolve();
 
-// keep queues a write, in order with the others; one that fails fails
-// for its caller, and the next still runs.
-function keep(f) {
-  const done = saving.then(() => store("readwrite", f));
-  saving = done.catch((err) => console.error("butaca: saving", err));
-  return done;
-}
-
 // download fetches the app, telling the open pages how much of its size
 // (meta.json's bytes) has come, at most every 100 ms and once at the end.
 function download(url, size) {
@@ -116,18 +108,26 @@ function start() {
     }
     // save keeps a library with the covers changed before it, in one
     // transaction, so a kept library never names a cover that isn't. The
-    // app calls it as it copies the library out, so saves come in order;
-    // covers whose save failed go with the next one.
-    let changed = new Map();
+    // app calls it as it copies the library out, so saves come in order,
+    // and they're written one after another. One that fails fails for its
+    // caller, and the next write takes its covers along.
+    let changed = new Map(), failed = new Map();
     demoFS.changed = (path, data) => changed.set(path, data);
     const save = (db) => {
-      const files = changed;
+      const mine = changed;
       changed = new Map();
-      return keep((s) => [s.put(db, key), ...[...files].map(([path, data]) =>
-        data === undefined ? s.delete(key + ":" + path) : s.put(data, key + ":" + path))]).catch((err) => {
-        changed = new Map([...files, ...changed]);
-        throw err;
-      });
+      const write = () => {
+        const files = new Map([...failed, ...mine]);
+        failed = new Map();
+        return store("readwrite", (s) => [s.put(db, key), ...[...files].map(([path, data]) =>
+          data === undefined ? s.delete(key + ":" + path) : s.put(data, key + ":" + path))]).catch((err) => {
+          failed = files;
+          throw err;
+        });
+      };
+      const done = saving.then(write);
+      saving = done.catch((err) => console.error("butaca: saving", err));
+      return done;
     };
     const go = new Go();
     const ready = new Promise((resolve, reject) => {
