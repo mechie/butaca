@@ -50,7 +50,7 @@ func main() {
 		err = seed(context.Background(), *dbPath, *login, *imported, *long)
 	case *siteDir != "" && *dbPath == "" && *proxy == "" && *imported == "" && !*long:
 		err = buildSite(context.Background(), *siteDir, *src)
-	case *proxy != "" && *to != "" && *dbPath == "" && *imported == "" && !*long:
+	case *proxy != "" && *to != "" && *dbPath == "" && *siteDir == "" && *imported == "" && !*long:
 		err = serveProxy(*proxy, *to, *login)
 	default:
 		flag.Usage()
