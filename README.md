@@ -87,5 +87,5 @@ Not recommended for direct reading by humans:
 ## License
 
 - The project is [MIT](LICENSE) licensed.
-- The Figtree typeface is used under the SIL Open Font License.
+- The Figtree, Atkinson Hyperlegible and Atkinson Hyperlegible Mono typefaces are used under the SIL Open Font License.
 - Go's image/jpeg library is forked under their BSD-3-Clause license.

@@ -22,6 +22,8 @@ make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make live    # the real providers' APIs, with their keys in the environment
+make site    # the demo site, the app built for the browser, into _site/
+make site-test  # make site, then drive it in Chrome
 ```
 
 Plain `go test ./...` is fine while working; `make test` adds the race
@@ -116,6 +118,80 @@ areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
 for what it opened, on the page it first opened it on), and `report.txt`.
 
+## The demo site
+
+The demo site runs the app in the visitor's browser, on the demo library,
+from static files: GitHub Pages, on its own domain, since the app's links
+are root-absolute. `make site` writes it to `_site/`:
+- the app itself is `cmd/butaca-wasm` built with `GOOS=js GOARCH=wasm`;
+- then `cmd/butaca-demo -site` writes the library snapshot (`internal/demosite`'s
+  `Build`) with its covers, the app's static files, `site/sw.js`,
+  `site/fs.js` and the landing page (`site/index.html`, as `index.html` and
+  `404.html` in English and `ca.html` in Catalan, with `site/landing/`),
+  and `demo/meta.json` with the schema version and the app's size.
+
+The landing page follows the device's light or dark theme, pictures
+included. Its pictures (`site/landing/*.webp`: `-ca` for the Catalan
+page, `-dark` for the dark theme) are cut from screenshots of a library
+of real, mostly old titles that isn't in the repo; they're made again by
+hand, with their sizes in `cmd/butaca-demo/site.go`. Each numbered mark
+in its text shows its picture in one slot, the home page's by default:
+CSS `:target` without JavaScript, hover, focus or a tap with it. Nothing
+of the app downloads until "Open the demo" is pressed (about 9 MB
+compressed); while it downloads, the worker tells the page how much has
+come, counted against `meta.json`'s size since the host may send it
+compressed, and the button fills. Its English page turns to the
+browser's language, and a deep link goes along to the other language's
+page as `?to=`, kept on this site.
+
+The service worker (`site/sw.js`) answers every request the static host
+can't with the app, through `demosite.Server`, which keeps the app's
+cookies and takes the request's mode, time zone and whole URL, which a
+worker otherwise hides from it. The site's address stays the landing
+page: the worker gives `/` to the app only when the site itself is the
+referrer (the app sends `Referrer-Policy: same-origin`), so a typed
+address, a bookmark, another site's link or the landing page's language
+link (`rel="noreferrer"`) gets the landing page.
+
+After each write the worker keeps the library in IndexedDB, under the
+schema version in `demo/meta.json`, so a new schema starts from the
+shipped library; the shipped covers are named after their content, so a
+library saved from an earlier build still finds them. The app hands the
+worker each copy as it makes it, so they arrive in order, and the covers
+changed since the last one are kept with it in one transaction; a failed
+save shows as an error page, and its covers wait for the next. A new release's worker downloads the
+app while it installs and opens the library only once it has taken
+over, so it starts from what the last one saved; `sw.js` ends with the
+app's hash, so a release that changes only the app still updates the
+worker, and a worker of an older release refuses the new app and asks
+for its update. The worker and the app
+register it with `updateViaCache: "none"`: Pages caches files for 10
+minutes, and the worker's imported `wasm_exec.js` must match the app's
+Go version. The app embeds `time/tzdata`, since a browser has no
+zoneinfo for the visitor's time zone.
+
+The app answers one request at a time on the worker's only thread, so
+anything that can be a plain file must not reach it, or pages wait
+behind it: static files come from the static host, covers and photos
+from the worker, and Add's result pictures (`/add/thumb`) straight from
+the provider's image host, through the worker.
+
+The app's covers folder is `/covers` in an in-memory filesystem
+(`site/fs.js`, the Node-style `fs` Go's `syscall/js` calls): what the app
+writes there is kept in IndexedDB beside the library, and a shipped
+cover is fetched from the static host the first time the app opens it.
+A filesystem call Go makes that `fs.js` lacks fails as "not implemented
+on js".
+
+Providers that need no key run, from the visitor's browser and with no
+User-Agent of the app's own (Open Library refuses one set by a page),
+and so does the job runner; the library is kept after each job too. `make
+site-test` (`e2e/site`, behind the `site` build tag) serves `_site/` as
+Pages does and drives it in Chrome; with `-tags site,live`, `TestSiteLive`
+adds a book and an anime from the real APIs. `make lint` vets the `js`
+build, and `.github/workflows/site.yml` builds, tests and deploys the
+site on each `v*` tag or by hand.
+
 ## Migrations
 
 Migrations are `internal/db/migrations/NNNN_name.sql`, numbered from
@@ -156,7 +232,8 @@ and the Dockerfile sets it from its `VERSION` build argument
    generated notes and the `make dist` binaries, attested too, with the
    attestation bundle as `butaca_<version>.sigstore.json` and its signed
    provenance as `butaca_<version>.intoto.jsonl` (the name Scorecard
-   looks for). Nothing is published from branches.
+   looks for). Nothing is published from branches. The tag also deploys
+   the demo site (`site.yml`).
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
@@ -166,7 +243,8 @@ and the Dockerfile sets it from its `VERSION` build argument
 | Package | Holds |
 | --- | --- |
 | `cmd/butaca` | the subcommands (`butaca help` lists them) |
-| `cmd/butaca-demo` | the demo library behind a header-adding proxy |
+| `cmd/butaca-demo` | the demo library behind a header-adding proxy; the demo site's files |
+| `cmd/butaca-wasm` | the app for the demo site, run by its service worker (`GOOS=js`) |
 | `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore |
 | `internal/store` | every read and write the app makes, scoped to the signed-in user |
 | `internal/web` | handlers, middleware, templates, static files |
@@ -190,3 +268,4 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/mcp` | the MCP server |
 | `internal/oauth`, `internal/remote` | remote MCP's OAuth server and public listener |
 | `internal/demo` | the sample library |
+| `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |

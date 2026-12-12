@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{t "site.title"}}</title>
+<meta name="description" content="{{t "site.description"}}">
+<link rel="icon" href="/static/favicon.svg">
+<link rel="alternate" hreflang="{{.Other.Lang}}" href="{{.Other.Page}}">
+<link rel="stylesheet" href="/landing/landing.css">
+<script>
+"use strict";
+// The default page turns to the browser's language, unless one was picked
+// here; a deep link (this page is the site's 404 page too) goes along as ?to=.
+(() => {
+  document.documentElement.classList.add("js");
+  if (!{{.Default}}) return;
+  const pages = {{.Pages}};
+  const here = document.documentElement.lang;
+  const want = sessionStorage.getItem("butaca-lang")
+    ?? (navigator.languages ?? []).map((l) => l.slice(0, 2).toLowerCase()).find((l) => l in pages)
+    ?? here;
+  if (want === here || !(want in pages)) return;
+  const to = new URLSearchParams(location.search).get("to") ?? location.pathname + location.search;
+  const deep = !["/", "/index.html", "/404.html", ...Object.values(pages)].includes(to);
+  location.replace(pages[want] + (deep ? "?to=" + encodeURIComponent(to) : "") + location.hash);
+})();
+</script>
+</head>
+<body>
+<div class="page">
+<aside class="facts">
+  <span class="brand">butaca</span>
+  <div class="about">
+    <dl>
+      <div><dt>{{t "site.tracks"}}</dt><dd>{{t "site.tracks.what"}}</dd></div>
+      <div><dt>{{t "site.runs"}}</dt><dd>{{t "site.runs.where"}}</dd></div>
+      <div><dt>{{t "site.code"}}</dt><dd><a href="https://github.com/mechie/butaca" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/mechie/butaca/blob/main/docs/quickstart.md" target="_blank" rel="noreferrer">{{t "site.start"}}</a></dd></div>
+    </dl>
+    <a class="lang" href="{{.Other.Page}}" rel="noreferrer" lang="{{.Other.Lang}}" hreflang="{{.Other.Lang}}" data-lang="{{.Other.Lang}}">{{t "site.other"}}</a>
+  </div>
+</aside>
+
+<main>
+  <h1>{{t "site.heading"}}</h1>
+  <p class="lede">{{template "note" 1}} {{template "note" 2}}</p>
+  <p>{{template "note" 3}} {{template "note" 4}} {{template "note" 5}}</p>
+  <div class="go">
+    <button type="button" data-open><span>{{t "site.open"}}</span><span data-state="downloading">{{t "site.downloading"}}</span><span data-state="starting">{{t "site.starting"}}</span></button>
+    <p class="meta">{{t "site.limits"}}</p>
+    <p class="vh" role="status" data-status></p>
+    <p class="meta" role="alert" data-failed hidden>{{t "site.failed"}}</p>
+  </div>
+</main>
+
+<div class="slot" aria-live="polite">
+  {{- range .Notes}}
+  <figure id="note{{.N}}">
+    <div class="frame"><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/note{{.N}}{{$.Pictures}}-dark.webp">
+      <img src="/landing/note{{.N}}{{$.Pictures}}.webp" width="{{.W}}" height="{{.H}}" alt="{{t .Alt}}" fetchpriority="low">
+    </picture></div>
+    <figcaption><span><b>{{.N}}</b> · {{t .Caption}}</span><a href="#home" data-note="0">{{t "site.home"}}</a></figcaption>
+  </figure>
+  {{- end}}
+  <figure id="home">
+    <div class="frame"><picture>
+      <source media="(min-width: 60rem) and (prefers-color-scheme: dark)" srcset="/landing/home-desktop{{.Pictures}}-dark.webp" width="560" height="350">
+      <source media="(min-width: 60rem)" srcset="/landing/home-desktop{{.Pictures}}.webp" width="560" height="350">
+      <source media="(prefers-color-scheme: dark)" srcset="/landing/home-phone{{.Pictures}}-dark.webp" width="358" height="320">
+      <img src="/landing/home-phone{{.Pictures}}.webp" width="358" height="320" alt="{{t "site.home.alt"}}">
+    </picture></div>
+    <figcaption><span>{{t "site.home.caption"}}</span></figcaption>
+  </figure>
+</div>
+</div>
+
+<script>
+"use strict";
+(() => {
+  // A deep link comes as the page's own path, or as ?to= from the other
+  // language's page; one leading slash, as "//host/x" would leave the site
+  // (before and after the URL's dots are resolved), and only ever this site.
+  const pages = {{.Pages}};
+  const asked = new URLSearchParams(location.search).get("to") ?? location.pathname + location.search;
+  const landing = ["/index.html", "/404.html", ...Object.values(pages)];
+  let go = "/";
+  try {
+    const target = new URL("/" + asked.replace(/^[\/\\]+/, ""), location.origin);
+    const path = "/" + target.pathname.replace(/^\/+/, "");
+    if (target.origin === location.origin && !landing.includes(path)) go = path + target.search;
+  } catch {}
+
+  // The language link remembers the pick and takes the deep link along.
+  const lang = document.querySelector("[data-lang]");
+  if (go !== "/") lang.href += "?to=" + encodeURIComponent(go);
+  lang.addEventListener("click", () => sessionStorage.setItem("butaca-lang", lang.dataset.lang));
+
+  // Each mark shows its picture in the slot, fading from the last one: on
+  // hover or focus, and on a tap, which on a narrow screen brings the slot
+  // into view.
+  const slot = document.querySelector(".slot");
+  const figures = [...slot.querySelectorAll("figure")];
+  const marks = [...document.querySelectorAll(".fn")];
+  const show = (n) => {
+    figures.forEach((f) => {
+      f.inert = f.id !== (n ? "note" + n : "home");
+      f.classList.toggle("off", f.inert);
+    });
+    marks.forEach((m) => m.toggleAttribute("aria-current", m.dataset.note === String(n)));
+  };
+  show(/^#note[1-5]$/.test(location.hash) ? Number(location.hash.slice(5)) : 0);
+  requestAnimationFrame(() => slot.classList.add("fades"));
+  for (const a of document.querySelectorAll("[data-note]")) {
+    const n = Number(a.dataset.note);
+    if (n) {
+      a.addEventListener("mouseenter", () => show(n));
+      a.addEventListener("focus", () => show(n));
+    }
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      show(n);
+      const box = slot.getBoundingClientRect();
+      if (n && (box.top < 0 || box.bottom > innerHeight)) slot.scrollIntoView({block: "nearest", behavior: "smooth"});
+    });
+  }
+
+  // Installing the worker downloads and starts the app, once the button
+  // asks for it; the button waits, then goes to the page asked for once the
+  // app answers. A worker whose install failed turns redundant, which would
+  // be waited on forever; one whose app didn't start still activates.
+  const install = () => navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((reg) => new Promise((resolve, reject) => {
+    const w = reg.installing ?? reg.waiting ?? reg.active;
+    if (w.state === "activated") return resolve();
+    w.addEventListener("statechange", () => {
+      if (w.state === "activated") resolve();
+      else if (w.state === "redundant") reject(new Error("the demo didn't start"));
+    });
+  })).then(() => fetch("/healthz", { cache: "no-store" })).then((res) => {
+    if (!res.ok) throw new Error("the demo didn't start");
+  });
+  // While it waits, the button fills as the worker tells how much of the
+  // app has downloaded, then says it's starting.
+  let downloaded = 0;
+  const button = document.querySelector("[data-open]");
+  const status = document.querySelector("[data-status]");
+  const progress = () => {
+    if (!button.disabled) return;
+    const state = downloaded < 1 ? "downloading" : "starting";
+    if (button.dataset.state !== state) {
+      button.dataset.state = state;
+      status.textContent = button.querySelector(`[data-state="${state}"]`).textContent;
+    }
+    button.style.setProperty("--downloaded", downloaded * 100 + "%");
+  };
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (typeof e.data?.downloaded !== "number") return;
+    downloaded = e.data.downloaded;
+    progress();
+  });
+  navigator.serviceWorker?.startMessages();
+  const failed = document.querySelector("[data-failed]");
+  button.addEventListener("click", () => {
+    downloaded = 0;
+    button.disabled = true;
+    failed.hidden = true;
+    progress();
+    const ready = "serviceWorker" in navigator ? install() : Promise.reject(new Error("no service workers"));
+    ready.then(() => location.replace(go), () => {
+      button.disabled = false;
+      delete button.dataset.state;
+      status.textContent = "";
+      failed.hidden = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>
+{{define "note"}}{{$w := lastWord (t (printf "site.note%d" .))}}{{index $w 0}}<span class="nb">{{index $w 1}}{{template "mark" .}}</span>{{end}}
+{{define "mark"}}<a class="fn" href="#note{{.}}" data-note="{{.}}"><span class="vh">{{t "site.picture"}} </span>{{.}}</a>{{end}}

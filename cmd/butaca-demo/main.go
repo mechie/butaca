@@ -9,6 +9,8 @@
 //	                                         of storetest.ImportedWork) to L's library,
 //	                                         as the Keep import left its history
 //	butaca-demo -proxy ADDR -to ADDR [-login L]  serve ADDR, forwarding to the app as L
+//	butaca-demo -site DIR [-src site]        write the demo site's files to DIR
+//	                                         (all but the wasm build; see make site)
 //
 // It is for local use only: the proxy lets anyone who reaches ADDR in as L.
 package main
@@ -39,12 +41,16 @@ func main() {
 	to := flag.String("to", "", "with -proxy: the app's address, e.g. 127.0.0.1:8081")
 	imported := flag.String("imported", "", "with -db: a JSON file of imported works to add instead of the sample library")
 	long := flag.Bool("long", false, "with -db: make every name, title and note in the sample library long")
+	siteDir := flag.String("site", "", "folder to write the demo site's files to")
+	src := flag.String("src", "site", "with -site: the folder with sw.js and index.html")
 	flag.Parse()
 	var err error
 	switch {
-	case *dbPath != "" && *proxy == "" && !(*long && *imported != ""):
+	case *dbPath != "" && *proxy == "" && *siteDir == "" && !(*long && *imported != ""):
 		err = seed(context.Background(), *dbPath, *login, *imported, *long)
-	case *proxy != "" && *to != "" && *dbPath == "" && *imported == "" && !*long:
+	case *siteDir != "" && *dbPath == "" && *proxy == "" && *imported == "" && !*long:
+		err = buildSite(context.Background(), *siteDir, *src)
+	case *proxy != "" && *to != "" && *dbPath == "" && *siteDir == "" && *imported == "" && !*long:
 		err = serveProxy(*proxy, *to, *login)
 	default:
 		flag.Usage()
