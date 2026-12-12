@@ -27,7 +27,7 @@ func TestSiteLive(t *testing.T) {
 
 	run(t, ctx, "landing", chromedp.Navigate(base+"/"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
-	run(t, ctx, "home", chromedp.WaitVisible(chromedp.CSS("nav a[href='/library']")))
+	waitFor(t, ctx, "home", appPage)
 
 	const cover = `[...document.querySelectorAll('img[src^="/covers/"]')].some(i => i.complete && i.naturalWidth > 0)`
 	var added []string
@@ -42,7 +42,7 @@ func TestSiteLive(t *testing.T) {
 			return true;
 		})()`)
 		waitLong(t, ctx, "the added "+w.typ, `location.pathname.startsWith("/entries/")`, false)
-		run(t, ctx, "entry page", chromedp.WaitVisible(chromedp.CSS("nav a[href='/library']")))
+		waitFor(t, ctx, "entry page", appPage)
 		entry := eval[string](t, ctx, `location.pathname`)
 		added = append(added, entry)
 		waitLong(t, ctx, w.typ+"'s cover", cover, true)

@@ -85,11 +85,19 @@ func eval[T any](t *testing.T, ctx context.Context, js string) T {
 	return run(t, ctx, js, chromedp.Evaluate[T](js, chromedp.EvalAwaitPromise))
 }
 
+// drawn holds once a page is drawn in the browser's time zone: on the
+// first app page, app.js sets the zone and reloads, which would replace a
+// navigation the test starts meanwhile.
+const drawn = `[undefined, Intl.DateTimeFormat().resolvedOptions().timeZone].includes(document.documentElement.dataset.tz)`
+
+// appPage holds on an app page drawn in the browser's time zone.
+const appPage = `!!document.querySelector("nav a[href='/library']") && ` + drawn
+
 // open goes to url and waits for an app page.
 func open(t *testing.T, ctx context.Context, url string) string {
 	t.Helper()
 	run(t, ctx, "go to "+url, chromedp.Navigate(url))
-	run(t, ctx, "app page at "+url, chromedp.WaitVisible(chromedp.CSS("nav a[href='/library']")))
+	waitFor(t, ctx, "app page at "+url, appPage)
 	return eval[string](t, ctx, `document.title`)
 }
 
@@ -132,7 +140,7 @@ func TestSite(t *testing.T) {
 	run(t, ctx, "deep link", chromedp.Navigate(base+"/stats"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	run(t, ctx, "stats after the landing", chromedp.WaitVisible(chromedp.CSS("main")))
-	waitFor(t, ctx, "/stats", `location.pathname === "/stats" && !!document.querySelector("nav a[href='/library']")`)
+	waitFor(t, ctx, "/stats", `location.pathname === "/stats" && `+appPage)
 
 	// The site's address is the landing page even with the worker running,
 	// from the other language's page too; the app's own link home is the
@@ -145,7 +153,7 @@ func TestSite(t *testing.T) {
 	waitFor(t, ctx, "the English landing page", `location.pathname === "/" && document.documentElement.lang === "en" && !!document.querySelector("[data-open]")`)
 	open(t, ctx, base+"/library")
 	run(t, ctx, "the app's link home", chromedp.Click(chromedp.CSS(`nav a[href="/"]`)))
-	waitFor(t, ctx, "the app's home", `location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
+	waitFor(t, ctx, "the app's home", `location.pathname === "/" && `+appPage)
 
 	for _, p := range []string{"/library", "/people", "/collections", "/inbox", "/settings", "/add"} {
 		if title := open(t, ctx, base+p); !strings.Contains(title, "Butaca") {
@@ -289,17 +297,17 @@ func TestLanding(t *testing.T) {
 		return b.dataset.state === "downloading" && part > 0 && part < 100;
 	})()`)
 	slow.Store(false)
-	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x"`)
+	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x" && `+drawn)
 
 	// A deep link the browser would read as another site's (it drops the
 	// tab) opens the app's home instead.
 	run(t, ctx, "a deep link off the site", chromedp.Navigate(srv.URL+"/ca.html?to=%09%2F%2Fexample.invalid%2Fx"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
-	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
+	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && `+appPage)
 	// Nor one whose dots resolve to two slashes.
 	run(t, ctx, "a deep link with dots", chromedp.Navigate(srv.URL+"/ca.html?to=%2F.%2F%2Fexample.invalid%2Fx"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
-	waitFor(t, ctx, "this site", `location.origin === "`+srv.URL+`" && location.pathname === "/example.invalid/x"`)
+	waitFor(t, ctx, "this site", `location.origin === "`+srv.URL+`" && location.pathname === "/example.invalid/x" && `+drawn)
 
 	// A new release's worker downloads while the last one still answers;
 	// what's saved meanwhile is in the library it takes over with.
