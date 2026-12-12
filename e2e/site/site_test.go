@@ -188,6 +188,9 @@ func TestSite(t *testing.T) {
 	// and keeps it.
 	open(t, ctx, base+"/people")
 	person := eval[string](t, ctx, `document.querySelector('main a[href^="/people/"]').getAttribute("href")`)
+	open(t, ctx, base+person)
+	const photoSrc = `[...document.querySelectorAll('img[src^="/photos/"]')].map(i => i.getAttribute("src")).join(" ")`
+	before := eval[string](t, ctx, photoSrc)
 	open(t, ctx, base+person+"?edit=1")
 	eval[bool](t, ctx, `(async () => {
 		const c = new OffscreenCanvas(64, 64), g = c.getContext("2d");
@@ -202,6 +205,10 @@ func TestSite(t *testing.T) {
 	open(t, ctx, base+person)
 	const photo = `[...document.querySelectorAll('img[src^="/photos/"]')].some(i => i.complete && i.naturalWidth > 0)`
 	waitFor(t, ctx, "the photo", photo)
+	after := eval[string](t, ctx, photoSrc)
+	if after == "" || after == before {
+		t.Errorf("the person's photo is %q after the upload, %q before", after, before)
+	}
 
 	stopWorkers(t, ctx)
 	open(t, ctx, base+entry)
@@ -210,6 +217,9 @@ func TestSite(t *testing.T) {
 	}
 	open(t, ctx, base+person)
 	waitFor(t, ctx, "the photo after the worker restarted", photo)
+	if got := eval[string](t, ctx, photoSrc); got != after {
+		t.Errorf("the person's photo is %q after the worker restarted, %q before", got, after)
+	}
 
 	tab, closeTab := chromedp.NewContext(ctx)
 	defer closeTab()
