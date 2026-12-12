@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"syscall/js"
+	_ "time/tzdata" // a browser has no zoneinfo for the visitor's time zone
 
 	"github.com/mechie/butaca/internal/demosite"
 )
