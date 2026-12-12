@@ -79,12 +79,12 @@
 "use strict";
 (() => {
   // A deep link comes as the page's own path, or as ?to= from the other
-  // language's page; one leading slash, as "//host/x" would leave the site,
-  // and only ever this site.
+  // language's page; one leading slash, as "//host/x" would leave the site
+  // (before and after the URL's dots are resolved), and only ever this site.
   const pages = {{.Pages}};
   const asked = new URLSearchParams(location.search).get("to") ?? location.pathname + location.search;
   const target = new URL("/" + asked.replace(/^[\/\\]+/, ""), location.origin);
-  const path = target.origin === location.origin ? target.pathname + target.search : "/";
+  const path = target.origin === location.origin ? "/" + target.pathname.replace(/^\/+/, "") + target.search : "/";
   const go = ["/index.html", "/404.html", ...Object.values(pages)].includes(path) ? "/" : path;
 
   // The language link remembers the pick and takes the deep link along.

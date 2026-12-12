@@ -296,6 +296,10 @@ func TestLanding(t *testing.T) {
 	run(t, ctx, "a deep link off the site", chromedp.Navigate(srv.URL+"/ca.html?to=%09%2F%2Fexample.invalid%2Fx"))
 	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
 	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
+	// Nor one whose dots resolve to two slashes.
+	run(t, ctx, "a deep link with dots", chromedp.Navigate(srv.URL+"/ca.html?to=%2F.%2F%2Fexample.invalid%2Fx"))
+	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "this site", `location.origin === "`+srv.URL+`" && location.pathname === "/example.invalid/x"`)
 
 	// A new release's worker downloads while the last one still answers;
 	// what's saved meanwhile is in the library it takes over with.
