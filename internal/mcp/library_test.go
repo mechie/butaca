@@ -177,7 +177,7 @@ func TestEntry(t *testing.T) {
 
 func TestYearSummary(t *testing.T) {
 	t.Parallel()
-	_, d := seeded(t)
+	path, d := seeded(t)
 	l := library(t, d, "alex@example.com")
 
 	got := call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false)
@@ -195,6 +195,16 @@ func TestYearSummary(t *testing.T) {
 	// Season 1 of Paper Moons, finished in 2024: its episodes' runtimes.
 	wantLines(t, call(t, l, "year_summary", `{"year":2024}`, false),
 		"watched movie: 132 minutes (done passes of known length)", "watched show: 95 minutes, 2 episodes (done passes of known length)")
+	// Its runtimes unknown, its episodes still count.
+	rw, err := db.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rw.Close()
+	if _, err := rw.Exec(`UPDATE works SET minutes = NULL WHERE parent_id IS NOT NULL AND minutes = 95`); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, call(t, l, "year_summary", `{"year":2024,"type":"show"}`, false), "watched show: 2 episodes (done passes of known length)")
 	got = call(t, l, "year_summary", `{"year":2026}`, false)
 	wantLines(t, got, "\t11\tHarbor Lights\tnone\t7\t3 plays", "\t2\tSalt and Static\tdone\t8\t2026-02")
 	if got := call(t, l, "year_summary", `{"year":1990}`, false); got != "Nothing recorded in 1990." {
