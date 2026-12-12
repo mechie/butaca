@@ -223,3 +223,33 @@ func TestEnqueueWhileRunStarts(t *testing.T) {
 		}
 	}
 }
+
+func TestRanAfterEachJob(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ran := make(chan struct{}, 3)
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, MaxAttempts: 1, Handlers: map[string]Handler{
+		"ok":   func(context.Context, json.RawMessage) error { return nil },
+		"fail": func(context.Context, json.RawMessage) error { return errors.New("no") },
+	}, Ran: func() { ran <- struct{}{} }}
+	for _, kind := range []string{"ok", "fail"} {
+		if err := q.Enqueue(ctx, kind, kind, nil, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	go r.Run(ctx)
+	for range 2 {
+		select {
+		case <-ran:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Ran wasn't called after a job")
+		}
+	}
+	select {
+	case <-ran:
+		t.Error("Ran was called with no job run")
+	case <-time.After(100 * time.Millisecond):
+	}
+}

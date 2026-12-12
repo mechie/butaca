@@ -126,6 +126,8 @@ type Runner struct {
 	Every time.Duration
 	// MaxAttempts before a job is given up (marked failed).
 	MaxAttempts int
+	// Ran, if set, is called after each job, however it went.
+	Ran func()
 }
 
 // retryDelay grows from a minute to a day.
@@ -147,6 +149,9 @@ func (r *Runner) Run(ctx context.Context) {
 			ran, err := r.RunOne(ctx)
 			if err != nil && ctx.Err() == nil {
 				r.Log.Error("jobs: queue", "err", err)
+			}
+			if ran && r.Ran != nil {
+				r.Ran()
 			}
 			if !ran || ctx.Err() != nil {
 				break

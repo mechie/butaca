@@ -77,7 +77,7 @@ type Limits struct {
 type Client struct {
 	Name      string
 	HTTP      *http.Client
-	UserAgent string
+	UserAgent string // "" sends none: in a browser, fetch sends its own
 	Cache     *Cache // may be nil
 	Log       *slog.Logger
 	// OnResponse, if set, sees every response's headers, for providers
@@ -286,7 +286,9 @@ func (c *Client) once(ctx context.Context, req Request) ([]byte, time.Duration, 
 	for k, v := range req.Header {
 		hr.Header[k] = v
 	}
-	hr.Header.Set("User-Agent", c.UserAgent)
+	if c.UserAgent != "" {
+		hr.Header.Set("User-Agent", c.UserAgent)
+	}
 	resp, err := c.HTTP.Do(hr)
 	if err != nil {
 		if ctx.Err() != nil {

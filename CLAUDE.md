@@ -25,6 +25,9 @@ Where things live that the package names don't say:
 - Shared collections come from AniList chains, Hardcover series and TMDB
   collections (`store.ApplySeries`, `internal/refresh/series.go`); their
   works not in the library are added through Add's sheet (`add_panel`).
+- The demo site (`make site`, `site/`) runs the app in a browser's
+  service worker: `cmd/butaca-wasm` on `internal/demosite`
+  (`docs/development.md`, "The demo site").
 - The inbox (`internal/web/inbox.go`) holds untracked Steam games, new
   seasons of finished shows (`store.NewSeasons`) and new entries in
   followed series (`store.NewInSeries`).

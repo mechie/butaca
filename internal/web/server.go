@@ -29,6 +29,13 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
+// StaticFS is what the app serves under /static/, for the demo site to
+// ship as plain files.
+func StaticFS() fs.FS {
+	sub, _ := fs.Sub(staticFS, "static")
+	return sub
+}
+
 func init() {
 	// Go's own table lacks it, and a distroless image has no mime.types.
 	mime.AddExtensionType(".woff2", "font/woff2")

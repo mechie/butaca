@@ -34,7 +34,12 @@ What isn't in the code:
   is refreshed before it is 6 months old (see TMDB terms).
 - **Identify ourselves.** `User-Agent: Butaca/<version> (+https://github.com/mechie/butaca)`.
   Open Library and Wikidata also want a contact for the higher limit or at
-  all: the `BUTACA_CONTACT` env var, never hard-coded.
+  all: the `BUTACA_CONTACT` env var, never hard-coded. The demo site is the
+  exception: it calls Open Library and AniList from the visitor's browser,
+  which sends its own User-Agent (Open Library's preflight refuses a set
+  one), so Open Library sees an unidentified client at 1 req/s per
+  visitor. Both, and the cover hosts behind every redirect, allow
+  cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
   images.igdb.com, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):

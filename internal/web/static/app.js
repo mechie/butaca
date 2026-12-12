@@ -462,7 +462,7 @@
     });
   });
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js");
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   }
 
   // sheet fetches a link's page and shows its main content in a bottom

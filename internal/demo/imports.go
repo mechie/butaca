@@ -56,6 +56,10 @@ func (sd *seeder) keepHistory() {
 			Hints: store.ImportHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
 		{NewEntry: store.NewEntry{Type: "book", Title: "The Salt Road", Backlog: true},
 			Hints: store.ImportHints{Key: "book:the-salt-road", Creator: "Hedda Brink"}},
+		// Real works, for the demo site's review queue (see matches).
+		{NewEntry: entry("book", "Wind in the Willows"),
+			Hints: store.ImportHints{Key: "book:wind-in-the-willows", Creator: "Kenneth Grahame"}, Passes: done(8)},
+		{NewEntry: entry("movie", "Kumo to Tulip"), Hints: store.ImportHints{Key: "movie:kumo-to-tulip", Anime: true}, Passes: done(2)},
 	}
 	for _, w := range works {
 		sd.do("adding imported history", func() error { _, err := storetest.Add(ctx, s, u, w); return err })
@@ -142,7 +146,7 @@ func (sd *seeder) matches() {
 		store.MatchCandidate{Source: "hardcover", ID: "970010", Title: "Winter in the Valley", ReleaseDate: y(6),
 			Hint: "Rosa Okafor · Valley Quartet", Overview: "A schoolteacher snowed in with the village's only radio.", Score: 0.86,
 			URL: "https://hardcover.app/books/winter-in-the-valley"},
-		store.MatchCandidate{Source: "openlibrary", ID: "OL9800010W", Title: "Winter in the Valley", ReleaseDate: y(6), Hint: "Rosa Okafor", Score: 0.81},
+		store.MatchCandidate{Source: "openlibrary", ID: "OL999800010W", Title: "Winter in the Valley", ReleaseDate: y(6), Hint: "Rosa Okafor", Score: 0.81},
 		store.MatchCandidate{Source: "hardcover", ID: "970011", Title: "Winter in the Valley: Stories", ReleaseDate: y(31), Hint: "M. Okafor", Score: 0.58},
 	)
 	review("Harbour Watch", "Two shows share this title.",
@@ -159,6 +163,20 @@ func (sd *seeder) matches() {
 	review("Morning Commute Quiz", "",
 		store.MatchCandidate{Source: "podcastindex", ID: "7700003", Title: "Morning Commute Quiz", Hint: "Example Audio", Score: 0.9},
 		store.MatchCandidate{Source: "podcastindex", ID: "7700004", Title: "The Commute Quiz", Hint: "Another Network", Score: 0.62},
+	)
+	// Real works with their real Open Library and AniList IDs: the demo
+	// site has those two providers and fetches a pick live, which an
+	// invented ID would fail.
+	review("Wind in the Willows", "",
+		store.MatchCandidate{Source: "openlibrary", ID: "OL28570037W", Title: "The Wind in the Willows", ReleaseDate: "1908",
+			Hint: "Kenneth Grahame", Score: 0.95},
+		store.MatchCandidate{Source: "openlibrary", ID: "OL476840W", Title: "Toad of Toad Hall", ReleaseDate: "1929",
+			Hint: "A. A. Milne", Score: 0.41},
+	)
+	review("Kumo to Tulip", "",
+		aniListMedia{ID: 3990, Format: "MOVIE", Romaji: "Kumo to Tulip", Episodes: 1}.described(
+			store.MatchCandidate{Source: "anilist", ID: "3990", Title: "Kumo to Tulip", OriginalTitle: "くもとちゅうりっぷ",
+				ReleaseDate: "1943-04-15", Score: 0.9}, "movie"),
 	)
 	sd.animeReview(match("Clockwork Moon"))
 
