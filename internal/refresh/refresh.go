@@ -104,17 +104,6 @@ func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source st
 // the data of works past it, and queues the day's sweep (sweep.go) and
 // linking run (links.go). Run it daily.
 func (r *Refresher) Schedule(ctx context.Context) error {
-	if err := r.sweep(ctx); err != nil {
-		return err
-	}
-	if r.Wikidata != nil && r.available(r.Wikidata) {
-		if err := r.queueLinks(ctx, 0); err != nil {
-			return err
-		}
-	}
-	if err := r.queueAnimeMoves(ctx, 0); err != nil {
-		return err
-	}
 	now := r.now()
 	for src, maxAge := range r.MaxAge {
 		if maxAge <= 0 {
@@ -159,7 +148,15 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 			r.Log.Info("refresh: queued", "source", src, "works", len(stale))
 		}
 	}
-	return nil
+	if err := r.sweep(ctx); err != nil {
+		return err
+	}
+	if r.Wikidata != nil && r.available(r.Wikidata) {
+		if err := r.queueLinks(ctx, 0); err != nil {
+			return err
+		}
+	}
+	return r.queueAnimeMoves(ctx, 0)
 }
 
 func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
