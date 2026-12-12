@@ -100,9 +100,8 @@ function start() {
     const key = "schema-" + meta.schema;
     const range = IDBKeyRange.bound(key + ":", key + ":\uffff");
     let [snapshot, paths, files] = await store("readonly", (s) => [s.get(key), s.getAllKeys(range), s.getAll(range)]);
-    if (snapshot) {
-      demoFS.load(paths.map((p, i) => [p.slice(key.length + 1), files[i]]));
-    } else {
+    demoFS.load(snapshot ? paths.map((p, i) => [p.slice(key.length + 1), files[i]]) : []);
+    if (!snapshot) {
       await store("readwrite", (s) => s.clear());
       snapshot = new Uint8Array(await (await fetch("/demo/demo.db", fresh)).arrayBuffer());
     }

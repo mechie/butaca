@@ -11,7 +11,7 @@
   };
   const files = new Map(); // path → {data, mtime}
   const gone = new Set(); // shipped covers removed here
-  const dirs = new Set(["/", "/covers"]);
+  const dirs = new Set(["/", "/covers", "/tmp"]); // /tmp: big uploads, never kept
   const fds = new Map();
   let nextFd = 3;
 
@@ -50,6 +50,7 @@
   // changed tells sw.js what to keep: the file, null for a removed shipped
   // cover, undefined for nothing.
   function changed(path) {
+    if (!path.startsWith("/covers/")) return;
     const f = files.get(path);
     if (f) gone.delete(path); else if (shipped(path)) gone.add(path);
     demoFS.changed(path, f ? f.data : shipped(path) ? null : undefined);
@@ -209,8 +210,11 @@
   };
 
   const demoFS = globalThis.demoFS = {
-    // load restores what was kept: [path, data or null for a removed shipped cover].
+    // load restores what was kept: [path, data or null for a removed
+    // shipped cover], over whatever the app did since.
     load(entries) {
+      files.clear();
+      gone.clear();
       for (const [path, data] of entries) {
         if (data) files.set(path, { data, mtime: 0 }); else gone.add(path);
       }
