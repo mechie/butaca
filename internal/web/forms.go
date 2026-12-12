@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
@@ -55,12 +56,13 @@ func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 
 // localPath says whether a redirect to p stays on this site. Browsers read
 // a backslash as a slash and drop tabs and newlines, so "/\evil.example"
-// and "/\t/evil.example" leave it like "//evil.example"; url.Parse refuses
-// control characters. http.Redirect cleans dot segments, so a backslash
-// anywhere can become the second character: "/a/../\evil.example".
+// and "/\t/evil.example" leave it like "//evil.example". http.Redirect
+// cleans dot segments across the fragment too, so either can come from
+// anywhere in p: "/a/../\evil.example", "/#\t/../\t/evil.example".
 func localPath(p string) bool {
 	_, err := url.Parse(p)
-	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.Contains(p, `\`)
+	return err == nil && strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") &&
+		!strings.ContainsFunc(p, func(r rune) bool { return r == '\\' || unicode.IsControl(r) })
 }
 
 // pathID decodes a row's opaque ID (internal/pid) from the path.
