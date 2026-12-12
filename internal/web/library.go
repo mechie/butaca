@@ -137,7 +137,7 @@ func (s *server) viewQuery(q url.Values) string {
 	if f.Sort != "score" {
 		out.Set("sort", f.Sort)
 	}
-	if f.Desc != (f.Sort != "title") {
+	if f.Desc == slices.Contains(store.SortsUp, f.Sort) {
 		out.Set("dir", map[bool]string{true: "desc", false: "asc"}[f.Desc])
 	}
 	return out.Encode()
