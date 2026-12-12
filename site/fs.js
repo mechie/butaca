@@ -47,13 +47,29 @@
     return finding.get(path);
   }
 
+  // resize sets a file's length, with room to grow into (f.room, which
+  // f.data is the start of), so appending doesn't copy the whole file each
+  // time. Bytes it adds are zeros.
+  function resize(f, n) {
+    if (n > f.data.length) {
+      if (!f.room || n > f.room.length) {
+        const room = new Uint8Array(Math.max(n, f.data.length * 2));
+        room.set(f.data);
+        f.room = room;
+      } else {
+        f.room.fill(0, f.data.length, n);
+      }
+    }
+    f.data = (f.room ?? f.data).subarray(0, n);
+  }
+
   // changed tells sw.js what to keep: the file, null for a removed shipped
   // cover, undefined for nothing.
   function changed(path) {
     if (!path.startsWith("/covers/")) return;
     const f = files.get(path);
     if (f) gone.delete(path); else if (shipped(path)) gone.add(path);
-    demoFS.changed(path, f ? f.data : shipped(path) ? null : undefined);
+    demoFS.changed(path, f ? f.data.slice() : shipped(path) ? null : undefined); // just the file, not its room
   }
 
   let out = "";
@@ -77,11 +93,7 @@
       const f = h && files.get(h.path);
       if (!f || !h.write) return cb(fail("EBADF"));
       const at = position ?? (h.append ? f.data.length : h.pos);
-      if (at + length > f.data.length) {
-        const grown = new Uint8Array(Math.max(at + length, f.data.length * 2));
-        grown.set(f.data);
-        f.data = grown.subarray(0, at + length);
-      }
+      if (at + length > f.data.length) resize(f, at + length);
       f.data.set(buf.subarray(offset, offset + length), at);
       f.mtime = Date.now();
       if (position == null) h.pos = at + length;
@@ -116,6 +128,7 @@
           dirty = true;
         } else if (flags & constants.O_TRUNC) {
           f.data = new Uint8Array(0);
+          f.room = null;
           dirty = true;
         }
         fds.set(fd, { path, pos: 0, write: (flags & 3) !== 0, append: !!(flags & constants.O_APPEND), dirty });
@@ -176,13 +189,7 @@
       const h = fds.get(fd);
       const f = h && files.get(h.path);
       if (!f) return cb(fail("EBADF"));
-      if (f.data.length >= length) {
-        f.data = f.data.subarray(0, length);
-      } else {
-        const grown = new Uint8Array(length);
-        grown.set(f.data);
-        f.data = grown;
-      }
+      resize(f, length);
       h.dirty = true;
       cb(null);
     },
