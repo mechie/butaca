@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -12,17 +14,48 @@ import (
 // library) long, for checking that pages hold whatever length people
 // and providers give them (the tour's long setup). Each keeps its own
 // text first, so searches for it still find it, and runs on into words
-// and one long unbroken one.
-func Lengthen(ctx context.Context, db *sql.DB) error {
+// and one long unbroken one. It rewrites every row, so it takes a
+// database where userID is the only user (Fresh), checked again in the
+// transaction that rewrites it.
+func Lengthen(ctx context.Context, db *sql.DB, userID int64) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := Fresh(ctx, tx, userID); err != nil {
+		return err
+	}
 	for _, c := range longColumns {
-		if err := lengthenColumn(ctx, db, c.table, c.column, func(s string) string { return long(s, c.runes) }); err != nil {
+		if err := lengthenColumn(ctx, tx, c.table, c.column, func(s string) string { return long(s, c.runes) }); err != nil {
 			return err
 		}
 	}
 	for _, c := range longJSON {
-		if err := lengthenColumn(ctx, db, c.table, c.column, lengthenJSON); err != nil {
+		if err := lengthenColumn(ctx, tx, c.table, c.column, lengthenJSON); err != nil {
 			return err
 		}
+	}
+	// A saved view finds what it was saved for: its text filters (a
+	// gig's city) run on as the values they match do.
+	if err := lengthenColumn(ctx, tx, "saved_views", "query", lengthenQuery); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Fresh says whether userID is the only user in the database, with no
+// one else's library in it.
+func Fresh(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, userID int64) error {
+	var others int
+	if err := q.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM users WHERE id != ?) + (SELECT count(*) FROM library_entries WHERE user_id != ?)`,
+		userID, userID).Scan(&others); err != nil {
+		return err
+	}
+	if others > 0 {
+		return errors.New("the database has other users in it")
 	}
 	return nil
 }
@@ -75,9 +108,9 @@ var longKeys = map[string]bool{
 	"city": true, "venue": true, "performers": true, "ca": true, "es": true, "local_title": true,
 }
 
-func lengthenColumn(ctx context.Context, db *sql.DB, table, column string, f func(string) string) error {
+func lengthenColumn(ctx context.Context, tx *sql.Tx, table, column string, f func(string) string) error {
 	// #nosec G202 -- table and column come from the lists above, never from input
-	rows, err := db.QueryContext(ctx, `SELECT rowid, `+column+` FROM `+table+` WHERE `+column+` IS NOT NULL AND `+column+` != ''`)
+	rows, err := tx.QueryContext(ctx, `SELECT rowid, `+column+` FROM `+table+` WHERE `+column+` IS NOT NULL AND `+column+` != ''`)
 	if err != nil {
 		return fmt.Errorf("%s.%s: %w", table, column, err)
 	}
@@ -99,11 +132,26 @@ func lengthenColumn(ctx context.Context, db *sql.DB, table, column string, f fun
 	}
 	for id, s := range changed {
 		// #nosec G202 -- as above
-		if _, err := db.ExecContext(ctx, `UPDATE `+table+` SET `+column+` = ? WHERE rowid = ?`, s, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET `+column+` = ? WHERE rowid = ?`, s, id); err != nil {
 			return fmt.Errorf("%s.%s: %w", table, column, err)
 		}
 	}
 	return nil
+}
+
+func lengthenQuery(s string) string {
+	q, err := url.ParseQuery(s)
+	if err != nil {
+		return s
+	}
+	for k, vs := range q {
+		if longKeys[k] {
+			for i, v := range vs {
+				vs[i] = long(v, 160)
+			}
+		}
+	}
+	return q.Encode()
 }
 
 func lengthenJSON(s string) string {

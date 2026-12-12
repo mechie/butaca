@@ -73,25 +73,25 @@ func seed(ctx context.Context, path, login, imported string, long bool) error {
 	if imported != "" {
 		return addImported(ctx, s, u.ID, imported)
 	}
-	var mine, others int
-	if err := d.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM library_entries WHERE user_id = ?),
-		(SELECT count(*) FROM users WHERE id != ?) + (SELECT count(*) FROM library_entries WHERE user_id != ?)`, u.ID, u.ID, u.ID).Scan(&mine, &others); err != nil {
+	var n int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM library_entries WHERE user_id = ?`, u.ID).Scan(&n); err != nil {
 		return err
 	}
-	if mine > 0 {
+	if n > 0 {
 		return errors.New(login + " already has a library here; seed an empty database")
 	}
-	// -long rewrites every row, whoever's it is.
-	if long && others > 0 {
-		return errors.New("-long needs a fresh database: it rewrites every user's rows")
+	if long {
+		if err := demo.Fresh(ctx, d, u.ID); err != nil {
+			return fmt.Errorf("-long rewrites every row: %w", err)
+		}
 	}
 	// The app keeps covers in covers/ inside its data folder, beside the database.
 	if err := demo.Seed(ctx, s, u.ID, time.Now(), filepath.Join(filepath.Dir(path), "covers")); err != nil {
 		return err
 	}
 	if long {
-		if err := demo.Lengthen(ctx, d); err != nil {
-			return err
+		if err := demo.Lengthen(ctx, d, u.ID); err != nil {
+			return fmt.Errorf("-long rewrites every row: %w", err)
 		}
 	}
 	fmt.Println("seeded", path, "for", login)
