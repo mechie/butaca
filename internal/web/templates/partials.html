@@ -1,6 +1,6 @@
 {{/* A library row's head: its cover, its title linked to the item, and
-a meta line with type, status and year (last, so a narrow screen cuts
-it first); its score, if any, trails. */}}
+a meta line with type, status, year and length (last, so a narrow
+screen cuts them first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
 {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
@@ -17,6 +17,8 @@ it first); its score, if any, trails. */}}
   {{if .Repeated}} <span class="badge">{{t "badge.repeated"}}</span>{{end}}
   {{if .SeasonProgress}} · <span class="nowrap">{{t "seasons.progress" .SeasonsDone .SeasonsTotal}}</span>{{end}}
   {{with .ReleaseYear}} · {{.}}{{end}}
+  {{with episodes .Length}} · {{.}}{{end}}
+  {{with runtime .Length.Minutes}} · {{.}}{{end}}
 </span>
 </span>
 {{end}}

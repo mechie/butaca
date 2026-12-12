@@ -51,8 +51,8 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	if !slices.Contains(store.Sorts, sort) {
 		sort = "score"
 	}
-	// Scores, dates and years read best newest/highest first; titles A–Z.
-	desc := sort != "title"
+	// Scores, dates and years read best newest/highest first.
+	desc := !slices.Contains(store.SortsUp, sort)
 	if d := q.Get("dir"); d == "asc" {
 		desc = false
 	} else if d == "desc" {
@@ -316,7 +316,7 @@ func sortLinks(q url.Values, f store.Filter) []sortLink {
 		out = append(out, sortLink{Sort: sort, Desc: desc, URL: "/library?" + v.Encode(), Current: sort == f.Sort && desc == f.Desc})
 	}
 	for _, so := range store.Sorts {
-		natural := so != "title"
+		natural := !slices.Contains(store.SortsUp, so)
 		add(so, natural)
 		if so == f.Sort && f.Desc != natural && so != "type" {
 			add(so, !natural)

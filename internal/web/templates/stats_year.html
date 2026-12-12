@@ -71,10 +71,17 @@
   {{- end}}
 </section>
 
-{{if or $d.Games.Plays $d.Share.Repeats}}
+{{$w := $d.Watched}}
+{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes}}
 <section id="numbers">
   <h2>{{t "stats.numbers"}}</h2>
   <ul class="tiles">
+    {{- if $w.Minutes}}
+    {{template "stat_tile" (dict "Value" (hours $w.Minutes) "Label" (t "stats.tile.watched"))}}
+    {{- end}}
+    {{- with $w.Episodes}}
+    {{template "stat_tile" (dict "Value" . "Label" (t "stats.tile.episodes"))}}
+    {{- end}}
     {{- if $d.Games.Plays}}
     {{template "stat_tile" (dict "Value" $d.Games.Plays "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}
     {{- if $d.Decided}}
@@ -85,6 +92,13 @@
     {{template "stat_tile" (dict "Value" $d.Share.Repeats "Label" (t "stats.tile.revisited"))}}
     {{- end}}
   </ul>
+  {{- if and $w.Movies $w.Shows}}
+  <p class="meta">{{t "stats.watched_split" (hours $w.Movies) (hours $w.Shows)}}</p>
+  {{- end}}
+  {{- with $w.Longest.EntryID}}
+  <h3>{{t "stats.longest"}}</h3>
+  <p><a href="/entries/{{pid .}}">{{$w.Longest.Title}}</a> <span class="meta">· {{runtime $w.Longest.Minutes}}</span></p>
+  {{- end}}
   {{- with $d.GamesTop}}{{$max := (index . 0).Plays}}
   <h3>{{t "stats.most_played"}}</h3>
   <ul class="bars">
