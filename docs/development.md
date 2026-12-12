@@ -155,7 +155,9 @@ Go version. That keeps the app's
 cookies and takes the request's mode, time zone and whole URL, which a
 worker otherwise hides from it. After each write it keeps the library in
 IndexedDB, under the schema version in `demo/meta.json`, so a new schema
-starts from the shipped library.
+starts from the shipped library. A new release's worker downloads the app while it
+installs and opens the library only once it has taken over, so it starts
+from what the last one saved.
 
 The app answers one request at a time on the worker's only thread, so
 anything that can be a plain file must not reach it, or pages wait

@@ -22,6 +22,8 @@ function picture(body, type) {
   } });
 }
 
+// store runs f's request (or requests, as an array) in one transaction
+// and gives its result (or theirs).
 function store(mode, f) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("butaca-demo", 1);
@@ -30,7 +32,7 @@ function store(mode, f) {
     open.onsuccess = () => {
       const tx = open.result.transaction("libraries", mode);
       const req = f(tx.objectStore("libraries"));
-      tx.oncomplete = () => resolve(req.result);
+      tx.oncomplete = () => resolve(Array.isArray(req) ? req.map((r) => r.result) : req.result);
       tx.onabort = () => reject(tx.error ?? new Error("IndexedDB: transaction aborted"));
     };
   });
@@ -69,18 +71,30 @@ function download(url, size) {
   });
 }
 
+// load downloads and compiles the app, once per worker: installing it
+// does, so that it's ready when the worker takes over.
+let loading = null;
+function load() {
+  loading ??= (async () => {
+    const meta = await (await fetch("/demo/meta.json", fresh)).json();
+    const module = await WebAssembly.compileStreaming(download("/demo/butaca.wasm", meta.bytes));
+    return { meta, module };
+  })();
+  loading.catch(() => { loading = null; });
+  return loading;
+}
+
 // start opens the saved library for this schema, or the shipped one, and
 // its covers; what was saved under an older schema is dropped. Covers are
-// kept as "<library key>:<path>".
+// kept as "<library key>:<path>". It runs once the worker has taken over,
+// so it reads what the worker before it last saved.
 function start() {
   app ??= (async () => {
-    const meta = await (await fetch("/demo/meta.json", fresh)).json();
+    const { meta, module } = await load();
     const key = "schema-" + meta.schema;
-    let snapshot = await store("readonly", (s) => s.get(key));
+    const range = IDBKeyRange.bound(key + ":", key + ":\uffff");
+    let [snapshot, paths, files] = await store("readonly", (s) => [s.get(key), s.getAllKeys(range), s.getAll(range)]);
     if (snapshot) {
-      const range = IDBKeyRange.bound(key + ":", key + ":\uffff");
-      const [paths, files] = await Promise.all([
-        store("readonly", (s) => s.getAllKeys(range)), store("readonly", (s) => s.getAll(range))]);
       demoFS.load(paths.map((p, i) => [p.slice(key.length + 1), files[i]]));
     } else {
       await store("readwrite", (s) => s.clear());
@@ -95,8 +109,7 @@ function start() {
         save: (db) => keep((s) => s.put(db, key)),
       };
     });
-    const { instance } = await WebAssembly.instantiateStreaming(download("/demo/butaca.wasm", meta.bytes), go.importObject);
-    go.run(instance);
+    go.run(await WebAssembly.instantiate(module, go.importObject));
     await ready;
     return { key, serve: globalThis.butaca.serve };
   })();
@@ -149,8 +162,8 @@ async function thumb(url) {
   return picture(NO_PICTURE, "image/gif");
 }
 
-self.addEventListener("install", (e) => e.waitUntil(start().then(() => self.skipWaiting())));
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("install", (e) => e.waitUntil(load().then(() => self.skipWaiting())));
+self.addEventListener("activate", (e) => e.waitUntil(start().then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || STATIC.test(url.pathname)) return;

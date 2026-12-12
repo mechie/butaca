@@ -96,7 +96,7 @@ func open(t *testing.T, ctx context.Context, url string) string {
 func waitFor(t *testing.T, ctx context.Context, what, js string) {
 	t.Helper()
 	for range 100 {
-		if ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js)); err == nil && ok {
+		if ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js, chromedp.EvalAwaitPromise)); err == nil && ok {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -221,16 +221,29 @@ func TestSite(t *testing.T) {
 // The landing page downloads nothing of the app until its button is
 // pressed, shows a mark's picture, keeps a deep link when its language
 // changes, says when the demo didn't start and lets it be tried
-// again, and a deep link opens on this site whatever its slashes.
+// again, a deep link opens on this site whatever its slashes, and a new
+// release keeps what was saved while it downloaded.
 func TestLanding(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo", "butaca.wasm")); err != nil {
 		t.Skip("no site: make site")
 	}
-	var newSchema, broken, slow, clicked atomic.Bool
+	var newSchema, broken, slow, clicked, release atomic.Bool
+	var delay atomic.Int64
+	delay.Store(int64(50 * time.Millisecond))
 	site := pages(&newSchema)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/demo/") && !clicked.Load() {
 			t.Errorf("%s before the button was pressed", r.URL.Path)
+		}
+		if r.URL.Path == "/sw.js" && release.Load() {
+			b, err := os.ReadFile(filepath.Join(dir, "sw.js"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(append(b, "\n// the next release\n"...))
+			return
 		}
 		switch {
 		case r.URL.Path != "/demo/butaca.wasm":
@@ -249,7 +262,7 @@ func TestLanding(t *testing.T) {
 				w.Write(b[:n])
 				w.(http.Flusher).Flush()
 				b = b[n:]
-				time.Sleep(50 * time.Millisecond)
+				time.Sleep(time.Duration(delay.Load()))
 			}
 			return
 		}
@@ -277,6 +290,39 @@ func TestLanding(t *testing.T) {
 	})()`)
 	slow.Store(false)
 	waitFor(t, ctx, "the deep link on this site", `location.origin === "`+srv.URL+`" && location.pathname === "/evil.example/x"`)
+
+	// A deep link the browser would read as another site's (it drops the
+	// tab) opens the app's home instead.
+	run(t, ctx, "a deep link off the site", chromedp.Navigate(srv.URL+"/ca.html?to=%09%2F%2Fexample.invalid%2Fx"))
+	run(t, ctx, "open the demo", chromedp.Click(chromedp.CSS("[data-open]")))
+	waitFor(t, ctx, "the app's home", `location.origin === "`+srv.URL+`" && location.pathname === "/" && !!document.querySelector("nav a[href='/library']")`)
+
+	// A new release's worker downloads while the last one still answers;
+	// what's saved meanwhile is in the library it takes over with.
+	open(t, ctx, srv.URL+"/library")
+	entry := eval[string](t, ctx, `document.querySelector('a[href^="/entries/"]').getAttribute("href")`)
+	open(t, ctx, srv.URL+entry)
+	release.Store(true)
+	slow.Store(true)
+	delay.Store(int64(150 * time.Millisecond))
+	eval[bool](t, ctx, `(navigator.serviceWorker.getRegistration().then((r) => r.update()), true)`)
+	waitFor(t, ctx, "the next release installing", `navigator.serviceWorker.getRegistration().then((r) => !!r.installing)`)
+	eval[bool](t, ctx, `(() => {
+		const f = [...document.querySelectorAll("form")].find(f => f.querySelector("input[name=tag]"));
+		f.querySelector("input[name=tag]").value = "site-test";
+		f.requestSubmit();
+		return true;
+	})()`)
+	waitFor(t, ctx, "the tag", hasTag)
+	if !eval[bool](t, ctx, `navigator.serviceWorker.getRegistration().then((r) => !!r.installing)`) {
+		t.Fatal("the next release took over before the tag was saved: slow its download further")
+	}
+	waitFor(t, ctx, "the next release in charge", `navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting && r.active?.state === "activated")`)
+	slow.Store(false)
+	open(t, ctx, srv.URL+entry)
+	if !eval[bool](t, ctx, hasTag) {
+		t.Error("the tag saved while the next release downloaded is gone")
+	}
 
 	// Only an <img> gets the worker's picture; a page asking goes to the
 	// app, which refuses an unsigned URL.
