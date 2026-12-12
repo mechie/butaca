@@ -34,12 +34,12 @@ func (r *Refresher) episodesSource() Episodes {
 	return src
 }
 
-// queueEpisodes queues the episodes fetch of a TMDB show at at.
-func (r *Refresher) queueEpisodes(ctx context.Context, workID int64, at time.Time) error {
+// QueueEpisodes queues the fetch of a TMDB show's seasons' episodes.
+func (r *Refresher) QueueEpisodes(ctx context.Context, workID int64) error {
 	if r.episodesSource() == nil {
 		return nil
 	}
-	return r.Queue.Enqueue(ctx, KindEpisodes, workKey(workID), episodesJob{workID}, at)
+	return r.Queue.Enqueue(ctx, KindEpisodes, workKey(workID), episodesJob{workID}, time.Time{})
 }
 
 func (r *Refresher) episodes(ctx context.Context, payload json.RawMessage) error {

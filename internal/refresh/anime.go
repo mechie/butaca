@@ -43,7 +43,7 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 	}
 	if source == "tmdb" {
 		if typ == "show" {
-			if err := r.queueEpisodes(ctx, workID, time.Time{}); err != nil {
+			if err := r.QueueEpisodes(ctx, workID); err != nil {
 				return err
 			}
 		}

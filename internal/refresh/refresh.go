@@ -200,7 +200,7 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 		return err
 	}
 	if j.Source == "tmdb" && w.Type == "show" {
-		if err := r.queueEpisodes(ctx, w.ID, time.Time{}); err != nil {
+		if err := r.QueueEpisodes(ctx, w.ID); err != nil {
 			return err
 		}
 	}
