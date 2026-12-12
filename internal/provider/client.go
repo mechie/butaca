@@ -157,6 +157,9 @@ type Request struct {
 	// refuses (an error document sent with HTTP 200) is returned as that
 	// error and not cached.
 	Check func(body []byte) error
+	// Shrink, if set, cuts a fresh response down to what the caller
+	// keeps, before it's cached and returned.
+	Shrink func(body []byte) ([]byte, error)
 	// MaxBytes replaces MaxBodyBytes for this request.
 	MaxBytes int64
 	// BeforeBody, if set, sees the response's Content-Length (-1 when
@@ -192,6 +195,11 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 	if req.Check != nil {
 		if err := req.Check(body); err != nil {
 			return nil, err
+		}
+	}
+	if req.Shrink != nil {
+		if body, err = req.Shrink(body); err != nil {
+			return nil, fmt.Errorf("%s: %w", c.Name, err)
 		}
 	}
 	if req.CacheKey != "" && c.Cache != nil && req.TTL > 0 {

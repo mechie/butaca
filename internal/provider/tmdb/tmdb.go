@@ -63,13 +63,17 @@ func (s *Source) get(ctx context.Context, path string, q url.Values, ttl time.Du
 // getIn is get in another language; the cache key includes it.
 func (s *Source) getIn(ctx context.Context, lang, path string, q url.Values, ttl time.Duration, v any) (json.RawMessage, error) {
 	q.Set("language", lang)
-	u := s.Base + path + "?" + q.Encode()
-	return s.Client.JSON(ctx, provider.Request{
-		URL:      u,
+	return s.Client.JSON(ctx, s.request(path, q, ttl, nil), v)
+}
+
+func (s *Source) request(path string, q url.Values, ttl time.Duration, shrink func([]byte) ([]byte, error)) provider.Request {
+	return provider.Request{
+		URL:      s.Base + path + "?" + q.Encode(),
 		Header:   http.Header{"Authorization": {"Bearer " + s.Token}, "Accept": {"application/json"}},
 		CacheKey: path + "?" + q.Encode(), // the token is in a header, not the key
 		TTL:      ttl,
-	}, v)
+		Shrink:   shrink,
+	}
 }
 
 type result struct {

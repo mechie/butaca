@@ -19,7 +19,7 @@ import (
 // as a season rather than a film.
 const minSeasonEpisodes = 6
 
-const animeFields = `id idMal type format status episodes
+const animeFields = `id idMal type format status episodes duration nextAiringEpisode { episode }
   title { romaji english native }
   startDate { year month day }
   description(asHtml: false)
@@ -28,12 +28,38 @@ const animeFields = `id idMal type format status episodes
 
 type anime struct {
 	media
-	Episodes *int `json:"episodes"`
-	Studios  struct {
+	length
+	Studios struct {
 		Nodes []struct {
 			Name string `json:"name"`
 		} `json:"nodes"`
 	} `json:"studios"`
+}
+
+// length is how long an anime entry is, as AniList says.
+type length struct {
+	Episodes *int `json:"episodes"`
+	Duration *int `json:"duration"` // minutes per episode
+	Next     *struct {
+		Episode int `json:"episode"`
+	} `json:"nextAiringEpisode"`
+}
+
+// aired is how many episodes are out: AniList lists the next one to air
+// while a season airs, and often no total until it ends; a cancelled
+// season's total is what came out.
+func (l length) aired(status string) *int {
+	var n int
+	switch {
+	case l.Next != nil:
+		n = l.Next.Episode - 1
+	case (status == "FINISHED" || status == "CANCELLED") && l.Episodes != nil:
+		n = *l.Episodes
+	case status == "NOT_YET_RELEASED":
+	default:
+		return nil
+	}
+	return &n
 }
 
 // asSeason reports whether an entry of this format and size is a season

@@ -426,7 +426,64 @@ func TestWalkCachesEntries(t *testing.T) {
 	if n.Load() != first {
 		t.Errorf("second walk made %d requests", n.Load()-first)
 	}
+	// An entry cached before durations were fetched is fetched again.
+	body, ok, err := s.Client.Cache.Get(t.Context(), s.Client.Name, entryKey(2), s.Client.Now())
+	if err != nil || !ok {
+		t.Fatalf("entry 2 not cached: %v", err)
+	}
+	var old map[string]any
+	if err := json.Unmarshal(body, &old); err != nil {
+		t.Fatal(err)
+	}
+	delete(old, "duration")
+	body, _ = json.Marshal(old)
+	if err := s.Client.Cache.Put(t.Context(), s.Client.Name, entryKey(2), body, s.Client.Now(), entryTTL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Walk(t.Context(), 4); err != nil || n.Load() == first {
+		t.Errorf("a walk used an entry cached without a duration (%v)", err)
+	}
+	first = n.Load()
 	if _, err := s.Walk(provider.Fresh(t.Context()), 4); err != nil || n.Load() == first {
 		t.Errorf("a fresh walk used the cache (%v)", err)
 	}
+}
+
+// How long an entry is, in each state AniList reports: a total and a
+// next episode only while known, a duration only once announced.
+func TestEntryLength(t *testing.T) {
+	for _, c := range []struct {
+		name, node               string
+		episodes, aired, minutes string
+	}{
+		{"finished", `{"id":1,"status":"FINISHED","episodes":25,"duration":24,"nextAiringEpisode":null}`, "25", "25", "24"},
+		{"airing with a total", `{"id":2,"status":"RELEASING","episodes":12,"duration":24,"nextAiringEpisode":{"episode":12}}`, "12", "11", "24"},
+		{"airing, total unknown", `{"id":3,"status":"RELEASING","episodes":null,"duration":24,"nextAiringEpisode":{"episode":1181}}`, "-", "1180", "24"},
+		{"upcoming", `{"id":4,"status":"NOT_YET_RELEASED","episodes":null,"duration":null,"nextAiringEpisode":null}`, "-", "0", "-"},
+		{"on a break", `{"id":5,"status":"HIATUS","episodes":null,"duration":23,"nextAiringEpisode":null}`, "-", "-", "23"},
+		{"airing, nothing scheduled", `{"id":6,"status":"RELEASING","episodes":12,"duration":24,"nextAiringEpisode":null}`, "12", "-", "24"},
+		{"cancelled", `{"id":7,"status":"CANCELLED","episodes":8,"duration":24,"nextAiringEpisode":null}`, "8", "8", "24"},
+	} {
+		var n walkNode
+		if err := json.Unmarshal([]byte(c.node), &n); err != nil {
+			t.Fatal(err)
+		}
+		e := n.entry()
+		if got := [3]string{show(e.Episodes), show(e.Aired), show(e.Duration)}; got != [3]string{c.episodes, c.aired, c.minutes} {
+			t.Errorf("%s: episodes, aired, minutes %v", c.name, got)
+		}
+	}
+	// A duration of null is kept, so chains walked before durations
+	// were asked for can be told apart.
+	b, _ := json.Marshal(Entry{ID: 1})
+	if !strings.Contains(string(b), `"duration":null`) {
+		t.Errorf("unknown duration left out: %s", b)
+	}
+}
+
+func show(n *int) string {
+	if n == nil {
+		return "-"
+	}
+	return strconv.Itoa(*n)
 }

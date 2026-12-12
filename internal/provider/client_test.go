@@ -476,3 +476,30 @@ func TestNoUserAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Shrink cuts a fresh body before it's cached, so the cache holds only
+// what the caller keeps.
+func TestShrinkBeforeCache(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte("keep+drop"))
+	}))
+	defer srv.Close()
+	c, _ := testClient(t, Limits{}, newCache(t))
+	req := Request{URL: srv.URL, CacheKey: "k", TTL: time.Hour, Shrink: func(b []byte) ([]byte, error) {
+		return []byte(strings.TrimSuffix(string(b), "+drop")), nil
+	}}
+	for range 2 {
+		if b, err := c.Do(t.Context(), req); err != nil || string(b) != "keep" {
+			t.Fatalf("%q %v", b, err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Errorf("%d requests, want 1", hits.Load())
+	}
+	if b, ok, err := c.Cache.Get(t.Context(), "test", "k", c.Now()); err != nil || !ok || string(b) != "keep" {
+		t.Errorf("cached %q %v %v", b, ok, err)
+	}
+}

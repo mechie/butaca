@@ -28,11 +28,18 @@ const (
 
 // Entry is one anime entry as the walk sees it.
 type Entry struct {
-	ID       int64      `json:"id"`
-	MalID    int64      `json:"mal,omitempty"`
-	Format   string     `json:"format,omitempty"` // "" while AniList doesn't know yet
-	Status   string     `json:"status,omitempty"`
-	Episodes *int       `json:"episodes,omitempty"`
+	ID       int64  `json:"id"`
+	MalID    int64  `json:"mal,omitempty"`
+	Format   string `json:"format,omitempty"` // "" while AniList doesn't know yet
+	Status   string `json:"status,omitempty"`
+	Episodes *int   `json:"episodes,omitempty"`
+	// Aired is how many episodes are out: all of them once finished,
+	// none before it starts; nil while airing with nothing scheduled.
+	Aired *int `json:"aired,omitempty"`
+	// Duration is the minutes per episode (a film's runtime). Kept even
+	// when unknown, so a chain walked before durations were fetched
+	// shows by its absence.
+	Duration *int       `json:"duration"`
 	English  string     `json:"english,omitempty"`
 	Romaji   string     `json:"romaji,omitempty"`
 	Native   string     `json:"native,omitempty"`
@@ -186,7 +193,10 @@ func (s *Source) cachedEntry(ctx context.Context, id int64) (*Entry, bool) {
 		return nil, false
 	}
 	var e Entry
-	if json.Unmarshal(body, &e) != nil {
+	var since struct {
+		Duration json.RawMessage `json:"duration"` // nil when cached before durations were fetched
+	}
+	if json.Unmarshal(body, &e) != nil || json.Unmarshal(body, &since) != nil || since.Duration == nil {
 		return nil, false
 	}
 	return &e, true
@@ -206,7 +216,7 @@ func (s *Source) cacheEntry(ctx context.Context, e *Entry) {
 	}
 }
 
-const walkFields = `id idMal type format status episodes
+const walkFields = `id idMal type format status episodes duration nextAiringEpisode { episode }
   title { romaji english native }
   startDate { year month day }
   description(asHtml: false)
@@ -214,8 +224,8 @@ const walkFields = `id idMal type format status episodes
 
 type walkNode struct {
 	media
-	Type      string `json:"type"`
-	Episodes  *int   `json:"episodes"`
+	Type string `json:"type"`
+	length
 	Relations *struct {
 		Edges []struct {
 			RelationType string   `json:"relationType"`
@@ -228,7 +238,7 @@ func (n walkNode) anime() bool { return n.Type == "ANIME" && n.Format != "MUSIC"
 
 func (n walkNode) entry() *Entry {
 	e := &Entry{
-		ID: n.ID, Format: n.Format, Status: n.Status, Episodes: n.Episodes,
+		ID: n.ID, Format: n.Format, Status: n.Status, Episodes: n.Episodes, Aired: n.aired(n.Status), Duration: n.Duration,
 		English: n.Title.English, Romaji: n.Title.Romaji, Native: n.Title.Native,
 		Start: n.date(), Cover: n.cover(), Description: stripTags(n.Description),
 	}

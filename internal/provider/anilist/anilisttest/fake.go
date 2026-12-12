@@ -38,11 +38,11 @@ func New(entries ...anilist.Entry) *Fake {
 
 // Entry makes an entry: format TV, MOVIE, ONA…; start a date ("2020-04-01").
 func Entry(id int64, format, english, romaji, start string, edges ...anilist.Edge) anilist.Entry {
-	eps := 12
+	eps, minutes := 12, 24
 	if format == "MOVIE" {
-		eps = 1
+		eps, minutes = 1, 95
 	}
-	return anilist.Entry{ID: id, Format: format, Status: "FINISHED", Episodes: &eps, English: english, Romaji: romaji,
+	return anilist.Entry{ID: id, Format: format, Status: "FINISHED", Episodes: &eps, Aired: &eps, Duration: &minutes, English: english, Romaji: romaji,
 		Start: provider.Date(start), Cover: "https://s4.anilist.co/file/" + strconv.FormatInt(id, 10) + ".png", Edges: edges}
 }
 
