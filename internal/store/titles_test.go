@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/provider"
@@ -164,7 +165,7 @@ func TestLocalizedTitles(t *testing.T) {
 	check(t, s.Restore(ca, alex, "entry", nb.EntryID))
 
 	// Dropped with the snapshot.
-	check(t, shared(s).DropProviderData(en, nb.WorkID))
+	check(t, shared(s).DropProviderData(en, nb.WorkID, "tmdb", time.Now().Add(time.Hour)))
 	if v := workTitles(t, s, nb.WorkID); v.Valid {
 		t.Errorf("titles after the drop: %v", v)
 	}

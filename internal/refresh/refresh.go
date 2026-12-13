@@ -128,14 +128,15 @@ func (r *Refresher) Schedule(ctx context.Context) error {
 // data of those past it.
 func (r *Refresher) expire(ctx context.Context, src string, maxAge time.Duration, now time.Time) error {
 	lead := min(r.Lead, maxAge/2)
-	// Past the cap: drop. A refresh may still be queued; if it
-	// succeeds later the data comes back.
-	expired, err := r.Shared.ProviderWorks(ctx, src, now.Add(-maxAge))
+	// Past the cap: drop, then fetch again with the rest.
+	expired, err := r.Shared.ExpiredWorks(ctx, src, now.Add(-maxAge))
 	if err != nil {
 		return err
 	}
 	for _, w := range expired {
-		if err := r.drop(ctx, w); err != nil {
+		if err := r.drop(ctx, w, src, now.Add(-maxAge)); errors.Is(err, store.ErrNotFound) {
+			continue
+		} else if err != nil {
 			return err
 		}
 		r.Log.Warn("refresh: dropped provider data past its age limit", "source", src, "work", w.ID)
@@ -146,7 +147,7 @@ func (r *Refresher) expire(ctx context.Context, src string, maxAge time.Duration
 	}
 	if r.source(src) == nil {
 		if len(stale) > 0 {
-			r.Log.Warn("refresh: provider not configured; its data will be dropped at the age limit", "source", src, "works", len(stale))
+			r.Log.Warn("refresh: provider not configured; its works aren't refreshed, and their data is dropped at the age limit", "source", src, "works", len(stale))
 		}
 		return nil
 	}
@@ -163,8 +164,8 @@ func (r *Refresher) expire(ctx context.Context, src string, maxAge time.Duration
 	return nil
 }
 
-func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
-	if err := r.Shared.DropProviderData(ctx, w.ID); err != nil {
+func (r *Refresher) drop(ctx context.Context, w store.WorkRef, source string, cutoff time.Time) error {
+	if err := r.Shared.DropProviderData(ctx, w.ID, source, cutoff); err != nil {
 		return err
 	}
 	if w.Cover != "" && r.Covers != nil {
@@ -193,7 +194,10 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if errors.Is(err, provider.ErrNotFound) {
 		// The provider deleted it. Under a cap, the data has to go.
 		if r.MaxAge[j.Source] > 0 {
-			return r.drop(ctx, w)
+			if err := r.drop(ctx, w, j.Source, r.now()); !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			return nil
 		}
 		return jobs.Permanent(err)
 	}

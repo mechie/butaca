@@ -22,6 +22,7 @@ var sharedMethods = map[string]string{
 	"QueueAnimeMoves":             "background: TMDB anime works to move to AniList, matched per user afterwards",
 	"SetCover":                    "a provider work's cover file, once downloaded: the work ID is the store's (from a catalog add or the background retry), never a request's",
 	"ProviderWorks":               "the background refresh's list of shared provider works",
+	"ExpiredWorks":                "the background refresh's list of shared provider works past the age limit",
 	"TMDBShowsToRefresh":          "the background refresh's list of shared TMDB shows",
 	"Seasons":                     "a shared show's seasons, for the background episodes fetch",
 	"SetSeasonEpisodes":           "stores a shared season's episodes from its provider",

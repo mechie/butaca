@@ -20,13 +20,19 @@ import (
 // fakeTMDB returns a show that has grown a third season since it was added.
 type fakeTMDB struct {
 	gone    bool
+	broken  bool // its breaker open, so the sweep skips it
 	fetches int
 	fresh   bool
 }
 
-func (f *fakeTMDB) ID() string              { return "tmdb" }
-func (f *fakeTMDB) Types() []string         { return []string{"show"} }
-func (f *fakeTMDB) Status() provider.Status { return provider.Status{} }
+func (f *fakeTMDB) ID() string      { return "tmdb" }
+func (f *fakeTMDB) Types() []string { return []string{"show"} }
+func (f *fakeTMDB) Status() provider.Status {
+	if f.broken {
+		return provider.Status{BrokenUntil: time.Now().Add(time.Hour)}
+	}
+	return provider.Status{}
+}
 func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate, error) {
 	return nil, nil
 }
@@ -174,22 +180,26 @@ func TestDropPastTheCap(t *testing.T) {
 	}
 }
 
-// A show past the cap is dropped, and the day's sweep still fetches it
-// again.
+// A show past the cap is dropped and fetched again, even when the
+// day's sweep skipped TMDB.
 func TestDroppedShowComesBack(t *testing.T) {
 	t.Parallel()
-	r, st, d, _ := setup(t, &fakeTMDB{})
-	a := addShow(t, st, d, 201, 200)
-	if _, err := d.Exec(`UPDATE works SET cover_path = NULL`); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Schedule(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	runJobs(t, r)
-	var meta sql.NullString
-	if err := d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta); err != nil || !meta.Valid {
-		t.Errorf("after the cap and the sweep: metadata %v, %v", meta, err)
+	for _, broken := range []bool{false, true} {
+		src := &fakeTMDB{broken: broken}
+		r, st, d, _ := setup(t, src)
+		a := addShow(t, st, d, 201, 200)
+		if _, err := d.Exec(`UPDATE works SET cover_path = NULL`); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Schedule(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		src.broken = false
+		runJobs(t, r)
+		var meta sql.NullString
+		if err := d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta); err != nil || !meta.Valid {
+			t.Errorf("sweep skipped TMDB %t: metadata after the cap %v, %v", broken, meta, err)
+		}
 	}
 }
 

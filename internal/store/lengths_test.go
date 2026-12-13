@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -84,11 +85,18 @@ func TestWorkLengths(t *testing.T) {
 	wantLengths(t, s, "AniList season airing, nothing out known", seasons[2].WorkID, nil, int64(10), nil)
 	wantLengths(t, s, "AniList show, a season of no known total", an.WorkID, int64(403), nil, int64(17))
 
+	// Refreshed since it was picked to drop: kept.
+	if err := sh.DropProviderData(ctx, show.WorkID, "tmdb", time.Now().Add(-time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("dropped a fresh show: %v", err)
+	}
+	wantLengths(t, s, "fresh show's season", show.Seasons[0], int64(108), int64(2), int64(2))
+
 	// Dropped at TMDB's age limit: the show's seasons go with it.
-	check(t, sh.DropProviderData(ctx, show.WorkID))
+	later := time.Now().Add(time.Hour)
+	check(t, sh.DropProviderData(ctx, show.WorkID, "tmdb", later))
 	wantLengths(t, s, "dropped show", show.WorkID, nil, nil, nil)
 	wantLengths(t, s, "dropped show's season", show.Seasons[0], nil, nil, nil)
-	check(t, sh.DropProviderData(ctx, film.WorkID))
+	check(t, sh.DropProviderData(ctx, film.WorkID, "tmdb", later))
 	wantLengths(t, s, "dropped film", film.WorkID, nil, nil, nil)
 
 	var leaked int

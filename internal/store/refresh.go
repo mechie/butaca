@@ -28,8 +28,18 @@ func scanWorkRef(r scanner) (WorkRef, error) {
 }
 
 // ProviderWorks returns the live, top-level works from source whose
-// metadata was fetched before cutoff (or never).
+// metadata was fetched before cutoff, or which have none (dropped at the
+// age limit): those to fetch again.
 func (s *Shared) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
+		AND (metadata IS NULL OR metadata_at IS NULL OR metadata_at < ?)
+		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format(tsLayout))
+}
+
+// ExpiredWorks returns the live, top-level works from source with
+// metadata fetched before cutoff: those to drop.
+func (s *Shared) ExpiredWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
 		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
@@ -112,17 +122,21 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 	})
 }
 
-// DropProviderData forgets a work's provider snapshot, cover and titles
-// in other languages (when it can't be refreshed in time, under TMDB's
-// terms). Its title, IDs and every bit of user data stay.
-func (s *Shared) DropProviderData(ctx context.Context, workID int64) error {
+// DropProviderData forgets source's snapshot of a work, fetched before
+// cutoff, with its seasons', cover and titles in other languages (when
+// it can't be refreshed in time, under TMDB's terms). Its title, IDs and
+// every bit of user data stay. A work refreshed or moved off source since
+// it was picked is ErrNotFound, and keeps it all.
+func (s *Shared) DropProviderData(ctx context.Context, workID int64, source string, cutoff time.Time) error {
+	at := cutoff.UTC().Format(tsLayout)
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
-			titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID)); err != nil {
+			titles = NULL, updated_at = `+nowSQL+` WHERE id = ? AND external_ids ->> ? IS NOT NULL
+			AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)`, workID, "$."+source, at)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`
-			WHERE parent_id = ? AND metadata IS NOT NULL AND is_custom = 0`, workID)
+			WHERE parent_id = ? AND metadata IS NOT NULL AND is_custom = 0 AND (metadata_at IS NULL OR metadata_at < ?)`, workID, at)
 		return err
 	})
 }

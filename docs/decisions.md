@@ -209,7 +209,7 @@ the views that read it to point at the renamed one.
 - **TMDB's terms forbid keeping its data over 6 months.** A daily chore
   refreshes TMDB works ahead of `BUTACA_TMDB_MAX_AGE_DAYS`; past it, or
   when TMDB drops the work, snapshot and cover go, titles and user data
-  stay. Refreshes add seasons but never remove them: passes may point at
+  stay, and the chore keeps asking for it again. Refreshes add seasons but never remove them: passes may point at
   them.
 
 ### The refresh sweep (2026-10-28)
