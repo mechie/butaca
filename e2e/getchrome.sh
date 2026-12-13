@@ -12,8 +12,8 @@
 # linux64), set version, and set sha256 to `sha256sum` of that zip.
 set -eu
 
-version=156.0.8078.73
-sha256=77eb8d52798efc7a857ab61abcc62a456d8ea9635b02341d06dffee2761768c8
+version=159.0.8154.59
+sha256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/butaca-e2e"
 mkdir -p "$dir"
