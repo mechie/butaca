@@ -134,10 +134,10 @@ func TestLocalizedTitles(t *testing.T) {
 	check2(pm.WorkID, `{"ca":"Llunes de Paper"}`)
 
 	// A refresh sets them when it has them, and leaves them otherwise.
-	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201},
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201},
 		Titles: map[string]string{"ca": "Les Llunes de Paper"}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
-	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", ExternalIDs: map[string]any{"tmdb": 201}}))
+	check(t, shared(s).RefreshWork(en, pm.WorkID, CatalogWork{Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 201}}))
 	check2(pm.WorkID, `{"ca":"Les Llunes de Paper"}`)
 
 	// Not logged: change_log rows are kept forever, TMDB data isn't.

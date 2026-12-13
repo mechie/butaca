@@ -63,7 +63,8 @@ func (s *Shared) Work(ctx context.Context, id int64, source string) (WorkRef, er
 // the snapshot, new seasons and its seasons' dates. What the provider sent empty or
 // left out keeps the stored value (keepMerge), down to each language's
 // title and each field of the snapshot. Seasons that went away are kept:
-// passes may point at them.
+// passes may point at them. A work no longer w.Source's (moved to AniList
+// while the fetch was out) is ErrNotFound.
 func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
 		return fmt.Errorf("refresh of work %d: no title", workID)
@@ -78,7 +79,8 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var old sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0`, workID).Scan(&old)
+		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0 AND external_ids ->> ? IS NOT NULL`,
+			workID, "$."+w.Source).Scan(&old)
 		if err != nil {
 			return notFound(err)
 		}

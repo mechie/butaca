@@ -146,7 +146,7 @@ func TestApplyAnimeChain(t *testing.T) {
 	if res.NeedsCover || len(res.Unfetched) != 1 || res.Unfetched[20] != film {
 		t.Errorf("second walk %+v", res)
 	}
-	check(t, shared(s).RefreshWork(ctx, film, CatalogWork{Title: "Title 20", ExternalIDs: map[string]any{"anilist": 20}, Metadata: json.RawMessage(`{"Media":{}}`)}))
+	check(t, shared(s).RefreshWork(ctx, film, CatalogWork{Title: "Title 20", Source: "anilist", ExternalIDs: map[string]any{"anilist": 20}, Metadata: json.RawMessage(`{"Media":{}}`)}))
 	if res = must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11, 12, 13}, 20))); len(res.Unfetched) != 0 {
 		t.Errorf("fetched film still to fetch: %+v", res)
 	}

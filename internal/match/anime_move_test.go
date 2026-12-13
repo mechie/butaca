@@ -123,6 +123,10 @@ func TestAnimeMovedOffTMDB(t *testing.T) {
 	if err := sh.SetSeasonEpisodes(ctx, garden.Seasons[0], json.RawMessage(`{"episodes":[]}`)); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("stored TMDB episodes on a moved season: %v", err)
 	}
+	late := store.CatalogWork{Type: "show", Title: "Star Garden", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 1}}
+	if err := sh.RefreshWork(ctx, garden.WorkID, late); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a TMDB refresh landed on a moved show: %v", err)
+	}
 
 	// Long River's arc maps by its name, but TMDB split it differently:
 	// review, with the proposal.
