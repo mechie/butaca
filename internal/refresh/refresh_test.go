@@ -174,6 +174,25 @@ func TestDropPastTheCap(t *testing.T) {
 	}
 }
 
+// A show past the cap is dropped, and the day's sweep still fetches it
+// again.
+func TestDroppedShowComesBack(t *testing.T) {
+	t.Parallel()
+	r, st, d, _ := setup(t, &fakeTMDB{})
+	a := addShow(t, st, d, 201, 200)
+	if _, err := d.Exec(`UPDATE works SET cover_path = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(t, r)
+	var meta sql.NullString
+	if err := d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta); err != nil || !meta.Valid {
+		t.Errorf("after the cap and the sweep: metadata %v, %v", meta, err)
+	}
+}
+
 func TestProviderDeletedWork(t *testing.T) {
 	t.Parallel()
 	src := &fakeTMDB{gone: true}
