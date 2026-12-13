@@ -318,7 +318,7 @@ func sortLinks(q url.Values, f store.Filter) []sortLink {
 	for _, so := range store.Sorts {
 		natural := !slices.Contains(store.SortsUp, so)
 		add(so, natural)
-		if so == f.Sort && f.Desc != natural && so != "type" {
+		if so == f.Sort && so != "type" {
 			add(so, !natural)
 		}
 	}

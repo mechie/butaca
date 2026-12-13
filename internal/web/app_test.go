@@ -870,6 +870,9 @@ func TestSavedViews(t *testing.T) {
 	if w := c.req(http.MethodPost, "/views", form("name", " ", "query", "type=game")); w.Code < 400 {
 		t.Errorf("empty name: %d", w.Code)
 	}
+	// The current order can be flipped from the sort menu.
+	contains(t, "flip length", c.get("/library?sort=length"), `href="/library?dir=desc&amp;sort=length"`)
+	contains(t, "flip score", c.get("/library"), `href="/library?dir=asc&amp;sort=score"`)
 	// Longest first isn't length's default order, so it's kept.
 	if loc := c.post("/views", form("name", "Long ones", "query", "sort=length&dir=desc")); loc != "/library?dir=desc&sort=length" {
 		t.Errorf("longest first saved to %s", loc)
