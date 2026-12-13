@@ -20,7 +20,8 @@ import (
 // fakeTMDB returns a show that has grown a third season since it was added.
 type fakeTMDB struct {
 	gone    bool
-	broken  bool // its breaker open, so the sweep skips it
+	broken  bool   // its breaker open, so the sweep skips it
+	during  func() // runs while a fetch is out
 	fetches int
 	fresh   bool
 }
@@ -40,6 +41,9 @@ func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate
 func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	f.fetches++
 	f.fresh = provider.IsFresh(ctx)
+	if f.during != nil {
+		f.during()
+	}
 	if f.gone {
 		return nil, provider.ErrNotFound
 	}
@@ -200,6 +204,68 @@ func TestDroppedShowComesBack(t *testing.T) {
 		if err := d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta); err != nil || !meta.Valid {
 			t.Errorf("sweep skipped TMDB %t: metadata after the cap %v, %v", broken, meta, err)
 		}
+	}
+}
+
+// A work TMDB deleted loses what TMDB sent before it was asked, even
+// with no snapshot of its own left: a cover back from a pending
+// download, its seasons' episodes.
+func TestProviderDeletedDroppedWork(t *testing.T) {
+	t.Parallel()
+	r, st, d, now := setup(t, &fakeTMDB{gone: true})
+	a := addShow(t, st, d, 201, 10)
+	const name = "abcdefghijklmnopqrstuvwxyz.jpg"
+	cover := filepath.Join(r.Covers.Dir, name)
+	if err := os.WriteFile(cover, []byte("jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-time.Hour).Format("2006-01-02T15:04:05Z")
+	for _, q := range []string{
+		`UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = '` + name + `' WHERE parent_id IS NULL`,
+		`UPDATE works SET metadata = '{"episodes":[]}', metadata_at = '` + old + `' WHERE parent_id IS NOT NULL`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Queue.Enqueue(t.Context(), KindRefresh, workKey(a.WorkID), refreshJob{a.WorkID, "tmdb"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(t, r)
+	var covered, seasons int
+	d.QueryRow(`SELECT count(cover_path) FROM works WHERE id = ?`, a.WorkID).Scan(&covered)
+	d.QueryRow(`SELECT count(metadata) FROM works WHERE parent_id = ?`, a.WorkID).Scan(&seasons)
+	if covered != 0 || seasons != 0 {
+		t.Errorf("after TMDB deleted it: %d covers, %d seasons' episodes", covered, seasons)
+	}
+	if _, err := os.Stat(cover); !os.IsNotExist(err) {
+		t.Error("cover file kept")
+	}
+}
+
+// A refresh that lands while a fetch waits on its not-found is newer
+// than what TMDB deleted, and stays.
+func TestProviderDeletedWorkRefreshedMeanwhile(t *testing.T) {
+	t.Parallel()
+	src := &fakeTMDB{gone: true}
+	r, st, d, now := setup(t, src)
+	a := addShow(t, st, d, 201, 10)
+	if _, err := d.Exec(`UPDATE works SET cover_path = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	src.during = func() {
+		at := now.Add(time.Minute).Format("2006-01-02T15:04:05Z")
+		if _, err := d.Exec(`UPDATE works SET metadata = '{"id":201,"v":3}', metadata_at = ? WHERE id = ?`, at, a.WorkID); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := r.Queue.Enqueue(t.Context(), KindRefresh, workKey(a.WorkID), refreshJob{a.WorkID, "tmdb"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(t, r)
+	var meta sql.NullString
+	if err := d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta); err != nil || !meta.Valid {
+		t.Errorf("a refresh from during the fetch: metadata %v, %v", meta, err)
 	}
 }
 

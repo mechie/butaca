@@ -122,17 +122,17 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 	})
 }
 
-// DropProviderData forgets source's snapshot of a work, fetched before
-// cutoff, with its seasons', cover and titles in other languages (when
-// it can't be refreshed in time, under TMDB's terms). Its title, IDs and
-// every bit of user data stay. A work refreshed or moved off source since
-// it was picked is ErrNotFound, and keeps it all.
+// DropProviderData forgets what source sent for a work before cutoff:
+// its snapshot, its seasons', cover and titles in other languages (when
+// it can't be refreshed in time, under TMDB's terms, or source deleted
+// it). Its title, IDs and every bit of user data stay. A work refreshed
+// since cutoff or moved off source is ErrNotFound, and keeps it all.
 func (s *Shared) DropProviderData(ctx context.Context, workID int64, source string, cutoff time.Time) error {
 	at := cutoff.UTC().Format(tsLayout)
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
 			titles = NULL, updated_at = `+nowSQL+` WHERE id = ? AND external_ids ->> ? IS NOT NULL
-			AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)`, workID, "$."+source, at)); err != nil {
+			AND (metadata_at IS NULL OR metadata_at < ?)`, workID, "$."+source, at)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`

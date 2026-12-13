@@ -190,11 +190,13 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
+	asked := r.now()
 	fetched, err := src.Fetch(provider.Fresh(ctx), w.Type, w.SourceID)
 	if errors.Is(err, provider.ErrNotFound) {
-		// The provider deleted it. Under a cap, the data has to go.
+		// The provider deleted it. Under a cap, what it sent before has
+		// to go; a refresh that landed meanwhile stays.
 		if r.MaxAge[j.Source] > 0 {
-			if err := r.drop(ctx, w, j.Source, r.now()); !errors.Is(err, store.ErrNotFound) {
+			if err := r.drop(ctx, w, j.Source, asked); !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
 			return nil
