@@ -120,6 +120,12 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request, e store.Entry, 
 		s.fail(w, r, err)
 		return
 	}
+	if src.ID() == "tmdb" && e.Work.Type == "show" && s.Refresh != nil {
+		if err := s.Refresh.QueueEpisodes(ctx, e.Work.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	coverChanged := s.replaceCover(ctx, e.Work.ID, e.Work.CoverPath, work)
 	if e, err = s.store.Entry(ctx, u, id); err != nil {
 		s.fail(w, r, err)

@@ -28,6 +28,9 @@ func fake(t *testing.T) *Source {
 		"/movie/103?ca-ES":    "movie_103.ca-ES.json",
 		"/tv/201":             "tv_201.json",
 		"/tv/201?ca-ES":       "tv_201.ca-ES.json",
+		"/tv/201/season/1":    "tv_201_season_1.json",
+		"/tv/201/season/2":    "tv_201_season_2.json",
+		"/tv/201/season/3":    "tv_201_season_3.json",
 		"/find/tt0000101":     "find_tt0000101.json",
 		"/find/tt0000301":     "find_tt0000301.json",
 		"/find/tt0000999":     "find_tt0000999.json",
@@ -197,5 +200,36 @@ func TestSeries(t *testing.T) {
 	}
 	if _, err := s.Series(t.Context(), "921"); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestEpisodes(t *testing.T) {
+	s := fake(t)
+	for n, want := range map[int]string{
+		// Aired.
+		1: `{"episodes":[{"episode_number":1,"air_date":"2022-04-01","runtime":59},{"episode_number":2,"air_date":"2022-04-08","runtime":49},` +
+			`{"episode_number":3,"air_date":"2022-04-15","runtime":49},{"episode_number":4,"air_date":"2022-04-22","runtime":49},` +
+			`{"episode_number":5,"air_date":"2022-05-01","runtime":49},{"episode_number":6,"air_date":"2022-05-08","runtime":49},` +
+			`{"episode_number":7,"air_date":"2022-05-15","runtime":49},{"episode_number":8,"air_date":"2022-05-22","runtime":49}]}`,
+		// Airing: episodes to come have no runtime yet.
+		2: `{"episodes":[{"episode_number":1,"air_date":"2024-05-10","runtime":52},{"episode_number":2,"air_date":"2024-05-17","runtime":48},` +
+			`{"episode_number":3,"air_date":"2024-05-24","runtime":47},{"episode_number":4,"air_date":"2024-05-31","runtime":50},` +
+			`{"episode_number":5,"air_date":"2099-01-10","runtime":null},{"episode_number":6,"air_date":"2099-02-10","runtime":null},` +
+			`{"episode_number":7,"air_date":"2099-03-10","runtime":null},{"episode_number":8,"air_date":"2099-04-10","runtime":null}]}`,
+		// Announced, no episodes listed.
+		3: `{"episodes":[]}`,
+	} {
+		got, err := s.Episodes(t.Context(), "201", n)
+		if err != nil || string(got) != want {
+			t.Errorf("season %d: %s %v", n, got, err)
+		}
+	}
+	if _, err := s.Episodes(t.Context(), "201", 9); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("missing season: %v", err)
+	}
+	for _, bad := range []string{"../movie/101", ""} {
+		if _, err := s.Episodes(t.Context(), bad, 1); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

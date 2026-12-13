@@ -122,8 +122,8 @@ const movingSQL = `(w.is_custom = 0 AND m.hints ->> '$.from_tmdb' = 1 AND w.exte
 // offTMDB strips TMDB from a work being moved to AniList, before it
 // becomes AniList's: its TMDB ID becomes a link (works.links), and its
 // TMDB data (snapshot, titles, covers; under TMDB's age limit) goes, so
-// nothing refreshes it from TMDB again. Its seasons lose their TMDB IDs
-// and covers too.
+// nothing refreshes it from TMDB again. Its seasons lose their TMDB IDs,
+// episodes and covers too.
 func offTMDB(ctx context.Context, tx *sql.Tx, workID int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE works SET
 		links = json_set(coalesce(links, '{}'), '$.tmdb', json_array(external_ids ->> '$.tmdb')),
@@ -133,7 +133,7 @@ func offTMDB(ctx context.Context, tx *sql.Tx, workID int64) error {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE works SET external_ids = json_remove(external_ids, '$.tmdb'), cover_path = NULL,
-		updated_at = `+nowSQL+` WHERE parent_id = ? AND deleted_at IS NULL`, workID)
+		metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+` WHERE parent_id = ? AND deleted_at IS NULL`, workID)
 	return err
 }
 

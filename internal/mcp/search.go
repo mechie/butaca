@@ -9,15 +9,16 @@ import (
 
 func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (string, error) {
 	var a struct {
-		Title     string `json:"title"`
-		Type      string `json:"type"`
-		Status    string `json:"status"`
-		Year      int    `json:"year"`
-		MinScore  int    `json:"min_score"`
-		Tag       string `json:"tag"`
-		InBacklog *bool  `json:"in_backlog"`
-		Sort      string `json:"sort"`
-		Limit     int    `json:"limit"`
+		Title      string `json:"title"`
+		Type       string `json:"type"`
+		Status     string `json:"status"`
+		Year       int    `json:"year"`
+		MinScore   int    `json:"min_score"`
+		Tag        string `json:"tag"`
+		InBacklog  *bool  `json:"in_backlog"`
+		MaxMinutes int    `json:"max_minutes"`
+		Sort       string `json:"sort"`
+		Limit      int    `json:"limit"`
 	}
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
@@ -63,6 +64,12 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 	if a.InBacklog != nil {
 		add("l.in_backlog = ?", *a.InBacklog)
 	}
+	if a.MaxMinutes < 0 {
+		return "", errors.New("max_minutes must be positive")
+	}
+	if a.MaxMinutes > 0 {
+		add("w.minutes <= ?", a.MaxMinutes)
+	}
 	order := "l.score DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	switch a.Sort {
 	case "title":
@@ -71,15 +78,17 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		order = "l.last_year DESC NULLS LAST, l.last_finished DESC NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	case "added":
 		order = "l.added_at DESC, l.entry_id DESC"
+	case "length":
+		order = "w.minutes NULLS LAST, " + l.title() + " COLLATE NOCASE, l.entry_id"
 	}
 	type row struct {
 		EntryID, Title, Type, ReleaseYear, Status, Ongoing, Score string
-		FirstYear, LastYear, InBacklog, Total                     string
+		FirstYear, LastYear, InBacklog, Minutes, Total            string
 	}
 	rows, err := scan[row](ctx, l.DB, `
 		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.release_year, l.status, l.ongoing, l.score,
-		       l.first_year, l.last_year, l.in_backlog, count(*) OVER () AS total
-		FROM v_library l
+		       l.first_year, l.last_year, l.in_backlog, w.minutes, count(*) OVER () AS total
+		FROM v_library l JOIN works w ON w.id = l.work_id
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY `+order+`
 		LIMIT ?`, append(args, limit)...)
@@ -95,10 +104,10 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		if r.InBacklog == "1" {
 			backlog = "yes"
 		}
-		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog}
+		out[i] = []string{l.shown(r.EntryID), r.Title, r.Type, r.ReleaseYear, status(r.Status, r.Ongoing), r.Score, span(r.FirstYear, r.LastYear), backlog, r.Minutes}
 	}
 	var b strings.Builder
-	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog"}, out)
+	table(&b, []string{"entry", "title", "type", "released", "status", "score", "consumed", "backlog", "minutes"}, out)
 	footer(&b, len(rows), rows[0].Total, "entries")
 	return b.String(), nil
 }

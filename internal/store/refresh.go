@@ -28,8 +28,18 @@ func scanWorkRef(r scanner) (WorkRef, error) {
 }
 
 // ProviderWorks returns the live, top-level works from source whose
-// metadata was fetched before cutoff (or never).
+// metadata was fetched before cutoff, or which have none (dropped at the
+// age limit): those to fetch again.
 func (s *Shared) ProviderWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
+		AND (metadata IS NULL OR metadata_at IS NULL OR metadata_at < ?)
+		ORDER BY metadata_at, id`, "$."+source, "$."+source, cutoff.UTC().Format(tsLayout))
+}
+
+// ExpiredWorks returns the live, top-level works from source with
+// metadata fetched before cutoff: those to drop.
+func (s *Shared) ExpiredWorks(ctx context.Context, source string, cutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("?")+` FROM works
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND external_ids ->> ? IS NOT NULL
 		AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?)
@@ -63,7 +73,8 @@ func (s *Shared) Work(ctx context.Context, id int64, source string) (WorkRef, er
 // the snapshot, new seasons and its seasons' dates. What the provider sent empty or
 // left out keeps the stored value (keepMerge), down to each language's
 // title and each field of the snapshot. Seasons that went away are kept:
-// passes may point at them.
+// passes may point at them. A work no longer w.Source's (moved to AniList
+// while the fetch was out) is ErrNotFound.
 func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
 		return fmt.Errorf("refresh of work %d: no title", workID)
@@ -78,7 +89,8 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var old sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0`, workID).Scan(&old)
+		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0 AND external_ids ->> ? IS NOT NULL`,
+			workID, "$."+w.Source).Scan(&old)
 		if err != nil {
 			return notFound(err)
 		}
@@ -110,12 +122,23 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 	})
 }
 
-// DropProviderData forgets a work's provider snapshot, cover and titles
-// in other languages (when it can't be refreshed in time, under TMDB's
-// terms). Its title, IDs and every bit of user data stay.
-func (s *Shared) DropProviderData(ctx context.Context, workID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
-		titles = NULL, updated_at = `+nowSQL+` WHERE id = ?`, workID))
+// DropProviderData forgets what source sent for a work before cutoff:
+// its snapshot, its seasons', cover and titles in other languages (when
+// it can't be refreshed in time, under TMDB's terms, or source deleted
+// it). Its title, IDs and every bit of user data stay. A work refreshed
+// since cutoff or moved off source is ErrNotFound, and keeps it all.
+func (s *Shared) DropProviderData(ctx context.Context, workID int64, source string, cutoff time.Time) error {
+	at := cutoff.UTC().Format(tsLayout)
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, cover_path = NULL,
+			titles = NULL, updated_at = `+nowSQL+` WHERE id = ? AND external_ids ->> ? IS NOT NULL
+			AND (metadata_at IS NULL OR metadata_at < ?)`, workID, "$."+source, at)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`
+			WHERE parent_id = ? AND metadata IS NOT NULL AND is_custom = 0 AND (metadata_at IS NULL OR metadata_at < ?)`, workID, at)
+		return err
+	})
 }
 
 // UntitledTMDBWorks returns live, top-level TMDB works with a snapshot

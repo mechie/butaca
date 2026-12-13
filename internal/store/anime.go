@@ -353,7 +353,7 @@ func jsonValues(m map[int64]int64) string {
 // first (their first walk failed for good), then the stalest: walked
 // before openCutoff with something still open (airing, announced,
 // unknown), before allCutoff at all, or before walks fetched
-// descriptions. SourceID is the AniList ID each is keyed by.
+// descriptions or durations. SourceID is the AniList ID each is keyed by.
 func (s *Shared) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
 	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
@@ -361,7 +361,8 @@ func (s *Shared) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff tim
 		AND (metadata ->> '$.anilist_chain' IS NULL
 			OR (metadata ->> '$.open' = 1 AND metadata_at < ?1)
 			OR metadata_at < ?2
-			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'description'))
+			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'description')
+			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'duration'))
 		ORDER BY metadata ->> '$.anilist_chain' IS NOT NULL, metadata_at, id`,
 		openCutoff.UTC().Format(tsLayout), allCutoff.UTC().Format(tsLayout))
 }

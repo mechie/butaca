@@ -33,7 +33,7 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 
 | Table | One row per | Notes |
 | --- | --- | --- |
-| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number; its `title` is its own (an AniList season's English, else romaji title), or `Season N` when it has none, which pages show in the viewer's language. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response; an imported custom work's holds what its import knew instead, under `keep` (its Keep line: `key`, `year`, `creator`, `alt_titles`, `series`, `uncertain`, `anime`, `season_titles`, …) or `antennapod`, which matching reads (`store.ImportHints`). `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. `created_by`: the user who entered a custom work (or its show), kept after a match brings it into the catalog; its `change_log` rows are that user's. NULL for provider works. Not exported. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. A season added by hand and taken back (the last one, with nothing logged) has `deleted_at` alone. `links`: the work's IDs at other sites, found through Wikidata, JSON lists by site (`{"wikidata": ["Q1"], "tmdb": [46195], "imdb": ["tt1"]}`; a show's `tmdb` are TMDB TV IDs), never its source; `links_at`: when Wikidata was last asked (AniList anime only so far). Not audited, not exported. |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number; its `title` is its own (an AniList season's English, else romaji title), or `Season N` when it has none, which pages show in the viewer's language. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response; an imported custom work's holds what its import knew instead, under `keep` (its Keep line: `key`, `year`, `creator`, `alt_titles`, `series`, `uncertain`, `anime`, `season_titles`, …) or `antennapod`, which matching reads (`store.ImportHints`). `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. `created_by`: the user who entered a custom work (or its show), kept after a match brings it into the catalog; its `change_log` rows are that user's. NULL for provider works. Not exported. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. A season added by hand and taken back (the last one, with nothing logged) has `deleted_at` alone. `links`: the work's IDs at other sites, found through Wikidata, JSON lists by site (`{"wikidata": ["Q1"], "tmdb": [46195], "imdb": ["tt1"]}`; a show's `tmdb` are TMDB TV IDs), never its source; `links_at`: when Wikidata was last asked (AniList anime only so far). Not audited, not exported. `minutes`, `episodes`, `aired_episodes`: how long it is, kept from `metadata` by triggers (`v_metadata_lengths`), NULL when unknown: a film's runtime; a season's episodes listed, how many had aired when it was fetched, and the minutes of those (a TMDB season's `metadata` is its episodes' numbers, air dates and runtimes; an AniList season's are in its show's walk); a show's totals over its live seasons, its `episodes` NULL when any season's is. Gone with the data at TMDB's age limit. Not audited, not exported. |
 | `library_entries` | user × work | One live entry per user and work. `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). `news_seen_at`: when the user last skipped the entry's news in the inbox (a show's new seasons); NULL: never. |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
@@ -86,6 +86,9 @@ rows and plays name the list line they came from, and a recommendation is
   board-game score, else the mean over items of each item's scored passes
   that count in the year (`v_entry_years`), to one decimal. Only scored
   entry-years have a row.
+- `v_metadata_lengths(work_id, minutes, episodes, aired_episodes)`: what
+  films' and seasons' `works.minutes` and friends are computed from. Query
+  the columns instead.
 - `v_library`: one row per live entry with `entry_id`, `user_id`,
   `work_id`, `type`, `title`,
   `original_title`, `titles` (the work's other languages), `release_year`,
@@ -321,6 +324,25 @@ SELECT coalesce(titles ->> '$.ca', title) AS shown, title
 FROM v_library
 WHERE user_id = 1 AND type IN ('movie', 'show')
 ORDER BY shown
+```
+
+### 18. Hours of film and TV finished each year
+
+Done passes, each with its film's runtime or its season's (the whole
+show's for a pass on all of it); rewatches count again, and what has no
+known length adds nothing.
+
+```sql
+SELECT p.finished_year AS year,
+  round(sum(lw.minutes) FILTER (WHERE w.type = 'movie') / 60.0) AS movie_hours,
+  round(sum(lw.minutes) FILTER (WHERE w.type = 'show') / 60.0) AS show_hours,
+  sum(lw.aired_episodes) FILTER (WHERE w.type = 'show') AS episodes
+FROM v_passes p
+JOIN works w ON w.id = p.work_id
+JOIN works lw ON lw.id = coalesce(p.season_work_id, p.work_id)
+WHERE p.user_id = 1 AND p.status = 'done' AND w.type IN ('movie', 'show')
+GROUP BY year
+ORDER BY year
 ```
 
 ## Export

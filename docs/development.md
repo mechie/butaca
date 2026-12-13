@@ -21,7 +21,7 @@ make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
-make live    # the real providers' APIs, with their keys in the environment
+make live    # the real providers' APIs, with their keys in the environment or .env
 make site    # the demo site, the app built for the browser, into _site/
 make site-test  # make site, then drive it in Chrome
 ```
@@ -70,7 +70,9 @@ Then send a pull request from a branch, with commits in
 
 ## Tests
 
-`make live`, with the app's keys in the environment, calls each real
+`make live`, with the app's keys in the environment or `.env` (a
+worktree reads the main checkout's; `STEAM_ID` there is the account
+the Steam check reads), calls each real
 provider once or twice to check its API still matches the synthetic
 fixtures; CI runs it weekly, never on a pull request. Tests
 that need a database take a migrated copy from `internal/db/dbtest`, and

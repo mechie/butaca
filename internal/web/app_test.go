@@ -512,7 +512,7 @@ func TestBadHours(t *testing.T) {
 	if loc := c.post(finish, form("hours", "4,5", "score", "8")); loc != "/" {
 		t.Errorf("after finish: %s", loc)
 	}
-	contains(t, "hours saved", c.get(e), "4.5 h")
+	contains(t, "hours saved", c.get(e), "4h\u00a030min")
 }
 
 // The done sheet shows the pass as it is, and saves what it shows as it
@@ -546,7 +546,7 @@ func TestDoneSheet(t *testing.T) {
 	c.post(finish, form("finished", "2026-10-24", "with", "", "hours", "", "completion", "", "notes", "", "score", "7"))
 	item := c.get(e)
 	contains(t, "after the done sheet", item, ">7<", "PC", "20 Oct 2026 – 24 Oct 2026")
-	lacks(t, "after the done sheet", item, ">Sam<", "3 h", "Beaten")
+	lacks(t, "after the done sheet", item, ">Sam<", ">3h<", "Beaten")
 }
 
 // Notes show their Markdown, escape everything else, and are capped by
@@ -577,7 +577,7 @@ func TestLocale(t *testing.T) {
 	contains(t, "Catalan home", page, `<html lang="ca"`, "No tens res en curs.", `<span>Pendents</span>`)
 	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "done")), "/log?status=done")
 	c.post(e+"/log", form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "12", "hours", "12,5"))
-	contains(t, "Catalan item", c.get(e), "Jugat: 12 d&#39;oct. 2026", "12,5 h", "Acabat")
+	contains(t, "Catalan item", c.get(e), "Jugat: 12 d&#39;oct. 2026", "13h", "Acabat")
 	settings := c.get("/settings")
 	contains(t, "Catalan settings", settings, `value="" checked><span>Automàtic</span>`, `value="ca"><span>Català</span>`, `name="theme" value="" checked`)
 	lacks(t, "Catalan settings", settings, `<html lang="ca" data-theme`)
@@ -869,6 +869,13 @@ func TestSavedViews(t *testing.T) {
 	contains(t, "trash", c.get("/trash"), "Saved view", "Game backlog")
 	if w := c.req(http.MethodPost, "/views", form("name", " ", "query", "type=game")); w.Code < 400 {
 		t.Errorf("empty name: %d", w.Code)
+	}
+	// The current order can be flipped from the sort menu.
+	contains(t, "flip length", c.get("/library?sort=length"), `href="/library?dir=desc&amp;sort=length"`)
+	contains(t, "flip score", c.get("/library"), `href="/library?dir=asc&amp;sort=score"`)
+	// Longest first isn't length's default order, so it's kept.
+	if loc := c.post("/views", form("name", "Long ones", "query", "sort=length&dir=desc")); loc != "/library?dir=desc&sort=length" {
+		t.Errorf("longest first saved to %s", loc)
 	}
 }
 

@@ -224,6 +224,7 @@ type statsYearData struct {
 	Finished, Scored            int
 	Spread                      []column
 	SpreadN, MinSpread          int
+	Watched                     store.Watched
 }
 
 // statsYear is a year in review: /stats is this year's.
@@ -281,6 +282,11 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	watched, err := s.store.Watched(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	coverage, err := s.store.ScoreCoverage(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
@@ -320,5 +326,6 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		Won: games.Competitive.Wins + games.Coop.Wins, Decided: games.Competitive.Decided + games.Coop.Decided,
 		Finished: finished, Scored: scored,
 		Spread: spreadColumns(spread), SpreadN: spreadN, MinSpread: minSpreadScores,
+		Watched: watched,
 	})
 }

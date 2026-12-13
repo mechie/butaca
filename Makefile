@@ -76,9 +76,12 @@ vuln:
 	$(GOVULNCHECK) ./...
 
 # The providers' real APIs (cmd/butaca/live_test.go), with their keys in
-# the environment; weekly in .github/workflows/live.yml.
+# the environment or the checkout's .env (a worktree reads the main
+# checkout's); weekly in .github/workflows/live.yml.
+LIVE_ENV = $(abspath $(firstword $(wildcard .env $(dir $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)).env)))
 live:
-	go test -tags live -count=1 -run TestLive -v ./cmd/butaca
+	$(if $(LIVE_ENV),set -a; . '$(LIVE_ENV)'; set +a;) \
+	BUTACA_LIVE_STEAM_ID="$${BUTACA_LIVE_STEAM_ID:-$$STEAM_ID}" go test -tags live -count=1 -run TestLive -v ./cmd/butaca
 
 # Release binaries for the image's platforms, archived with their
 # checksums into dist/: what CI attaches to a v* tag's release.

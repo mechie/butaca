@@ -405,6 +405,7 @@ func TestSchemaDocExamples(t *testing.T) {
 		15: {"Salt and Static", "Lanterns at Sea"},
 		16: {"Sam", "Jordan"},
 		17: {"Paper Moons", "Rumb al Nord"},
+		18: {"2024"},
 	}
 	section := regexp.MustCompile("(?s)\n### (\\d+)\\. [^\n]*\n.*?```sql\n(.*?)```")
 	db := seeded(t)
@@ -435,6 +436,10 @@ func TestSchemaDocExamples(t *testing.T) {
 	}
 	if got := column(t, db, `SELECT average FROM (`+exampleQuery(t, doc, 5)+`)`); !slices.Equal(got, []string{"7", "7"}) {
 		t.Errorf("average %q", got)
+	}
+	// Northbound (132 min) and Paper Moons' season 1 (two episodes, 95).
+	if got := column(t, db, `SELECT movie_hours || ' ' || show_hours || ' ' || episodes FROM (`+exampleQuery(t, doc, 18)+`)`); !slices.Equal(got, []string{"2.0 2.0 2"}) {
+		t.Errorf("hours watched %q", got)
 	}
 }
 

@@ -131,7 +131,7 @@ const (
 var (
 	workTypes  = []string{"movie", "show", "book", "comic", "game", "podcast", "live_event", "board_game", "other"}
 	statuses   = []string{"in_progress", "paused", "done", "dropped", "none"}
-	searchSort = []string{"score", "title", "recent", "added"}
+	searchSort = []string{"score", "title", "recent", "added", "length"}
 )
 
 func (l *Library) NewServer(version string) *Server {
@@ -179,25 +179,26 @@ func (l *Library) Tools() []Tool {
 			Name:  "search_library",
 			Title: "Search the library",
 			Description: "Find entries in the library by title, type, status, year, score, tag or backlog. " +
-				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, and whether it's in the backlog. " +
+				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown). " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
 			InputSchema: object(map[string]any{
-				"title":      map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
-				"type":       typeProp,
-				"status":     map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
-				"year":       map[string]any{"type": "integer", "description": "Consumed in this year."},
-				"min_score":  map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
-				"tag":        map[string]any{"type": "string"},
-				"in_backlog": map[string]any{"type": "boolean"},
-				"sort":       map[string]any{"type": "string", "enum": searchSort, "description": "score (default, best first), title, recent (last consumed first), added (newest first)."},
-				"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
+				"title":       map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
+				"type":        typeProp,
+				"status":      map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
+				"year":        map[string]any{"type": "integer", "description": "Consumed in this year."},
+				"min_score":   map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
+				"tag":         map[string]any{"type": "string"},
+				"in_backlog":  map[string]any{"type": "boolean"},
+				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter (a show's aired episodes in all)."},
+				"sort":        map[string]any{"type": "string", "enum": searchSort, "description": "score (default, best first), title, recent (last consumed first), added (newest first), length (shortest first, unknown last)."},
+				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
 			}),
 			Call: l.searchLibrary,
 		},
 		{
 			Name:  "entry",
 			Title: "One entry in detail",
-			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, " +
+			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, its length (a film's runtime; a show's episodes and minutes aired, per season), " +
 				"and each pass (each time it was consumed: dates, score, companions, format, platform, hours, venue, notes). " +
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: object(map[string]any{
@@ -210,7 +211,8 @@ func (l *Library) Tools() []Tool {
 			Name:  "year_summary",
 			Title: "A year in review",
 			Description: "What was consumed in a year: counts, status and average score per type, then each entry with its status, its score in that year " +
-				"(the mean of that year's scored passes, per season for shows), finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked).",
+				"(the mean of that year's scored passes, per season for shows), finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked). " +
+				"Also the time spent on films and shows finished that year: each done pass's runtime (a season's aired episodes, rewatches again).",
 			InputSchema: object(map[string]any{
 				"year": map[string]any{"type": "integer"},
 				"type": typeProp,
@@ -232,10 +234,11 @@ func (l *Library) Tools() []Tool {
 		{
 			Name:        "backlog",
 			Title:       "The backlog",
-			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each.",
+			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long each film or show is (minutes; a show's aired episodes in all).",
 			InputSchema: object(map[string]any{
-				"type":  typeProp,
-				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
+				"type":        typeProp,
+				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter."},
+				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
 			}),
 			Call: l.backlog,
 		},

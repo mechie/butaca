@@ -46,13 +46,14 @@ func (sd *seeder) movies() {
 			"she has one winter left to decide what to do with forty years of logbooks, a stubborn goat and the radio " +
 			"messages that keep arriving from a ship that sank before she was born.\n\n" +
 			"A quiet, windswept drama about work, memory and leaving.\n\nShot on the coast over a single winter.",
+		Runtime: 128,
 	}.movie(), false)
 	sd.pass(keeper, store.PassInput{Status: "done", Started: sd.day(650), Finished: sd.day(650), Score: 8, Format: "cinema",
 		Companions: []string{"Alex"}})
 
 	papers, _ := sd.catalog(tmdbWork{ID: 910002, Title: "Paper Moons", Original: "Lunas de papel", Lang: "es",
 		Released: sd.date(2, 100), IMDb: "tt9100002", Catalan: "Llunes de paper",
-		Overview: "Two sisters inherit a failing puppet theatre in Seville and one summer to make it pay.",
+		Overview: "Two sisters inherit a failing puppet theatre in Seville and one summer to make it pay.", Runtime: 97,
 	}.movie(), false)
 	sd.done(papers, 610, 6)
 
@@ -82,7 +83,7 @@ func (sd *seeder) movies() {
 	}.movie(), false)
 	sd.done(orchard, 360, 10)
 
-	tram, _ := sd.catalog(tmdbWork{ID: 910006, Title: "Midnight Tram", Original: "Le Tram de minuit", Lang: "fr",
+	tram, _ := sd.catalog(tmdbWork{ID: 910006, Title: "Midnight Tram", Original: "Le Tram de minuit", Lang: "fr", Runtime: 187,
 		Released: sd.date(2, 30), IMDb: "tt9100006", Catalan: "El tramvia de mitjanit",
 		Overview: "On the last tram of the night, a driver and her only passenger have until the depot to settle an old debt.",
 	}.movie(), false)
@@ -113,15 +114,15 @@ func (sd *seeder) movies() {
 			"> Every film ends; the room stays.\n\n" +
 			"Review: https://example.com/reviews/last-reel."})
 
-	// No overview, no IMDb ID: a page with nothing but the TMDB link.
-	breakfast, _ := sd.catalog(tmdbWork{ID: 910009, Title: "Second Breakfast Club", Released: sd.date(0, 40)}.movie(), false)
+	// No overview, IMDb ID or runtime: a page with nothing but the TMDB link.
+	breakfast, _ := sd.catalog(tmdbWork{ID: 910009, Title: "Second Breakfast Club", Released: sd.date(0, 40), Runtime: -1}.movie(), false)
 	sd.pass(breakfast, store.PassInput{Status: "done", Started: sd.day(6), Finished: sd.day(6), Score: 4,
 		Notes: "Fell asleep halfway, then rewound. Still not great."})
 
 	// A rewatch whose first watch is recorded: the second pass isn't
 	// flagged, the earlier pass already makes it a repeat.
 	velvet, _ := sd.catalog(tmdbWork{ID: 910010, Title: "Velvet Tide", Released: sd.date(11, 90), IMDb: "tt9100010",
-		Overview: "A jazz singer returns to the seaside town where her band broke up.",
+		Overview: "A jazz singer returns to the seaside town where her band broke up.", Runtime: 83,
 	}.movie(), false)
 	sd.done(velvet, 570, 8)
 	sd.done(velvet, 100, 9)
@@ -158,7 +159,7 @@ func (sd *seeder) shows() {
 			{930011, "Season 1", sd.date(6, 120), 8}, {930012, "Season 2", sd.date(4, 100), 8}, {930013, "Season 3", sd.date(0, 45), 10},
 			{930014, "Season 4", sd.date(-1, 0), 8},
 		},
-	}.show(), false)
+	}.show(sd.now), false)
 	if len(fs) == 4 {
 		sd.pass(ferry, store.PassInput{SeasonID: fs[0], Status: "done", Started: sd.day(420), Finished: sd.day(400), Score: 8})
 		sd.pass(ferry, store.PassInput{SeasonID: fs[1], Status: "done", Started: sd.day(399), Finished: sd.day(375), Score: 9,
@@ -169,7 +170,7 @@ func (sd *seeder) shows() {
 	kitchen, ks := sd.catalog(tmdbWork{ID: 930002, Title: "The Borrowed Kitchen", Released: sd.date(3, 20), IMDb: "tt9300002",
 		Status: "Ended", Overview: "Home cooks swap kitchens, and families, for a week.",
 		Seasons: []tmdbSeason{{930021, "Season 1", sd.date(3, 20), 6}, {930022, "The Holiday Season", sd.date(2, 30), 6}},
-	}.show(), false)
+	}.show(sd.now), false)
 	if len(ks) == 2 {
 		sd.pass(kitchen, store.PassInput{SeasonID: ks[0], Status: "done", Started: sd.day(270), Finished: sd.day(240), Score: 7})
 		sd.pass(kitchen, store.PassInput{SeasonID: ks[1], Status: "paused", Started: sd.day(180), Progress: "E2"})
@@ -177,7 +178,7 @@ func (sd *seeder) shows() {
 	dunes, _ := sd.catalog(tmdbWork{ID: 930003, Title: "Dunes of Ash", Released: sd.date(2, 50), IMDb: "tt9300003", Status: "Canceled",
 		Overview: "Salt miners on a dying world.",
 		Seasons:  []tmdbSeason{{930031, "Season 1", sd.date(2, 50), 10}},
-	}.show(), false)
+	}.show(sd.now), false)
 	sd.pass(dunes, store.PassInput{Status: "dropped", Started: sd.day(230), Notes: "Too slow for me."})
 	// Watched whole a few times, as old records have it, never by season:
 	// each pass can be split into the seasons it covered.
@@ -186,7 +187,7 @@ func (sd *seeder) shows() {
 		Seasons: []tmdbSeason{
 			{930051, "Season 1", sd.date(9, 40), 10}, {930052, "Season 2", sd.date(8, 40), 10}, {930053, "Season 3", sd.date(7, 40), 8},
 		},
-	}.show(), false)
+	}.show(sd.now), false)
 	sd.pass(inn, store.PassInput{Status: "done", Finished: sd.year(365 * 6), Score: 7})
 	sd.pass(inn, store.PassInput{Status: "done", Started: sd.month(365*4 + 60), Finished: sd.month(365 * 4), Score: 8,
 		Companions: []string{"Alex"}, Notes: "Over the winter holidays."})
@@ -202,7 +203,7 @@ func (sd *seeder) shows() {
 			{930061, "Season 1", sd.date(4, 10), 8}, {930062, "Season 2", sd.date(3, 0), 8}, {930063, "Season 3", sd.date(0, 20), 8},
 			{930064, "Season 4", sd.date(-1, 0), 8},
 		},
-	}.show(), false)
+	}.show(sd.now), false)
 	if len(rs) == 4 {
 		sd.pass(radio, store.PassInput{SeasonID: rs[0], Status: "done", Started: sd.day(560), Finished: sd.day(540), Score: 8})
 		sd.pass(radio, store.PassInput{SeasonID: rs[1], Status: "done", Started: sd.day(530), Finished: sd.day(500), Score: 7})
@@ -210,7 +211,7 @@ func (sd *seeder) shows() {
 	lamps, ls := sd.catalog(tmdbWork{ID: 930007, Title: "The Lamplighters", Released: sd.date(1, 60), IMDb: "tt9300007",
 		Status: "Returning Series", Overview: "The last gas-lamp lighters of an old city, one street at a time.",
 		Seasons: []tmdbSeason{{930071, "Season 1", sd.date(1, 60), 6}, {930072, "Season 2", "", 0}},
-	}.show(), false)
+	}.show(sd.now), false)
 	if len(ls) == 2 {
 		sd.pass(lamps, store.PassInput{SeasonID: ls[0], Status: "done", Started: sd.day(300), Finished: sd.day(280), Score: 7})
 	}
@@ -219,7 +220,7 @@ func (sd *seeder) shows() {
 	orchard, os := sd.catalog(tmdbWork{ID: 930008, Title: "The Night Orchard", Released: sd.date(5, 200), IMDb: "tt9300008",
 		Status: "Ended", Overview: "A small town wakes to find its orchard has grown a door.",
 		Seasons: []tmdbSeason{{930081, "Season 1", sd.date(5, 200), 12}},
-	}.show(), false)
+	}.show(sd.now), false)
 	if len(os) == 1 {
 		sd.pass(orchard, store.PassInput{SeasonID: os[0], Status: "done", Started: sd.month(1500), Finished: sd.month(1470), Score: 8})
 		sd.pass(orchard, store.PassInput{SeasonID: os[0], Status: "in_progress", Started: sd.day(2), Progress: "E2"})
@@ -253,15 +254,15 @@ func (sd *seeder) courier() []aniListMedia {
 	y := sd.yearsAgo
 	courier := []aniListMedia{
 		{ID: 960001, Mal: 860001, Format: "TV", Status: "FINISHED", English: "Starlight Courier", Romaji: "Hoshiakari no Haitatsunin",
-			Native: "星明かりの配達人", Episodes: 12, Studio: "Studio Example",
+			Native: "星明かりの配達人", Episodes: 12, Duration: 24, Studio: "Studio Example",
 			Description: "Mika delivers parcels between the floating towns of the upper sky.<br><br><i>(Source: the demo)</i>",
 			Plain:       "Mika delivers parcels between the floating towns of the upper sky.\n\n(Source: the demo)"},
 		{ID: 960002, Mal: 860002, Format: "TV", Status: "FINISHED", English: "Starlight Courier Season 2",
-			Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Studio: "Studio Example"},
+			Romaji: "Hoshiakari no Haitatsunin 2nd Season", Native: "星明かりの配達人 第2期", Episodes: 12, Duration: 24, Studio: "Studio Example"},
 		{ID: 960003, Mal: 860003, Format: "TV", Status: "RELEASING", Romaji: "Hoshiakari no Haitatsunin: Saishuushou",
-			Native: "星明かりの配達人 最終章", Studio: "Studio Example"},
+			Native: "星明かりの配達人 最終章", Duration: 23, Aired: 5, Studio: "Studio Example"},
 		{ID: 960004, Mal: 860004, Format: "MOVIE", Status: "FINISHED", English: "Salt and Static", Romaji: "Shio to Zatsuon",
-			Native: "塩と雑音", Episodes: 1, Studio: "Studio Example",
+			Native: "塩と雑音", Episodes: 1, Duration: 98, Studio: "Studio Example",
 			Description: "Between seasons one and two, a storm grounds Mika in a fishing town.",
 			Plain:       "Between seasons one and two, a storm grounds Mika in a fishing town."},
 		{ID: 960005, Format: "TV", Status: "NOT_YET_RELEASED", Romaji: "Hoshiakari no Haitatsunin: Saishuushou Part 2",
@@ -588,7 +589,7 @@ func (sd *seeder) backlog() {
 	sd.catalog(tmdbWork{ID: 930004, Title: "Kites over Lisbon", Original: "Papagaios sobre Lisboa", Lang: "pt",
 		Released: sd.date(1, 70), Status: "Returning Series", Catalan: "Estels sobre Lisboa",
 		Overview: "A kite-maker's family, three generations, one shop.",
-		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(), true)
+		Seasons:  []tmdbSeason{{930041, "Temporada 1", sd.date(1, 70), 8}}}.show(sd.now), true)
 	sd.add("book", "A Year of Small Rooms", sd.released(3), 0, true)
 	sd.add("comic", "There's No Way I'm Inheriting the Lighthouse! Unless..., Vol. 2", sd.released(1), 0, true)
 	// An event still to go to: logged on its date, never started.

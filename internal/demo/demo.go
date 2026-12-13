@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
@@ -171,6 +172,18 @@ func (sd *seeder) catalog(cw catalogWork, backlog bool) (int64, []int64) {
 		return 0, nil
 	}
 	sd.entries[cw.Title] = a.EntryID
+	for i, eps := range cw.episodes {
+		if i < len(a.Seasons) {
+			sd.do("storing episodes", func() error {
+				if err := sd.shared.SetSeasonEpisodes(sd.ctx, a.Seasons[i], eps); err != nil {
+					return err
+				}
+				// Fetched as of the seed's now: what has aired by then.
+				_, err := sd.s.DB.ExecContext(sd.ctx, `UPDATE works SET metadata_at = ? WHERE id = ?`, db.Time(sd.now), a.Seasons[i])
+				return err
+			})
+		}
+	}
 	return a.EntryID, a.Seasons
 }
 

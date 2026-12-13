@@ -37,12 +37,14 @@
     <div>
       <h1>{{$e.Work.Shown}}</h1>
       {{with $e.Work.OtherTitles}}<p class="other-titles" data-hook="other-titles">{{range $i, $t := .}}{{if $i}} · {{end}}{{$t}}{{end}}</p>{{end}}
-      <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}</p>
+      <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
+        {{- if eq $type "show"}}{{with .Data.SeasonsOut}} · {{tn "length.seasons" .}}{{end}}{{with $e.Work.Length.Aired}} · {{tn "length.episodes" .}}{{end}}{{end}}
+        {{- with runtime $e.Work.Length.Minutes}} · {{.}}{{end}}</p>
       <div class="tags-row" data-hook="badges">
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
         {{if $e.InBacklog}}<span class="pill">{{t "badge.backlog"}}</span>{{end}}
-        {{with $active}}{{with .Hours}}<span class="pill">{{t "pass.hours" (num .)}}</span>{{end}}{{end}}
+        {{with $active}}{{with .Hours}}<span class="pill">{{played .}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
         {{with $e.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
         <details class="sheet-menu change-score" data-hook="change-score">
@@ -178,7 +180,7 @@
       <span class="rank num">{{add $i 1}}</span>
       {{if $s.Pass}}<a class="row-main" href="#pass-{{pid $s.Pass.ID}}">{{else}}<span class="row-main">{{end}}
         <span class="title">{{seasonTitle $s.Title}}</span>
-        <span class="meta" data-hook="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{end}}</span>
+        <span class="meta" data-hook="meta">{{if $s.Announced}}{{t "seasons.announced"}}{{with $s.ReleaseDate}} · {{date .}}{{end}}{{else}}{{with $s.Pass}}<span class="status status-{{.Status}}">{{status .Status}}</span>{{if .Ongoing}} <span class="badge">{{t "badge.ongoing"}}</span>{{end}}{{with .Finished}} · {{.Year}}{{end}}{{with $s.Rewatches}} <span class="badge">{{tn "seasons.rewatch" .}}</span>{{end}}{{else}}{{t "seasons.not_started"}}{{end}}{{with episodes $s.Length}} · {{.}}{{end}}{{with runtime $s.Length.Minutes}} · {{.}}{{end}}{{end}}</span>
       {{if $s.Pass}}</a>{{else}}</span>{{end}}
       <span class="trail">
         {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" (seasonTitle $s.Title)}}"><span>{{icon "check"}}</span></a>
@@ -222,7 +224,7 @@
       {{with .Format}}<span>{{format .}}</span>{{end}}
       {{with .Platform}}<span>{{.}}</span>{{end}}
       {{with .Completion}}<span>{{t (printf "completion.%s" .)}}</span>{{end}}
-      {{with .Hours}}<span>{{t "pass.hours" (num .)}}</span>{{end}}
+      {{with .Hours}}<span>{{played .}}</span>{{end}}
       {{with .Progress}}<span>{{.}}</span>{{end}}
       {{with .Venue}}<span>{{.}}</span>{{end}}{{with .City}}<span>{{.}}</span>{{end}}{{with .Performers}}<span>{{.}}</span>{{end}}
     </p>

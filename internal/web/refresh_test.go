@@ -1,15 +1,22 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/refresh"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func toastOf(t *testing.T, w *httptest.ResponseRecorder) string {
@@ -88,5 +95,31 @@ func TestRefresh(t *testing.T) {
 	}
 	if w := alex.req(http.MethodPost, own+"/refresh", url.Values{}); w.Code != http.StatusNotFound {
 		t.Errorf("custom work: %d", w.Code)
+	}
+}
+
+// withEpisodes is a TMDB source that also gives seasons' episodes.
+type withEpisodes struct{ *fakeSource }
+
+func (withEpisodes) Episodes(context.Context, string, int) (json.RawMessage, error) {
+	return json.RawMessage(`{"episodes":[]}`), nil
+}
+
+// A refreshed TMDB show has its seasons' episodes fetched again too.
+func TestRefreshQueuesEpisodes(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	src := withEpisodes{&fakeSource{works: map[string]provider.Work{}}}
+	alex := newApp(t, d, withSources(src), func(c *Config) {
+		c.Refresh = &refresh.Refresher{Shared: &store.Shared{DB: d}, Queue: &jobs.Queue{DB: d}, Sources: []provider.Source{src}, Log: slog.New(slog.DiscardHandler)}
+	})
+	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "201", "type", "show", "then", "none"))
+	if _, err := d.Exec(`DELETE FROM jobs`); err != nil {
+		t.Fatal(err)
+	}
+	alex.post(entry+"/refresh", url.Values{})
+	var n int
+	if err := d.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ?`, refresh.KindEpisodes).Scan(&n); err != nil || n != 1 {
+		t.Errorf("episodes jobs after a refresh: %d, %v", n, err)
 	}
 }

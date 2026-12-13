@@ -85,6 +85,10 @@ var auditSkipColumns = map[string]bool{
 	"links":       true, // IDs at other sites, from Wikidata (CC0)
 	"links_at":    true,
 	"synced_at":   true, // collections: when a shared one was last read from its provider
+	// works: lengths kept from metadata by triggers (0033_work_lengths.sql)
+	"minutes":        true,
+	"episodes":       true,
+	"aired_episodes": true,
 }
 
 // jsonColumns hold JSON and are logged as JSON rather than as strings.

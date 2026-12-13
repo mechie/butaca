@@ -18,7 +18,8 @@ import (
 // undated or to come, monthly otherwise (series.go). Films, books and games
 // themselves don't change enough to spend requests on. TMDB works with
 // no titles in other languages yet get an ordinary refresh too, a
-// bounded number a day (titlesBackfill).
+// bounded number a day (titlesBackfill), and so do works fetched before
+// their lengths were asked for (episodesBackfill, durationsBackfill).
 //
 // Each source gets a small, steady slice of its budget: at most one job
 // per its interval, spread over the day, so background work never comes
@@ -41,10 +42,18 @@ var sweepEvery = map[string]time.Duration{
 	// Series: 1 request each, plus a fetch of each new entry (series.go).
 	seriesSlice("hardcover"): 10 * time.Minute, // ≤ 144 a day
 	seriesSlice("tmdb"):      30 * time.Minute, // ≤ 48 a day
+	// Backfills of lengths for works fetched before they were asked for:
+	// TMDB shows' episodes (a request per season), AniList films.
+	episodesBackfill:  2 * time.Minute,  // ≤ 720 shows a day
+	durationsBackfill: 10 * time.Minute, // ≤ 144 films a day
 }
 
-// titlesBackfill names the backfill's slice of the TMDB budget.
-const titlesBackfill = "tmdb-titles"
+// The backfills' slices of their source's budget.
+const (
+	titlesBackfill    = "tmdb-titles"
+	episodesBackfill  = "tmdb-episodes"
+	durationsBackfill = "anilist-durations"
+)
 
 func (r *Refresher) sweep(ctx context.Context) error {
 	now := r.now()
@@ -55,6 +64,16 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		}
 		err = spread(ctx, r, "anilist", shows, func(w store.WorkRef) (string, string, any) {
 			return KindWalk, workKey(w.ID), walkJob{WorkID: w.ID, Fresh: true}
+		})
+		if err != nil {
+			return err
+		}
+		films, err := r.Shared.AniListFilmsWithoutDuration(ctx, perDay(durationsBackfill))
+		if err != nil {
+			return err
+		}
+		err = spread(ctx, r, durationsBackfill, films, func(w store.WorkRef) (string, string, any) {
+			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "anilist"}
 		})
 		if err != nil {
 			return err
@@ -71,7 +90,19 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		untitled, err := r.Shared.UntitledTMDBWorks(ctx, int(24*time.Hour/sweepEvery[titlesBackfill]))
+		if r.episodesSource() != nil {
+			shows, err := r.Shared.TMDBShowsWithoutEpisodes(ctx, perDay(episodesBackfill))
+			if err != nil {
+				return err
+			}
+			err = spread(ctx, r, episodesBackfill, shows, func(w store.WorkRef) (string, string, any) {
+				return KindEpisodes, workKey(w.ID), episodesJob{w.ID}
+			})
+			if err != nil {
+				return err
+			}
+		}
+		untitled, err := r.Shared.UntitledTMDBWorks(ctx, perDay(titlesBackfill))
 		if err != nil {
 			return err
 		}
@@ -85,11 +116,14 @@ func (r *Refresher) sweep(ctx context.Context) error {
 	return r.sweepSeries(ctx)
 }
 
+// perDay is how many jobs a slice of sweepEvery runs in a day.
+func perDay(slice string) int { return int(24 * time.Hour / sweepEvery[slice]) }
+
 // spread queues jobs for the first items that fit in a day of a slice
 // of sweepEvery, one per interval from now.
 func spread[T any](ctx context.Context, r *Refresher, slice string, items []T, job func(T) (kind, key string, payload any)) error {
 	every := sweepEvery[slice]
-	items = items[:min(len(items), int(24*time.Hour/every))]
+	items = items[:min(len(items), perDay(slice))]
 	now := r.now()
 	for i, it := range items {
 		kind, key, payload := job(it)

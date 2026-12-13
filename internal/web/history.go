@@ -79,6 +79,7 @@ var historyFields = map[string]map[string]fieldKind{
 		"sort_index": fieldHidden, "external_ids": fieldHidden, "metadata": fieldHidden, "metadata_at": fieldHidden,
 		"titles": fieldHidden, "links": fieldHidden, "links_at": fieldHidden, "deleted_at": fieldHidden,
 		"parent_id": fieldHidden, "merged_into": fieldHidden, "created_by": fieldHidden,
+		"minutes": fieldHidden, "episodes": fieldHidden, "aired_episodes": fieldHidden,
 	},
 	"passes": {
 		"status": fieldStatus, "ongoing": fieldFlag, "started": fieldDate, "finished": fieldDate,

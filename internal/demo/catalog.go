@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -28,6 +29,9 @@ import (
 type catalogWork struct {
 	store.CatalogWork
 	description string // what the snapshot should describe it as ("" for none)
+	// episodes are a TMDB show's seasons' episodes, by number from 1, as
+	// the episodes job stores them.
+	episodes []json.RawMessage
 }
 
 func catalog(typ, source string, w provider.Work, raw any, description string) catalogWork {
@@ -36,7 +40,7 @@ func catalog(typ, source string, w provider.Work, raw any, description string) c
 		panic(err) // only maps and slices of plain values
 	}
 	w.Raw = b
-	return catalogWork{store.CatalogFrom(typ, source, &w), description}
+	return catalogWork{CatalogWork: store.CatalogFrom(typ, source, &w), description: description}
 }
 
 // date is a provider's full date: yearsAgo years and days days before now.
@@ -58,15 +62,18 @@ type tmdbWork struct {
 	// Anime: Japanese animation (genre 16), which the anime_off_tmdb job
 	// offers to move to AniList.
 	Anime bool
-	// Movies: the TMDB collection it belongs to.
+	// Movies: the TMDB collection it belongs to, and the runtime in
+	// minutes (0: 104; -1: none known).
 	Collection   int64
 	CollectionOf string
+	Runtime      int
 	// Shows.
 	TVDB    int64
 	Status  string // "Returning Series", "Ended", "Canceled"
 	Seasons []tmdbSeason
 }
 
+// tmdbSeason is a show's season; its episodes air weekly from AirDate.
 type tmdbSeason struct {
 	ID       int64
 	Name     string
@@ -74,10 +81,36 @@ type tmdbSeason struct {
 	Episodes int
 }
 
-func (t tmdbWork) movie() catalogWork { return t.work("movie") }
-func (t tmdbWork) show() catalogWork  { return t.work("show") }
+// episodes is the season as the episodes job stores it: those aired by
+// now with their runtimes, base minutes give or take, the rest with none.
+func (se tmdbSeason) episodes(now time.Time, base int) json.RawMessage {
+	eps := []tmdb.Episode{}
+	first, err := time.Parse(time.DateOnly, se.AirDate)
+	for i := range se.Episodes {
+		e := tmdb.Episode{Number: i + 1}
+		if err == nil {
+			at := first.AddDate(0, 0, 7*i)
+			e.AirDate = at.Format(time.DateOnly)
+			if !at.After(now) {
+				minutes := base + []int{0, 3, -2}[i%3]
+				e.Runtime = &minutes
+			}
+		}
+		eps = append(eps, e)
+	}
+	b, err := json.Marshal(tmdb.SeasonEpisodes{Episodes: eps})
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
-func (t tmdbWork) work(typ string) catalogWork {
+func (t tmdbWork) movie() catalogWork { return t.work("movie", time.Time{}) }
+
+// show is the show with its seasons' episodes as of now.
+func (t tmdbWork) show(now time.Time) catalogWork { return t.work("show", now) }
+
+func (t tmdbWork) work(typ string, now time.Time) catalogWork {
 	lang := t.Lang
 	if lang == "" {
 		lang = "en"
@@ -115,7 +148,7 @@ func (t tmdbWork) work(typ string) catalogWork {
 	}
 	if typ == "movie" {
 		raw["title"], raw["original_title"], raw["release_date"], raw["imdb_id"] = t.Title, original, t.Released, t.IMDb
-		raw["runtime"], raw["status"] = 104, "Released"
+		raw["runtime"], raw["status"] = max(cmp.Or(t.Runtime, 104), 0), "Released"
 		if t.Collection != 0 {
 			raw["belongs_to_collection"] = map[string]any{"id": t.Collection, "name": t.CollectionOf}
 			w.ExternalIDs["tmdb_collection"] = t.Collection
@@ -137,7 +170,11 @@ func (t tmdbWork) work(typ string) catalogWork {
 	}
 	raw["seasons"] = seasons
 	raw["number_of_seasons"] = len(t.Seasons)
-	return catalog(typ, "tmdb", w, raw, t.Overview)
+	cw := catalog(typ, "tmdb", w, raw, t.Overview)
+	for _, se := range t.Seasons {
+		cw.episodes = append(cw.episodes, se.episodes(now, 22+int(t.ID%5)*8))
+	}
+	return cw
 }
 
 // hardcoverBook is a Hardcover book, from its books(where: {id}) query.
@@ -280,6 +317,8 @@ type aniListMedia struct {
 	Description string // with AniList's HTML: <br>, <i>
 	Plain       string // the description as shown, tags stripped
 	Episodes    int
+	Duration    int // anime: minutes per episode, a film's runtime
+	Aired       int // a season airing: episodes out
 	Chapters    int
 	Volumes     int
 	Staff       string // manga: the story's author
@@ -310,6 +349,11 @@ func (m aniListMedia) raw(kind string) map[string]any {
 		media["staff"] = map[string]any{"edges": []any{map[string]any{"role": "Story & Art", "node": map[string]any{"name": map[string]any{"full": m.Staff}}}}}
 	} else {
 		media["episodes"] = nullIfZero(int64(m.Episodes))
+		media["duration"] = nullIfZero(int64(m.Duration))
+		media["nextAiringEpisode"] = nil
+		if m.Status == "RELEASING" {
+			media["nextAiringEpisode"] = map[string]any{"episode": m.Aired + 1}
+		}
 		studios := []any{}
 		if m.Studio != "" {
 			studios = append(studios, map[string]any{"name": m.Studio})
@@ -387,6 +431,12 @@ func (m aniListMedia) entry(edges ...anilist.Edge) anilist.Entry {
 		n := m.Episodes
 		e.Episodes = &n
 	}
+	if m.Duration > 0 {
+		d := m.Duration
+		e.Duration = &d
+	}
+	aired := map[string]int{"FINISHED": m.Episodes, "RELEASING": m.Aired}[m.Status]
+	e.Aired = &aired
 	return e
 }
 

@@ -31,6 +31,7 @@ func (s *server) entry(w http.ResponseWriter, r *http.Request) {
 // entryData is an entry's page.
 type entryData struct {
 	Entry       store.Entry
+	SeasonsOut  int // a show's seasons out, or started
 	Row         store.Row
 	Passes      []store.Pass
 	Activity    []store.Activity
@@ -159,14 +160,25 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	if l, ok := sourceFor(e.Work); ok {
 		source = &l
 	}
+	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	return &entryData{
 		RefreshFrom: refreshFrom, Fetched: fetched,
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
-		Seasons: seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r))), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
+		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
 		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
 		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
 	}, nil
+}
+
+func seasonsOut(seasons []season) int {
+	n := 0
+	for _, se := range seasons {
+		if !se.Announced {
+			n++
+		}
+	}
+	return n
 }
 
 // playsShown is how many of a board game's plays its page lists before

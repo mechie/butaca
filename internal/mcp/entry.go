@@ -15,7 +15,7 @@ import (
 type entryRow struct {
 	EntryID, Title, Type, ReleaseYear, OriginalTitle, Status, Ongoing, Score string
 	PassCount, SeasonsTotal, SeasonsDone, InBacklog, Notes, Tags, WorkID     string
-	Added, CanonicalTitle                                                    string
+	Added, CanonicalTitle, Minutes, Episodes, Aired                          string
 }
 
 func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -40,7 +40,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 	var b strings.Builder
 	writeEntryHeader(&b, l, e)
 	for _, write := range []func(context.Context, *strings.Builder, entryRow) error{
-		l.writeRecommendations, l.writeCollections, l.writeActivity, l.writePlays, l.writePasses,
+		l.writeRecommendations, l.writeCollections, l.writeActivity, l.writePlays, l.writeSeasons, l.writePasses,
 	} {
 		if err := write(ctx, &b, e); err != nil {
 			return "", err
@@ -59,7 +59,10 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 	}
 	cols := `l.entry_id, ` + l.title() + ` AS title, l.type, l.release_year, l.original_title, l.status, l.ongoing, l.score,
 		l.pass_count, l.seasons_total, l.seasons_done, l.in_backlog, l.notes, l.tags, l.work_id,
-		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title`
+		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title,
+		(SELECT minutes FROM works w WHERE w.id = l.work_id) AS minutes,
+		(SELECT episodes FROM works w WHERE w.id = l.work_id) AS episodes,
+		(SELECT aired_episodes FROM works w WHERE w.id = l.work_id) AS aired`
 	switch t := strings.TrimSpace(title); {
 	case entryID != 0:
 		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
@@ -108,6 +111,10 @@ func writeEntryHeader(b *strings.Builder, l *Library, e entryRow) {
 	}
 	writeField(b, "original title", e.OriginalTitle)
 	writeField(b, "status", status(e.Status, e.Ongoing))
+	writeField(b, "episodes", episodesText(e.Episodes, e.Aired))
+	if e.Minutes != "" {
+		writeField(b, "minutes", e.Minutes+map[bool]string{true: " aired", false: ""}[e.Type == "show"])
+	}
 	writeField(b, "score", e.Score)
 	writeField(b, "passes", e.PassCount)
 	if e.SeasonsTotal != "" && e.SeasonsTotal != "0" {
@@ -183,6 +190,37 @@ func (l *Library) writePlays(ctx context.Context, b *strings.Builder, e entryRow
 		writeField(b, "plays", p.Count+" ("+span(p.First, p.Last)+")")
 	}
 	return nil
+}
+
+func (l *Library) writeSeasons(ctx context.Context, b *strings.Builder, e entryRow) error {
+	if e.Type != "show" {
+		return nil
+	}
+	seasons, err := scan[struct{ SortIndex, Title, Released, Episodes, Aired, Minutes string }](ctx, l.DB, `
+		SELECT sort_index, title, release_date AS released, episodes, aired_episodes AS aired, minutes
+		FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, e.WorkID)
+	if err != nil || len(seasons) == 0 {
+		return err
+	}
+	out := make([][]string, len(seasons))
+	for i, s := range seasons {
+		out[i] = []string{s.SortIndex, s.Title, s.Released, episodesText(s.Episodes, s.Aired), s.Minutes}
+	}
+	b.WriteString("seasons:\n")
+	table(b, []string{"season", "title", "released", "episodes", "minutes aired"}, out)
+	return nil
+}
+
+// episodesText is how many episodes there are and how many are out:
+// "12", "8 of 12 out", "5 out" (no total known).
+func episodesText(episodes, aired string) string {
+	switch {
+	case aired == "" || aired == episodes:
+		return episodes
+	case episodes == "":
+		return aired + " out"
+	}
+	return aired + " of " + episodes + " out"
 }
 
 func (l *Library) writePasses(ctx context.Context, b *strings.Builder, e entryRow) error {

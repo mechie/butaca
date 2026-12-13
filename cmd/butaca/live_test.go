@@ -25,6 +25,7 @@ import (
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
+	"github.com/mechie/butaca/internal/provider/tmdb"
 	"github.com/mechie/butaca/internal/steamsync"
 )
 
@@ -94,11 +95,42 @@ func TestLiveProviders(t *testing.T) {
 				if typ == "show" && src.ID() == "tmdb" && len(w.Seasons) == 0 {
 					t.Errorf("fetched show %s has no seasons", c.ID)
 				}
+				liveLengths(t, src, typ, c.ID, w.Raw)
 				if strings.TrimSpace(registry.Lookup(src.ID()).Describe(w.Raw)) == "" {
 					t.Errorf("fetched %s: its snapshot no longer describes it", c.ID)
 				}
 				t.Logf("%s %q (%s): %d candidates, cover %t", c.ID, w.Title, w.ReleaseDate, len(cands), w.CoverURL != "")
 			})
+		}
+	}
+}
+
+// liveLengths checks what works' lengths come from: a TMDB film's
+// runtime and a show's first season's episodes, an AniList film's
+// duration.
+func liveLengths(t *testing.T, src provider.Source, typ, id string, raw json.RawMessage) {
+	t.Helper()
+	var snap struct {
+		Runtime int
+		Media   struct{ Duration int }
+	}
+	switch src.ID() + "/" + typ {
+	case "tmdb/movie":
+		if err := json.Unmarshal(raw, &snap); err != nil || snap.Runtime == 0 {
+			t.Errorf("%s has no runtime (%v)", id, err)
+		}
+	case "anilist/movie":
+		if err := json.Unmarshal(raw, &snap); err != nil || snap.Media.Duration == 0 {
+			t.Errorf("%s has no duration (%v)", id, err)
+		}
+	case "tmdb/show":
+		body, err := src.(*tmdb.Source).Episodes(t.Context(), id, 1)
+		if err != nil {
+			t.Fatalf("season 1 of %s: %v", id, err)
+		}
+		var se tmdb.SeasonEpisodes
+		if err := json.Unmarshal(body, &se); err != nil || len(se.Episodes) == 0 || se.Episodes[0].Runtime == nil || se.Episodes[0].AirDate == "" {
+			t.Errorf("season 1 of %s: %.200s (%v)", id, body, err)
 		}
 	}
 }

@@ -130,6 +130,8 @@ func TestSweepBackfillsTitles(t *testing.T) {
 	want := map[string]string{
 		workKey(untitled[0]): now.UTC().Format("2006-01-02T15:04:05Z"),
 		workKey(untitled[1]): now.Add(12 * time.Hour).UTC().Format("2006-01-02T15:04:05Z"),
+		// Not a titles backfill: a work without a snapshot is fetched again.
+		workKey(noSnapshot.WorkID): now.UTC().Format("2006-01-02T15:04:05Z"),
 	}
 	if len(jobs) != len(want) {
 		t.Fatalf("queued %v, want %v", jobs, want)

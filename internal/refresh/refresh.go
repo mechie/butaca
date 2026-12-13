@@ -72,11 +72,12 @@ func (r *Refresher) source(id string) provider.Source {
 // Handlers returns the job handlers to register with a jobs.Runner.
 func (r *Refresher) Handlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{
-		KindRefresh: r.refresh,
-		KindCover:   r.cover,
-		KindWalk:    r.walk,
-		KindLinks:   r.links,
-		KindSeries:  r.syncSeries,
+		KindRefresh:  r.refresh,
+		KindCover:    r.cover,
+		KindWalk:     r.walk,
+		KindLinks:    r.links,
+		KindSeries:   r.syncSeries,
+		KindEpisodes: r.episodes,
 	}
 }
 
@@ -99,65 +100,72 @@ func (r *Refresher) QueueCover(ctx context.Context, workID int64, url, source st
 	return r.Queue.Enqueue(ctx, KindCover, workKey(workID), coverJob{workID, url, source}, r.now().Add(time.Minute))
 }
 
-// Schedule queues refreshes for works nearing their source's cap, drops
-// the data of works past it, and queues the day's sweep (sweep.go) and
-// linking run (links.go). Run it daily.
+// Schedule queues the day's sweep (sweep.go), linking run (links.go)
+// and anime moves, then refreshes works nearing their source's cap and
+// drops the data of those past it. Each step runs even if another
+// failed. Run it daily.
 func (r *Refresher) Schedule(ctx context.Context) error {
-	if err := r.sweep(ctx); err != nil {
-		return err
-	}
+	errs := []error{r.sweep(ctx)}
 	if r.Wikidata != nil && r.available(r.Wikidata) {
-		if err := r.queueLinks(ctx, 0); err != nil {
-			return err
-		}
+		errs = append(errs, r.queueLinks(ctx, 0))
 	}
-	if err := r.queueAnimeMoves(ctx, 0); err != nil {
-		return err
-	}
+	errs = append(errs, r.queueAnimeMoves(ctx, 0))
 	now := r.now()
 	for src, maxAge := range r.MaxAge {
 		if maxAge <= 0 {
 			continue
 		}
-		lead := min(r.Lead, maxAge/2)
-		// Past the cap: drop. A refresh may still be queued; if it
-		// succeeds later the data comes back.
-		expired, err := r.Shared.ProviderWorks(ctx, src, now.Add(-maxAge))
-		if err != nil {
-			return err
+		n, err := r.Shared.DropExpiredSeasons(ctx, src, now.Add(-maxAge))
+		if n > 0 {
+			r.Log.Warn("refresh: dropped seasons' provider data past its age limit", "source", src, "seasons", n)
 		}
-		for _, w := range expired {
-			if err := r.drop(ctx, w); err != nil {
-				return err
-			}
-			r.Log.Warn("refresh: dropped provider data past its age limit", "source", src, "work", w.ID)
-		}
-		stale, err := r.Shared.ProviderWorks(ctx, src, now.Add(-(maxAge - lead)))
-		if err != nil {
-			return err
-		}
-		if r.source(src) == nil {
-			if len(stale) > 0 {
-				r.Log.Warn("refresh: provider not configured; its data will be dropped at the age limit", "source", src, "works", len(stale))
-			}
+		errs = append(errs, err, r.expire(ctx, src, maxAge, now))
+	}
+	return errors.Join(errs...)
+}
+
+// expire queues refreshes for src's works nearing maxAge and drops the
+// data of those past it.
+func (r *Refresher) expire(ctx context.Context, src string, maxAge time.Duration, now time.Time) error {
+	lead := min(r.Lead, maxAge/2)
+	// Past the cap: drop, then fetch again with the rest.
+	expired, err := r.Shared.ExpiredWorks(ctx, src, now.Add(-maxAge))
+	if err != nil {
+		return err
+	}
+	for _, w := range expired {
+		if err := r.drop(ctx, w, src, now.Add(-maxAge)); errors.Is(err, store.ErrNotFound) {
 			continue
+		} else if err != nil {
+			return err
 		}
-		// Spread them out a little rather than all at once.
-		for i, w := range stale {
-			at := now.Add(time.Duration(i) * 10 * time.Second)
-			if err := r.Queue.Enqueue(ctx, KindRefresh, workKey(w.ID), refreshJob{w.ID, src}, at); err != nil {
-				return err
-			}
-		}
+		r.Log.Warn("refresh: dropped provider data past its age limit", "source", src, "work", w.ID)
+	}
+	stale, err := r.Shared.ProviderWorks(ctx, src, now.Add(-(maxAge - lead)))
+	if err != nil {
+		return err
+	}
+	if r.source(src) == nil {
 		if len(stale) > 0 {
-			r.Log.Info("refresh: queued", "source", src, "works", len(stale))
+			r.Log.Warn("refresh: provider not configured; its works aren't refreshed, and their data is dropped at the age limit", "source", src, "works", len(stale))
 		}
+		return nil
+	}
+	// Spread them out a little rather than all at once.
+	for i, w := range stale {
+		at := now.Add(time.Duration(i) * 10 * time.Second)
+		if err := r.Queue.Enqueue(ctx, KindRefresh, workKey(w.ID), refreshJob{w.ID, src}, at); err != nil {
+			return err
+		}
+	}
+	if len(stale) > 0 {
+		r.Log.Info("refresh: queued", "source", src, "works", len(stale))
 	}
 	return nil
 }
 
-func (r *Refresher) drop(ctx context.Context, w store.WorkRef) error {
-	if err := r.Shared.DropProviderData(ctx, w.ID); err != nil {
+func (r *Refresher) drop(ctx context.Context, w store.WorkRef, source string, cutoff time.Time) error {
+	if err := r.Shared.DropProviderData(ctx, w.ID, source, cutoff); err != nil {
 		return err
 	}
 	if w.Cover != "" && r.Covers != nil {
@@ -182,11 +190,16 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
+	asked := r.now()
 	fetched, err := src.Fetch(provider.Fresh(ctx), w.Type, w.SourceID)
 	if errors.Is(err, provider.ErrNotFound) {
-		// The provider deleted it. Under a cap, the data has to go.
+		// The provider deleted it. Under a cap, what it sent before has
+		// to go; a refresh that landed meanwhile stays.
 		if r.MaxAge[j.Source] > 0 {
-			return r.drop(ctx, w)
+			if err := r.drop(ctx, w, j.Source, asked); !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			return nil
 		}
 		return jobs.Permanent(err)
 	}
@@ -195,6 +208,11 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	}
 	if err := r.Shared.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
 		return err
+	}
+	if j.Source == "tmdb" && w.Type == "show" {
+		if err := r.QueueEpisodes(ctx, w.ID); err != nil {
+			return err
+		}
 	}
 	// A cover dropped at the cap (or never fetched) comes back.
 	if w.Cover == "" && fetched.CoverURL != "" && r.Covers != nil {

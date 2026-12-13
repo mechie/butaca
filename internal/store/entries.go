@@ -31,6 +31,7 @@ type Work struct {
 	// LocalTitle is the title in the viewer's language (works.titles), ""
 	// when there is none. Title stays the canonical one: edit forms show it.
 	LocalTitle string
+	Length     Length
 }
 
 // Shown is the title the viewer sees: LocalTitle, else Title.
@@ -164,7 +165,7 @@ func entrySelect(ctx context.Context) string {
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),
 	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(` + localTitle(ctx, "w") + `, ''), coalesce(w.release_date, ''),
 	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, ''), w.external_ids,
-	coalesce(w.links, '{}')
+	coalesce(w.links, '{}'), ` + lengthCols("w") + `
 	FROM library_entries e JOIN works w ON w.id = e.work_id`
 }
 
@@ -173,7 +174,8 @@ func scanEntry(r scanner) (Entry, error) {
 	var date, ids, links string
 	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.Notes, &e.AddedAt, &e.DeletedAt,
 		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &e.Work.LocalTitle, &date,
-		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids, &links)
+		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids, &links,
+		&e.Work.Length.Minutes, &e.Work.Length.Episodes, &e.Work.Length.Aired)
 	e.Work.ReleaseDate = fuzzy.Date(date)
 	if err == nil {
 		err = json.Unmarshal([]byte(ids), &e.Work.ExternalIDs)
@@ -230,11 +232,12 @@ func (s *Store) seasons(ctx context.Context, showID int64) ([]Work, error) {
 	return queryList(ctx, s.DB, func(r scanner) (Work, error) {
 		var w Work
 		var date string
-		err := r.Scan(&w.ID, &w.Type, &w.Title, &w.OriginalTitle, &date, &w.ParentID, &w.SortIndex, &w.IsCustom, &w.Unreleased, &w.CoverPath)
+		err := r.Scan(&w.ID, &w.Type, &w.Title, &w.OriginalTitle, &date, &w.ParentID, &w.SortIndex, &w.IsCustom, &w.Unreleased, &w.CoverPath,
+			&w.Length.Minutes, &w.Length.Episodes, &w.Length.Aired)
 		w.ReleaseDate = fuzzy.Date(date)
 		return w, err
 	}, `SELECT id, type, title, coalesce(original_title, ''), coalesce(release_date, ''),
-		parent_id, coalesce(sort_index, 0), is_custom, `+unreleasedSQL("se")+`, coalesce(cover_path, '')
+		parent_id, coalesce(sort_index, 0), is_custom, `+unreleasedSQL("se")+`, coalesce(cover_path, ''), `+lengthCols("se")+`
 		FROM works se WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, showID)
 }
 
