@@ -508,6 +508,27 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	if m, _ := s5.store.Match(ctx, s5.user, sg.ID); m.Status != store.MatchReview || m.Proposal == nil || len(m.Proposal.Seasons) == 0 || m.Proposal.Error != "" {
 		t.Errorf("after a retried walk %+v, proposal %+v", m, m.Proposal)
 	}
+
+	// So is the user's pick on a match in review whose acceptance failed.
+	s6 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil))
+	if _, err := s6.m.QueueAll(ctx, s6.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s6.byTitle(t)["show:star-garden"]
+	if err := s6.store.SetMatchReview(ctx, s6.user, sg.ID, sg.Candidates, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s6.m.PickAnimeShow(ctx, s6.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	saved.Error = ""
+	if err := s6.store.SetAnimeProposal(ctx, s6.user, sg.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	s6.runAll(t)
+	if m, _ := s6.store.Match(ctx, s6.user, sg.ID); m.Status != store.MatchAccepted {
+		t.Errorf("after a retried acceptance %+v", m)
+	}
 }
 
 func TestAnimeMergesIntoCatalog(t *testing.T) {

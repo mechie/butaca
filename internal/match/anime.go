@@ -305,8 +305,10 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 	if p == nil || p.Seed != j.Seed {
 		return nil // another entry was picked
 	}
-	if len(p.Chain) > 0 && mt.Status != store.MatchPending {
-		return nil // walked already (one still pending lost its outcome: walked again)
+	// A walk saved before its outcome (left pending, or the user's pick
+	// with no seasons left unaccepted) is walked again.
+	if len(p.Chain) > 0 && mt.Status != store.MatchPending && (p.By != "user" || len(p.Seasons) > 0 || p.Error != "") {
+		return nil // walked already
 	}
 	auto := p.By == "auto"
 	switch {
