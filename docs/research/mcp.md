@@ -191,7 +191,7 @@ scope is fixed: to change it, the user reconnects (or makes a new token)
 and revokes the old one. `tools/list` shows a read-only grant only the
 read tools.
 
-**Tools** (`internal/web/assist.go`: they add works as Add does, through
+**Tools** (`internal/web/assist*.go`: they add works as Add does, through
 the app's providers, matcher and refresher). Each finds what it acts on
 by id, or by title (and season number), and refuses an ambiguous title,
 listing the candidates with the ids to retry with; companions must be

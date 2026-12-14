@@ -50,7 +50,7 @@ What isn't in the code:
 
 An assistant connected with write access (`mcp.md`, "Writes") spends the
 same clients as the app, so each connection has its own budget
-(`internal/web/assist.go`):
+(`internal/web/assist_budgets.go`):
 
 - **Provider lookups: 10 a minute, 200 a day.** A `find_work` searches
   every provider of a type at once and an `add_work` fetches one work:

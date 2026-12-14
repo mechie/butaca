@@ -75,6 +75,10 @@ func TestWriteConnection(t *testing.T) {
 	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Northbound","with":["Casey","s"]}`); !strings.Contains(out, "not people in the library: Casey.") || !strings.Contains(out, "Jordan") {
 		t.Errorf("unknown companion: %s", out)
 	}
+	// A field the tool doesn't take is refused, not ignored.
+	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Northbound","score":7}`); !strings.Contains(out, "invalid arguments") {
+		t.Errorf("start_pass with a score: %s", out)
+	}
 	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Nowhere To Be Found"}`); !strings.Contains(out, "no entry titled") {
 		t.Errorf("unknown title: %s", out)
 	}
