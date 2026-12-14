@@ -117,9 +117,10 @@ func (s *Store) SetMatchCandidates(ctx context.Context, userID, matchID int64, c
 
 // SetAnimeProposal stores an anime show's proposal on an open match. A
 // proposal without a chain (an entry just picked, its walk queued)
-// replaces any other; one with a chain or an error (the walk's result)
-// only fills in the proposal for the same entry, so a walk that finishes
-// after the user picked another entry changes nothing (ErrNotFound).
+// replaces any other but the user's pick, which only the user replaces;
+// one with a chain or an error (the walk's result) only fills in the
+// proposal for the same entry, so a walk that finishes after the user
+// picked another entry changes nothing (ErrNotFound).
 func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p AnimeProposal) error {
 	if p.Seed == 0 {
 		return errors.New("anime proposal without an entry")
@@ -131,7 +132,8 @@ func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p A
 	walked := len(p.Chain) > 0 || p.Error != ""
 	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')
-		AND (NOT ? OR proposal ->> '$.seed' = ?)`, string(b), userID, matchID, walked, p.Seed))
+		AND (NOT ? OR proposal ->> '$.seed' = ?)
+		AND (? = 'user' OR proposal IS NULL OR proposal ->> '$.by' IS NOT 'user')`, string(b), userID, matchID, walked, p.Seed, p.By))
 }
 
 // AcceptAnimeMatch makes the match's custom show the AniList show of

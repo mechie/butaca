@@ -1,6 +1,7 @@
 package match
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -380,6 +381,57 @@ func TestAnimePickInReview(t *testing.T) {
 	s2.runAll(t)
 	if m, _ := s2.store.Match(ctx, s2.user, x.ID); m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.Error != NotFound {
 		t.Errorf("lost entry %+v", m.Proposal)
+	}
+}
+
+// A show the user picked an entry for while its matching was still
+// queued keeps the pick: matching it again doesn't replace it.
+func TestAnimePickBeatsMatching(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	sg := s.byTitle(t)["show:star-garden"]
+	if sg.Status != store.MatchPending {
+		t.Fatalf("Star Garden %+v", sg)
+	}
+	if err := s.m.PickAnimeShow(ctx, s.user, sg.ID, "9102", 0.8); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	m, _ := s.store.Match(ctx, s.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Seed != 9102 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after matching %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// The user picks the entry whose automatic walk is running: that
+	// walk's result is the user's pick's.
+	s2 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s2.m.QueueAll(ctx, s2.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s2.byTitle(t)["show:star-garden"]
+	if err := s2.m.propose(ctx, s2.user, sg.ID, "9101", 1, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	running, _ := s2.store.Match(ctx, s2.user, sg.ID)
+	if err := s2.m.PickAnimeShow(ctx, s2.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := s2.al.Walk(ctx, 9101)
+	chain, _ := json.Marshal(ch)
+	walked := *running.Proposal
+	walked.Chain, walked.Sure = chain, true
+	keep, _ := s2.store.KeepSeasons(ctx, s2.user, sg.ID)
+	walked.Seasons, _ = MapSeasons(running.Title, keep, ch)
+	if err := s2.m.proposed(ctx, s2.user, running, walked); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = s2.store.Match(ctx, s2.user, sg.ID)
+	if m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.9 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after the running walk %+v, proposal %+v", m, m.Proposal)
 	}
 }
 

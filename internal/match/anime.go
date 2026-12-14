@@ -343,13 +343,29 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 
 // proposed stores a walked proposal and accepts it when nothing is left
 // to decide: the matching job's own pick if it's sure, the user's if the
-// show has no seasons to map. The job's other picks go to review.
+// show has no seasons to map. Others go to review (a pending match the
+// user picked an entry for, too). The job's walk of an entry the user
+// picked while it ran is the user's.
 func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p store.AnimeProposal) error {
 	if err := m.Store.SetAnimeProposal(ctx, userID, mt.ID, p); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+		if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if p.By != "auto" {
 			return nil // dealt with meanwhile
 		}
-		return err
+		now, err := m.Store.Match(ctx, userID, mt.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if now.Proposal == nil || now.Proposal.By != "user" || now.Proposal.Seed != p.Seed || len(now.Proposal.Chain) > 0 {
+			return nil
+		}
+		p.By, p.Score = "user", now.Proposal.Score
+		return m.proposed(ctx, userID, now, p)
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
 		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
@@ -359,9 +375,6 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 		if !errors.Is(err, store.ErrWouldMerge) {
 			return err
 		}
-	}
-	if p.By != "auto" {
-		return nil
 	}
 	return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
 }
