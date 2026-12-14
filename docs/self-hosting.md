@@ -9,6 +9,8 @@ For a first install, see the [quickstart](quickstart.md).
 butaca serve                               run the app (applies pending migrations first)
 butaca sql QUERY                           run one read-only query and print the rows
 butaca mcp                                 serve the library read-only to an MCP client (MCP over stdio)
+butaca mcp grants [-all]                   list every user's remote MCP connections and tokens
+butaca mcp revoke ID                       end one of them
 butaca snapshot                            write a verified snapshot to the backup folder, prune old ones
 butaca restore FILE                        replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
@@ -155,15 +157,12 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    snapshot in, and copies back any backed-up covers that are missing.
    It refuses if `-wal`/`-shm` files exist, since that means the app is
    still running; after a crash, add `-force`.
-3. Start it again with `docker compose start butaca`, check that `docker
+3. A snapshot brings back the assistant connections it had, including
+   ones revoked since it was taken. List every user's with `docker
+   compose run --rm --no-deps butaca mcp grants`, and end each that
+   shouldn't be there with `... butaca mcp revoke ID`.
+4. Start it again with `docker compose start butaca`, check that `docker
    ps` shows it healthy, and open the app.
-
-A snapshot brings back the assistant connections it had, including
-ones revoked since it was taken. With remote MCP on, take
-`BUTACA_MCP_ADDR` out of the Compose file and start the app with
-`docker compose up -d butaca` instead (`start` keeps the old
-environment), revoke them again in Settings, then put it back and run
-`up -d` again.
 
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.
