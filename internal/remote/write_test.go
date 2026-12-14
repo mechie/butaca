@@ -15,8 +15,11 @@ func (e *env) connectWrite(login string) tokens {
 	}
 	verifier, challenge := pkce()
 	tk, w := e.exchange(e.clientID, e.consentWith(login, e.clientID, challenge, "", "write"), verifier)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"scope":"library:read library:write"`) {
+	if w.Code != http.StatusOK || tk.scope != "library:read library:write" {
 		e.t.Fatalf("token exchange: %d %s", w.Code, w.Body)
+	}
+	if tk, w = e.refresh(e.clientID, tk.refresh); w.Code != http.StatusOK || tk.scope != "library:read library:write" {
+		e.t.Fatalf("refresh: %d %s", w.Code, w.Body)
 	}
 	return tk
 }

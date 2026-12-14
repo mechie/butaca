@@ -233,7 +233,7 @@ func (e *env) consentWith(login, clientID, challenge, lifetime, access string) s
 	return loc.Query().Get("code")
 }
 
-type tokens struct{ access, refresh string }
+type tokens struct{ access, refresh, scope string }
 
 func (e *env) exchange(clientID, code, verifier string) (tokens, *httptest.ResponseRecorder) {
 	e.t.Helper()
@@ -259,10 +259,11 @@ func tokensOf(t *testing.T, w *httptest.ResponseRecorder) tokens {
 		t.Error("token response is cacheable")
 	}
 	m := decode(t, w)
-	if scope, _ := m["scope"].(string); m["token_type"] != "Bearer" || (scope != "library:read" && scope != "library:read library:write") {
+	if m["token_type"] != "Bearer" {
 		t.Errorf("token response: %v", m)
 	}
-	return tokens{m["access_token"].(string), m["refresh_token"].(string)}
+	scope, _ := m["scope"].(string)
+	return tokens{m["access_token"].(string), m["refresh_token"].(string), scope}
 }
 
 // connect runs the whole flow as login and returns its tokens.
@@ -279,7 +280,7 @@ func (e *env) connectFor(login, lifetime string) tokens {
 	}
 	verifier, challenge := pkce()
 	tk, w := e.exchange(e.clientID, e.consentFor(login, e.clientID, challenge, lifetime), verifier)
-	if w.Code != http.StatusOK {
+	if w.Code != http.StatusOK || tk.scope != "library:read" {
 		e.t.Fatalf("token exchange: %d %s", w.Code, w.Body)
 	}
 	return tk
@@ -457,7 +458,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 
 	// Refresh tokens rotate; the old one coming back ends the grant.
 	a2, w := e.refresh(e.clientID, a.refresh)
-	if w.Code != http.StatusOK || a2.refresh == a.refresh {
+	if w.Code != http.StatusOK || a2.refresh == a.refresh || a2.scope != "library:read" {
 		t.Fatalf("refresh: %d %s", w.Code, w.Body)
 	}
 	if text, _ := e.callTool(a2.access, "backlog", `{}`); !strings.Contains(text, "Quiet Valley") {

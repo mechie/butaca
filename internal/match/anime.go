@@ -356,7 +356,9 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
-		return err
+		if !errors.Is(err, store.ErrWouldMerge) {
+			return err
+		}
 	}
 	if p.By != "auto" {
 		return nil

@@ -201,31 +201,39 @@ id. Dates default to today in UTC (the server knows no time zone).
 | --- | --- | --- |
 | `find_work` | searches the providers for works to add, marking those in the library | read-only, open world |
 | `add_work` | adds a work by provider ID or link, to the backlog or not; a work in the library returns its entry | idempotent, open world |
-| `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue; titles in the library are skipped; `dry_run` says what would happen | open world |
-| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done, or adds a done one | idempotent |
+| `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue, as does a sure one that would merge into an entry the user has (`KeepApart`: Undo couldn't take that back); titles in the library are skipped; `dry_run` says what would happen | open world |
+| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done (with no season named, whichever season's it is), or adds a done one; companions left out stay as they are | idempotent |
 | `delete_pass` | deletes a pass | destructive |
 | `drop_from_backlog` | takes an entry off the backlog; one with no passes goes to the Trash | destructive, idempotent |
 | `undo_action` | undoes an action of this connection's | destructive |
 
 **Recording** (`store.Record`). A write tool's call runs in one
-transaction, which every store method called with its context joins; it
-ends by inserting an `agent_actions` row: user, grant, tool, what it
+transaction, which every store method called with its context joins and
+which first checks the connection is still live, so a revoke stops a
+write that hasn't committed; it ends by inserting an `agent_actions` row: user, grant, tool, what it
 acted on, and the first and last `change_log` IDs the transaction wrote.
 A call that changed nothing leaves no row. Provider fetches happen before
 the transaction, never inside it. Entry history marks the changes inside
 an action's range with the connection's name. A write connection's row
 in Settings → Assistant connections links its activity: its actions,
 newest first, each with Undo (`store.UndoAction`): in one transaction,
-entries the action added go to the Trash (and their rows waiting in the
-review queue leave it), entries it trashed come back, and `UndoChanges`
-runs over the range for every other entry it touched. It's refused, as
-an entry's Undo is, when the user changed those fields since.
-`undo_action` does the same for the connection's own actions. A revoked
-connection's page is gone; its changes are still undone one by one from
-entries' history. `agent_actions` isn't audited (it is a log) and isn't
-exported.
+entries the action added go to the Trash (their matching stops: kept
+custom), entries it trashed come back, and `UndoChanges` runs over the
+range for every other entry it touched. It's refused, as an entry's Undo
+is, when the user changed those fields since, or a row the action added
+(a pass), or logged anything on an entry it added, or accepted a match
+that merged one. `undo_action` does the same for the connection's own
+actions, while the connection is live; the rows its undo writes are kept
+on the action, so entry history credits them to the connection too.
+A revoked or expired connection's page is gone, and its actions with
+it: what it added is deleted from the entry (to the Trash), what it
+trashed is restored from the Trash, and its edits are undone one by one
+from entries' history. `agent_actions` isn't audited (it is a log) and
+isn't exported.
 
-**Limits**, per grant, in memory like the read limits, on top of them:
+**Limits**, per grant, in memory like the read limits, on top of them (a
+request also runs at most 20 seconds once it has its slot, so no write
+commits after the reply's deadline):
 30 writes a minute and 500 a day; 10 provider lookups (`find_work`,
 `add_work`) a minute and 200 a day; 50 imported titles a minute and 200
 a day. The numbers and why: `providers.md`, "Assistants' budgets".

@@ -161,7 +161,7 @@ func (l *Library) NewRemoteServer(version string, writes []Tool) *Server {
 	if len(writes) > 0 {
 		access = "which this connection may also change"
 		more = `
-The other tools change it, each in one step the user can undo; each answers with what changed and its action id (undo_action takes it back).
+find_work looks works up at providers, to add one; it changes nothing. The other tools change it, each in one step the user can undo: a call that changed something answers with what and its action id (undo_action takes it back), one that changed nothing says so.
 Act only on what the user asked for. A tool that can't tell which entry, pass or person is meant lists the candidates: ask the user rather than guess.`
 	}
 	return &Server{

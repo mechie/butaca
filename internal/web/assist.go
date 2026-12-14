@@ -352,7 +352,7 @@ func (t *toolset) people(ctx context.Context, names []string) ([]string, error) 
 	var unknown []string
 	for _, n := range names {
 		if !slices.ContainsFunc(all, func(p store.PersonSummary) bool {
-			return strings.EqualFold(p.Name, n) || slices.ContainsFunc(p.Aliases, func(a string) bool { return strings.EqualFold(a, n) })
+			return asciiFold(p.Name) == asciiFold(n) || slices.Contains(p.Aliases, n)
 		}) {
 			unknown = append(unknown, n)
 		}
@@ -366,6 +366,17 @@ func (t *toolset) people(ctx context.Context, names []string) ([]string, error) 
 	}
 	return nil, fmt.Errorf("not people in the library: %s. Known: %s. The user adds people in Butaca",
 		strings.Join(unknown, ", "), strings.Join(known, ", "))
+}
+
+// asciiFold lowers ASCII letters only, as SQLite's NOCASE compares the
+// names a pass's people are resolved by.
+func asciiFold(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // date reads a date argument; "" is today.
@@ -503,11 +514,12 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 		return "", err
 	}
 	if added.Created && s.Refresh != nil {
-		if err := s.Refresh.AfterAdd(ctx, src.ID(), typ, added.WorkID); err != nil {
+		if err := s.Refresh.AfterAdd(context.WithoutCancel(ctx), src.ID(), typ, added.WorkID); err != nil {
 			s.Log.Error("queueing work's follow-up", "work", added.WorkID, "err", err)
 		}
 		if work.CoverURL != "" {
-			if err := s.Refresh.QueueCover(ctx, added.WorkID, work.CoverURL, work.Source); err != nil {
+			// Added: queued even if the call has ended meanwhile.
+			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL, work.Source); err != nil {
 				s.Log.Error("queueing cover", "work", added.WorkID, "err", err)
 			}
 		}
@@ -558,20 +570,23 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 	}
 	var todo []item
 	var b strings.Builder
-	have := map[string][]store.Entry{}
+	have := map[string]shelf{}
 	for i, it := range args.Items {
 		title := strings.TrimSpace(it.Title)
 		if title == "" || !slices.Contains(store.MatchTypes, it.Type) {
 			return "", fmt.Errorf("item %d: give a title and one of these types: %s", i+1, strings.Join(store.MatchTypes, ", "))
+		}
+		if it.Year != 0 && (it.Year < 1000 || it.Year > 2999) {
+			return "", fmt.Errorf("item %d: year %d isn't a year", i+1, it.Year)
 		}
 		if _, ok := have[it.Type]; !ok {
 			es, err := s.store.EntriesOfType(ctx, u, it.Type)
 			if err != nil {
 				return "", err
 			}
-			have[it.Type] = es
+			have[it.Type] = newShelf(es)
 		}
-		if e := sameWork(have[it.Type], title, it.Year); e != nil {
+		if e := have[it.Type].same(title, it.Year); e != nil {
 			if e.ID == 0 {
 				fmt.Fprintf(&b, "skipped %s: listed twice\n", title)
 			} else {
@@ -584,8 +599,8 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 			release = fuzzy.Date(fmt.Sprintf("%04d", it.Year))
 		}
 		// Listed: a later item like it is skipped too.
-		have[it.Type] = append(have[it.Type], store.Entry{Work: store.Work{Title: title, ReleaseDate: release}})
-		h := store.ImportHints{Year: it.Year, Creator: strings.TrimSpace(it.Creator)}
+		have[it.Type].add(store.Entry{Work: store.Work{Title: title, ReleaseDate: release}})
+		h := store.ImportHints{Year: it.Year, Creator: strings.TrimSpace(it.Creator), KeepApart: true}
 		if l := strings.TrimSpace(it.Link); l != "" {
 			h.Links = []string{l}
 		}
@@ -608,7 +623,7 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 	}
 	var raced strings.Builder
 	out, err := t.record(ctx, "import_works", func(ctx context.Context) (string, error) {
-		now := map[string][]store.Entry{}
+		now := map[string]shelf{}
 		for _, it := range todo {
 			// Checked again in the write: another call may have added it.
 			if _, ok := now[it.n.Type]; !ok {
@@ -616,9 +631,9 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 				if err != nil {
 					return "", err
 				}
-				now[it.n.Type] = es
+				now[it.n.Type] = newShelf(es)
 			}
-			if e := sameWork(now[it.n.Type], it.n.Title, it.hints.Year); e != nil {
+			if e := now[it.n.Type].same(it.n.Title, it.hints.Year); e != nil {
 				fmt.Fprintf(&raced, "skipped %s: in the library as entry %s (%s)\n", it.n.Title, s.IDs.Encode(e.ID), e.Work.Shown())
 				continue
 			}
@@ -657,16 +672,34 @@ func (t *toolset) queuePending(ctx context.Context) bool {
 	return true
 }
 
-// sameWork is an entry with the title (sameTitle), its year (if both
-// have one) at most a year apart. Exact, not similar: a sequel's title
-// differs by a number.
-func sameWork(entries []store.Entry, title string, year int) *store.Entry {
-	for i := range entries {
-		e := &entries[i]
-		if y := e.Work.ReleaseDate.Year(); year != 0 && y != 0 && (y-year > 1 || year-y > 1) {
-			continue
+// shelf is a type's entries by folded title (titles.Fold), to find one
+// that's the same work as a title fast.
+type shelf map[string][]*store.Entry
+
+func newShelf(es []store.Entry) shelf {
+	s := shelf{}
+	for i := range es {
+		s.add(es[i])
+	}
+	return s
+}
+
+func (s shelf) add(e store.Entry) {
+	seen := map[string]bool{}
+	for _, t := range []string{e.Work.Title, e.Work.OriginalTitle, e.Work.LocalTitle} {
+		if f := titles.Fold(t); t != "" && !seen[f] {
+			seen[f] = true
+			s[f] = append(s[f], &e)
 		}
-		if sameTitle(*e, title) {
+	}
+}
+
+// same is an entry with the title (as sameTitle compares), its year (if
+// both have one) at most a year apart. Exact, not similar: a sequel's
+// title differs by a number.
+func (s shelf) same(title string, year int) *store.Entry {
+	for _, e := range s[titles.Fold(title)] {
+		if y := e.Work.ReleaseDate.Year(); year == 0 || y == 0 || (y-year <= 1 && year-y <= 1) {
 			return e
 		}
 	}
@@ -764,18 +797,34 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 		if err != nil {
 			return "", err
 		}
+		isOpen := func(p store.Pass) bool { return p.Status == "in_progress" || p.Status == "paused" }
 		season := seasonID
-		if passID != 0 && args.Season == 0 {
+		var open []store.Pass
+		switch {
+		case args.Season != 0:
+		case passID != 0:
 			// The pass says which season.
 			if i := slices.IndexFunc(passes, func(p store.Pass) bool { return p.ID == passID }); i >= 0 {
 				season = passes[i].SeasonID
 			}
+		default:
+			// No season named: the pass in progress, whichever season.
+			for _, p := range passes {
+				if isOpen(p) {
+					open = append(open, p)
+				}
+			}
+			if len(open) == 1 {
+				season = open[0].SeasonID
+			}
 		}
 		retry := func(p store.Pass) bool { return p.SeasonID == season && p.Status == "done" && p.Finished == finished }
-		var open []store.Pass
-		for _, p := range passes {
-			if p.SeasonID == season && (p.Status == "in_progress" || p.Status == "paused") {
-				open = append(open, p)
+		if len(open) <= 1 {
+			open = nil
+			for _, p := range passes {
+				if p.SeasonID == season && isOpen(p) {
+					open = append(open, p)
+				}
 			}
 		}
 		if passID != 0 {
@@ -785,7 +834,7 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 				return "", errors.New("that pass isn't one of this entry's (and season's)")
 			case retry(passes[i]):
 				return "", nil
-			case passes[i].Status != "in_progress" && passes[i].Status != "paused":
+			case !isOpen(passes[i]):
 				return "", errors.New("that pass isn't in progress: edit_pass changes it")
 			}
 			open = []store.Pass{passes[i]}
@@ -814,9 +863,7 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 		if args.Notes != "" {
 			in.Notes = args.Notes
 		}
-		if args.With != nil {
-			in.Companions = with
-		}
+		in.Companions, in.KeepCompanions = with, args.With == nil
 		return e.Work.Shown(), t.st().UpdatePass(ctx, t.g.UserID, open[0].ID, in)
 	})
 }
@@ -893,9 +940,7 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 		if args.Score != nil {
 			in.Score = *args.Score
 		}
-		if with != nil {
-			in.Companions = with
-		}
+		in.Companions, in.KeepCompanions = with, with == nil
 		return e.Work.Shown(), t.st().UpdatePass(ctx, t.g.UserID, p.ID, in)
 	})
 }

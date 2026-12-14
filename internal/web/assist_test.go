@@ -122,6 +122,22 @@ func TestAssistantTools(t *testing.T) {
 		t.Error("finished another season's pass")
 	}
 
+	// No season named: the pass in progress, whichever season; no whole-show pass.
+	ok("start_pass", `{"title":"Paper Moons","season":2,"date":"2026-12-01"}`, "Started Paper Moons")
+	ok("finish_pass", `{"title":"Paper Moons","date":"2026-12-05"}`, "Finished Paper Moons", "Status: In progress → Done")
+	var whole int
+	d.QueryRow(`SELECT count(*) FROM passes WHERE season_work_id IS NULL AND deleted_at IS NULL
+		AND entry_id = (SELECT entry_id FROM passes WHERE id = ?)`, pass).Scan(&whole)
+	if whole != 0 {
+		t.Errorf("%d whole-show passes", whole)
+	}
+
+	// A title too short to search is still found when it's the same.
+	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "It", Backlog: true}); err != nil {
+		t.Fatal(err)
+	}
+	ok("drop_from_backlog", `{"title":"it"}`, "Took It off the backlog")
+
 	// An entry with logged activity stays in the library when dropped.
 	quiet, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "Quiet Harbour", Backlog: true})
 	if err != nil {
@@ -150,7 +166,7 @@ func TestAssistantTools(t *testing.T) {
 	for _, a := range actions {
 		tools2 = append(tools2, a.Tool)
 	}
-	if got := strings.Join(tools2, " "); got != "drop_from_backlog finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+	if got := strings.Join(tools2, " "); got != "drop_from_backlog drop_from_backlog finish_pass start_pass finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
 	}
 }

@@ -10,6 +10,7 @@
 package remote
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
@@ -28,14 +29,19 @@ type Limits struct {
 	UserConcurrency int           // MCP requests at once per user
 	Concurrency     int           // MCP requests at once overall
 	Wait            time.Duration // how long a request waits for a free slot
-	Token           int           // token and revocation requests a minute, overall
-	Register        int           // registrations an hour, overall
-	FailedAuth      int           // refused MCP requests a minute, overall, before 429s
+	// Run is how long a request runs once it has its slot, a batch's
+	// calls together: what's past it doesn't start, and a write in it
+	// doesn't commit. Wait and Run stay under the server's WriteTimeout,
+	// so no change commits after the reply can't be sent. 0: no limit.
+	Run        time.Duration
+	Token      int // token and revocation requests a minute, overall
+	Register   int // registrations an hour, overall
+	FailedAuth int // refused MCP requests a minute, overall, before 429s
 }
 
 // DefaultLimits are the design's numbers.
 var DefaultLimits = Limits{
-	PerGrant: 60, PerUser: 120, UserConcurrency: 1, Concurrency: 2, Wait: 15 * time.Second,
+	PerGrant: 60, PerUser: 120, UserConcurrency: 1, Concurrency: 2, Wait: 15 * time.Second, Run: 20 * time.Second,
 	Token: 60, Register: 10, FailedAuth: 120,
 }
 
@@ -159,6 +165,11 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	if h.Limits.Run > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), h.Limits.Run)
+		defer cancel()
+		r = r.WithContext(ctx)
+	}
 	lib := &mcp.Library{DB: h.DB, IDs: h.IDs, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
 	var writes []mcp.Tool
 	if g.Write && h.WriteTools != nil {

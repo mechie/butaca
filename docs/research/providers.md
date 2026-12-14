@@ -57,7 +57,7 @@ same clients as the app, so each connection has its own budget
   one or two requests each. Ten a minute is half of AniList's 20, the
   tightest budget a film or show search touches, so the app's own
   searches still get through.
-- **Imported titles: 50 a call, 200 a day.** Each becomes a matching job,
+- **Imported titles: 50 a call, 50 a minute, 200 a day.** Each becomes a matching job,
   paced by the providers' clients like an import's; 200 is a few minutes
   of TMDB matching and an hour of AniList's.
 - **Writes: 30 a minute, 500 a day**, database only: a cap on an agent

@@ -153,6 +153,59 @@ func TestRecordAndUndoAction(t *testing.T) {
 		t.Errorf("undoing an add the user put on the backlog since: %v", err)
 	}
 
+	// A pass it added and the user edited since stays.
+	var logged int64
+	logID := must[int64](t)(s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) {
+		var err error
+		logged, err = s.AddPass(ctx, u, e, PassInput{Status: "in_progress"})
+		return "Seaweed", err
+	}))
+	check(t, s.UpdatePass(ctx, u, logged, PassInput{Status: "in_progress", Notes: "with snacks"}))
+	if err := s.UndoAction(ctx, u, logID, UndoneByUser); !errors.As(err, &verr) {
+		t.Errorf("undoing a start the user edited since: %v", err)
+	}
+
+	// An import's matching stops with it; its row stays, kept custom.
+	importID := must[int64](t)(s.Record(ctx, u, g, "import_works", func(ctx context.Context) (string, error) {
+		_, err := s.AddToMatch(ctx, u, NewEntry{Type: "movie", Title: "Tidewater"}, ImportHints{KeepApart: true})
+		return "", err
+	}))
+	check(t, s.UndoAction(ctx, u, importID, UndoneByUser))
+	var status string
+	if err := s.DB.QueryRowContext(ctx, `SELECT m.status FROM matches m JOIN works w ON w.id = m.work_id WHERE w.title = 'Tidewater'`).Scan(&status); err != nil || status != "kept_custom" {
+		t.Errorf("import's match after undo: %q, %v", status, err)
+	}
+
+	// What the assistant's undo writes is credited to it too.
+	againID := must[int64](t)(s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) {
+		_, err := s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-12"})
+		return "Seaweed", err
+	}))
+	check(t, s.UndoAction(ctx, u, againID, UndoneByAssistant))
+	var undoLast int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT coalesce(undo_last, 0) FROM agent_actions WHERE id = ?`, againID).Scan(&undoLast); err != nil || undoLast == 0 {
+		t.Fatalf("assistant's undo not recorded: %v", err)
+	}
+	if got := must[[]ActionBy](t)(s.ActionsBetween(ctx, u, undoLast, undoLast)); len(got) != 1 || got[0].Name != "Pocket Assistant" {
+		t.Errorf("assistant's undo credited to %+v", got)
+	}
+
+	// A revoked connection writes nothing more, its undo included.
+	lastID := must[int64](t)(s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) {
+		_, err := s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-11"})
+		return "Seaweed", err
+	}))
+	if _, err := s.DB.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = '2026-12-14T00:00:00Z', revoked_by = 'user' WHERE id = ?`, g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) { return "", nil }); !errors.Is(err, ErrGrantEnded) {
+		t.Errorf("revoked connection's write: %v", err)
+	}
+	if err := s.UndoAction(ctx, u, lastID, UndoneByAssistant); !errors.Is(err, ErrGrantEnded) {
+		t.Errorf("revoked connection's undo: %v", err)
+	}
+	check(t, s.UndoAction(ctx, u, lastID, UndoneByUser))
+
 	// Another user's actions are not found.
 	other := user(t, s, "sam@example.com")
 	if _, err := s.Action(ctx, other, editID); !errors.Is(err, ErrNotFound) {
@@ -160,5 +213,18 @@ func TestRecordAndUndoAction(t *testing.T) {
 	}
 	if err := s.UndoAction(ctx, other, editID, UndoneByUser); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user's undo: %v", err)
+	}
+}
+
+func TestEditKeepsCompanions(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Low Tide"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Companions: []string{"Sam"}}))
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Notes: "again", KeepCompanions: true}))
+	if got := must[Pass](t)(s.Pass(ctx, u, p)); len(got.Companions) != 1 || got.Companions[0].Name != "Sam" || got.Notes != "again" {
+		t.Errorf("pass after a notes edit: %+v", got)
 	}
 }

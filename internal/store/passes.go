@@ -73,6 +73,9 @@ type PassInput struct {
 	City       string
 	Performers string
 	Companions []string
+	// KeepCompanions leaves the pass's people as they are; Companions
+	// is then unused (an edit that doesn't name them).
+	KeepCompanions bool
 }
 
 // detailsPatch is a JSON merge patch for passes.details: set fields are
@@ -211,6 +214,9 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat),
 			in.detailsPatch(), id); err != nil {
 			return err
+		}
+		if in.KeepCompanions {
+			return nil
 		}
 		return setCompanions(ctx, tx, userID, id, in.Companions)
 	})

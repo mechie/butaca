@@ -17,7 +17,8 @@ import (
 // the viewer's language), and asks no provider.
 func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, limit int) ([]Entry, error) {
 	q := [2]string{titles.Fold(title), titles.Plain(title)}
-	if len([]rune(q[1])) < 3 {
+	short := len([]rune(q[1])) < 3 // only the same title, then
+	if q[1] == "" {
 		return nil, nil
 	}
 	entries, err := queryList(ctx, s.q(ctx), scanEntry, entrySelect(ctx)+`
@@ -37,7 +38,7 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 				best = r
 			}
 		}
-		if best >= 0 {
+		if best == 0 || best > 0 && !short {
 			hits = append(hits, hit{e, best})
 		}
 	}

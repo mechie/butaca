@@ -156,14 +156,14 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		return res, applied, err
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		var workID int64
+		var workID, entryID int64
 		var typ string
-		var moving bool
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, `+movingSQL+` FROM matches m
+		var moving, keepApart bool
+		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, open).Scan(&workID, &typ, &moving)
+			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving, &keepApart)
 		if err != nil {
 			return notFound(err)
 		}
@@ -205,6 +205,9 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		}
 		// A show of the chain already in the catalog wins over this one.
 		if applied, err = applyAnimeChain(ctx, tx, workID, ch, false); err != nil {
+			return err
+		}
+		if err := keptApart(ctx, tx, by, keepApart, entryID); err != nil {
 			return err
 		}
 		res.WorkID = applied.ShowID

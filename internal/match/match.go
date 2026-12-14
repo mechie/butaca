@@ -228,10 +228,11 @@ func (m *Matcher) decide(ctx context.Context, userID int64, mt store.Match, cand
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // dealt with meanwhile
 		}
-		if !errors.Is(err, provider.ErrNotFound) {
+		if !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, store.ErrWouldMerge) {
 			return err
 		}
-		// The provider lost it between search and fetch: review.
+		// The provider lost it between search and fetch, or it would
+		// merge an import kept apart: review.
 	}
 	if len(cands) > keepCandidates {
 		cands = cands[:keepCandidates]

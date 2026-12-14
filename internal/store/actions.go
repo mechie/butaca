@@ -36,6 +36,9 @@ const (
 	UndoneByAssistant = "assistant"
 )
 
+// ErrGrantEnded is a write by a connection revoked or expired meanwhile.
+var ErrGrantEnded = errors.New("the connection was revoked or has expired")
+
 // Record runs fn in one transaction for the assistant behind grant: every
 // Store and Shared method called with fn's context joins it. If fn
 // changed anything, the action is recorded with the subject fn returns,
@@ -45,6 +48,10 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 	fn func(ctx context.Context) (subject string, err error)) (int64, error) {
 	var id int64
 	err := withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
+		// Checked in the write: a revoke before it commits stops it.
+		if err := grantLive(ctx, tx, userID, grantID); err != nil {
+			return err
+		}
 		var before int64
 		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&before); err != nil {
 			return err
@@ -71,6 +78,16 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 		return err
 	})
 	return id, err
+}
+
+func grantLive(ctx context.Context, tx *sql.Tx, userID, grantID int64) error {
+	var live bool
+	err := tx.QueryRowContext(ctx, `SELECT revoked_at IS NULL AND expires_at > `+nowSQL+` FROM oauth_grants
+		WHERE id = ? AND user_id = ?`, grantID, userID).Scan(&live)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !live {
+		return ErrGrantEnded
+	}
+	return err
 }
 
 const actionSelect = `SELECT id, grant_id, tool, subject, count, first_change, last_change, at,
@@ -142,11 +159,12 @@ func (s *Store) ActionEntries(ctx context.Context, userID int64, a Action) ([]Ac
 }
 
 // UndoAction undoes everything an action did, in one transaction: an
-// entry it added goes to the Trash (and its rows waiting in the review
-// queue leave it), one it trashed comes back, and its other changes are
-// undone as UndoChanges does. It's refused, as UndoChanges is, when the
-// user has changed those fields since, or logged anything on an entry it
-// added (a pass, a tag); an action undone already is ErrNotFound.
+// entry it added goes to the Trash (its matching stops: kept custom), one
+// it trashed comes back, and its other changes are undone as UndoChanges
+// does. It's refused, as UndoChanges is, when the user has changed those
+// fields since, a row it added, or logged anything on an entry it added
+// (a pass, a tag); an action undone already is ErrNotFound. Undone by the
+// assistant, its connection must still be live.
 func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) error {
 	if by != UndoneByUser && by != UndoneByAssistant {
 		return errors.New("undo action: who undoes it?")
@@ -158,6 +176,27 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 		}
 		if a.Undone() {
 			return ErrNotFound
+		}
+		if by == UndoneByAssistant {
+			if err := grantLive(ctx, tx, userID, a.GrantID); err != nil {
+				return err
+			}
+		}
+		// A row the action added that the user changed since (a pass's
+		// score) would go with it: refused.
+		var later int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > ? AND l.user_id = ?
+			AND l.table_name NOT IN ('library_entries', 'works')
+			AND EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN ? AND ? AND r.op = 'insert'
+				AND r.table_name = l.table_name AND r.row_id = l.row_id)`, a.Last, userID, a.First, a.Last).Scan(&later); err != nil {
+			return err
+		}
+		if later > 0 {
+			return invalid("undo", "error.undo_changed")
+		}
+		var start int64
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&start); err != nil {
+			return err
 		}
 		entries, err := s.ActionEntries(ctx, userID, a)
 		if err != nil {
@@ -174,6 +213,13 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				if merged {
 					return invalid("undo", "error.undo_changed")
 				}
+				// Its rows waiting for matching or review stop: kept as a
+				// custom work, as matches rows are never deleted.
+				if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
+					WHERE user_id = ? AND status IN ('pending', 'review', 'failed')
+					AND work_id = (SELECT work_id FROM library_entries WHERE id = ?)`, userID, e.EntryID); err != nil {
+					return err
+				}
 				if !e.Live {
 					continue
 				}
@@ -183,10 +229,6 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 					if err == nil {
 						err = invalid("undo", "error.undo_changed")
 					}
-					return err
-				}
-				if _, err := tx.ExecContext(ctx, `DELETE FROM matches WHERE user_id = ? AND status IN ('pending', 'review', 'failed')
-					AND work_id = (SELECT work_id FROM library_entries WHERE id = ?)`, userID, e.EntryID); err != nil {
 					return err
 				}
 				if err := s.TrashEntry(ctx, userID, e.EntryID); err != nil {
@@ -215,7 +257,14 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE agent_actions SET undone_at = `+nowSQL+`, undone_by = ? WHERE id = ?`, by, a.ID)
+		var first, last sql.NullInt64
+		if by == UndoneByAssistant {
+			if err := tx.QueryRowContext(ctx, `SELECT min(id), max(id) FROM change_log WHERE id > ?`, start).Scan(&first, &last); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE agent_actions SET undone_at = `+nowSQL+`, undone_by = ?, undo_first = ?, undo_last = ?
+			WHERE id = ?`, by, first, last, a.ID)
 		return err
 	})
 }
@@ -239,15 +288,18 @@ type ActionBy struct {
 	Name        string // the connection's or token's name
 }
 
-// ActionsBetween returns the user's actions with changes from from to
-// to, and the name of the assistant behind each: an entry's history
-// marks what assistants did.
+// ActionsBetween returns the ranges of the user's actions with changes
+// from from to to, and the name of the assistant behind each: an entry's
+// history marks what assistants did, undoing included.
 func (s *Store) ActionsBetween(ctx context.Context, userID, from, to int64) ([]ActionBy, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (ActionBy, error) {
 		var a ActionBy
 		return a, r.Scan(&a.First, &a.Last, &a.Name)
-	}, `SELECT a.first_change, a.last_change, coalesce(c.name, g.name, '')
-		FROM agent_actions a JOIN oauth_grants g ON g.id = a.grant_id LEFT JOIN oauth_clients c ON c.id = g.client_id
-		WHERE a.user_id = ? AND a.last_change >= ? AND a.first_change <= ?
-		ORDER BY a.first_change`, userID, from, to)
+	}, `WITH ranges (grant_id, first, last) AS (
+			SELECT grant_id, first_change, last_change FROM agent_actions WHERE user_id = :user
+			UNION ALL SELECT grant_id, undo_first, undo_last FROM agent_actions WHERE user_id = :user AND undo_first IS NOT NULL)
+		SELECT r.first, r.last, coalesce(c.name, g.name, '')
+		FROM ranges r JOIN oauth_grants g ON g.id = r.grant_id LEFT JOIN oauth_clients c ON c.id = g.client_id
+		WHERE r.last >= :from AND r.first <= :to
+		ORDER BY r.first`, sql.Named("user", userID), sql.Named("from", from), sql.Named("to", to))
 }

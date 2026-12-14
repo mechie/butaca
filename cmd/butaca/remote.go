@@ -63,7 +63,7 @@ func publicServer(auth *oauth.Server, ro *sql.DB, ids *pid.Codec, writes *web.As
 		Handler:           remote.Handler(remote.Config{OAuth: auth, DB: ro, IDs: ids, Version: version, Log: log, WriteTools: writeTools}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      40 * time.Second, // a call may wait 15 s for a slot, then run 10 s
+		WriteTimeout:      40 * time.Second, // a request may wait 15 s for a slot, then run 20 s (remote.Limits)
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),

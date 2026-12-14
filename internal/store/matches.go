@@ -48,8 +48,12 @@ type ImportHints struct {
 	SeriesIndex float64  `json:"series_index,omitempty"`
 	Links       []string `json:"links,omitempty"`
 	Uncertain   bool     `json:"uncertain,omitempty"`
-	Doubts      []string `json:"doubts,omitempty"`
-	Anime       bool     `json:"anime,omitempty"`
+	// KeepApart: a sure match that would merge the entry into one the
+	// user has goes to review instead (an assistant's import, kept
+	// undoable).
+	KeepApart bool     `json:"keep_apart,omitempty"`
+	Doubts    []string `json:"doubts,omitempty"`
+	Anime     bool     `json:"anime,omitempty"`
 	// SeasonTitles are seasons' own names (an arc), by Keep's number.
 	SeasonTitles map[int]string `json:"season_titles,omitempty"`
 	// FeedURL is a podcast's feed (AntennaPod), compared with search
@@ -277,6 +281,26 @@ type AcceptResult struct {
 	NeedsCover bool  // the work has no cover yet
 }
 
+// ErrWouldMerge is an automatic accept refused because it would merge a
+// KeepApart import into an entry the user has: it goes to review.
+var ErrWouldMerge = errors.New("the match would merge into an entry in the library")
+
+// keptApart refuses an automatic accept of a KeepApart match that merged
+// its entry (rolled back with the transaction).
+func keptApart(ctx context.Context, tx *sql.Tx, by string, keepApart bool, entryID int64) error {
+	if by != "auto" || !keepApart {
+		return nil
+	}
+	var merged bool
+	if err := tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, entryID).Scan(&merged); err != nil {
+		return err
+	}
+	if merged {
+		return ErrWouldMerge
+	}
+	return nil
+}
+
 // AcceptMatch makes the match's custom work the provider work w: it is
 // converted in place, or merged into the live provider work with the same
 // ID if there is one. A TMDB anime being moved (anime_move.go) is
@@ -303,12 +327,12 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var workID, entryID int64
 		var typ string
-		var moving bool
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+` FROM matches m
+		var moving, keepApart bool
+		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving)
+			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving, &keepApart)
 		if err != nil {
 			return notFound(err)
 		}
@@ -350,6 +374,9 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			if err := mergeWorks(ctx, tx, target, workID); err != nil {
 				return err
 			}
+		}
+		if err := keptApart(ctx, tx, by, keepApart, entryID); err != nil {
+			return err
 		}
 		if err := retitleCustomSeasons(ctx, tx, target); err != nil {
 			return err
