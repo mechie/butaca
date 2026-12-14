@@ -86,7 +86,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		},
 		{
 			Name: "add_work", Title: "Add a work",
-			Description: "Add a work to the library, by a link to its page (TMDB, IMDb, AniList, Goodreads…) or by source, type and id from find_work. " +
+			Description: "Add a work to the library, by a link to its page on TMDB, IMDb or AniList, or by source, type and id from find_work (which finds what other sites' links name). " +
 				"On the backlog unless backlog is false. A work already in the library isn't added again: its entry is returned, and put on the backlog if asked.",
 			InputSchema: object(map[string]any{
 				"link":    map[string]any{"type": "string"},
