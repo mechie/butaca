@@ -70,8 +70,9 @@ func TestWriteConnection(t *testing.T) {
 	if again, _ := e.callTool(rw.access, "finish_pass", `{"title":"Paper Moons","season":2,"date":"2026-10-27"}`); !strings.Contains(again, "Nothing changed") {
 		t.Errorf("finishing again: %s", again)
 	}
-	// People are never made by a pass; unknown ones are refused.
-	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Northbound","with":["Casey"]}`); !strings.Contains(out, "not people in the library: Casey") || !strings.Contains(out, "Jordan") {
+	// People are never made by a pass; unknown ones are refused (an alias
+	// is known in any case).
+	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Northbound","with":["Casey","s"]}`); !strings.Contains(out, "not people in the library: Casey.") || !strings.Contains(out, "Jordan") {
 		t.Errorf("unknown companion: %s", out)
 	}
 	if out, _ := e.callTool(rw.access, "start_pass", `{"title":"Nowhere To Be Found"}`); !strings.Contains(out, "no entry titled") {
