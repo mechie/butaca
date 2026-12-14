@@ -33,31 +33,48 @@ type budget struct {
 	inMinute, inDay int
 }
 
+// spend is n of a limit's budget.
+type spend struct {
+	l limit
+	n int
+}
+
 // take spends n of grant's l, or says when to try again.
 func (b *budgets) take(grant int64, l limit, n int) error {
+	return b.takeAll(grant, spend{l, n})
+}
+
+// takeAll spends all of spends or, if one is spent already, none.
+func (b *budgets) takeAll(grant int64, spends ...spend) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	key := fmt.Sprint(grant, l.what)
 	now := b.now()
-	c, ok := b.m[key]
-	if !ok {
-		c = &budget{minute: now, day: now}
-		b.m[key] = c
+	cs := make([]*budget, len(spends))
+	for i, sp := range spends {
+		key := fmt.Sprint(grant, sp.l.what)
+		c, ok := b.m[key]
+		if !ok {
+			c = &budget{minute: now, day: now}
+			b.m[key] = c
+		}
+		if now.Sub(c.minute) >= time.Minute {
+			c.minute, c.inMinute = now, 0
+		}
+		if now.Sub(c.day) >= 24*time.Hour {
+			c.day, c.inDay = now, 0
+		}
+		switch {
+		case c.inDay+sp.n > sp.l.day:
+			return fmt.Errorf("this connection's %s for today are spent (%d a day): try again after %s UTC",
+				sp.l.what, sp.l.day, c.day.Add(24*time.Hour).UTC().Format("15:04"))
+		case c.inMinute+sp.n > sp.l.perMinute:
+			return fmt.Errorf("too many %s this minute (%d a minute): try again in a minute", sp.l.what, sp.l.perMinute)
+		}
+		cs[i] = c
 	}
-	if now.Sub(c.minute) >= time.Minute {
-		c.minute, c.inMinute = now, 0
+	for i, sp := range spends {
+		cs[i].inMinute += sp.n
+		cs[i].inDay += sp.n
 	}
-	if now.Sub(c.day) >= 24*time.Hour {
-		c.day, c.inDay = now, 0
-	}
-	switch {
-	case c.inDay+n > l.day:
-		return fmt.Errorf("this connection's %s for today are spent (%d a day): try again after %s UTC",
-			l.what, l.day, c.day.Add(24*time.Hour).UTC().Format("15:04"))
-	case c.inMinute+n > l.perMinute:
-		return fmt.Errorf("too many %s this minute (%d a minute): try again in a minute", l.what, l.perMinute)
-	}
-	c.inMinute += n
-	c.inDay += n
 	return nil
 }

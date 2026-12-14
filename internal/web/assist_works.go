@@ -249,9 +249,6 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 		}
 		return strings.TrimSpace(b.String()), nil
 	}
-	if err := t.a.budgets.take(t.g.ID, importLimit, len(todo)); err != nil {
-		return "", err
-	}
 	var raced strings.Builder
 	out, err := t.record(ctx, "import_works", func(ctx context.Context) (string, error) {
 		now := shelves{}
@@ -270,7 +267,7 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 			}
 		}
 		return "", nil
-	})
+	}, spend{importLimit, len(todo)})
 	if err != nil {
 		return "", err
 	}

@@ -211,8 +211,10 @@ func (t *toolset) id(s, what string) (int64, error) {
 }
 
 // record runs a write as one action and answers with what it changed.
-func (t *toolset) record(ctx context.Context, tool string, fn func(ctx context.Context) (string, error)) (string, error) {
-	if err := t.a.budgets.take(t.g.ID, writesLimit, 1); err != nil {
+// What else it spends (an import's titles) is spent with the write, or
+// not at all.
+func (t *toolset) record(ctx context.Context, tool string, fn func(ctx context.Context) (string, error), also ...spend) (string, error) {
+	if err := t.a.budgets.takeAll(t.g.ID, append([]spend{{writesLimit, 1}}, also...)...); err != nil {
 		return "", err
 	}
 	id, err := t.st().Record(ctx, t.g.UserID, t.g.ID, tool, fn)
