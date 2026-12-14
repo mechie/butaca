@@ -190,7 +190,7 @@ func (s *server) actionUndoConfirm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	back := "/settings/connections/" + s.IDs.Encode(g.ID)
+	back := s.growURL("/settings/connections/"+s.IDs.Encode(g.ID), url.Values{}, r.URL.Query())
 	if a.Undone() {
 		seeOther(w, r, back)
 		return
@@ -232,6 +232,7 @@ func (s *server) actionUndoConfirm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", confirmData{
 		Text: p.T("assist.undo_confirm", g.Name, actionText(p, a)), Lines: lines,
 		Action: r.URL.Path, Back: back, Button: "history.undo",
+		Hidden: map[string]string{"n": r.URL.Query().Get("n")},
 	})
 }
 
@@ -248,11 +249,12 @@ func (s *server) actionUndo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	back := "/settings/connections/" + s.IDs.Encode(g.ID)
+	f := r.PostForm
+	back := s.growURL("/settings/connections/"+s.IDs.Encode(g.ID), url.Values{}, f)
 	err := s.store.UndoAction(r.Context(), userID(r), a.ID, store.UndoneByUser)
 	var verr *store.ValidationError
 	if errors.As(err, &verr) {
-		data, derr := s.connectionPage(r, g, nil)
+		data, derr := s.connectionPage(r, g, url.Values{"n": f["n"]})
 		if derr != nil {
 			s.fail(w, r, derr)
 			return

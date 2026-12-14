@@ -58,12 +58,17 @@ func TestActivityGrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &store.Store{DB: d}
+	var oldest int64
 	for _, title := range []string{"Ash Garden", "Brine Tower", "Copper Kite"} {
-		if _, err := st.Record(t.Context(), u, 6, "add_work", func(ctx context.Context) (string, error) {
+		id, err := st.Record(t.Context(), u, 6, "add_work", func(ctx context.Context) (string, error) {
 			_, err := st.AddEntry(ctx, u, store.NewEntry{Type: "book", Title: title, Backlog: true})
 			return title, err
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if oldest == 0 {
+			oldest = id
 		}
 	}
 
@@ -72,6 +77,14 @@ func TestActivityGrows(t *testing.T) {
 	contains(t, "first batch", first, `id="actions-rows"`, "Copper Kite", "Brine Tower", `href="`+page+`?n=4" data-grow="2"`)
 	lacks(t, "first batch", first, "Ash Garden")
 	rest := c.get(page + "?n=4&from=2")
-	contains(t, "next batch", rest, "Ash Garden", `class="label history-day" data-key="`)
+	contains(t, "next batch", rest, "Ash Garden", `class="label history-day" data-key="`, `class="history-event" data-key="`)
 	lacks(t, "next batch", rest, "Brine Tower", `data-hook="grow"`)
+
+	// Undo comes back to as many actions as were shown.
+	contains(t, "an action's Undo", rest, `<form method="get" action="/settings/actions/`+c.id(oldest)+`/undo"><input type="hidden" name="n" value="4">`)
+	undo := "/settings/actions/" + c.id(oldest) + "/undo"
+	contains(t, "confirming Undo", c.get(undo+"?n=4"), `name="n" value="4"`, `href="`+page+`?n=4" data-leave`)
+	if loc := c.post(undo, form("n", "4")); loc != page+"?n=4" {
+		t.Errorf("after undoing: %s", loc)
+	}
 }

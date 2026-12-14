@@ -8,14 +8,14 @@
 <h2 class="label history-day" data-key="{{.Key}}">{{.Label}}</h2>
 <ol class="rows history" data-hook="actions">
   {{range .Actions}}
-  <li class="history-event">
+  <li class="history-event" data-key="{{pid .ID}}">
     <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}</time>
     <div class="history-line{{if .Undone}} undone{{end}}">
       <div>
         <p class="title">{{.Text}}</p>
         {{with .Details}}<div class="history-details">{{range .}}<p class="meta">{{.}}</p>{{end}}</div>{{end}}
       </div>
-      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}<a class="button small" href="/settings/actions/{{pid .ID}}/undo">{{t "history.undo"}}</a>{{end}}
+      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}<form method="get" action="/settings/actions/{{pid .ID}}/undo"><input type="hidden" name="n" value="{{$.Data.Grow.Shown}}"><button class="small">{{t "history.undo"}}</button></form>{{end}}
     </div>
   </li>
   {{end}}
