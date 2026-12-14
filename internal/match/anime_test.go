@@ -2,6 +2,7 @@ package match
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -432,6 +433,27 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	m, _ = s2.store.Match(ctx, s2.user, sg.ID)
 	if m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.9 || len(m.Proposal.Chain) == 0 {
 		t.Errorf("after the running walk %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// The user picks another entry between the automatic walk and its
+	// acceptance: the walked proposal isn't accepted.
+	s3 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s3.m.QueueAll(ctx, s3.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s3.byTitle(t)["show:star-garden"]
+	stale := walked
+	stale.By, stale.Score = "auto", 1
+	keep, _ = s3.store.KeepSeasons(ctx, s3.user, sg.ID)
+	stale.Seasons, _ = MapSeasons(sg.Title, keep, ch)
+	if err := s3.m.PickAnimeShow(ctx, s3.user, sg.ID, "9102", 0.8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s3.m.acceptAnime(ctx, s3.user, sg.ID, stale, "auto"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("accepting a stale pick: %v", err)
+	}
+	if m, _ := s3.store.Match(ctx, s3.user, sg.ID); m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.Seed != 9102 {
+		t.Errorf("after a stale acceptance %+v", m)
 	}
 }
 

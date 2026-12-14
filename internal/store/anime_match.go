@@ -143,7 +143,8 @@ func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p A
 // and stored as a walk would store it (ApplyAnimeChain), so it merges
 // into a show of the same chain already in the catalog, and seasons
 // mapped to one entry become one season, their passes handed over. picked
-// is the entry the match was made on. by is "auto" or "user", as for
+// is the entry the match was made on: ErrNotFound if the match's
+// proposal has another entry since. by is "auto" or "user", as for
 // AcceptMatch. A TMDB anime show being moved (anime_move.go) sheds TMDB
 // first, and its TMDB seasons that map to no entry and have no passes go.
 func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch AnimeChain, seasons map[int64]int64, picked int64,
@@ -168,8 +169,9 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		err = tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
-			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, open).Scan(&workID, &typ, &moving, &keepApart)
+			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))
+			AND coalesce(m.proposal ->> '$.seed', ?) = ?`,
+			userID, matchID, open, picked, picked).Scan(&workID, &typ, &moving, &keepApart)
 		if err != nil {
 			return notFound(err)
 		}
