@@ -305,11 +305,8 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 	if p == nil || p.Seed != j.Seed {
 		return nil // another entry was picked
 	}
-	if len(p.Chain) > 0 {
-		if mt.Status != store.MatchPending {
-			return nil // walked already
-		}
-		return m.proposed(ctx, j.UserID, mt, *p) // walked, its outcome not saved
+	if len(p.Chain) > 0 && mt.Status != store.MatchPending {
+		return nil // walked already (one still pending lost its outcome: walked again)
 	}
 	auto := p.By == "auto"
 	switch {
@@ -322,6 +319,7 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 		return jobs.Permanent(errors.New("anilist not configured"))
 	}
 	ch, err := a.Walk(ctx, j.Seed)
+	p.Error = "" // a walk done again says what this one found
 	if errors.Is(err, provider.ErrNotFound) {
 		p.Error = NotFound
 		return m.proposed(ctx, j.UserID, mt, *p)
