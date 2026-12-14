@@ -356,17 +356,9 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
 		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrWouldMerge) {
-			handed, herr := m.userPick(ctx, userID, mt.ID, p)
-			if handed {
-				return herr
-			}
-			if herr != nil { // the match still goes to review
-				m.Log.Error("handing a walk to the user's pick", "match", mt.ID, "err", herr)
-			}
-		}
 		if errors.Is(err, store.ErrNotFound) {
-			return nil
+			_, err := m.userPick(ctx, userID, mt.ID, p) // or dealt with meanwhile
+			return err
 		}
 		if !errors.Is(err, store.ErrWouldMerge) {
 			return err
