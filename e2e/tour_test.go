@@ -195,7 +195,7 @@ func tourIn(t *testing.T, setup tourSetup) {
 		library = seededLong
 	}
 	s := start(t, library, withEnv(append(mcpEnv,
-		"BUTACA_ALLOWED_LOGINS="+login+","+emptyLogin,
+		"BUTACA_ALLOWED_LOGINS="+config{long: setup.long}.login()+","+emptyLogin,
 		"TMDB_READ_ACCESS_TOKEN=e2e-tmdb-token", "BUTACA_TMDB_API_BASE="+tourTMDB(t),
 		"STEAM_API_KEY=e2e-steam-key", "BUTACA_STEAM_API_BASE="+tourSteam(t),
 		"BUTACA_WIKIDATA_API_BASE="+tourWikidata(t))...))

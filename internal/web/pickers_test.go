@@ -58,19 +58,19 @@ func TestLibraryFiltersFitTypes(t *testing.T) {
 }
 
 // Settings save as they change, list providers A–Z, and leave the
-// version to the footer.
+// version to the last line of About.
 func TestSettingsPage(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
 	c := newApp(t, d, withSources(&fakeSource{}, manySource{}), func(c *Config) { c.Version = "9.9.9" })
 	page := c.get("/settings")
-	contains(t, "settings", page, "data-autosave", "data-save")
+	contains(t, "settings", page, "data-autosave", "data-save", `data-hook="account"`, ">"+alex+"</span>")
 	lacks(t, "settings", page, "brand-mono", "podcastindex.svg")
 	if i, j := strings.Index(page, ">IGDB<"), strings.Index(page, ">TMDB<"); i < 0 || j < 0 || i > j {
 		t.Errorf("providers not A–Z: IGDB at %d, TMDB at %d", i, j)
 	}
 	if n := strings.Count(page, "9.9.9"); n != 1 {
-		t.Errorf("version shown %d times, want once (the footer)", n)
+		t.Errorf("version shown %d times, want once (About)", n)
 	}
 }
 

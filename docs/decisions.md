@@ -157,7 +157,8 @@ rather than `people.aliases JSON`.
   - **One series per book**: the one Hardcover features, not a subseries.
   - **Rejected: IGDB collections**, which mix in ports, remasters and DLC.
 - **Own collections aren't linked to shared ones**; duplicates are
-  deleted by hand.
+  deleted by hand. The list tells them apart with All / Yours / Linked
+  tabs, shown when there are both.
 - **A shared collection's missing works can be added from its page**;
   the user's own collections offer none (a work there they lack is a
   deleted entry: the Trash restores it).

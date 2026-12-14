@@ -614,7 +614,7 @@ section.settings > h2.label { margin: 0 0 var(--s-2) var(--s-1); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 52px; }
 .setting-row form { margin: 0; flex: none; }
 .setting-row .status { white-space: normal; }
-.links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
+.card.group.links-list { gap: 0; padding-top: var(--s-1); padding-bottom: var(--s-1); }
 .links-list a, a.setting-link { display: flex; align-items: center; min-height: 52px; color: var(--fg); text-decoration: none; font-weight: 600; }
 .links-list a { border-bottom: 1px solid var(--line); }
 a.setting-link { border-top: 1px solid var(--line); }
@@ -622,13 +622,26 @@ a.setting-link { border-top: 1px solid var(--line); }
 .links-list a::after, a.setting-link::after { content: "\203A"; margin-left: auto; color: var(--muted); font-weight: 400; }
 .hint, .card.group .hint { display: flex; flex-direction: column; margin: 0; }
 .providers { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.card.group code { overflow-wrap: anywhere; }
+/* A value to copy: one clipped line that fades where it's cut. */
+.copy-field { display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--raised); }
+.copy-field input { flex: 1; min-width: 0; border: 0; background: none; min-height: var(--tap); padding: 0 0 0 var(--s-3); font-family: ui-monospace, monospace; font-size: 0.875rem; text-overflow: clip; mask-image: linear-gradient(to right, #000 85%, transparent); }
+.copy-field:focus-within { border-color: var(--accent); }
+.copy-field input:focus { mask-image: none; outline: none; }
+.copy-field .icon-button .icon:last-child, .copy-field .copied .icon:first-child { display: none; }
+.copy-field .icon-button { border-color: transparent; padding: 0; }
+.copy-field .copied { color: var(--done); }
+.copy-field .copied .icon:last-child { display: inline; }
+.card.account { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
+.card.account .avatar { width: 44px; height: 44px; font-size: 1.125rem; }
+.card.account > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.card.account .clip:first-child { font-weight: 700; }
+.card.account .muted { font-size: 0.875rem; }
+.card.group > .version { font-size: 0.8125rem; text-align: center; }
 /* Assistant connections and tokens: each row's second line, and the end
    date of the lifetime picked (no script). */
 .grant-meta { display: block; }
 .card.group > .new-token { align-self: flex-start; }
 .token-scope { margin: 0; }
-input.secret { font-family: ui-monospace, monospace; font-size: 0.875rem; }
 .lifetime .until { display: none; }
 .lifetime:has(input[value="30d"]:checked) .until-30d,
 .lifetime:has(input[value="90d"]:checked) .until-90d,

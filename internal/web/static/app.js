@@ -11,6 +11,7 @@
 //   data-task          POST form done with once sent: Back skips it        form pages
 //                      (="page" when the form is the whole page)
 //   data-leave         Cancel link: back to where the form was opened      form pages
+//                      (set here on the heading's back link of one)
 //   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
@@ -46,8 +47,8 @@
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
 //   data-toast         a toast to float                                    layout, rate
-//   data-copy="id"     hidden button shown here: copies that field's       token_shown
-//                      value, then says data-copied
+//   data-copy="id"     hidden button shown here: copies that field's       copy_field
+//                      value, then says data-copied for a moment
 //
 // Translated text the script shows comes in data-* too (body, the
 // datalist, the image field); <html data-tz> is the zone a page was drawn in.
@@ -111,14 +112,21 @@
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);
-  // A field shown to copy (a token) gets a button that copies it.
+  // A field shown to copy (a URL, a token) gets a button that copies it.
   each(document.querySelectorAll("button[data-copy]"), function (b) {
     var field = document.getElementById(b.dataset.copy);
     if (!field || !navigator.clipboard) return;
+    var label = b.getAttribute("aria-label"), timer;
     b.hidden = false;
     b.addEventListener("click", function () {
       navigator.clipboard.writeText(field.value).then(function () {
-        b.querySelector("span").textContent = b.dataset.copied;
+        b.classList.add("copied");
+        b.setAttribute("aria-label", b.dataset.copied);
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          b.classList.remove("copied");
+          b.setAttribute("aria-label", label);
+        }, 2000);
       });
     });
   });
@@ -169,10 +177,15 @@
   });
   // A page that is one form (data-task="page") is only a step on the way:
   // once it's saved or cancelled, going back skips it.
+  var task = !!document.querySelector('main form[data-task="page"]');
   var nav = window.navigation;
   if (nav && nav.currentEntry && nav.updateCurrentEntry) {
-    nav.updateCurrentEntry({ state: { task: !!document.querySelector('main form[data-task="page"]') } });
+    nav.updateCurrentEntry({ state: { task: task } });
   }
+  // Its heading's back link leaves it as Cancel does.
+  if (task) each(document.querySelectorAll(".heading a.back"), function (a) {
+    a.dataset.leave = "";
+  });
   // Cancel goes back to where the form was opened from; so does an item's
   // link back to its list, when that's the page just before.
   document.addEventListener("click", function (ev) {
@@ -216,48 +229,16 @@
     });
   });
   poll();
-  // A strip that scrolls sideways shows its current tab: centre it.
-  Array.prototype.forEach.call(document.querySelectorAll("nav.strip [aria-current]"), function (a) {
-    var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
-    strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
-  });
-  // With a mouse, which can't swipe, a strip that scrolls sideways gets an
-  // arrow at each end it can scroll to (CSS shows them only for a mouse:
-  // one the device reports, or one seen moving). They're for the pointer
-  // alone: a keyboard tabs through the chips.
   window.addEventListener("pointermove", function mouse(ev) {
     if (ev.pointerType !== "mouse") return;
     root.classList.add("mouse");
     window.removeEventListener("pointermove", mouse);
   }, { passive: true });
-  each(document.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
-    var wrap = document.createElement("div");
-    wrap.className = "strip-wrap";
-    wrap.dataset.hook = "strip";
-    strip.parentNode.insertBefore(wrap, strip);
-    wrap.appendChild(strip);
-    var arrow = function (dir) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "strip-arrow " + dir;
-      b.dataset.hook = "strip-" + dir;
-      b.tabIndex = -1;
-      b.setAttribute("aria-hidden", "true");
-      b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
-      b.addEventListener("click", function () {
-        strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
-      });
-      wrap.appendChild(b);
-    };
-    arrow("prev");
-    arrow("next");
-    var ends = function () {
-      wrap.classList.toggle("can-prev", strip.scrollLeft > 2);
-      wrap.classList.toggle("can-next", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
-    };
-    strip.addEventListener("scroll", ends, { passive: true });
-    window.addEventListener("resize", ends);
-    ends();
+  strips(document);
+  window.addEventListener("resize", function () {
+    each(document.querySelectorAll(".strip-wrap"), function (wrap) {
+      wrap.ends();
+    });
   });
   // Fields that only fit some types (data-types) hide, and stop being
   // sent, while the form's picked types don't include any of them; the
@@ -655,6 +636,47 @@
   }
 
   // watch starts loading the rows after each Show more in scope as it nears.
+  // A strip that scrolls sideways shows its current tab: centre it. With a
+  // mouse, which can't swipe, it gets an arrow at each end it can scroll to
+  // (CSS shows them only for a mouse: one the device reports, or one seen
+  // moving). They're for the pointer alone: a keyboard tabs through the
+  // chips. A region redrawn with a strip in it sets its strip up again.
+  function strips(scope) {
+    each(scope.querySelectorAll("nav.strip [aria-current]"), function (a) {
+      var strip = a.parentNode, r = a.getBoundingClientRect(), n = strip.getBoundingClientRect();
+      strip.scrollLeft += r.left - n.left - (n.width - r.width) / 2;
+    });
+    each(scope.querySelectorAll("nav.strip, .chips.type-strip"), function (strip) {
+      var wrap = document.createElement("div");
+      wrap.className = "strip-wrap";
+      wrap.dataset.hook = "strip";
+      strip.parentNode.insertBefore(wrap, strip);
+      wrap.appendChild(strip);
+      var arrow = function (dir) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "strip-arrow " + dir;
+        b.dataset.hook = "strip-" + dir;
+        b.tabIndex = -1;
+        b.setAttribute("aria-hidden", "true");
+        b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
+        b.addEventListener("click", function () {
+          strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
+        });
+        wrap.appendChild(b);
+      };
+      arrow("prev");
+      arrow("next");
+      var ends = function () {
+        wrap.classList.toggle("can-prev", strip.scrollLeft > 2);
+        wrap.classList.toggle("can-next", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
+      };
+      wrap.ends = ends;
+      strip.addEventListener("scroll", ends, { passive: true });
+      ends();
+    });
+  }
+
   function watch(scope) {
     if (!nearing) return;
     each(scope.querySelectorAll("a[data-grow]"), function (a) {
@@ -796,6 +818,7 @@
         if (!add) there.classList.add("redrawn");
         here.replaceWith(document.adoptNode(there));
         watch(there);
+        strips(there);
         return true;
       }
       var shown = {};

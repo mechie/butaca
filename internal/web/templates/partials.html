@@ -380,6 +380,14 @@ their own. dict: ID, Name, and Class (big). */}}
 {{define "avatar"}}<span class="avatar{{with .Class}} {{.}}{{end}}{{with .ID}} av-{{hue .}}{{end}}" data-i="{{initial .Name}}" aria-hidden="true">
 {{- with .ID}}{{with photo .}}<img src="/photos/{{.}}" alt="" decoding="async">{{end}}{{end}}</span>{{end}}
 
+{{/* A value to copy (a URL, a token): one line, clipped, that can be
+selected without JavaScript; with it, the button copies it and turns to
+a check for a moment. dict: ID, Value, Label (the field's name), Hook. */}}
+{{define "copy_field"}}<span class="copy-field">
+  <input id="{{.ID}}" value="{{.Value}}" readonly aria-label="{{.Label}}" spellcheck="false"{{with .Hook}} data-hook="{{.}}"{{end}}>
+  <button type="button" class="icon-button" data-copy="{{.ID}}" data-copied="{{t "oauth.copied"}}" aria-label="{{t "action.copy"}}" hidden>{{icon "copy"}}{{icon "check"}}</button>
+</span>{{end}}
+
 {{/* The 1–10 score buttons, the current score (an int) pressed. */}}
 {{define "score_buttons"}}{{$score := .}}{{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}{{end}}
 

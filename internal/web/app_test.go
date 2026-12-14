@@ -464,7 +464,10 @@ func TestPeoplePages(t *testing.T) {
 	// Merge the typo into Sam: the edit page's form asks first, saying
 	// what moves, then the toast says what did.
 	from := strings.TrimPrefix(p, "/people/")
-	contains(t, "merge form", c.get(sam+"?edit=1"), `<form method="get" action="`+sam+`/merge"`)
+	editing := c.get(sam + "?edit=1")
+	contains(t, "edit page", editing, `<form method="get" action="`+sam+`/merge"`,
+		`<a class="back" href="`+sam+`">`, `<h1>Edit</h1>`, `href="`+sam+`" data-leave>Cancel</a>`)
+	lacks(t, "edit page", editing, "note-card", "Recommended")
 	e2 := c.post("/add", form("type", "movie", "title", "Southbound", "then", "none"))
 	c.post(e2+"/log", form("status", "done", "finished_y", "2024", "companions", "Samm"))
 	c.post(p+"/edit", form("name", "Samm", "aliases", "S, crew", "notes", "From the *ferry*."))
@@ -929,11 +932,17 @@ func TestCollectionsPages(t *testing.T) {
 	contains(t, "item page", c.get(two), "Collections", "Orbit books", "1 of 2 done")
 	list := c.get("/collections")
 	contains(t, "list", list, "Orbit books", "Series · 1 of 2 done")
+	contains(t, "only own collections", list, `<div id="collections-filter" hidden>`, `data-live="collections-filter collections-list"`)
+	linked := c.get("/collections?show=linked")
+	contains(t, "a pick with none in it", linked, `data-hook="collections-filter">`,
+		`<a aria-current="page" href="/collections?show=linked">Linked <span class="n">0</span>`, `name="show" value="linked"`)
+	lacks(t, "a pick with none in it", linked, "Orbit books")
 	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(list)[1]
 	page := c.get(coll)
 	contains(t, "page", page, "<h1>Orbit books</h1>", "The Long Orbit", "Orbit&#39;s End")
 	lacks(t, "plain page", page, "/move")
 	edit := c.get(coll + "?edit=1")
+	contains(t, "edit page", edit, `<a class="back" href="`+coll+`">`, `<h1>Edit</h1>`)
 	m := regexp.MustCompile(`action="(`+coll+`/works/`+idRE+`)/move"`).FindAllStringSubmatch(edit, -1)
 	if len(m) != 2 {
 		t.Fatalf("move forms %v", m)

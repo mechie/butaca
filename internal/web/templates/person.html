@@ -1,21 +1,16 @@
 {{define "heading"}}{{$p := .Data.Person}}
-<div class="heading">
+{{if .Data.Editing}}{{template "named_heading" dict "URL" (printf "/people/%s" (pid $p.ID)) "Label" $p.Name "Name" (t "action.edit")}}
+{{else}}<div class="heading">
   <a class="back" href="/people">{{icon "back"}}<span>{{t "people.title"}}</span></a>
   <div class="named">
     {{template "avatar" dict "ID" $p.ID "Name" $p.Name "Class" "big"}}
     <div><h1>{{$p.Name}}</h1><p class="meta" data-hook="meta">{{with $p.Aliases}}{{t "people.also"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}{{tn "people.together" (len .Data.Together)}} · {{tn "people.recommended" (len .Data.Recommended)}}</p></div>
   </div>
-</div>
+</div>{{end}}
 {{end}}
 
 {{define "content"}}
 {{$p := .Data.Person}}{{$here := printf "/people/%s" (pid $p.ID)}}
-<div class="card note-card">
-  {{with $p.Notes}}<div class="notes">{{md .}}</div>{{else}}<p class="muted">{{t "people.no_notes"}}</p>{{end}}
-  {{if .Data.Editing}}<a class="button small" href="{{$here}}" data-leave>{{t "action.done_editing"}}</a>
-  {{else}}<a class="button small" href="{{$here}}?edit=1">{{t "action.edit"}}</a>{{end}}
-</div>
-
 {{if .Data.Editing}}
 <section>
   <form method="post" action="{{$here}}/edit" class="stack" data-task="page"{{if .Data.Images}} enctype="multipart/form-data"{{end}}>
@@ -26,7 +21,10 @@
       <input name="aliases" value="{{.Form.Get "aliases"}}" autocomplete="off"></label>
     <label>{{t "form.notes"}}
       <textarea name="notes" maxlength="{{maxNotes}}" rows="3">{{.Form.Get "notes"}}</textarea></label>
-    <button class="primary" data-hook="save">{{t "action.save"}}</button>
+    <div class="actions">
+      <button class="primary" data-hook="save">{{t "action.save"}}</button>
+      <a class="button" href="{{$here}}" data-leave>{{t "action.cancel"}}</a>
+    </div>
   </form>
 </section>
 <section>
@@ -41,7 +39,11 @@
   </form>
 </section>
 <p><a class="button danger" href="{{$here}}/delete">{{t "people.delete"}}</a></p>
-{{end}}
+{{else}}
+<div class="card note-card">
+  {{with $p.Notes}}<div class="notes">{{md .}}</div>{{else}}<p class="muted">{{t "people.no_notes"}}</p>{{end}}
+  <a class="button small" href="{{$here}}?edit=1">{{t "action.edit"}}</a>
+</div>
 
 <section>
   <h2>{{t "people.recommended_heading"}}</h2>
@@ -54,6 +56,7 @@
   <h2>{{t "people.together_heading"}}</h2>
   {{with .Data.Together}}{{template "rows" .}}{{else}}<p class="muted">{{t "people.none"}}</p>{{end}}
 </section>
+{{end}}
 {{end}}
 
 {{/* A list of library rows. */}}
