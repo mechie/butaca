@@ -175,7 +175,8 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "drop_from_backlog", Title: "Take off the backlog",
 			Description: "Take an entry off the backlog. One never started (no passes, no activity) goes to the Trash.",
-			InputSchema: object(map[string]any{"entry_id": entryProps(nil)["entry_id"], "title": entryProps(nil)["title"]}),
+			InputSchema: object(map[string]any{"entry_id": entryProps(nil)["entry_id"],
+				"title": map[string]any{"type": "string", "description": "The entry's full title, when there's no id."}}),
 			Annotations: mcp.Writes(true, true, false),
 			Call:        t.dropFromBacklog,
 		},
