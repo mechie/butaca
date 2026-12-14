@@ -52,8 +52,8 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 		if err := grantLive(ctx, tx, userID, grantID); err != nil {
 			return err
 		}
-		var before int64
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&before); err != nil {
+		before, err := lastChange(ctx, tx)
+		if err != nil {
 			return err
 		}
 		subject, err := fn(ctx)
@@ -170,9 +170,9 @@ func (s *Store) ActionEntries(ctx context.Context, userID int64, a Action) ([]Ac
 // UndoAction undoes everything an action did, in one transaction: an
 // entry it added goes to the Trash (its matching stops: kept custom), one
 // it trashed comes back, and its other changes are undone as UndoChanges
-// does. It's refused, as UndoChanges is, when the user has changed those
-// fields since, a row it added, or logged anything on an entry it added
-// (a pass, a tag); an action undone already is ErrNotFound. Undone by the
+// does. It's refused when undoing would undo something done since
+// (undoRefused), and, as UndoChanges is, when the user changed those
+// fields since; an action undone already is ErrNotFound. Undone by the
 // assistant, its connection must still be live.
 func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) error {
 	if by != UndoneByUser && by != UndoneByAssistant {
@@ -191,41 +191,27 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				return err
 			}
 		}
-		// A row the action added that the user changed since (a pass's
-		// score) would go with it: refused.
-		var later int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > ? AND l.user_id = ?
-			AND l.table_name NOT IN ('library_entries', 'works')
-			AND EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN ? AND ? AND r.op = 'insert'
-				AND r.table_name = l.table_name AND r.row_id = l.row_id)`, a.Last, userID, a.First, a.Last).Scan(&later); err != nil {
-			return err
-		}
-		if later > 0 {
-			return invalid("undo", "error.undo_changed")
-		}
-		var start int64
-		if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&start); err != nil {
-			return err
-		}
 		entries, err := s.ActionEntries(ctx, userID, a)
 		if err != nil {
 			return err
 		}
+		if refused, err := undoRefused(ctx, tx, userID, a, entries); err != nil || refused {
+			if err == nil {
+				err = invalid("undo", "error.undo_changed")
+			}
+			return err
+		}
+		start, err := lastChange(ctx, tx)
+		if err != nil {
+			return err
+		}
 		for _, e := range entries {
-			if e.Added {
-				// Matched into an entry the user had: its data lives on
-				// there, which this can't take back.
-				var merged bool
-				if err := tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, e.EntryID).Scan(&merged); err != nil {
-					return err
-				}
-				if merged {
-					return invalid("undo", "error.undo_changed")
-				}
+			switch {
+			case e.Added:
 				// Its rows waiting for matching or review stop: kept as a
-				// custom work, as matches rows are never deleted.
-				// Not when another live entry of the user's holds the work now:
-				// its matching isn't the action's.
+				// custom work, as matches rows are never deleted. Not when
+				// another live entry of the user's holds the work now: its
+				// matching isn't the action's.
 				if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
 					WHERE user_id = :user AND status IN ('pending', 'review', 'failed')
 					AND work_id = (SELECT work_id FROM library_entries WHERE id = :entry)
@@ -233,41 +219,21 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 						AND o.deleted_at IS NULL AND o.id <> :entry)`, sql.Named("user", userID), sql.Named("entry", e.EntryID)); err != nil {
 					return err
 				}
-				if !e.Live {
-					continue
-				}
-				// What the user logged on it since would go to the Trash
-				// with it: refused, as a field changed since is.
-				if later, err := laterEdits(ctx, tx, userID, e.EntryID, a.Last); err != nil || later {
-					if err == nil {
-						err = invalid("undo", "error.undo_changed")
+				if e.Live {
+					if err := s.TrashEntry(ctx, userID, e.EntryID); err != nil {
+						return err
 					}
-					return err
-				}
-				if err := s.TrashEntry(ctx, userID, e.EntryID); err != nil {
-					return err
 				}
 				continue
-			}
-			if e.Trashed && !e.Live {
-				// Restored and trashed again since: the user's call stands.
-				var again int
-				if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > ? AND table_name = 'library_entries'
-					AND row_id = ? AND op IN ('delete', 'restore')`, a.Last, e.EntryID).Scan(&again); err != nil {
-					return err
-				}
-				if again > 0 {
-					return invalid("undo", "error.undo_changed")
-				}
+			case e.Trashed && !e.Live:
 				if err := s.Restore(ctx, userID, "entry", e.EntryID); err != nil {
 					return err
 				}
 			}
-			if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.inRange }) {
-				continue
-			}
-			if err := s.UndoChanges(ctx, userID, e.EntryID, a.First, a.Last); err != nil {
-				return err
+			if slices.ContainsFunc(e.Changes, func(c Change) bool { return c.inRange }) {
+				if err := s.UndoChanges(ctx, userID, e.EntryID, a.First, a.Last); err != nil {
+					return err
+				}
 			}
 		}
 		var first, last sql.NullInt64
@@ -280,6 +246,38 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 			WHERE id = ?`, by, first, last, a.ID)
 		return err
 	})
+}
+
+// undoRefused says whether undoing action a would undo something done
+// since: a row it added changed since (a pass's score, which would go
+// with it); an entry it added merged into another (its data lives on
+// there) or, still live, edited since (laterEdits); or an entry it
+// trashed, restored and trashed again since (the user's call stands).
+func undoRefused(ctx context.Context, tx *sql.Tx, userID int64, a Action, entries []ActionEntry) (bool, error) {
+	var later int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > ? AND l.user_id = ?
+		AND l.table_name NOT IN ('library_entries', 'works')
+		AND EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN ? AND ? AND r.op = 'insert'
+			AND r.table_name = l.table_name AND r.row_id = l.row_id)`, a.Last, userID, a.First, a.Last).Scan(&later); err != nil || later > 0 {
+		return later > 0, err
+	}
+	for _, e := range entries {
+		var refused bool
+		var err error
+		switch {
+		case e.Added:
+			if err = tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, e.EntryID).Scan(&refused); err == nil && !refused && e.Live {
+				refused, err = laterEdits(ctx, tx, userID, e.EntryID, a.Last)
+			}
+		case e.Trashed && !e.Live:
+			err = tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM change_log WHERE id > ? AND table_name = 'library_entries'
+				AND row_id = ? AND op IN ('delete', 'restore')`, a.Last, e.EntryID).Scan(&refused)
+		}
+		if err != nil || refused {
+			return refused, err
+		}
+	}
+	return false, nil
 }
 
 // laterEdits says whether the user changed an entry after change after:
