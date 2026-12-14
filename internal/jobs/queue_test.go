@@ -253,3 +253,36 @@ func TestRanAfterEachJob(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// A job asked for again while it runs (EnqueueNow) runs again, with the
+// new payload, instead of being marked done.
+func TestEnqueueNowWhileRunning(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	ctx := t.Context()
+	if err := q.Enqueue(ctx, "walk", "x", "first", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Handlers: map[string]Handler{
+		"walk": func(_ context.Context, payload json.RawMessage) error {
+			var p string
+			if err := json.Unmarshal(payload, &p); err != nil {
+				return err
+			}
+			got = append(got, p)
+			if len(got) == 1 {
+				return q.EnqueueNow(ctx, "walk", "x", "second")
+			}
+			return nil
+		},
+	}}
+	for range 3 {
+		if _, err := r.RunOne(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(got) != "[first second]" {
+		t.Errorf("runs: %v", got)
+	}
+}

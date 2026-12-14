@@ -203,7 +203,10 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 	}
 	attempts++
 	retryAt := func() string { return db.Time(q.now().Add(retryDelay(attempts))) }
-	if _, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts, retryAt(), id); err != nil {
+	// claimed tells a job moved up while it ran (EnqueueNow: asked again,
+	// maybe with new input), which runs again rather than being done.
+	claimed := retryAt()
+	if _, err = q.DB.ExecContext(ctx, `UPDATE jobs SET attempts = ?, run_after = ? WHERE id = ?`, attempts, claimed, id); err != nil {
 		return false, err
 	}
 	h, ok := r.Handlers[kind]
@@ -221,13 +224,15 @@ func (r *Runner) RunOne(ctx context.Context) (bool, error) {
 	var perm permanent
 	switch {
 	case err == nil:
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, last_error = NULL WHERE id = ?`, ts, id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, last_error = NULL WHERE id = ? AND run_after = ?`, ts, id, claimed)
 	case errors.As(err, &perm) || attempts >= maxAttempts:
 		r.Log.Warn("jobs: giving up", "kind", kind, "id", id, "attempts", attempts, "err", err)
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, last_error = ? WHERE id = ?`, ts, err.Error(), id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET done_at = ?, failed = 1, last_error = ? WHERE id = ? AND run_after = ?`,
+			ts, err.Error(), id, claimed)
 	default:
 		r.Log.Info("jobs: will retry", "kind", kind, "id", id, "attempts", attempts, "err", err)
-		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET last_error = ?, run_after = ? WHERE id = ?`, err.Error(), retryAt(), id)
+		_, err = q.DB.ExecContext(ctx, `UPDATE jobs SET last_error = ?, run_after = CASE WHEN run_after = ? THEN ? ELSE run_after END
+			WHERE id = ?`, err.Error(), claimed, retryAt(), id)
 	}
 	return true, err
 }
