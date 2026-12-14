@@ -1035,8 +1035,11 @@ func (t *toolset) undoAction(ctx context.Context, raw json.RawMessage) (string, 
 		return "", err
 	}
 	a, err := t.st().Action(ctx, t.g.UserID, id)
-	if err != nil || a.GrantID != t.g.ID {
+	if errors.Is(err, store.ErrNotFound) || err == nil && a.GrantID != t.g.ID {
 		return "", errors.New("no such action of this connection's")
+	}
+	if err != nil {
+		return "", err
 	}
 	if a.Undone() {
 		return "Nothing changed: it was undone already.", nil
