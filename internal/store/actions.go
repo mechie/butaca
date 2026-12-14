@@ -220,9 +220,13 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				}
 				// Its rows waiting for matching or review stop: kept as a
 				// custom work, as matches rows are never deleted.
+				// Not when another live entry of the user's holds the work now:
+				// its matching isn't the action's.
 				if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
-					WHERE user_id = ? AND status IN ('pending', 'review', 'failed')
-					AND work_id = (SELECT work_id FROM library_entries WHERE id = ?)`, userID, e.EntryID); err != nil {
+					WHERE user_id = :user AND status IN ('pending', 'review', 'failed')
+					AND work_id = (SELECT work_id FROM library_entries WHERE id = :entry)
+					AND NOT EXISTS (SELECT 1 FROM library_entries o WHERE o.user_id = :user AND o.work_id = matches.work_id
+						AND o.deleted_at IS NULL AND o.id <> :entry)`, sql.Named("user", userID), sql.Named("entry", e.EntryID)); err != nil {
 					return err
 				}
 				if !e.Live {

@@ -233,8 +233,8 @@ isn't exported.
 
 **Limits**, per grant, in memory like the read limits, on top of them (a
 request's context ends 35 seconds after it arrives, its wait for a slot
-included: a batch's calls past it don't start, and no write commits
-after it. Queueing the jobs `add_work` starts after its write (a cover, a
+included: a batch's calls past it don't start, and a write not yet
+committing is rolled back (one whose commit has begun may still finish). Queueing the jobs `add_work` starts after its write (a cover, a
 walk) can run up to 10 seconds past it; one queued late is still done,
 and a retry finds the entry):
 30 writes a minute and 500 a day; 10 provider lookups (`find_work`,

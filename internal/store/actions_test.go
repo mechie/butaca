@@ -177,6 +177,22 @@ func TestRecordAndUndoAction(t *testing.T) {
 		t.Errorf("import's match after undo: %q, %v", status, err)
 	}
 
+	// Not a replacement's: the user trashed the import and holds its work anew.
+	var first int64
+	firstID := must[int64](t)(s.Record(ctx, u, g, "import_works", func(ctx context.Context) (string, error) {
+		var err error
+		first, err = s.AddToMatch(ctx, u, NewEntry{Type: "movie", Title: "Saltmarsh"}, ImportHints{KeepApart: true})
+		return "", err
+	}))
+	check(t, s.TrashEntry(ctx, u, first))
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO library_entries (user_id, work_id) SELECT user_id, work_id FROM library_entries WHERE id = ?`, first); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s.UndoAction(ctx, u, firstID, UndoneByUser))
+	if err := s.DB.QueryRowContext(ctx, `SELECT m.status FROM matches m JOIN works w ON w.id = m.work_id WHERE w.title = 'Saltmarsh'`).Scan(&status); err != nil || status != "pending" {
+		t.Errorf("replacement's match after undo: %q, %v", status, err)
+	}
+
 	// What the assistant's undo writes is credited to it too.
 	againID := must[int64](t)(s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) {
 		_, err := s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-12"})
