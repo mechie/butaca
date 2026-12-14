@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 )
@@ -226,5 +227,40 @@ func TestEditKeepsCompanions(t *testing.T) {
 	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Notes: "again", KeepCompanions: true}))
 	if got := must[Pass](t)(s.Pass(ctx, u, p)); len(got.Companions) != 1 || got.Companions[0].Name != "Sam" || got.Notes != "again" {
 		t.Errorf("pass after a notes edit: %+v", got)
+	}
+}
+
+// An automatic accept kept apart is refused for any merge of the user's
+// entries, the import's into another or another into the import.
+func TestKeptApartEitherWay(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	mine := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Kites"}))
+	imported := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Kites (import)"}))
+	theirs := must[int64](t)(s.AddEntry(ctx, other, NewEntry{Type: "show", Title: "Kites"}))
+	theirs2 := must[int64](t)(s.AddEntry(ctx, other, NewEntry{Type: "show", Title: "Kites again"}))
+	try := func(from, into int64) error {
+		return s.tx(ctx, func(tx *sql.Tx) error {
+			since := must[int64](t)(lastChange(ctx, tx))
+			if err := mergeEntry(ctx, tx, into, from); err != nil {
+				return err
+			}
+			err := keptApart(ctx, tx, "auto", true, u, since)
+			if err == nil {
+				err = errors.New("kept")
+			}
+			return err // rolled back either way
+		})
+	}
+	if err := try(mine, imported); !errors.Is(err, ErrWouldMerge) {
+		t.Errorf("the user's entry merged into the import: %v", err)
+	}
+	if err := try(imported, mine); !errors.Is(err, ErrWouldMerge) {
+		t.Errorf("the import merged into the user's entry: %v", err)
+	}
+	if err := try(theirs2, theirs); errors.Is(err, ErrWouldMerge) {
+		t.Errorf("another user's change refused: %v", err)
 	}
 }

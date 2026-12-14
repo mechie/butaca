@@ -476,6 +476,10 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (map[stri
 	if len(p.Arguments) == 0 || string(p.Arguments) == "null" {
 		p.Arguments = json.RawMessage("{}")
 	}
+	if ctx.Err() != nil {
+		// The request's time is up (a batch's later calls): not started.
+		return toolResult("not run: the request ran out of time; call it again", true), nil
+	}
 	if s.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.Timeout)

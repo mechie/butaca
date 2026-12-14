@@ -80,7 +80,12 @@ func (s *Store) Record(ctx context.Context, userID, grantID int64, tool string,
 	return id, err
 }
 
-func grantLive(ctx context.Context, tx *sql.Tx, userID, grantID int64) error {
+// GrantLive is ErrGrantEnded once the user's grant is revoked or expired.
+func (s *Store) GrantLive(ctx context.Context, userID, grantID int64) error {
+	return grantLive(ctx, s.q(ctx), userID, grantID)
+}
+
+func grantLive(ctx context.Context, tx querier, userID, grantID int64) error {
 	var live bool
 	err := tx.QueryRowContext(ctx, `SELECT revoked_at IS NULL AND expires_at > `+nowSQL+` FROM oauth_grants
 		WHERE id = ? AND user_id = ?`, grantID, userID).Scan(&live)

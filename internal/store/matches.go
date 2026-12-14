@@ -286,19 +286,28 @@ type AcceptResult struct {
 var ErrWouldMerge = errors.New("the match would merge into an entry in the library")
 
 // keptApart refuses an automatic accept of a KeepApart match that merged
-// its entry (rolled back with the transaction).
-func keptApart(ctx context.Context, tx *sql.Tx, by string, keepApart bool, entryID int64) error {
+// any of the user's entries, the import's into another or another into
+// it, since change since (rolled back with the transaction).
+func keptApart(ctx context.Context, tx *sql.Tx, by string, keepApart bool, userID, since int64) error {
 	if by != "auto" || !keepApart {
 		return nil
 	}
-	var merged bool
-	if err := tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, entryID).Scan(&merged); err != nil {
+	var merged int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > ? AND user_id = ?
+		AND table_name = 'library_entries' AND after ->> 'merged_into' IS NOT NULL`, since, userID).Scan(&merged); err != nil {
 		return err
 	}
-	if merged {
+	if merged > 0 {
 		return ErrWouldMerge
 	}
 	return nil
+}
+
+// lastChange is the newest change_log row.
+func lastChange(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&id)
+	return id, err
 }
 
 // AcceptMatch makes the match's custom work the provider work w: it is
@@ -325,10 +334,14 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	}
 	srcID := w.sourceID()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		since, err := lastChange(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var workID, entryID int64
 		var typ string
 		var moving, keepApart bool
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
+		err = tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
@@ -375,7 +388,7 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 				return err
 			}
 		}
-		if err := keptApart(ctx, tx, by, keepApart, entryID); err != nil {
+		if err := keptApart(ctx, tx, by, keepApart, userID, since); err != nil {
 			return err
 		}
 		if err := retitleCustomSeasons(ctx, tx, target); err != nil {

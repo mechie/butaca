@@ -125,6 +125,7 @@ func TestAssistantTools(t *testing.T) {
 	// No season named: the pass in progress, whichever season; no whole-show pass.
 	ok("start_pass", `{"title":"Paper Moons","season":2,"date":"2026-12-01"}`, "Started Paper Moons")
 	ok("finish_pass", `{"title":"Paper Moons","date":"2026-12-05"}`, "Finished Paper Moons", "Status: In progress → Done")
+	ok("finish_pass", `{"title":"Paper Moons","date":"2026-12-05"}`, "Nothing changed")
 	var whole int
 	d.QueryRow(`SELECT count(*) FROM passes WHERE season_work_id IS NULL AND deleted_at IS NULL
 		AND entry_id = (SELECT entry_id FROM passes WHERE id = ?)`, pass).Scan(&whole)

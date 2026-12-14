@@ -666,6 +666,9 @@ const notQueued = "Matching couldn't be queued yet: call import_works again with
 // import's, so a call after one whose queueing failed queues what that
 // one added. False if it failed (logged).
 func (t *toolset) queuePending(ctx context.Context) bool {
+	if err := t.st().GrantLive(ctx, t.g.UserID, t.g.ID); err != nil {
+		return false
+	}
 	pending, err := t.st().PendingMatches(ctx, t.g.UserID)
 	if err == nil {
 		err = t.a.s.Matcher.QueueMatches(ctx, t.g.UserID, pending)
@@ -823,7 +826,11 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 				season = open[0].SeasonID
 			}
 		}
-		retry := func(p store.Pass) bool { return p.SeasonID == season && p.Status == "done" && p.Finished == finished }
+		retry := func(p store.Pass) bool {
+			// No season named: the same call again, after it finished a season's pass.
+			unnamed := args.Season == 0 && passID == 0
+			return (p.SeasonID == season || unnamed) && p.Status == "done" && p.Finished == finished
+		}
 		if len(open) <= 1 {
 			open = nil
 			for _, p := range passes {
