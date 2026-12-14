@@ -294,7 +294,9 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   can act again (Undo takes it back). Request keys would close that.
 
 - Remote MCP is on or off for the whole deployment: every allowed login
-  can connect.
+  can connect. Turned off, Settings still lists what each user had
+  connected, with its activity, Undo, Revoke and Delete, but offers no
+  address or new tokens.
 - **Not restricted to any vendor's addresses**: users may connect any MCP
   client, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits

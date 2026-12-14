@@ -482,7 +482,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	if _, code := e.callTool(r.access, "backlog", `{}`); code != http.StatusOK {
 		t.Errorf("Robin after Alex's reuse: %d", code)
 	}
-	grants, err := e.auth.Grants(t.Context(), 2)
+	grants, err := oauth.NewGrants(e.rw, e.clock.Now, nil).List(t.Context(), 2)
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Robin's grants: %v %v", grants, err)
 	}

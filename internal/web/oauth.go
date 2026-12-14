@@ -126,11 +126,12 @@ func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 		"default-src 'self'; base-uri 'none'; form-action 'self' "+redirectOrigin+"; frame-ancestors 'none'; object-src 'none'")
 }
 
-// remoteData is the Settings section on remote MCP: whether the user may
-// connect, the address to connect to, the assistants connected and the
-// tokens made.
+// remoteData is the Settings section on remote MCP: the address to
+// connect to and the assistants connected and tokens made. With remote
+// MCP off, it has no address and lists only what the user had already
+// connected or made, for them to see, revoke, delete and undo.
 type remoteData struct {
-	URL         string
+	URL         string // "": remote MCP is off
 	Connections []grantRow
 	Tokens      []grantRow
 }
@@ -149,17 +150,20 @@ type grantRow struct {
 }
 
 // remoteSettings is the Settings section on remote MCP: the user's
-// connections and tokens, live ones first, or nil when remote access
-// isn't configured.
+// connections and tokens, live ones first; nil when remote MCP is off
+// and the user has none.
 func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
-	if s.OAuth == nil {
-		return nil, nil
-	}
-	grants, err := s.OAuth.Grants(r.Context(), userID(r))
+	grants, err := s.grants.List(r.Context(), userID(r))
 	if err != nil {
 		return nil, err
 	}
-	d := &remoteData{URL: s.OAuth.Resource()}
+	if s.OAuth == nil && len(grants) == 0 {
+		return nil, nil
+	}
+	d := &remoteData{}
+	if s.OAuth != nil {
+		d.URL = s.OAuth.Resource()
+	}
 	for _, g := range grants {
 		row := s.grantRow(r, g)
 		if g.Token() {
@@ -188,11 +192,11 @@ func (s *server) grantRow(r *http.Request, g oauth.GrantInfo) grantRow {
 
 func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
-	if s.OAuth == nil || !ok {
+	if !ok {
 		s.notFound(w, r)
 		return
 	}
-	err := s.OAuth.RevokeGrant(r.Context(), userID(r), id)
+	err := s.grants.Revoke(r.Context(), userID(r), id)
 	if errors.Is(err, oauth.ErrNotFound) {
 		s.notFound(w, r)
 		return
@@ -231,7 +235,7 @@ func (s *server) grantDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.OAuth.DeleteGrant(r.Context(), userID(r), g.ID); err != nil && !errors.Is(err, oauth.ErrNotFound) {
+	if err := s.grants.Delete(r.Context(), userID(r), g.ID); err != nil && !errors.Is(err, oauth.ErrNotFound) {
 		s.serverError(w, r, err)
 		return
 	}
@@ -241,11 +245,11 @@ func (s *server) grantDelete(w http.ResponseWriter, r *http.Request) {
 // endedGrant returns the user's ended grant in the path, or answers 404.
 func (s *server) endedGrant(w http.ResponseWriter, r *http.Request) (oauth.GrantInfo, bool) {
 	id, ok := s.pathID(r, "id")
-	if s.OAuth == nil || !ok {
+	if !ok {
 		s.notFound(w, r)
 		return oauth.GrantInfo{}, false
 	}
-	g, err := s.OAuth.Grant(r.Context(), userID(r), id)
+	g, err := s.grants.Get(r.Context(), userID(r), id)
 	if errors.Is(err, oauth.ErrNotFound) || err == nil && !g.Ended() {
 		s.notFound(w, r)
 		return g, false

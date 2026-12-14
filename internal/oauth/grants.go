@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -82,9 +83,30 @@ func (g GrantInfo) EndedAt() time.Time {
 	return g.ExpiresAt
 }
 
-// Grants returns the user's grants they haven't deleted: live ones
+// Grants manages users' grants: their list in Settings, revoking and
+// deleting them. It needs only the database, so the web app has it
+// whether or not remote MCP is on: users can still see, revoke and
+// delete what they connected, and undo what it did.
+type Grants struct {
+	db  *sql.DB
+	now func() time.Time
+	log *slog.Logger
+}
+
+// NewGrants manages the grants in d. now and log may be nil.
+func NewGrants(d *sql.DB, now func() time.Time, log *slog.Logger) *Grants {
+	if now == nil {
+		now = time.Now
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Grants{db: d, now: now, log: log}
+}
+
+// List returns the user's grants they haven't deleted: live ones
 // first, then ended ones, each newest first.
-func (s *Server) Grants(ctx context.Context, userID int64) ([]GrantInfo, error) {
+func (s *Grants) List(ctx context.Context, userID int64) ([]GrantInfo, error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
 		WHERE g.user_id = ? AND g.deleted_at IS NULL
@@ -95,9 +117,9 @@ func (s *Server) Grants(ctx context.Context, userID int64) ([]GrantInfo, error) 
 	return scanGrants(rows, now)
 }
 
-// Grant returns one of the user's grants they haven't deleted, live or
+// Get returns one of the user's grants they haven't deleted, live or
 // ended. ErrNotFound if the user has no such grant.
-func (s *Server) Grant(ctx context.Context, userID, grantID int64) (GrantInfo, error) {
+func (s *Grants) Get(ctx context.Context, userID, grantID int64) (GrantInfo, error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
 		WHERE g.id = ? AND g.user_id = ? AND g.deleted_at IS NULL`, grantID, userID)
@@ -145,9 +167,9 @@ func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Life
 	return token, grantID, nil
 }
 
-// RevokeGrant ends one of the user's live grants at once: its tokens stop
+// Revoke ends one of the user's live grants at once: its tokens stop
 // working on their next use. ErrNotFound if the user has no such grant.
-func (s *Server) RevokeGrant(ctx context.Context, userID, grantID int64) error {
+func (s *Grants) Revoke(ctx context.Context, userID, grantID int64) error {
 	now := ts(s.now())
 	res, err := s.db.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_by = 'user'
 		WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?`, now, grantID, userID, now)
@@ -161,9 +183,9 @@ func (s *Server) RevokeGrant(ctx context.Context, userID, grantID int64) error {
 	return nil
 }
 
-// DeleteGrant takes one of the user's ended grants off their list.
+// Delete takes one of the user's ended grants off their list.
 // ErrNotFound if the user has no such grant, or it hasn't ended.
-func (s *Server) DeleteGrant(ctx context.Context, userID, grantID int64) error {
+func (s *Grants) Delete(ctx context.Context, userID, grantID int64) error {
 	now := ts(s.now())
 	res, err := s.db.ExecContext(ctx, `UPDATE oauth_grants SET deleted_at = ?
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND (revoked_at IS NOT NULL OR expires_at <= ?)`, now, grantID, userID, now)

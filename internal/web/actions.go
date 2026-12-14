@@ -43,11 +43,11 @@ const maxActionTitles = 3
 
 func (s *server) connection(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
-	if s.OAuth == nil || !ok {
+	if !ok {
 		s.notFound(w, r)
 		return
 	}
-	g, err := s.OAuth.Grant(r.Context(), userID(r), id)
+	g, err := s.grants.Get(r.Context(), userID(r), id)
 	if errors.Is(err, oauth.ErrNotFound) || err == nil && !g.Write {
 		s.notFound(w, r)
 		return
@@ -152,7 +152,7 @@ func actionText(p *i18n.Printer, a store.Action) string {
 // row, or answers 404.
 func (s *server) actionOf(w http.ResponseWriter, r *http.Request) (store.Action, oauth.GrantInfo, bool) {
 	id, ok := s.pathID(r, "id")
-	if s.OAuth == nil || !ok {
+	if !ok {
 		s.notFound(w, r)
 		return store.Action{}, oauth.GrantInfo{}, false
 	}
@@ -165,7 +165,7 @@ func (s *server) actionOf(w http.ResponseWriter, r *http.Request) (store.Action,
 		s.fail(w, r, err)
 		return a, oauth.GrantInfo{}, false
 	}
-	g, err := s.OAuth.Grant(r.Context(), userID(r), a.GrantID)
+	g, err := s.grants.Get(r.Context(), userID(r), a.GrantID)
 	if errors.Is(err, oauth.ErrNotFound) { // its connection was deleted
 		s.notFound(w, r)
 		return a, g, false

@@ -148,5 +148,19 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 		t.Errorf("consent page with remote MCP off: %d", w.Code)
 	}
-	lacks(t, "settings with remote MCP off", off.get("/settings"), "Assistant connections")
+	// What the user connected stays theirs to manage: listed, with its
+	// activity, revocable; nothing new can be connected.
+	page = off.get("/settings")
+	contains(t, "settings with remote MCP off", page, "Assistant connections", `action="/settings/connections/`+c.id(6)+`/revoke"`,
+		`href="/settings/connections/`+c.id(6)+`"`)
+	lacks(t, "settings with remote MCP off", page, `id="mcp-url"`, "/settings/tokens/new", "Tokens", "None yet.")
+	contains(t, "activity with remote MCP off", off.get("/settings/connections/"+c.id(6)), "Claude")
+	if loc := off.post("/settings/connections/"+c.id(6)+"/revoke", url.Values{}); loc != "/settings#connections" {
+		t.Errorf("revoking with remote MCP off: %s", loc)
+	}
+	if loc := off.post("/settings/connections/"+c.id(6)+"/delete", url.Values{}); loc != "/settings#connections" {
+		t.Errorf("deleting with remote MCP off: %s", loc)
+	}
+	lacks(t, "settings with remote MCP off and nothing connected", off.get("/settings"), "Assistant connections")
+	lacks(t, "robin's settings with remote MCP off", off.as(robin).get("/settings"), "Assistant connections")
 }
