@@ -270,6 +270,7 @@ func TestKeptApartEitherWay(t *testing.T) {
 	imported := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Kites (import)"}))
 	theirs := must[int64](t)(s.AddEntry(ctx, other, NewEntry{Type: "show", Title: "Kites"}))
 	theirs2 := must[int64](t)(s.AddEntry(ctx, other, NewEntry{Type: "show", Title: "Kites again"}))
+	errKept := errors.New("kept")
 	try := func(from, into int64) error {
 		return s.tx(ctx, func(tx *sql.Tx) error {
 			since := must[int64](t)(lastChange(ctx, tx))
@@ -278,7 +279,7 @@ func TestKeptApartEitherWay(t *testing.T) {
 			}
 			err := keptApart(ctx, tx, "auto", true, u, since)
 			if err == nil {
-				err = errors.New("kept")
+				err = errKept
 			}
 			return err // rolled back either way
 		})
@@ -289,7 +290,7 @@ func TestKeptApartEitherWay(t *testing.T) {
 	if err := try(imported, mine); !errors.Is(err, ErrWouldMerge) {
 		t.Errorf("the import merged into the user's entry: %v", err)
 	}
-	if err := try(theirs2, theirs); errors.Is(err, ErrWouldMerge) {
+	if err := try(theirs2, theirs); !errors.Is(err, errKept) {
 		t.Errorf("another user's change refused: %v", err)
 	}
 }
