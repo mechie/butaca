@@ -56,7 +56,9 @@ same clients as the app, so each connection has its own budget
   every provider of a type at once and an `add_work` fetches one work:
   one or two requests each. Ten a minute is half of AniList's 20, the
   tightest budget a film or show search touches, so the app's own
-  searches still get through.
+  searches still get through while one connection is busy. Several busy
+  at once share the clients: the app's searches slow down, and the
+  clients still pace every request.
 - **Imported titles: 50 a call, 50 a minute, 200 a day.** Each becomes a matching job,
   paced by the providers' clients like an import's; 200 is a few minutes
   of TMDB matching and an hour of AniList's.
