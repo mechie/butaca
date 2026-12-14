@@ -347,4 +347,17 @@ func TestUndoRefusedOverLaterChanges(t *testing.T) {
 	if err := s.UndoAction(ctx, u, logged, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
 		t.Errorf("undoing a pass the user added a companion to: %v", err)
 	}
+
+	// Companions it removed, which the user added back and removed again.
+	removed := must[int64](t)(s.Record(ctx, u, g, "edit_pass", func(ctx context.Context) (string, error) {
+		in.Companions = nil
+		return "Salt Marsh", s.UpdatePass(ctx, u, pass, in)
+	}))
+	in.Companions = []string{"Robin"}
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	in.Companions = nil
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	if err := s.UndoAction(ctx, u, removed, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing a companion's removal the user redid: %v", err)
+	}
 }

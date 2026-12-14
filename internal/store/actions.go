@@ -251,7 +251,8 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 // undoRefused says whether undoing action a would undo something done
 // since: a row it added changed since (a pass's score, which would go
 // with it), or a row linked to it (a companion on a pass it added); a
-// field it changed changed again since, even back to what it was (the
+// pass's companions it changed changed again since; a field it changed
+// changed again since, even back to what it was (the
 // user's latest call stands); an entry it added merged into another
 // (its data lives on there) or, still live, edited since (laterEdits);
 // or an entry it trashed, restored and trashed again since.
@@ -260,8 +261,10 @@ func undoRefused(ctx context.Context, tx *sql.Tx, userID int64, a Action, entrie
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > :last AND l.user_id = :user AND (
 			(l.table_name NOT IN ('library_entries', 'works') AND EXISTS (SELECT 1 FROM change_log r
 				WHERE r.id BETWEEN :first AND :last AND r.op = 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id))
-			OR EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN :first AND :last AND r.op = 'insert' AND r.table_name = 'passes'
-				AND r.row_id IN (l.before ->> 'pass_id', l.after ->> 'pass_id'))
+			OR EXISTS (SELECT 1 FROM change_log r WHERE r.id BETWEEN :first AND :last AND (
+				(r.op = 'insert' AND r.table_name = 'passes' AND r.row_id IN (l.before ->> 'pass_id', l.after ->> 'pass_id'))
+				OR (r.table_name = l.table_name AND r.table_name NOT IN ('library_entries', 'works', 'passes')
+					AND coalesce(r.before ->> 'pass_id', r.after ->> 'pass_id') IN (l.before ->> 'pass_id', l.after ->> 'pass_id'))))
 			OR EXISTS (SELECT 1 FROM change_log r, json_each(r.after) f
 				WHERE r.id BETWEEN :first AND :last AND r.op <> 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id
 				AND r.table_name <> 'works' AND f.key NOT IN ('deleted_at', 'merged_into', 'backlog_rank')
