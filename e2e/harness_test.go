@@ -44,6 +44,10 @@ import (
 
 const (
 	login = "e2e@example.com"
+	// longLogin and longName sign in to the long demo library, so the
+	// pages that show who's signed in are seen with long ones too.
+	longLogin = "maximiliana.castellanos-ferrer.tester@example.com"
+	longName  = "Maximiliana Castellanos Ferrer de la Vall"
 	// stepTimeout bounds one action: a wait that takes longer is a failure.
 	stepTimeout = 15 * time.Second
 	// tick is how often a wait looks again: about a frame.
@@ -169,7 +173,7 @@ func startApp(t *testing.T, c config) *app {
 		}
 	}
 	seed := func(args ...string) {
-		args = append([]string{"-db", filepath.Join(dir, "data", "butaca.db"), "-login", login}, args...)
+		args = append([]string{"-db", filepath.Join(dir, "data", "butaca.db"), "-login", c.login()}, args...)
 		if out, err := exec.Command(demoBinary, args...).CombinedOutput(); err != nil {
 			t.Fatalf("seeding: %v\n%s", err, out)
 		}
@@ -207,7 +211,7 @@ func startApp(t *testing.T, c config) *app {
 		"BUTACA_ADDR=unix:" + sock,
 		"BUTACA_DATA_DIR=" + filepath.Join(dir, "data"),
 		"BUTACA_BACKUP_DIR=" + filepath.Join(dir, "backups"),
-		"BUTACA_ALLOWED_LOGINS=" + login,
+		"BUTACA_ALLOWED_LOGINS=" + c.login(),
 		"BUTACA_OPENLIBRARY_API_BASE=" + closedURL,
 		"BUTACA_ANILIST_API_BASE=" + closedURL,
 		"BUTACA_WIKIDATA_API_BASE=" + closedURL,
@@ -261,11 +265,11 @@ func startApp(t *testing.T, c config) *app {
 // app that starts with it copies; longDemoLibrary, the same with every
 // name, title and note long.
 var (
-	demoLibrary     = sync.OnceValues(func() (string, error) { return seedDemo("demo") })
-	longDemoLibrary = sync.OnceValues(func() (string, error) { return seedDemo("demo-long", "-long") })
+	demoLibrary     = sync.OnceValues(func() (string, error) { return seedDemo("demo", login) })
+	longDemoLibrary = sync.OnceValues(func() (string, error) { return seedDemo("demo-long", longLogin, "-long") })
 )
 
-func seedDemo(name string, args ...string) (string, error) {
+func seedDemo(name, login string, args ...string) (string, error) {
 	dir := filepath.Join(scratch, name)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return "", err
@@ -278,15 +282,15 @@ func seedDemo(name string, args ...string) (string, error) {
 }
 
 // proxy returns the URL of a proxy in front of the app that signs
-// requests in as login.
-func (a *app) proxy(t *testing.T, login string) string {
+// requests in as login, named name.
+func (a *app) proxy(t *testing.T, login, name string) string {
 	t.Helper()
 	target := &url.URL{Scheme: "http", Host: "app"}
 	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
 		r.Out.Header.Set("Tailscale-User-Login", login)
-		r.Out.Header.Set("Tailscale-User-Name", "E2E Tester")
+		r.Out.Header.Set("Tailscale-User-Name", name)
 		// The tests read English text, whatever the machine's locale.
 		r.Out.Header.Set("Accept-Language", "en")
 	}})
@@ -338,6 +342,14 @@ type config struct {
 // this machine, which nothing listens on, so a request fails at once.
 const closedURL = "http://127.0.0.1:9"
 
+// login is who the app is used as: longLogin for the long library.
+func (c config) login() string {
+	if c.long {
+		return longLogin
+	}
+	return login
+}
+
 // seeded starts the app with the demo library in the login's account.
 func seeded(c *config) { c.seed = true }
 
@@ -386,7 +398,7 @@ func start(t *testing.T, opts ...option) *session {
 	for _, o := range opts {
 		o(&c)
 	}
-	return newSession(t, startApp(t, c), c, login)
+	return newSession(t, startApp(t, c), c, c.login())
 }
 
 // as opens a tab of its own on the same app, signed in as another login
@@ -400,7 +412,11 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	t.Helper()
 	ctx, cancel := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
 	t.Cleanup(cancel)
-	s := &session{t: t, ctx: ctx, app: a, c: c, base: a.proxy(t, login)}
+	name := "E2E Tester"
+	if c.long {
+		name = longName
+	}
+	s := &session{t: t, ctx: ctx, app: a, c: c, base: a.proxy(t, login, name)}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
