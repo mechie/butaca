@@ -283,12 +283,14 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 }
 
 // laterEdits says whether the user changed an entry after change after:
-// logged anything on it (a pass, a tag), or changed its backlog, score
-// or notes. Reordering the backlog doesn't count, nor matching its work.
+// logged anything on it (a pass, a tag), changed its backlog, score or
+// notes, or trashed or restored it. Reordering the backlog doesn't
+// count, nor matching its work.
 func laterEdits(ctx context.Context, tx *sql.Tx, userID, entryID, after int64) (bool, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > ? AND user_id = ? AND entry_id = ?
 		AND (table_name NOT IN ('library_entries', 'works')
+			OR (table_name = 'library_entries' AND op IN ('delete', 'restore'))
 			OR (table_name = 'library_entries' AND op = 'update' AND (
 				before ->> 'in_backlog' IS NOT after ->> 'in_backlog' OR before ->> 'score' IS NOT after ->> 'score'
 				OR before ->> 'notes' IS NOT after ->> 'notes')))`, after, userID, entryID).Scan(&n)

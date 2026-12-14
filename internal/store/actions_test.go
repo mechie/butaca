@@ -128,6 +128,19 @@ func TestRecordAndUndoAction(t *testing.T) {
 		t.Errorf("undoing an add with a pass since: %v", err)
 	}
 
+	// Nor one the user trashed and restored since: their call stands.
+	var restored int64
+	restoredID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		restored, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Salt Ledger", Backlog: true})
+		return "Salt Ledger", err
+	}))
+	check(t, s.TrashEntry(ctx, u, restored))
+	check(t, s.Restore(ctx, u, "entry", restored))
+	if err := s.UndoAction(ctx, u, restoredID, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing an add restored since: %v", err)
+	}
+
 	// One matched into an entry the user had can't be taken back.
 	var merged int64
 	mergedID := must[int64](t)(s.Record(ctx, u, g, "import_works", func(ctx context.Context) (string, error) {
