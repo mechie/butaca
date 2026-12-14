@@ -3,14 +3,14 @@
 {{define "content"}}
 {{$d := .Data}}
 {{if or $d.Grow.Total $d.Query $d.Show}}
-{{template "list_search" dict "Action" "/collections" "Show" $d.Show "Q" $d.Query "Label" (t "collections.search") "Live" "collections-list"}}
-{{if or (and $d.Own $d.Linked) $d.Show}}
+{{template "list_search" dict "Action" "/collections" "Show" $d.Show "Q" $d.Query "Label" (t "collections.search") "Live" "collections-filter collections-list"}}
+<div id="collections-filter"{{if not (or (and $d.Own $d.Linked) $d.Show)}} hidden{{end}}>
 <nav class="strip" aria-label="{{t "collections.filter"}}" data-hook="collections-filter">
   {{template "tab" dict "URL" "/collections" "Label" (t "inbox.filter.all") "Current" (eq $d.Show "")}}
   {{template "tab" dict "URL" "/collections?show=yours" "Label" (t "collections.filter.yours") "Current" (eq $d.Show "yours") "N" $d.Own "Counted" true}}
   {{template "tab" dict "URL" "/collections?show=linked" "Label" (t "collections.filter.linked") "Current" (eq $d.Show "linked") "N" $d.Linked "Counted" true}}
 </nav>
-{{end}}
+</div>
 <div id="collections-list">
 {{if $d.Grow.Total}}<p class="muted list-count">{{tn "collections.count" $d.Grow.Total}}</p>{{end}}
 {{if $d.Grow.Total}}
