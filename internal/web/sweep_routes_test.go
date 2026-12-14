@@ -80,6 +80,7 @@ const (
 	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NOT NULL ORDER BY id LIMIT 1`
 	token        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NULL ORDER BY id LIMIT 1`
 	writeGrant   = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND scope LIKE '%library:write%' ORDER BY id LIMIT 1`
+	endedGrant   = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND revoked_at IS NOT NULL ORDER BY id LIMIT 1`
 	action       = `SELECT id FROM agent_actions WHERE user_id = ?1 AND undone_at IS NULL ORDER BY id DESC LIMIT 1`
 	ranked       = `SELECT r.year, w.type, r.entry_id AS id FROM year_ranks r JOIN library_entries e ON e.id = r.entry_id JOIN works w ON w.id = e.work_id WHERE r.user_id = ?1 ORDER BY r.year DESC, r.rank LIMIT 1`
 	steamApp     = `SELECT app_id AS app FROM steam_games WHERE user_id = ?1 AND ignored_at IS NULL AND matched_at IS NULL ORDER BY app_id LIMIT 1`
@@ -205,6 +206,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/steam/sync"},
 	{pattern: "GET /settings/connections/{id}", ids: writeGrant},
 	{pattern: "POST /settings/connections/{id}/revoke", ids: grant},
+	{pattern: "GET /settings/connections/{id}/delete", ids: endedGrant},
+	{pattern: "POST /settings/connections/{id}/delete", ids: endedGrant},
 	{pattern: "GET /settings/actions/{id}/undo", ids: action},
 	{pattern: "POST /settings/actions/{id}/undo", ids: action},
 	{pattern: "GET /settings/tokens/new"},

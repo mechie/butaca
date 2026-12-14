@@ -1,8 +1,11 @@
 package web
 
 import (
+	"context"
+	"github.com/mechie/butaca/internal/store"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,6 +77,69 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	lacks(t, "settings after revoking", c.get("/settings"), "/settings/connections/"+c.id(5)+"/revoke")
 	if w := c.req(http.MethodPost, "/settings/connections/"+c.id(5)+"/revoke", url.Values{}); w.Code != http.StatusNotFound {
 		t.Errorf("revoking twice: %d", w.Code)
+	}
+
+	// An ended connection stays, after the live ones, until deleted. A
+	// write one keeps its activity.
+	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at, used_at, revoked_at)
+		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '2027-09-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		UNION ALL SELECT 7, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-02T11:00:00Z', '2027-09-02T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		UNION ALL SELECT 8, id, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-01-01T11:00:00Z', '2026-04-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1`, alex); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	var u int64
+	if err := d.QueryRow(`SELECT id FROM users WHERE auth_subject = ?`, alex).Scan(&u); err != nil {
+		t.Fatal(err)
+	}
+	var added int64
+	action, err := st.Record(t.Context(), u, 7, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		added, err = st.AddEntry(ctx, u, store.NewEntry{Type: "movie", Title: "Paper Harbour", Backlog: true})
+		return "Paper Harbour", err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE oauth_grants SET revoked_at = '2026-10-01T11:00:00Z', revoked_by = 'user' WHERE id = 7`); err != nil {
+		t.Fatal(err)
+	}
+	settings := c.get("/settings")
+	contains(t, "settings with ended connections", settings, "Reads · Revoked 24 Oct 2026", "Reads and changes · Revoked 1 Oct 2026", "Reads · Expired 1 Apr 2026",
+		`href="/settings/connections/`+c.id(7)+`"`, `href="/settings/connections/`+c.id(7)+`/delete"`)
+	live := strings.Index(settings, "/settings/connections/"+c.id(6)+"/revoke")
+	order := []int{live, strings.Index(settings, c.id(5)+"/delete"), strings.Index(settings, c.id(7)+"/delete"), strings.Index(settings, c.id(8)+"/delete")}
+	if !slices.IsSorted(order) || live < 0 {
+		t.Errorf("live first, then ended newest first: %v", order)
+	}
+	lacks(t, "settings with a live connection", settings, c.id(6)+"/delete")
+	contains(t, "an ended connection's activity", c.get("/settings/connections/"+c.id(7)), "Revoked 1 Oct 2026", `href="/settings/connections/`+c.id(7)+`/delete"`)
+	lacks(t, "an ended connection's activity", c.get("/settings/connections/"+c.id(7)), "/revoke")
+	// Its actions can still be undone, by the user.
+	contains(t, "undoing a revoked connection's action", c.get("/settings/actions/"+c.id(action)+"/undo"), "Paper Harbour")
+	if loc := c.post("/settings/actions/"+c.id(action)+"/undo", url.Values{}); loc != "/settings/connections/"+c.id(7) {
+		t.Errorf("after undoing: %s", loc)
+	}
+	if e, err := st.Entry(t.Context(), u, added); err == nil && e.DeletedAt == "" {
+		t.Errorf("the added entry wasn't trashed: %+v", e)
+	}
+	contains(t, "deleting a write connection", c.get("/settings/connections/"+c.id(7)+"/delete"), "Delete Claude?", "Its activity goes")
+	for _, id := range []int64{6, 99} {
+		if w := c.req(http.MethodGet, "/settings/connections/"+c.id(id)+"/delete", nil); w.Code != http.StatusNotFound {
+			t.Errorf("deleting connection %d: %d", id, w.Code)
+		}
+		if w := c.req(http.MethodPost, "/settings/connections/"+c.id(id)+"/delete", url.Values{}); w.Code != http.StatusNotFound {
+			t.Errorf("deleting connection %d: %d", id, w.Code)
+		}
+	}
+	for _, id := range []int64{5, 7, 8} {
+		if loc := c.post("/settings/connections/"+c.id(id)+"/delete", url.Values{}); loc != "/settings#connections" {
+			t.Errorf("after deleting %d: %s", id, loc)
+		}
+	}
+	lacks(t, "settings after deleting", c.get("/settings"), "Revoked", "Expired")
+	if w := c.req(http.MethodGet, "/settings/connections/"+c.id(7), nil); w.Code != http.StatusNotFound {
+		t.Errorf("a deleted connection's activity: %d", w.Code)
 	}
 
 	q.Del("decision")

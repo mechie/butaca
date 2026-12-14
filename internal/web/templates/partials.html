@@ -459,9 +459,9 @@ Winner, Score. */}}
 
 {{/* grant_meta: what a connection or token may do, when it was last
    seen and when it ends. */}}
-{{define "grant_meta"}}{{$today := .Today}}{{with .G}}{{with .Tail}}…{{.}} · {{end}}{{if .Write}}{{t "oauth.reads_writes"}}{{else}}{{t "oauth.reads"}}{{end}} · {{if not .Seen}}{{t "oauth.never_seen"}}{{else if eq .Seen $today}}{{t "oauth.seen_today"}}{{else}}{{t "oauth.seen" (date .Seen)}}{{end}} · {{with .Until}}{{t "oauth.ends" (date .)}}{{else}}{{t "oauth.no_end"}}{{end}}{{end}}{{end}}
+{{define "grant_meta"}}{{$today := .Today}}{{with .G}}{{with .Tail}}…{{.}} · {{end}}{{if .Write}}{{t "oauth.reads_writes"}}{{else}}{{t "oauth.reads"}}{{end}} · {{if .Ended}}{{if .Revoked}}{{t "oauth.revoked_on" (date .Ended)}}{{else}}{{t "oauth.expired_on" (date .Ended)}}{{end}}{{else}}{{if not .Seen}}{{t "oauth.never_seen"}}{{else if eq .Seen $today}}{{t "oauth.seen_today"}}{{else}}{{t "oauth.seen" (date .Seen)}}{{end}} · {{with .Until}}{{t "oauth.ends" (date .)}}{{else}}{{t "oauth.no_end"}}{{end}}{{end}}{{end}}{{end}}
 
 {{/* grant_row: a connection or token in Settings, with its revoke
-   button, and its activity when it may write. */}}
+   button (Delete once it ended), and its activity when it may write. */}}
 {{define "grant_row"}}{{with .G}}<li class="setting-row"><span>{{.Name}} <span class="meta grant-meta">{{template "grant_meta" $}}</span></span>
-  <span class="grant-actions">{{if .Write}}<a class="button small" href="/settings/connections/{{pid .ID}}">{{t "assist.activity"}}</a>{{end}}<form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form></span></li>{{end}}{{end}}
+  <span class="grant-actions">{{if .Write}}<a class="button small" href="/settings/connections/{{pid .ID}}">{{t "assist.activity"}}</a>{{end}}{{if .Ended}}<a class="button small danger" href="/settings/connections/{{pid .ID}}/delete">{{t "oauth.delete"}}</a>{{else}}<form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form>{{end}}</span></li>{{end}}{{end}}

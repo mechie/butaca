@@ -82,7 +82,7 @@ func (s *server) tokenShown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, err := s.OAuth.Grant(r.Context(), userID(r), id)
-	if errors.Is(err, oauth.ErrNotFound) || err == nil && !g.Token() {
+	if errors.Is(err, oauth.ErrNotFound) || err == nil && (!g.Token() || g.Ended()) {
 		s.notFound(w, r)
 		return
 	}

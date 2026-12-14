@@ -151,8 +151,10 @@ Settings tells tokens with one name apart by their last four
 characters. A grant's last-seen time is written at most once a minute.
 
 A grant also ends when its login leaves either list (checked on every
-request and refresh; `revoked_by = 'access'`). Grants are never deleted;
-expired codes and tokens are pruned daily.
+request and refresh; `revoked_by = 'access'`). Grants are never deleted:
+an ended one stays at the end of its list in Settings, with its activity
+and Undo, until the user deletes it there (`deleted_at`, which only hides
+it); expired codes and tokens are pruned daily.
 
 **Several users.** Identity flows from consent: the grant stores the
 `user_id` of the Tailscale login that consented, and every request goes
@@ -225,11 +227,11 @@ is, when the user changed those fields since, or a row the action added
 that merged one. `undo_action` does the same for the connection's own
 actions, while the connection is live; the rows its undo writes are kept
 on the action, so entry history credits them to the connection too.
-A revoked or expired connection's page is gone, and its actions with
-it: what it added is deleted from the entry (to the Trash), what it
-trashed is restored from the Trash, and its edits are undone one by one
-from entries' history. `agent_actions` isn't audited (it is a log) and
-isn't exported.
+An ended connection keeps its page and Undo until the user deletes it.
+After that, its changes are reversed by hand: what it added is deleted
+from the entry (to the Trash), what it trashed is restored from the
+Trash, and its edits are undone one by one from entries' history.
+`agent_actions` isn't audited (it is a log) and isn't exported.
 
 **Limits**, per grant, in memory like the read limits, on top of them (a
 request's context ends 35 seconds after it arrives, its wait for a slot

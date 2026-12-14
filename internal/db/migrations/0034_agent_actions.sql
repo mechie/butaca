@@ -26,3 +26,7 @@ CREATE TABLE agent_actions (
 ) STRICT;
 CREATE INDEX agent_actions_grant ON agent_actions(grant_id, id);
 CREATE INDEX agent_actions_changes ON agent_actions(user_id, first_change);
+
+-- A grant the user deleted from Settings once it ended: no longer listed.
+-- Kept, as user rows are, for its actions and entry history.
+ALTER TABLE oauth_grants ADD COLUMN deleted_at TEXT;

@@ -71,24 +71,36 @@ func grantState(g GrantInfo, now time.Time) string {
 	return "active"
 }
 
-// Grants returns the user's live grants, newest first.
+// Ended reports whether the grant was revoked or expired.
+func (g GrantInfo) Ended() bool { return g.State != "active" }
+
+// EndedAt is when the grant was revoked or expired.
+func (g GrantInfo) EndedAt() time.Time {
+	if !g.RevokedAt.IsZero() {
+		return g.RevokedAt
+	}
+	return g.ExpiresAt
+}
+
+// Grants returns the user's grants they haven't deleted: live ones
+// first, then ended ones, each newest first.
 func (s *Server) Grants(ctx context.Context, userID int64) ([]GrantInfo, error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
-		WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.expires_at > ?
-		ORDER BY g.created_at DESC, g.id DESC`, userID, ts(now))
+		WHERE g.user_id = ? AND g.deleted_at IS NULL
+		ORDER BY g.revoked_at IS NOT NULL OR g.expires_at <= ?, g.created_at DESC, g.id DESC`, userID, ts(now))
 	if err != nil {
 		return nil, err
 	}
 	return scanGrants(rows, now)
 }
 
-// Grant returns one of the user's live grants. ErrNotFound if the user
-// has no such grant.
+// Grant returns one of the user's grants they haven't deleted, live or
+// ended. ErrNotFound if the user has no such grant.
 func (s *Server) Grant(ctx context.Context, userID, grantID int64) (GrantInfo, error) {
 	now := s.now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+grantColumns+`
-		WHERE g.id = ? AND g.user_id = ? AND g.revoked_at IS NULL AND g.expires_at > ?`, grantID, userID, ts(now))
+		WHERE g.id = ? AND g.user_id = ? AND g.deleted_at IS NULL`, grantID, userID)
 	if err != nil {
 		return GrantInfo{}, err
 	}
@@ -136,8 +148,9 @@ func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Life
 // RevokeGrant ends one of the user's live grants at once: its tokens stop
 // working on their next use. ErrNotFound if the user has no such grant.
 func (s *Server) RevokeGrant(ctx context.Context, userID, grantID int64) error {
+	now := ts(s.now())
 	res, err := s.db.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_by = 'user'
-		WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, ts(s.now()), grantID, userID)
+		WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?`, now, grantID, userID, now)
 	if err != nil {
 		return err
 	}
@@ -145,6 +158,21 @@ func (s *Server) RevokeGrant(ctx context.Context, userID, grantID int64) error {
 		return ErrNotFound
 	}
 	s.log.Info("oauth grant revoked", "grant_id", grantID, "user_id", userID, "by", "user")
+	return nil
+}
+
+// DeleteGrant takes one of the user's ended grants off their list.
+// ErrNotFound if the user has no such grant, or it hasn't ended.
+func (s *Server) DeleteGrant(ctx context.Context, userID, grantID int64) error {
+	now := ts(s.now())
+	res, err := s.db.ExecContext(ctx, `UPDATE oauth_grants SET deleted_at = ?
+		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND (revoked_at IS NOT NULL OR expires_at <= ?)`, now, grantID, userID, now)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
 	return nil
 }
 

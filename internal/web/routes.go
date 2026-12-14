@@ -123,6 +123,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /settings/steam/sync", s.steamSyncNow)
 	mux.HandleFunc("GET /settings/connections/{id}", s.connection)
 	mux.HandleFunc("POST /settings/connections/{id}/revoke", s.grantRevoke)
+	mux.HandleFunc("GET /settings/connections/{id}/delete", s.grantDeleteConfirm)
+	mux.HandleFunc("POST /settings/connections/{id}/delete", s.grantDelete)
 	mux.HandleFunc("GET /settings/actions/{id}/undo", s.actionUndoConfirm)
 	mux.HandleFunc("POST /settings/actions/{id}/undo", s.actionUndo)
 	mux.HandleFunc("GET /settings/tokens/new", s.tokenNew)

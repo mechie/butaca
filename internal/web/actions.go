@@ -166,8 +166,7 @@ func (s *server) actionOf(w http.ResponseWriter, r *http.Request) (store.Action,
 		return a, oauth.GrantInfo{}, false
 	}
 	g, err := s.OAuth.Grant(r.Context(), userID(r), a.GrantID)
-	if errors.Is(err, oauth.ErrNotFound) {
-		// A revoked connection's actions are undone from entries' history.
+	if errors.Is(err, oauth.ErrNotFound) { // its connection was deleted
 		s.notFound(w, r)
 		return a, g, false
 	}

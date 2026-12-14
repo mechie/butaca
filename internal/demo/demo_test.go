@@ -314,6 +314,8 @@ var features = []struct{ name, query string }{
 	{"two tokens with one name", `SELECT count(*) FROM (SELECT name FROM oauth_grants WHERE client_id IS NULL GROUP BY name HAVING count(*) > 1)`},
 	{"a token never used", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND used_at IS NULL`},
 	{"an assistant that may change the library", `SELECT count(*) FROM oauth_grants WHERE scope LIKE '%library:write%'`},
+	{"a revoked assistant with activity", `SELECT count(*) FROM oauth_grants g WHERE revoked_at IS NOT NULL AND client_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_actions a WHERE a.grant_id = g.id)`},
+	{"an expired token", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND revoked_at IS NULL AND expires_at < '9999' AND julianday(expires_at) < julianday('now')`},
 	{"an assistant's action, and one undone", `SELECT count(*) = 2 FROM (SELECT DISTINCT undone_at IS NULL FROM agent_actions)`},
 	{"an assistant's change in an entry's history", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change WHERE c.table_name = 'pass_people'`},
 	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},

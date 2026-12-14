@@ -20,5 +20,6 @@
 </ol>
 {{else}}{{template "empty" dict "Icon" "clock" "Text" (t "assist.no_actions")}}
 {{end}}
-<form method="post" action="/settings/connections/{{pid .Data.Grant.ID}}/revoke" class="actions"><button class="small danger">{{t "assist.revoke"}}</button></form>
+{{if .Data.Grant.Ended}}<p class="actions"><a class="button small danger" href="/settings/connections/{{pid .Data.Grant.ID}}/delete">{{t "assist.delete"}}</a></p>
+{{else}}<form method="post" action="/settings/connections/{{pid .Data.Grant.ID}}/revoke" class="actions"><button class="small danger">{{t "assist.revoke"}}</button></form>{{end}}
 {{end}}

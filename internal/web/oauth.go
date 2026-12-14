@@ -142,10 +142,15 @@ type grantRow struct {
 	Seen  fuzzy.Date // zero: never
 	Until fuzzy.Date // zero: no end
 	Write bool       // may change the library: its activity is listed
+	// Ended: when it was revoked or expired (Revoked says which); zero
+	// while it's live. An ended grant is listed until the user deletes it.
+	Ended   fuzzy.Date
+	Revoked bool
 }
 
-// remoteSettings is the Settings section on remote MCP: the user's live
-// connections and tokens, or nil when remote access isn't configured.
+// remoteSettings is the Settings section on remote MCP: the user's
+// connections and tokens, live ones first, or nil when remote access
+// isn't configured.
 func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 	if s.OAuth == nil {
 		return nil, nil
@@ -175,6 +180,9 @@ func (s *server) grantRow(r *http.Request, g oauth.GrantInfo) grantRow {
 	if g.Ends() {
 		row.Until = fuzzy.DayOf(g.ExpiresAt.In(loc))
 	}
+	if g.Ended() {
+		row.Ended, row.Revoked = fuzzy.DayOf(g.EndedAt().In(loc)), !g.RevokedAt.IsZero()
+	}
 	return row
 }
 
@@ -194,6 +202,59 @@ func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seeOther(w, r, "/settings#connections")
+}
+
+// grantDeleteConfirm says what deleting an ended connection or token
+// does.
+func (s *server) grantDeleteConfirm(w http.ResponseWriter, r *http.Request) {
+	g, ok := s.endedGrant(w, r)
+	if !ok {
+		return
+	}
+	p := reqCtx(r.Context()).printer
+	var lines []string
+	if g.Write {
+		lines = append(lines, p.T("oauth.delete_activity"), p.T("oauth.delete_keeps"))
+	}
+	back := "/settings#connections"
+	if g.Write {
+		back = "/settings/connections/" + s.IDs.Encode(g.ID)
+	}
+	s.render(w, r, http.StatusOK, "confirm", "more", "confirm.title", confirmData{
+		Text: p.T("oauth.delete_confirm", g.Name), Lines: lines,
+		Action: r.URL.Path, Back: back, Button: "oauth.delete",
+	})
+}
+
+func (s *server) grantDelete(w http.ResponseWriter, r *http.Request) {
+	g, ok := s.endedGrant(w, r)
+	if !ok {
+		return
+	}
+	if err := s.OAuth.DeleteGrant(r.Context(), userID(r), g.ID); err != nil && !errors.Is(err, oauth.ErrNotFound) {
+		s.serverError(w, r, err)
+		return
+	}
+	seeOther(w, r, "/settings#connections")
+}
+
+// endedGrant returns the user's ended grant in the path, or answers 404.
+func (s *server) endedGrant(w http.ResponseWriter, r *http.Request) (oauth.GrantInfo, bool) {
+	id, ok := s.pathID(r, "id")
+	if s.OAuth == nil || !ok {
+		s.notFound(w, r)
+		return oauth.GrantInfo{}, false
+	}
+	g, err := s.OAuth.Grant(r.Context(), userID(r), id)
+	if errors.Is(err, oauth.ErrNotFound) || err == nil && !g.Ended() {
+		s.notFound(w, r)
+		return g, false
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return g, false
+	}
+	return g, true
 }
 
 // accessWrite reads the access field: whether a new connection or token
