@@ -157,6 +157,18 @@ func TestAssistantTools(t *testing.T) {
 		t.Errorf("dropping an entry with activity trashed it:\n%s", out)
 	}
 
+	// So does a board game with a play logged.
+	tiles, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "board_game", Title: "Harbour Tiles", Backlog: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddPlay(ctx, u.ID, tiles, store.PlayInput{Date: "2026-11", Outcome: "coop_win", Played: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := ok("drop_from_backlog", `{"title":"Harbour Tiles"}`, "Took Harbour Tiles off the backlog"); strings.Contains(out, "Trash") {
+		t.Errorf("dropping a played board game trashed it:\n%s", out)
+	}
+
 	// What goes to the Trash is named exactly; sequels aren't duplicates.
 	if _, err := call("drop_from_backlog", `{"title":"Quiet"}`); err == nil || !strings.Contains(err.Error(), "no entry titled") {
 		t.Errorf("dropping by part of a title: %v", err)
@@ -173,7 +185,7 @@ func TestAssistantTools(t *testing.T) {
 	for _, a := range actions {
 		tools2 = append(tools2, a.Tool)
 	}
-	if got := strings.Join(tools2, " "); got != "drop_from_backlog drop_from_backlog finish_pass start_pass finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+	if got := strings.Join(tools2, " "); got != "drop_from_backlog drop_from_backlog drop_from_backlog finish_pass start_pass finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
 	}
 }

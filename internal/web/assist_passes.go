@@ -304,7 +304,11 @@ func (t *toolset) dropFromBacklog(ctx context.Context, raw json.RawMessage) (str
 		if err != nil {
 			return "", err
 		}
-		if len(passes) == 0 && len(activity) == 0 {
+		plays, err := t.st().Plays(ctx, t.g.UserID, e.ID)
+		if err != nil {
+			return "", err
+		}
+		if len(passes) == 0 && len(activity) == 0 && len(plays) == 0 {
 			return e.Work.Shown(), t.st().TrashEntry(ctx, t.g.UserID, e.ID)
 		}
 		return e.Work.Shown(), nil
