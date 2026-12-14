@@ -1,0 +1,24 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/settings#connections" "Label" (t "settings.title") "Name" .Data.Grant.Name}}{{end}}
+
+{{define "content"}}
+<p class="meta">{{template "grant_meta" dict "G" .Data.Grant "Today" .Today}}</p>
+{{range .Data.Days}}
+<h2 class="label history-day">{{.Label}}</h2>
+<ol class="rows history" data-hook="actions">
+  {{range .Actions}}
+  <li class="history-event">
+    <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}</time>
+    <div class="history-line{{if .Undone}} undone{{end}}">
+      <div>
+        <p class="title">{{.Text}}</p>
+        {{with .Details}}<div class="history-details">{{range .}}<p class="meta">{{.}}</p>{{end}}</div>{{end}}
+      </div>
+      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}<a class="button small" href="/settings/actions/{{pid .ID}}/undo">{{t "history.undo"}}</a>{{end}}
+    </div>
+  </li>
+  {{end}}
+</ol>
+{{else}}{{template "empty" dict "Icon" "clock" "Text" (t "assist.no_actions")}}
+{{end}}
+<form method="post" action="/settings/connections/{{pid .Data.Grant.ID}}/revoke" class="actions"><button class="small danger">{{t "assist.revoke"}}</button></form>
+{{end}}

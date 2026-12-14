@@ -36,7 +36,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		"code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"}, "state": {"s"},
 	}
 	page := c.get("/oauth/authorize?" + q.Encode())
-	contains(t, "consent", page, "Claude wants to read your Butaca library", `name="code_challenge" value="aaaa`, `value="allow"`,
+	contains(t, "consent", page, "Claude wants to use your Butaca library", `name="access" value="read" checked`, `name="code_challenge" value="aaaa`, `value="allow"`,
 		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
 	// Allowing records a code; the grant itself appears in Settings once
@@ -63,7 +63,11 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		FROM users WHERE auth_subject = ?`, alex); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/`+c.id(5)+`/revoke"`, "Seen today · until 22 Jan 2027")
+	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/`+c.id(5)+`/revoke"`, "Reads · Seen today · until 22 Jan 2027")
+	lacks(t, "settings with a read-only connection", c.get("/settings"), `href="/settings/connections/`+c.id(5)+`"`)
+	if w := c.req(http.MethodGet, "/settings/connections/"+c.id(5), nil); w.Code != http.StatusNotFound {
+		t.Errorf("activity of a read-only connection: %d", w.Code)
+	}
 	if loc := c.post("/settings/connections/"+c.id(5)+"/revoke", url.Values{}); loc != "/settings#connections" {
 		t.Errorf("after revoking: %s", loc)
 	}

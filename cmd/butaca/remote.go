@@ -9,16 +9,19 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/mcp"
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/remote"
+	"github.com/mechie/butaca/internal/web"
 )
 
 // remoteMCP is the remote MCP endpoint, when BUTACA_MCP_ADDR is set. Its
 // methods do nothing on a nil one, so serve needn't ask whether it is on.
 type remoteMCP struct {
 	auth     *oauth.Server
-	readOnly *sql.DB // the tools' connection, as for butaca mcp
+	readOnly *sql.DB // the read tools' connection, as for butaca mcp
+	ids      *pid.Codec
 	addr     string
 	ln       net.Listener
 	srv      *http.Server
@@ -47,14 +50,17 @@ func remoteSetup(ctx context.Context, cfg config, d *sql.DB, ids *pid.Codec, log
 		ro.Close()
 		return nil, err
 	}
-	return &remoteMCP{auth: auth, readOnly: ro, addr: cfg.MCPAddr, ln: ln, srv: publicServer(auth, ro, ids, log), log: log}, nil
+	return &remoteMCP{auth: auth, readOnly: ro, ids: ids, addr: cfg.MCPAddr, ln: ln, log: log}, nil
 }
 
 // publicServer is the public listener's HTTP server: tight timeouts and small
 // headers, since anyone on the internet can reach it.
-func publicServer(auth *oauth.Server, ro *sql.DB, ids *pid.Codec, log *slog.Logger) *http.Server {
+func publicServer(auth *oauth.Server, ro *sql.DB, ids *pid.Codec, writes *web.Assistant, log *slog.Logger) *http.Server {
+	writeTools := func(grantID, userID int64) []mcp.Tool {
+		return writes.Tools(web.Grant{ID: grantID, UserID: userID})
+	}
 	return &http.Server{
-		Handler:           remote.Handler(remote.Config{OAuth: auth, DB: ro, IDs: ids, Version: version, Log: log}),
+		Handler:           remote.Handler(remote.Config{OAuth: auth, DB: ro, IDs: ids, Version: version, Log: log, WriteTools: writeTools}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      40 * time.Second, // a call may wait 15 s for a slot, then run 10 s
@@ -72,17 +78,19 @@ func (r *remoteMCP) authServer() *oauth.Server {
 	return r.auth
 }
 
-// start serves on the listener, sending to errc when serving stops.
-func (r *remoteMCP) start(errc chan<- error) {
+// start serves on the listener, with the write tools of writes, sending
+// to errc when serving stops.
+func (r *remoteMCP) start(errc chan<- error, writes *web.Assistant) {
 	if r == nil {
 		return
 	}
+	r.srv = publicServer(r.auth, r.readOnly, r.ids, writes, r.log)
 	go func() { errc <- r.srv.Serve(r.ln) }()
 	r.log.Info("remote MCP listening", "addr", r.addr, "url", r.auth.Resource())
 }
 
 func (r *remoteMCP) shutdown(ctx context.Context) error {
-	if r == nil {
+	if r == nil || r.srv == nil {
 		return nil
 	}
 	return r.srv.Shutdown(ctx)

@@ -18,6 +18,7 @@ type Grant struct {
 	UserName string
 	Locale   string // the user's language setting; "" = the browser's
 	ClientID string // "" for a token the user made
+	Write    bool   // the user allowed it to change the library
 }
 
 // Bearer token errors (RFC 6750 §3.1).
@@ -53,9 +54,10 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 	}
 	// The audience check: a token for another resource is no token here.
 	if expires <= now || grantExpiry <= now || revoked.Valid || resource != s.resource ||
-		!slices.Contains(strings.Fields(scope), Scope) {
+		!slices.Contains(strings.Fields(scope), ScopeRead) {
 		return nil, ErrInvalidToken
 	}
+	g.Write = slices.Contains(strings.Fields(scope), ScopeWrite)
 	if !s.allowed(g.Login) {
 		if err := revokeGrant(ctx, s.db, g.ID, "access", s.now()); err != nil {
 			return nil, err
@@ -75,7 +77,7 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 // WWW-Authenticate header pointing at the resource metadata, which is
 // how an MCP client finds out how to sign in.
 func (s *Server) Challenge(w http.ResponseWriter, err error) {
-	v := `Bearer resource_metadata="` + s.ResourceMetadataURL() + `", scope="` + Scope + `"`
+	v := `Bearer resource_metadata="` + s.ResourceMetadataURL() + `", scope="` + Scopes + `"`
 	if errors.Is(err, ErrInvalidToken) {
 		v += `, error="invalid_token"`
 	}

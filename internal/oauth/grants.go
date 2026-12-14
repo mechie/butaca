@@ -3,6 +3,8 @@ package oauth
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -21,6 +23,7 @@ type GrantInfo struct {
 	RevokedAt time.Time // zero: not revoked
 	RevokedBy string
 	State     string // active, revoked or expired
+	Write     bool   // may change the library
 }
 
 // Token reports whether the grant is a token the user made.
@@ -31,7 +34,7 @@ func (g GrantInfo) Ends() bool { return g.ExpiresAt.Before(NoEnd) }
 
 const grantColumns = `g.id, g.user_id, u.auth_subject, coalesce(g.client_id, ''), coalesce(c.name, g.name),
 	coalesce(g.token_tail, ''), g.created_at, g.expires_at, coalesce(g.used_at, ''),
-	coalesce(g.revoked_at, ''), coalesce(g.revoked_by, '')
+	coalesce(g.revoked_at, ''), coalesce(g.revoked_by, ''), g.scope
 	FROM oauth_grants g JOIN users u ON u.id = g.user_id LEFT JOIN oauth_clients c ON c.id = g.client_id`
 
 func scanGrants(rows *sql.Rows, now time.Time) ([]GrantInfo, error) {
@@ -39,11 +42,12 @@ func scanGrants(rows *sql.Rows, now time.Time) ([]GrantInfo, error) {
 	var out []GrantInfo
 	for rows.Next() {
 		var g GrantInfo
-		var created, expires, used, revoked string
+		var created, expires, used, revoked, scope string
 		if err := rows.Scan(&g.ID, &g.UserID, &g.Login, &g.ClientID, &g.Name, &g.TokenTail,
-			&created, &expires, &used, &revoked, &g.RevokedBy); err != nil {
+			&created, &expires, &used, &revoked, &g.RevokedBy, &scope); err != nil {
 			return nil, err
 		}
+		g.Write = slices.Contains(strings.Fields(scope), ScopeWrite)
 		g.CreatedAt, g.ExpiresAt = parseTS(created), parseTS(expires)
 		if used != "" {
 			g.UsedAt = parseTS(used)
@@ -100,9 +104,10 @@ func (s *Server) Grant(ctx context.Context, userID, grantID int64) (GrantInfo, e
 
 // NewToken makes a token for the user with this ID, for a
 // client that takes a pasted bearer token rather than signing in. It
-// reads what a connection reads, until it ends or is revoked. The token
-// is returned once and stored only as its hash.
-func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Lifetime) (token string, grantID int64, err error) {
+// reads what a connection reads, and writes if write is set, until it
+// ends or is revoked. The token is returned once and stored only as its
+// hash.
+func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Lifetime, write bool) (token string, grantID int64, err error) {
 	now := s.now()
 	end := l.End(now)
 	token, hash := newSecret(prefixToken)
@@ -112,7 +117,7 @@ func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Life
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, cleanName(name), token[len(token)-4:], Scope, s.resource, ts(now), ts(end))
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, cleanName(name), token[len(token)-4:], GrantScope(write), s.resource, ts(now), ts(end))
 	if err != nil {
 		return "", 0, err
 	}

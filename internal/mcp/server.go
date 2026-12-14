@@ -63,12 +63,14 @@ const maxLine = 1 << 20
 
 // Tool is a tool the server offers. Call gets the raw arguments object and
 // returns text for the model; an error is reported to the model as a
-// failed call (isError), so it can correct itself.
+// failed call (isError), so it can correct itself. Annotations are its
+// hints to the client; nil: it only reads local data (ReadOnly).
 type Tool struct {
 	Name        string
 	Title       string
 	Description string
 	InputSchema map[string]any
+	Annotations map[string]any
 	Call        func(ctx context.Context, args json.RawMessage) (string, error)
 }
 
@@ -429,17 +431,31 @@ func (s *Server) initialize(params json.RawMessage) (map[string]any, *rpcError) 
 	}, nil
 }
 
-// The tools only read local data, the same on every call.
-var readOnlyAnnotations = map[string]any{
+// ReadOnly is the annotations of a tool that only reads local data, the
+// same on every call.
+var ReadOnly = map[string]any{
 	"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false,
+}
+
+// Writes is the annotations of a tool that changes data: whether it may
+// delete or undo something, whether calling it again with the same
+// arguments changes nothing more, and whether it reaches outside sites.
+func Writes(destructive, idempotent, openWorld bool) map[string]any {
+	return map[string]any{
+		"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": openWorld,
+	}
 }
 
 func (s *Server) listTools() map[string]any {
 	tools := make([]map[string]any, len(s.Tools))
 	for i, t := range s.Tools {
+		a := t.Annotations
+		if a == nil {
+			a = ReadOnly
+		}
 		tools[i] = map[string]any{
 			"name": t.Name, "title": t.Title, "description": t.Description,
-			"inputSchema": t.InputSchema, "annotations": readOnlyAnnotations,
+			"inputSchema": t.InputSchema, "annotations": a,
 		}
 	}
 	return map[string]any{"tools": tools}

@@ -183,15 +183,25 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 			return err
 		}
 		var err error
-		ids, err = queryList(ctx, tx, func(r scanner) (QueuedMatch, error) {
-			var q QueuedMatch
-			return q, r.Scan(&q.ID, &q.Anime)
-		}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
-			FROM matches m JOIN works w ON w.id = m.work_id
-			WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
+		ids, err = pendingMatches(ctx, tx, userID)
 		return err
 	})
 	return ids, err
+}
+
+// PendingMatches returns the user's pending match rows, for their jobs to
+// be queued (again: a job already pending isn't queued twice).
+func (s *Store) PendingMatches(ctx context.Context, userID int64) ([]QueuedMatch, error) {
+	return pendingMatches(ctx, s.q(ctx), userID)
+}
+
+func pendingMatches(ctx context.Context, q querier, userID int64) ([]QueuedMatch, error) {
+	return queryList(ctx, q, func(r scanner) (QueuedMatch, error) {
+		var q QueuedMatch
+		return q, r.Scan(&q.ID, &q.Anime)
+	}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
+		FROM matches m JOIN works w ON w.id = m.work_id
+		WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
 }
 
 // Match returns one of the user's match rows.
@@ -429,4 +439,24 @@ func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork,
 		}
 	}
 	return nil
+}
+
+// AddToMatch adds a custom work and the user's entry for it, as AddEntry
+// does, with a match row waiting for its job: an import of one title.
+func (s *Store) AddToMatch(ctx context.Context, userID int64, n NewEntry, hints ImportHints) (int64, error) {
+	var id int64
+	h, err := json.Marshal(hints)
+	if err != nil {
+		return 0, err
+	}
+	err = withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if id, err = s.AddEntry(ctx, userID, n); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
+			SELECT user_id, work_id, ? FROM library_entries WHERE id = ?`, string(h), id)
+		return err
+	})
+	return id, err
 }

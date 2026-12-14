@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/oauth"
@@ -64,7 +65,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			l = oauth.DefaultConnection
 		}
-		to, err = s.OAuth.IssueCode(r.Context(), userID(r), a, l)
+		to, err = s.OAuth.IssueCode(r.Context(), userID(r), a, l, accessWrite(r.PostForm))
 		if errors.Is(err, oauth.ErrAnswered) {
 			s.alreadyAllowed(w, r)
 			return
@@ -140,6 +141,7 @@ type grantRow struct {
 	Tail  string     // a token's last four characters
 	Seen  fuzzy.Date // zero: never
 	Until fuzzy.Date // zero: no end
+	Write bool       // may change the library: its activity is listed
 }
 
 // remoteSettings is the Settings section on remote MCP: the user's live
@@ -166,7 +168,7 @@ func (s *server) remoteSettings(r *http.Request) (*remoteData, error) {
 
 func (s *server) grantRow(r *http.Request, g oauth.GrantInfo) grantRow {
 	loc := s.today(r).Location()
-	row := grantRow{ID: g.ID, Name: g.Name, Tail: g.TokenTail}
+	row := grantRow{ID: g.ID, Name: g.Name, Tail: g.TokenTail, Write: g.Write}
 	if !g.UsedAt.IsZero() {
 		row.Seen = fuzzy.DayOf(g.UsedAt.In(loc))
 	}
@@ -193,3 +195,7 @@ func (s *server) grantRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	seeOther(w, r, "/settings#connections")
 }
+
+// accessWrite reads the access field: whether a new connection or token
+// may change the library. Read-only unless asked.
+func accessWrite(f url.Values) bool { return f.Get("access") == "write" }

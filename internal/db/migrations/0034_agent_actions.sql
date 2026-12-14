@@ -1,0 +1,23 @@
+-- What an assistant connected with write access did: one row per tool
+-- call that changed something, naming the change_log rows its
+-- transaction wrote (first_change to last_change; SQLite has one writer,
+-- so they are contiguous). tool names the call and subject what it
+-- acted on (a title), count how many entries it touched. An action is
+-- undone as a whole, once. A log, so not audited; not exported.
+CREATE TABLE agent_actions (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    grant_id     INTEGER NOT NULL REFERENCES oauth_grants(id),
+    tool         TEXT NOT NULL,
+    subject      TEXT NOT NULL,
+    count        INTEGER NOT NULL,
+    first_change INTEGER NOT NULL,
+    last_change  INTEGER NOT NULL,
+    at           TEXT NOT NULL,
+    undone_at    TEXT,
+    undone_by    TEXT CHECK (undone_by IN ('user', 'assistant')),
+    CHECK (first_change <= last_change),
+    CHECK ((undone_at IS NULL) = (undone_by IS NULL))
+) STRICT;
+CREATE INDEX agent_actions_grant ON agent_actions(grant_id, id);
+CREATE INDEX agent_actions_changes ON agent_actions(user_id, first_change);

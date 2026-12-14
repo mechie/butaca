@@ -89,7 +89,7 @@ func FuzzCheckAuthorize(f *testing.F) {
 		}
 		var to string
 		if err == nil {
-			if to, err = s.IssueCode(t.Context(), 1, a, Year); err != nil {
+			if to, err = s.IssueCode(t.Context(), 1, a, Year, false); err != nil {
 				t.Fatalf("%q: issuing a code: %v", query, err)
 			}
 			if again, err := s.CheckAuthorize(t.Context(), a.Fields()); err != nil || again.RedirectURI != a.RedirectURI {

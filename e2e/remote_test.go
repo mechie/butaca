@@ -94,6 +94,10 @@ func TestRemoteMCPConnection(t *testing.T) {
 	s.wantContains("main", "Claude")
 	s.tap(`input[name=lifetime][value=none] + span`)
 	s.wantText(`.lifetime .until-none`, "Until you revoke it.")
+	// Read only is the default; picking changes shows what they allow.
+	s.wantText(`.access .access-read`, "Answers questions about your library.")
+	s.tap(`input[name=access][value=write] + span`)
+	s.wantText(`.access .access-write`, "Can also add works, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	mu.Lock()
 	params := got
@@ -134,7 +138,11 @@ func TestRemoteMCPConnection(t *testing.T) {
 	if n := s.count(revoke); n != 1 {
 		t.Fatalf("%d connections in Settings, want 1", n)
 	}
-	s.wantContains(`[data-hook=connections]`, "Seen today · no end date")
+	s.wantContains(`[data-hook=connections]`, "Reads and changes · Seen today · no end date")
+	// Its activity, empty so far.
+	s.tapToLoad(`[data-hook=connections] a[href^="/settings/connections/"]`)
+	s.waitText("main", "No changes yet.")
+	s.history("back", "/settings")
 	s.tapToLoad(revoke)
 	if s.count(revoke) != 0 {
 		t.Error("the revoked connection is still listed")
@@ -172,7 +180,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	if n := s.count(tokens); n != 1 {
 		t.Errorf("%d tokens in Settings after going back, want 1", n)
 	}
-	s.wantContains(`[data-hook=tokens]`, "…"+token[len(token)-4:]+" · Seen today")
+	s.wantContains(`[data-hook=tokens]`, "…"+token[len(token)-4:]+" · Reads · Seen today")
 	s.history("forward", shown)
 	s.waitText("main", "was shown once")
 	if s.count(`[data-hook=token]`) != 0 {

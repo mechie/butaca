@@ -3,7 +3,8 @@
 // internet, behind a Tailscale Funnel on a node of its own. It serves
 // nothing else: not the app, not /healthz. Identity headers mean nothing
 // here; every MCP request is authenticated by its bearer token alone, and
-// reads only that token's user's library through the task tools.
+// reads only that token's user's library through the task tools, or
+// changes it through the write tools when the user allowed that.
 //
 // See docs/research/mcp.md for the design.
 package remote
@@ -46,8 +47,11 @@ type Config struct {
 	Version string
 	Log     *slog.Logger
 	Timeout time.Duration // per tool call; 0: 10 seconds
-	Limits  Limits        // zero: DefaultLimits
-	Now     func() time.Time
+	// WriteTools makes the write tools for a grant the user allowed to
+	// change the library (web.Assistant); nil: none are offered.
+	WriteTools func(grantID, userID int64) []mcp.Tool
+	Limits     Limits // zero: DefaultLimits
+	Now        func() time.Time
 }
 
 // maxBody bounds an MCP request; tool arguments are small.
@@ -156,7 +160,11 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	lib := &mcp.Library{DB: h.DB, IDs: h.IDs, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
-	srv := lib.NewRemoteServer(h.Version)
+	var writes []mcp.Tool
+	if g.Write && h.WriteTools != nil {
+		writes = h.WriteTools(g.ID, g.UserID)
+	}
+	srv := lib.NewRemoteServer(h.Version, writes)
 	srv.Timeout = h.Timeout
 	srv.Log = h.Log.With("user_id", g.UserID, "grant_id", g.ID)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)

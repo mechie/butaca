@@ -42,8 +42,10 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   and game activity is synced daily from your Steam library.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
-- **Querying**: optionally can run as a read-only [MCP](https://modelcontextprotocol.io) server,
-  so AI assistants (local or remote) can answer questions about your library.
+- **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
+  so AI assistants (local or remote) can answer questions about your library;
+  a remote connection you allow to can also add works and log what you watch,
+  each change listed in Settings with Undo.
 
 \*: these providers require registering an account with them to access their API,
     and are thus disabled by default.
@@ -56,7 +58,6 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - logging while offline
 - additional providers
 - better stats
-- assistants that add works and log passes for you, with Undo
 
 ## Human-facing Documentation
 

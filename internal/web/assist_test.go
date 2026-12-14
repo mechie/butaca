@@ -1,0 +1,185 @@
+package web
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/jobs"
+	"github.com/mechie/butaca/internal/match"
+	"github.com/mechie/butaca/internal/mcp"
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// The write tools against the fake provider; the whole flow, consent to
+// Undo, is tested in internal/remote.
+func TestAssistantTools(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	ctx := t.Context()
+	st := &store.Store{DB: d}
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, alex, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.Exec(`INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
+		VALUES (?, 'Laptop', 'Ab3x', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-24T11:00:00Z', '9999-12-31T23:59:59Z')`, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, _ := res.LastInsertId()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	q := &jobs.Queue{DB: d}
+	src := &fakeSource{}
+	a := NewAssistant(Config{DB: d, IDs: testIDs(t, d), Now: testNow, Log: log, Sources: []provider.Source{src},
+		Matcher: &match.Matcher{Store: st, Shared: &store.Shared{DB: d}, Queue: q, Sources: []provider.Source{src}, Log: log}})
+	tools := map[string]mcp.Tool{}
+	for _, tool := range a.Tools(Grant{ID: grant, UserID: u.ID}) {
+		tools[tool.Name] = tool
+	}
+	call := func(name, args string) (string, error) {
+		t.Helper()
+		return tools[name].Call(ctx, json.RawMessage(args))
+	}
+	ok := func(name, args string, want ...string) string {
+		t.Helper()
+		out, err := call(name, args)
+		if err != nil {
+			t.Fatalf("%s %s: %v", name, args, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s %s lacks %q:\n%s", name, args, w, out)
+			}
+		}
+		return out
+	}
+
+	ok("find_work", `{"query":"paper","type":"show"}`, "tmdb\t201\tPaper Moons\t2022-04-01")
+	ok("add_work", `{"source":"tmdb","type":"show","id":"201"}`, "Added Paper Moons", "Put in the backlog")
+	ok("add_work", `{"source":"tmdb","type":"show","id":"201"}`, "Already in the library")
+	ok("find_work", `{"query":"paper","type":"show"}`, "in the library as entry")
+	ok("add_work", `{"link":"https://www.themoviedb.org/movie/101","backlog":false}`, "Added Northbound")
+	if _, err := call("add_work", `{"link":"https://example.com/nothing"}`); err == nil || !strings.Contains(err.Error(), "find_work") {
+		t.Errorf("unknown link: %v", err)
+	}
+
+	items := `[{"title":"Northbound","type":"movie","year":2024},{"title":"Low Tide","type":"movie","year":2021,"creator":"Mara Lind"},{"title":"low tide","type":"movie"}]`
+	ok("import_works", `{"items":`+items+`,"dry_run":true}`, "skipped Northbound", "would add Low Tide", "skipped low tide: listed twice")
+	var n int
+	d.QueryRow(`SELECT count(*) FROM works WHERE title = 'Low Tide'`).Scan(&n)
+	if n != 0 {
+		t.Error("a dry run added something")
+	}
+	ok("import_works", `{"items":`+items+`}`, "Added 1 title to match", "Low Tide", "Review matches")
+	var hints string
+	d.QueryRow(`SELECT m.hints FROM matches m JOIN works w ON w.id = m.work_id WHERE w.title = 'Low Tide' AND m.status = 'pending'`).Scan(&hints)
+	if !strings.Contains(hints, `"creator":"Mara Lind"`) {
+		t.Errorf("import's match hints: %q", hints)
+	}
+	d.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ?`, match.Kind).Scan(&n)
+	if n != 1 {
+		t.Errorf("%d match jobs queued", n)
+	}
+
+	// Finished once today, then started again: finishing today finishes the new one.
+	ok("finish_pass", `{"title":"Paper Moons","season":2}`, "Finished Paper Moons")
+	ok("start_pass", `{"title":"Paper Moons","season":2,"date":"2026-10"}`, "Started Paper Moons")
+	ok("finish_pass", `{"title":"Paper Moons","season":2}`, "Finished Paper Moons", "Status: In progress → Done")
+	ok("finish_pass", `{"title":"Paper Moons","season":2}`, "Nothing changed")
+	ok("start_pass", `{"title":"Paper Moons","season":1,"date":"2026-10"}`, "Started Paper Moons")
+	if _, err := call("start_pass", `{"title":"Paper Moons","season":7}`); err == nil || !strings.Contains(err.Error(), "no season 7") {
+		t.Errorf("unknown season: %v", err)
+	}
+	var pass int64
+	d.QueryRow(`SELECT id FROM passes WHERE status = 'in_progress'`).Scan(&pass)
+	pid := a.s.IDs.Encode(pass)
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":8,"notes":"lovely"}`, "Edited a pass of Paper Moons", "Score: 8")
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":8,"notes":"lovely"}`, "Nothing changed")
+	ok("delete_pass", `{"pass_id":"`+pid+`"}`, "Deleted a pass of Paper Moons")
+	if _, err := call("delete_pass", `{"pass_id":"`+pid+`"}`); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("deleting twice: %v", err)
+	}
+	// Starting it took Paper Moons off the backlog; Low Tide was never started.
+	ok("drop_from_backlog", `{"title":"Paper Moons"}`, "Nothing changed")
+	ok("drop_from_backlog", `{"title":"Low Tide"}`, "Took Low Tide off the backlog", "Moved to the Trash")
+	ok("drop_from_backlog", `{"title":"Northbound"}`, "Nothing changed")
+
+	// Finishing a pass by id, twice: the second is a retry.
+	ok("start_pass", `{"title":"Paper Moons","season":1,"date":"2026-11"}`, "Started Paper Moons")
+	ok("start_pass", `{"title":"Paper Moons","season":1,"date":"2026-11"}`, "Nothing changed")
+	d.QueryRow(`SELECT id FROM passes WHERE status = 'in_progress' AND deleted_at IS NULL`).Scan(&pass)
+	byID := `{"title":"Paper Moons","season":1,"pass_id":"` + a.s.IDs.Encode(pass) + `","date":"2026-11-20"}`
+	ok("finish_pass", byID, "Finished Paper Moons")
+	ok("finish_pass", byID, "Nothing changed")
+	ok("finish_pass", `{"title":"Paper Moons","pass_id":"`+a.s.IDs.Encode(pass)+`","date":"2026-11-20"}`, "Nothing changed")
+	if _, err := call("finish_pass", `{"title":"Paper Moons","season":2,"pass_id":"`+a.s.IDs.Encode(pass)+`"}`); err == nil {
+		t.Error("finished another season's pass")
+	}
+
+	// An entry with logged activity stays in the library when dropped.
+	quiet, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "Quiet Harbour", Backlog: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddActivity(ctx, u.ID, quiet, "2026-10", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if out := ok("drop_from_backlog", `{"title":"Quiet Harbour"}`, "Took Quiet Harbour off the backlog"); strings.Contains(out, "Trash") {
+		t.Errorf("dropping an entry with activity trashed it:\n%s", out)
+	}
+
+	// What goes to the Trash is named exactly; sequels aren't duplicates.
+	if _, err := call("drop_from_backlog", `{"title":"Quiet"}`); err == nil || !strings.Contains(err.Error(), "no entry titled") {
+		t.Errorf("dropping by part of a title: %v", err)
+	}
+	ok("import_works", `{"items":[{"title":"Low Tide: Part 1","type":"movie"},{"title":"Low Tide: Part 2","type":"movie"}],"dry_run":true}`,
+		"would add Low Tide: Part 1", "would add Low Tide: Part 2")
+
+	// Every write the assistant made is listed, newest first.
+	actions, err := st.Actions(ctx, u.ID, grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools2 []string
+	for _, a := range actions {
+		tools2 = append(tools2, a.Tool)
+	}
+	if got := strings.Join(tools2, " "); got != "drop_from_backlog finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+		t.Errorf("actions: %s", got)
+	}
+}
+
+func TestAssistantBudgets(t *testing.T) {
+	t.Parallel()
+	now := testNow()
+	b := budgets{now: func() time.Time { return now }, m: map[string]*budget{}}
+	l := limit{"writes", 3, 5}
+	for range 3 {
+		if err := b.take(1, l, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.take(1, l, 1); err == nil || !strings.Contains(err.Error(), "this minute") {
+		t.Errorf("fourth in a minute: %v", err)
+	}
+	if err := b.take(2, l, 1); err != nil {
+		t.Errorf("another grant's budget: %v", err)
+	}
+	now = now.Add(time.Minute)
+	if err := b.take(1, l, 2); err != nil {
+		t.Errorf("next minute: %v", err)
+	}
+	if err := b.take(1, l, 1); err == nil || !strings.Contains(err.Error(), "for today") {
+		t.Errorf("past the day's: %v", err)
+	}
+	now = now.Add(24 * time.Hour)
+	if err := b.take(1, l, 1); err != nil {
+		t.Errorf("next day: %v", err)
+	}
+}

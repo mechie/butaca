@@ -87,7 +87,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},
 		"token_endpoint_auth_method": "none",
-		"scope":                      Scope,
+		"scope":                      Scopes,
 	})
 }
 

@@ -71,6 +71,26 @@ MCP clients that use OAuth+DCR or bearer tokens are expected to work.
 Functionality is the same as `butaca mcp`,
 except both `schema` and `query` are unavailable (not filtered by user).
 
+#### Read only, or read and change
+
+Connecting (or making a token) asks for **Access**: *Read only*, the
+default, or *Read and change*. A connection allowed to change the
+library also gets these tools:
+
+| Tool | Does |
+| --- | --- |
+| `find_work` | searches the providers for works to add |
+| `add_work` | adds a work by link, or by source and id, to the backlog unless told not to |
+| `import_works` | adds up to 50 titles at once and matches them in the background; doubtful ones wait in Review matches |
+| `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | log starting or finishing something, change or delete a pass; companions must already be people in Butaca |
+| `drop_from_backlog` | takes an entry off the backlog (to the Trash if never started) |
+| `undo_action` | undoes one of the connection's own actions |
+
+Everything such a connection does is listed under it in Settings
+(**Activity**), each action with Undo, and an entry's history names the
+assistant that made a change. To change a connection's access, connect
+again and revoke the old one.
+
 #### OAuth with DCR
 
 If the MCP client uses OAuth+DCR and their callback URI is not a localhost/loopback,

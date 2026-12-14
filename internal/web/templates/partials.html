@@ -448,6 +448,20 @@ Winner, Score. */}}
   {{range .Choices}}<p class="hint until until-{{.Value}}"><span>{{if .Until}}{{t "oauth.lasts_until" (date .Until)}}{{else}}{{t "oauth.lasts_forever"}}{{end}}</span></p>{{end}}
 </fieldset>{{end}}
 
-{{/* grant_row: a connection or token in Settings, with its revoke button. */}}
-{{define "grant_row"}}{{$today := .Today}}{{with .G}}<li class="setting-row"><span>{{.Name}} <span class="meta grant-meta">{{with .Tail}}…{{.}} · {{end}}{{if not .Seen}}{{t "oauth.never_seen"}}{{else if eq .Seen $today}}{{t "oauth.seen_today"}}{{else}}{{t "oauth.seen" (date .Seen)}}{{end}} · {{with .Until}}{{t "oauth.ends" (date .)}}{{else}}{{t "oauth.no_end"}}{{end}}</span></span>
-  <form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form></li>{{end}}{{end}}
+{{/* access_field: whether a new connection or token may change the
+   library (the dot: write picked). Each choice's hint shows by CSS. */}}
+{{define "access_field"}}<fieldset class="seg-row access">
+  <legend>{{t "oauth.access"}}</legend>
+  <span class="seg"><label><input type="radio" name="access" value="read"{{if not .}} checked{{end}}><span>{{t "oauth.access_read"}}</span></label><label><input type="radio" name="access" value="write"{{if .}} checked{{end}}><span>{{t "oauth.access_write"}}</span></label></span>
+  <p class="hint access-hint access-read"><span>{{t "oauth.access_read_hint"}}</span></p>
+  <p class="hint access-hint access-write"><span>{{t "oauth.access_write_hint"}}</span></p>
+</fieldset>{{end}}
+
+{{/* grant_meta: what a connection or token may do, when it was last
+   seen and when it ends. */}}
+{{define "grant_meta"}}{{$today := .Today}}{{with .G}}{{with .Tail}}…{{.}} · {{end}}{{if .Write}}{{t "oauth.reads_writes"}}{{else}}{{t "oauth.reads"}}{{end}} · {{if not .Seen}}{{t "oauth.never_seen"}}{{else if eq .Seen $today}}{{t "oauth.seen_today"}}{{else}}{{t "oauth.seen" (date .Seen)}}{{end}} · {{with .Until}}{{t "oauth.ends" (date .)}}{{else}}{{t "oauth.no_end"}}{{end}}{{end}}{{end}}
+
+{{/* grant_row: a connection or token in Settings, with its revoke
+   button, and its activity when it may write. */}}
+{{define "grant_row"}}{{with .G}}<li class="setting-row"><span>{{.Name}} <span class="meta grant-meta">{{template "grant_meta" $}}</span></span>
+  <span class="grant-actions">{{if .Write}}<a class="button small" href="/settings/connections/{{pid .ID}}">{{t "assist.activity"}}</a>{{end}}<form method="post" action="/settings/connections/{{pid .ID}}/revoke"><button class="small danger" data-hook="revoke">{{t "oauth.revoke"}}</button></form></span></li>{{end}}{{end}}

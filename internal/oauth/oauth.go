@@ -33,8 +33,24 @@ import (
 	"github.com/mechie/butaca/internal/db"
 )
 
-// Scope is the only scope: reading the user's library.
-const Scope = "library:read"
+// Scopes: every grant reads the user's library; one the user allowed to
+// change it also writes (decision "Assistants may write, when the user
+// allows it").
+const (
+	ScopeRead  = "library:read"
+	ScopeWrite = "library:write"
+	// Scopes is what the 401 and the metadata name: a client asks for
+	// exactly that, and the consent page decides.
+	Scopes = ScopeRead + " " + ScopeWrite
+)
+
+// GrantScope is the scope a grant gets: reading, and writing if allowed.
+func GrantScope(write bool) string {
+	if write {
+		return Scopes
+	}
+	return ScopeRead
+}
 
 // Lifetimes; see the table in docs/research/mcp.md.
 const (
@@ -232,16 +248,17 @@ func loopback(u string) (*url.URL, bool) {
 	return nil, false
 }
 
-// parseScope checks a requested scope: library:read, plus offline_access,
-// which some clients add to ask for refresh tokens (always issued here).
-// Empty means library:read.
-func parseScope(s string) (string, bool) {
+// parseScope checks a requested scope: library:read and library:write,
+// plus offline_access, which some clients add to ask for refresh tokens
+// (always issued here). What is granted is the user's choice on the
+// consent page, whatever was asked.
+func parseScope(s string) bool {
 	for f := range strings.FieldsSeq(s) {
-		if f != Scope && f != "offline_access" {
-			return "", false
+		if f != ScopeRead && f != ScopeWrite && f != "offline_access" {
+			return false
 		}
 	}
-	return Scope, true
+	return true
 }
 
 // checkResource checks RFC 8707 resource parameters: each must name the

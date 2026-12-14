@@ -109,8 +109,8 @@ it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page.
 No password, no new identity. The phone must be on the tailnet to
 connect. The consent page names the client, the user and where the
-code goes (the redirect host, which the client registered), asks how long
-the connection lasts, and warns to allow only a connection the user just
+code goes (the redirect host, which the client registered), asks whether
+it may change the library and how long the connection lasts, and warns to allow only a connection the user just
 started. Opened again after allowing, with the same client and PKCE
 challenge, it says the connection was allowed instead of asking again,
 so no second, unused grant is made. Its POST passes
@@ -133,7 +133,7 @@ so no second, unused grant is made. Its POST passes
 | What | Value | Why |
 | --- | --- | --- |
 | Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
-| Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
+| Access token | 1 hour, scope `library:read` (plus `library:write` if the user allowed changes), audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
 | Refresh token | rotated on every use; reuse of an old one revokes the whole grant (rotated-out ones are kept 30 days to catch it) | RFC 9700 §4.14 |
 | Grant | 30 days, 90 days, a year (the default) or until revoked, as the user picks at consent; being unused doesn't end it | the user weighs convenience against a stolen refresh chain; Settings shows when each was last seen |
 | Token the user made | one access token, 90 days by default, otherwise as a grant | for clients that take a pasted token; shown once |
@@ -176,7 +176,7 @@ revocation requests a minute and 10 registrations an hour overall; after
 120 refused MCP requests a minute, further refusals are 429. Bodies: 256
 KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
 
-## Writes (designed, not built)
+## Writes
 
 Why: `../decisions.md`, "Assistants may write, when the user allows it".
 
@@ -189,37 +189,46 @@ scope is fixed: to change it, the user reconnects (or makes a new token)
 and revokes the old one. `tools/list` shows a read-only grant only the
 read tools.
 
-**Tools.** Each finds what it acts on from names the way people say them
-("Seaweed season 2", "Alex") and refuses an ambiguous one, listing the
-candidates with the IDs to retry with. Each answers with what it changed,
-before and after, in words, as an entry's history tells it.
+**Tools** (`internal/web/assist.go`: they add works as Add does, through
+the app's providers, matcher and refresher). Each finds what it acts on
+by id, or by title (and season number), and refuses an ambiguous title,
+listing the candidates with the ids to retry with; companions must be
+people already in the library, by name or alias. Each answers with what
+it changed, in words, as an entry's history tells it, and the action's
+id. Dates default to today in UTC (the server knows no time zone).
 
 | Tool | Does | Annotations |
 | --- | --- | --- |
 | `find_work` | searches the providers for works to add, marking those in the library | read-only, open world |
 | `add_work` | adds a work by provider ID or link, to the backlog or not; a work in the library returns its entry | idempotent, open world |
-| `import_works` | matches a list of titles (with year, type, creator or provider IDs when known) as imports do: sure matches are added, doubtful ones wait in the review queue; `dry_run` says what would happen | open world |
-| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions (existing people only) | idempotent |
+| `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue; titles in the library are skipped; `dry_run` says what would happen | open world |
+| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done, or adds a done one | idempotent |
 | `delete_pass` | deletes a pass | destructive |
 | `drop_from_backlog` | takes an entry off the backlog; one with no passes goes to the Trash | destructive, idempotent |
 | `undo_action` | undoes an action of this connection's | destructive |
 
-**Recording.** A write tool's call runs in one transaction, which ends by
-inserting an `agent_actions` row: user, grant, tool, the summary it
-answered with, and the first and last `change_log` IDs the transaction
-wrote. A call that changed nothing leaves no row. Entry history marks the
-changes inside an action's range with the connection's name. Settings →
-Assistant connections lists each connection's actions, newest first,
-each with Undo: in one transaction, `UndoChanges` over the range for
-every entry it touched, and entries the action added go to the Trash.
-It's refused, as an entry's Undo is, when the user changed those fields
-since. `agent_actions` isn't audited (it is a log) and isn't exported.
+**Recording** (`store.Record`). A write tool's call runs in one
+transaction, which every store method called with its context joins; it
+ends by inserting an `agent_actions` row: user, grant, tool, what it
+acted on, and the first and last `change_log` IDs the transaction wrote.
+A call that changed nothing leaves no row. Provider fetches happen before
+the transaction, never inside it. Entry history marks the changes inside
+an action's range with the connection's name. A write connection's row
+in Settings → Assistant connections links its activity: its actions,
+newest first, each with Undo (`store.UndoAction`): in one transaction,
+entries the action added go to the Trash (and their rows waiting in the
+review queue leave it), entries it trashed come back, and `UndoChanges`
+runs over the range for every other entry it touched. It's refused, as
+an entry's Undo is, when the user changed those fields since.
+`undo_action` does the same for the connection's own actions. A revoked
+connection's page is gone; its changes are still undone one by one from
+entries' history. `agent_actions` isn't audited (it is a log) and isn't
+exported.
 
-**Limits**, per grant, on top of the read limits: writes and provider
-searches each get a budget per minute and per day, set from
-`providers.md`'s so that one connection can't spend the app's; an
-`import_works` list has a maximum length and its matching runs as a job
-under the providers' own limits.
+**Limits**, per grant, in memory like the read limits, on top of them:
+30 writes a minute and 500 a day; 10 provider lookups (`find_work`,
+`add_work`) a minute and 200 a day; 50 imported titles a minute and 200
+a day. The numbers and why: `providers.md`, "Assistants' budgets".
 
 ## Threat model
 
@@ -265,6 +274,11 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   behind Funnel and a Unix socket there is no client address to key on).
 
 ## Known limits
+
+- Write tools are idempotent by state, not by request: a retry changes
+  nothing while the entry is as the first call left it. A retry after a
+  lost reply, once the user has changed that entry's passes meanwhile,
+  can act again (Undo takes it back). Request keys would close that.
 
 - Remote MCP is on or off for the whole deployment: every allowed login
   can connect.

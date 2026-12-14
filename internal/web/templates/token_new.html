@@ -5,8 +5,8 @@
     <input name="name" value="{{.Form.Get "name"}}" required maxlength="80" pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off" autofocus></label>
   <ul class="token-scope">
     <li>{{t "oauth.consent_user" .User.DisplayName .Login}}</li>
-    <li>{{t "oauth.read_only"}}</li>
   </ul>
+  {{template "access_field" (eq (.Form.Get "access") "write")}}
   {{template "lifetime_field" dict "Legend" "oauth.token_lasts" "Choices" .Data.Lifetimes "Invalid" (eq .Field "lifetime")}}
   <div class="actions">
     <button class="primary">{{t "oauth.create_token"}}</button>

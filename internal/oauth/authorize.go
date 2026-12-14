@@ -18,7 +18,7 @@ type AuthRequest struct {
 	RedirectURI   string
 	State         string
 	CodeChallenge string
-	Scope         string
+	Scope         string // as requested; the user picks what is granted
 	Resource      string
 }
 
@@ -84,9 +84,8 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 	if a.CodeChallenge = v.Get("code_challenge"); !challengeRE.MatchString(a.CodeChallenge) {
 		return fail("invalid_request", "invalid code_challenge")
 	}
-	var ok bool
-	if a.Scope, ok = parseScope(v.Get("scope")); !ok {
-		return fail("invalid_scope", "the only scope is "+Scope)
+	if a.Scope = v.Get("scope"); !parseScope(a.Scope) {
+		return fail("invalid_scope", "the scopes are "+Scopes)
 	}
 	if !s.checkResource(v["resource"]) {
 		return fail("invalid_target", "resource must be "+s.resource)
@@ -172,23 +171,23 @@ func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (bo
 }
 
 // IssueCode records the consent of the user with this ID to a checked
-// request, for a grant lasting l, and returns where to send the browser:
-// the client's redirect URI with a single-use code. ErrAnswered if the
-// request was allowed before.
-func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime) (string, error) {
+// request, for a grant lasting l that may write if write is set, and
+// returns where to send the browser: the client's redirect URI with a
+// single-use code. ErrAnswered if the request was allowed before.
+func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime, write bool) (string, error) {
 	code, hash := newSecret(prefixCode)
 	now := s.now()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
 		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
-		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, a.Scope, a.Resource, string(l), ts(now.Add(CodeTTL)))
+		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, GrantScope(write), a.Resource, string(l), ts(now.Add(CodeTTL)))
 	if err != nil {
 		return "", err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "", ErrAnswered
 	}
-	s.log.Info("oauth consent", "user_id", userID, "client_id", a.Client.ID)
+	s.log.Info("oauth consent", "user_id", userID, "client_id", a.Client.ID, "write", write)
 	q := url.Values{"code": {code}, "iss": {s.issuer}}
 	if a.State != "" {
 		q.Set("state", a.State)

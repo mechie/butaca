@@ -63,7 +63,7 @@ func (s *server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, invalid, "token_new", &page{Nav: "more", Data: tokenNewData{Lifetimes: s.lifetimes(r, l)}})
 		return
 	}
-	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), name, l)
+	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), name, l, accessWrite(r.PostForm))
 	if err != nil {
 		s.fail(w, r, err)
 		return

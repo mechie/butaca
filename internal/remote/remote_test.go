@@ -22,6 +22,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/mcp"
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/web"
@@ -95,8 +96,11 @@ func newEnv(t *testing.T, limits Limits) *env {
 	if e.ids, err = pid.Load(t.Context(), rw); err != nil {
 		t.Fatal(err)
 	}
-	e.public = Handler(Config{OAuth: e.auth, DB: ro, IDs: e.ids, Version: "test", Log: log, Limits: limits, Now: e.clock.Now})
-	e.app = web.New(web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth, IDs: e.ids})
+	app := web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth, IDs: e.ids}
+	writes := web.NewAssistant(app)
+	e.public = Handler(Config{OAuth: e.auth, DB: ro, IDs: e.ids, Version: "test", Log: log, Limits: limits, Now: e.clock.Now,
+		WriteTools: func(g, u int64) []mcp.Tool { return writes.Tools(web.Grant{ID: g, UserID: u}) }})
+	e.app = web.New(app)
 	return e
 }
 
@@ -200,6 +204,12 @@ func (e *env) consent(login, clientID, challenge string) string {
 // consentFor is consent picking a lifetime ("" leaves the page's).
 func (e *env) consentFor(login, clientID, challenge, lifetime string) string {
 	e.t.Helper()
+	return e.consentWith(login, clientID, challenge, lifetime, "")
+}
+
+// consentWith is consentFor picking the access too ("" leaves it read-only).
+func (e *env) consentWith(login, clientID, challenge, lifetime, access string) string {
+	e.t.Helper()
 	q := e.authQuery(clientID, challenge)
 	w := e.appReq(login, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
 	if w.Code != http.StatusOK {
@@ -208,6 +218,9 @@ func (e *env) consentFor(login, clientID, challenge, lifetime string) string {
 	q.Set("decision", "allow")
 	if lifetime != "" {
 		q.Set("lifetime", lifetime)
+	}
+	if access != "" {
+		q.Set("access", access)
 	}
 	w = e.appReq(login, http.MethodPost, "/oauth/authorize", q, "same-origin")
 	if w.Code != http.StatusSeeOther {
@@ -246,7 +259,7 @@ func tokensOf(t *testing.T, w *httptest.ResponseRecorder) tokens {
 		t.Error("token response is cacheable")
 	}
 	m := decode(t, w)
-	if m["token_type"] != "Bearer" || m["scope"] != "library:read" {
+	if scope, _ := m["scope"].(string); m["token_type"] != "Bearer" || (scope != "library:read" && scope != "library:read library:write") {
 		t.Errorf("token response: %v", m)
 	}
 	return tokens{m["access_token"].(string), m["refresh_token"].(string)}
@@ -332,7 +345,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("consent page: %d %s", w.Code, w.Body)
 	}
-	for _, want := range []string{"Claude wants to read your Butaca library", "Alex (alex@example.com)", `name="decision" value="allow"`, `name="lifetime" value="1y" checked`} {
+	for _, want := range []string{"Claude wants to use your Butaca library", "Alex (alex@example.com)", `name="decision" value="allow"`, `name="lifetime" value="1y" checked`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("consent page lacks %q", want)
 		}
@@ -892,7 +905,7 @@ func TestTokens(t *testing.T) {
 	if again := page(shown); strings.Contains(again, token[1]) || !strings.Contains(again, "was shown once") {
 		t.Error("the token is shown twice")
 	}
-	if !strings.Contains(page("/settings"), "…"+token[1][len(token[1])-4:]+" · Never seen") {
+	if !strings.Contains(page("/settings"), "…"+token[1][len(token[1])-4:]+" · Reads · Never seen") {
 		t.Error("Settings doesn't tell the token apart, or says it was seen")
 	}
 	if !strings.Contains(page("/settings/tokens/new"), `name="lifetime" value="30d" checked`) {

@@ -153,15 +153,23 @@ func (l *Library) NewServer(version string) *Server {
 var RemoteTools = []string{"search_library", "entry", "year_summary", "person", "backlog"}
 
 // NewRemoteServer returns an MCP server offering only RemoteTools, with no
-// resources, for the remote endpoint.
-func (l *Library) NewRemoteServer(version string) *Server {
+// resources, for the remote endpoint, followed by writes: the write
+// tools of a connection the user allowed to change the library.
+func (l *Library) NewRemoteServer(version string, writes []Tool) *Server {
 	tools := slices.DeleteFunc(l.Tools(), func(t Tool) bool { return !slices.Contains(RemoteTools, t.Name) })
+	access, more := "read-only", ""
+	if len(writes) > 0 {
+		access = "which this connection may also change"
+		more = `
+The other tools change it, each in one step the user can undo; each answers with what changed and its action id (undo_action takes it back).
+Act only on what the user asked for. A tool that can't tell which entry, pass or person is meant lists the candidates: ask the user rather than guess.`
+	}
 	return &Server{
 		Name: "butaca", Title: "Butaca", Version: version,
-		Instructions: fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, read-only.
-search_library, entry, year_summary, person and backlog answer questions about it; each reads only this user's library.
-Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName),
-		Tools: tools,
+		Instructions: fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, %s.
+search_library, entry, year_summary, person and backlog answer questions about it; each reads only this user's library.%s
+Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName, access, more),
+		Tools: append(tools, writes...),
 	}
 }
 

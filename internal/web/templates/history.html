@@ -7,7 +7,7 @@
 <ol class="rows history">
   {{range .Events}}
   <li class="history-event">
-    <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}</time>
+    <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}{{with .Via}} · {{t "assist.via" .}}{{end}}</time>
     {{range .Lines}}
     <div class="history-line" data-hook="history-line">
       <div>

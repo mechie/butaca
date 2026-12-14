@@ -773,8 +773,8 @@ model are in `research/mcp.md`, "Writes".
   imports are, doubtful rows wait in the review queue, and a dry run says
   what would happen. Rejected: the agent adding works one by one,
   spending tokens and provider budget on choices Butaca makes better.
-- **Each call is recorded** in `agent_actions`: the grant, the tool, a
-  summary in words and the `change_log` range its transaction wrote
+- **Each call is recorded** in `agent_actions`: the grant, the tool, what
+  it acted on and the `change_log` range its transaction wrote
   (contiguous, since SQLite has one writer). Entry history says which
   connection made a change; Settings lists a connection's actions, each
   with an Undo that reverses its range entry by entry and sends entries
@@ -785,6 +785,10 @@ model are in `research/mcp.md`, "Writes".
   returns its entry; finishing a finished pass does nothing.
 - **Writes have their own limits per grant**, provider searches
   included, so an eager agent can't spend the shared provider budgets.
+- **The tools live with the app (`internal/web`)**, not with the read
+  tools: they add works as Add does, through its providers, matcher and
+  refresher. The store runs a call's methods in one transaction carried
+  by its context (`store.Record`).
 - **`butaca mcp` stays read-only.**
 
 ## Tooling

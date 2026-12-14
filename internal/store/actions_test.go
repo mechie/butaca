@@ -1,0 +1,164 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+// grant makes a token grant for the user, as oauth.NewToken does.
+func grant(t *testing.T, s *Store, userID int64, name string) int64 {
+	t.Helper()
+	res, err := s.DB.ExecContext(t.Context(), `INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
+		VALUES (?, ?, 'abcd', 'library:read library:write', 'https://mcp.example.ts.net/mcp', '2026-01-01T00:00:00Z', '9999-12-31T23:59:59Z')`, userID, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+func TestRecordAndUndoAction(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	g := grant(t, s, u, "Pocket Assistant")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Seaweed", Seasons: 2, Backlog: true}))
+
+	// One call, two changes: a pass and the backlog it leaves.
+	var pass int64
+	id := must[int64](t)(s.Record(ctx, u, g, "finish_pass", func(ctx context.Context) (string, error) {
+		var err error
+		pass, err = s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2026-12-14", Score: 6})
+		return "Seaweed", err
+	}))
+	if id == 0 {
+		t.Fatal("no action recorded")
+	}
+	a := must[Action](t)(s.Action(ctx, u, id))
+	if a.Tool != "finish_pass" || a.Subject != "Seaweed" || a.Count != 1 || a.First > a.Last {
+		t.Errorf("action %+v", a)
+	}
+	if got := must[[]ActionBy](t)(s.ActionsBetween(ctx, u, 0, a.Last)); len(got) != 1 || got[0].Name != "Pocket Assistant" {
+		t.Errorf("actions between: %+v", got)
+	}
+
+	// A call that changes nothing records nothing; one that fails leaves nothing.
+	if id := must[int64](t)(s.Record(ctx, u, g, "edit_pass", func(ctx context.Context) (string, error) { return "", nil })); id != 0 {
+		t.Errorf("empty call recorded as %d", id)
+	}
+	boom := errors.New("boom")
+	_, err := s.Record(ctx, u, g, "start_pass", func(ctx context.Context) (string, error) {
+		if _, err := s.AddPass(ctx, u, e, PassInput{Status: "in_progress"}); err != nil {
+			return "", err
+		}
+		return "", boom
+	})
+	if !errors.Is(err, boom) || len(must[[]Pass](t)(s.Passes(ctx, u, e))) != 1 {
+		t.Errorf("failed call: %v, passes left behind", err)
+	}
+
+	// Undo takes the pass away and puts the entry back on the backlog.
+	check(t, s.UndoAction(ctx, u, id, UndoneByUser))
+	if _, err := s.Pass(ctx, u, pass); !errors.Is(err, ErrNotFound) {
+		t.Errorf("pass still there: %v", err)
+	}
+	if got := must[Entry](t)(s.Entry(ctx, u, e)); !got.InBacklog {
+		t.Errorf("entry after undo: %+v", got)
+	}
+	if a := must[Action](t)(s.Action(ctx, u, id)); a.UndoneBy != UndoneByUser {
+		t.Errorf("not marked undone: %+v", a)
+	}
+	if err := s.UndoAction(ctx, u, id, UndoneByUser); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second undo: %v", err)
+	}
+
+	// An added entry goes to the Trash; a trashed one comes back.
+	var added int64
+	addID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		added, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Low Tide", Backlog: true})
+		return "Low Tide", err
+	}))
+	dropID := must[int64](t)(s.Record(ctx, u, g, "drop_from_backlog", func(ctx context.Context) (string, error) {
+		if err := s.SetBacklog(ctx, u, e, false); err != nil {
+			return "", err
+		}
+		return "Seaweed", s.TrashEntry(ctx, u, e)
+	}))
+	entries := must[[]ActionEntry](t)(s.ActionEntries(ctx, u, must[Action](t)(s.Action(ctx, u, dropID))))
+	if len(entries) != 1 || !entries[0].Trashed || entries[0].Live {
+		t.Errorf("drop's entries: %+v", entries)
+	}
+	check(t, s.UndoAction(ctx, u, dropID, UndoneByAssistant))
+	if got := must[Entry](t)(s.Entry(ctx, u, e)); !got.InBacklog {
+		t.Errorf("dropped entry after undo: %+v", got)
+	}
+	check(t, s.UndoAction(ctx, u, addID, UndoneByUser))
+	if _, err := s.Entry(ctx, u, added); !errors.Is(err, ErrNotFound) {
+		t.Errorf("added entry still live: %v", err)
+	}
+	var trashed bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM library_entries WHERE id = ?`, added).Scan(&trashed); err != nil || !trashed {
+		t.Errorf("added entry not in the Trash: %v", err)
+	}
+
+	// Refused when the user changed the fields since.
+	mine := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Score: 5}))
+	editID := must[int64](t)(s.Record(ctx, u, g, "edit_pass", func(ctx context.Context) (string, error) {
+		return "Seaweed", s.UpdatePass(ctx, u, mine, PassInput{Status: "done", Score: 7})
+	}))
+	check(t, s.UpdatePass(ctx, u, mine, PassInput{Status: "done", Score: 8}))
+	var verr *ValidationError
+	if err := s.UndoAction(ctx, u, editID, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undo over a later edit: %v", err)
+	}
+
+	// An added entry with a pass logged since isn't trashed by undo.
+	var film int64
+	filmID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		film, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Paper Harbour"})
+		return "Paper Harbour", err
+	}))
+	must[int64](t)(s.AddPass(ctx, u, film, PassInput{Status: "done", Score: 7}))
+	if err := s.UndoAction(ctx, u, filmID, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing an add with a pass since: %v", err)
+	}
+
+	// One matched into an entry the user had can't be taken back.
+	var merged int64
+	mergedID := must[int64](t)(s.Record(ctx, u, g, "import_works", func(ctx context.Context) (string, error) {
+		var err error
+		merged, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbour Merge"})
+		return "", err
+	}))
+	if _, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET merged_into = ?, deleted_at = '2026-12-14T00:00:00Z' WHERE id = ?`, film, merged); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UndoAction(ctx, u, mergedID, UndoneByUser); !errors.As(err, &verr) {
+		t.Errorf("undoing an import merged since: %v", err)
+	}
+
+	// One put on the backlog by the user since stays.
+	var kept int64
+	keptID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		kept, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Kept Harbour"})
+		return "Kept Harbour", err
+	}))
+	check(t, s.SetBacklog(ctx, u, kept, true))
+	if err := s.UndoAction(ctx, u, keptID, UndoneByUser); !errors.As(err, &verr) {
+		t.Errorf("undoing an add the user put on the backlog since: %v", err)
+	}
+
+	// Another user's actions are not found.
+	other := user(t, s, "sam@example.com")
+	if _, err := s.Action(ctx, other, editID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user's action: %v", err)
+	}
+	if err := s.UndoAction(ctx, other, editID, UndoneByUser); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user's undo: %v", err)
+	}
+}

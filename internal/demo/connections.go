@@ -1,13 +1,18 @@
 package demo
 
 import (
+	"context"
+
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/store"
 )
 
-// connections gives Settings an assistant connected without an end, one
-// for a year, and two tokens sharing a name (their last characters tell
-// them apart), one never used. They show where remote MCP is on (make
-// qa); the tokens behind them are none anyone holds.
+// connections gives Settings an assistant connected for a year that may
+// change the library, and two read-only tokens sharing a name (their last
+// characters tell them apart), one never used. They show where remote
+// MCP is on (make qa); the tokens behind them are none anyone holds. The
+// assistant has added a film, finished a season and dropped a film from
+// the backlog, which was undone.
 func (sd *seeder) connections() {
 	ctx, d, u := sd.ctx, sd.s.DB, sd.u
 	const resource = "https://butaca-mcp.example.ts.net/mcp"
@@ -19,7 +24,7 @@ func (sd *seeder) connections() {
 		}
 		_, err := d.ExecContext(ctx, `INSERT INTO oauth_grants
 			(user_id, client_id, name, token_tail, scope, resource, created_at, expires_at, used_at) VALUES
-			(?, 'demo-assistant', NULL, NULL, 'library:read', ?, ?, ?, ?),
+			(?, 'demo-assistant', NULL, NULL, 'library:read library:write', ?, ?, ?, ?),
 			(?, NULL, 'Steve laptop', '7Qk2', 'library:read', ?, ?, ?, ?),
 			(?, NULL, 'Steve laptop', 'Rb8w', 'library:read', ?, ?, ?, NULL)`,
 			u, resource, ts(-40), ts(325), ts(-3),
@@ -27,4 +32,42 @@ func (sd *seeder) connections() {
 			u, resource, ts(-2), "9999-12-31T23:59:59Z")
 		return err
 	})
+	sd.assistantActions()
+}
+
+func (sd *seeder) assistantActions() {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	var grant int64
+	sd.do("finding the assistant's grant", func() error {
+		return s.DB.QueryRowContext(ctx, `SELECT id FROM oauth_grants WHERE user_id = ? AND client_id = 'demo-assistant'`, u).Scan(&grant)
+	})
+	act := func(tool string, fn func(ctx context.Context) (string, error)) int64 {
+		var id int64
+		sd.do("recording an assistant's "+tool, func() (err error) {
+			id, err = s.Record(ctx, u, grant, tool, fn)
+			return err
+		})
+		return id
+	}
+	act("add_work", func(ctx context.Context) (string, error) {
+		_, err := s.AddEntry(ctx, u, store.NewEntry{Type: "movie", Title: "Paper Harbour", Backlog: true})
+		return "Paper Harbour", err
+	})
+	kites := sd.entries["Kites over Lisbon"]
+	seasons := sd.seasons(kites)
+	if len(seasons) > 0 {
+		act("finish_pass", func(ctx context.Context) (string, error) {
+			_, err := s.AddPass(ctx, u, kites, store.PassInput{SeasonID: seasons[0].ID, Status: "done",
+				Finished: sd.day(0), Score: 6, Companions: []string{"Alex"}})
+			return "Kites over Lisbon", err
+		})
+	}
+	ferry := sd.entries["Ferryman's Song"]
+	dropped := act("drop_from_backlog", func(ctx context.Context) (string, error) {
+		if err := s.SetBacklog(ctx, u, ferry, false); err != nil {
+			return "", err
+		}
+		return "Ferryman's Song", s.TrashEntry(ctx, u, ferry)
+	})
+	sd.do("undoing an assistant's action", func() error { return s.UndoAction(ctx, u, dropped, store.UndoneByUser) })
 }
