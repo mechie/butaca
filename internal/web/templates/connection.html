@@ -2,8 +2,10 @@
 
 {{define "content"}}
 <p class="meta">{{template "grant_meta" dict "G" .Data.Grant "Today" .Today}}</p>
+{{if .Data.Days}}
+<div id="actions-rows">
 {{range .Data.Days}}
-<h2 class="label history-day">{{.Label}}</h2>
+<h2 class="label history-day" data-key="{{.Key}}">{{.Label}}</h2>
 <ol class="rows history" data-hook="actions">
   {{range .Actions}}
   <li class="history-event">
@@ -18,6 +20,9 @@
   </li>
   {{end}}
 </ol>
+{{end}}
+{{template "grow" .Data.Grow}}
+</div>
 {{else}}{{template "empty" dict "Icon" "clock" "Text" (t "assist.no_actions")}}
 {{end}}
 {{if .Data.Grant.Ended}}<p class="actions"><a class="button small danger" href="/settings/connections/{{pid .Data.Grant.ID}}/delete">{{t "assist.delete"}}</a></p>

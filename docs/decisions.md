@@ -483,9 +483,10 @@ wrapping pills, which did three jobs and took several rows on a phone.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
 Every list the user's own actions grow without limit (Library,
-Collections, People, the Steam tabs, Trash, the review queue) is drawn
-the same way: the first 50 rows (`?n=`), the full count, and a Show more
-link to the same page with 50 more.
+Collections, People, the Steam tabs, Trash, the review queue, a
+connection's activity) is drawn the same way: the first 50 rows
+(`?n=`), the full count, and a Show more link to the same page with 50
+more.
 - **Loaded before it's reached**: app.js fetches the next rows when the
   end is two screens away, so the list just keeps going; Show more is
   only seen while a batch is late, after a failed load (no automatic

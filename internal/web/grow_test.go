@@ -1,10 +1,12 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/store"
 )
 
 func TestListsGrow(t *testing.T) {
@@ -35,4 +37,41 @@ func TestListsGrow(t *testing.T) {
 	none := c.get("/people?q=zz")
 	contains(t, "no match", none, "Nothing matches.", "/people/new")
 	lacks(t, "no match", none, "No one here yet.")
+}
+
+func TestActivityGrows(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := newApp(t, d, func(c *Config) { c.ListBatch = 2 })
+	c.get("/settings")
+	if _, err := d.Exec(`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
+		VALUES ('c1', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', '2026-10-24T11:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at)
+		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '2027-09-01T11:00:00Z'
+		FROM users WHERE auth_subject = ?`, alex); err != nil {
+		t.Fatal(err)
+	}
+	var u int64
+	if err := d.QueryRow(`SELECT id FROM users WHERE auth_subject = ?`, alex).Scan(&u); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	for _, title := range []string{"Ash Garden", "Brine Tower", "Copper Kite"} {
+		if _, err := st.Record(t.Context(), u, 6, "add_work", func(ctx context.Context) (string, error) {
+			_, err := st.AddEntry(ctx, u, store.NewEntry{Type: "book", Title: title, Backlog: true})
+			return title, err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page := "/settings/connections/" + c.id(6)
+	first := c.get(page)
+	contains(t, "first batch", first, `id="actions-rows"`, "Copper Kite", "Brine Tower", `href="`+page+`?n=4" data-grow="2"`)
+	lacks(t, "first batch", first, "Ash Garden")
+	rest := c.get(page + "?n=4&from=2")
+	contains(t, "next batch", rest, "Ash Garden", `class="label history-day" data-key="`)
+	lacks(t, "next batch", rest, "Brine Tower", `data-hook="grow"`)
 }

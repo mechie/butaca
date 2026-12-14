@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -20,11 +21,14 @@ import (
 type connectionData struct {
 	Grant grantRow
 	Days  []actionDay
+	Grow  growth
 }
 
+// actionDay is a day's actions; Key (its date) joins a day that a
+// growing list's batches split.
 type actionDay struct {
-	Label   string
-	Actions []actionLine
+	Key, Label string
+	Actions    []actionLine
 }
 
 // actionLine is one action told in words: its headline, what it changed,
@@ -56,7 +60,7 @@ func (s *server) connection(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	data, err := s.connectionPage(r, g)
+	data, err := s.connectionPage(r, g, r.URL.Query())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -64,13 +68,16 @@ func (s *server) connection(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "connection", "more", "", data)
 }
 
-func (s *server) connectionPage(r *http.Request, g oauth.GrantInfo) (connectionData, error) {
+// connectionPage is g's page as q asks to show it.
+func (s *server) connectionPage(r *http.Request, g oauth.GrantInfo, q url.Values) (connectionData, error) {
 	ctx := r.Context()
 	data := connectionData{Grant: s.grantRow(r, g)}
-	actions, err := s.store.Actions(ctx, userID(r), g.ID)
+	grow := s.growing(q)
+	actions, total, err := s.store.Actions(ctx, userID(r), g.ID, grow.window())
 	if err != nil {
 		return data, err
 	}
+	data.Grow = s.grown(grow, total, "/settings/connections/"+s.IDs.Encode(g.ID), nil)
 	p, now := reqCtx(ctx).printer, s.today(r)
 	for _, a := range actions {
 		at, err := time.Parse(time.RFC3339, a.At)
@@ -83,9 +90,9 @@ func (s *server) connectionPage(r *http.Request, g oauth.GrantInfo) (connectionD
 		}
 		at = at.In(now.Location())
 		line.Time, line.At = at.Format("15:04 MST"), at.Format(time.RFC3339)
-		label := dayLabel(p, now, at)
-		if len(data.Days) == 0 || data.Days[len(data.Days)-1].Label != label {
-			data.Days = append(data.Days, actionDay{Label: label})
+		key := at.Format(time.DateOnly)
+		if len(data.Days) == 0 || data.Days[len(data.Days)-1].Key != key {
+			data.Days = append(data.Days, actionDay{Key: key, Label: dayLabel(p, now, at)})
 		}
 		d := &data.Days[len(data.Days)-1]
 		d.Actions = append(d.Actions, line)
@@ -245,7 +252,7 @@ func (s *server) actionUndo(w http.ResponseWriter, r *http.Request) {
 	err := s.store.UndoAction(r.Context(), userID(r), a.ID, store.UndoneByUser)
 	var verr *store.ValidationError
 	if errors.As(err, &verr) {
-		data, derr := s.connectionPage(r, g)
+		data, derr := s.connectionPage(r, g, nil)
 		if derr != nil {
 			s.fail(w, r, derr)
 			return

@@ -163,7 +163,7 @@ func TestAssistantTools(t *testing.T) {
 		"would add Low Tide: Part 1", "would add Low Tide: Part 2")
 
 	// Every write the assistant made is listed, newest first.
-	actions, err := st.Actions(ctx, u.ID, grant)
+	actions, _, err := st.Actions(ctx, u.ID, grant, store.Window{})
 	if err != nil {
 		t.Fatal(err)
 	}

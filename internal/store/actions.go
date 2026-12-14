@@ -103,14 +103,18 @@ func scanAction(r scanner) (Action, error) {
 	return a, r.Scan(&a.ID, &a.GrantID, &a.Tool, &a.Subject, &a.Count, &a.First, &a.Last, &a.At, &a.UndoneAt, &a.UndoneBy)
 }
 
-// MaxActionsShown is how many of a connection's actions its page lists.
-const MaxActionsShown = 200
-
 // Actions returns what the assistant behind one of the user's grants did,
-// newest first, at most MaxActionsShown of them.
-func (s *Store) Actions(ctx context.Context, userID, grantID int64) ([]Action, error) {
-	return queryList(ctx, s.q(ctx), scanAction, actionSelect+` WHERE user_id = ? AND grant_id = ? ORDER BY id DESC LIMIT ?`,
-		userID, grantID, MaxActionsShown)
+// newest first: the window w of them, and how many there are.
+func (s *Store) Actions(ctx context.Context, userID, grantID int64, w Window) ([]Action, int, error) {
+	var total int
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM agent_actions WHERE user_id = ? AND grant_id = ?`,
+		userID, grantID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit, args := w.sql()
+	as, err := queryList(ctx, s.q(ctx), scanAction, actionSelect+` WHERE user_id = ? AND grant_id = ? ORDER BY id DESC`+limit,
+		append([]any{userID, grantID}, args...)...)
+	return as, total, err
 }
 
 // Action returns one of the user's actions.

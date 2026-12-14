@@ -277,7 +277,7 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   next conversation. In the library, writes reach only what Undo
   reverses, one entry or list at a time (no tool acts on the whole
   library), under their own limits; each is listed under its connection
-  with an Undo (the newest 200). The matching and refreshes they start or queue
+  with an Undo. The matching and refreshes they start or queue
   (`import_works` queues every pending match of the user's) aren't part
   of the action: the catalog data they bring and the merges of sure
   matches stay, as after an Add or an import. The
@@ -296,10 +296,6 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   nothing while the entry is as the first call left it. A retry after a
   lost reply, once the user has changed that entry's passes meanwhile,
   can act again (Undo takes it back). Request keys would close that.
-
-- A connection's page lists its newest 200 actions. An older one is
-  undone with `undo_action` while the connection is live, or by hand,
-  as after the connection is deleted.
 
 - Remote MCP is on or off for the whole deployment: every allowed login
   can connect. Turned off, Settings still lists what each user had
