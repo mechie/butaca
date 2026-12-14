@@ -161,9 +161,14 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 3. A snapshot brings back the assistant connections and tokens it had,
    as they were: revoked ones work again, and so do refresh tokens
    replaced since. End them all before starting, and their users connect
-   again: with the same one-off container, run `butaca migrate` (nothing
-   to do if the snapshot is current), list them with `butaca mcp
-   grants`, and `butaca mcp revoke ID` each.
+   again. Bring the database up to date (nothing to do if the snapshot
+   is current), list them, and revoke each by its ID:
+
+   ```
+   docker compose run --rm --no-deps butaca migrate
+   docker compose run --rm --no-deps butaca mcp grants
+   docker compose run --rm --no-deps butaca mcp revoke ID
+   ```
 4. Start it again with `docker compose start butaca`, check that `docker
    ps` shows it healthy, and open the app.
 
