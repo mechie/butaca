@@ -308,3 +308,43 @@ func TestKeptApartEitherWay(t *testing.T) {
 		t.Errorf("another user's change refused: %v", err)
 	}
 }
+
+// Undo stops at what the user did after the action, even where the
+// values ended up as the action left them.
+func TestUndoRefusedOverLaterChanges(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	g := grant(t, s, u, "Pocket Assistant")
+	var verr *ValidationError
+
+	// Taken off the backlog, then put back and taken off again by the user.
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Tide Pool", Backlog: true}))
+	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2026-11"}))
+	check(t, s.SetBacklog(ctx, u, e, true)) // to watch again
+	dropped := must[int64](t)(s.Record(ctx, u, g, "drop_from_backlog", func(ctx context.Context) (string, error) {
+		return "Tide Pool", s.SetBacklog(ctx, u, e, false)
+	}))
+	check(t, s.SetBacklog(ctx, u, e, true))
+	check(t, s.SetBacklog(ctx, u, e, false))
+	if err := s.UndoAction(ctx, u, dropped, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing over the user's backlog change: %v", err)
+	}
+
+	// A pass it added, with a companion the user added since.
+	film := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Salt Marsh"}))
+	must[int64](t)(s.AddPerson(ctx, u, "Robin"))
+	var pass int64
+	logged := must[int64](t)(s.Record(ctx, u, g, "finish_pass", func(ctx context.Context) (string, error) {
+		var err error
+		pass, err = s.AddPass(ctx, u, film, PassInput{Status: "done", Finished: "2026-12"})
+		return "Salt Marsh", err
+	}))
+	in := must[Pass](t)(s.Pass(ctx, u, pass)).Input()
+	in.Companions = []string{"Robin"}
+	check(t, s.UpdatePass(ctx, u, pass, in))
+	if err := s.UndoAction(ctx, u, logged, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing a pass the user added a companion to: %v", err)
+	}
+}
