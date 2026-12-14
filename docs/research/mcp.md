@@ -232,8 +232,8 @@ from entries' history. `agent_actions` isn't audited (it is a log) and
 isn't exported.
 
 **Limits**, per grant, in memory like the read limits, on top of them (a
-request also runs at most 20 seconds once it has its slot, so no write
-commits after the reply's deadline):
+request also runs at most 35 seconds in all, its wait for a slot
+included, so no write commits after the reply's deadline):
 30 writes a minute and 500 a day; 10 provider lookups (`find_work`,
 `add_work`) a minute and 200 a day; 50 imported titles a minute and 200
 a day. The numbers and why: `providers.md`, "Assistants' budgets".

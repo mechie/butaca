@@ -132,6 +132,10 @@ func TestAssistantTools(t *testing.T) {
 		t.Errorf("%d whole-show passes", whole)
 	}
 
+	if _, err := call("import_works", `{"items":[{"title":"Low Tide","type":"movie","year":0}],"dry_run":true}`); err == nil {
+		t.Error("imported with year 0")
+	}
+
 	// A title too short to search is still found when it's the same.
 	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "It", Backlog: true}); err != nil {
 		t.Fatal(err)

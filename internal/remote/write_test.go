@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // connectWrite runs the flow as login, allowing changes.
@@ -135,5 +136,19 @@ func TestWriteConnection(t *testing.T) {
 	e.rw.QueryRow(`SELECT status FROM passes WHERE id = 8`).Scan(&status)
 	if status != "in_progress" {
 		t.Errorf("season 2 after undo: %s", status)
+	}
+}
+
+// A request past its run time writes nothing, however far it got.
+func TestWriteAfterDeadline(t *testing.T) {
+	t.Parallel()
+	limits := DefaultLimits
+	limits.Run = time.Nanosecond
+	e := newEnv(t, limits)
+	rw := e.connectWrite(alex)
+	e.rpc(rw.access, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"start_pass","arguments":{"title":"Paper Moons","season":1,"date":"2026-12"}}}`)
+	var n int
+	if err := e.rw.QueryRow(`SELECT count(*) FROM agent_actions`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d actions recorded past the deadline, %v", n, err)
 	}
 }

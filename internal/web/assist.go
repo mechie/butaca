@@ -514,12 +514,14 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 		return "", err
 	}
 	if added.Created && s.Refresh != nil {
-		if err := s.Refresh.AfterAdd(context.WithoutCancel(ctx), src.ID(), typ, added.WorkID); err != nil {
+		// Added: queued even if the call has ended meanwhile.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := s.Refresh.AfterAdd(ctx, src.ID(), typ, added.WorkID); err != nil {
 			s.Log.Error("queueing work's follow-up", "work", added.WorkID, "err", err)
 		}
 		if work.CoverURL != "" {
-			// Added: queued even if the call has ended meanwhile.
-			if err := s.Refresh.QueueCover(context.WithoutCancel(ctx), added.WorkID, work.CoverURL, work.Source); err != nil {
+			if err := s.Refresh.QueueCover(ctx, added.WorkID, work.CoverURL, work.Source); err != nil {
 				s.Log.Error("queueing cover", "work", added.WorkID, "err", err)
 			}
 		}
@@ -548,7 +550,7 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 	var args struct {
 		Items []struct {
 			Title, Type, Creator, Link string
-			Year                       int
+			Year                       *int
 		}
 		Backlog *bool
 		DryRun  bool `json:"dry_run"`
@@ -576,8 +578,11 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 		if title == "" || !slices.Contains(store.MatchTypes, it.Type) {
 			return "", fmt.Errorf("item %d: give a title and one of these types: %s", i+1, strings.Join(store.MatchTypes, ", "))
 		}
-		if it.Year != 0 && (it.Year < 1000 || it.Year > 2999) {
-			return "", fmt.Errorf("item %d: year %d isn't a year", i+1, it.Year)
+		year := 0
+		if it.Year != nil {
+			if year = *it.Year; year < 1000 || year > 2999 {
+				return "", fmt.Errorf("item %d: year %d isn't a year (leave it out when unknown)", i+1, year)
+			}
 		}
 		if _, ok := have[it.Type]; !ok {
 			es, err := s.store.EntriesOfType(ctx, u, it.Type)
@@ -586,7 +591,7 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 			}
 			have[it.Type] = newShelf(es)
 		}
-		if e := have[it.Type].same(title, it.Year); e != nil {
+		if e := have[it.Type].same(title, year); e != nil {
 			if e.ID == 0 {
 				fmt.Fprintf(&b, "skipped %s: listed twice\n", title)
 			} else {
@@ -595,12 +600,12 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 			continue
 		}
 		var release fuzzy.Date
-		if it.Year > 0 {
-			release = fuzzy.Date(fmt.Sprintf("%04d", it.Year))
+		if year > 0 {
+			release = fuzzy.Date(fmt.Sprintf("%04d", year))
 		}
 		// Listed: a later item like it is skipped too.
 		have[it.Type].add(store.Entry{Work: store.Work{Title: title, ReleaseDate: release}})
-		h := store.ImportHints{Year: it.Year, Creator: strings.TrimSpace(it.Creator), KeepApart: true}
+		h := store.ImportHints{Year: year, Creator: strings.TrimSpace(it.Creator), KeepApart: true}
 		if l := strings.TrimSpace(it.Link); l != "" {
 			h.Links = []string{l}
 		}
