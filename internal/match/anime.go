@@ -346,30 +346,27 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 // proposed fills in walk w on the match's proposal and accepts it when
 // nothing is left to decide: the matching job's own pick if it's sure,
 // the user's if the show has no seasons to map. Others go to review.
-// Whoever picked the entry when the walk is stored owns it: a walk the
-// matching job started is the user's if they picked the same entry
-// meanwhile.
+// Whoever picked the entry when the walk is stored owns it. A pick made
+// meanwhile queues this walk again (a pick of the same entry moves the
+// running job up, which then runs again), so a stale step just stops.
 func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, w store.AnimeProposal) error {
-	for range 3 { // again if the user picks the same entry while it's accepted
-		p, err := m.Store.SetAnimeWalk(ctx, userID, mt.ID, w)
+	p, err := m.Store.SetAnimeWalk(ctx, userID, mt.ID, w)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // another entry picked, or dealt with meanwhile
+	}
+	if err != nil {
+		return err
+	}
+	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
+		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
 		if errors.Is(err, store.ErrNotFound) {
-			return nil // another entry picked, or dealt with meanwhile
+			return nil // picked again meanwhile
 		}
-		if err != nil {
-			return err
-		}
-		if p.Error != "" || !(p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
-			return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
-		}
-		_, err = m.acceptAnime(ctx, userID, mt.ID, p, p.By)
-		switch {
-		case errors.Is(err, store.ErrWouldMerge):
-			return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
-		case !errors.Is(err, store.ErrNotFound):
+		if !errors.Is(err, store.ErrWouldMerge) {
 			return err
 		}
 	}
-	return nil
+	return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
 }
 
 // ErrStale is returned for seasons chosen on a proposal that has changed
