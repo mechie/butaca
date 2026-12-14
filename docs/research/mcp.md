@@ -192,9 +192,10 @@ and revokes the old one. `tools/list` shows a read-only grant only the
 read tools.
 
 **Tools** (`internal/web/assist*.go`: they add works as Add does, through
-the app's providers, matcher and refresher). Each finds what it acts on
-by id, or by title (and season number), and refuses an ambiguous title,
-listing the candidates with the ids to retry with; companions must be
+the app's providers, matcher and refresher). A tool acting on an entry
+finds it by id, or by title (and season number), and refuses an
+ambiguous title, listing the candidates with the ids to retry with;
+passes and actions are named by id. Companions must be
 people already in the library, by name or alias. Each answers with what
 it changed, in words, as an entry's history tells it, and the action's
 id. Dates default to today in UTC (the server knows no time zone).
