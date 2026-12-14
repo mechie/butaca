@@ -351,24 +351,20 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 		if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		if p.By != "auto" {
-			return nil // dealt with meanwhile
-		}
-		now, err := m.Store.Match(ctx, userID, mt.ID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil
-			}
-			return err
-		}
-		if now.Proposal == nil || now.Proposal.By != "user" || now.Proposal.Seed != p.Seed || len(now.Proposal.Chain) > 0 {
-			return nil
-		}
-		p.By, p.Score = "user", now.Proposal.Score
-		return m.proposed(ctx, userID, now, p)
+		_, err := m.userPick(ctx, userID, mt.ID, p) // or dealt with meanwhile
+		return err
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
 		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrWouldMerge) {
+			handed, herr := m.userPick(ctx, userID, mt.ID, p)
+			if handed {
+				return herr
+			}
+			if herr != nil { // the match still goes to review
+				m.Log.Error("handing a walk to the user's pick", "match", mt.ID, "err", herr)
+			}
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
@@ -377,6 +373,27 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p 
 		}
 	}
 	return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
+}
+
+// userPick hands the job's walk p over to the user's pick of the same
+// entry, made while the walk ran (folding their walk into this one), and
+// reports whether there was one.
+func (m *Matcher) userPick(ctx context.Context, userID, matchID int64, p store.AnimeProposal) (bool, error) {
+	if p.By != "auto" {
+		return false, nil
+	}
+	now, err := m.Store.Match(ctx, userID, matchID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if now.Proposal == nil || now.Proposal.By != "user" || now.Proposal.Seed != p.Seed || len(now.Proposal.Chain) > 0 {
+		return false, nil
+	}
+	p.By, p.Score = "user", now.Proposal.Score
+	return true, m.proposed(ctx, userID, now, p)
 }
 
 // ErrStale is returned for seasons chosen on a proposal that has changed

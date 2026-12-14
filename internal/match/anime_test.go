@@ -455,6 +455,47 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	if m, _ := s3.store.Match(ctx, s3.user, sg.ID); m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.Seed != 9102 {
 		t.Errorf("after a stale acceptance %+v", m)
 	}
+
+	// The user picks the same entry while the automatic walk runs, and
+	// its acceptance is refused (it would merge an import kept apart):
+	// the walk still fills in the user's pick.
+	s4 := newAnimeSetup(t, func() storetest.ImportedWork {
+		w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021"))
+		w.Hints.KeepApart = true
+		return w
+	}())
+	if _, err := s4.store.AddFromCatalog(ctx, s4.user, store.CatalogWork{Type: "show", Title: "Star Garden", Source: "anilist",
+		ExternalIDs: map[string]any{"anilist": 9101}, Seasons: []store.CatalogSeason{{Number: 1, Title: "Star Garden",
+			ExternalIDs: map[string]any{"anilist": 9101}}}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s4.m.QueueAll(ctx, s4.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s4.byTitle(t)["show:star-garden"]
+	if err := s4.m.propose(ctx, s4.user, sg.ID, "9101", 1, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	auto := walked
+	auto.By, auto.Score, auto.Sure = "auto", 1, true
+	keep, _ = s4.store.KeepSeasons(ctx, s4.user, sg.ID)
+	auto.Seasons, _ = MapSeasons(sg.Title, keep, ch)
+	if err := s4.store.SetAnimeProposal(ctx, s4.user, sg.ID, auto); err != nil {
+		t.Fatal(err)
+	}
+	if err := s4.m.PickAnimeShow(ctx, s4.user, sg.ID, "9101", 0.7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s4.m.acceptAnime(ctx, s4.user, sg.ID, auto, "auto"); !errors.Is(err, store.ErrWouldMerge) {
+		t.Fatalf("accepting into another entry: %v", err)
+	}
+	if handed, err := s4.m.userPick(ctx, s4.user, sg.ID, auto); !handed || err != nil {
+		t.Fatalf("handing the walk over: %v %v", handed, err)
+	}
+	m, _ = s4.store.Match(ctx, s4.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.7 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after a refused acceptance %+v, proposal %+v", m, m.Proposal)
+	}
 }
 
 func TestAnimeMergesIntoCatalog(t *testing.T) {
