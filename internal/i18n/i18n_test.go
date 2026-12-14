@@ -15,7 +15,7 @@ import (
 
 func TestPrinter(t *testing.T) {
 	p := For("en")
-	if got := p.T("footer.signed_in", "alex@example.com"); got != "Signed in as alex@example.com" {
+	if got := p.T("oauth.seen", "3 May"); got != "Seen 3 May" {
 		t.Errorf("T with args: %q", got)
 	}
 	if got := p.T("no.such.id"); got != "[no.such.id]" {

@@ -1,5 +1,12 @@
 {{define "content"}}
 <section class="settings">
+  <h2 class="label">{{t "settings.account"}}</h2>
+  <div class="card account" data-hook="account">
+    {{template "avatar" dict "Name" (or .Name .Login) "Class" "av-self"}}
+    <span><span class="clip">{{or .Name .Login}}</span>{{if .Name}}<span class="clip muted">{{.Login}}</span>{{end}}</span>
+  </div>
+</section>
+<section class="settings">
   <h2 class="label">{{t "settings.appearance"}}</h2>
   <form method="post" action="/settings" class="card group" data-autosave>
     <fieldset class="seg-row">
@@ -53,7 +60,7 @@
   <h2 class="label">{{t "oauth.settings"}}</h2>
   <div class="card group">
   <p>{{t "oauth.settings_hint"}}</p>
-  <p><code>{{.URL}}</code></p>
+  {{template "copy_field" dict "ID" "mcp-url" "Value" .URL "Label" (t "oauth.url")}}
   <p class="label">{{t "oauth.connected"}}</p>
   <ul class="plain" data-hook="connections">
     {{range .Connections}}{{template "grant_row" dict "G" . "Today" $.Today}}
@@ -81,7 +88,6 @@
 <section class="settings">
   <h2 class="label">{{t "settings.about"}}</h2>
   <div class="card group">
-  <p class="muted">Butaca {{.Version}} · {{t "footer.signed_in" .Login}}{{with .Name}} ({{.}}){{end}}</p>
   <p>{{t "about.data_sources"}}</p>
   <p class="providers">
     {{range .Data.Providers}}
@@ -91,6 +97,7 @@
     {{end}}
   </p>
   <p class="tmdb-credit"><img class="brand-logo" src="/static/brands/tmdb.svg" alt="TMDB"> {{t "about.tmdb"}}</p>
+  <p class="version muted">Butaca {{.Version}}</p>
   </div>
 </section>
 {{end}}

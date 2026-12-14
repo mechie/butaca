@@ -3,8 +3,7 @@
   <div class="sheet-head"><h1>{{.Data.Name}}</h1></div>
   {{with .Data.Token}}
   <p>{{t "oauth.copy_now"}}</p>
-  <input id="token" class="secret" value="{{.}}" readonly aria-label="{{t "oauth.token"}}" data-hook="token">
-  <button type="button" class="primary" data-copy="token" data-copied="{{t "oauth.copied"}}" hidden>{{icon "copy"}}<span>{{t "oauth.copy"}}</span></button>
+  {{template "copy_field" dict "ID" "token" "Value" . "Label" (t "oauth.token") "Hook" "token"}}
   {{else}}
   <p class="muted">{{t "oauth.token_gone"}}</p>
   {{end}}

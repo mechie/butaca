@@ -46,8 +46,8 @@
 //                      carries aliases, usual people and texts)
 //   data-image-field   cover or photo field framed before upload           image_field
 //   data-toast         a toast to float                                    layout, rate
-//   data-copy="id"     hidden button shown here: copies that field's       token_shown
-//                      value, then says data-copied
+//   data-copy="id"     hidden button shown here: copies that field's       copy_field
+//                      value, then says data-copied for a moment
 //
 // Translated text the script shows comes in data-* too (body, the
 // datalist, the image field); <html data-tz> is the zone a page was drawn in.
@@ -111,14 +111,21 @@
     later();
   };
   each(document.querySelectorAll("[data-toast]"), float);
-  // A field shown to copy (a token) gets a button that copies it.
+  // A field shown to copy (a URL, a token) gets a button that copies it.
   each(document.querySelectorAll("button[data-copy]"), function (b) {
     var field = document.getElementById(b.dataset.copy);
     if (!field || !navigator.clipboard) return;
+    var label = b.getAttribute("aria-label"), timer;
     b.hidden = false;
     b.addEventListener("click", function () {
       navigator.clipboard.writeText(field.value).then(function () {
-        b.querySelector("span").textContent = b.dataset.copied;
+        b.classList.add("copied");
+        b.setAttribute("aria-label", b.dataset.copied);
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          b.classList.remove("copied");
+          b.setAttribute("aria-label", label);
+        }, 2000);
       });
     });
   });

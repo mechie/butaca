@@ -116,7 +116,7 @@ func collectionSource(ids string) (source, id, slug string) {
 // Collections lists the collections the user can see (visibleCollection)
 // by name.
 func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, error) {
-	cs, _, err := s.FindCollections(ctx, userID, "", Window{})
+	cs, _, err := s.FindCollections(ctx, userID, "", "", Window{})
 	return cs, err
 }
 
@@ -128,10 +128,26 @@ func (s *Store) CollectionNames(ctx context.Context, userID int64) ([]string, er
 	}, `SELECT name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id`, userID)
 }
 
+// Which collections a list shows: all, the user's own, or those linked
+// to a provider's series (shared).
+const (
+	AllCollections    = ""
+	OwnCollections    = "yours"
+	LinkedCollections = "linked"
+)
+
 // FindCollections lists the window w of the collections the user can see
-// whose name holds q (all, with q ""), by name, and counts them all.
-func (s *Store) FindCollections(ctx context.Context, userID int64, q string, w Window) ([]Collection, int, error) {
+// of those which picks (AllCollections, OwnCollections or
+// LinkedCollections), whose name holds q (all, with q ""), by name, and
+// counts them all.
+func (s *Store) FindCollections(ctx context.Context, userID int64, q, which string, w Window) ([]Collection, int, error) {
 	where := visibleCollection + ` AND c.deleted_at IS NULL`
+	switch which {
+	case OwnCollections:
+		where += ` AND c.user_id IS NOT NULL`
+	case LinkedCollections:
+		where += ` AND c.user_id IS NULL`
+	}
 	args := []any{userID}
 	if q = strings.TrimSpace(q); q != "" {
 		where += ` AND c.name LIKE ?2 ESCAPE '\'`
@@ -145,6 +161,14 @@ func (s *Store) FindCollections(ctx context.Context, userID int64, q string, w W
 	cs, err := queryList(ctx, s.DB, scanCollection, collectionSelect+`
 		WHERE `+where+` ORDER BY c.name COLLATE NOCASE, c.id`+limit, append(args, largs...)...)
 	return cs, total, err
+}
+
+// CollectionCounts counts the collections the user can see: their own,
+// and those linked to a provider's series.
+func (s *Store) CollectionCounts(ctx context.Context, userID int64) (own, linked int, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT count(c.user_id), count(*) - count(c.user_id)
+		FROM collections c WHERE `+visibleCollection+` AND c.deleted_at IS NULL`, userID).Scan(&own, &linked)
+	return own, linked, err
 }
 
 // visibleCollection says whether collection c is one user ?1 can see:

@@ -14,11 +14,14 @@ import (
 
 func (s *server) collectionURL(id int64) string { return "/collections/" + s.IDs.Encode(id) }
 
-// collectionsData is the Collections page: the ones whose name holds
-// Query, Grow of them.
+// collectionsData is the Collections page: the ones of those Show
+// picks (store.FindCollections) whose name holds Query, Grow of them.
+// Own and Linked count each kind, to offer the choice when there are
+// both.
 type collectionsData struct {
 	Collections []store.Collection
-	Query       string
+	Query, Show string
+	Own, Linked int
 	Grow        growth
 }
 
@@ -42,14 +45,28 @@ type collectionData struct {
 func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	query := strings.TrimSpace(q.Get("q"))
-	g := s.growing(q)
-	cs, total, err := s.store.FindCollections(r.Context(), userID(r), query, g.window())
+	own, linked, err := s.store.CollectionCounts(r.Context(), userID(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	show := q.Get("show")
+	if show != store.OwnCollections && show != store.LinkedCollections || own == 0 || linked == 0 {
+		show = store.AllCollections
+	}
+	g := s.growing(q)
+	cs, total, err := s.store.FindCollections(r.Context(), userID(r), query, show, g.window())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	params := searchParams(query)
+	if show != store.AllCollections {
+		params.Set("show", show)
+	}
 	s.render(w, r, http.StatusOK, "collections", "more", "collections.title", collectionsData{
-		Collections: cs, Query: query, Grow: s.grown(g, total, "/collections", searchParams(query)),
+		Collections: cs, Query: query, Show: show, Own: own, Linked: linked,
+		Grow: s.grown(g, total, "/collections", params),
 	})
 }
 

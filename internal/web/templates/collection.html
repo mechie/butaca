@@ -1,15 +1,16 @@
 {{define "heading"}}{{$c := .Data.Collection}}
-<div class="heading">
+{{if and .Data.Editing (not $c.Shared)}}{{template "named_heading" dict "URL" (printf "/collections/%s" (pid $c.ID)) "Label" $c.Name "Name" (t "action.edit")}}
+{{else}}<div class="heading">
   <a class="back" href="/collections">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
   <div class="named">{{with $c.Covers}}{{template "hand" .}}{{end}}
     <div><h1>{{$c.Name}}</h1><p class="meta" data-hook="meta">{{template "collection_meta" $c}}</p></div>
   </div>
-</div>
+</div>{{end}}
 {{end}}
 
 {{define "content"}}
 {{$c := .Data.Collection}}{{$editing := .Data.Editing}}{{$here := printf "/collections/%s" (pid $c.ID)}}
-{{with $c.Notes}}<div class="notes">{{md .}}</div>{{end}}
+{{if not $editing}}{{with $c.Notes}}<div class="notes">{{md .}}</div>{{end}}{{end}}
 <ol class="rows">
   {{range $i, $it := .Data.Items}}
   {{with index $.Data.Absent $it.WorkID}}
@@ -59,7 +60,6 @@
 {{end}}
 {{if not $c.Shared}}
 {{if $editing}}
-<h2>{{t "action.edit"}}</h2>
 <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
   <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.name"}}<input name="name" value="{{.Form.Get "name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
   <label>{{t "collections.kind"}}

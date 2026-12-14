@@ -43,7 +43,14 @@ func TestSharedSeries(t *testing.T) {
 	c := newApp(t, d)
 
 	list := c.get("/collections")
-	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 3 done", "Orbit books", "Series · 0 of 1 done")
+	contains(t, "list", list, "Orbit Cycle", "Hardcover · 0 of 3 done", "Orbit books", "Series · 0 of 1 done",
+		`href="/collections?show=yours">Yours <span class="n">1</span>`, `href="/collections?show=linked">Linked <span class="n">1</span>`)
+	yours := c.get("/collections?show=yours")
+	contains(t, "yours", yours, "Orbit books", `<a aria-current="page" href="/collections?show=yours">`, `name="show" value="yours"`)
+	lacks(t, "yours", yours, "Orbit Cycle")
+	linked := c.get("/collections?show=linked&q=orbit")
+	contains(t, "linked", linked, "Orbit Cycle")
+	lacks(t, "linked", linked, "Orbit books")
 	shared := regexp.MustCompile(`href="(/collections/` + idRE + `)">Orbit Cycle`).FindStringSubmatch(list)[1]
 	page := c.get(shared)
 	contains(t, "shared page", page, `href="https://hardcover.app/series/orbit-cycle" target="_blank" rel="noreferrer"`,

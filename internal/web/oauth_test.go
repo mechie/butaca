@@ -25,7 +25,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 	c := newApp(t, d, func(c *Config) { c.OAuth = auth })
 
-	contains(t, "settings", c.get("/settings"), "Assistant connections", "https://butaca-mcp.example.ts.net/mcp", "None yet.", `href="/settings/tokens/new"`)
+	contains(t, "settings", c.get("/settings"), "Assistant connections", `id="mcp-url" value="https://butaca-mcp.example.ts.net/mcp" readonly`, `data-copy="mcp-url"`, "None yet.", `href="/settings/tokens/new"`)
 
 	if _, err := d.Exec(`INSERT INTO oauth_clients (id, name, redirect_uris, created_at)
 		VALUES ('c1', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', '2026-10-24T11:00:00Z')`); err != nil {
