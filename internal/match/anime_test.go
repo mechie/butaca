@@ -488,6 +488,28 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 		t.Errorf("after a stale acceptance of the same entry %+v, proposal %+v", m, m.Proposal)
 	}
 
+	// A walk whose proposal was saved but whose move to review wasn't
+	// finishes it when retried.
+	s5 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s5.m.QueueAll(ctx, s5.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s5.byTitle(t)["show:star-garden"]
+	if err := s5.m.PickAnimeShow(ctx, s5.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	saved := walked
+	saved.By, saved.Score, saved.Sure = "user", 0.9, false
+	keep, _ = s5.store.KeepSeasons(ctx, s5.user, sg.ID)
+	saved.Seasons, _ = MapSeasons(sg.Title, keep, ch)
+	if err := s5.store.SetAnimeProposal(ctx, s5.user, sg.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	s5.runAll(t)
+	if m, _ := s5.store.Match(ctx, s5.user, sg.ID); m.Status != store.MatchReview || m.Proposal == nil || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after a retried walk %+v", m)
+	}
+
 }
 
 func TestAnimeMergesIntoCatalog(t *testing.T) {

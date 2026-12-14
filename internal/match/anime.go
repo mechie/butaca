@@ -302,8 +302,14 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	p := mt.Proposal
-	if p == nil || p.Seed != j.Seed || len(p.Chain) > 0 {
-		return nil // another entry was picked, or this one walked already
+	if p == nil || p.Seed != j.Seed {
+		return nil // another entry was picked
+	}
+	if len(p.Chain) > 0 {
+		if mt.Status != store.MatchPending {
+			return nil // walked already
+		}
+		return m.proposed(ctx, j.UserID, mt, *p) // walked, its outcome not saved
 	}
 	auto := p.By == "auto"
 	switch {
