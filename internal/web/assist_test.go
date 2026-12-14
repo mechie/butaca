@@ -277,3 +277,13 @@ func TestPlanFinish(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleKey(t *testing.T) {
+	t.Parallel()
+	if titleKey("!") == titleKey("?") {
+		t.Error("titles folding to nothing compare equal")
+	}
+	if titleKey("Low Tide") != titleKey("low tide") || titleKey(" ! ") != titleKey("!") {
+		t.Error("the same title compares unequal")
+	}
+}

@@ -331,7 +331,7 @@ func newShelf(es []store.Entry) shelf {
 func (s shelf) add(e store.Entry) {
 	seen := map[string]bool{}
 	for _, t := range []string{e.Work.Title, e.Work.OriginalTitle, e.Work.LocalTitle} {
-		if f := titles.Fold(t); t != "" && !seen[f] {
+		if f := titleKey(t); t != "" && !seen[f] {
 			seen[f] = true
 			s[f] = append(s[f], &e)
 		}
@@ -342,7 +342,7 @@ func (s shelf) add(e store.Entry) {
 // both have one) at most a year apart. Exact, not similar: a sequel's
 // title differs by a number.
 func (s shelf) same(title string, year int) *store.Entry {
-	for _, e := range s[titles.Fold(title)] {
+	for _, e := range s[titleKey(title)] {
 		if y := e.Work.ReleaseDate.Year(); year == 0 || y == 0 || (y-year <= 1 && year-y <= 1) {
 			return e
 		}
@@ -350,12 +350,21 @@ func (s shelf) same(title string, year int) *store.Entry {
 	return nil
 }
 
+// titleKey is how titles compare: folded (titles.Fold), or as written
+// when folding leaves nothing ("!" isn't "?").
+func titleKey(t string) string {
+	if f := titles.Fold(t); f != "" {
+		return f
+	}
+	return "\x00" + strings.TrimSpace(t)
+}
+
 // sameTitle says whether title is one of the entry's titles, up to case,
 // accents and punctuation.
 func sameTitle(e store.Entry, title string) bool {
-	want := titles.Fold(title)
+	want := titleKey(title)
 	for _, t := range []string{e.Work.Title, e.Work.OriginalTitle, e.Work.LocalTitle} {
-		if t != "" && titles.Fold(t) == want {
+		if t != "" && titleKey(t) == want {
 			return true
 		}
 	}
