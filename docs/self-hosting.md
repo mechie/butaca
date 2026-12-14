@@ -7,6 +7,7 @@ For a first install, see the [quickstart](quickstart.md).
 
 ```
 butaca serve                               run the app (applies pending migrations first)
+butaca migrate                             apply pending migrations (after a snapshot) and exit
 butaca sql QUERY                           run one read-only query and print the rows
 butaca mcp                                 serve the library read-only to an MCP client (MCP over stdio)
 butaca mcp grants [-all]                   list every user's remote MCP connections and tokens
@@ -157,10 +158,12 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    snapshot in, and copies back any backed-up covers that are missing.
    It refuses if `-wal`/`-shm` files exist, since that means the app is
    still running; after a crash, add `-force`.
-3. A snapshot brings back the assistant connections it had, including
-   ones revoked since it was taken. List every user's with `docker
-   compose run --rm --no-deps butaca mcp grants`, and end each that
-   shouldn't be there with `... butaca mcp revoke ID`.
+3. A snapshot brings back the assistant connections and tokens it had,
+   as they were: revoked ones work again, and so do refresh tokens
+   replaced since. End them all before starting, and their users connect
+   again: with the same one-off container, run `butaca migrate` (nothing
+   to do if the snapshot is current), list them with `butaca mcp
+   grants`, and `butaca mcp revoke ID` each.
 4. Start it again with `docker compose start butaca`, check that `docker
    ps` shows it healthy, and open the app.
 
