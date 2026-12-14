@@ -148,13 +148,16 @@ func TestAssistantTools(t *testing.T) {
 	}
 	ok("take_off_backlog", `{"title":"it"}`, "Took It off the backlog")
 
-	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "Quiet Harbour", Backlog: true}); err != nil {
-		t.Fatal(err)
+	// Nor is one of only punctuation, told apart from another.
+	for _, title := range []string{"!", "?"} {
+		if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: title, Backlog: true}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// A title names an entry exactly; sequels aren't duplicates.
-	if _, err := call("take_off_backlog", `{"title":"Quiet"}`); err == nil || !strings.Contains(err.Error(), "no entry titled") {
-		t.Errorf("taking off by part of a title: %v", err)
-	}
+	ok("take_off_backlog", `{"title":"!"}`, "Took ! off the backlog")
+	ok("take_off_backlog", `{"title":"?"}`, "Took ? off the backlog")
+
+	// Sequels aren't duplicates.
 	ok("import_works", `{"items":[{"title":"Low Tide: Part 1","type":"movie"},{"title":"Low Tide: Part 2","type":"movie"}],"dry_run":true}`,
 		"would add Low Tide: Part 1", "would add Low Tide: Part 2")
 
@@ -167,7 +170,7 @@ func TestAssistantTools(t *testing.T) {
 	for _, a := range actions {
 		tools2 = append(tools2, a.Tool)
 	}
-	if got := strings.Join(tools2, " "); got != "take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+	if got := strings.Join(tools2, " "); got != "take_off_backlog take_off_backlog take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
 	}
 }

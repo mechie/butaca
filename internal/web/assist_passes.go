@@ -28,7 +28,7 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 	if err := decode(raw, &args); err != nil {
 		return "", err
 	}
-	e, err := t.entry(ctx, args.EntryID, args.Title, false)
+	e, err := t.entry(ctx, args.EntryID, args.Title)
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +72,7 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 	if err := decode(raw, &args); err != nil {
 		return "", err
 	}
-	e, err := t.entry(ctx, args.EntryID, args.Title, false)
+	e, err := t.entry(ctx, args.EntryID, args.Title)
 	if err != nil {
 		return "", err
 	}
@@ -281,7 +281,7 @@ func (t *toolset) takeOffBacklog(ctx context.Context, raw json.RawMessage) (stri
 	if err := decode(raw, &args); err != nil {
 		return "", err
 	}
-	e, err := t.entry(ctx, args.EntryID, args.Title, true)
+	e, err := t.entry(ctx, args.EntryID, args.Title)
 	if err != nil {
 		return "", err
 	}

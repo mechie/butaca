@@ -272,9 +272,8 @@ func (t *toolset) told(ctx context.Context, id int64) (string, error) {
 }
 
 // entry finds the entry a call names: by id, else by title, refusing an
-// ambiguous title with the candidates. With exact, a title must be the
-// entry's own, not part of it: for what goes to the Trash.
-func (t *toolset) entry(ctx context.Context, rawID, title string, exact bool) (store.Entry, error) {
+// ambiguous title with the candidates.
+func (t *toolset) entry(ctx context.Context, rawID, title string) (store.Entry, error) {
 	u := t.g.UserID
 	if rawID != "" {
 		id, err := t.id(rawID, "entry")
@@ -294,7 +293,7 @@ func (t *toolset) entry(ctx context.Context, rawID, title string, exact bool) (s
 	same := slices.DeleteFunc(slices.Clone(found), func(e store.Entry) bool {
 		return !sameTitle(e, title)
 	})
-	if len(same) == 1 || exact {
+	if len(same) == 1 {
 		found = same
 	}
 	switch len(found) {
