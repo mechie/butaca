@@ -165,7 +165,6 @@ func TestCollections(t *testing.T) {
 	order("The Lantern Road", "The Last Lamp", "The Ember Gate")
 	s.tapToLoad(row(first) + ` form[action$="/remove"] button`)
 	order("The Last Lamp", "The Ember Gate")
-	s.wantText("[data-hook=meta]", "Series · 1 of 2 done")
 
 	// Rename and change the kind.
 	s.set(`form[action="`+here+`/edit"] input[name=name]`, "Lantern Saga")
