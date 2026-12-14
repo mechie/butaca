@@ -274,9 +274,11 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   elsewhere. Read-only connections cap the harm; we accept the rest.
 - **Prompt injection with writes.** The same text could steer a write
   connection to change or drop entries, or to write notes that steer the
-  next conversation. Writes reach only what Undo reverses, one entry or
-  list at a time (no tool acts on the whole library), under their own
-  limits; each is listed under its connection with an Undo. The
+  next conversation. In the library, writes reach only what Undo
+  reverses, one entry or list at a time (no tool acts on the whole
+  library), under their own limits; each is listed under its connection
+  with an Undo. What matching and refreshes bring into the shared
+  catalog for them stays, as it does after an Add. The
   read-only default leaves the risk to those who pick it.
 - **The assistant's vendor sees the results**, as it does when an agent
   on the server runs `butaca mcp`; the reasoning in `decisions.md`, "TMDB's
