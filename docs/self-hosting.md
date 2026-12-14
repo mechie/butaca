@@ -158,6 +158,13 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 3. Start it again with `docker compose start butaca`, check that `docker
    ps` shows it healthy, and open the app.
 
+A snapshot brings back the assistant connections it had, including
+ones revoked since it was taken. With remote MCP on, take
+`BUTACA_MCP_ADDR` out of the Compose file and start the app with
+`docker compose up -d butaca` instead (`start` keeps the old
+environment), revoke them again in Settings, then put it back and run
+`up -d` again.
+
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.
 
