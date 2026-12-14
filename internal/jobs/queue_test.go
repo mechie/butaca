@@ -258,31 +258,40 @@ func TestRanAfterEachJob(t *testing.T) {
 // new payload, instead of being marked done.
 func TestEnqueueNowWhileRunning(t *testing.T) {
 	t.Parallel()
-	q, _ := testQueue(t)
+	q, now := testQueue(t)
 	ctx := t.Context()
-	if err := q.Enqueue(ctx, "walk", "x", "first", time.Time{}); err != nil {
+	if err := q.Enqueue(ctx, "walk", "x", 0, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	var got []string
-	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Handlers: map[string]Handler{
+	// Each run but the last is asked for again while it runs, the second
+	// after running past its retry time; more runs than MaxAttempts allows
+	// one request.
+	var got []int
+	r := &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), MaxAttempts: 2, Handlers: map[string]Handler{
 		"walk": func(_ context.Context, payload json.RawMessage) error {
-			var p string
-			if err := json.Unmarshal(payload, &p); err != nil {
+			var n int
+			if err := json.Unmarshal(payload, &n); err != nil {
 				return err
 			}
-			got = append(got, p)
-			if len(got) == 1 {
-				return q.EnqueueNow(ctx, "walk", "x", "second")
+			got = append(got, n)
+			if n == 1 {
+				*now = now.Add(2 * time.Minute)
+			}
+			if n < 3 {
+				return q.EnqueueNow(ctx, "walk", "x", n+1)
 			}
 			return nil
 		},
 	}}
-	for range 3 {
+	for range 5 {
 		if _, err := r.RunOne(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if fmt.Sprint(got) != "[first second]" {
+	if fmt.Sprint(got) != "[0 1 2 3]" {
 		t.Errorf("runs: %v", got)
+	}
+	if st, _, err := q.Latest(ctx, "walk", "x"); err != nil || st.Pending || st.Failed {
+		t.Errorf("latest: %+v %v", st, err)
 	}
 }
