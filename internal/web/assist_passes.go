@@ -32,6 +32,9 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 	if err != nil {
 		return "", err
 	}
+	if e.Work.Type == "live_event" {
+		return "", errors.New("a live event isn't started: finish_pass logs it")
+	}
 	in := store.PassInput{Status: "in_progress", Format: args.Format}
 	if in.SeasonID, err = seasonNumbered(e, args.Season); err != nil {
 		return "", err
@@ -205,6 +208,9 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 	p, e, err := t.pass(ctx, args.PassID)
 	if err != nil {
 		return "", err
+	}
+	if e.Work.Type == "live_event" && args.Status != nil && *args.Status != "done" {
+		return "", errors.New("a live event's pass is done")
 	}
 	// Check what was asked first; apply it to the pass as it is inside
 	// the write, so a field the user just saved and the call leaves out

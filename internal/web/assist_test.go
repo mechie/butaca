@@ -161,6 +161,22 @@ func TestAssistantTools(t *testing.T) {
 	ok("import_works", `{"items":[{"title":"Low Tide: Part 1","type":"movie"},{"title":"Low Tide: Part 2","type":"movie"}],"dry_run":true}`,
 		"would add Low Tide: Part 1", "would add Low Tide: Part 2")
 
+	// A live event is only ever logged done.
+	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "live_event", Title: "Harbour Lights", Backlog: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call("start_pass", `{"title":"Harbour Lights"}`); err == nil || !strings.Contains(err.Error(), "finish_pass") {
+		t.Errorf("starting a live event: %v", err)
+	}
+	ok("finish_pass", `{"title":"Harbour Lights","date":"2026-12-01"}`, "Finished Harbour Lights")
+	var gig int64
+	d.QueryRow(`SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+		WHERE w.title = 'Harbour Lights'`).Scan(&gig)
+	if _, err := call("edit_pass", `{"pass_id":"`+a.s.IDs.Encode(gig)+`","status":"in_progress"}`); err == nil {
+		t.Error("a live event's pass was put in progress")
+	}
+	ok("edit_pass", `{"pass_id":"`+a.s.IDs.Encode(gig)+`","status":"done","score":7}`, "Score: 7")
+
 	// Every write the assistant made is listed, newest first.
 	actions, _, err := st.Actions(ctx, u.ID, grant, store.Window{})
 	if err != nil {
@@ -170,7 +186,7 @@ func TestAssistantTools(t *testing.T) {
 	for _, a := range actions {
 		tools2 = append(tools2, a.Tool)
 	}
-	if got := strings.Join(tools2, " "); got != "take_off_backlog take_off_backlog take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+	if got := strings.Join(tools2, " "); got != "edit_pass finish_pass take_off_backlog take_off_backlog take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
 	}
 }
