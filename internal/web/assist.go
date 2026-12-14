@@ -814,69 +814,26 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 		if err != nil {
 			return "", err
 		}
-		isOpen := func(p store.Pass) bool { return p.Status == "in_progress" || p.Status == "paused" }
-		season := seasonID
-		var open []store.Pass
+		plan, err := planFinish(passes, seasonID, args.Season != 0, passID, finished)
 		switch {
-		case args.Season != 0:
-		case passID != 0:
-			// The pass says which season.
-			if i := slices.IndexFunc(passes, func(p store.Pass) bool { return p.ID == passID }); i >= 0 {
-				season = passes[i].SeasonID
-			}
-		default:
-			// No season named: the pass in progress, whichever season.
-			for _, p := range passes {
-				if isOpen(p) {
-					open = append(open, p)
-				}
-			}
-			if len(open) == 1 {
-				season = open[0].SeasonID
-			}
-		}
-		retry := func(p store.Pass) bool {
-			// No season named: the same call again, after it finished a season's pass.
-			unnamed := args.Season == 0 && passID == 0
-			return (p.SeasonID == season || unnamed) && p.Status == "done" && p.Finished == finished
-		}
-		if len(open) <= 1 {
-			open = nil
-			for _, p := range passes {
-				if p.SeasonID == season && isOpen(p) {
-					open = append(open, p)
-				}
-			}
-		}
-		if passID != 0 {
-			i := slices.IndexFunc(passes, func(p store.Pass) bool { return p.ID == passID && p.SeasonID == season })
-			switch {
-			case i < 0:
-				return "", errors.New("that pass isn't one of this entry's (and season's)")
-			case retry(passes[i]):
-				return "", nil
-			case !isOpen(passes[i]):
-				return "", errors.New("that pass isn't in progress: edit_pass changes it")
-			}
-			open = []store.Pass{passes[i]}
-		}
-		switch {
-		case len(open) == 0 && slices.ContainsFunc(passes, retry):
+		case err != nil:
+			return "", err
+		case plan.retry:
 			return "", nil
-		case len(open) == 0:
-			_, err := t.st().AddPass(ctx, t.g.UserID, e.ID, store.PassInput{
-				SeasonID: season, Status: "done", Finished: finished, Score: args.Score, Notes: args.Notes, Companions: with,
-			})
-			return e.Work.Shown(), err
-		case len(open) > 1:
+		case len(plan.several) > 0:
 			var b strings.Builder
 			b.WriteString("several passes are in progress; call again with pass_id:\n")
-			for _, p := range open {
+			for _, p := range plan.several {
 				fmt.Fprintf(&b, "%s\tstarted %s\t%s\n", t.a.s.IDs.Encode(p.ID), p.Started, p.SeasonTitle)
 			}
 			return "", errors.New(strings.TrimSpace(b.String()))
+		case plan.pass == nil:
+			_, err := t.st().AddPass(ctx, t.g.UserID, e.ID, store.PassInput{
+				SeasonID: seasonID, Status: "done", Finished: finished, Score: args.Score, Notes: args.Notes, Companions: with,
+			})
+			return e.Work.Shown(), err
 		}
-		in := open[0].Input()
+		in := plan.pass.Input()
 		in.Status, in.Ongoing, in.Finished = "done", false, finished
 		if args.Score != 0 {
 			in.Score = args.Score
@@ -885,8 +842,50 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 			in.Notes = args.Notes
 		}
 		in.Companions, in.KeepCompanions = with, args.With == nil
-		return e.Work.Shown(), t.st().UpdatePass(ctx, t.g.UserID, open[0].ID, in)
+		return e.Work.Shown(), t.st().UpdatePass(ctx, t.g.UserID, plan.pass.ID, in)
 	})
+}
+
+// finishPlan is what finish_pass does with an entry's passes: finish
+// pass, or add a finished one if nil; nothing if retry (the same call
+// again); or ask which of several in progress.
+type finishPlan struct {
+	pass    *store.Pass
+	retry   bool
+	several []store.Pass
+}
+
+// planFinish chooses the pass to finish: the one named, else the one in
+// progress in the season named, or in any season if none is.
+func planFinish(passes []store.Pass, season int64, seasonNamed bool, passID int64, finished fuzzy.Date) (finishPlan, error) {
+	isOpen := func(p store.Pass) bool { return p.Status == "in_progress" || p.Status == "paused" }
+	done := func(p store.Pass) bool { return p.Status == "done" && p.Finished == finished }
+	if passID != 0 {
+		i := slices.IndexFunc(passes, func(p store.Pass) bool { return p.ID == passID })
+		switch {
+		case i < 0 || seasonNamed && passes[i].SeasonID != season:
+			return finishPlan{}, errors.New("that pass isn't one of this entry's (and season's)")
+		case done(passes[i]):
+			return finishPlan{retry: true}, nil
+		case !isOpen(passes[i]):
+			return finishPlan{}, errors.New("that pass isn't in progress: edit_pass changes it")
+		}
+		return finishPlan{pass: &passes[i]}, nil
+	}
+	inSeason := func(p store.Pass) bool { return !seasonNamed || p.SeasonID == season }
+	var open []store.Pass
+	for _, p := range passes {
+		if inSeason(p) && isOpen(p) {
+			open = append(open, p)
+		}
+	}
+	switch {
+	case len(open) > 1:
+		return finishPlan{several: open}, nil
+	case len(open) == 1:
+		return finishPlan{pass: &open[0]}, nil
+	}
+	return finishPlan{retry: slices.ContainsFunc(passes, func(p store.Pass) bool { return inSeason(p) && done(p) })}, nil
 }
 
 func (t *toolset) pass(ctx context.Context, raw string) (store.Pass, store.Entry, error) {

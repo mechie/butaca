@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/mcp"
@@ -202,5 +204,51 @@ func TestAssistantBudgets(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	if err := b.take(1, l, 1); err != nil {
 		t.Errorf("next day: %v", err)
+	}
+}
+
+func TestPlanFinish(t *testing.T) {
+	t.Parallel()
+	const s1, s2 = 11, 12
+	passes := []store.Pass{
+		{ID: 1, SeasonID: s1, Status: "done", Finished: "2026-10"},
+		{ID: 2, SeasonID: s2, Status: "in_progress"},
+		{ID: 3, SeasonID: s2, Status: "abandoned"},
+	}
+	two := append(slices.Clone(passes), store.Pass{ID: 4, SeasonID: s1, Status: "paused"})
+	for _, c := range []struct {
+		name        string
+		passes      []store.Pass
+		season      int64
+		named       bool
+		passID      int64
+		finished    fuzzy.Date
+		pass        int64 // the pass finished; 0 adds one
+		retry       bool
+		several, ok bool
+	}{
+		{name: "the one in progress, no season named", passes: passes, finished: "2026-11", pass: 2, ok: true},
+		{name: "the one in progress in the season named", passes: two, season: s1, named: true, finished: "2026-11", pass: 4, ok: true},
+		{name: "several in progress, no season named", passes: two, finished: "2026-11", several: true, ok: true},
+		{name: "none in progress in the season named: a new one", passes: passes, season: s1, named: true, finished: "2026-11", ok: true},
+		{name: "the same call again", passes: passes, season: s1, named: true, finished: "2026-10", retry: true, ok: true},
+		{name: "by id", passes: two, passID: 4, finished: "2026-11", pass: 4, ok: true},
+		{name: "by id, finished already: a retry", passes: passes, passID: 1, finished: "2026-10", retry: true, ok: true},
+		{name: "by id, not in progress", passes: passes, passID: 3, finished: "2026-11"},
+		{name: "by id, another season's", passes: passes, passID: 2, season: s1, named: true, finished: "2026-11"},
+		{name: "by id, unknown", passes: passes, passID: 9, finished: "2026-11"},
+	} {
+		plan, err := planFinish(c.passes, c.season, c.named, c.passID, c.finished)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		var got int64
+		if plan.pass != nil {
+			got = plan.pass.ID
+		}
+		if got != c.pass || plan.retry != c.retry || (len(plan.several) > 0) != c.several {
+			t.Errorf("%s: %+v", c.name, plan)
+		}
 	}
 }
