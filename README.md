@@ -56,7 +56,7 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - logging while offline
 - additional providers
 - better stats
-- better remote MCP tools
+- assistants that add works and log passes for you, with Undo
 
 ## Human-facing Documentation
 

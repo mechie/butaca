@@ -754,6 +754,39 @@ vendor's cloud, so the endpoint is public; the design and threat model are in `r
 - **Rate limits in memory**, global for unauthenticated routes: there's no
   reliable client address behind Funnel and a socket.
 
+### Assistants may write, when the user allows it (2026-12-14)
+A connection can act for its user (add works, log passes, drop from the
+backlog), and everything it does can be undone; the design and threat
+model are in `research/mcp.md`, "Writes".
+- **One more scope, `library:write`, picked per connection** on the
+  consent page and when a token is made, read-only first. The 401 names
+  both scopes, since Claude asks for exactly what it names; a read-only
+  connection isn't offered the write tools. Rejected: a scope per action,
+  which turns consent into a checklist for little gain.
+- **Only what Undo reverses**: rows of the user's entries (entries,
+  passes, their companions). Not settings, connections, users, export,
+  people, collections, merges, rematches or purges. A pass links
+  existing people and never creates one: people have no Undo.
+- **Ambiguity is refused with candidates**, never guessed: a title, a
+  season, a person.
+- **Bulk adds go through matching**: a list of titles is matched as
+  imports are, doubtful rows wait in the review queue, and a dry run says
+  what would happen. Rejected: the agent adding works one by one,
+  spending tokens and provider budget on choices Butaca makes better.
+- **Each call is recorded** in `agent_actions`: the grant, the tool, a
+  summary in words and the `change_log` range its transaction wrote
+  (contiguous, since SQLite has one writer). Entry history says which
+  connection made a change; Settings lists a connection's actions, each
+  with an Undo that reverses its range entry by entry and sends entries
+  it added to the Trash, all or nothing. Rejected: an actor column set by
+  the triggers, which can't see the request; "undo everything since",
+  whose conflicts with the user's later edits need UI of their own.
+- **Retries change nothing twice**: adding a work the library has
+  returns its entry; finishing a finished pass does nothing.
+- **Writes have their own limits per grant**, provider searches
+  included, so an eager agent can't spend the shared provider budgets.
+- **`butaca mcp` stays read-only.**
+
 ## Tooling
 
 ### Go 1.27 (2026-10-23)

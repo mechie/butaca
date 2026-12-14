@@ -176,6 +176,51 @@ revocation requests a minute and 10 registrations an hour overall; after
 120 refused MCP requests a minute, further refusals are 429. Bodies: 256
 KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
 
+## Writes (designed, not built)
+
+Why: `../decisions.md`, "Assistants may write, when the user allows it".
+
+**Scope.** `library:write` joins `library:read`. The consent page asks
+whether the connection may only read (the default) or also make
+changes, whatever the client requested, and the token response says
+what was granted; the Settings form that makes a token asks the same.
+The 401's `WWW-Authenticate` and the metadata list both scopes. A grant's
+scope is fixed: to change it, the user reconnects (or makes a new token)
+and revokes the old one. `tools/list` shows a read-only grant only the
+read tools.
+
+**Tools.** Each finds what it acts on from names the way people say them
+("Seaweed season 2", "Alex") and refuses an ambiguous one, listing the
+candidates with the IDs to retry with. Each answers with what it changed,
+before and after, in words, as an entry's history tells it.
+
+| Tool | Does | Annotations |
+| --- | --- | --- |
+| `find_work` | searches the providers for works to add, marking those in the library | read-only, open world |
+| `add_work` | adds a work by provider ID or link, to the backlog or not; a work in the library returns its entry | idempotent, open world |
+| `import_works` | matches a list of titles (with year, type, creator or provider IDs when known) as imports do: sure matches are added, doubtful ones wait in the review queue; `dry_run` says what would happen | open world |
+| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions (existing people only) | idempotent |
+| `delete_pass` | deletes a pass | destructive |
+| `drop_from_backlog` | takes an entry off the backlog; one with no passes goes to the Trash | destructive, idempotent |
+| `undo_action` | undoes an action of this connection's | destructive |
+
+**Recording.** A write tool's call runs in one transaction, which ends by
+inserting an `agent_actions` row: user, grant, tool, the summary it
+answered with, and the first and last `change_log` IDs the transaction
+wrote. A call that changed nothing leaves no row. Entry history marks the
+changes inside an action's range with the connection's name. Settings →
+Assistant connections lists each connection's actions, newest first,
+each with Undo: in one transaction, `UndoChanges` over the range for
+every entry it touched, and entries the action added go to the Trash.
+It's refused, as an entry's Undo is, when the user changed those fields
+since. `agent_actions` isn't audited (it is a log) and isn't exported.
+
+**Limits**, per grant, on top of the read limits: writes and provider
+searches each get a budget per minute and per day, set from
+`providers.md`'s so that one connection can't spend the app's; an
+`import_works` list has a maximum length and its matching runs as a job
+under the providers' own limits.
+
 ## Threat model
 
 Without remote MCP, Butaca is reachable only on the tailnet. With it:
@@ -198,16 +243,24 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   if they allow it, the attacker's account at that assistant gets the
   connection. The consent page's warning is the defense, as with any
   OAuth provider, and each callback allowed widens it. Loopback callbacks
-  don't: their code goes to the device the user consented on.
+  don't: their code goes to the device the user consented on. A write
+  connection gets the attacker the writes too; the consent page says
+  so when it asks.
 - **Prompt injection through data.** Titles and descriptions from
   providers, and imported notes, reach the model; a conversation with
   other connectors or web access could be steered to send library data
-  elsewhere. Read-only tools cap the harm; we accept the rest.
+  elsewhere. Read-only connections cap the harm; we accept the rest.
+- **Prompt injection with writes.** The same text could steer a write
+  connection to change or drop entries, or to write notes that steer the
+  next conversation. Writes reach only what Undo reverses, one entry or
+  list at a time (no tool acts on the whole library), under their own
+  limits; each is listed under its connection with an Undo. The
+  read-only default leaves the risk to those who pick it.
 - **The assistant's vendor sees the results**, as it does when an agent
   on the server runs `butaca mcp`; the reasoning in `decisions.md`, "TMDB's
   AI clause needs no special handling", applies here too.
-- **Denial of service**: the read-only connection can't corrupt
-  anything; the global concurrency limit keeps the app responsive. A
+- **Denial of service**: a read-only connection can't corrupt
+  anything, and a write connection's changes are undone from Settings; the global concurrency limit keeps the app responsive. A
   flood of token requests can delay refreshes (the limit is global, since
   behind Funnel and a Unix socket there is no client address to key on).
 
