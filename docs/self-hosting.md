@@ -155,7 +155,8 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 
    This verifies the snapshot, moves the current `butaca.db` (and any
    `-wal`/`-shm` files) into `/data/replaced-<time>/`, copies the
-   snapshot in, and copies back any backed-up covers that are missing.
+   snapshot in, expires the remote MCP sign-in codes it held, and
+   copies back any backed-up covers that are missing.
    It refuses if `-wal`/`-shm` files exist, since that means the app is
    still running; after a crash, add `-force`.
 3. A snapshot brings back the assistant connections and tokens it had,

@@ -100,8 +100,9 @@ func restore(ctx context.Context, cfg config, args []string, stdout, stderr io.W
 
 Verifies SNAPSHOT (a path, or a file name in the backup folder) and makes it
 the live database. The current database and its -wal/-shm files are moved
-into a replaced-<time> folder in the data folder, not deleted. Stop the app
-first; -force skips the check for -wal/-shm files left by a crash.
+into a replaced-<time> folder in the data folder, not deleted. Remote MCP
+sign-in codes in SNAPSHOT expire at once. Stop the app first; -force skips
+the check for -wal/-shm files left by a crash.
 `)
 	}
 	force := fs.Bool("force", false, "restore even if -wal/-shm files exist")

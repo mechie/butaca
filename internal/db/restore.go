@@ -19,7 +19,8 @@ var ErrInUse = errors.New("database looks in use (it has -wal/-shm files): stop 
 // snapshot is verified first. Nothing is deleted: the current database and
 // its -wal/-shm files are moved into a replaced-<time> folder next to it,
 // whose path is returned. Unless force is set, it refuses to run while
-// -wal/-shm files exist.
+// -wal/-shm files exist. Remote MCP's sign-in codes in the snapshot
+// expire at once: one exchanged since would work again.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
 	if err := Verify(ctx, snapshot); err != nil {
 		return "", err
@@ -61,7 +62,26 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 		return aside, err
 	}
 	_ = syncFile(dir)
+	if err := expireCodes(ctx, dbPath, now); err != nil {
+		return aside, err
+	}
 	return aside, Verify(ctx, dbPath)
+}
+
+// expireCodes ends the unredeemed remote MCP sign-in codes in the
+// database at path, if it has them (older schemas don't).
+func expireCodes(ctx context.Context, path string, now time.Time) error {
+	d, err := Open(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	var has int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'oauth_codes'`).Scan(&has); err != nil || has == 0 {
+		return err
+	}
+	_, err = d.ExecContext(ctx, `UPDATE oauth_codes SET expires_at = min(expires_at, ?)`, Time(now))
+	return err
 }
 
 func copyFile(src, dst string) error {
