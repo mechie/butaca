@@ -758,6 +758,10 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 		return "", err
 	}
 	return t.record(ctx, "start_pass", func(ctx context.Context) (string, error) {
+		// Again in the write: someone renamed or trashed meanwhile would be made anew.
+		if _, err := t.people(ctx, in.Companions); err != nil {
+			return "", err
+		}
 		// Idempotent: the same start again changes nothing. Checked in the
 		// write, so two calls at once can't both add it.
 		passes, err := t.st().Passes(ctx, t.g.UserID, e.ID)
@@ -801,6 +805,10 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 	// Chosen in the write, from the passes as they are then; a retry
 	// changes nothing and records nothing.
 	return t.record(ctx, "finish_pass", func(ctx context.Context) (string, error) {
+		// Again in the write: someone renamed or trashed meanwhile would be made anew.
+		if _, err := t.people(ctx, with); err != nil {
+			return "", err
+		}
 		passes, err := t.st().Passes(ctx, t.g.UserID, e.ID)
 		if err != nil {
 			return "", err
@@ -933,6 +941,10 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 		}
 	}
 	return t.record(ctx, "edit_pass", func(ctx context.Context) (string, error) {
+		// Again in the write: someone renamed or trashed meanwhile would be made anew.
+		if _, err := t.people(ctx, with); err != nil {
+			return "", err
+		}
 		now, err := t.st().Pass(ctx, t.g.UserID, p.ID)
 		if err != nil {
 			return "", err
