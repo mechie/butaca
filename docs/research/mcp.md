@@ -224,7 +224,8 @@ custom), entries it trashed come back, and `UndoChanges` runs over the
 range for every other entry it touched. It's refused, as an entry's Undo
 is, when the user changed those fields since, or a row the action added
 (a pass), or logged anything on an entry it added or trashed and
-restored it, or accepted a match that merged one. `undo_action` does
+restored it, or accepted a match that merged one or merged another
+entry into one. `undo_action` does
 the same for the connection's own actions, while the connection is
 live; the rows its undo writes are kept on the action, so entry history
 credits them to the connection too.

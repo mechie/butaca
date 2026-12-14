@@ -155,6 +155,20 @@ func TestRecordAndUndoAction(t *testing.T) {
 		t.Errorf("undoing an import merged since: %v", err)
 	}
 
+	// Nor one an entry the user had was merged into since: undoing it
+	// would leave neither.
+	var survivor int64
+	survivorID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		survivor, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbour Lights"})
+		return "Harbour Lights", err
+	}))
+	older := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbour Lights (old)"}))
+	check(t, s.tx(ctx, func(tx *sql.Tx) error { return mergeEntry(ctx, tx, survivor, older) }))
+	if err := s.UndoAction(ctx, u, survivorID, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing an add another entry merged into since: %v", err)
+	}
+
 	// One put on the backlog by the user since stays.
 	var kept int64
 	keptID := must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) {
