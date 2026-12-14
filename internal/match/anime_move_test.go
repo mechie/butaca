@@ -243,6 +243,10 @@ func TestMoveBySeed(t *testing.T) {
 	})
 
 	t.Run("a film kept apart that would merge is left to the search", func(t *testing.T) {
+		// The user has the AniList film already (accepted above too).
+		if _, err := s.m.moveBySeed(ctx, matchOf["7001"], "movie", "9401"); err != nil {
+			t.Fatal(err)
+		}
 		um := matchOf["7003"]
 		if _, err := s.store.DB.Exec(`UPDATE matches SET hints = json_set(coalesce(hints, '{}'), '$.keep_apart', json('true')) WHERE id = ?`, um.MatchID); err != nil {
 			t.Fatal(err)
