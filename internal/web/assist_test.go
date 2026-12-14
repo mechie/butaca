@@ -231,6 +231,21 @@ func TestAssistantBudgets(t *testing.T) {
 	if err := b.take(3, titles, 50); err != nil {
 		t.Errorf("titles spent by a refused write: %v", err)
 	}
+	// And the write refused with its titles.
+	if err := b.take(4, titles, 50); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := b.takeAll(4, spend{l, 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.takeAll(4, spend{l, 1}, spend{titles, 1}); err == nil {
+		t.Error("a 51st title in a minute went through")
+	}
+	if err := b.take(4, l, 1); err != nil {
+		t.Errorf("a write spent by refused titles: %v", err)
+	}
 }
 
 func TestPlanFinish(t *testing.T) {
