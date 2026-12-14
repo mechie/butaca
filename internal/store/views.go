@@ -16,7 +16,7 @@ type SavedView struct {
 
 // SavedViews lists the user's saved views by name.
 func (s *Store) SavedViews(ctx context.Context, userID int64) ([]SavedView, error) {
-	return queryList(ctx, s.DB, func(r scanner) (SavedView, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (SavedView, error) {
 		var v SavedView
 		return v, r.Scan(&v.ID, &v.Name, &v.Query)
 	}, `SELECT id, name, query FROM saved_views WHERE user_id = ? AND deleted_at IS NULL ORDER BY name, id`, userID)
@@ -53,13 +53,13 @@ func (s *Store) SaveView(ctx context.Context, userID int64, name, query string) 
 // SavedView returns one of the user's saved views.
 func (s *Store) SavedView(ctx context.Context, userID, id int64) (SavedView, error) {
 	var v SavedView
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, query FROM saved_views WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT id, name, query FROM saved_views WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
 		id, userID).Scan(&v.ID, &v.Name, &v.Query)
 	return v, notFound(err)
 }
 
 func (s *Store) DeleteView(ctx context.Context, userID, id int64) error {
-	res, err := s.DB.ExecContext(ctx, `UPDATE saved_views SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	res, err := s.q(ctx).ExecContext(ctx, `UPDATE saved_views SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID)
 	if err != nil {
 		return err

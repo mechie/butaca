@@ -189,12 +189,12 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 		after = "(d, kind, id) < (?, ?, ?)"
 		afterArgs = []any{string(f.After.Date), f.After.Kind, f.After.ID}
 	}
-	err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*), count(*) FILTER (WHERE `+after+`) FROM keys`,
+	err := s.q(ctx).QueryRowContext(ctx, cte+` SELECT count(*), count(*) FILTER (WHERE `+after+`) FROM keys`,
 		append(args, afterArgs...)...).Scan(&out.Total, &out.Left)
 	if err != nil || out.Left == 0 {
 		return out, err
 	}
-	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+`, pick AS MATERIALIZED (SELECT kind, id FROM keys WHERE `+after+`
+	c, err := scanRateCard(s.q(ctx).QueryRowContext(ctx, cte+`, pick AS MATERIALIZED (SELECT kind, id FROM keys WHERE `+after+`
 		ORDER BY d DESC, kind DESC, id DESC LIMIT 1) SELECT * FROM cards WHERE (kind, id) IN pick`, append(args, afterArgs...)...))
 	if err != nil {
 		return out, err
@@ -210,7 +210,7 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 // score or the filter (to confirm what was just scored).
 func (s *Store) RateCard(ctx context.Context, userID int64, kind string, id int64) (RateCard, error) {
 	cte, args := rateCards(ctx, userID, RateFilter{})
-	c, err := scanRateCard(s.DB.QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
+	c, err := scanRateCard(s.q(ctx).QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
 		append(args, kind, id)...))
 	if err != nil {
 		return c, notFound(err)
@@ -240,7 +240,7 @@ func (s *Store) RatePass(ctx context.Context, userID, id int64, score int, compl
 	if completion != "" && !slices.Contains(Completions, completion) {
 		return invalid("completion", "error.completion")
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE passes SET score = coalesce(?, score),
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE passes SET score = coalesce(?, score),
 		completion = coalesce(?, completion), format = coalesce(?, format), updated_at = `+nowSQL+`
 		WHERE id = ? AND deleted_at IS NULL
 		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`,

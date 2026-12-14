@@ -83,7 +83,34 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error { return i
 
 func (s *Shared) tx(ctx context.Context, fn func(*sql.Tx) error) error { return inTx(ctx, s.DB, fn) }
 
+// q is what a method reads and writes through: the transaction ctx
+// carries (withTx), else the database.
+func (s *Store) q(ctx context.Context) querier { return conn(ctx, s.DB) }
+
+func (s *Shared) q(ctx context.Context) querier { return conn(ctx, s.DB) }
+
+func conn(ctx context.Context, db *sql.DB) querier {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return tx
+	}
+	return db
+}
+
+type txKey struct{}
+
+// withTx runs fn in one transaction that every Store and Shared method
+// called with fn's context joins, so they commit or roll back together.
+func withTx(ctx context.Context, db *sql.DB, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return fn(ctx, tx)
+	}
+	return inTx(ctx, db, func(tx *sql.Tx) error { return fn(context.WithValue(ctx, txKey{}, tx), tx) })
+}
+
 func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return fn(tx)
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -223,7 +250,7 @@ func (s *Shared) EnsureUser(ctx context.Context, login, name string) (User, erro
 
 // SetLocale stores the user's language; "" goes back to the browser's.
 func (s *Store) SetLocale(ctx context.Context, userID int64, locale string) error {
-	return mustAffect(s.DB.ExecContext(ctx,
+	return mustAffect(s.q(ctx).ExecContext(ctx,
 		`UPDATE users SET locale = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(locale), userID))
 }
 
@@ -232,7 +259,7 @@ func (s *Store) SetTheme(ctx context.Context, userID int64, theme string) error 
 	if theme != "" && theme != "light" && theme != "dark" {
 		theme = ""
 	}
-	return mustAffect(s.DB.ExecContext(ctx,
+	return mustAffect(s.q(ctx).ExecContext(ctx,
 		`UPDATE users SET theme = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(theme), userID))
 }
 

@@ -60,7 +60,7 @@ func (s *Store) History(ctx context.Context, userID, entryID int64) ([]Change, e
 // of them (-1 for all).
 func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, limit int) ([]Change, error) {
 	var workID int64
-	err := s.DB.QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT work_id FROM library_entries WHERE id = ? AND user_id = ?`, entryID, userID).Scan(&workID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -68,7 +68,7 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 		Change
 		before, after string
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (logged, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (logged, error) {
 		var l logged
 		var before, after sql.NullString
 		if err := r.Scan(&l.ID, &l.At, &l.Table, &l.Op, &before, &after, &l.Label); err != nil {
@@ -161,7 +161,7 @@ func (s *Store) refName(ctx context.Context, userID int64, col, id string) (stri
 		return "", nil
 	}
 	var name sql.NullString
-	err := s.DB.QueryRowContext(ctx, q, args...).Scan(&name)
+	err := s.q(ctx).QueryRowContext(ctx, q, args...).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -177,7 +177,7 @@ func (s *Store) seasonOf(ctx context.Context, workID int64, m FieldChange) (bool
 		return false, nil
 	}
 	var ok bool
-	err := s.DB.QueryRowContext(ctx, `SELECT nullif(?1, '') IS NULL OR EXISTS (SELECT 1 FROM works WHERE id = ?1 AND parent_id = ?2)`,
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT nullif(?1, '') IS NULL OR EXISTS (SELECT 1 FROM works WHERE id = ?1 AND parent_id = ?2)`,
 		m.ref[0], workID).Scan(&ok)
 	return ok, err
 }

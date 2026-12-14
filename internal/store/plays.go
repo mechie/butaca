@@ -135,7 +135,7 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 
 // Plays returns a board game's live plays, newest first, with players.
 func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error) {
-	plays, err := queryList(ctx, s.DB, func(r scanner) (Play, error) {
+	plays, err := queryList(ctx, s.q(ctx), func(r scanner) (Play, error) {
 		var p Play
 		var date string
 		err := r.Scan(&p.ID, &p.EntryID, &date, &p.Outcome, &p.Notes)
@@ -149,7 +149,7 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 		return nil, err
 	}
 	for i := range plays {
-		plays[i].Players, err = queryList(ctx, s.DB, func(r scanner) (Player, error) {
+		plays[i].Players, err = queryList(ctx, s.q(ctx), func(r scanner) (Player, error) {
 			var p Player
 			return p, r.Scan(&p.PersonID, &p.Name, &p.Self, &p.Winner, &p.Score)
 		}, `SELECT coalesce(pp.person_id, 0), coalesce(pe.name, ''), pp.is_self, pp.is_winner, coalesce(pp.score, 0)
@@ -164,12 +164,12 @@ func (s *Store) Plays(ctx context.Context, userID, entryID int64) ([]Play, error
 }
 
 func (s *Store) TrashPlay(ctx context.Context, userID, id int64) (entryID int64, err error) {
-	err = s.DB.QueryRowContext(ctx, `SELECT pl.entry_id FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT pl.entry_id FROM plays pl JOIN library_entries e ON e.id = pl.entry_id
 		WHERE pl.id = ? AND e.user_id = ? AND pl.deleted_at IS NULL`, id, userID).Scan(&entryID)
 	if err != nil {
 		return 0, notFound(err)
 	}
-	return entryID, mustAffect(s.DB.ExecContext(ctx, `UPDATE plays SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id))
+	return entryID, mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE plays SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE id = ?`, id))
 }
 
 // WinRate is the user's record in one kind of board game play.
@@ -224,7 +224,7 @@ func (s *Store) BoardGames(ctx context.Context, userID int64, year int) (BoardGa
 		q += ` AND pl.year = ?`
 		args = append(args, year)
 	}
-	plays, err := queryList(ctx, s.DB, func(r scanner) (play, error) {
+	plays, err := queryList(ctx, s.q(ctx), func(r scanner) (play, error) {
 		var p play
 		return p, r.Scan(&p.entry, &p.title, &p.year, &p.outcome, &p.won)
 	}, q, args...)

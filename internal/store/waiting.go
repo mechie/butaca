@@ -17,12 +17,12 @@ func (w Waiting) Any() bool { return w.Review+w.Inbox+w.Unscored > 0 }
 
 func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date) (Waiting, error) {
 	var w Waiting
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = ?`,
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = ?`,
 		userID, MatchReview).Scan(&w.Review); err != nil {
 		return w, err
 	}
 	cte, args := rateCards(ctx, userID, RateFilter{Unscored: true})
-	if err := s.DB.QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.Unscored); err != nil {
+	if err := s.q(ctx).QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.Unscored); err != nil {
 		return w, err
 	}
 	games, err := s.steamGames(ctx, userID)

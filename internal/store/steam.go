@@ -53,21 +53,21 @@ func ts(t time.Time) any {
 // SteamID returns the user's SteamID64, "" if unset.
 func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 	var id sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT steam_id FROM users WHERE id = ?`, userID).Scan(&id)
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT steam_id FROM users WHERE id = ?`, userID).Scan(&id)
 	return id.String, notFound(err)
 }
 
 // SetSteamID stores the user's SteamID64 (already validated); "" clears
 // it, which stops the sync and keeps the games already synced.
 func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) error {
-	return mustAffect(s.DB.ExecContext(ctx,
+	return mustAffect(s.q(ctx).ExecContext(ctx,
 		`UPDATE users SET steam_id = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(steamID), userID))
 }
 
 // SteamUserIDs lists the users who have set a Steam ID, for the daily
 // sync. It's the one Steam method that isn't about a single user.
 func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
-	return queryList(ctx, s.DB, scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
+	return queryList(ctx, s.q(ctx), scanOne[int64], `SELECT id FROM users WHERE steam_id IS NOT NULL ORDER BY id`)
 }
 
 // SaveSteamGames records a sync: new games are added, known ones get
@@ -96,7 +96,7 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 // (for the game or its cover), or that it had no game or cover for before
 // recheck.
 func (s *Store) SteamToMatch(ctx context.Context, userID int64, recheck time.Time) ([]int64, error) {
-	return queryList(ctx, s.DB, scanOne[int64], `SELECT app_id FROM steam_games WHERE user_id = ?
+	return queryList(ctx, s.q(ctx), scanOne[int64], `SELECT app_id FROM steam_games WHERE user_id = ?
 		AND (matched_at IS NULL OR cover_url IS NULL OR (cover_url = '' AND matched_at < ?)) ORDER BY app_id`, userID, ts(recheck))
 }
 
@@ -136,7 +136,7 @@ type SteamCover struct {
 // SteamCoversToFetch returns the user's Steam games whose IGDB cover
 // isn't downloaded yet.
 func (s *Store) SteamCoversToFetch(ctx context.Context, userID int64) ([]SteamCover, error) {
-	return queryList(ctx, s.DB, func(r scanner) (SteamCover, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (SteamCover, error) {
 		var c SteamCover
 		return c, r.Scan(&c.AppID, &c.URL)
 	}, `SELECT app_id, cover_url FROM steam_games WHERE user_id = ? AND cover_url <> '' AND cover_path IS NULL ORDER BY app_id`, userID)
@@ -230,13 +230,13 @@ func scanSteamGame(r scanner) (SteamGame, error) {
 // steamGames returns the user's games from the latest sync (ignored ones
 // too), with the entries tracking them.
 func (s *Store) steamGames(ctx context.Context, userID int64) ([]SteamGame, error) {
-	games, err := queryList(ctx, s.DB, scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
+	games, err := queryList(ctx, s.q(ctx), scanSteamGame, `SELECT `+steamGameCols+` FROM steam_games
 		WHERE user_id = ? AND synced_at = (SELECT max(synced_at) FROM steam_games WHERE user_id = ?)
 		ORDER BY last_played DESC NULLS LAST, minutes DESC, name COLLATE NOCASE, app_id`, userID, userID)
 	if err != nil {
 		return nil, err
 	}
-	links, err := loadSteamLinks(ctx, s.DB, userID)
+	links, err := loadSteamLinks(ctx, s.q(ctx), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ type SteamSummary struct {
 func (s *Store) SteamSummary(ctx context.Context, userID int64) (SteamSummary, error) {
 	sum := SteamSummary{Counts: map[string]int{}}
 	var last sql.NullString
-	if err := s.DB.QueryRowContext(ctx, `SELECT max(synced_at) FROM steam_games WHERE user_id = ?`, userID).Scan(&last); err != nil {
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT max(synced_at) FROM steam_games WHERE user_id = ?`, userID).Scan(&last); err != nil {
 		return sum, err
 	}
 	if last.Valid {
@@ -306,11 +306,11 @@ func (s *Store) SteamSummary(ctx context.Context, userID int64) (SteamSummary, e
 
 // SteamGame returns one of the user's Steam games.
 func (s *Store) SteamGame(ctx context.Context, userID, appID int64) (SteamGame, error) {
-	g, err := scanSteamGame(s.DB.QueryRowContext(ctx, `SELECT `+steamGameCols+` FROM steam_games WHERE user_id = ? AND app_id = ?`, userID, appID))
+	g, err := scanSteamGame(s.q(ctx).QueryRowContext(ctx, `SELECT `+steamGameCols+` FROM steam_games WHERE user_id = ? AND app_id = ?`, userID, appID))
 	if err != nil {
 		return g, notFound(err)
 	}
-	links, err := loadSteamLinks(ctx, s.DB, userID)
+	links, err := loadSteamLinks(ctx, s.q(ctx), userID)
 	g.EntryID = links.entry(g.AppID, g.IGDBID)
 	return g, err
 }
@@ -321,13 +321,13 @@ func (s *Store) SetSteamIgnored(ctx context.Context, userID, appID int64, ignore
 	if ignored {
 		q = `UPDATE steam_games SET ignored_at = coalesce(ignored_at, ` + nowSQL + `) WHERE user_id = ? AND app_id = ?`
 	}
-	return mustAffect(s.DB.ExecContext(ctx, q, userID, appID))
+	return mustAffect(s.q(ctx).ExecContext(ctx, q, userID, appID))
 }
 
 // SteamHours is the lifetime Steam playtime of the apps tracked by one
 // entry (several apps can be one game).
 func (s *Store) SteamHours(ctx context.Context, userID, entryID int64) (float64, error) {
-	totals, err := s.steamTotals(ctx, s.DB, userID)
+	totals, err := s.steamTotals(ctx, s.q(ctx), userID)
 	return hours(totals[entryID]), err
 }
 

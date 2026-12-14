@@ -64,7 +64,7 @@ func (s *Store) KeepSeasons(ctx context.Context, userID, matchID int64) ([]KeepS
 	if err != nil {
 		return nil, err
 	}
-	seasons, err := queryList(ctx, s.DB, func(r scanner) (KeepSeason, error) {
+	seasons, err := queryList(ctx, s.q(ctx), func(r scanner) (KeepSeason, error) {
 		var k KeepSeason
 		return k, r.Scan(&k.WorkID, &k.Number)
 	}, `SELECT id, coalesce(sort_index, 0) FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, m.WorkID)
@@ -75,7 +75,7 @@ func (s *Store) KeepSeasons(ctx context.Context, userID, matchID int64) ([]KeepS
 		season int64
 		PassBrief
 	}
-	passes, err := queryList(ctx, s.DB, func(r scanner) (pass, error) {
+	passes, err := queryList(ctx, s.q(ctx), func(r scanner) (pass, error) {
 		var p pass
 		return p, r.Scan(&p.season, &p.Status, &p.Started, &p.Finished)
 	}, `SELECT p.season_work_id, p.status, coalesce(p.started_year, 0), coalesce(p.finished_year, 0)
@@ -111,7 +111,7 @@ func (s *Store) SetMatchCandidates(ctx context.Context, userID, matchID int64, c
 	if len(cands) > 0 {
 		best = cands[0].Score
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET candidates = ?, score = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET candidates = ?, score = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, userID, matchID))
 }
 
@@ -129,7 +129,7 @@ func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p A
 		return err
 	}
 	walked := len(p.Chain) > 0 || p.Error != ""
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')
 		AND (NOT ? OR proposal ->> '$.seed' = ?)`, string(b), userID, matchID, walked, p.Seed))
 }

@@ -98,11 +98,11 @@ func (s *Store) FindPeople(ctx context.Context, userID int64, q string, w Window
 		args = append(args, likeAny(q))
 	}
 	var total int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM people p WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM people p WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	limit, largs := w.sql()
-	ps, err := queryList(ctx, s.DB, func(r scanner) (PersonSummary, error) {
+	ps, err := queryList(ctx, s.q(ctx), func(r scanner) (PersonSummary, error) {
 		var p PersonSummary
 		var aliases string
 		err := r.Scan(&p.ID, &p.Name, &p.Notes, &p.Photo, &aliases, &p.Recommended, &p.Together)
@@ -123,12 +123,12 @@ func (s *Store) FindPeople(ctx context.Context, userID int64, q string, w Window
 // Person returns one of the user's live people.
 func (s *Store) Person(ctx context.Context, userID, id int64) (Person, error) {
 	var p Person
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, coalesce(notes, ''), coalesce(photo_path, '') FROM people
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT id, name, coalesce(notes, ''), coalesce(photo_path, '') FROM people
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID).Scan(&p.ID, &p.Name, &p.Notes, &p.Photo)
 	if err != nil {
 		return p, notFound(err)
 	}
-	p.Aliases, err = queryList(ctx, s.DB, scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, id)
+	p.Aliases, err = queryList(ctx, s.q(ctx), scanOne[string], `SELECT alias FROM person_aliases WHERE person_id = ? ORDER BY alias`, id)
 	return p, err
 }
 
@@ -137,7 +137,7 @@ func (s *Store) AddPerson(ctx context.Context, userID int64, name string) (int64
 	if name == "" {
 		return 0, invalid("name", "error.required")
 	}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO people (user_id, name) VALUES (?, ?)`, userID, name)
+	res, err := s.q(ctx).ExecContext(ctx, `INSERT INTO people (user_id, name) VALUES (?, ?)`, userID, name)
 	if err != nil {
 		return 0, err
 	}
@@ -217,7 +217,7 @@ func (s *Store) MergePreview(ctx context.Context, userID, into, from int64) (Mer
 	if m.From, err = s.Person(ctx, userID, from); err != nil {
 		return m, err
 	}
-	err = s.DB.QueryRowContext(ctx, `SELECT
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM pass_people pp JOIN v_passes p ON p.id = pp.pass_id WHERE pp.person_id = :from
 			AND NOT EXISTS (SELECT 1 FROM pass_people q WHERE q.pass_id = pp.pass_id AND q.person_id = :into)),
 		(SELECT count(*) FROM play_players pp JOIN plays pl ON pl.id = pp.play_id AND pl.deleted_at IS NULL
@@ -297,6 +297,6 @@ func (s *Store) MergePeople(ctx context.Context, userID, into, from int64) error
 // TrashPerson moves a person to the Trash. Their links stay, so restoring
 // brings everything back; meanwhile views skip them.
 func (s *Store) TrashPerson(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE people SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID))
 }

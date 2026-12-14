@@ -156,7 +156,7 @@ func insertSeason(ctx context.Context, tx *sql.Tx, showID int64, n int, showTitl
 
 // EntriesOfType returns the user's live entries of this type.
 func (s *Store) EntriesOfType(ctx context.Context, userID int64, typ string) ([]Entry, error) {
-	return queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
+	return queryList(ctx, s.q(ctx), scanEntry, entrySelect(ctx)+`
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND w.type = ?`, userID, typ)
 }
 
@@ -188,7 +188,7 @@ func scanEntry(r scanner) (Entry, error) {
 
 // Entry returns one of the user's live entries, with its seasons.
 func (s *Store) Entry(ctx context.Context, userID, id int64) (Entry, error) {
-	e, err := scanEntry(s.DB.QueryRowContext(ctx,
+	e, err := scanEntry(s.q(ctx).QueryRowContext(ctx,
 		entrySelect(ctx)+` WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID))
 
 	if err != nil {
@@ -202,7 +202,7 @@ func (s *Store) Entry(ctx context.Context, userID, id int64) (Entry, error) {
 // entry's work, nil for a custom work or one without.
 func (s *Store) EntryMetadata(ctx context.Context, userID, entryID int64) (json.RawMessage, error) {
 	var raw sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT w.metadata FROM library_entries e JOIN works w ON w.id = e.work_id
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT w.metadata FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 0`, entryID, userID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
 		return nil, nil
@@ -217,7 +217,7 @@ func (s *Store) EntryMetadata(ctx context.Context, userID, entryID int64) (json.
 // provider; zero for custom works and ones never fetched.
 func (s *Store) EntryFetched(ctx context.Context, userID, entryID int64) (time.Time, error) {
 	var at sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT w.metadata_at FROM library_entries e JOIN works w ON w.id = e.work_id
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT w.metadata_at FROM library_entries e JOIN works w ON w.id = e.work_id
 		WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL AND w.is_custom = 0`, entryID, userID).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !at.Valid {
 		return time.Time{}, nil
@@ -229,7 +229,7 @@ func (s *Store) EntryFetched(ctx context.Context, userID, entryID int64) (time.T
 }
 
 func (s *Store) seasons(ctx context.Context, showID int64) ([]Work, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Work, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Work, error) {
 		var w Work
 		var date string
 		err := r.Scan(&w.ID, &w.Type, &w.Title, &w.OriginalTitle, &date, &w.ParentID, &w.SortIndex, &w.IsCustom, &w.Unreleased, &w.CoverPath,
@@ -422,7 +422,7 @@ func (s *Store) SetEntryScore(ctx context.Context, userID, id int64, score int) 
 	if score < 0 || score > 10 {
 		return invalid("score", "error.score")
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE library_entries SET score = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE library_entries SET score = ?, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL
 		AND (SELECT type FROM works WHERE id = work_id) = 'board_game'`, nullInt(score), id, userID))
 }
@@ -451,7 +451,7 @@ func (s *Store) AddSeason(ctx context.Context, userID, entryID int64) error {
 // RemoveSeason takes back a season added by hand: only a show's last
 // season, custom, and with nothing logged on it by anyone.
 func (s *Store) RemoveSeason(ctx context.Context, userID, entryID, seasonID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE works SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ?3 AND is_custom = 1 AND deleted_at IS NULL
 			AND parent_id = (SELECT e.work_id FROM library_entries e WHERE e.id = ?2 AND e.user_id = ?1 AND e.deleted_at IS NULL)
 			AND sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = works.parent_id AND o.deleted_at IS NULL)
@@ -461,6 +461,6 @@ func (s *Store) RemoveSeason(ctx context.Context, userID, entryID, seasonID int6
 
 // TrashEntry moves an entry to the Trash, with everything hanging off it.
 func (s *Store) TrashEntry(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE library_entries SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE library_entries SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, id, userID))
 }

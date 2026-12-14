@@ -61,7 +61,7 @@ func (s *Store) AddRecommendation(ctx context.Context, userID, entryID int64, na
 
 // Recommendations returns an entry's live recommendations.
 func (s *Store) Recommendations(ctx context.Context, userID, entryID int64) ([]Recommendation, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Recommendation, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Recommendation, error) {
 		var rec Recommendation
 		var date string
 		err := r.Scan(&rec.ID, &rec.PersonID, &rec.PersonName, &rec.FreeText, &date, &rec.Note)
@@ -75,6 +75,6 @@ func (s *Store) Recommendations(ctx context.Context, userID, entryID int64) ([]R
 }
 
 func (s *Store) TrashRecommendation(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE recommendations SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE recommendations SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, id, userID))
 }

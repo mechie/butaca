@@ -50,7 +50,7 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 		since          fuzzy.Date
 		known, skipped string
 	}
-	cands, err := queryList(ctx, s.DB, func(r scanner) (candidate, error) {
+	cands, err := queryList(ctx, s.q(ctx), func(r scanner) (candidate, error) {
 		var c candidate
 		var rel, fin string
 		err := r.Scan(&c.collection, &c.name, &fin, &c.skipped, &c.entry.WorkID, &c.entry.Type, &c.entry.Title,

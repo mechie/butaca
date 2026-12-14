@@ -44,7 +44,7 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		Companion
 		typ string
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (row, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (row, error) {
 		var x row
 		return x, r.Scan(&x.PersonID, &x.Name, &x.typ, &x.Times)
 	}, `WITH t AS (
@@ -132,7 +132,7 @@ func (r Recommender) Average() float64 {
 // Recommenders returns everyone who recommended something, most
 // recommendations first; other sources last.
 func (s *Store) Recommenders(ctx context.Context, userID int64) ([]Recommender, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Recommender, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Recommender, error) {
 		var x Recommender
 		return x, r.Scan(&x.PersonID, &x.Name, &x.Recommended, &x.Consumed, &x.Scored, &x.ScoreSum)
 	}, `WITH rec AS (
@@ -160,7 +160,7 @@ type PersonRef struct {
 // NewPeople returns the people who first appear in year: as a companion
 // on a pass touching it, a player in a play, or a dated recommendation.
 func (s *Store) NewPeople(ctx context.Context, userID int64, year int) ([]PersonRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (PersonRef, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (PersonRef, error) {
 		var p PersonRef
 		return p, r.Scan(&p.ID, &p.Name)
 	}, `WITH f AS (

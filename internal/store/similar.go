@@ -20,7 +20,7 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 	if len([]rune(q[1])) < 3 {
 		return nil, nil
 	}
-	entries, err := queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
+	entries, err := queryList(ctx, s.q(ctx), scanEntry, entrySelect(ctx)+`
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND (? = '' OR w.type = ?)`, userID, typ, typ)
 	if err != nil {
 		return nil, err

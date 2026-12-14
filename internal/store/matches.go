@@ -158,7 +158,7 @@ const importedWorks = `
 func (s *Store) UnqueuedImports(ctx context.Context, userID int64) (int, error) {
 	types, _ := json.Marshal(MatchTypes)
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT count(*)`+importedWorks+`
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*)`+importedWorks+`
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_id = e.user_id AND m.work_id = w.id)`,
 		userID, string(types)).Scan(&n)
 	return n, err
@@ -196,7 +196,7 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 
 // Match returns one of the user's match rows.
 func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error) {
-	m, err := scanMatch(s.DB.QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
+	m, err := scanMatch(s.q(ctx).QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
 	return m, notFound(err)
 }
 
@@ -204,7 +204,7 @@ func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error)
 // the window w of them.
 func (s *Store) Matches(ctx context.Context, userID int64, status string, w Window) ([]Match, error) {
 	limit, args := w.sql()
-	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
+	return queryList(ctx, s.q(ctx), scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
 		append([]any{userID, status}, args...)...)
 }
 
@@ -215,7 +215,7 @@ func (s *Store) MatchCounts(ctx context.Context, userID int64) (map[string]int, 
 		status string
 		n      int
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (count, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (count, error) {
 		var c count
 		return c, r.Scan(&c.status, &c.n)
 	}, `SELECT status, count(*) FROM matches WHERE user_id = ? GROUP BY status`, userID)
@@ -240,7 +240,7 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 	if len(cands) > 0 {
 		best = cands[0].Score
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
+	_, err = s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, nullString(note), userID, matchID)
 	return err
 }
@@ -248,14 +248,14 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 // FailMatch marks a pending match as failed (its work went away, say).
 // Queueing matches again retries it.
 func (s *Store) FailMatch(ctx context.Context, userID, matchID int64, reason string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE matches SET status = 'failed', error = ?, updated_at = `+nowSQL+`
+	_, err := s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'failed', error = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, nullString(reason), userID, matchID)
 	return err
 }
 
 // KeepCustom stops a work being matched: it stays a custom work.
 func (s *Store) KeepCustom(ctx context.Context, userID, matchID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, userID, matchID))
 }
 
