@@ -457,8 +457,8 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	}
 
 	// The user picks the same entry between the automatic walk and its
-	// acceptance: the acceptance is refused, and the walk fills in the
-	// user's pick.
+	// acceptance: the acceptance is refused, and the walk, stored again,
+	// is the user's.
 	s4 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
 	if _, err := s4.m.QueueAll(ctx, s4.user); err != nil {
 		t.Fatal(err)
@@ -471,7 +471,7 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	auto.By, auto.Score, auto.Sure = "auto", 1, true
 	keep, _ = s4.store.KeepSeasons(ctx, s4.user, sg.ID)
 	auto.Seasons, _ = MapSeasons(sg.Title, keep, ch)
-	if err := s4.store.SetAnimeProposal(ctx, s4.user, sg.ID, auto); err != nil {
+	if _, err := s4.store.SetAnimeWalk(ctx, s4.user, sg.ID, auto); err != nil {
 		t.Fatal(err)
 	}
 	if err := s4.m.PickAnimeShow(ctx, s4.user, sg.ID, "9101", 0.7); err != nil {
@@ -480,8 +480,8 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	if _, err := s4.m.acceptAnime(ctx, s4.user, sg.ID, auto, "auto"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("accepting over the user's pick: %v", err)
 	}
-	if handed, err := s4.m.userPick(ctx, s4.user, sg.ID, auto); !handed || err != nil {
-		t.Fatalf("handing the walk over: %v %v", handed, err)
+	if err := s4.m.proposed(ctx, s4.user, sg, auto); err != nil {
+		t.Fatal(err)
 	}
 	m, _ = s4.store.Match(ctx, s4.user, sg.ID)
 	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.7 || len(m.Proposal.Chain) == 0 {
@@ -501,7 +501,7 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 	}
 	saved := walked
 	saved.By, saved.Score, saved.Sure, saved.Seasons, saved.Error = "user", 0.9, false, nil, NoSeasons
-	if err := s5.store.SetAnimeProposal(ctx, s5.user, sg.ID, saved); err != nil {
+	if _, err := s5.store.SetAnimeWalk(ctx, s5.user, sg.ID, saved); err != nil {
 		t.Fatal(err)
 	}
 	s5.runAll(t)
@@ -522,7 +522,7 @@ func TestAnimePickBeatsMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved.Error = ""
-	if err := s6.store.SetAnimeProposal(ctx, s6.user, sg.ID, saved); err != nil {
+	if _, err := s6.store.SetAnimeWalk(ctx, s6.user, sg.ID, saved); err != nil {
 		t.Fatal(err)
 	}
 	s6.runAll(t)

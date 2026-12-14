@@ -115,25 +115,41 @@ func (s *Store) SetMatchCandidates(ctx context.Context, userID, matchID int64, c
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, userID, matchID))
 }
 
-// SetAnimeProposal stores an anime show's proposal on an open match. A
-// proposal without a chain (an entry just picked, its walk queued)
-// replaces any other but the user's pick, which only the user replaces;
-// one with a chain or an error (the walk's result) only fills in the
-// proposal for the same entry, so a walk that finishes after the user
-// picked another entry changes nothing (ErrNotFound).
-func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p AnimeProposal) error {
-	if p.Seed == 0 {
-		return errors.New("anime proposal without an entry")
+// PickAnime records the pick of an AniList entry for an open match's
+// show, its walk still to run: by "user" replaces any pick, by "auto"
+// any but the user's (ErrNotFound).
+func (s *Store) PickAnime(ctx context.Context, userID, matchID, seed int64, score float64, by string) error {
+	if seed == 0 {
+		return errors.New("anime pick without an entry")
 	}
-	b, err := json.Marshal(p)
+	b, err := json.Marshal(AnimeProposal{Seed: seed, Score: score, By: by})
 	if err != nil {
 		return err
 	}
-	walked := len(p.Chain) > 0 || p.Error != ""
 	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')
-		AND (NOT ? OR proposal ->> '$.seed' = ?)
-		AND (? = 'user' OR proposal IS NULL OR proposal ->> '$.by' IS NOT 'user')`, string(b), userID, matchID, walked, p.Seed, p.By))
+		AND (? = 'user' OR proposal IS NULL OR proposal ->> '$.by' IS NOT 'user')`, string(b), userID, matchID, by))
+}
+
+// SetAnimeWalk fills in the walk of w.Seed (its chain, seasons, Sure,
+// Error) on an open match still picked on that entry, keeping who picked
+// it and its score, and returns the proposal as stored. ErrNotFound if
+// another entry is picked since, or the match was dealt with.
+func (s *Store) SetAnimeWalk(ctx context.Context, userID, matchID int64, w AnimeProposal) (AnimeProposal, error) {
+	b, err := json.Marshal(w)
+	if err != nil {
+		return AnimeProposal{}, err
+	}
+	var stored string
+	err = s.q(ctx).QueryRowContext(ctx, `UPDATE matches
+		SET proposal = json_set(?, '$.by', proposal ->> '$.by', '$.score', proposal ->> '$.score'), updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed') AND proposal ->> '$.seed' = ?
+		RETURNING proposal`, string(b), userID, matchID, w.Seed).Scan(&stored)
+	if err != nil {
+		return AnimeProposal{}, notFound(err)
+	}
+	var p AnimeProposal
+	return p, json.Unmarshal([]byte(stored), &p)
 }
 
 // AcceptAnimeMatch makes the match's custom show the AniList show of
