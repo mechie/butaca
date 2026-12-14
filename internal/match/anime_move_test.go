@@ -202,6 +202,7 @@ func TestMoveBySeed(t *testing.T) {
 	add(tmdbShow(5001, "Star Garden", animeSnapshot, "Season 1"))
 	add(store.CatalogWork{Type: "movie", Title: "Paper Sky", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7001}, Metadata: animeSnapshot})
 	add(store.CatalogWork{Type: "movie", Title: "Gone Film", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7002}, Metadata: animeSnapshot})
+	add(store.CatalogWork{Type: "movie", Title: "Paper Sky (import)", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7003}, Metadata: animeSnapshot})
 	moves, err := (&store.Shared{DB: s.store.DB}).QueueAnimeMoves(ctx, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +211,7 @@ func TestMoveBySeed(t *testing.T) {
 	for _, mv := range moves {
 		matchOf[mv.TMDB] = mv.Matches[0]
 	}
-	if len(matchOf) != 3 {
+	if len(matchOf) != 4 {
 		t.Fatalf("moves %+v", moves)
 	}
 
@@ -237,6 +238,20 @@ func TestMoveBySeed(t *testing.T) {
 		}
 		mt, err := s.store.Match(ctx, um.UserID, um.MatchID)
 		if err != nil || mt.Status != store.MatchAccepted || mt.Source != "anilist" {
+			t.Errorf("match %+v, %v", mt, err)
+		}
+	})
+
+	t.Run("a film kept apart that would merge is left to the search", func(t *testing.T) {
+		um := matchOf["7003"]
+		if _, err := s.store.DB.Exec(`UPDATE matches SET hints = json_set(coalesce(hints, '{}'), '$.keep_apart', json('true')) WHERE id = ?`, um.MatchID); err != nil {
+			t.Fatal(err)
+		}
+		done, err := s.m.moveBySeed(ctx, um, "movie", "9401")
+		if err != nil || done {
+			t.Errorf("done %v, %v; want false, nil", done, err)
+		}
+		if mt, err := s.store.Match(ctx, um.UserID, um.MatchID); err != nil || mt.Status == store.MatchAccepted {
 			t.Errorf("match %+v, %v", mt, err)
 		}
 	})
