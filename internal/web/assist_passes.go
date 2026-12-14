@@ -276,7 +276,7 @@ func (t *toolset) deletePass(ctx context.Context, raw json.RawMessage) (string, 
 	})
 }
 
-func (t *toolset) dropFromBacklog(ctx context.Context, raw json.RawMessage) (string, error) {
+func (t *toolset) takeOffBacklog(ctx context.Context, raw json.RawMessage) (string, error) {
 	var args entryArgs
 	if err := decode(raw, &args); err != nil {
 		return "", err
@@ -288,29 +288,7 @@ func (t *toolset) dropFromBacklog(ctx context.Context, raw json.RawMessage) (str
 	if !e.InBacklog {
 		return "Nothing changed: it isn't on the backlog.", nil
 	}
-	return t.record(ctx, "drop_from_backlog", func(ctx context.Context) (string, error) {
-		// As it is in the write: the user may have just taken it off.
-		if now, err := t.st().Entry(ctx, t.g.UserID, e.ID); err != nil || !now.InBacklog {
-			return "", err
-		}
-		if err := t.st().SetBacklog(ctx, t.g.UserID, e.ID, false); err != nil {
-			return "", err
-		}
-		passes, err := t.st().Passes(ctx, t.g.UserID, e.ID)
-		if err != nil {
-			return "", err
-		}
-		activity, err := t.st().Activities(ctx, t.g.UserID, e.ID)
-		if err != nil {
-			return "", err
-		}
-		plays, err := t.st().Plays(ctx, t.g.UserID, e.ID)
-		if err != nil {
-			return "", err
-		}
-		if len(passes) == 0 && len(activity) == 0 && len(plays) == 0 {
-			return e.Work.Shown(), t.st().TrashEntry(ctx, t.g.UserID, e.ID)
-		}
-		return e.Work.Shown(), nil
+	return t.record(ctx, "take_off_backlog", func(ctx context.Context) (string, error) {
+		return e.Work.Shown(), t.st().SetBacklog(ctx, t.g.UserID, e.ID, false)
 	})
 }

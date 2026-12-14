@@ -83,7 +83,7 @@ library also gets these tools:
 | `add_work` | adds a work by link, or by source and id, to the backlog unless told not to |
 | `import_works` | adds up to 50 titles at once and matches them in the background; doubtful ones wait in Review matches |
 | `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | log starting or finishing something, change or delete a pass; companions must already be people in Butaca |
-| `drop_from_backlog` | takes an entry off the backlog (to the Trash if never started) |
+| `take_off_backlog` | takes an entry off the backlog |
 | `undo_action` | undoes one of the connection's own actions |
 
 Everything such a connection does is listed under it in Settings

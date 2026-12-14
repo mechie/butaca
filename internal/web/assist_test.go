@@ -107,10 +107,13 @@ func TestAssistantTools(t *testing.T) {
 	if _, err := call("delete_pass", `{"pass_id":"`+pid+`"}`); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("deleting twice: %v", err)
 	}
-	// Starting it took Paper Moons off the backlog; Low Tide was never started.
-	ok("drop_from_backlog", `{"title":"Paper Moons"}`, "Nothing changed")
-	ok("drop_from_backlog", `{"title":"Low Tide"}`, "Took Low Tide off the backlog", "Moved to the Trash")
-	ok("drop_from_backlog", `{"title":"Northbound"}`, "Nothing changed")
+	// Starting it took Paper Moons off the backlog; Low Tide, never started, stays in the library.
+	ok("take_off_backlog", `{"title":"Paper Moons"}`, "Nothing changed")
+	if out := ok("take_off_backlog", `{"title":"Low Tide"}`, "Took Low Tide off the backlog"); strings.Contains(out, "Trash") {
+		t.Errorf("taking a title never started off the backlog trashed it:\n%s", out)
+	}
+	ok("take_off_backlog", `{"title":"Low Tide"}`, "Nothing changed")
+	ok("take_off_backlog", `{"title":"Northbound"}`, "Nothing changed")
 
 	// Finishing a pass by id, twice: the second is a retry.
 	ok("start_pass", `{"title":"Paper Moons","season":1,"date":"2026-11"}`, "Started Paper Moons")
@@ -143,35 +146,14 @@ func TestAssistantTools(t *testing.T) {
 	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "It", Backlog: true}); err != nil {
 		t.Fatal(err)
 	}
-	ok("drop_from_backlog", `{"title":"it"}`, "Took It off the backlog")
+	ok("take_off_backlog", `{"title":"it"}`, "Took It off the backlog")
 
-	// An entry with logged activity stays in the library when dropped.
-	quiet, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "Quiet Harbour", Backlog: true})
-	if err != nil {
+	if _, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "movie", Title: "Quiet Harbour", Backlog: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddActivity(ctx, u.ID, quiet, "2026-10", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if out := ok("drop_from_backlog", `{"title":"Quiet Harbour"}`, "Took Quiet Harbour off the backlog"); strings.Contains(out, "Trash") {
-		t.Errorf("dropping an entry with activity trashed it:\n%s", out)
-	}
-
-	// So does a board game with a play logged.
-	tiles, err := st.AddEntry(ctx, u.ID, store.NewEntry{Type: "board_game", Title: "Harbour Tiles", Backlog: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.AddPlay(ctx, u.ID, tiles, store.PlayInput{Date: "2026-11", Outcome: "coop_win", Played: true}); err != nil {
-		t.Fatal(err)
-	}
-	if out := ok("drop_from_backlog", `{"title":"Harbour Tiles"}`, "Took Harbour Tiles off the backlog"); strings.Contains(out, "Trash") {
-		t.Errorf("dropping a played board game trashed it:\n%s", out)
-	}
-
-	// What goes to the Trash is named exactly; sequels aren't duplicates.
-	if _, err := call("drop_from_backlog", `{"title":"Quiet"}`); err == nil || !strings.Contains(err.Error(), "no entry titled") {
-		t.Errorf("dropping by part of a title: %v", err)
+	// A title names an entry exactly; sequels aren't duplicates.
+	if _, err := call("take_off_backlog", `{"title":"Quiet"}`); err == nil || !strings.Contains(err.Error(), "no entry titled") {
+		t.Errorf("taking off by part of a title: %v", err)
 	}
 	ok("import_works", `{"items":[{"title":"Low Tide: Part 1","type":"movie"},{"title":"Low Tide: Part 2","type":"movie"}],"dry_run":true}`,
 		"would add Low Tide: Part 1", "would add Low Tide: Part 2")
@@ -185,7 +167,7 @@ func TestAssistantTools(t *testing.T) {
 	for _, a := range actions {
 		tools2 = append(tools2, a.Tool)
 	}
-	if got := strings.Join(tools2, " "); got != "drop_from_backlog drop_from_backlog drop_from_backlog finish_pass start_pass finish_pass start_pass drop_from_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
+	if got := strings.Join(tools2, " "); got != "take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
 	}
 }

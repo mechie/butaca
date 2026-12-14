@@ -724,7 +724,7 @@ var ca = map[string]string{
 	"assist.action.finish_pass":        "Ha acabat %s",
 	"assist.action.edit_pass":          "Ha editat una vegada de %s",
 	"assist.action.delete_pass":        "Ha esborrat una vegada de %s",
-	"assist.action.drop_from_backlog":  "Ha tret %s de Pendents",
+	"assist.action.take_off_backlog":   "Ha tret %s de Pendents",
 	"assist.undo_confirm":              "Desfés el que ha fet %s: %s",
 	"assist.undo_trash.one":            "%[2]s va a la Paperera.",
 	"assist.undo_trash.other":          "%[1]d van a la Paperera: %[2]s.",

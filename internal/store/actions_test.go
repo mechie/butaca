@@ -82,7 +82,7 @@ func TestRecordAndUndoAction(t *testing.T) {
 		added, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Low Tide", Backlog: true})
 		return "Low Tide", err
 	}))
-	dropID := must[int64](t)(s.Record(ctx, u, g, "drop_from_backlog", func(ctx context.Context) (string, error) {
+	dropID := must[int64](t)(s.Record(ctx, u, g, "delete_entry", func(ctx context.Context) (string, error) {
 		if err := s.SetBacklog(ctx, u, e, false); err != nil {
 			return "", err
 		}
@@ -323,7 +323,7 @@ func TestUndoRefusedOverLaterChanges(t *testing.T) {
 	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Tide Pool", Backlog: true}))
 	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Finished: "2026-11"}))
 	check(t, s.SetBacklog(ctx, u, e, true)) // to watch again
-	dropped := must[int64](t)(s.Record(ctx, u, g, "drop_from_backlog", func(ctx context.Context) (string, error) {
+	dropped := must[int64](t)(s.Record(ctx, u, g, "take_off_backlog", func(ctx context.Context) (string, error) {
 		return "Tide Pool", s.SetBacklog(ctx, u, e, false)
 	}))
 	check(t, s.SetBacklog(ctx, u, e, true))

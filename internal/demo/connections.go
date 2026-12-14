@@ -74,11 +74,8 @@ func (sd *seeder) assistantActions() {
 		})
 	}
 	ferry := sd.entries["Ferryman's Song"]
-	dropped := act("drop_from_backlog", func(ctx context.Context) (string, error) {
-		if err := s.SetBacklog(ctx, u, ferry, false); err != nil {
-			return "", err
-		}
-		return "Ferryman's Song", s.TrashEntry(ctx, u, ferry)
+	dropped := act("take_off_backlog", func(ctx context.Context) (string, error) {
+		return "Ferryman's Song", s.SetBacklog(ctx, u, ferry, false)
 	})
 	sd.do("undoing an assistant's action", func() error { return s.UndoAction(ctx, u, dropped, store.UndoneByUser) })
 

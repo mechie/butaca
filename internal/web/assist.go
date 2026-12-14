@@ -48,7 +48,7 @@ type Grant struct {
 }
 
 // WriteTools lists the write tools' names, for the server's instructions.
-var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "drop_from_backlog", "undo_action"}
+var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "undo_action"}
 
 // Tools returns the write tools acting for g.
 func (a *Assistant) Tools(g Grant) []mcp.Tool {
@@ -158,12 +158,12 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 			Call:        t.deletePass,
 		},
 		{
-			Name: "drop_from_backlog", Title: "Take off the backlog",
-			Description: "Take an entry off the backlog. One never started (no passes, plays or activity) goes to the Trash.",
+			Name: "take_off_backlog", Title: "Take off the backlog",
+			Description: "Take an entry off the backlog; it stays in the library.",
 			InputSchema: object(map[string]any{"entry_id": entryProps(nil)["entry_id"],
 				"title": map[string]any{"type": "string", "description": "The entry's full title, when there's no id."}}),
-			Annotations: mcp.Writes(true, true, false),
-			Call:        t.dropFromBacklog,
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.takeOffBacklog,
 		},
 		{
 			Name: "undo_action", Title: "Undo an action",

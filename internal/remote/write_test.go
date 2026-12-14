@@ -83,17 +83,17 @@ func TestWriteConnection(t *testing.T) {
 		t.Errorf("unknown title: %s", out)
 	}
 
-	// Dropping a game never started sends it to the Trash.
-	out, _ = e.callTool(rw.access, "drop_from_backlog", `{"entry_id":"`+e.ids.Encode(15)+`"}`)
-	if !strings.Contains(out, "Took Starfall Tactics off the backlog") || !strings.Contains(out, "Moved to the Trash") {
-		t.Errorf("drop: %s", out)
+	// Taking a game off the backlog keeps it in the library.
+	out, _ = e.callTool(rw.access, "take_off_backlog", `{"entry_id":"`+e.ids.Encode(15)+`"}`)
+	if !strings.Contains(out, "Took Starfall Tactics off the backlog") || strings.Contains(out, "Trash") {
+		t.Errorf("take off: %s", out)
 	}
 	dropped := actionRE.FindStringSubmatch(out)
 	if dropped == nil {
 		t.Fatalf("no action id:\n%s", out)
 	}
-	if again, _ := e.callTool(rw.access, "drop_from_backlog", `{"entry_id":"`+e.ids.Encode(15)+`"}`); !strings.Contains(again, "not found") {
-		t.Errorf("dropping a trashed entry: %s", again)
+	if again, _ := e.callTool(rw.access, "take_off_backlog", `{"entry_id":"`+e.ids.Encode(15)+`"}`); !strings.Contains(again, "Nothing changed") {
+		t.Errorf("taking off twice: %s", again)
 	}
 
 	// Another user's connection can't undo it; this one can, once.
@@ -110,7 +110,7 @@ func TestWriteConnection(t *testing.T) {
 	var inBacklog bool
 	e.rw.QueryRow(`SELECT in_backlog AND deleted_at IS NULL FROM library_entries WHERE id = 15`).Scan(&inBacklog)
 	if !inBacklog {
-		t.Error("undoing the drop didn't bring the game back to the backlog")
+		t.Error("undoing didn't put the game back on the backlog")
 	}
 
 	// Settings lists the connection's actions; the entry's history names it.

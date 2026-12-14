@@ -207,7 +207,7 @@ id. Dates default to today in UTC (the server knows no time zone).
 | `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue, as does a sure one that would merge into an entry the user has (`KeepApart`: Undo couldn't take that back); titles in the library are skipped; `dry_run` says what would happen | open world |
 | `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done (with no season named, whichever season's it is), or adds a done one; companions left out stay as they are | idempotent |
 | `delete_pass` | deletes a pass | destructive |
-| `drop_from_backlog` | takes an entry off the backlog; one with no passes goes to the Trash | destructive, idempotent |
+| `take_off_backlog` | takes an entry off the backlog; it stays in the library | idempotent |
 | `undo_action` | undoes an action of this connection's | destructive |
 
 **Recording** (`store.Record`). A write tool's call runs in one

@@ -829,7 +829,7 @@ var en = map[string]string{
 	"assist.action.finish_pass":        "Finished %s",
 	"assist.action.edit_pass":          "Edited a pass of %s",
 	"assist.action.delete_pass":        "Deleted a pass of %s",
-	"assist.action.drop_from_backlog":  "Took %s off the backlog",
+	"assist.action.take_off_backlog":   "Took %s off the backlog",
 	"assist.undo_confirm":              "Undo what %s did: %s",
 	"assist.undo_trash.one":            "%[2]s goes to the Trash.",
 	"assist.undo_trash.other":          "%[1]d go to the Trash: %[2]s.",
