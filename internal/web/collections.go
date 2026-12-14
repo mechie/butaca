@@ -17,7 +17,7 @@ func (s *server) collectionURL(id int64) string { return "/collections/" + s.IDs
 // collectionsData is the Collections page: the ones of those Show
 // picks (store.FindCollections) whose name holds Query, Grow of them.
 // Own and Linked count each kind, to offer the choice when there are
-// both.
+// both (or one was picked).
 type collectionsData struct {
 	Collections []store.Collection
 	Query, Show string
@@ -51,7 +51,7 @@ func (s *server) collections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	show := q.Get("show")
-	if show != store.OwnCollections && show != store.LinkedCollections || own == 0 || linked == 0 {
+	if show != store.OwnCollections && show != store.LinkedCollections {
 		show = store.AllCollections
 	}
 	g := s.growing(q)

@@ -932,6 +932,11 @@ func TestCollectionsPages(t *testing.T) {
 	contains(t, "item page", c.get(two), "Collections", "Orbit books", "1 of 2 done")
 	list := c.get("/collections")
 	contains(t, "list", list, "Orbit books", "Series · 1 of 2 done")
+	lacks(t, "only own collections", list, "collections-filter")
+	linked := c.get("/collections?show=linked")
+	contains(t, "a pick with none in it", linked, `data-hook="collections-filter"`,
+		`<a aria-current="page" href="/collections?show=linked">Linked <span class="n">0</span>`, `name="show" value="linked"`)
+	lacks(t, "a pick with none in it", linked, "Orbit books")
 	coll := regexp.MustCompile(`href="(/collections/` + idRE + `)"`).FindStringSubmatch(list)[1]
 	page := c.get(coll)
 	contains(t, "page", page, "<h1>Orbit books</h1>", "The Long Orbit", "Orbit&#39;s End")

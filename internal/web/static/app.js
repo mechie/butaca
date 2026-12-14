@@ -11,6 +11,7 @@
 //   data-task          POST form done with once sent: Back skips it        form pages
 //                      (="page" when the form is the whole page)
 //   data-leave         Cancel link: back to where the form was opened      form pages
+//                      (set here on the heading's back link of one)
 //   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
 //   data-native        POST form the browser sends itself (leaves the app) consent
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
@@ -176,10 +177,15 @@
   });
   // A page that is one form (data-task="page") is only a step on the way:
   // once it's saved or cancelled, going back skips it.
+  var task = !!document.querySelector('main form[data-task="page"]');
   var nav = window.navigation;
   if (nav && nav.currentEntry && nav.updateCurrentEntry) {
-    nav.updateCurrentEntry({ state: { task: !!document.querySelector('main form[data-task="page"]') } });
+    nav.updateCurrentEntry({ state: { task: task } });
   }
+  // Its heading's back link leaves it as Cancel does.
+  if (task) each(document.querySelectorAll(".heading a.back"), function (a) {
+    a.dataset.leave = "";
+  });
   // Cancel goes back to where the form was opened from; so does an item's
   // link back to its list, when that's the page just before.
   document.addEventListener("click", function (ev) {

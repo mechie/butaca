@@ -47,6 +47,11 @@ func TestFormsLeaveHistory(t *testing.T) {
 	s.tapToLoad(`main form a[data-leave]`)
 	s.wantPlace("cancelled", here, home+1)
 
+	// The heading's back link leaves a form page as Cancel does.
+	edit()
+	s.tapToLoad(`.heading a.back`)
+	s.wantPlace("back from the form", here, home+1)
+
 	// A form with something to fix stays, and is one step still.
 	s.tapToLoad(logDone)
 	s.setDate("main", "started", "2025", "5", "")
