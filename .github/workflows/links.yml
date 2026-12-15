@@ -1,0 +1,30 @@
+name: Links
+
+# The links in the Markdown files, and the headings they point to
+# (lychee.toml): when a pull request changes one, and weekly, as other
+# sites move. lychee isn't Go, so make lint doesn't run it; installed by
+# hand, `lychee --config lychee.toml '**/*.md'` checks the same.
+on:
+  push:
+    branches: [main]
+    paths: ["**.md", lychee.toml]
+  pull_request:
+    paths: ["**.md", lychee.toml]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lychee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: --no-progress --config lychee.toml './**/*.md'

@@ -47,7 +47,7 @@ The main variables:
 | `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
 | `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
-`https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#assistants-on-the-phone-remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
+`https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
 
 Additional variables that are seldom used, or only for testing,
 can be listed using the `butaca help` command.
@@ -84,7 +84,7 @@ can be given access to Butaca by setting their username in `BUTACA_ALLOWED_LOGIN
 ### Remote MCP (optional)
 
 Remote MCP lets AI assistants read your library through a public
-endpoint ([assistants.md](assistants.md#assistants-on-the-phone-remote-mcp)). It
+endpoint ([assistants.md](assistants.md#remote-mcp)). It
 needs a second sidecar with Tailscale Funnel.
 
 1. In the tailnet policy, add `tag:butaca-mcp` to `tagOwners` and give
@@ -111,7 +111,7 @@ needs a second sidecar with Tailscale Funnel.
    returns JSON and `curl https://<mcp node>.<tailnet>.ts.net/` returns
    404. Then revoke the key and empty the env file, as for the first
    sidecar.
-5. Connect from an assistant ([assistants.md](assistants.md#assistants-on-the-phone-remote-mcp)).
+5. Connect from an assistant ([assistants.md](assistants.md#remote-mcp)).
 
 ## Updating
 

@@ -39,7 +39,7 @@ then starts, snapshots, restores and restarts. The commands live in the `Makefil
 check` and `make e2e` run what CI runs; typos checks spelling as well (`typos.yml`, `_typos.toml`; a line misspelt on purpose ends with `// typos:ignore-line`). gitleaks and trufflehog scan
 each pull request's commits, and daily the whole git history alongside
 govulncheck (`security.yml`), which also reviews the dependencies a
-pull request adds. Each fuzz target of the parsers of outside input
+pull request adds. lychee checks the links in the Markdown files and the headings they point to, when a pull request changes one and weekly (`links.yml`, `lychee.toml`). Each fuzz target of the parsers of outside input
 runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
