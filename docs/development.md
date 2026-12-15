@@ -1,7 +1,7 @@
 # Development
 
 You need the project's version of Go, `git` and `make`.
-The check tools (staticcheck, gosec, govulncheck, actionlint) are pinned in
+The check tools (staticcheck, gosec, govulncheck, actionlint, gotestsum) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
@@ -19,7 +19,7 @@ you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
 make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, actionlint, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
-make cover   # coverage of the unit and browser tests together, into coverage/
+make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make live    # the real providers' APIs, with their keys in the environment or .env
 make site    # the demo site, the app built for the browser, into _site/
