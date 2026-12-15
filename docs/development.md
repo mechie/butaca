@@ -120,8 +120,10 @@ and tours a second, empty library and the 403, 404 and 500 pages; one
 setup tours the library made long (`butaca-demo -long`) on a 320px phone,
 signed in with a long name and email, so a chip or button cuts long text short (`.clip`) and running text
 wraps. It fails on errors, sideways scrolling (naming what sticks out), unlabelled fields, images without alt text,
-pages without an `h1`, and tap targets under 44px (counting the hit
-areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
+pages without an `h1`, tap targets under 44px (counting the hit
+areas in `app.css`, "Tap targets"), and on what axe-core finds against
+WCAG 2.2 A and AA, contrast in both themes included (`e2e/axe_test.go`,
+vendored in `e2e/testdata/axe`). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
 for what it opened, on the page it first opened it on), and `report.txt`.
 
