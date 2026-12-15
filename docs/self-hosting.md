@@ -7,11 +7,11 @@ For a first install, see the [quickstart](quickstart.md).
 
 ```
 butaca serve                               run the app (applies pending migrations first)
-butaca migrate                             apply pending migrations (after a snapshot) and exit
+butaca migrate                             apply pending migrations and exit
 butaca sql QUERY                           run one read-only query and print the rows
 butaca mcp                                 serve the library read-only to an MCP client (MCP over stdio)
 butaca mcp grants [-all]                   list every user's remote MCP connections and tokens
-butaca mcp revoke ID                       end one of them
+butaca mcp revoke ID                       revoke the given remote MCP connection or token
 butaca snapshot                            write a verified snapshot to the backup folder, prune old ones
 butaca restore FILE                        replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
@@ -155,23 +155,22 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 
    This verifies the snapshot, moves the current `butaca.db` (and any
    `-wal`/`-shm` files) into `/data/replaced-<time>/`, copies the
-   snapshot in, expires the remote MCP sign-in codes it held, and
-   copies back any backed-up covers that are missing.
+   snapshot in, expires all remote MCP sign-in codes,
+   and copies back any backed-up covers that are missing.
    It refuses if `-wal`/`-shm` files exist, since that means the app is
    still running; after a crash, add `-force`.
-3. A snapshot brings back the assistant connections and tokens it had,
-   as they were: revoked ones work again, and so do refresh tokens
-   replaced since. End them all before starting, and their users connect
-   again. Bring the database up to date (nothing to do if the snapshot
-   is current), list them, and revoke each by its ID:
-
+3. Snapshots include assistant connections/tokens,
+   so if any were revoked in the intervening period this may be undone.
+   If you're unsure of their status as of when the application went down,
+   we recommend nuking all of them when restoring a database
+   and asking any users to re-authenticate with the MCP:
    ```
    docker compose run --rm --no-deps butaca migrate
    docker compose run --rm --no-deps butaca mcp grants
-   docker compose run --rm --no-deps butaca mcp revoke ID
+   docker compose run --rm --no-deps butaca mcp revoke ID  # for each ID returned by `butaca mcp grants`
    ```
-4. Start it again with `docker compose start butaca`, check that `docker
-   ps` shows it healthy, and open the app.
+4. Start it again with `docker compose start butaca`,
+   check that `docker ps` shows it healthy, and open the app.
 
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.

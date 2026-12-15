@@ -71,25 +71,28 @@ MCP clients that use OAuth+DCR or bearer tokens are expected to work.
 Functionality is the same as `butaca mcp`,
 except both `schema` and `query` are unavailable (not filtered by user).
 
-#### Read only, or read and change
+#### Access Levels
 
-Connecting (or making a token) asks for **Access**: *Read only*, the
-default, or *Read and change*. A connection allowed to change the
-library also gets these tools:
+The default access provided to assistants is *Read only*,
+which does not let them change any of the info on your library.
 
-| Tool | Does |
+If you accept the (low but non-zero) risks,
+you may instead grant an assistant the *Read and change* level.
+This will give your assistant several additional tools:
+
+| Tool | Function | Risk |
 | --- | --- |
-| `find_work` | searches the providers for works to add |
-| `add_work` | adds a work by link, or by source and id, to the backlog unless told not to |
-| `import_works` | adds up to 50 titles at once and matches them in the background; doubtful ones wait in Review matches |
-| `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | log starting or finishing something, change or delete a pass; companions must already be people in Butaca |
-| `take_off_backlog` | takes an entry off the backlog |
-| `undo_action` | undoes one of the connection's own actions |
+| `find_work` | searches providers for works | may exhaust provider quotas |
+| `add_work` | adds a work to the backlog or library | may add the wrong work, or more works than intended |
+| `import_works` | bulk import of works (up to 50 at once) for background matching, great for migrating from other systems | as `find_work` and `add_work` above |
+| `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | adds, updates, or deletes passes (including optional fields such as companions, score, ...) | may update the wrong work or mangle the info |
+| `take_off_backlog` | takes an entry off the backlog | may take the wrong entry out of the backlog |
+| `undo_action` | undoes one of the connection's own actions | may undo the wrong action |
 
-Everything such a connection does is listed under it in Settings
-(**Activity**), each action with Undo, and an entry's history names the
-assistant that made a change. To change a connection's access, connect
-again and revoke the old one.
+The risks are mitigated to the extent it is possible to do so,
+such as via separate quotas, activity logs,
+and the separate ability to undo changes from the Butaca UI,
+but nonetheless caution should be exercised.
 
 #### OAuth with DCR
 
