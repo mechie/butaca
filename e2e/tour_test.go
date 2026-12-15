@@ -425,8 +425,9 @@ func (s *session) crawl(routes []string, visit func(path string)) {
 		links := step(s, "links on "+u, chromedp.Evaluate[[]string](`[...document.querySelectorAll("a[href]")]
 			.map(a => URL.parse(a.getAttribute("href"), location.href)).filter(l => l && l.origin === location.origin)
 			.map(l => l.pathname + l.search)
-			.concat([...document.querySelectorAll("form[method=get]:has(select[required])")].map(f => {
-				// A form that picks one of a list (a person to merge): its first pick.
+			.concat([...document.querySelectorAll("form[method=get]:has(select[required]), form[method=get]:not(:has(input:not([type=hidden]), select, textarea))")].map(f => {
+				// A form that picks one of a list (a person to merge): its first
+				// pick. One of hidden fields only is a button to a page.
 				const d = new FormData(f);
 				for (const s of f.querySelectorAll("select[required]")) {
 					const o = [...s.options].find(o => o.value);

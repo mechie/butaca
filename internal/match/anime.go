@@ -270,7 +270,7 @@ func (m *Matcher) propose(ctx context.Context, userID, matchID int64, id string,
 	if err != nil || seed <= 0 {
 		return fmt.Errorf("bad AniList ID %q: %w", id, store.ErrNotFound)
 	}
-	if err := m.Store.SetAnimeProposal(ctx, userID, matchID, store.AnimeProposal{Seed: seed, Score: score, By: by}); err != nil {
+	if err := m.Store.PickAnime(ctx, userID, matchID, seed, score, by); err != nil {
 		if errors.Is(err, store.ErrNotFound) && by == "auto" {
 			return nil // dealt with meanwhile
 		}
@@ -302,12 +302,13 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 		return err
 	}
 	p := mt.Proposal
-	if p == nil || p.Seed != j.Seed || len(p.Chain) > 0 {
-		return nil // another entry was picked, or this one walked already
+	if p == nil || p.Seed != j.Seed {
+		return nil // another entry was picked
 	}
-	auto := p.By == "auto"
+	// Walked already, a retry walks again (the chain is cached) and
+	// decides from the passes as they are now.
 	switch {
-	case auto && mt.Status != store.MatchPending,
+	case p.By == "auto" && mt.Status != store.MatchPending,
 		mt.Status != store.MatchPending && mt.Status != store.MatchReview && mt.Status != store.MatchFailed:
 		return nil // dealt with meanwhile
 	}
@@ -315,51 +316,55 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 	if a == nil {
 		return jobs.Permanent(errors.New("anilist not configured"))
 	}
+	w := store.AnimeProposal{Seed: j.Seed}
 	ch, err := a.Walk(ctx, j.Seed)
 	if errors.Is(err, provider.ErrNotFound) {
-		p.Error = NotFound
-		return m.proposed(ctx, j.UserID, mt, *p)
+		w.Error = NotFound
+		return m.proposed(ctx, j.UserID, mt, w)
 	}
 	if err != nil {
 		return err
 	}
-	if p.Chain, err = json.Marshal(ch); err != nil {
+	if w.Chain, err = json.Marshal(ch); err != nil {
 		return err
 	}
 	if len(ch.Seasons) == 0 {
-		p.Error = NoSeasons
-		return m.proposed(ctx, j.UserID, mt, *p)
+		w.Error = NoSeasons
+		return m.proposed(ctx, j.UserID, mt, w)
 	}
 	seasons, err := m.Store.KeepSeasons(ctx, j.UserID, mt.ID)
 	if err != nil {
 		return err
 	}
-	p.Seasons, p.Sure = MapSeasons(mt.Title, seasons, ch)
-	if mt.Hints.FromTMDB && !oneToOne(p.Seasons, len(ch.Seasons)) {
-		p.Sure = false // TMDB split it differently: have it looked at
+	w.Seasons, w.Sure = MapSeasons(mt.Title, seasons, ch)
+	if mt.Hints.FromTMDB && !oneToOne(w.Seasons, len(ch.Seasons)) {
+		w.Sure = false // TMDB split it differently: have it looked at
 	}
-	return m.proposed(ctx, j.UserID, mt, *p)
+	return m.proposed(ctx, j.UserID, mt, w)
 }
 
-// proposed stores a walked proposal and accepts it when nothing is left
-// to decide: the matching job's own pick if it's sure, the user's if the
-// show has no seasons to map. The job's other picks go to review.
-func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, p store.AnimeProposal) error {
-	if err := m.Store.SetAnimeProposal(ctx, userID, mt.ID, p); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil // dealt with meanwhile
-		}
+// proposed fills in walk w on the match's proposal and accepts it when
+// nothing is left to decide: the matching job's own pick if it's sure,
+// the user's if the show has no seasons to map. Others go to review.
+// Whoever picked the entry when the walk is stored owns it. A pick made
+// meanwhile queues this walk again (a pick of the same entry moves the
+// running job up, which then runs again), so a stale step just stops.
+func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, w store.AnimeProposal) error {
+	p, err := m.Store.SetAnimeWalk(ctx, userID, mt.ID, w)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // another entry picked, or dealt with meanwhile
+	}
+	if err != nil {
 		return err
 	}
 	if p.Error == "" && (p.By == "auto" && p.Sure && !mt.Hints.Uncertain || p.By == "user" && len(p.Seasons) == 0) {
 		_, err := m.acceptAnime(ctx, userID, mt.ID, p, p.By)
 		if errors.Is(err, store.ErrNotFound) {
-			return nil
+			return nil // picked again meanwhile
 		}
-		return err
-	}
-	if p.By != "auto" {
-		return nil
+		if !errors.Is(err, store.ErrWouldMerge) {
+			return err
+		}
 	}
 	return m.Store.SetMatchReview(ctx, userID, mt.ID, mt.Candidates, "")
 }

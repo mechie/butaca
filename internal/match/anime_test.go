@@ -1,6 +1,8 @@
 package match
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -380,6 +382,152 @@ func TestAnimePickInReview(t *testing.T) {
 	s2.runAll(t)
 	if m, _ := s2.store.Match(ctx, s2.user, x.ID); m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.Error != NotFound {
 		t.Errorf("lost entry %+v", m.Proposal)
+	}
+}
+
+// A show the user picked an entry for while its matching was still
+// queued keeps the pick: matching it again doesn't replace it.
+func TestAnimePickBeatsMatching(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	sg := s.byTitle(t)["show:star-garden"]
+	if sg.Status != store.MatchPending {
+		t.Fatalf("Star Garden %+v", sg)
+	}
+	if err := s.m.PickAnimeShow(ctx, s.user, sg.ID, "9102", 0.8); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	m, _ := s.store.Match(ctx, s.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Seed != 9102 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after matching %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// The user picks the entry whose automatic walk is running: that
+	// walk's result is the user's pick's.
+	s2 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s2.m.QueueAll(ctx, s2.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s2.byTitle(t)["show:star-garden"]
+	if err := s2.m.propose(ctx, s2.user, sg.ID, "9101", 1, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	running, _ := s2.store.Match(ctx, s2.user, sg.ID)
+	if err := s2.m.PickAnimeShow(ctx, s2.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := s2.al.Walk(ctx, 9101)
+	chain, _ := json.Marshal(ch)
+	walked := *running.Proposal
+	walked.Chain, walked.Sure = chain, true
+	keep, _ := s2.store.KeepSeasons(ctx, s2.user, sg.ID)
+	walked.Seasons, _ = MapSeasons(running.Title, keep, ch)
+	if err := s2.m.proposed(ctx, s2.user, running, walked); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = s2.store.Match(ctx, s2.user, sg.ID)
+	if m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.9 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after the running walk %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// The user picks another entry between the automatic walk and its
+	// acceptance: the walked proposal isn't accepted.
+	s3 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s3.m.QueueAll(ctx, s3.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s3.byTitle(t)["show:star-garden"]
+	stale := walked
+	stale.By, stale.Score = "auto", 1
+	keep, _ = s3.store.KeepSeasons(ctx, s3.user, sg.ID)
+	stale.Seasons, _ = MapSeasons(sg.Title, keep, ch)
+	if err := s3.m.PickAnimeShow(ctx, s3.user, sg.ID, "9102", 0.8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s3.m.acceptAnime(ctx, s3.user, sg.ID, stale, "auto"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("accepting a stale pick: %v", err)
+	}
+	if m, _ := s3.store.Match(ctx, s3.user, sg.ID); m.Status == store.MatchAccepted || m.Proposal == nil || m.Proposal.Seed != 9102 {
+		t.Errorf("after a stale acceptance %+v", m)
+	}
+
+	// The user picks the same entry between the automatic walk and its
+	// acceptance: the acceptance is refused, and the walk, stored again,
+	// is the user's.
+	s4 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s4.m.QueueAll(ctx, s4.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s4.byTitle(t)["show:star-garden"]
+	if err := s4.m.propose(ctx, s4.user, sg.ID, "9101", 1, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	auto := walked
+	auto.By, auto.Score, auto.Sure = "auto", 1, true
+	keep, _ = s4.store.KeepSeasons(ctx, s4.user, sg.ID)
+	auto.Seasons, _ = MapSeasons(sg.Title, keep, ch)
+	if _, err := s4.store.SetAnimeWalk(ctx, s4.user, sg.ID, auto); err != nil {
+		t.Fatal(err)
+	}
+	if err := s4.m.PickAnimeShow(ctx, s4.user, sg.ID, "9101", 0.7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s4.m.acceptAnime(ctx, s4.user, sg.ID, auto, "auto"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("accepting over the user's pick: %v", err)
+	}
+	if err := s4.m.proposed(ctx, s4.user, sg, auto); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = s4.store.Match(ctx, s4.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.By != "user" || m.Proposal.Score != 0.7 || len(m.Proposal.Chain) == 0 {
+		t.Errorf("after a stale acceptance of the same entry %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// A walk whose proposal was saved but whose outcome wasn't walks
+	// again when retried, mapping the seasons as they are now (here the
+	// saved proposal is stale: no seasons mapped).
+	s5 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"), pass(2, "done", "2021")))
+	if _, err := s5.m.QueueAll(ctx, s5.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s5.byTitle(t)["show:star-garden"]
+	if err := s5.m.PickAnimeShow(ctx, s5.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	saved := walked
+	saved.By, saved.Score, saved.Sure, saved.Seasons, saved.Error = "user", 0.9, false, nil, NoSeasons
+	if _, err := s5.store.SetAnimeWalk(ctx, s5.user, sg.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	s5.runAll(t)
+	if m, _ := s5.store.Match(ctx, s5.user, sg.ID); m.Status != store.MatchReview || m.Proposal == nil || len(m.Proposal.Seasons) == 0 || m.Proposal.Error != "" {
+		t.Errorf("after a retried walk %+v, proposal %+v", m, m.Proposal)
+	}
+
+	// So is the user's pick on a match in review whose acceptance failed.
+	s6 := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil))
+	if _, err := s6.m.QueueAll(ctx, s6.user); err != nil {
+		t.Fatal(err)
+	}
+	sg = s6.byTitle(t)["show:star-garden"]
+	if err := s6.store.SetMatchReview(ctx, s6.user, sg.ID, sg.Candidates, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s6.m.PickAnimeShow(ctx, s6.user, sg.ID, "9101", 0.9); err != nil {
+		t.Fatal(err)
+	}
+	saved.Error = ""
+	if _, err := s6.store.SetAnimeWalk(ctx, s6.user, sg.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	s6.runAll(t)
+	if m, _ := s6.store.Match(ctx, s6.user, sg.ID); m.Status != store.MatchAccepted {
+		t.Errorf("after a retried acceptance %+v", m)
 	}
 }
 

@@ -45,13 +45,13 @@ func (s *Store) AddTag(ctx context.Context, userID, entryID int64, name string) 
 }
 
 func (s *Store) RemoveTag(ctx context.Context, userID, entryID, tagID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `DELETE FROM entry_tags WHERE entry_id = ? AND tag_id = ?
+	return mustAffect(s.q(ctx).ExecContext(ctx, `DELETE FROM entry_tags WHERE entry_id = ? AND tag_id = ?
 		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?)`, entryID, tagID, userID))
 }
 
 // EntryTags returns an entry's tags by name.
 func (s *Store) EntryTags(ctx context.Context, userID, entryID int64) ([]Tag, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Tag, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Tag, error) {
 		var t Tag
 		return t, r.Scan(&t.ID, &t.Name)
 	}, `SELECT t.id, t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id JOIN library_entries e ON e.id = et.entry_id
@@ -60,7 +60,7 @@ func (s *Store) EntryTags(ctx context.Context, userID, entryID int64) ([]Tag, er
 
 // Tags returns all the user's live tags.
 func (s *Store) Tags(ctx context.Context, userID int64) ([]Tag, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Tag, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Tag, error) {
 		var t Tag
 		return t, r.Scan(&t.ID, &t.Name)
 	}, `SELECT id, name FROM tags WHERE user_id = ? AND deleted_at IS NULL ORDER BY name`, userID)

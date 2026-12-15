@@ -45,7 +45,7 @@ func (s *Store) NewSeasons(ctx context.Context, userID int64, today fuzzy.Date) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
+	rows, err := queryList(ctx, s.q(ctx), scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN (SELECT value FROM json_each(?))`, userID, string(j))
 	if err != nil {
 		return nil, err
@@ -80,7 +80,7 @@ func (s *Store) seasonNews(ctx context.Context, userID int64, today fuzzy.Date) 
 		since          fuzzy.Date
 		known, skipped string
 	}
-	cands, err := queryList(ctx, s.DB, func(r scanner) (candidate, error) {
+	cands, err := queryList(ctx, s.q(ctx), func(r scanner) (candidate, error) {
 		var c candidate
 		var rel, fin string
 		err := r.Scan(&c.entryID, &c.season.ID, &c.season.Number, &c.season.Title, &rel, &c.season.unreleased, &fin, &c.skipped, &c.known)
@@ -128,6 +128,6 @@ func (s *Store) seasonNews(ctx context.Context, userID int64, today fuzzy.Date) 
 // SkipNews marks an entry's news as seen now: they leave the inbox until
 // something newer comes.
 func (s *Store) SkipNews(ctx context.Context, userID, entryID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE library_entries SET news_seen_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE library_entries SET news_seen_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, entryID, userID))
 }

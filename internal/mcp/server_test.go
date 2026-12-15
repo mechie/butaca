@@ -342,3 +342,14 @@ func TestPerRequest(t *testing.T) {
 		t.Errorf("legacy tools/list: %+v %s", r.Error, r.Result)
 	}
 }
+
+// Calls left when the request's time is up aren't started.
+func TestCallAfterDeadline(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	res, rerr := echoServer().callTool(ctx, json.RawMessage(`{"name":"echo","arguments":{"s":"hi"}}`))
+	if rerr != nil || res["isError"] != true {
+		t.Errorf("call after the deadline: %v, %v", res, rerr)
+	}
+}

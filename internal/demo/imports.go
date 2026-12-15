@@ -246,14 +246,15 @@ func (sd *seeder) animeReview(matchID int64) {
 	// The entry is picked first (its walk queued), then the walk's result
 	// fills the proposal in.
 	sd.do("picking an anime entry", func() error {
-		return s.SetAnimeProposal(ctx, u, matchID, store.AnimeProposal{Seed: 962001, Score: 0.91, By: "auto"})
+		return s.PickAnime(ctx, u, matchID, 962001, 0.91, "auto")
 	})
 	sd.do("proposing seasons", func() error {
-		return s.SetAnimeProposal(ctx, u, matchID, store.AnimeProposal{Seed: 962001, Score: 0.91, By: "auto", Chain: walked,
+		_, err := s.SetAnimeWalk(ctx, u, matchID, store.AnimeProposal{Seed: 962001, Chain: walked,
 			Seasons: []store.SeasonMapping{
 				{WorkID: seasons[0].WorkID, AniList: 962001, How: "number", Sure: true},
 				{WorkID: seasons[1].WorkID, AniList: 962002, How: "title", Score: 0.84},
 			}})
+		return err
 	})
 }
 

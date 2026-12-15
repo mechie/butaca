@@ -519,3 +519,33 @@ func TestHistoryOfSharedWork(t *testing.T) {
 		t.Errorf("robin sees %q, want both refreshes", got)
 	}
 }
+
+func TestKeepApartGoesToReview(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	lowTide := store.CatalogWork{Type: "movie", Title: "Low Tide", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 301}}
+	sea := store.CatalogWork{Type: "movie", Title: "Open Sea", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 302}}
+	must[store.Added](t)(s.AddFromCatalog(ctx, alex, lowTide, false))
+	must[store.Added](t)(s.AddFromCatalog(ctx, robin, sea, false))
+	for _, title := range []string{"Low Tide (2020)", "Open Sea (2021)"} {
+		must[int64](t)(s.AddToMatch(ctx, alex, store.NewEntry{Type: "movie", Title: title}, store.ImportHints{KeepApart: true}))
+	}
+	q := must[[]store.QueuedMatch](t)(s.PendingMatches(ctx, alex))
+	if len(q) != 2 {
+		t.Fatalf("pending %+v", q)
+	}
+
+	// Into a work only another user has: no entry of Alex's merges, so taken.
+	if res, err := s.AcceptMatch(ctx, alex, q[1].ID, sea, "auto", 1); err != nil || !res.Merged {
+		t.Errorf("accept into another's work: %+v, %v", res, err)
+	}
+	// Into Alex's own entry: not automatically; the user may.
+	if _, err := s.AcceptMatch(ctx, alex, q[0].ID, lowTide, "auto", 1); !errors.Is(err, store.ErrWouldMerge) {
+		t.Errorf("auto accept merging an entry: %v", err)
+	}
+	if res, err := s.AcceptMatch(ctx, alex, q[0].ID, lowTide, "user", 1); err != nil || !res.Merged {
+		t.Errorf("user's accept: %+v, %v", res, err)
+	}
+}

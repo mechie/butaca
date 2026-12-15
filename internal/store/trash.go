@@ -69,11 +69,11 @@ func (s *Store) Trash(ctx context.Context, userID int64, w Window) ([]TrashItem,
 	}
 	all := strings.Join(parts, "\nUNION ALL\n")
 	var total int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM (`+all+`)`, userID).Scan(&total); err != nil {
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM (`+all+`)`, userID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	limit, args := w.sql()
-	items, err := queryList(ctx, s.DB, func(r scanner) (TrashItem, error) {
+	items, err := queryList(ctx, s.q(ctx), func(r scanner) (TrashItem, error) {
 		var t TrashItem
 		return t, r.Scan(&t.Kind, &t.ID, &t.Label, &t.Detail, &t.From, &t.To, &t.EntryID, &t.DeletedAt)
 	}, `SELECT kind, id, label, detail, date_from, date_to, entry_id, deleted_at FROM (`+all+`)

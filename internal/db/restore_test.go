@@ -13,6 +13,11 @@ func TestRestore(t *testing.T) {
 	live, path := migrated(t)
 	mustExec(t, live, `CREATE TABLE t(x)`)
 	mustExec(t, live, `INSERT INTO t VALUES ('before')`)
+	// A sign-in code still unredeemed when the snapshot is taken.
+	mustExec(t, live, `INSERT INTO users (id, display_name, auth_subject) VALUES (1, 'Alex', 'alex@example.com')`)
+	mustExec(t, live, `INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c1', 'Claude', '[]', '2026-10-24T11:00:00Z')`)
+	mustExec(t, live, `INSERT INTO oauth_codes (hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		VALUES ('h', 'c1', 1, 'https://claude.ai/api/mcp/auth_callback', 'x', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '1y', '2026-10-24T12:00:30Z')`)
 	snap, err := Snapshot(ctx, live, t.TempDir(), time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +60,10 @@ func TestRestore(t *testing.T) {
 	}
 	if got := scalar[string](t, restored, `PRAGMA journal_mode`); got != "wal" {
 		t.Errorf("restored journal_mode=%s", got)
+	}
+	// Its codes expire at once: one exchanged since would work again.
+	if got := scalar[string](t, restored, `SELECT expires_at FROM oauth_codes`); got != Time(now) {
+		t.Errorf("restored code expires at %s, want %s", got, Time(now))
 	}
 }
 

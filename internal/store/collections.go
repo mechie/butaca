@@ -122,7 +122,7 @@ func (s *Store) Collections(ctx context.Context, userID int64) ([]Collection, er
 
 // CollectionNames lists the names of the user's own collections, by name.
 func (s *Store) CollectionNames(ctx context.Context, userID int64) ([]string, error) {
-	return queryList(ctx, s.DB, func(r scanner) (string, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (string, error) {
 		var name string
 		return name, r.Scan(&name)
 	}, `SELECT name FROM collections WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id`, userID)
@@ -154,11 +154,11 @@ func (s *Store) FindCollections(ctx context.Context, userID int64, q, which stri
 		args = append(args, likeAny(q))
 	}
 	var total int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM collections c WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM collections c WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	limit, largs := w.sql()
-	cs, err := queryList(ctx, s.DB, scanCollection, collectionSelect+`
+	cs, err := queryList(ctx, s.q(ctx), scanCollection, collectionSelect+`
 		WHERE `+where+` ORDER BY c.name COLLATE NOCASE, c.id`+limit, append(args, largs...)...)
 	return cs, total, err
 }
@@ -166,7 +166,7 @@ func (s *Store) FindCollections(ctx context.Context, userID int64, q, which stri
 // CollectionCounts counts the collections the user can see: their own,
 // and those linked to a provider's series.
 func (s *Store) CollectionCounts(ctx context.Context, userID int64) (own, linked int, err error) {
-	err = s.DB.QueryRowContext(ctx, `SELECT count(c.user_id), count(*) - count(c.user_id)
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT count(c.user_id), count(*) - count(c.user_id)
 		FROM collections c WHERE `+visibleCollection+` AND c.deleted_at IS NULL`, userID).Scan(&own, &linked)
 	return own, linked, err
 }
@@ -182,7 +182,7 @@ const visibleCollection = `(c.user_id = ?1 OR (c.user_id IS NULL AND EXISTS (
 // WorkCollections lists the collections (the user's own, or shared) that
 // hold a work.
 func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Collection, error) {
-	return queryList(ctx, s.DB, scanCollection, collectionSelect+`
+	return queryList(ctx, s.q(ctx), scanCollection, collectionSelect+`
 		WHERE `+visibleCollection+` AND c.deleted_at IS NULL
 			AND c.id IN (SELECT collection_id FROM collection_works WHERE work_id = ?2)
 		ORDER BY c.name COLLATE NOCASE, c.id`, userID, workID)
@@ -191,12 +191,12 @@ func (s *Store) WorkCollections(ctx context.Context, userID, workID int64) ([]Co
 // Collection returns one collection the user can see (visibleCollection)
 // and its works in order.
 func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, []CollectionItem, error) {
-	c, err := scanCollection(s.DB.QueryRowContext(ctx, collectionSelect+`
+	c, err := scanCollection(s.q(ctx).QueryRowContext(ctx, collectionSelect+`
 		WHERE c.id = ?2 AND `+visibleCollection+` AND c.deleted_at IS NULL`, userID, id))
 	if err != nil {
 		return c, nil, notFound(err)
 	}
-	items, err := queryList(ctx, s.DB, func(r scanner) (CollectionItem, error) {
+	items, err := queryList(ctx, s.q(ctx), func(r scanner) (CollectionItem, error) {
 		var it CollectionItem
 		var entryID sql.NullInt64
 		var status, typ, title sql.NullString
@@ -230,7 +230,7 @@ const sharedCollection = `c.user_id IS NULL AND c.deleted_at IS NULL`
 // see that they could add (TrackCollectionWork): provider works with no
 // entry of theirs.
 func (s *Store) CollectionAbsent(ctx context.Context, userID, id int64) ([]AbsentWork, error) {
-	return queryList(ctx, s.DB, func(r scanner) (AbsentWork, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (AbsentWork, error) {
 		var a AbsentWork
 		var date, ids, links string
 		var raw sql.NullString

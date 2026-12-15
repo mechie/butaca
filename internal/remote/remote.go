@@ -3,12 +3,14 @@
 // internet, behind a Tailscale Funnel on a node of its own. It serves
 // nothing else: not the app, not /healthz. Identity headers mean nothing
 // here; every MCP request is authenticated by its bearer token alone, and
-// reads only that token's user's library through the task tools.
+// reads only that token's user's library through the task tools, or
+// changes it through the write tools when the user allowed that.
 //
 // See docs/research/mcp.md for the design.
 package remote
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
@@ -27,14 +29,20 @@ type Limits struct {
 	UserConcurrency int           // MCP requests at once per user
 	Concurrency     int           // MCP requests at once overall
 	Wait            time.Duration // how long a request waits for a free slot
-	Token           int           // token and revocation requests a minute, overall
-	Register        int           // registrations an hour, overall
-	FailedAuth      int           // refused MCP requests a minute, overall, before 429s
+	// Run bounds a request, from its arrival: authenticating, waiting
+	// for a slot (at most Wait) and a batch's calls together. What's
+	// past it doesn't start, and a write in it doesn't commit. It stays
+	// under the server's WriteTimeout, so no change commits after the
+	// reply can't be sent. 0: no limit.
+	Run        time.Duration
+	Token      int // token and revocation requests a minute, overall
+	Register   int // registrations an hour, overall
+	FailedAuth int // refused MCP requests a minute, overall, before 429s
 }
 
 // DefaultLimits are the design's numbers.
 var DefaultLimits = Limits{
-	PerGrant: 60, PerUser: 120, UserConcurrency: 1, Concurrency: 2, Wait: 15 * time.Second,
+	PerGrant: 60, PerUser: 120, UserConcurrency: 1, Concurrency: 2, Wait: 15 * time.Second, Run: 35 * time.Second,
 	Token: 60, Register: 10, FailedAuth: 120,
 }
 
@@ -46,8 +54,11 @@ type Config struct {
 	Version string
 	Log     *slog.Logger
 	Timeout time.Duration // per tool call; 0: 10 seconds
-	Limits  Limits        // zero: DefaultLimits
-	Now     func() time.Time
+	// WriteTools makes the write tools for a grant the user allowed to
+	// change the library (web.Assistant); nil: none are offered.
+	WriteTools func(grantID, userID int64) []mcp.Tool
+	Limits     Limits // zero: DefaultLimits
+	Now        func() time.Time
 }
 
 // maxBody bounds an MCP request; tool arguments are small.
@@ -122,6 +133,11 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}
+	if h.Limits.Run > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), h.Limits.Run)
+		defer cancel()
+		r = r.WithContext(ctx)
+	}
 	g, err := h.OAuth.Authenticate(r.Context(), r)
 	if err != nil {
 		if !errors.Is(err, oauth.ErrNoToken) && !errors.Is(err, oauth.ErrInvalidToken) {
@@ -156,7 +172,11 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	lib := &mcp.Library{DB: h.DB, IDs: h.IDs, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
-	srv := lib.NewRemoteServer(h.Version)
+	var writes []mcp.Tool
+	if g.Write && h.WriteTools != nil {
+		writes = h.WriteTools(g.ID, g.UserID)
+	}
+	srv := lib.NewRemoteServer(h.Version, writes)
 	srv.Timeout = h.Timeout
 	srv.Log = h.Log.With("user_id", g.UserID, "grant_id", g.ID)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)

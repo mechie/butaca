@@ -301,7 +301,7 @@ func (s *Store) CatalogEntries(ctx context.Context, userID int64, typ string, re
 		k     int
 		entry int64
 	}
-	hits, err := queryList(ctx, s.DB, func(r scanner) (hit, error) {
+	hits, err := queryList(ctx, s.q(ctx), func(r scanner) (hit, error) {
 		var h hit
 		return h, r.Scan(&h.k, &h.entry)
 	}, catalogEntriesSQL, userID, string(b), typ)

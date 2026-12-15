@@ -94,6 +94,10 @@ func TestRemoteMCPConnection(t *testing.T) {
 	s.wantContains("main", "Claude")
 	s.tap(`input[name=lifetime][value=none] + span`)
 	s.wantText(`.lifetime .until-none`, "Until you revoke it.")
+	// Read only is the default; picking changes shows what they allow.
+	s.wantText(`.access .access-read`, "Answers questions about your library.")
+	s.tap(`input[name=access][value=write] + span`)
+	s.wantText(`.access .access-write`, "Can also add works, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	mu.Lock()
 	params := got
@@ -128,21 +132,29 @@ func TestRemoteMCPConnection(t *testing.T) {
 	}
 
 	// Settings lists the connection, as lasting until revoked; revoking
-	// it cuts the client off.
+	// it cuts the client off, and it stays listed, as revoked, until
+	// deleted.
 	s.open("/settings")
 	revoke := `[data-hook=connections] form[action^="/settings/connections/"] button`
 	if n := s.count(revoke); n != 1 {
 		t.Fatalf("%d connections in Settings, want 1", n)
 	}
-	s.wantContains(`[data-hook=connections]`, "Seen today · no end date")
+	s.wantContains(`[data-hook=connections]`, "Reads and changes · Seen today · no end date")
+	// Its activity, empty so far.
+	s.tapToLoad(`[data-hook=connections] a[href^="/settings/connections/"]`)
+	s.waitText("main", "No changes yet.")
+	s.history("back", "/settings")
 	s.tapToLoad(revoke)
 	if s.count(revoke) != 0 {
-		t.Error("the revoked connection is still listed")
+		t.Error("the revoked connection can still be revoked")
 	}
-	s.wantContains(`[data-hook=connections]`, "None yet.")
+	s.wantContains(`[data-hook=connections]`, "Reads and changes · Revoked ")
 	if code := tools(); code != http.StatusUnauthorized {
 		t.Errorf("tools/list after revoking: %d", code)
 	}
+	s.tapToLoad(`[data-hook=connections] a[href$="/delete"]`)
+	s.tapToLoad(`[data-hook=confirm]`)
+	s.wantContains(`[data-hook=connections]`, "None yet.")
 
 	// A token, made in its sheet, is shown once with a button to copy it.
 	s.tap(`a[href="/settings/tokens/new"]`)
@@ -172,7 +184,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	if n := s.count(tokens); n != 1 {
 		t.Errorf("%d tokens in Settings after going back, want 1", n)
 	}
-	s.wantContains(`[data-hook=tokens]`, "…"+token[len(token)-4:]+" · Seen today")
+	s.wantContains(`[data-hook=tokens]`, "…"+token[len(token)-4:]+" · Reads · Seen today")
 	s.history("forward", shown)
 	s.waitText("main", "was shown once")
 	if s.count(`[data-hook=token]`) != 0 {
@@ -184,7 +196,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	}
 	s.tapToLoad(tokens)
 	if s.count(tokens) != 0 {
-		t.Error("the revoked token is still listed")
+		t.Error("the revoked token can still be revoked")
 	}
 	code, _ = call(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "Authorization", "Bearer "+token)
 	if code != http.StatusUnauthorized {

@@ -109,8 +109,8 @@ it lives on the app's tailnet origin (`/oauth/authorize`), behind the
 same `Tailscale-User-Login` check as every page.
 No password, no new identity. The phone must be on the tailnet to
 connect. The consent page names the client, the user and where the
-code goes (the redirect host, which the client registered), asks how long
-the connection lasts, and warns to allow only a connection the user just
+code goes (the redirect host, which the client registered), asks whether
+it may change the library and how long the connection lasts, and warns to allow only a connection the user just
 started. Opened again after allowing, with the same client and PKCE
 challenge, it says the connection was allowed instead of asking again,
 so no second, unused grant is made. Its POST passes
@@ -133,7 +133,7 @@ so no second, unused grant is made. Its POST passes
 | What | Value | Why |
 | --- | --- | --- |
 | Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
-| Access token | 1 hour, scope `library:read`, audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
+| Access token | 1 hour, scope `library:read` (plus `library:write` if the user allowed changes), audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
 | Refresh token | rotated on every use; reuse of an old one revokes the whole grant (rotated-out ones are kept 30 days to catch it) | RFC 9700 §4.14 |
 | Grant | 30 days, 90 days, a year (the default) or until revoked, as the user picks at consent; being unused doesn't end it | the user weighs convenience against a stolen refresh chain; Settings shows when each was last seen |
 | Token the user made | one access token, 90 days by default, otherwise as a grant | for clients that take a pasted token; shown once |
@@ -151,8 +151,10 @@ Settings tells tokens with one name apart by their last four
 characters. A grant's last-seen time is written at most once a minute.
 
 A grant also ends when its login leaves either list (checked on every
-request and refresh; `revoked_by = 'access'`). Grants are never deleted;
-expired codes and tokens are pruned daily.
+request and refresh; `revoked_by = 'access'`). Grants are never deleted:
+an ended one stays at the end of its list in Settings, with its activity
+and Undo, until the user deletes it there (`deleted_at`, which only hides
+it); expired codes and tokens are pruned daily.
 
 **Several users.** Identity flows from consent: the grant stores the
 `user_id` of the Tailscale login that consented, and every request goes
@@ -176,6 +178,74 @@ revocation requests a minute and 10 registrations an hour overall; after
 120 refused MCP requests a minute, further refusals are 429. Bodies: 256
 KB for MCP, 16 KB for OAuth requests; 16 KB of headers; read timeout 10 s.
 
+## Writes
+
+Why: `../decisions.md`, "Assistants may write, when the user allows it".
+
+**Scope.** `library:write` joins `library:read`. The consent page asks
+whether the connection may only read (the default) or also make
+changes, whatever the client requested, and the token response says
+what was granted; the Settings form that makes a token asks the same.
+The 401's `WWW-Authenticate` and the metadata list both scopes. A grant's
+scope is fixed: to change it, the user reconnects (or makes a new token)
+and revokes the old one. `tools/list` shows a read-only grant only the
+read tools.
+
+**Tools** (`internal/web/assist*.go`: they add works as Add does, through
+the app's providers, matcher and refresher). A tool acting on an entry
+finds it by id, or by title (and season number), and refuses an
+ambiguous title, listing the candidates with the ids to retry with;
+passes and actions are named by id. Companions must be
+people already in the library, by name or alias. Each answers with what
+it changed, in words, as an entry's history tells it, and the action's
+id. Dates default to today in UTC (the server knows no time zone).
+
+| Tool | Does | Annotations |
+| --- | --- | --- |
+| `find_work` | searches the providers for works to add, marking those in the library | read-only, open world |
+| `add_work` | adds a work by provider ID or link, to the backlog or not; a work in the library returns its entry | idempotent, open world |
+| `import_works` | up to 50 titles (type, year, creator, a link when known), as imports do: each is added as a custom entry with a match row, matched by the background job; sure matches are taken, doubtful ones wait in the review queue, as does a sure one that would merge into an entry the user has (`KeepApart`: Undo couldn't take that back); titles in the library are skipped; `dry_run` says what would happen | open world |
+| `start_pass`, `finish_pass`, `edit_pass` | a pass's status, dates, score, notes and companions; `finish_pass` marks the pass in progress done (with no season named, whichever season's it is), or adds a done one; companions left out stay as they are | idempotent |
+| `delete_pass` | deletes a pass | destructive |
+| `take_off_backlog` | takes an entry off the backlog; it stays in the library | idempotent |
+| `undo_action` | undoes an action of this connection's | destructive |
+
+**Recording** (`store.Record`). A write tool's call runs in one
+transaction, which every store method called with its context joins and
+which first checks the connection is still live, so a revoke stops a
+write that hasn't committed; it ends by inserting an `agent_actions` row: user, grant, tool, what it
+acted on, and the first and last `change_log` IDs the transaction wrote.
+A call that changed nothing leaves no row. Provider fetches happen before
+the transaction, never inside it. Entry history marks the changes inside
+an action's range with the connection's name. A write connection's row
+in Settings → Assistant connections links its activity: its actions,
+newest first, each with Undo (`store.UndoAction`): in one transaction,
+entries the action added go to the Trash (their matching stops: kept
+custom), entries it trashed come back, and `UndoChanges` runs over the
+range for every other entry it touched. It's refused, as an entry's Undo
+is, when the user changed those fields since, or a row the action added
+(a pass), or logged anything on an entry it added or trashed and
+restored it, or accepted a match that merged one or merged another
+entry into one. `undo_action` does
+the same for the connection's own actions, while the connection is
+live; the rows its undo writes are kept on the action, so entry history
+credits them to the connection too.
+An ended connection keeps its page and Undo until the user deletes it.
+After that, its changes are reversed by hand: what it added is deleted
+from the entry (to the Trash), what it trashed is restored from the
+Trash, and its edits are undone one by one from entries' history.
+`agent_actions` isn't audited (it is a log) and isn't exported.
+
+**Limits**, per grant, in memory like the read limits, on top of them (a
+request's context ends 35 seconds after it arrives, its wait for a slot
+included: a batch's calls past it don't start, and a write not yet
+committing is rolled back (one whose commit has begun may still finish). Queueing the jobs `add_work` starts after its write (a cover, a
+walk) can run up to 10 seconds past it; one queued late is still done,
+and a retry finds the entry):
+30 writes a minute and 500 a day; 10 provider lookups (`find_work`,
+`add_work`) a minute and 200 a day; 50 imported titles a minute and 200
+a day. The numbers and why: `providers.md`, "Assistants' budgets".
+
 ## Threat model
 
 Without remote MCP, Butaca is reachable only on the tailnet. With it:
@@ -198,23 +268,42 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
   if they allow it, the attacker's account at that assistant gets the
   connection. The consent page's warning is the defense, as with any
   OAuth provider, and each callback allowed widens it. Loopback callbacks
-  don't: their code goes to the device the user consented on.
+  don't: their code goes to the device the user consented on. A write
+  connection gets the attacker the writes too; the consent page says
+  so when it asks.
 - **Prompt injection through data.** Titles and descriptions from
   providers, and imported notes, reach the model; a conversation with
   other connectors or web access could be steered to send library data
-  elsewhere. Read-only tools cap the harm; we accept the rest.
+  elsewhere. Read-only connections cap the harm; we accept the rest.
+- **Prompt injection with writes.** The same text could steer a write
+  connection to change or drop entries, or to write notes that steer the
+  next conversation. In the library, writes reach only what Undo
+  reverses, one entry or list at a time (no tool acts on the whole
+  library), under their own limits; each is listed under its connection
+  with an Undo. The matching and refreshes they start or queue
+  (`import_works` queues every pending match of the user's) aren't part
+  of the action: the catalog data they bring and the merges of sure
+  matches stay, as after an Add or an import. The
+  read-only default leaves the risk to those who pick it.
 - **The assistant's vendor sees the results**, as it does when an agent
   on the server runs `butaca mcp`; the reasoning in `decisions.md`, "TMDB's
   AI clause needs no special handling", applies here too.
-- **Denial of service**: the read-only connection can't corrupt
-  anything; the global concurrency limit keeps the app responsive. A
+- **Denial of service**: a read-only connection can't corrupt
+  anything, and a write connection's changes are undone from Settings; the global concurrency limit keeps the app responsive. A
   flood of token requests can delay refreshes (the limit is global, since
   behind Funnel and a Unix socket there is no client address to key on).
 
 ## Known limits
 
+- Write tools are idempotent by state, not by request: a retry changes
+  nothing while the entry is as the first call left it. A retry after a
+  lost reply, once the user has changed that entry's passes meanwhile,
+  can act again (Undo takes it back). Request keys would close that.
+
 - Remote MCP is on or off for the whole deployment: every allowed login
-  can connect.
+  can connect. Turned off, Settings still lists what each user had
+  connected, with its activity, Undo, Revoke and Delete, but offers no
+  address or new tokens.
 - **Not restricted to any vendor's addresses**: users may connect any MCP
   client, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits

@@ -17,10 +17,8 @@ import (
 // the viewer's language), and asks no provider.
 func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, limit int) ([]Entry, error) {
 	q := [2]string{titles.Fold(title), titles.Plain(title)}
-	if len([]rune(q[1])) < 3 {
-		return nil, nil
-	}
-	entries, err := queryList(ctx, s.DB, scanEntry, entrySelect(ctx)+`
+	short := len([]rune(q[1])) < 3 // only the same title, then
+	entries, err := queryList(ctx, s.q(ctx), scanEntry, entrySelect(ctx)+`
 		WHERE e.user_id = ? AND e.deleted_at IS NULL AND (? = '' OR w.type = ?)`, userID, typ, typ)
 	if err != nil {
 		return nil, err
@@ -37,7 +35,7 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 				best = r
 			}
 		}
-		if best >= 0 {
+		if best == 0 || best > 0 && !short {
 			hits = append(hits, hit{e, best})
 		}
 	}
@@ -59,7 +57,14 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 // same up to a subtitle, 3 a word of t starts with q; -1 no match. Folded
 // titles find "Final Fantasy VII" from "final fantasy 7"; plain ones find
 // it from "VII", and "The Lighthouse" from "the li", as they're typed.
+// A query of only punctuation ("!") matches only itself.
 func titleMatch(q [2]string, raw, t string) int {
+	if q[1] == "" {
+		if raw = strings.TrimSpace(raw); raw != "" && strings.TrimSpace(t) == raw {
+			return 0
+		}
+		return -1
+	}
 	best := -1
 	for i, c := range [2]string{titles.Fold(t), titles.Plain(t)} {
 		r := -1

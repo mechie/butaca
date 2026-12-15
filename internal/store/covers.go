@@ -51,7 +51,7 @@ func (s *Store) SetCustomCover(ctx context.Context, userID, entryID int64, file 
 // that shows a cover shows one of those.
 func (s *Store) CoverVisible(ctx context.Context, userID int64, file string) (bool, error) {
 	var ok bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works w
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM works w
 		WHERE w.cover_path = ?2 AND w.deleted_at IS NULL AND (
 			EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = coalesce(w.parent_id, w.id) AND e.user_id = ?1 AND e.deleted_at IS NULL)
 			OR EXISTS (SELECT 1 FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
@@ -94,7 +94,7 @@ func (s *Store) SetPersonPhoto(ctx context.Context, userID, id int64, file strin
 // its file: one query for every avatar on a page.
 func (s *Store) PeoplePhotos(ctx context.Context, userID int64) (map[int64]string, error) {
 	out := map[int64]string{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, photo_path FROM people WHERE user_id = ? AND deleted_at IS NULL AND photo_path IS NOT NULL`, userID)
+	rows, err := s.q(ctx).QueryContext(ctx, `SELECT id, photo_path FROM people WHERE user_id = ? AND deleted_at IS NULL AND photo_path IS NOT NULL`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *Store) PeoplePhotos(ctx context.Context, userID int64) (map[int64]strin
 // PhotoVisible says whether a photo file is one of the user's people's.
 func (s *Store) PhotoVisible(ctx context.Context, userID int64, file string) (bool, error) {
 	var ok bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE user_id = ? AND photo_path = ? AND deleted_at IS NULL)`,
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM people WHERE user_id = ? AND photo_path = ? AND deleted_at IS NULL)`,
 		userID, file).Scan(&ok)
 	return ok, err
 }

@@ -52,7 +52,7 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 		id   int64
 		name string
 	}
-	people, err := queryList(ctx, s.DB, func(r scanner) (person, error) {
+	people, err := queryList(ctx, s.q(ctx), func(r scanner) (person, error) {
 		var p person
 		return p, r.Scan(&p.id, &p.name)
 	}, `SELECT id, name FROM people WHERE user_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id`, userID)
@@ -70,7 +70,7 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 		alias string
 		id    int64
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (aliasRow, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (aliasRow, error) {
 		var a aliasRow
 		return a, r.Scan(&a.alias, &a.id)
 	}, `SELECT a.alias, a.person_id FROM person_aliases a JOIN people p ON p.id = a.person_id AND p.deleted_at IS NULL
@@ -91,7 +91,7 @@ func (s *Store) PeopleChoices(ctx context.Context, userID int64) (PeopleChoices,
 
 	for role, q := range usualQueries {
 		type pair struct{ record, person int64 }
-		pairs, err := queryList(ctx, s.DB, func(r scanner) (pair, error) {
+		pairs, err := queryList(ctx, s.q(ctx), func(r scanner) (pair, error) {
 			var p pair
 			return p, r.Scan(&p.record, &p.person)
 		}, q, userID, usualRecords)

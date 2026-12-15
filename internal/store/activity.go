@@ -66,7 +66,7 @@ func (s *Store) AddActivity(ctx context.Context, userID, entryID int64, date fuz
 // note, each once (an import writes a row per sighting, so most repeat a
 // pass's own year, and a show's repeat per season).
 func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activity, error) {
-	return queryList(ctx, s.DB, func(r scanner) (Activity, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (Activity, error) {
 		var a Activity
 		var date string
 		err := r.Scan(&a.ID, &a.EntryID, &a.PassID, &date, &a.Note)
@@ -82,7 +82,7 @@ func (s *Store) Activities(ctx context.Context, userID, entryID int64) ([]Activi
 // TrashActivity moves an activity row to the Trash, with the entry's other
 // rows for the same date and note, which Activities shows as one.
 func (s *Store) TrashActivity(ctx context.Context, userID, id int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE activity SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE activity SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE deleted_at IS NULL AND (entry_id, date, coalesce(note, '')) IN (
 			SELECT entry_id, date, coalesce(note, '') FROM activity
 			WHERE id = ? AND deleted_at IS NULL AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?))`, id, userID))
@@ -104,7 +104,7 @@ func (s *Store) EntryOf(ctx context.Context, userID int64, kind string, id int64
 		return 0, fmt.Errorf("store: EntryOf: unknown kind %q", kind)
 	}
 	var entryID int64
-	err := s.DB.QueryRowContext(ctx, `SELECT c.entry_id FROM `+table+` c JOIN library_entries e ON e.id = c.entry_id
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT c.entry_id FROM `+table+` c JOIN library_entries e ON e.id = c.entry_id
 		WHERE c.id = ? AND c.deleted_at IS NULL AND e.user_id = ? AND e.deleted_at IS NULL`, id, userID).Scan(&entryID) // #nosec G202 -- table is from entryChildren
 	return entryID, notFound(err)
 }

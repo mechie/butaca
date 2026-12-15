@@ -73,6 +73,9 @@ type PassInput struct {
 	City       string
 	Performers string
 	Companions []string
+	// KeepCompanions leaves the pass's people as they are; Companions
+	// is then unused (an edit that doesn't name them).
+	KeepCompanions bool
 }
 
 // detailsPatch is a JSON merge patch for passes.details: set fields are
@@ -212,6 +215,9 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			in.detailsPatch(), id); err != nil {
 			return err
 		}
+		if in.KeepCompanions {
+			return nil
+		}
 		return setCompanions(ctx, tx, userID, id, in.Companions)
 	})
 }
@@ -252,7 +258,7 @@ func previousPass(ctx context.Context, q querier, entryID, seasonID, passID int6
 // then comes after every saved pass.
 func (s *Store) PreviousPass(ctx context.Context, userID, entryID, seasonID, passID int64, date fuzzy.Date) (PreviousPass, bool, error) {
 	var owner int64
-	err := s.DB.QueryRowContext(ctx, `SELECT user_id FROM library_entries WHERE id = ? AND deleted_at IS NULL`, entryID).Scan(&owner)
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT user_id FROM library_entries WHERE id = ? AND deleted_at IS NULL`, entryID).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != userID) {
 		return PreviousPass{}, false, ErrNotFound
 	}
@@ -262,7 +268,7 @@ func (s *Store) PreviousPass(ctx context.Context, userID, entryID, seasonID, pas
 	if passID == 0 {
 		passID, date = newPassID, "9999"
 	}
-	return previousPass(ctx, s.DB, entryID, seasonID, passID, date)
+	return previousPass(ctx, s.q(ctx), entryID, seasonID, passID, date)
 }
 
 // Key is the date that places a pass in the order PreviousPass uses: its
@@ -364,7 +370,7 @@ const passOrder = ` ORDER BY coalesce(p.finished, p.started) DESC NULLS LAST, p.
 
 // Passes returns an entry's live passes, newest first, with companions.
 func (s *Store) Passes(ctx context.Context, userID, entryID int64) ([]Pass, error) {
-	ps, err := queryList(ctx, s.DB, scanPass, passSelect+`
+	ps, err := queryList(ctx, s.q(ctx), scanPass, passSelect+`
 		WHERE p.entry_id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`+passOrder, entryID, userID)
 	if err != nil {
 		return nil, err
@@ -374,7 +380,7 @@ func (s *Store) Passes(ctx context.Context, userID, entryID int64) ([]Pass, erro
 
 // Pass returns one of the user's live passes.
 func (s *Store) Pass(ctx context.Context, userID, id int64) (Pass, error) {
-	p, err := scanPass(s.DB.QueryRowContext(ctx, passSelect+`
+	p, err := scanPass(s.q(ctx).QueryRowContext(ctx, passSelect+`
 		WHERE p.id = ? AND e.user_id = ? AND p.deleted_at IS NULL AND e.deleted_at IS NULL`, id, userID))
 	if err != nil {
 		return p, notFound(err)
@@ -386,7 +392,7 @@ func (s *Store) Pass(ctx context.Context, userID, id int64) (Pass, error) {
 
 func (s *Store) loadCompanions(ctx context.Context, ps []Pass) error {
 	for i := range ps {
-		people, err := queryList(ctx, s.DB, func(r scanner) (Person, error) {
+		people, err := queryList(ctx, s.q(ctx), func(r scanner) (Person, error) {
 			var p Person
 			return p, r.Scan(&p.ID, &p.Name)
 		}, `SELECT pe.id, pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id

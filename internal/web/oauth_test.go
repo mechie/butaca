@@ -1,8 +1,11 @@
 package web
 
 import (
+	"context"
+	"github.com/mechie/butaca/internal/store"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +39,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		"code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"}, "state": {"s"},
 	}
 	page := c.get("/oauth/authorize?" + q.Encode())
-	contains(t, "consent", page, "Claude wants to read your Butaca library", `name="code_challenge" value="aaaa`, `value="allow"`,
+	contains(t, "consent", page, "Claude wants to use your Butaca library", `name="access" value="read" checked`, `name="code_challenge" value="aaaa`, `value="allow"`,
 		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
 	// Allowing records a code; the grant itself appears in Settings once
@@ -63,7 +66,11 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		FROM users WHERE auth_subject = ?`, alex); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/`+c.id(5)+`/revoke"`, "Seen today · until 22 Jan 2027")
+	contains(t, "settings with a connection", c.get("/settings"), "Claude", `action="/settings/connections/`+c.id(5)+`/revoke"`, "Reads · Seen today · until 22 Jan 2027")
+	lacks(t, "settings with a read-only connection", c.get("/settings"), `href="/settings/connections/`+c.id(5)+`"`)
+	if w := c.req(http.MethodGet, "/settings/connections/"+c.id(5), nil); w.Code != http.StatusNotFound {
+		t.Errorf("activity of a read-only connection: %d", w.Code)
+	}
 	if loc := c.post("/settings/connections/"+c.id(5)+"/revoke", url.Values{}); loc != "/settings#connections" {
 		t.Errorf("after revoking: %s", loc)
 	}
@@ -72,11 +79,88 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		t.Errorf("revoking twice: %d", w.Code)
 	}
 
+	// An ended connection stays, after the live ones, until deleted. A
+	// write one keeps its activity.
+	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at, used_at, revoked_at)
+		SELECT 6, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-01T11:00:00Z', '2027-09-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		UNION ALL SELECT 7, id, 'c1', 'library:read library:write', 'https://butaca-mcp.example.ts.net/mcp', '2026-09-02T11:00:00Z', '2027-09-02T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1
+		UNION ALL SELECT 8, id, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-01-01T11:00:00Z', '2026-04-01T11:00:00Z', NULL, NULL FROM users WHERE auth_subject = ?1`, alex); err != nil {
+		t.Fatal(err)
+	}
+	st := &store.Store{DB: d}
+	var u int64
+	if err := d.QueryRow(`SELECT id FROM users WHERE auth_subject = ?`, alex).Scan(&u); err != nil {
+		t.Fatal(err)
+	}
+	var added int64
+	action, err := st.Record(t.Context(), u, 7, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		added, err = st.AddEntry(ctx, u, store.NewEntry{Type: "movie", Title: "Paper Harbour", Backlog: true})
+		return "Paper Harbour", err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE oauth_grants SET revoked_at = '2026-10-01T11:00:00Z', revoked_by = 'user' WHERE id = 7`); err != nil {
+		t.Fatal(err)
+	}
+	settings := c.get("/settings")
+	contains(t, "settings with ended connections", settings, "Reads · Revoked 24 Oct 2026", "Reads and changes · Revoked 1 Oct 2026", "Reads · Expired 1 Apr 2026",
+		`href="/settings/connections/`+c.id(7)+`"`, `href="/settings/connections/`+c.id(7)+`/delete"`)
+	live := strings.Index(settings, "/settings/connections/"+c.id(6)+"/revoke")
+	order := []int{live, strings.Index(settings, c.id(5)+"/delete"), strings.Index(settings, c.id(7)+"/delete"), strings.Index(settings, c.id(8)+"/delete")}
+	if !slices.IsSorted(order) || live < 0 {
+		t.Errorf("live first, then ended newest first: %v", order)
+	}
+	lacks(t, "settings with a live connection", settings, c.id(6)+"/delete")
+	contains(t, "an ended connection's activity", c.get("/settings/connections/"+c.id(7)), "Revoked 1 Oct 2026", `href="/settings/connections/`+c.id(7)+`/delete"`)
+	lacks(t, "an ended connection's activity", c.get("/settings/connections/"+c.id(7)), "/revoke")
+	// Its actions can still be undone, by the user.
+	contains(t, "undoing a revoked connection's action", c.get("/settings/actions/"+c.id(action)+"/undo"), "Paper Harbour")
+	if loc := c.post("/settings/actions/"+c.id(action)+"/undo", url.Values{}); loc != "/settings/connections/"+c.id(7) {
+		t.Errorf("after undoing: %s", loc)
+	}
+	if e, err := st.Entry(t.Context(), u, added); err == nil && e.DeletedAt == "" {
+		t.Errorf("the added entry wasn't trashed: %+v", e)
+	}
+	contains(t, "deleting a write connection", c.get("/settings/connections/"+c.id(7)+"/delete"), "Delete Claude?", "Its activity goes")
+	for _, id := range []int64{6, 99} {
+		if w := c.req(http.MethodGet, "/settings/connections/"+c.id(id)+"/delete", nil); w.Code != http.StatusNotFound {
+			t.Errorf("deleting connection %d: %d", id, w.Code)
+		}
+		if w := c.req(http.MethodPost, "/settings/connections/"+c.id(id)+"/delete", url.Values{}); w.Code != http.StatusNotFound {
+			t.Errorf("deleting connection %d: %d", id, w.Code)
+		}
+	}
+	for _, id := range []int64{5, 7, 8} {
+		if loc := c.post("/settings/connections/"+c.id(id)+"/delete", url.Values{}); loc != "/settings#connections" {
+			t.Errorf("after deleting %d: %s", id, loc)
+		}
+	}
+	lacks(t, "settings after deleting", c.get("/settings"), "Revoked", "Expired")
+	if w := c.req(http.MethodGet, "/settings/connections/"+c.id(7), nil); w.Code != http.StatusNotFound {
+		t.Errorf("a deleted connection's activity: %d", w.Code)
+	}
+
 	q.Del("decision")
 	// Without remote MCP configured, there is no consent page and no section.
 	off := newApp(t, d)
 	if w := off.req(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusNotFound {
 		t.Errorf("consent page with remote MCP off: %d", w.Code)
 	}
-	lacks(t, "settings with remote MCP off", off.get("/settings"), "Assistant connections")
+	// What the user connected stays theirs to manage: listed, with its
+	// activity, revocable; nothing new can be connected.
+	page = off.get("/settings")
+	contains(t, "settings with remote MCP off", page, "Assistant connections", `action="/settings/connections/`+c.id(6)+`/revoke"`,
+		`href="/settings/connections/`+c.id(6)+`"`)
+	lacks(t, "settings with remote MCP off", page, `id="mcp-url"`, "/settings/tokens/new", "Tokens", "None yet.")
+	contains(t, "activity with remote MCP off", off.get("/settings/connections/"+c.id(6)), "Claude")
+	if loc := off.post("/settings/connections/"+c.id(6)+"/revoke", url.Values{}); loc != "/settings#connections" {
+		t.Errorf("revoking with remote MCP off: %s", loc)
+	}
+	if loc := off.post("/settings/connections/"+c.id(6)+"/delete", url.Values{}); loc != "/settings#connections" {
+		t.Errorf("deleting with remote MCP off: %s", loc)
+	}
+	lacks(t, "settings with remote MCP off and nothing connected", off.get("/settings"), "Assistant connections")
+	lacks(t, "robin's settings with remote MCP off", off.as(robin).get("/settings"), "Assistant connections")
 }

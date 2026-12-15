@@ -27,7 +27,7 @@ func rankedOf(ctx context.Context, q querier, userID int64, year int, typ string
 // YearRanks returns the place (1, 2, …) of each ranked entry of a year
 // within its type.
 func (s *Store) YearRanks(ctx context.Context, userID int64, year int) (map[int64]int, error) {
-	all, err := queryList(ctx, s.DB, scanOrdered, rankedSQL+` ORDER BY w.type, r.rank, r.entry_id`, userID, year)
+	all, err := queryList(ctx, s.q(ctx), scanOrdered, rankedSQL+` ORDER BY w.type, r.rank, r.entry_id`, userID, year)
 	if err != nil {
 		return nil, err
 	}
@@ -50,13 +50,13 @@ func (s *Store) YearRanking(ctx context.Context, userID int64, year int, typ str
 	if !slices.Contains(WorkTypes, typ) {
 		return nil, nil, ErrNotFound
 	}
-	rows, err := queryList(ctx, s.DB, scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
+	rows, err := queryList(ctx, s.q(ctx), scanRow, `SELECT `+scoredColumns(ctx, "ys.score")+yearRows+`
 		WHERE l.user_id = ? AND l.type = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)
 		ORDER BY ys.score DESC NULLS LAST, `+byTitle(ctx, "l")+`, l.entry_id`, year, userID, typ, year)
 	if err != nil {
 		return nil, nil, err
 	}
-	list, err := rankedOf(ctx, s.DB, userID, year, typ)
+	list, err := rankedOf(ctx, s.q(ctx), userID, year, typ)
 	if err != nil {
 		return nil, nil, err
 	}

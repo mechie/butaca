@@ -63,7 +63,7 @@ func (s *server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, invalid, "token_new", &page{Nav: "more", Data: tokenNewData{Lifetimes: s.lifetimes(r, l)}})
 		return
 	}
-	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), name, l)
+	token, id, err := s.OAuth.NewToken(r.Context(), userID(r), name, l, accessWrite(r.PostForm))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -81,8 +81,8 @@ func (s *server) tokenShown(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	g, err := s.OAuth.Grant(r.Context(), userID(r), id)
-	if errors.Is(err, oauth.ErrNotFound) || err == nil && !g.Token() {
+	g, err := s.grants.Get(r.Context(), userID(r), id)
+	if errors.Is(err, oauth.ErrNotFound) || err == nil && (!g.Token() || g.Ended()) {
 		s.notFound(w, r)
 		return
 	}

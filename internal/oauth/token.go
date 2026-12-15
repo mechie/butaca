@@ -204,8 +204,9 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 	if token == "" {
 		return nil, invalidRequest("refresh_token is required")
 	}
-	if _, ok := parseScope(form.Get("scope")); !ok {
-		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_scope", desc: "the only scope is " + Scope}
+	// The grant's scope is what the user allowed, whatever is asked here.
+	if !parseScope(form.Get("scope")) {
+		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_scope", desc: "the scopes are " + Scopes}
 	}
 	if !s.checkResource(form["resource"]) {
 		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_target", desc: "resource must be " + s.resource}

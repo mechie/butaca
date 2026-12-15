@@ -638,8 +638,13 @@ a.setting-link { border-top: 1px solid var(--line); }
 .card.account .muted { font-size: 0.875rem; }
 .card.group > .version { font-size: 0.8125rem; text-align: center; }
 /* Assistant connections and tokens: each row's second line, and the end
-   date of the lifetime picked (no script). */
+   date of the lifetime picked and what the access picked allows (no
+   script). */
 .grant-meta { display: block; }
+.grant-actions { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.access .access-hint { display: none; }
+.access:has(input[value="read"]:checked) .access-read,
+.access:has(input[value="write"]:checked) .access-write { display: flex; }
 .card.group > .new-token { align-self: flex-start; }
 .token-scope { margin: 0; }
 .lifetime .until { display: none; }
@@ -1210,6 +1215,8 @@ nav.strip a[aria-current="page"] .n { color: inherit; opacity: 0.75; }
 .history-event { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
 .history-event:last-child { border-bottom: 0; }
 .history-event > time { display: inline-flex; align-items: center; gap: var(--s-1); align-self: flex-start; font-variant-numeric: tabular-nums; --icon: 14px; }
+/* An action undone stays listed, dimmed. */
+.history-line.undone .title { color: var(--muted); }
 .history-line { display: flex; align-items: center; gap: var(--s-3); }
 .history-line > div { flex: 1; min-width: 0; }
 .history-line p { margin: 0; overflow-wrap: anywhere; }

@@ -59,21 +59,21 @@
 <section id="connections" class="settings">
   <h2 class="label">{{t "oauth.settings"}}</h2>
   <div class="card group">
-  <p>{{t "oauth.settings_hint"}}</p>
-  {{template "copy_field" dict "ID" "mcp-url" "Value" .URL "Label" (t "oauth.url")}}
-  <p class="label">{{t "oauth.connected"}}</p>
+  {{with .URL}}<p>{{t "oauth.settings_hint"}}</p>
+  {{template "copy_field" dict "ID" "mcp-url" "Value" . "Label" (t "oauth.url")}}{{end}}
+  {{if or .URL .Connections}}<p class="label">{{t "oauth.connected"}}</p>
   <ul class="plain" data-hook="connections">
     {{range .Connections}}{{template "grant_row" dict "G" . "Today" $.Today}}
     {{else}}<li class="muted">{{t "oauth.none_yet"}}</li>
     {{end}}
-  </ul>
-  <p class="label">{{t "oauth.tokens"}}</p>
-  <p class="hint"><span>{{t "oauth.tokens_hint"}}</span></p>
+  </ul>{{end}}
+  {{if or .URL .Tokens}}<p class="label">{{t "oauth.tokens"}}</p>
+  {{if .URL}}<p class="hint"><span>{{t "oauth.tokens_hint"}}</span></p>{{end}}
   {{with .Tokens}}<ul class="plain" data-hook="tokens">
     {{range .}}{{template "grant_row" dict "G" . "Today" $.Today}}
     {{end}}
   </ul>{{end}}
-  <a class="button small new-token" href="/settings/tokens/new" data-sheet>{{icon "plus"}}<span>{{t "oauth.new_token"}}</span></a>
+  {{if .URL}}<a class="button small new-token" href="/settings/tokens/new" data-sheet>{{icon "plus"}}<span>{{t "oauth.new_token"}}</span></a>{{end}}{{end}}
   </div>
 </section>
 {{end}}

@@ -71,6 +71,29 @@ MCP clients that use OAuth+DCR or bearer tokens are expected to work.
 Functionality is the same as `butaca mcp`,
 except both `schema` and `query` are unavailable (not filtered by user).
 
+#### Access Levels
+
+The default access provided to assistants is *Read only*,
+which does not let them change any of the info on your library.
+
+If you accept the (low but non-zero) risks,
+you may instead grant an assistant the *Read and change* level.
+This will give your assistant several additional tools:
+
+| Tool | Function | Risk |
+| --- | --- |
+| `find_work` | searches providers for works | may exhaust provider quotas |
+| `add_work` | adds a work to the backlog or library | may add the wrong work, or more works than intended |
+| `import_works` | bulk import of works (up to 50 at once) for background matching, great for migrating from other systems | as `find_work` and `add_work` above |
+| `start_pass`, `finish_pass`, `edit_pass`, `delete_pass` | adds, updates, or deletes passes (including optional fields such as companions, score, ...) | may update the wrong work or mangle the info |
+| `take_off_backlog` | takes an entry off the backlog | may take the wrong entry out of the backlog |
+| `undo_action` | undoes one of the connection's own actions | may undo the wrong action |
+
+The risks are mitigated to the extent it is possible to do so,
+such as via separate quotas, activity logs,
+and the separate ability to undo changes from the Butaca UI,
+but nonetheless caution should be exercised.
+
 #### OAuth with DCR
 
 If the MCP client uses OAuth+DCR and their callback URI is not a localhost/loopback,

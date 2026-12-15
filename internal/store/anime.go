@@ -292,7 +292,7 @@ func (s *Shared) SetAnimeChainSnapshot(ctx context.Context, showID int64, snapsh
 	if err != nil {
 		return err
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND type = 'show' AND parent_id IS NULL AND is_custom = 0`, string(meta), showID))
 }
 
@@ -355,7 +355,7 @@ func jsonValues(m map[int64]int64) string {
 // unknown), before allCutoff at all, or before walks fetched
 // descriptions or durations. SourceID is the AniList ID each is keyed by.
 func (s *Shared) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff time.Time) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
+	return queryList(ctx, s.q(ctx), scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.anilist' IS NOT NULL
 		AND (metadata ->> '$.anilist_chain' IS NULL

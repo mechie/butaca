@@ -1,0 +1,413 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/mcp"
+	"github.com/mechie/butaca/internal/store"
+)
+
+// The write tools of remote MCP, for a connection the user allowed to
+// change the library (decision "Assistants may write, when the user
+// allows it"; docs/research/mcp.md, "Writes"). They live here because
+// they add works as Add does: through the app's providers, matcher and
+// refresher. Each write runs through store.Record, so it is one
+// transaction, listed under its connection with Undo.
+
+// Assistant makes the write tools for a grant.
+type Assistant struct {
+	s       *server
+	budgets budgets
+}
+
+// NewAssistant returns the write tools' maker for the app configured as
+// cfg (the Config web.New gets).
+func NewAssistant(cfg Config) *Assistant {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Assistant{
+		s:       &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}},
+		budgets: budgets{now: cfg.Now, m: map[string]*budget{}},
+	}
+}
+
+// Grant is whose library a tool call changes, and through which
+// connection.
+type Grant struct {
+	ID, UserID int64
+}
+
+// WriteTools lists the write tools' names, for the server's instructions.
+var WriteTools = []string{"find_work", "add_work", "import_works", "start_pass", "finish_pass", "edit_pass", "delete_pass", "take_off_backlog", "undo_action"}
+
+// Tools returns the write tools acting for g.
+func (a *Assistant) Tools(g Grant) []mcp.Tool {
+	t := &toolset{a: a, g: g, p: i18n.For(i18n.Default)}
+	typeProp := map[string]any{"type": "string", "enum": store.WorkTypes}
+	entryProps := func(more map[string]any) map[string]any {
+		props := map[string]any{
+			"entry_id": map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
+			"title":    map[string]any{"type": "string", "description": "The entry's title, or part of it, when there's no id; an ambiguous one lists the matches."},
+			"season":   map[string]any{"type": "integer", "minimum": 1, "description": "A show's season number."},
+		}
+		for k, v := range more {
+			props[k] = v
+		}
+		return props
+	}
+	passFields := map[string]any{
+		"date":   map[string]any{"type": "string", "description": "YYYY, YYYY-MM or YYYY-MM-DD, as the user said it. Default: today (UTC); send it when retrying a call, so a retry after midnight changes nothing."},
+		"score":  map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
+		"notes":  map[string]any{"type": "string"},
+		"with":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "People it was shared with, by name or alias; only people already in the library."},
+		"format": map[string]any{"type": "string", "description": "e.g. ebook, audiobook, cinema, streaming."},
+	}
+	return []mcp.Tool{
+		{
+			Name: "find_work", Title: "Find a work to add",
+			Description: "Search the providers (TMDB, AniList, Open Library…) for works to add, one type at a time. " +
+				"Each line: source, id, title, year, and the entry id if it's already in the library. Add one with add_work.",
+			InputSchema: object(map[string]any{
+				"query": map[string]any{"type": "string"},
+				"type":  typeProp,
+			}, "query", "type"),
+			Annotations: mcp.Writes(false, true, true),
+			Call:        t.findWork,
+		},
+		{
+			Name: "add_work", Title: "Add a work",
+			Description: "Add a work to the library, by a link to its page on TMDB, IMDb or AniList, or by source, type and id from find_work (which finds what other sites' links name). " +
+				"On the backlog unless backlog is false. A work already in the library isn't added again: its entry is returned, and put on the backlog if asked.",
+			InputSchema: object(map[string]any{
+				"link":    map[string]any{"type": "string"},
+				"source":  map[string]any{"type": "string"},
+				"type":    typeProp,
+				"id":      map[string]any{"type": "string"},
+				"backlog": map[string]any{"type": "boolean", "description": "Default true."},
+			}),
+			Annotations: mcp.Writes(false, true, true),
+			Call:        t.addWork,
+		},
+		{
+			Name: "import_works", Title: "Add a list of titles",
+			Description: fmt.Sprintf("Add up to %d titles at once (a watchlist from another app, a director's films), as imports do: "+
+				"each is added by title and matched to a provider in the background; sure matches are taken, doubtful ones wait in the review queue for the user. "+
+				"Titles already in the library are skipped. dry_run says what would happen without adding anything. "+
+				"Types: %s.", maxImport, strings.Join(store.MatchTypes, ", ")),
+			InputSchema: object(map[string]any{
+				"items": map[string]any{"type": "array", "maxItems": maxImport, "items": object(map[string]any{
+					"title":   map[string]any{"type": "string"},
+					"type":    map[string]any{"type": "string", "enum": store.MatchTypes},
+					"year":    map[string]any{"type": "integer"},
+					"creator": map[string]any{"type": "string", "description": "Director, author or studio."},
+					"link":    map[string]any{"type": "string", "description": "Its page at a provider, if known: shown to the user when reviewing."},
+				}, "title", "type")},
+				"backlog": map[string]any{"type": "boolean", "description": "Default true."},
+				"dry_run": map[string]any{"type": "boolean"},
+			}, "items"),
+			Annotations: mcp.Writes(false, false, true),
+			Call:        t.importWorks,
+		},
+		{
+			Name: "start_pass", Title: "Start watching, reading or playing",
+			Description: "Log that the user started an entry (a show's season with season). date is when they started. Takes it off the backlog.",
+			InputSchema: object(entryProps(map[string]any{"date": passFields["date"], "with": passFields["with"], "format": passFields["format"]})),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.startPass,
+		},
+		{
+			Name: "finish_pass", Title: "Finish watching, reading or playing",
+			Description: "Log that the user finished an entry (a show's season with season): its pass in progress is marked done, or a done pass is added. " +
+				"date is when they finished. Give pass_id when the entry has more than one pass in progress.",
+			InputSchema: object(entryProps(map[string]any{
+				"pass_id": map[string]any{"type": "string"},
+				"date":    passFields["date"], "score": passFields["score"], "notes": passFields["notes"], "with": passFields["with"],
+			})),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.finishPass,
+		},
+		{
+			Name: "edit_pass", Title: "Change a pass",
+			Description: "Change a pass (one time the user watched, read or played something; entry lists them with their ids). Fields left out stay as they are; with replaces the companions.",
+			InputSchema: object(map[string]any{
+				"pass_id":  map[string]any{"type": "string"},
+				"status":   map[string]any{"type": "string", "enum": store.Statuses},
+				"started":  passFields["date"],
+				"finished": passFields["date"],
+				"score":    map[string]any{"type": "integer", "minimum": 0, "maximum": 10, "description": "0 clears it."},
+				"notes":    passFields["notes"], "with": passFields["with"], "format": passFields["format"],
+			}, "pass_id"),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.editPass,
+		},
+		{
+			Name: "delete_pass", Title: "Delete a pass",
+			Description: "Move a pass to the Trash (entry lists passes with their ids).",
+			InputSchema: object(map[string]any{"pass_id": map[string]any{"type": "string"}}, "pass_id"),
+			Annotations: mcp.Writes(true, true, false),
+			Call:        t.deletePass,
+		},
+		{
+			Name: "take_off_backlog", Title: "Take off the backlog",
+			Description: "Take an entry off the backlog; it stays in the library.",
+			InputSchema: object(map[string]any{"entry_id": entryProps(nil)["entry_id"],
+				"title": map[string]any{"type": "string", "description": "The entry's full title, when there's no id."}}),
+			Annotations: mcp.Writes(false, true, false),
+			Call:        t.takeOffBacklog,
+		},
+		{
+			Name: "undo_action", Title: "Undo an action",
+			Description: "Undo everything one of this connection's actions did (each write tool's answer names its action id). Refused if the user changed those things since.",
+			InputSchema: object(map[string]any{"action_id": map[string]any{"type": "string"}}, "action_id"),
+			Annotations: mcp.Writes(true, false, false),
+			Call:        t.undoAction,
+		},
+	}
+}
+
+func object(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// toolset is the tools of one call: who they act for.
+type toolset struct {
+	a *Assistant
+	g Grant
+	p *i18n.Printer
+}
+
+func (t *toolset) st() *store.Store { return t.a.s.store }
+
+// decode reads a tool's arguments, refusing unknown ones.
+func decode(raw json.RawMessage, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	return nil
+}
+
+// id reads an id a tool showed.
+func (t *toolset) id(s, what string) (int64, error) {
+	if id, ok := t.a.s.IDs.Decode(strings.TrimSpace(s)); ok {
+		return id, nil
+	}
+	return 0, fmt.Errorf("no such %s id; use one another tool showed", what)
+}
+
+// record runs a write as one action and answers with what it changed.
+// What else it spends (an import's titles) is spent with the write, or
+// not at all.
+func (t *toolset) record(ctx context.Context, tool string, fn func(ctx context.Context) (string, error), also ...spend) (string, error) {
+	if err := t.a.budgets.takeAll(t.g.ID, append([]spend{{writesLimit, 1}}, also...)...); err != nil {
+		return "", err
+	}
+	id, err := t.st().Record(ctx, t.g.UserID, t.g.ID, tool, fn)
+	if err != nil {
+		return "", t.explain(err)
+	}
+	if id == 0 {
+		return "Nothing changed: it was already so.", nil
+	}
+	out, err := t.told(ctx, id)
+	if err != nil {
+		// Done and committed: say so, even without the details.
+		t.a.s.Log.Warn("telling an assistant's action", "action", id, "err", err)
+		return fmt.Sprintf("Done. Action %s: undo_action undoes it.", t.a.s.IDs.Encode(id)), nil
+	}
+	return out, nil
+}
+
+// explain turns a refused write into words for the model.
+func (t *toolset) explain(err error) error {
+	var v *store.ValidationError
+	if errors.As(err, &v) {
+		return fmt.Errorf("refused: %s (%s)", t.p.T(v.Msg), v.Field)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return errors.New("not found: it's gone, or was never in this library")
+	}
+	return err
+}
+
+// told says what an action changed, as entries' histories tell it.
+func (t *toolset) told(ctx context.Context, id int64) (string, error) {
+	a, err := t.st().Action(ctx, t.g.UserID, id)
+	if err != nil {
+		return "", err
+	}
+	entries, err := t.st().ActionEntries(ctx, t.g.UserID, a)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s.\n", actionText(t.p, a))
+	for _, e := range entries {
+		fmt.Fprintf(&b, "%s (entry %s):\n", e.Title, t.a.s.IDs.Encode(e.EntryID))
+		for _, c := range slices.Backward(e.Changes) {
+			h := describeChange(t.p, c)
+			fmt.Fprintf(&b, "  %s\n", h.Text)
+			for _, d := range h.Details {
+				fmt.Fprintf(&b, "    %s\n", d)
+			}
+		}
+	}
+	fmt.Fprintf(&b, "Action %s: undo_action undoes it.", t.a.s.IDs.Encode(id))
+	return b.String(), nil
+}
+
+// entry finds the entry a call names: by id, else by title, refusing an
+// ambiguous title with the candidates.
+func (t *toolset) entry(ctx context.Context, rawID, title string) (store.Entry, error) {
+	u := t.g.UserID
+	if rawID != "" {
+		id, err := t.id(rawID, "entry")
+		if err != nil {
+			return store.Entry{}, err
+		}
+		e, err := t.st().Entry(ctx, u, id)
+		return e, t.explain(err)
+	}
+	if strings.TrimSpace(title) == "" {
+		return store.Entry{}, errors.New("give entry_id or title")
+	}
+	found, err := t.st().Similar(ctx, u, "", title, 10)
+	if err != nil {
+		return store.Entry{}, err
+	}
+	same := slices.DeleteFunc(slices.Clone(found), func(e store.Entry) bool {
+		return !sameTitle(e, title)
+	})
+	if len(same) == 1 {
+		found = same
+	}
+	switch len(found) {
+	case 0:
+		return store.Entry{}, fmt.Errorf("no entry titled %q in the library: search_library finds entries, find_work works to add", title)
+	case 1:
+		return t.st().Entry(ctx, u, found[0].ID)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q matches several entries; call again with entry_id:\n", title)
+	for _, e := range found {
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\n", t.a.s.IDs.Encode(e.ID), e.Work.Shown(), e.Work.ReleaseDate, e.Work.Type)
+	}
+	return store.Entry{}, errors.New(strings.TrimSpace(b.String()))
+}
+
+// seasonNumbered finds a show's season by number; 0 is none.
+func seasonNumbered(e store.Entry, n int) (int64, error) {
+	if n == 0 {
+		return 0, nil
+	}
+	if e.Work.Type != "show" {
+		return 0, fmt.Errorf("%s isn't a show: leave season out", e.Work.Shown())
+	}
+	for _, s := range e.Seasons {
+		if s.SortIndex == n {
+			return s.ID, nil
+		}
+	}
+	return 0, fmt.Errorf("%s has no season %d here (%d known)", e.Work.Shown(), n, len(e.Seasons))
+}
+
+// people checks that every name is someone in the library (a name or an
+// alias): a pass never makes a person, as people have no Undo.
+func (t *toolset) people(ctx context.Context, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	all, err := t.st().People(ctx, t.g.UserID)
+	if err != nil {
+		return nil, err
+	}
+	var unknown []string
+	for _, n := range names {
+		if !slices.ContainsFunc(all, func(p store.PersonSummary) bool {
+			return asciiFold(p.Name) == asciiFold(n) || slices.ContainsFunc(p.Aliases, func(a string) bool { return asciiFold(a) == asciiFold(n) })
+		}) {
+			unknown = append(unknown, n)
+		}
+	}
+	if len(unknown) == 0 {
+		return names, nil
+	}
+	var known []string
+	for _, p := range all {
+		known = append(known, p.Name)
+	}
+	return nil, fmt.Errorf("not people in the library: %s. Known: %s. The user adds people in Butaca",
+		strings.Join(unknown, ", "), strings.Join(known, ", "))
+}
+
+// asciiFold lowers ASCII letters only, as SQLite's NOCASE compares the
+// names a pass's people are resolved by.
+func asciiFold(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// date reads a date argument; "" is today.
+func (t *toolset) date(s string) (fuzzy.Date, error) {
+	if strings.TrimSpace(s) == "" {
+		return fuzzy.DayOf(t.a.s.now().UTC()), nil
+	}
+	d, err := fuzzy.Parse(strings.TrimSpace(s))
+	if err != nil {
+		return "", fmt.Errorf("date %q: want YYYY, YYYY-MM or YYYY-MM-DD", s)
+	}
+	return d, nil
+}
+
+func (t *toolset) undoAction(ctx context.Context, raw json.RawMessage) (string, error) {
+	var args struct {
+		ActionID string `json:"action_id"`
+	}
+	if err := decode(raw, &args); err != nil {
+		return "", err
+	}
+	id, err := t.id(args.ActionID, "action")
+	if err != nil {
+		return "", err
+	}
+	a, err := t.st().Action(ctx, t.g.UserID, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && a.GrantID != t.g.ID {
+		return "", errors.New("no such action of this connection's")
+	}
+	if err != nil {
+		return "", err
+	}
+	if a.Undone() {
+		return "Nothing changed: it was undone already.", nil
+	}
+	if err := t.a.budgets.take(t.g.ID, writesLimit, 1); err != nil {
+		return "", err
+	}
+	err = t.st().UndoAction(ctx, t.g.UserID, id, store.UndoneByAssistant)
+	if errors.Is(err, store.ErrNotFound) {
+		return "Nothing changed: it was undone already.", nil // just now, by another call
+	}
+	if err != nil {
+		return "", t.explain(err)
+	}
+	return "Undone: " + actionText(t.p, a) + ".", nil
+}

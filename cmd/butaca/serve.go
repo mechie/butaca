@@ -113,12 +113,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	runner := &jobs.Runner{Queue: queue, Handlers: handlers, Log: log}
 	background.Go(func() { runner.Run(ctx) })
 	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
+	app := web.Config{
+		DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
+		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
+		Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
+	}
 	srv := &http.Server{
-		Handler: web.New(web.Config{
-			DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
-			Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
-			Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
-		}),
+		Handler:           web.New(app),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -127,7 +128,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
-	mcpRemote.start(errc)
+	mcpRemote.start(errc, web.NewAssistant(app))
 
 	var serveErr error
 	select {

@@ -51,6 +51,7 @@ var pageData = map[string]reflect.Type{
 	"collections":    reflect.TypeFor[collectionsData](),
 	"confirm":        reflect.TypeFor[confirmData](),
 	"consent":        reflect.TypeFor[consentData](),
+	"connection":     reflect.TypeFor[connectionData](),
 	"token_new":      reflect.TypeFor[tokenNewData](),
 	"token_shown":    reflect.TypeFor[tokenShownData](),
 	"entry":          reflect.TypeFor[*entryData](),

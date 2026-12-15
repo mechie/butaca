@@ -1,0 +1,30 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/settings#connections" "Label" (t "settings.title") "Name" .Data.Grant.Name}}{{end}}
+
+{{define "content"}}
+<p class="meta">{{template "grant_meta" dict "G" .Data.Grant "Today" .Today}}</p>
+{{if .Data.Days}}
+<div id="actions-rows">
+{{range .Data.Days}}
+<h2 class="label history-day" data-key="{{.Key}}">{{.Label}}</h2>
+<ol class="rows history" data-hook="actions">
+  {{range .Actions}}
+  <li class="history-event" data-key="{{pid .ID}}">
+    <time class="meta" datetime="{{.At}}">{{icon "clock"}}{{.Time}}</time>
+    <div class="history-line{{if .Undone}} undone{{end}}">
+      <div>
+        <p class="title">{{.Text}}</p>
+        {{with .Details}}<div class="history-details">{{range .}}<p class="meta">{{.}}</p>{{end}}</div>{{end}}
+      </div>
+      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}<form method="get" action="/settings/actions/{{pid .ID}}/undo"><input type="hidden" name="n" value="{{$.Data.Grow.Shown}}"><button class="small">{{t "history.undo"}}</button></form>{{end}}
+    </div>
+  </li>
+  {{end}}
+</ol>
+{{end}}
+{{template "grow" .Data.Grow}}
+</div>
+{{else}}{{template "empty" dict "Icon" "clock" "Text" (t "assist.no_actions")}}
+{{end}}
+{{if .Data.Grant.Ended}}<p class="actions"><a class="button small danger" href="/settings/connections/{{pid .Data.Grant.ID}}/delete">{{t "assist.delete"}}</a></p>
+{{else}}<form method="post" action="/settings/connections/{{pid .Data.Grant.ID}}/revoke" class="actions"><button class="small danger">{{t "assist.revoke"}}</button></form>{{end}}
+{{end}}

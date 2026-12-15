@@ -109,7 +109,7 @@ func (s *Store) Volume(ctx context.Context, userID int64) (Volume, error) {
 		year int
 		u    statUnit
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (yearUnit, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (yearUnit, error) {
 		var y yearUnit
 		return y, r.Scan(&y.year, &y.u.typ, &y.u.entry, &y.u.season)
 	}, `SELECT DISTINCT y.year, w.type, y.entry_id, `+unitSQL+`
@@ -122,7 +122,7 @@ func (s *Store) Volume(ctx context.Context, userID int64) (Volume, error) {
 		return Volume{}, err
 	}
 	// Undated passes and plays still count over a lifetime.
-	undated, err := queryList(ctx, s.DB, func(r scanner) (statUnit, error) {
+	undated, err := queryList(ctx, s.q(ctx), func(r scanner) (statUnit, error) {
 		var u statUnit
 		return u, r.Scan(&u.typ, &u.entry, &u.season)
 	}, `SELECT w.type, p.entry_id, `+unitSQL+`
@@ -155,7 +155,7 @@ func (s *Store) Volume(ctx context.Context, userID int64) (Volume, error) {
 	}
 	slices.SortFunc(v.Years, func(a, b YearVolume) int { return cmp.Compare(b.Year, a.Year) })
 	v.Lifetime, v.Total = countUnits(all)
-	err = s.DB.QueryRowContext(ctx, `SELECT
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM v_passes WHERE user_id = ? AND status = 'done'),
 		(SELECT count(*) FROM plays pl JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
 		 WHERE e.user_id = ? AND pl.deleted_at IS NULL)`, userID, userID).Scan(&v.Finished, &v.Plays)
@@ -186,7 +186,7 @@ type RepeatShare struct {
 // are left out.
 func (s *Store) RepeatShare(ctx context.Context, userID int64, year int) (RepeatShare, error) {
 	x := RepeatShare{Year: year}
-	err := s.DB.QueryRowContext(ctx, `WITH `+repeatPasses+`
+	err := s.q(ctx).QueryRowContext(ctx, `WITH `+repeatPasses+`
 		SELECT count(*), coalesce(sum(rep), 0) FROM rp
 		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
 	return x, err
@@ -215,7 +215,7 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`
 		args = append(args, year)
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (Coverage, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (Coverage, error) {
 		var c Coverage
 		return c, r.Scan(&c.Type, &c.Finished, &c.Scored)
 	}, `SELECT w.type, count(*), count(p.score)
@@ -254,7 +254,7 @@ func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts
 		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
 	}
 	type bin struct{ score, n int }
-	bins, err := queryList(ctx, s.DB, func(r scanner) (bin, error) {
+	bins, err := queryList(ctx, s.q(ctx), func(r scanner) (bin, error) {
 		var b bin
 		return b, r.Scan(&b.score, &b.n)
 	}, `SELECT CAST(score AS INTEGER), count(*) FROM (
@@ -274,7 +274,7 @@ func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts
 // BacklogCounts returns the backlog's size per type. The backlog holds
 // entries, so a show counts once, not per season.
 func (s *Store) BacklogCounts(ctx context.Context, userID int64) ([]TypeCount, error) {
-	rows, err := queryList(ctx, s.DB, func(r scanner) (TypeCount, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (TypeCount, error) {
 		var t TypeCount
 		return t, r.Scan(&t.Type, &t.Count)
 	}, `SELECT w.type, count(*) FROM library_entries e JOIN works w ON w.id = e.work_id
@@ -309,7 +309,7 @@ type StalledPass struct {
 // activity row, not v_entry_years: an in-progress pass spans every year
 // up to now, so it would never look stalled.
 func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]StalledPass, error) {
-	return queryList(ctx, s.DB, func(r scanner) (StalledPass, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (StalledPass, error) {
 		var x StalledPass
 		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear)
 	}, `SELECT * FROM (

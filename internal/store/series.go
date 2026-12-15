@@ -136,7 +136,7 @@ func (s *Shared) SeriesToSync(ctx context.Context, source string, openCutoff, al
 	if !ok {
 		return nil, fmt.Errorf("%s has no series", source)
 	}
-	return queryList(ctx, s.DB, scanOne[string], `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
+	return queryList(ctx, s.q(ctx), scanOne[string], `WITH s AS (SELECT DISTINCT CAST(w.external_ids ->> ?1 AS TEXT) AS sid FROM library_entries e
 			JOIN works w ON w.id = e.work_id
 			WHERE e.deleted_at IS NULL AND w.deleted_at IS NULL AND w.external_ids ->> ?1 IS NOT NULL)
 		SELECT s.sid FROM s
@@ -157,7 +157,7 @@ func (s *Shared) UnsyncedSeries(ctx context.Context, workID int64, source string
 		return "", nil
 	}
 	var id string
-	err := s.DB.QueryRowContext(ctx, `SELECT CAST(w.external_ids ->> ?1 AS TEXT) FROM works w
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT CAST(w.external_ids ->> ?1 AS TEXT) FROM works w
 		WHERE w.id = ?2 AND w.external_ids ->> ?1 IS NOT NULL
 		AND NOT EXISTS (SELECT 1 FROM collections c WHERE c.user_id IS NULL AND c.deleted_at IS NULL
 			AND CAST(c.external_ids ->> ?1 AS TEXT) = CAST(w.external_ids ->> ?1 AS TEXT) AND c.synced_at IS NOT NULL)`,

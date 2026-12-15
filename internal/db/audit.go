@@ -69,6 +69,7 @@ var unaudited = map[string]bool{
 	"oauth_grants":      true,
 	"oauth_codes":       true,
 	"oauth_tokens":      true,
+	"agent_actions":     true, // a log of assistants' changes, which change_log holds already
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

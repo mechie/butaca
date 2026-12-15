@@ -25,6 +25,7 @@ type historyLine struct {
 type historyEvent struct {
 	Time  string // the time of day with its zone, as shown
 	At    string // RFC 3339, for <time datetime>
+	Via   string // the assistant that made these changes; "" for the user
 	Lines []historyLine
 }
 
@@ -110,8 +111,16 @@ var historyFields = map[string]map[string]fieldKind{
 var passDetails = []string{"venue", "city", "performers"}
 
 // historyDays tells an entry's changes (newest first) by day, in the
-// user's time zone.
-func historyDays(p *i18n.Printer, now time.Time, changes []store.Change) []historyDay {
+// user's time zone, naming the assistant of those an action made.
+func historyDays(p *i18n.Printer, now time.Time, changes []store.Change, actions []store.ActionBy) []historyDay {
+	via := func(c store.Change) string {
+		for _, a := range actions {
+			if c.ID >= a.First && c.ID <= a.Last {
+				return a.Name
+			}
+		}
+		return ""
+	}
 	var days []historyDay
 	for i, c := range changes {
 		at, err := time.Parse(time.RFC3339, c.At)
@@ -124,8 +133,9 @@ func historyDays(p *i18n.Printer, now time.Time, changes []store.Change) []histo
 			days = append(days, historyDay{Label: label})
 		}
 		d := &days[len(days)-1]
-		if len(d.Events) == 0 || changes[i-1].At != c.At {
-			d.Events = append(d.Events, historyEvent{Time: at.Format("15:04 MST"), At: at.Format(time.RFC3339)})
+		by := via(c)
+		if len(d.Events) == 0 || changes[i-1].At != c.At || d.Events[len(d.Events)-1].Via != by {
+			d.Events = append(d.Events, historyEvent{Time: at.Format("15:04 MST"), At: at.Format(time.RFC3339), Via: by})
 		}
 		e := &d.Events[len(d.Events)-1]
 		e.Lines = append(e.Lines, describeChange(p, c))
@@ -303,12 +313,26 @@ func (s *server) entryHistory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	changes, err := s.store.History(r.Context(), userID(r), id)
+	days, err := s.historyOf(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "history", "", "history.title", historyData{Entry: e, Days: historyDays(reqCtx(r.Context()).printer, s.today(r), changes)})
+	s.render(w, r, http.StatusOK, "history", "", "history.title", historyData{Entry: e, Days: days})
+}
+
+// historyOf is an entry's history told by day.
+func (s *server) historyOf(r *http.Request, entryID int64) ([]historyDay, error) {
+	ctx, u := r.Context(), userID(r)
+	changes, err := s.store.History(ctx, u, entryID)
+	if err != nil || len(changes) == 0 {
+		return nil, err
+	}
+	actions, err := s.store.ActionsBetween(ctx, u, changes[len(changes)-1].ID, changes[0].ID)
+	if err != nil {
+		return nil, err
+	}
+	return historyDays(reqCtx(ctx).printer, s.today(r), changes, actions), nil
 }
 
 func (s *server) undoConfirm(w http.ResponseWriter, r *http.Request) {
@@ -353,10 +377,10 @@ func (s *server) undo(w http.ResponseWriter, r *http.Request) {
 // undoFailed shows the entry's history with why an undo was refused.
 func (s *server) undoFailed(w http.ResponseWriter, r *http.Request, id int64, err error) {
 	e, eerr := s.store.Entry(r.Context(), userID(r), id)
-	changes, herr := s.store.History(r.Context(), userID(r), id)
+	days, herr := s.historyOf(r, id)
 	if eerr != nil || herr != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.formError(w, r, err, "history", &page{Title: "history.title", Data: historyData{Entry: e, Days: historyDays(reqCtx(r.Context()).printer, s.today(r), changes)}})
+	s.formError(w, r, err, "history", &page{Title: "history.title", Data: historyData{Entry: e, Days: days}})
 }

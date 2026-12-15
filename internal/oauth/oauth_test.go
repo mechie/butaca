@@ -54,10 +54,12 @@ func TestPKCEAndResource(t *testing.T) {
 	if !s.checkResource(nil) {
 		t.Error("no resource parameter")
 	}
-	if _, ok := parseScope("library:read offline_access"); !ok {
-		t.Error("offline_access refused")
+	for _, ok := range []string{"", "library:read offline_access", "library:read library:write", "library:write"} {
+		if !parseScope(ok) {
+			t.Errorf("scope %q refused", ok)
+		}
 	}
-	if _, ok := parseScope("library:write"); ok {
+	if parseScope("library:admin") {
 		t.Error("unknown scope accepted")
 	}
 }

@@ -48,8 +48,12 @@ type ImportHints struct {
 	SeriesIndex float64  `json:"series_index,omitempty"`
 	Links       []string `json:"links,omitempty"`
 	Uncertain   bool     `json:"uncertain,omitempty"`
-	Doubts      []string `json:"doubts,omitempty"`
-	Anime       bool     `json:"anime,omitempty"`
+	// KeepApart: a sure match that would merge the entry into one the
+	// user has goes to review instead (an assistant's import, kept
+	// undoable).
+	KeepApart bool     `json:"keep_apart,omitempty"`
+	Doubts    []string `json:"doubts,omitempty"`
+	Anime     bool     `json:"anime,omitempty"`
 	// SeasonTitles are seasons' own names (an arc), by Keep's number.
 	SeasonTitles map[int]string `json:"season_titles,omitempty"`
 	// FeedURL is a podcast's feed (AntennaPod), compared with search
@@ -158,7 +162,7 @@ const importedWorks = `
 func (s *Store) UnqueuedImports(ctx context.Context, userID int64) (int, error) {
 	types, _ := json.Marshal(MatchTypes)
 	var n int
-	err := s.DB.QueryRowContext(ctx, `SELECT count(*)`+importedWorks+`
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*)`+importedWorks+`
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_id = e.user_id AND m.work_id = w.id)`,
 		userID, string(types)).Scan(&n)
 	return n, err
@@ -183,20 +187,30 @@ func (s *Store) QueueImportMatches(ctx context.Context, userID int64) ([]QueuedM
 			return err
 		}
 		var err error
-		ids, err = queryList(ctx, tx, func(r scanner) (QueuedMatch, error) {
-			var q QueuedMatch
-			return q, r.Scan(&q.ID, &q.Anime)
-		}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
-			FROM matches m JOIN works w ON w.id = m.work_id
-			WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
+		ids, err = pendingMatches(ctx, tx, userID)
 		return err
 	})
 	return ids, err
 }
 
+// PendingMatches returns the user's pending match rows, for their jobs to
+// be queued (again: a job already pending isn't queued twice).
+func (s *Store) PendingMatches(ctx context.Context, userID int64) ([]QueuedMatch, error) {
+	return pendingMatches(ctx, s.q(ctx), userID)
+}
+
+func pendingMatches(ctx context.Context, q querier, userID int64) ([]QueuedMatch, error) {
+	return queryList(ctx, q, func(r scanner) (QueuedMatch, error) {
+		var q QueuedMatch
+		return q, r.Scan(&q.ID, &q.Anime)
+	}, `SELECT m.id, w.type IN ('show', 'movie') AND coalesce(m.hints ->> '$.anime', 0) = 1
+		FROM matches m JOIN works w ON w.id = m.work_id
+		WHERE m.user_id = ? AND m.status = 'pending' ORDER BY m.id`, userID)
+}
+
 // Match returns one of the user's match rows.
 func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error) {
-	m, err := scanMatch(s.DB.QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
+	m, err := scanMatch(s.q(ctx).QueryRowContext(ctx, matchSelect+` WHERE m.user_id = ? AND m.id = ?`, userID, matchID))
 	return m, notFound(err)
 }
 
@@ -204,7 +218,7 @@ func (s *Store) Match(ctx context.Context, userID, matchID int64) (Match, error)
 // the window w of them.
 func (s *Store) Matches(ctx context.Context, userID int64, status string, w Window) ([]Match, error) {
 	limit, args := w.sql()
-	return queryList(ctx, s.DB, scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
+	return queryList(ctx, s.q(ctx), scanMatch, matchSelect+` WHERE m.user_id = ? AND m.status = ? ORDER BY m.id`+limit,
 		append([]any{userID, status}, args...)...)
 }
 
@@ -215,7 +229,7 @@ func (s *Store) MatchCounts(ctx context.Context, userID int64) (map[string]int, 
 		status string
 		n      int
 	}
-	rows, err := queryList(ctx, s.DB, func(r scanner) (count, error) {
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (count, error) {
 		var c count
 		return c, r.Scan(&c.status, &c.n)
 	}, `SELECT status, count(*) FROM matches WHERE user_id = ? GROUP BY status`, userID)
@@ -240,7 +254,7 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 	if len(cands) > 0 {
 		best = cands[0].Score
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
+	_, err = s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'review', candidates = ?, score = ?, error = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, nullString(note), userID, matchID)
 	return err
 }
@@ -248,14 +262,14 @@ func (s *Store) SetMatchReview(ctx context.Context, userID, matchID int64, cands
 // FailMatch marks a pending match as failed (its work went away, say).
 // Queueing matches again retries it.
 func (s *Store) FailMatch(ctx context.Context, userID, matchID int64, reason string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE matches SET status = 'failed', error = ?, updated_at = `+nowSQL+`
+	_, err := s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'failed', error = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, nullString(reason), userID, matchID)
 	return err
 }
 
 // KeepCustom stops a work being matched: it stays a custom work.
 func (s *Store) KeepCustom(ctx context.Context, userID, matchID int64) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET status = 'kept_custom', decided_by = 'user', updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')`, userID, matchID))
 }
 
@@ -265,6 +279,35 @@ type AcceptResult struct {
 	EntryID    int64 // the user's entry for it
 	Merged     bool  // the custom work was merged into an existing one
 	NeedsCover bool  // the work has no cover yet
+}
+
+// ErrWouldMerge is an automatic accept refused because it would merge a
+// KeepApart import into an entry the user has: it goes to review.
+var ErrWouldMerge = errors.New("the match would merge into an entry in the library")
+
+// keptApart refuses an automatic accept of a KeepApart match that merged
+// any of the user's entries, the import's into another or another into
+// it, since change since (rolled back with the transaction).
+func keptApart(ctx context.Context, tx *sql.Tx, by string, keepApart bool, userID, since int64) error {
+	if by != "auto" || !keepApart {
+		return nil
+	}
+	var merged int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > ? AND user_id = ?
+		AND table_name = 'library_entries' AND after ->> 'merged_into' IS NOT NULL`, since, userID).Scan(&merged); err != nil {
+		return err
+	}
+	if merged > 0 {
+		return ErrWouldMerge
+	}
+	return nil
+}
+
+// lastChange is the newest change_log row.
+func lastChange(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM change_log`).Scan(&id)
+	return id, err
 }
 
 // AcceptMatch makes the match's custom work the provider work w: it is
@@ -291,14 +334,18 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	}
 	srcID := w.sourceID()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		since, err := lastChange(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var workID, entryID int64
 		var typ string
-		var moving bool
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+` FROM matches m
+		var moving, keepApart bool
+		err = tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, e.id, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
 			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving)
+			userID, matchID, open).Scan(&workID, &typ, &entryID, &moving, &keepApart)
 		if err != nil {
 			return notFound(err)
 		}
@@ -340,6 +387,9 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			if err := mergeWorks(ctx, tx, target, workID); err != nil {
 				return err
 			}
+		}
+		if err := keptApart(ctx, tx, by, keepApart, userID, since); err != nil {
+			return err
 		}
 		if err := retitleCustomSeasons(ctx, tx, target); err != nil {
 			return err
@@ -429,4 +479,24 @@ func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork,
 		}
 	}
 	return nil
+}
+
+// AddToMatch adds a custom work and the user's entry for it, as AddEntry
+// does, with a match row waiting for its job: an import of one title.
+func (s *Store) AddToMatch(ctx context.Context, userID int64, n NewEntry, hints ImportHints) (int64, error) {
+	var id int64
+	h, err := json.Marshal(hints)
+	if err != nil {
+		return 0, err
+	}
+	err = withTx(ctx, s.DB, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		if id, err = s.AddEntry(ctx, userID, n); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, hints)
+			SELECT user_id, work_id, ? FROM library_entries WHERE id = ?`, string(h), id)
+		return err
+	})
+	return id, err
 }

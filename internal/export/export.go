@@ -113,6 +113,8 @@ var internal = map[string]bool{
 	"oauth_grants":  true,
 	"oauth_codes":   true,
 	"oauth_tokens":  true,
+	// What assistants did: a log over change_log, tied to the grants.
+	"agent_actions": true,
 }
 
 // columnExprs replace a column's value. works.metadata is a raw provider

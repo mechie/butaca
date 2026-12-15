@@ -16,7 +16,7 @@ type SeasonRef struct {
 
 // Seasons returns a TMDB show's live, numbered seasons, in order.
 func (s *Shared) Seasons(ctx context.Context, showID int64) ([]SeasonRef, error) {
-	return queryList(ctx, s.DB, func(r scanner) (SeasonRef, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (SeasonRef, error) {
 		var se SeasonRef
 		return se, r.Scan(&se.WorkID, &se.Number)
 	}, `SELECT id, sort_index FROM works WHERE parent_id = ? AND deleted_at IS NULL AND is_custom = 0
@@ -27,7 +27,7 @@ func (s *Shared) Seasons(ctx context.Context, showID int64) ([]SeasonRef, error)
 // snapshot); works.minutes and friends follow by trigger. ErrNotFound
 // once the season is no longer TMDB's (its show moved to AniList).
 func (s *Shared) SetSeasonEpisodes(ctx context.Context, seasonID int64, episodes json.RawMessage) error {
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE works SET metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
 		WHERE id = ? AND parent_id IS NOT NULL AND is_custom = 0 AND external_ids ->> '$.tmdb' IS NOT NULL`, string(episodes), seasonID))
 }
 
@@ -36,7 +36,7 @@ func (s *Shared) SetSeasonEpisodes(ctx context.Context, seasonID int64, episodes
 // backfill for shows added before episodes were fetched, or whose fetch
 // failed.
 func (s *Shared) TMDBShowsWithoutEpisodes(ctx context.Context, limit int) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works w
+	return queryList(ctx, s.q(ctx), scanWorkRef, `SELECT `+workRefCols("'$.tmdb'")+` FROM works w
 		WHERE type = 'show' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.tmdb' IS NOT NULL AND metadata IS NOT NULL
 		AND EXISTS (SELECT 1 FROM works se WHERE se.parent_id = w.id AND se.deleted_at IS NULL
@@ -48,7 +48,7 @@ func (s *Shared) TMDBShowsWithoutEpisodes(ctx context.Context, limit int) ([]Wor
 // AniListFilmsWithoutDuration returns live AniList films fetched before
 // durations were, at most limit, oldest first.
 func (s *Shared) AniListFilmsWithoutDuration(ctx context.Context, limit int) ([]WorkRef, error) {
-	return queryList(ctx, s.DB, scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
+	return queryList(ctx, s.q(ctx), scanWorkRef, `SELECT `+workRefCols("'$.anilist'")+` FROM works
 		WHERE type = 'movie' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> '$.anilist' IS NOT NULL AND metadata IS NOT NULL
 		AND json_type(metadata, '$.Media') = 'object' AND json_type(metadata, '$.Media.duration') IS NULL
@@ -59,7 +59,7 @@ func (s *Shared) AniListFilmsWithoutDuration(ctx context.Context, limit int) ([]
 // before cutoff, as DropProviderData does for their shows, and reports
 // how many.
 func (s *Shared) DropExpiredSeasons(ctx context.Context, source string, cutoff time.Time) (int64, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`
+	res, err := s.q(ctx).ExecContext(ctx, `UPDATE works SET metadata = NULL, metadata_at = NULL, updated_at = `+nowSQL+`
 		WHERE parent_id IS NOT NULL AND metadata IS NOT NULL AND external_ids ->> ? IS NOT NULL
 		AND (metadata_at IS NULL OR metadata_at < ?)`, "$."+source, cutoff.UTC().Format(tsLayout))
 	if err != nil {
@@ -114,7 +114,7 @@ func (s *Store) Watched(ctx context.Context, userID int64, year int) (Watched, e
 	const done = ` FROM v_passes p JOIN works ew ON ew.id = p.work_id
 		JOIN works lw ON lw.id = coalesce(p.season_work_id, p.work_id)
 		WHERE p.user_id = ?1 AND p.status = 'done' AND (?2 = 0 OR p.finished_year = ?2)`
-	err := s.DB.QueryRowContext(ctx, `SELECT
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT
 		coalesce(sum(lw.minutes) FILTER (WHERE ew.type = 'movie'), 0),
 		coalesce(sum(lw.minutes) FILTER (WHERE ew.type = 'show'), 0),
 		coalesce(sum(lw.aired_episodes) FILTER (WHERE ew.type = 'show'), 0)`+done, userID, year).
@@ -123,7 +123,7 @@ func (s *Store) Watched(ctx context.Context, userID int64, year int) (Watched, e
 		return w, err
 	}
 	l := &w.Longest
-	err = s.DB.QueryRowContext(ctx, `SELECT p.entry_id, coalesce(`+localTitle(ctx, "ew")+`, ew.title), lw.minutes`+done+`
+	err = s.q(ctx).QueryRowContext(ctx, `SELECT p.entry_id, coalesce(`+localTitle(ctx, "ew")+`, ew.title), lw.minutes`+done+`
 		AND ew.type = 'movie' AND lw.minutes > 0 ORDER BY lw.minutes DESC, p.entry_id LIMIT 1`, userID, year).
 		Scan(&l.EntryID, &l.Title, &l.Minutes)
 	if errors.Is(err, sql.ErrNoRows) {

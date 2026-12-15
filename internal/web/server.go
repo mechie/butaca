@@ -54,7 +54,7 @@ type Config struct {
 	Refresh       *refresh.Refresher // nil: failed cover downloads aren't retried
 	Steam         *steamsync.Syncer  // nil: no STEAM_API_KEY, no Steam sync
 	Matcher       *match.Matcher     // matches imported works; nil: no review queue actions
-	OAuth         *oauth.Server      // remote MCP's consent page and Settings; nil: remote MCP off
+	OAuth         *oauth.Server      // remote MCP's consent page, address and tokens; nil: remote MCP off
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)
 	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
 	ListBatch     int                // rows a long list loads at a time; 0: listBatch
@@ -66,7 +66,8 @@ type Config struct {
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32)}
+	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
+		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log)}
 	rand.Read(s.thumbKey)
 
 	app := http.NewServeMux()
@@ -94,6 +95,7 @@ type server struct {
 	thumbKey []byte
 	searches searchRuns
 	shown    shownTokens // tokens just made, until their page shows them
+	grants   *oauth.Grants
 }
 
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {

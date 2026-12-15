@@ -64,7 +64,7 @@ func (s *Store) KeepSeasons(ctx context.Context, userID, matchID int64) ([]KeepS
 	if err != nil {
 		return nil, err
 	}
-	seasons, err := queryList(ctx, s.DB, func(r scanner) (KeepSeason, error) {
+	seasons, err := queryList(ctx, s.q(ctx), func(r scanner) (KeepSeason, error) {
 		var k KeepSeason
 		return k, r.Scan(&k.WorkID, &k.Number)
 	}, `SELECT id, coalesce(sort_index, 0) FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index, id`, m.WorkID)
@@ -75,7 +75,7 @@ func (s *Store) KeepSeasons(ctx context.Context, userID, matchID int64) ([]KeepS
 		season int64
 		PassBrief
 	}
-	passes, err := queryList(ctx, s.DB, func(r scanner) (pass, error) {
+	passes, err := queryList(ctx, s.q(ctx), func(r scanner) (pass, error) {
 		var p pass
 		return p, r.Scan(&p.season, &p.Status, &p.Started, &p.Finished)
 	}, `SELECT p.season_work_id, p.status, coalesce(p.started_year, 0), coalesce(p.finished_year, 0)
@@ -111,27 +111,45 @@ func (s *Store) SetMatchCandidates(ctx context.Context, userID, matchID int64, c
 	if len(cands) > 0 {
 		best = cands[0].Score
 	}
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET candidates = ?, score = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET candidates = ?, score = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status = 'pending'`, string(b), best, userID, matchID))
 }
 
-// SetAnimeProposal stores an anime show's proposal on an open match. A
-// proposal without a chain (an entry just picked, its walk queued)
-// replaces any other; one with a chain or an error (the walk's result)
-// only fills in the proposal for the same entry, so a walk that finishes
-// after the user picked another entry changes nothing (ErrNotFound).
-func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p AnimeProposal) error {
-	if p.Seed == 0 {
-		return errors.New("anime proposal without an entry")
+// PickAnime records the pick of an AniList entry for an open match's
+// show, its walk still to run: by "user" replaces any pick, by "auto"
+// any but the user's (ErrNotFound).
+func (s *Store) PickAnime(ctx context.Context, userID, matchID, seed int64, score float64, by string) error {
+	if seed == 0 {
+		return errors.New("anime pick without an entry")
 	}
-	b, err := json.Marshal(p)
+	b, err := json.Marshal(AnimeProposal{Seed: seed, Score: score, By: by})
 	if err != nil {
 		return err
 	}
-	walked := len(p.Chain) > 0 || p.Error != ""
-	return mustAffect(s.DB.ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE matches SET proposal = ?, updated_at = `+nowSQL+`
 		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed')
-		AND (NOT ? OR proposal ->> '$.seed' = ?)`, string(b), userID, matchID, walked, p.Seed))
+		AND (? = 'user' OR proposal IS NULL OR proposal ->> '$.by' IS NOT 'user')`, string(b), userID, matchID, by))
+}
+
+// SetAnimeWalk fills in the walk of w.Seed (its chain, seasons, Sure,
+// Error) on an open match still picked on that entry, keeping who picked
+// it and its score, and returns the proposal as stored. ErrNotFound if
+// another entry is picked since, or the match was dealt with.
+func (s *Store) SetAnimeWalk(ctx context.Context, userID, matchID int64, w AnimeProposal) (AnimeProposal, error) {
+	b, err := json.Marshal(w)
+	if err != nil {
+		return AnimeProposal{}, err
+	}
+	var stored string
+	err = s.q(ctx).QueryRowContext(ctx, `UPDATE matches
+		SET proposal = json_set(?, '$.by', proposal ->> '$.by', '$.score', proposal ->> '$.score'), updated_at = `+nowSQL+`
+		WHERE user_id = ? AND id = ? AND status IN ('pending', 'review', 'failed') AND proposal ->> '$.seed' = ?
+		RETURNING proposal`, string(b), userID, matchID, w.Seed).Scan(&stored)
+	if err != nil {
+		return AnimeProposal{}, notFound(err)
+	}
+	var p AnimeProposal
+	return p, json.Unmarshal([]byte(stored), &p)
 }
 
 // AcceptAnimeMatch makes the match's custom show the AniList show of
@@ -141,7 +159,9 @@ func (s *Store) SetAnimeProposal(ctx context.Context, userID, matchID int64, p A
 // and stored as a walk would store it (ApplyAnimeChain), so it merges
 // into a show of the same chain already in the catalog, and seasons
 // mapped to one entry become one season, their passes handed over. picked
-// is the entry the match was made on. by is "auto" or "user", as for
+// is the entry the match was made on: ErrNotFound if the match's
+// proposal has another entry since, or, accepting by "auto", is the
+// user's pick. by is "auto" or "user", as for
 // AcceptMatch. A TMDB anime show being moved (anime_move.go) sheds TMDB
 // first, and its TMDB seasons that map to no entry and have no passes go.
 func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch AnimeChain, seasons map[int64]int64, picked int64,
@@ -156,14 +176,20 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		return res, applied, err
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		since, err := lastChange(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var workID int64
 		var typ string
-		var moving bool
-		err := tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, `+movingSQL+` FROM matches m
+		var moving, keepApart bool
+		err = tx.QueryRowContext(ctx, `SELECT m.work_id, w.type, `+movingSQL+`, coalesce(m.hints ->> '$.keep_apart', 0) FROM matches m
 			JOIN works w ON w.id = m.work_id AND w.deleted_at IS NULL AND (w.is_custom = 1 OR `+movingSQL+`)
 			JOIN library_entries e ON e.work_id = w.id AND e.user_id = m.user_id AND e.deleted_at IS NULL
-			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))`,
-			userID, matchID, open).Scan(&workID, &typ, &moving)
+			WHERE m.user_id = ? AND m.id = ? AND m.status IN (SELECT value FROM json_each(?))
+			AND coalesce(m.proposal ->> '$.seed', ?) = ?
+			AND (? <> 'auto' OR m.proposal IS NULL OR m.proposal ->> '$.by' IS NOT 'user')`,
+			userID, matchID, open, picked, picked, by).Scan(&workID, &typ, &moving, &keepApart)
 		if err != nil {
 			return notFound(err)
 		}
@@ -205,6 +231,9 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 		}
 		// A show of the chain already in the catalog wins over this one.
 		if applied, err = applyAnimeChain(ctx, tx, workID, ch, false); err != nil {
+			return err
+		}
+		if err := keptApart(ctx, tx, by, keepApart, userID, since); err != nil {
 			return err
 		}
 		res.WorkID = applied.ShowID
