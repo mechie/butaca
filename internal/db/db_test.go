@@ -248,7 +248,7 @@ func TestQuery(t *testing.T) {
 	if _, err := Query(t.Context(), ro, `   `); err == nil {
 		t.Error("empty query accepted")
 	}
-	if _, err := Query(t.Context(), ro, `SELEC 1`); err == nil {
+	if _, err := Query(t.Context(), ro, `SELEC 1`); err == nil { // typos:ignore-line (bad SQL)
 		t.Error("syntax error accepted")
 	}
 	if _, err := Query(t.Context(), ro, `VACUUM INTO '`+filepath.Join(t.TempDir(), "x.db")+`'`); err == nil {

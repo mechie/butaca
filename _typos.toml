@@ -1,0 +1,26 @@
+# typos (.github/workflows/typos.yml): misspellings in code, comments and docs.
+[files]
+extend-exclude = [
+  "internal/i18n/ca.go", # Catalan
+  "e2e/testdata/axe/",   # vendored
+]
+
+[default]
+extend-ignore-re = [
+  "(?Rm)^.*//.*typos:ignore-line.*$", # a line misspelt on purpose
+  "U\\+[0-9A-F]+(-[0-9A-F]+)?",       # unicode-range
+]
+
+[default.extend-words]
+cours = "cours"   # an anime's season half
+iif = "iif"       # SQLite's iif()
+intoto = "intoto" # in-toto attestations
+mis = "mis"       # mis-tap
+PN = "PN"         # PNGs
+Rin = "Rin"       # a name
+alikes = "alikes" # look-alikes
+Vist = "Vist"     # Catalan in tests
+
+[default.extend-identifiers]
+fo = "fo"
+ue = "ue"

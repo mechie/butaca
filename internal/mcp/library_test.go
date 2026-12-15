@@ -134,7 +134,7 @@ func TestSearchLibrary(t *testing.T) {
 	if n := strings.Count(got, "\n"); n != 4 || !strings.HasSuffix(got, "First 2 of 16 entries; narrow the filters or raise limit.\n") {
 		t.Errorf("limit 2:\n%s", got)
 	}
-	for _, args := range []string{`{"type":"novel"}`, `{"limit":501}`, `{"limit":-1}`, `{"sort":"rating"}`, `{"titel":"x"}`, `{"year":"2024"}`} {
+	for _, args := range []string{`{"type":"novel"}`, `{"limit":501}`, `{"limit":-1}`, `{"sort":"rating"}`, `{"titel":"x"}`, `{"year":"2024"}`} { // typos:ignore-line (a misspelt argument)
 		call(t, l, "search_library", args, true)
 	}
 }

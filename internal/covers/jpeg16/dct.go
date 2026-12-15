@@ -209,7 +209,7 @@ func idctRows(b *block) {
 		x5 = x5 * c(sqrt2inv, 8)
 		// x[56] now UQ8.8 in [0, 181].
 		// Note that 1/√2 has five 0s in its binary representation after
-		// the 8th bit, so this multipliy is actually producing 12 bits of precision.
+		// the 8th bit, so this multiply is actually producing 12 bits of precision.
 
 		x7, x5 = x7+x5, x7-x5
 		x4, x6 = x4+x6, x4-x6

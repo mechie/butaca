@@ -36,7 +36,7 @@ On every pull request and push to `main`
 (`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
 the Docker image, on an amd64 and an arm64 runner, that `deploy/smoke.sh`
 then starts, snapshots, restores and restarts. The commands live in the `Makefile`, so a local `make
-check` and `make e2e` run what CI runs. gitleaks and trufflehog scan
+check` and `make e2e` run what CI runs; typos checks spelling as well (`typos.yml`, `_typos.toml`; a line misspelt on purpose ends with `// typos:ignore-line`). gitleaks and trufflehog scan
 each pull request's commits, and daily the whole git history alongside
 govulncheck (`security.yml`), which also reviews the dependencies a
 pull request adds. Each fuzz target of the parsers of outside input
