@@ -563,12 +563,19 @@ summary.button::-webkit-details-marker { display: none; }
 .tags-row .change-score > summary { min-height: 28px; position: relative; }
 .tags-row .change-score > summary::after { content: ""; position: absolute; inset: -8px 0; }
 /* Seasons: a bar of how many are done, then a row each. */
-.segments { display: flex; gap: 3px; margin: 0 0 var(--s-3); }
-.segments span { flex: 1; height: 6px; border-radius: 3px; background: var(--surface); }
-.segments .s-done { background: var(--done); }
-.segments .s-in_progress { background: var(--accent); }
-.segments .s-paused { background: var(--paused); }
-.segments .s-dropped { background: var(--dropped); }
+/* The gap before each segment is a transparent border, the same width
+   at any density ("Device pixels"); its left corners curve over the
+   border too, leaving 3px at the colour's edge. */
+.segments { display: flex; margin: 0 0 var(--s-3); }
+.segments span {
+  flex: 1; height: 6px; border-left: 3px solid transparent; border-radius: 6px 3px 3px 6px / 3px;
+  background: var(--surface) padding-box;
+}
+.segments span:first-child { border-left-width: 0; border-radius: 3px; }
+.segments .s-done { background-color: var(--done); }
+.segments .s-in_progress { background-color: var(--accent); }
+.segments .s-paused { background-color: var(--paused); }
+.segments .s-dropped { background-color: var(--dropped); }
 .seasons .rank.num { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--surface); color: var(--fg); margin-right: var(--s-3); }
 .seasons .row { min-height: 56px; }
 .seasons a.row-main { color: inherit; text-decoration: none; }
@@ -786,6 +793,18 @@ svg.art { display: block; max-width: 100%; height: auto; }
 .art .s-muted { stroke: var(--muted); }
 .shared-link { margin: 0 0 var(--s-3); }
 .shared-link .link-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; line-height: 28px; }
+
+/* Device pixels. A phone's CSS pixel is 2.625 or 3 of the screen's, so
+   what's stretched to a box (a percentage, flex, a viewBox) lands between
+   device pixels. Chrome rounds each edge of a box and each border width
+   to a whole device pixel, but each on its own, and not the rest:
+   - SVG shapes are smoothed instead, each edge blurring by a different
+     amount: straight-edged ones take shape-rendering: crispEdges.
+   - A gap between boxes rounds to one more or one less here and there:
+     make it a border (.segments).
+   - Text snaps but the box around it doesn't: put the box on its own
+     layer (.corner).
+   The tour checks the first two ("pixels" in e2e/tour_test.go). */
 
 /* Tap targets. A row or card is one target: its title link's ::after
    covers it, and the controls in it sit above that. Short links that
@@ -1301,10 +1320,14 @@ main > .toast.float.gone { opacity: 0; translate: 0 8px; pointer-events: none; }
 .bar-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .bar-head .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bars .meta { margin: 0.1rem 0 0; color: var(--muted); font-size: 0.85rem; }
+/* Bars and columns stretch to the box: crispEdges keeps their edges
+   sharp and their colours apart ("Device pixels"). */
+svg:is(.bar, .columns) { shape-rendering: crispEdges; }
 svg.bar { display: block; width: 100%; height: 0.7rem; margin-top: 0.2rem; overflow: visible; }
 svg.bar.stacked { height: 1rem; }
-svg.bar.stacked rect { stroke: var(--bg); stroke-width: 2px; vector-effect: non-scaling-stroke; }
-svg.bar a:focus-visible rect { stroke: var(--fg); }
+/* Between a year's segments, a line in the page's colour. */
+svg.bar .gap { stroke: var(--bg); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+svg.bar a:focus-visible rect { stroke: var(--fg); stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .fill { fill: var(--dropped); }
 .track { fill: var(--surface); }
 .t-movie { fill: var(--c-movie); }
@@ -1323,7 +1346,7 @@ svg.columns { display: block; width: 100%; max-width: 30rem; height: auto; }
 svg.columns text { font-size: 11px; font-variant-numeric: tabular-nums; }
 svg.columns .axis { fill: var(--muted); }
 svg.columns .value { fill: var(--fg); }
-svg.columns .baseline { stroke: var(--line); stroke-width: 1; }
+svg.columns .baseline { stroke: var(--line); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 
 /* An item's link back to the list it was opened from (app.js). */
 /* A link back to where the page was opened from (app.js names it). */
