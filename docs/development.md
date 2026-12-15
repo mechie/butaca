@@ -121,11 +121,16 @@ setup tours the library made long (`butaca-demo -long`) on a 320px phone,
 signed in with a long name and email, so a chip or button cuts long text short (`.clip`) and running text
 wraps. It fails on errors, sideways scrolling (naming what sticks out), unlabelled fields, images without alt text,
 pages without an `h1`, tap targets under 44px (counting the hit
-areas in `app.css`, "Tap targets"), and on what axe-core finds against
+areas in `app.css`, "Tap targets"), what's drawn off the device pixel
+grid (`app.css`, "Device pixels"), and on what axe-core finds against
 WCAG 2.2 A and AA, contrast in both themes included (`e2e/axe_test.go`,
 vendored in `e2e/testdata/axe`). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
 for what it opened, on the page it first opened it on), and `report.txt`.
+Its phones' 2.625x density is emulated, and emulated Chrome doesn't
+round boxes to device pixels as a phone's does, so a soft or uneven edge
+in a shot may be sharp on a phone: compare in a Chrome started with
+`--force-device-scale-factor=2.625`.
 
 ## The demo site
 
