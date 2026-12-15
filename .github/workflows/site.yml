@@ -25,9 +25,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            e2e/go.sum
+          # What it builds is published: no cache another run wrote.
+          cache: false
       - run: make site-test VERSION="$GITHUB_REF_NAME"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

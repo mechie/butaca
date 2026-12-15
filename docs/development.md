@@ -45,10 +45,14 @@ earlier nights found (`fuzz.yml`; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
 CodeQL scans the Go, JavaScript and workflows on every pull request and
-push to `main`, and weekly (`codeql.yml`), and OpenSSF Scorecard rates
-the repo's supply-chain practices (`scorecard.yml`); both report to the
-Security tab.
-Dependabot watches Go modules, Actions and images; see `SECURITY.md`
+push to `main`, and weekly (`codeql.yml`), OpenSSF Scorecard rates
+the repo's supply-chain practices (`scorecard.yml`), and zizmor audits
+the workflows themselves (`zizmor.yml`); all three report to the
+Security tab. A workflow's checkout keeps no credentials
+(`persist-credentials: false`), and a job that publishes builds without
+a cache.
+Dependabot watches Go modules, Actions and images, a week after each
+release; see `SECURITY.md`
 for reporting a vulnerability.
 
 ## Contributing
