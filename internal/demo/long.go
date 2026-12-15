@@ -109,34 +109,41 @@ var longKeys = map[string]bool{
 }
 
 func lengthenColumn(ctx context.Context, tx *sql.Tx, table, column string, f func(string) string) error {
-	// #nosec G202 -- table and column come from the lists above, never from input
-	rows, err := tx.QueryContext(ctx, `SELECT rowid, `+column+` FROM `+table+` WHERE `+column+` IS NOT NULL AND `+column+` != ''`)
+	changed, err := lengthened(ctx, tx, table, column, f)
 	if err != nil {
 		return fmt.Errorf("%s.%s: %w", table, column, err)
 	}
-	changed := map[int64]string{}
-	for rows.Next() {
-		var id int64
-		var s string
-		if err := rows.Scan(&id, &s); err != nil {
-			rows.Close()
-			return err
-		}
-		if t := f(s); t != s {
-			changed[id] = t
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	for id, s := range changed {
-		// #nosec G202 -- as above
+		// #nosec G202 -- table and column come from the lists above, never from input
 		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET `+column+` = ? WHERE rowid = ?`, s, id); err != nil {
 			return fmt.Errorf("%s.%s: %w", table, column, err)
 		}
 	}
 	return nil
+}
+
+// lengthened reads a column and returns, by rowid, the values f changes.
+// Its rows are closed before lengthenColumn writes in the same
+// transaction.
+func lengthened(ctx context.Context, tx *sql.Tx, table, column string, f func(string) string) (map[int64]string, error) {
+	// #nosec G202 -- as in lengthenColumn
+	rows, err := tx.QueryContext(ctx, `SELECT rowid, `+column+` FROM `+table+` WHERE `+column+` IS NOT NULL AND `+column+` != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	changed := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var s string
+		if err := rows.Scan(&id, &s); err != nil {
+			return nil, err
+		}
+		if t := f(s); t != s {
+			changed[id] = t
+		}
+	}
+	return changed, rows.Err()
 }
 
 func lengthenQuery(s string) string {

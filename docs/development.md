@@ -1,7 +1,7 @@
 # Development
 
 You need the project's version of Go, `git` and `make`.
-The check tools (staticcheck, gosec, govulncheck, actionlint, gotestsum) are pinned in
+The check tools (staticcheck, gosec, golangci-lint, govulncheck, actionlint, gotestsum) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
@@ -16,7 +16,7 @@ you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
 `make demo LONG=1` makes every name, title and note in it long.
 
 ```
-make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, actionlint, tests with -race, govulncheck
+make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, golangci-lint, actionlint, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov

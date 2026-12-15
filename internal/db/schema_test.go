@@ -173,6 +173,9 @@ INSERT INTO activity(entry_id, date, deleted_at) VALUES (8,'2016','2026-01-01T00
 		rows.Scan(&e, &y)
 		got[e] = append(got[e], y)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	for e, w := range want {
 		if !slices.Equal(got[e], w) {
 			t.Errorf("entry %d: years %v, want %v", e, got[e], w)
@@ -212,6 +215,9 @@ func changes(t *testing.T, db *sql.DB, afterID int64) []logRow {
 			t.Fatal(err)
 		}
 		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return out
 }

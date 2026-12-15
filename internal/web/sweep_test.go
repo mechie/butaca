@@ -64,6 +64,9 @@ func (f *sweepFixture) values(t *testing.T, d *sql.DB, r sweepRoute, login strin
 	defer rows.Close()
 	cols, _ := rows.Columns()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			t.Fatalf("ids: %v", err)
+		}
 		t.Fatalf("ids: no row for %s; the demo library needs one", login)
 	}
 	vals := make([]any, len(cols))
@@ -289,6 +292,9 @@ func unsaid(t *testing.T, d *sql.DB, userID, since int64) []string {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
+	}
+	if err := entries.Err(); err != nil {
+		t.Fatal(err)
 	}
 	entries.Close()
 	p := i18n.For(i18n.Default)

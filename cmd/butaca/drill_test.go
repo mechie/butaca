@@ -202,6 +202,7 @@ func drillState(t *testing.T, d *sql.DB, coversDir string, userID int64, now tim
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
 	var tables []string
 	for rows.Next() {
 		var n string
@@ -210,7 +211,9 @@ func drillState(t *testing.T, d *sql.DB, coversDir string, userID int64, now tim
 		}
 		tables = append(tables, n)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range tables {
 		var n int
 		if err := d.QueryRowContext(ctx, `SELECT count(*) FROM "`+table+`"`).Scan(&n); err != nil {
@@ -237,6 +240,9 @@ func drillState(t *testing.T, d *sql.DB, coversDir string, userID int64, now tim
 			t.Fatal(err)
 		}
 		s.covers[name] = b
+	}
+	if err := names.Err(); err != nil {
+		t.Fatal(err)
 	}
 	ids, err := pid.Load(ctx, d)
 	if err != nil {

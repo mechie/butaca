@@ -42,6 +42,9 @@ func TestHistoryInWords(t *testing.T) {
 			}
 			cols[c] = true
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		rows.Close()
 		if len(cols) == 0 {
 			t.Errorf("%s: no such table", table)

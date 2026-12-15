@@ -55,6 +55,9 @@ func seasonLengths(t *testing.T, r *Refresher, showID int64) []string {
 		}
 		out = append(out, fmt.Sprintf("%d:%d/%d", n, minutes, episodes))
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

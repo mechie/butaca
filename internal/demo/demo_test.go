@@ -96,6 +96,9 @@ func TestSeed(t *testing.T) {
 		rows.Scan(&typ)
 		types = append(types, typ)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	rows.Close()
 	want := slices.Clone(store.WorkTypes)
 	slices.Sort(want)

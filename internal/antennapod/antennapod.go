@@ -97,31 +97,11 @@ func Read(ctx context.Context, path string) ([]Feed, error) {
 			(SELECT count(*) FROM FeedItems i WHERE i.feed = f.id AND i.read = 1),
 			(SELECT coalesce(max(i.pubDate), 0) FROM FeedItems i WHERE i.feed = f.id)
 		FROM Feeds f ORDER BY f.id`
-	rows, err := d.QueryContext(ctx, q)
+	feeds, byID, err := readFeeds(ctx, d, q)
 	if err != nil {
 		return nil, err
 	}
-	var feeds []Feed
-	byID := map[int64]int{}
-	for rows.Next() {
-		var f Feed
-		var id, newest int64
-		if err := rows.Scan(&id, &f.Title, &f.URL, &f.Author, &f.Link, &f.State, &f.Episodes, &f.Played, &newest); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		f.Title, f.URL, f.Author, f.Link = clean(f.Title), strings.TrimSpace(f.URL), clean(f.Author), strings.TrimSpace(f.Link)
-		if t, ok := millis(newest); ok {
-			f.Newest = t
-		}
-		byID[id] = len(feeds)
-		feeds = append(feeds, f)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows, err = d.QueryContext(ctx, `SELECT i.feed, coalesce(m.last_played_time, 0), coalesce(m.playback_completion_date, 0)
+	rows, err := d.QueryContext(ctx, `SELECT i.feed, coalesce(m.last_played_time, 0), coalesce(m.playback_completion_date, 0)
 		FROM FeedMedia m JOIN FeedItems i ON i.id = m.feeditem
 		WHERE (m.last_played_time > 0 OR m.playback_completion_date > 0)
 			AND (m.played_duration >= ? OR (m.duration > 0 AND 2 * m.played_duration >= m.duration AND m.played_duration > 0))
@@ -146,6 +126,32 @@ func Read(ctx context.Context, path string) ([]Feed, error) {
 		}
 	}
 	return feeds, rows.Err()
+}
+
+// readFeeds runs q, the feeds query Read builds, and indexes the feeds
+// by their AntennaPod ID.
+func readFeeds(ctx context.Context, d *sql.DB, q string) ([]Feed, map[int64]int, error) {
+	rows, err := d.QueryContext(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var feeds []Feed
+	byID := map[int64]int{}
+	for rows.Next() {
+		var f Feed
+		var id, newest int64
+		if err := rows.Scan(&id, &f.Title, &f.URL, &f.Author, &f.Link, &f.State, &f.Episodes, &f.Played, &newest); err != nil {
+			return nil, nil, err
+		}
+		f.Title, f.URL, f.Author, f.Link = clean(f.Title), strings.TrimSpace(f.URL), clean(f.Author), strings.TrimSpace(f.Link)
+		if t, ok := millis(newest); ok {
+			f.Newest = t
+		}
+		byID[id] = len(feeds)
+		feeds = append(feeds, f)
+	}
+	return feeds, byID, rows.Err()
 }
 
 func columns(ctx context.Context, d *sql.DB, table string) (map[string]bool, error) {

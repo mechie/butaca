@@ -8,6 +8,8 @@ TOOL = go tool -modfile=$(CURDIR)/tools/go.mod
 STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck
 ACTIONLINT = $(TOOL) actionlint
+# Only the linters .golangci.yml names: what staticcheck and gosec miss.
+GOLANGCI = $(TOOL) golangci-lint
 
 # JUNIT=<file> also writes the run as a JUnit report (CI's test analytics).
 GOTEST = $(if $(JUNIT),$(TOOL) gotestsum --format standard-quiet --junitfile $(JUNIT) --,go test)
@@ -85,6 +87,7 @@ lint:
 	GOOS=js GOARCH=wasm go vet ./cmd/butaca-wasm
 	$(STATICCHECK) ./...
 	$(GOSEC) ./...
+	$(GOLANGCI) run ./...
 	$(ACTIONLINT)
 
 test:
@@ -135,6 +138,7 @@ e2e-lint:
 	cd e2e && go mod tidy -diff
 	cd e2e && go vet ./...
 	cd e2e && $(STATICCHECK) ./...
+	cd e2e && $(GOLANGCI) run ./...
 
 e2e-vuln:
 	cd e2e && $(GOVULNCHECK) ./...

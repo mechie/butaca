@@ -1,0 +1,19 @@
+# golangci-lint (make lint) runs only what staticcheck and gosec, which
+# run on their own, don't cover: resources left open and errors lost,
+# which SQLite and HTTP code is prone to.
+version: "2"
+linters:
+  default: none
+  enable:
+    - bodyclose # an HTTP response's body is closed
+    - rowserrcheck # rows.Err is checked after a loop over rows
+    - sqlclosecheck # rows and statements are closed with defer
+  exclusions:
+    rules:
+      # What a test leaves open goes with it; a lost rows.Err would
+      # still let it pass on half the rows, so that one stays.
+      - path: _test\.go
+        linters: [bodyclose, sqlclosecheck]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -210,6 +210,9 @@ func dump(t *testing.T, d *sql.DB, version int) string {
 			}
 			out = append(out, o)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	tables := objects(`type = 'table'`)
