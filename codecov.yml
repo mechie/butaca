@@ -1,0 +1,14 @@
+# A map of what no test runs, not a target to chase: no failing
+# statuses, and one short comment per PR.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+comment:
+  layout: "condensed_header, files"
+  require_changes: true
