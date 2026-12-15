@@ -35,7 +35,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets live dist
+.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets mutate mutate-targets live dist
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -57,6 +57,21 @@ fuzz:
 	@$(MAKE) -s fuzz-targets | grep -x -- "$${FUZZ:-.*}" | while read -r target; do \
 		echo "$$target"; \
 		go test ./$$(dirname $$target) -run '^$$' -fuzz "^$$(basename $$target)$$" -fuzztime "$$FUZZTIME" || exit 1; \
+	done
+
+# Mutation testing (gremlins): small changes (mutants) to the code of
+# the packages MUTATE lists, each run against their tests. One the tests
+# still pass with is a change no test notices: LIVED, with its line. Weekly,
+# .github/workflows/mutation.yml runs each in its own job and only
+# reports; internal/web is left out, as each change reruns its tests.
+MUTATE ?= internal/antennapod internal/export internal/fuzzy internal/markdown internal/match internal/pid internal/rank internal/refresh internal/sharelink internal/store internal/titles
+mutate-targets:
+	@for pkg in $(MUTATE); do echo $$pkg; done
+
+mutate:
+	@for pkg in $(MUTATE); do \
+		echo "$$pkg"; \
+		$(TOOL) gremlins unleash --output-statuses l ./$$pkg || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the

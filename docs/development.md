@@ -21,6 +21,7 @@ make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
+make mutate  # mutation testing: the changes to each MUTATE package's code its tests don't notice
 make live    # the real providers' APIs, with their keys in the environment or .env
 make site    # the demo site, the app built for the browser, into _site/
 make site-test  # make site, then drive it in Chrome
@@ -41,7 +42,7 @@ govulncheck (`security.yml`), which also reviews the dependencies a
 pull request adds. Each fuzz target of the parsers of outside input
 runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
-package's `testdata/fuzz/`, to commit with the fix). `make live` runs
+package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
 CodeQL scans the Go, JavaScript and workflows on every pull request and
 push to `main`, and weekly (`codeql.yml`), and OpenSSF Scorecard rates
