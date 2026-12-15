@@ -1,9 +1,14 @@
 version: 2
+# Version updates wait a week after a release (cooldown), so one that
+# was hijacked is likely pulled before it's proposed; security updates
+# don't wait.
 updates:
   - package-ecosystem: gomod
     directories: ["/", "/e2e", "/tools"]
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
     groups:
       go-security:
         applies-to: security-updates
@@ -15,6 +20,8 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
     groups:
       actions:
         update-types: [minor, patch]
@@ -24,9 +31,13 @@ updates:
     directory: /
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
   # The Tailscale sidecars pinned in compose.example.yml and
   # compose.mcp.example.yml.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7

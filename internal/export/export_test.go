@@ -327,6 +327,9 @@ func TestEveryTableDecided(t *testing.T) {
 			t.Errorf("table %s: list it in tables or internal", name)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestNeedsMigrating(t *testing.T) {

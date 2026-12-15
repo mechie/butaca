@@ -557,6 +557,8 @@ type audit struct {
 	Small     []string `json:"small"`
 	Spills    []string `json:"spills"`
 	Wide      []string `json:"wide"`
+	// Axe is what axe-core finds (axe_test.go).
+	Axe []string `json:"-"`
 }
 
 // tourScript measures the page, or what's inside root (an open sheet):
@@ -784,6 +786,7 @@ func (tr *tour) audit(s *session, path, fold string, within *string) {
 		script = `(document.documentElement.classList.remove("mouse"), ` + script + `)`
 	}
 	a := step(s, "audit "+where, chromedp.Evaluate[audit](script))
+	a.Axe = s.axe(root)
 	if a.Overflow > 0 {
 		if why := tr.known(path, fold); why != "" {
 			s.t.Logf("%s: scrolls sideways by %dpx (known: %s)", where, a.Overflow, why)
@@ -802,6 +805,9 @@ func (tr *tour) audit(s *session, path, fold string, within *string) {
 	}
 	if len(a.Spills) > 0 {
 		s.t.Errorf("%s: text out of its box: %v", where, a.Spills)
+	}
+	if len(a.Axe) > 0 {
+		s.t.Errorf("%s: axe: %v", where, a.Axe)
 	}
 	if len(a.Small) > 0 {
 		if strictTapTargets {
@@ -881,6 +887,9 @@ func (r *report) add(setup, path string, a audit) {
 	}
 	for _, sp := range a.Spills {
 		f = append(f, "  spills out of its box: "+sp)
+	}
+	for _, x := range a.Axe {
+		f = append(f, "  axe: "+x)
 	}
 	if len(f) > 0 {
 		r.lines[setup] = append(r.lines[setup], path+"\n"+strings.Join(f, "\n"))

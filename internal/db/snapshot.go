@@ -99,16 +99,16 @@ func Verify(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("verify %s: %w", path, err)
 	}
+	defer rows.Close()
 	var problems []string
 	for rows.Next() {
 		var line string
 		if err := rows.Scan(&line); err != nil {
-			rows.Close()
 			return fmt.Errorf("verify %s: %w", path, err)
 		}
 		problems = append(problems, line)
 	}
-	if err := rows.Close(); err != nil {
+	if err := rows.Err(); err != nil {
 		return fmt.Errorf("verify %s: %w", path, err)
 	}
 	if !slices.Equal(problems, []string{"ok"}) {

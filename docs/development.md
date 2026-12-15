@@ -1,7 +1,7 @@
 # Development
 
 You need the project's version of Go, `git` and `make`.
-The check tools (staticcheck, gosec, govulncheck, actionlint, gotestsum) are pinned in
+The check tools (staticcheck, gosec, golangci-lint, govulncheck, actionlint, gotestsum) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
@@ -16,11 +16,12 @@ you in as a demo user. Ctrl-C stops it and deletes its scratch folder.
 `make demo LONG=1` makes every name, title and note in it long.
 
 ```
-make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, actionlint, tests with -race, govulncheck
+make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, gosec, golangci-lint, actionlint, tests with -race, govulncheck
 make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
+make mutate  # mutation testing: the changes to each MUTATE package's code its tests don't notice
 make live    # the real providers' APIs, with their keys in the environment or .env
 make site    # the demo site, the app built for the browser, into _site/
 make site-test  # make site, then drive it in Chrome
@@ -35,19 +36,23 @@ On every pull request and push to `main`
 (`.github/workflows/ci.yml`): `make check`, `make e2e`, and a build of
 the Docker image, on an amd64 and an arm64 runner, that `deploy/smoke.sh`
 then starts, snapshots, restores and restarts. The commands live in the `Makefile`, so a local `make
-check` and `make e2e` run what CI runs. gitleaks and trufflehog scan
+check` and `make e2e` run what CI runs; typos checks spelling as well (`typos.yml`, `_typos.toml`; a line misspelt on purpose ends with `// typos:ignore-line`). gitleaks and trufflehog scan
 each pull request's commits, and daily the whole git history alongside
 govulncheck (`security.yml`), which also reviews the dependencies a
-pull request adds. Each fuzz target of the parsers of outside input
+pull request adds. lychee checks the links in the Markdown files and the headings they point to, when a pull request changes one and weekly (`links.yml`, `lychee.toml`). Each fuzz target of the parsers of outside input
 runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
-package's `testdata/fuzz/`, to commit with the fix). `make live` runs
+package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
 CodeQL scans the Go, JavaScript and workflows on every pull request and
-push to `main`, and weekly (`codeql.yml`), and OpenSSF Scorecard rates
-the repo's supply-chain practices (`scorecard.yml`); both report to the
-Security tab.
-Dependabot watches Go modules, Actions and images; see `SECURITY.md`
+push to `main`, and weekly (`codeql.yml`), OpenSSF Scorecard rates
+the repo's supply-chain practices (`scorecard.yml`), and zizmor audits
+the workflows themselves (`zizmor.yml`); all three report to the
+Security tab. A workflow's checkout keeps no credentials
+(`persist-credentials: false`), and a job that publishes builds without
+a cache.
+Dependabot watches Go modules, Actions and images, a week after each
+release; see `SECURITY.md`
 for reporting a vulnerability.
 
 ## Contributing
@@ -115,8 +120,10 @@ and tours a second, empty library and the 403, 404 and 500 pages; one
 setup tours the library made long (`butaca-demo -long`) on a 320px phone,
 signed in with a long name and email, so a chip or button cuts long text short (`.clip`) and running text
 wraps. It fails on errors, sideways scrolling (naming what sticks out), unlabelled fields, images without alt text,
-pages without an `h1`, and tap targets under 44px (counting the hit
-areas in `app.css`, "Tap targets"). With `BUTACA_QA_SHOTS=DIR` (what
+pages without an `h1`, tap targets under 44px (counting the hit
+areas in `app.css`, "Tap targets"), and on what axe-core finds against
+WCAG 2.2 A and AA, contrast in both themes included (`e2e/axe_test.go`,
+vendored in `e2e/testdata/axe`). With `BUTACA_QA_SHOTS=DIR` (what
 `make qa` sets) it also saves screenshots per setup (`page~sheet.png`
 for what it opened, on the page it first opened it on), and `report.txt`.
 

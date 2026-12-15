@@ -28,7 +28,7 @@
   --line-strong: light-dark(#cfc3b4, #665e56);
   --fg: light-dark(#1f1a16, #f3eee8);
   --muted: light-dark(#5c5148, #c9bfb5);
-  --accent: light-dark(#a8233a, #f0788c);
+  --accent: light-dark(#a8233a, #f498a7);
   --accent-fg: light-dark(#ffffff, #33302c);
   --accent-soft: light-dark(#f6e3e6, #5c3a40);
   --accent-soft-fg: light-dark(#a8233a, #ffc6cf);
@@ -1359,6 +1359,9 @@ a.back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-spa
 .stats .bar-head a { color: var(--fg); font-weight: 600; text-decoration-color: var(--line-strong); }
 .stats .bar-head .n { color: var(--fg); font-size: 0.875rem; font-weight: 700; }
 .stats .years .bar-head .n { color: var(--muted); font-weight: 600; }
+/* A year's link sits just above its bar's links: 24px tall keeps them
+   apart (WCAG 2.5.8). */
+.stats .years .bar-head a { display: inline-block; min-height: 24px; }
 .stats .bars .meta { margin-top: 2px; font-size: 0.8125rem; }
 .cover-type { display: block; margin-top: var(--s-1); font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cover-type .top svg.icon { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; color: var(--accent); stroke-width: 2.2; }
@@ -1407,7 +1410,8 @@ svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
   border: 2px solid var(--line-strong); color: transparent;
 }
 .player .who input:checked ~ svg.icon { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-.player .who input:not(:checked) ~ :is(.name, .avatar) { opacity: 0.5; }
+.player .who input:not(:checked) ~ .avatar { opacity: 0.5; }
+.player .who input:not(:checked) ~ .name { color: var(--muted); font-weight: 400; }
 .player .who input:focus-visible ~ svg.icon { outline: 2px solid var(--accent); outline-offset: 2px; }
 .player.new .who { font-weight: 400; color: var(--muted); }
 .player.new .who > svg.icon { flex: none; box-sizing: content-box; width: 16px; height: 16px; padding: 4px; border-radius: 50%; border: 1px dashed var(--line-strong); }

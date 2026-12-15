@@ -145,8 +145,8 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
 {{end}}
 
 {{/* How scores spread over 1–10, in one neutral colour; each column
-leads to the titles with that score. dict: Columns, Label, Year (0 =
-ever) */}}
+leads to the titles with that score, its label read as its texts are:
+score, then count. dict: Columns, Label, Year (0 = ever) */}}
 {{define "stat_spread"}}{{$y := .Year}}
 <svg class="columns spread" viewBox="0 0 300 120" role="group" aria-label="{{.Label}}">
   {{- range .Columns}}
@@ -154,8 +154,8 @@ ever) */}}
   <a href="/library?score_min={{.Score}}&score_max={{.Score}}{{if $y}}&year_from={{$y}}&year_to={{$y}}{{end}}" aria-label="{{.Score}}: {{.N}}">
     <rect class="hit" x="{{fixed .X}}" y="0" width="24" height="120"/>
     <rect class="fill" x="{{fixed .X}}" y="{{fixed .Y}}" width="24" height="{{fixed .H}}"/>
-    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
     <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle">{{.Score}}</text>
+    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
   </a>
   {{- else}}
   <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>

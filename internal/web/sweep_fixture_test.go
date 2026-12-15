@@ -335,6 +335,9 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 		}
 		tables = append(tables, n)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows.Close()
 	out := map[string]string{}
 	var buf []byte
@@ -369,6 +372,9 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 				h.Write(buf)
 			}
 			h.Write([]byte{'\n'})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
 		rows.Close()
 		out[t] = hex.EncodeToString(h.Sum(nil))
@@ -450,6 +456,9 @@ func rowIDs(ctx context.Context, d *sql.DB) (map[int64]bool, error) {
 		}
 		tables = append(tables, n)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	rows.Close()
 	out := map[int64]bool{}
 	for _, t := range tables {
@@ -464,6 +473,9 @@ func rowIDs(ctx context.Context, d *sql.DB) (map[int64]bool, error) {
 				return nil, err
 			}
 			out[id] = true
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
 		rows.Close()
 	}

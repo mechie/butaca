@@ -118,6 +118,9 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 		byNumber[r.n] = r.anilist
 		all = append(all, r)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range all {
 		prs, err := s.store.DB.QueryContext(t.Context(), `SELECT p.status || ' ' || coalesce(p.started, '') FROM passes p
 			WHERE p.season_work_id = ? AND p.deleted_at IS NULL ORDER BY p.started, p.id`, r.id)
@@ -128,6 +131,9 @@ func (s *animeSetup) seasonsOf(t *testing.T, showID int64) (map[int]int64, map[i
 			var p string
 			prs.Scan(&p)
 			passes[r.anilist] = append(passes[r.anilist], p)
+		}
+		if err := prs.Err(); err != nil {
+			t.Fatal(err)
 		}
 		prs.Close()
 	}
