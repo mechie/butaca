@@ -557,6 +557,7 @@ type audit struct {
 	Small     []string `json:"small"`
 	Spills    []string `json:"spills"`
 	Wide      []string `json:"wide"`
+	Pixels    []string `json:"pixels"`
 	// Axe is what axe-core finds (axe_test.go).
 	Axe []string `json:"-"`
 }
@@ -625,7 +626,47 @@ var tourScript = `(root => {
 			getComputedStyle(el).position !== "fixed" && !clips(el))
 			wide.push(el.tagName.toLowerCase() + [...el.classList].map(c => "." + c).join("") + ' "' + name(el) + '" by ' + Math.round(r.right - doc.clientWidth) + "px");
 	}
+	// What's drawn off the device pixel grid, so that it looks out of
+	// line (app.css, "Device pixels"), at this screen's density and at
+	// common phone and laptop ones: whether a width rounds evenly
+	// shouldn't hang on the tour's. First, straight-edged SVG shapes (a
+	// chart's bars and columns) between device pixels, smoothed: each
+	// edge blurs by a different amount and neighbouring colours bleed
+	// together. Icons and illustrations are curves, smoothed on purpose;
+	// so is a shape with rounded corners, a gradient or a blur, and a
+	// backdrop that fills its whole svg.
+	const pixels = new Set();
+	const densities = [devicePixelRatio, 1.25, 1.5, 1.75, 2.625, 2.75, 3];
+	const off = v => densities.some(d => Math.abs(v * d - Math.round(v * d)) > 0.01);
+	const label = el => el.tagName.toLowerCase() + [...el.classList].map(c => "." + c).join("");
+	const paints = p => p !== "none" && p !== "transparent" && !p.startsWith("url(") && !/^rgba\(.*, 0\)$/.test(p);
+	for (const el of root.querySelectorAll("svg rect, svg line")) {
+		const svg = el.ownerSVGElement, cs = getComputedStyle(el);
+		if (svg.closest("svg.icon, svg.art") || el.hasAttribute("rx") || el.hasAttribute("ry") || !visible(el)) continue;
+		if (cs.shapeRendering === "crispedges" || getComputedStyle(svg).filter !== "none") continue;
+		if (!paints(el.tagName === "rect" ? cs.fill : cs.stroke)) continue;
+		const r = el.getBoundingClientRect(), b = svg.getBoundingClientRect();
+		if (r.left === b.left && r.top === b.top && r.right === b.right && r.bottom === b.bottom) continue;
+		if (off(r.left) || off(r.top) || off(r.right) || off(r.bottom)) pixels.add(label(svg) + " " + label(el) + ": edges between device pixels");
+	}
+	// A row of three or more textless painted boxes (a strip's segments)
+	// whose gaps, each edge rounded to the device pixel as Chrome paints
+	// it, come out at different widths.
+	for (const el of root.querySelectorAll("*")) {
+		const kids = [...el.children].filter(k => visible(k) && !k.textContent.trim() && paints(getComputedStyle(k).backgroundColor));
+		if (kids.length < 3) continue;
+		const rs = kids.map(k => k.getBoundingClientRect());
+		if (rs.some(r => Math.abs(r.top - rs[0].top) > 0.01 || Math.abs(r.height - rs[0].height) > 0.01)) continue;
+		for (const d of densities) {
+			const gaps = new Set(rs.slice(1).map((r, i) => Math.round(r.left * d) - Math.round(rs[i].right * d)));
+			if (gaps.size > 1) {
+				pixels.add(label(el) + ": gaps of " + [...gaps].sort().join(" and ") + " device pixels at " + d + "x");
+				break;
+			}
+		}
+	}
 	return {
+		pixels: [...pixels],
 		wide: wide.slice(0, 3),
 		overflow: doc.scrollWidth - doc.clientWidth,
 		unlabeled,
@@ -809,6 +850,9 @@ func (tr *tour) audit(s *session, path, fold string, within *string) {
 	if len(a.Axe) > 0 {
 		s.t.Errorf("%s: axe: %v", where, a.Axe)
 	}
+	if len(a.Pixels) > 0 {
+		s.t.Errorf("%s: drawn off the device pixel grid: %v", where, a.Pixels)
+	}
 	if len(a.Small) > 0 {
 		if strictTapTargets {
 			s.t.Errorf("%s: tap targets under %dpx: %v", where, minTarget, a.Small)
@@ -890,6 +934,9 @@ func (r *report) add(setup, path string, a audit) {
 	}
 	for _, x := range a.Axe {
 		f = append(f, "  axe: "+x)
+	}
+	for _, p := range a.Pixels {
+		f = append(f, "  off the device pixel grid: "+p)
 	}
 	if len(f) > 0 {
 		r.lines[setup] = append(r.lines[setup], path+"\n"+strings.Join(f, "\n"))

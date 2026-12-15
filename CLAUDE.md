@@ -150,6 +150,12 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   `catalog.go`'s builders, in the provider's own response shape) and a
   line to `features` in `demo_test.go`.
   Invented data only.
+- **Device pixels.** What stretches to a box (percentages, flex, a
+  viewBox) lands between a phone's device pixels and looks out of line:
+  straight-edged SVG shapes take `shape-rendering: crispEdges`, a gap
+  between drawn boxes is a border, and a badge with text centred in it
+  goes on its own layer (`app.css`, "Device pixels"; the tour checks the
+  first two).
 - **Looking at the UI.** `make qa` screenshots every page on the demo
   library (phone, dark Catalan, Catalan at 320px, desktop, and every
   name and title long at 320px, the signed-in user too) into `qa-shots/`; read the images to
