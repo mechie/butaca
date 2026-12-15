@@ -9,6 +9,9 @@ STATICCHECK = $(TOOL) staticcheck
 GOVULNCHECK = $(TOOL) govulncheck
 ACTIONLINT = $(TOOL) actionlint
 
+# JUNIT=<file> also writes the run as a JUnit report (CI's test analytics).
+GOTEST = $(if $(JUNIT),$(TOOL) gotestsum --format standard-quiet --junitfile $(JUNIT) --,go test)
+
 # Rules off: G101 takes "pass" (a viewing pass) for a password, G104 flags
 # deferred Closes and ResponseWriter writes, G304 any file opened by name
 # (here, the operator's flags; G703 still traces request paths). Any other
@@ -70,7 +73,7 @@ lint:
 	$(ACTIONLINT)
 
 test:
-	go test $(RACE) ./...
+	$(GOTEST) $(RACE) ./...
 
 vuln:
 	$(GOVULNCHECK) ./...
@@ -126,7 +129,7 @@ e2e-vuln:
 # -parallel 8: the tests spend much of their time waiting on Chrome and
 # the app, so twice as many as CI's cores keep them busy.
 e2e-test: chrome
-	cd e2e && go test -count=1 -parallel 8 ./...
+	cd e2e && $(GOTEST) -count=1 -parallel 8 ./...
 
 # The pinned Chrome the e2e tests use; does nothing once it's downloaded.
 chrome:

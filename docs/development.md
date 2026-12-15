@@ -1,7 +1,7 @@
 # Development
 
 You need the project's version of Go, `git` and `make`.
-The check tools (staticcheck, gosec, govulncheck, actionlint) are pinned in
+The check tools (staticcheck, gosec, govulncheck, actionlint, gotestsum) are pinned in
 `tools/go.mod` and built by `go tool` on first use, so there is nothing
 else to install.
 
