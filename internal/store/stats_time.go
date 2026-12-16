@@ -31,22 +31,6 @@ func (m MonthCounts) Busiest() int {
 	return best
 }
 
-// Quietest returns the month (1–12) with the fewest finished, the
-// earliest of a tie, among months up to last (12 for a past year): 0
-// when no finish has a month.
-func (m MonthCounts) Quietest(last int) int {
-	if m.Busiest() == 0 {
-		return 0
-	}
-	q := 1
-	for i := 1; i < min(last, 12); i++ {
-		if m.Totals[i] < m.Totals[q-1] {
-			q = i + 1
-		}
-	}
-	return q
-}
-
 // Dated is how many finishes have a month.
 func (m MonthCounts) Dated() int {
 	n := 0
@@ -59,6 +43,7 @@ func (m MonthCounts) Dated() int {
 // Months counts what was finished in year, month by month. An item
 // finished in two months counts in both; one finished with only the
 // year counts as undated unless it also has a dated finish that year.
+// A show counts by its seasons, as By type counts it.
 func (s *Store) Months(ctx context.Context, userID int64, year int) (MonthCounts, error) {
 	type finish struct {
 		month int
@@ -75,8 +60,19 @@ func (s *Store) Months(ctx context.Context, userID int64, year int) (MonthCounts
 	if err != nil {
 		return m, err
 	}
+	// A whole-show pass is left out where the show has a season's in the
+	// year, as By type counts it (countUnits).
+	withSeason := map[int64]bool{}
+	for _, f := range rows {
+		if f.u.season != 0 {
+			withSeason[f.u.entry] = true
+		}
+	}
 	byMonth := map[int]map[statUnit]bool{}
 	for _, f := range rows {
+		if f.u.season == 0 && withSeason[f.u.entry] {
+			continue
+		}
 		if byMonth[f.month] == nil {
 			byMonth[f.month] = map[statUnit]bool{}
 		}
@@ -180,7 +176,7 @@ func monday(t time.Time) time.Time {
 }
 
 // TypeAverage is a type's average score in a year beside its average
-// over all time, each over N items scored, to one decimal.
+// over all time, each over N items scored, to one decimal (Scores).
 type TypeAverage struct {
 	Type     string
 	Average  float64
@@ -189,55 +185,101 @@ type TypeAverage struct {
 	AllTimeN int
 }
 
-// ScoreAverages returns each type's average score in year (types scored
-// in it, most generous first), with its average over all time. Items
-// are as the score spread counts them: a work or a show's season, by
-// the mean of its scored passes in the year (over all time, its latest
-// score); board games by their entry's score.
-func (s *Store) ScoreAverages(ctx context.Context, userID int64, year int) ([]TypeAverage, error) {
-	type avg struct {
-		typ string
-		avg float64
-		n   int
-	}
-	scan := func(r scanner) (avg, error) {
-		var a avg
-		return a, r.Scan(&a.typ, &a.avg, &a.n)
-	}
-	const games = `SELECT w.type, e.score FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
-		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND e.score IS NOT NULL`
-	inYear, err := queryList(ctx, s.q(ctx), scan, `SELECT type, avg(score), count(*) FROM (
-		SELECT w.type, avg(p.score) AS score FROM v_passes p JOIN works w ON w.id = p.work_id
-		WHERE p.user_id = ?1 AND p.score IS NOT NULL
-		  AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
-		GROUP BY p.entry_id, p.season_work_id
-		UNION ALL
-		`+games+` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)
-	) GROUP BY type`, userID, year)
-	if err != nil {
-		return nil, err
-	}
-	ever, err := queryList(ctx, s.q(ctx), scan, `SELECT type, avg(score), count(*) FROM (
-		SELECT w.type, i.score FROM v_item_score i JOIN library_entries e ON e.id = i.entry_id
+// Scores is how a year's (or all time's) items were scored: the spread
+// (Spread[n-1] items scored n, each item's score rounded), how many were
+// scored, their average to one decimal, and each type's average beside
+// its average over all time (types scored, most generous first).
+type Scores struct {
+	Spread  [10]int
+	Scored  int
+	Average float64
+	Types   []TypeAverage
+}
+
+// itemScore is a scored item's type and score.
+type itemScore struct {
+	typ   string
+	score float64
+}
+
+// itemScores returns every scored item: a work or a show's season,
+// scored by its latest scored pass; board games by their entry's score.
+// In a year (0 = ever), an item is scored by the mean of its scored
+// passes in that year, as the year's lists score entries (v_year_score).
+func (s *Store) itemScores(ctx context.Context, userID int64, year int) ([]itemScore, error) {
+	items := `SELECT w.type, i.score FROM v_item_score i JOIN library_entries e ON e.id = i.entry_id
 		JOIN works w ON w.id = e.work_id
-		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND e.score IS NULL
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND e.score IS NULL`
+	games, args := ``, []any{userID}
+	if year != 0 {
+		args = append(args, year)
+		items = `SELECT w.type, avg(p.score) FROM v_passes p JOIN works w ON w.id = p.work_id
+		JOIN library_entries e ON e.id = p.entry_id AND e.score IS NULL
+		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
+		GROUP BY p.entry_id, p.season_work_id`
+		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
+	}
+	return queryList(ctx, s.q(ctx), func(r scanner) (itemScore, error) {
+		var i itemScore
+		return i, r.Scan(&i.typ, &i.score)
+	}, items+`
 		UNION ALL
-		`+games+`
-	) GROUP BY type`, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]TypeAverage, 0, len(inYear))
-	for _, a := range inYear {
-		t := TypeAverage{Type: a.typ, Average: oneDecimal(a.avg), N: a.n}
-		for _, e := range ever {
-			if e.typ == a.typ {
-				t.AllTime, t.AllTimeN = oneDecimal(e.avg), e.n
-			}
+		SELECT w.type, e.score FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND e.score IS NOT NULL`+games, args...)
+}
+
+// spread counts items by their rounded score, and averages them.
+func spread(items []itemScore) Scores {
+	var out Scores
+	total := 0.0
+	for _, i := range items {
+		if r := int(math.Round(i.score)); r >= 1 && r <= 10 {
+			out.Spread[r-1]++
+			out.Scored++
+			total += i.score
 		}
-		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b TypeAverage) int {
+	if out.Scored > 0 {
+		out.Average = oneDecimal(total / float64(out.Scored))
+	}
+	return out
+}
+
+// typeMeans averages scores per type: sums and counts by type.
+func typeMeans(items []itemScore) (sum map[string]float64, n map[string]int) {
+	sum, n = map[string]float64{}, map[string]int{}
+	for _, i := range items {
+		sum[i.typ] += i.score
+		n[i.typ]++
+	}
+	return sum, n
+}
+
+// Scores reads how the user's items were scored in year (0 = ever); in
+// a year, each type's average over all time goes beside its year's.
+func (s *Store) Scores(ctx context.Context, userID int64, year int) (Scores, error) {
+	items, err := s.itemScores(ctx, userID, year)
+	if err != nil {
+		return Scores{}, err
+	}
+	out := spread(items)
+	if year == 0 {
+		return out, nil
+	}
+	ever, err := s.itemScores(ctx, userID, 0)
+	if err != nil {
+		return out, err
+	}
+	sum, n := typeMeans(items)
+	everSum, everN := typeMeans(ever)
+	for typ, k := range n {
+		t := TypeAverage{Type: typ, Average: oneDecimal(sum[typ] / float64(k)), N: k}
+		if m := everN[typ]; m > 0 { //nomutant:conditionals-boundary every item scored in a year is scored ever
+			t.AllTime, t.AllTimeN = oneDecimal(everSum[typ]/float64(m)), m
+		}
+		out.Types = append(out.Types, t)
+	}
+	slices.SortFunc(out.Types, func(a, b TypeAverage) int {
 		return cmp.Or(cmp.Compare(b.Average, a.Average), cmp.Compare(slices.Index(WorkTypes, a.Type), slices.Index(WorkTypes, b.Type)))
 	})
 	return out, nil
@@ -247,22 +289,35 @@ func oneDecimal(f float64) float64 { return math.Round(10*f) / 10 }
 
 // Pages is what was read in books finished: their page counts summed
 // over done passes (a reread counts again), and how many of those
-// passes had a count (Counted) of how many there were (Books).
+// passes had a count (Counted) of how many there were (Books). A book
+// listened to (format audio) isn't read: its passes count instead in
+// Listened, the minutes of the hours logged on them, Timed of
+// Audiobooks having hours.
 type Pages struct {
-	Pages   int
-	Counted int
-	Books   int
+	Pages      int
+	Counted    int
+	Books      int
+	Listened   int
+	Timed      int
+	Audiobooks int
 }
 
-// Pages sums the pages of books finished in year, or ever (year 0).
-// Page counts are Hardcover's, read from the work's snapshot.
+// Pages sums the pages of books finished in year, or ever (year 0), and
+// the time spent listening to audiobooks finished. Page counts are
+// Hardcover's, read from the work's snapshot; listening time is what
+// the user logged on each pass.
 func (s *Store) Pages(ctx context.Context, userID int64, year int) (Pages, error) {
 	var p Pages
-	err := s.q(ctx).QueryRowContext(ctx, `SELECT coalesce(sum(n), 0), count(n), count(*) FROM (
-		SELECT CASE WHEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
-			THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n
+	var listened float64
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT coalesce(sum(n), 0), count(n), count(*) - count(audio),
+			coalesce(sum(h), 0), count(h), count(audio) FROM (
+		SELECT CASE WHEN p.format IS NOT 'audio' AND CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
+				THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n,
+			CASE WHEN p.format IS 'audio' THEN 1 END AS audio,
+			CASE WHEN p.format IS 'audio' AND p.hours > 0 THEN p.hours END AS h
 		FROM v_passes p JOIN works w ON w.id = p.work_id
 		WHERE p.user_id = ?1 AND p.status = 'done' AND w.type = 'book' AND (?2 = 0 OR p.finished_year = ?2))`,
-		userID, year).Scan(&p.Pages, &p.Counted, &p.Books)
+		userID, year).Scan(&p.Pages, &p.Counted, &p.Books, &listened, &p.Timed, &p.Audiobooks)
+	p.Listened = int(math.Round(listened * 60))
 	return p, err
 }

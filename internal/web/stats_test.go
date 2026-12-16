@@ -135,7 +135,9 @@ func TestStatsTime(t *testing.T) {
 	c.post(salt+"/log", form("status", "done", "finished_y", "2026"))
 	tide := c.post("/add", form("type", "book", "title", "Night Tide", "then", "none"))
 	c.post(tide+"/log", form("status", "done", "finished_y", "2026", "finished_m", "5"))
-	if _, err := d.ExecContext(t.Context(), `UPDATE works SET metadata = json('{"books":[{"pages":320}]}') WHERE title = 'Salt Roads'`); err != nil {
+	deep := c.post("/add", form("type", "book", "title", "Deep Current", "then", "none"))
+	c.post(deep+"/log", form("status", "done", "finished_y", "2026", "finished_m", "7", "format", "audio", "hours", "7.5"))
+	if _, err := d.ExecContext(t.Context(), `UPDATE works SET metadata = json('{"books":[{"pages":320}]}') WHERE title IN ('Salt Roads', 'Deep Current')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,9 +149,11 @@ func TestStatsTime(t *testing.T) {
 	// Movies: 7, 8, 9 this year; with 2025's 5, 7.25 over all time.
 	contains(t, "scores by type", review, `data-hook="type-scores"`, "Movies", "3 scored · all time 7.3")
 	contains(t, "pages", review, "<strong>320</strong><span>Pages read</span>", "from 1 of 2 books")
+	// Deep Current was listened to: its time, not its pages.
+	contains(t, "listened", review, "<strong>8h</strong><span>Audiobook time</span>")
 	lacks(t, "scores by type", review, "Books 0")
 	all := c.get("/stats/all")
-	contains(t, "all time pages", all, "<strong>320</strong><span>Pages read</span>", "from 1 of 2 books")
+	contains(t, "all time pages", all, "<strong>320</strong><span>Pages read</span>", "from 1 of 2 books", "<strong>8h</strong><span>Audiobook time</span>")
 	lacks(t, "all time watched", all, "Watched") // custom films have no runtime
 
 	// A run reaching this week (testNow is Saturday 24 Oct) is still going,
@@ -172,6 +176,10 @@ func TestStatsTime(t *testing.T) {
 	other := robin.get("/stats/2026")
 	contains(t, "other user", other, "Busiest month: March, with 1 title finished")
 	lacks(t, "other user", other, "Longest streak", "Pages read", "Plus ", "Film A")
+	// A year with no month dated says so without "Plus".
+	e = robin.post("/add", form("type", "movie", "title", "Year Film", "then", "none"))
+	robin.post(e+"/log", form("status", "done", "finished_y", "2024"))
+	contains(t, "only undated", robin.get("/stats/2024"), "1 title finished in 2024, with no month.")
 }
 
 // The month chart's columns: 25 apart from 2.5, 20 wide, the busiest 80

@@ -280,6 +280,8 @@ func (sd *seeder) anime() {
 	film, _ := sd.catalog(courier[3].film(), false)
 	sd.pass(film, store.PassInput{Status: "done", Started: sd.day(420), Finished: sd.day(420), Score: 8, Format: "cinema",
 		Companions: []string{"Jordan", "Sam"}})
+	// Seen again this year, when exactly not noted: the year's undated finish.
+	sd.pass(film, store.PassInput{Status: "done", Finished: sd.year(0)})
 	show, _ := sd.catalog(courier[0].anime(), false)
 	if sd.err != nil {
 		return

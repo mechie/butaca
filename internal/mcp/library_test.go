@@ -205,11 +205,16 @@ func TestYearSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantLines(t, call(t, l, "year_summary", `{"year":2024,"type":"show"}`, false), "watched show: 2 episodes (done passes of known length)")
-	// Pages read: Hardcover's page counts, on the books' done passes.
+	// Pages read: Hardcover's page counts, on the books' done passes but
+	// not their audiobooks.
 	if _, err := rw.Exec(`UPDATE works SET metadata = json('{"books":[{"pages":280}]}') WHERE title = 'Salt and Static'`); err != nil {
 		t.Fatal(err)
 	}
-	wantLines(t, call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false), "read book: 280 pages (1 of 1 done passes have a page count)")
+	wantLines(t, call(t, l, "year_summary", `{"year":2026,"type":"book"}`, false), "read book: 280 pages (1 of 1 done passes have a page count)")
+	// Its 2024 pass was listened to: no pages.
+	if got := call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false); strings.Contains(got, "read book") {
+		t.Errorf("pages read on an audiobook: %s", got)
+	}
 	if got := call(t, l, "year_summary", `{"year":2024,"type":"movie"}`, false); strings.Contains(got, "read book") {
 		t.Errorf("pages read on movies: %s", got)
 	}

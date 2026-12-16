@@ -29,7 +29,7 @@
   <p class="meta" data-hook="busiest">{{tn "stats.busiest" (index $m.Totals (sub $d.Busiest 1)) (t (printf "month.long.%d" $d.Busiest))}}</p>
   {{- end}}
   {{- with $m.Undated}}
-  <p class="meta" data-hook="undated">{{tn "stats.undated" . $y}}</p>
+  <p class="meta" data-hook="undated">{{if $m.Dated}}{{tn "stats.undated" . $y}}{{else}}{{tn "stats.undated_only" . $y}}{{end}}</p>
   {{- end}}
 </section>
 {{end}}
@@ -109,10 +109,14 @@
     {{- $from := ""}}{{if lt $pg.Counted $pg.Books}}{{$from = t "stats.pages_from" $pg.Counted $pg.Books}}{{end}}
     {{template "stat_tile" (dict "Value" $pg.Pages "Label" (t "stats.tile.pages") "Meta" $from)}}
     {{- end}}
+    {{- if $pg.Listened}}
+    {{- $from := ""}}{{if lt $pg.Timed $pg.Audiobooks}}{{$from = t "stats.listened_from" $pg.Timed $pg.Audiobooks}}{{end}}
+    {{template "stat_tile" (dict "Value" (hours $pg.Listened) "Label" (t "stats.tile.listened") "Meta" $from)}}
+    {{- end}}
     {{- with $d.Streak}}{{if .Weeks}}
     {{- $from := t (printf "month.of.%d" .FromM)}}
     {{- $span := t "stats.streak_span" $from .FromD (t (printf "month.of.%d" .ToM)) .ToD}}{{if .Going}}{{$span = t "stats.streak_going" $from .FromD}}{{end}}
-    {{template "stat_tile" (dict "Value" (tn "stats.weeks" .Weeks) "Label" (t "stats.tile.streak") "Meta" $span)}}
+    {{template "stat_tile" (dict "Value" (tn "stats.weeks" .Weeks) "Label" (t "stats.tile.streak") "Meta" $span "Class" "words")}}
     {{- end}}{{end}}
     {{- if $d.Games.Plays}}
     {{template "stat_tile" (dict "Value" $d.Games.Plays "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}

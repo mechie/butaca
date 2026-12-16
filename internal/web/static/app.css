@@ -1402,14 +1402,18 @@ svg.spread .value { font-weight: 700; }
 svg.spread .hit { fill: transparent; }
 svg.spread a:focus-visible .fill { stroke: var(--fg); stroke-width: 2px; }
 .stats .tiles { margin: var(--s-4) 0; }
-/* All time's tiles: wide enough for a span of years ("2018–2026"). */
-.stats > .tiles { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+/* All time's tiles: two across at least, else as wide as a span of
+   years ("2018–2026") needs. */
+.stats > .tiles { grid-template-columns: repeat(auto-fit, minmax(min(10rem, calc(50% - 0.25rem)), 1fr)); }
 /* A year's numbers go two by two; an odd last one takes the whole row,
    its number beside its label. */
 #numbers .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #numbers .tiles li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 #numbers .tiles li:last-child:nth-child(odd):not(:has(> a)), #numbers .tiles li:last-child:nth-child(odd) > a { display: flex; align-items: baseline; gap: var(--s-3); }
 .stats .tiles strong { font-size: clamp(1.25rem, 6.4vw, 1.625rem); white-space: nowrap; }
+/* A value in words ("12 setmanes", a span of years) breaks between them
+   rather than past its tile. */
+.stats .tiles strong.words { white-space: normal; text-wrap: balance; }
 .stats .tiles li span { display: block; margin-top: 2px; line-height: 1.3; color: var(--muted); font-size: 0.85rem; }
 .stats .tiles li span.tile-meta { font-size: 0.78rem; }
 .stats .tiles li:has(> a) { padding: 0; }

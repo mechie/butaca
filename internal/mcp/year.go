@@ -83,12 +83,15 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 	if err != nil {
 		return "", err
 	}
-	// Page counts are Hardcover's, read at query time, as Stats reads them.
+	// Page counts are Hardcover's, read at query time, as Stats reads them
+	// (store.Pages): only positive counts, and no audiobooks.
 	read, err := scan[struct{ Pages, Counted, Books string }](ctx, l.DB, `
 		SELECT sum(n) AS pages, count(n) AS counted, count(*) AS books FROM (
-		  SELECT nullif(CAST(w.metadata ->> '$.books[0].pages' AS INTEGER), 0) AS n
+		  SELECT CASE WHEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
+		    THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n
 		  FROM v_passes p JOIN works w ON w.id = p.work_id
-		  WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND w.type = 'book' AND ?3 IN ('', 'book'))
+		  WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND w.type = 'book' AND p.format IS NOT 'audio'
+		    AND ?3 IN ('', 'book'))
 		HAVING count(n) > 0`, l.User.ID, a.Year, a.Type)
 	if err != nil {
 		return "", err

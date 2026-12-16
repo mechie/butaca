@@ -64,14 +64,16 @@ func TestMonths(t *testing.T) {
 	if m.Undated != 1 || m.Dated() != 4 || m.Busiest() != 3 {
 		t.Errorf("undated %d, dated %d, busiest %d", m.Undated, m.Dated(), m.Busiest())
 	}
-	if q := m.Quietest(12); q != 1 {
-		t.Errorf("quietest %d", q)
-	}
-	if q := (MonthCounts{Totals: [12]int{3, 1, 0, 2}}).Quietest(2); q != 2 {
-		t.Errorf("quietest up to February %d", q)
+	// A whole-show pass with only the year adds nothing to the undated:
+	// the show counts by its seasons, as By type counts it.
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO passes (id, entry_id, season_work_id, status, started, finished)
+		VALUES (12, 2, NULL, 'done', '2026', '2026'), (13, 2, NULL, 'done', '2026-08-01', '2026-08-01')`)
+	check(t, err)
+	if m := must[MonthCounts](t)(s.Months(t.Context(), 1, 2026)); m.Undated != 1 || m.Totals[7] != 0 {
+		t.Errorf("with whole-show passes: undated %d, August %d", m.Undated, m.Totals[7])
 	}
 	empty := must[MonthCounts](t)(s.Months(t.Context(), 1, 1999))
-	if empty.Busiest() != 0 || empty.Quietest(12) != 0 || empty.Undated != 0 {
+	if empty.Busiest() != 0 || empty.Undated != 0 {
 		t.Errorf("empty year %+v", empty)
 	}
 	if o := must[MonthCounts](t)(s.Months(t.Context(), 2, 2026)); o.Dated() != 1 || o.Totals[6] != 1 {
@@ -125,10 +127,14 @@ func TestStreakCutsAtNewYear(t *testing.T) {
 	}
 }
 
-func TestScoreAverages(t *testing.T) {
+func TestScores(t *testing.T) {
 	t.Parallel()
 	s := timeStore(t)
-	got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 1, 2026))
+	sc := must[Scores](t)(s.Scores(t.Context(), 1, 2026))
+	if want := [10]int{2: 1, 4: 1, 6: 2, 8: 3}; sc.Spread != want || sc.Scored != 7 || sc.Average != 7 {
+		t.Errorf("spread %v, %d scored, average %v", sc.Spread, sc.Scored, sc.Average)
+	}
+	got := sc.Types
 	// Board games 9 (the entry's), shows (7+9)/2, movies (6+8)/2 for the
 	// year and Northbound's latest (8) ever, books 9 and 5, games 3.
 	want := []TypeAverage{
@@ -147,11 +153,32 @@ func TestScoreAverages(t *testing.T) {
 		}
 	}
 	// 2025: Harbor Lights through its December play, Northbound's 2025 pass.
-	if got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 1, 2025)); len(got) != 2 || got[1].Average != 4 || got[1].AllTime != 8 {
+	if got := must[Scores](t)(s.Scores(t.Context(), 1, 2025)).Types; len(got) != 2 || got[1].Average != 4 || got[1].AllTime != 8 {
 		t.Errorf("2025 %+v", got)
 	}
-	if got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 2, 2026)); len(got) != 1 || got[0].Average != 2 {
+	if got := must[Scores](t)(s.Scores(t.Context(), 2, 2026)); len(got.Types) != 1 || got.Types[0].Average != 2 || got.Scored != 1 {
 		t.Errorf("other user %+v", got)
+	}
+	if got := must[Scores](t)(s.Scores(t.Context(), 1, 0)); got.Types != nil || got.Scored != 7 {
+		t.Errorf("ever %+v", got)
+	}
+	// A board game is scored on its entry, never by a pass's score.
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO passes (id, entry_id, status, started, finished, score) VALUES (14, 8, 'done', '2026-05', '2026-05', 2)`)
+	check(t, err)
+	if got := must[Scores](t)(s.Scores(t.Context(), 1, 2026)); got.Scored != 7 || got.Types[0] != want[0] {
+		t.Errorf("with a board game's pass scored %+v", got)
+	}
+}
+
+// Scores out of 1 to 10 once rounded aren't counted; none, no average.
+func TestSpread(t *testing.T) {
+	t.Parallel()
+	sc := spread([]itemScore{{score: 0.4}, {score: 1}, {score: 10.4}, {score: 10.5}})
+	if sc.Spread != [10]int{0: 1, 9: 1} || sc.Scored != 2 || sc.Average != 5.7 {
+		t.Errorf("got %+v", sc)
+	}
+	if sc := spread(nil); sc.Scored != 0 || sc.Average != 0 {
+		t.Errorf("none: %+v", sc)
 	}
 }
 
@@ -164,6 +191,14 @@ func TestPages(t *testing.T) {
 	}
 	if got := must[Pages](t)(s.Pages(t.Context(), 1, 0)); got != (Pages{Pages: 640, Counted: 2, Books: 3}) {
 		t.Errorf("ever %+v", got)
+	}
+	// Listened to, Salt and Static isn't read again: its hours count as
+	// time listened, and The Long Orbit's audiobook has none logged.
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO passes (id, entry_id, status, started, finished, format, hours)
+		VALUES (12, 5, 'done', '2026-09-01', '2026-09-02', 'audio', 9.5), (13, 6, 'done', '2026-10', '2026-10', 'audio', NULL)`)
+	check(t, err)
+	if got := must[Pages](t)(s.Pages(t.Context(), 1, 2026)); got != (Pages{Pages: 640, Counted: 2, Books: 3, Listened: 570, Timed: 1, Audiobooks: 2}) {
+		t.Errorf("with audiobooks: %+v", got)
 	}
 	if got := must[Pages](t)(s.Pages(t.Context(), 1, 2025)); got != (Pages{}) {
 		t.Errorf("2025 %+v", got)

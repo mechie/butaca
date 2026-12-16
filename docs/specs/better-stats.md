@@ -26,8 +26,10 @@ words under it.
   activity (starts, sightings, plays) has no single month to land in, and
   passes' finish dates are the dates people log.
 - **Undated finishes are said**, not hidden: "Plus 9 finished in 2026
-  with no month". The chart shows only when at least one finish has a
-  month.
+  with no month", or "9 finished in 2026, none with a month" with no
+  chart. The chart shows only when at least one finish has a month. A
+  show counts by its seasons, as By type counts it: a pass of the whole
+  show adds nothing in a year one of its seasons was finished.
 - **No links on the columns**: Library has no month filter, and the
   rule is to link only what Library can filter.
 - This year's months to come show as empty columns, so the chart keeps
@@ -70,10 +72,17 @@ count runtimes again.
 - **Coverage is said when partial** ("from 4 of 9 books"), unlike
   runtimes: page counts come from one provider, so a bare total could
   stand for a third of what was read.
+- **Audiobooks aren't read**: a pass with format audio adds no pages and
+  isn't one of the books. Its logged hours count instead toward
+  "Audiobook time" ("from 2 of 3 audiobooks" when some have none).
+  Butaca keeps no provider's audiobook length (Hardcover has one on its
+  editions; fetching it is a provider change), so only logged hours
+  count.
 
 ### All time
 
-The tiles gain "Watched" and "Pages read" over all time, when known.
+The tiles gain "Watched", "Pages read" and "Audiobook time" over all
+time, when known.
 
 ### Assistants
 

@@ -41,7 +41,7 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
   and game activity is synced daily from your Steam library.
 - **Stats**: a review of each year (what you finished by type and by month, the best of it,
-  who you watched with, how you score, time watched, pages read, your longest streak)
+  who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
   and of all time.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).

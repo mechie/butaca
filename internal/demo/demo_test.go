@@ -234,9 +234,14 @@ var features = []struct{ name, query string }{
 		WHERE w.type = 'book' AND p.status = 'done' AND p.finished_year = 2026 AND CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0`},
 	{"a book finished this year with no page count (pages read is partial)", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id
 		WHERE w.type = 'book' AND p.status = 'done' AND p.finished_year = 2026 AND w.metadata ->> '$.books[0].pages' IS NULL`},
+	{"an audiobook finished this year with hours logged (audiobook time, not pages)", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id
+		WHERE w.type = 'book' AND p.status = 'done' AND p.finished_year = 2026 AND p.format = 'audio' AND p.hours > 0`},
 	{"a Hardcover book with no page count, sent as null", `SELECT count(*) FROM works
 		WHERE external_ids ->> '$.hardcover' IS NOT NULL AND json_type(metadata, '$.books[0].pages') = 'null'`},
 	{"a finish with only a year (a review's undated finishes)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND length(finished) = 4`},
+	{"a title finished this year with only the year (this year's undated line)", `SELECT count(*) FROM v_passes p
+		WHERE p.status = 'done' AND p.finished = '2026' AND NOT EXISTS (SELECT 1 FROM v_passes q
+			WHERE q.entry_id = p.entry_id AND q.status = 'done' AND q.finished_year = 2026 AND length(q.finished) > 4)`},
 	{"a type with three items scored this year (scores by type)", `SELECT count(*) FROM (SELECT w.type FROM v_passes p JOIN works w ON w.id = p.work_id
 		WHERE p.score IS NOT NULL AND p.finished_year = 2026 GROUP BY w.type HAVING count(DISTINCT p.entry_id) >= 3)`},
 	{"days logged in weeks in a row this year (the longest streak)", `WITH d AS (SELECT DISTINCT date(x, '-6 days', 'weekday 1') AS wk FROM (

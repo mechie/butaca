@@ -389,7 +389,7 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	spread, spreadN, err := s.store.ScoreSpread(ctx, u, year)
+	scores, err := s.store.Scores(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -400,11 +400,6 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	streak, err := s.store.Streak(ctx, u, year)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	averages, err := s.store.ScoreAverages(ctx, u, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -442,9 +437,9 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		Games: games, GamesTop: gamesTop,
 		Won: games.Competitive.Wins + games.Coop.Wins, Decided: games.Competitive.Decided + games.Coop.Decided,
 		Finished: finished, Scored: scored,
-		Spread: spreadColumns(spread), SpreadN: spreadN, MinSpread: minSpreadScores,
+		Spread: spreadColumns(scores.Spread), SpreadN: scores.Scored, MinSpread: minSpreadScores,
 		Watched: watched,
 		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
-		Streak: newStreakView(streak, now), TypeScores: typeScores(averages), Pages: pages,
+		Streak: newStreakView(streak, now), TypeScores: typeScores(scores.Types), Pages: pages,
 	})
 }
