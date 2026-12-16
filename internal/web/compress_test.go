@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -438,4 +439,59 @@ func TestStaticGzipFloor(t *testing.T) {
 			t.Errorf("%s: Content-Encoding %q, want %q", path, got, want)
 		}
 	}
+}
+
+// noise is n bytes gzip can't shrink.
+func noise(n int) []byte {
+	var b []byte
+	sum := sha256.Sum256(nil)
+	for len(b) < n {
+		sum = sha256.Sum256(sum[:])
+		b = append(b, sum[:]...)
+	}
+	return b[:n]
+}
+
+// Behind compress, a static file is left as staticFiles sends it: one
+// Vary, and a text file gzip doesn't shrink goes plain with its strong
+// ETag.
+func TestStaticBehindCompress(t *testing.T) {
+	t.Parallel()
+	css := strings.Repeat(".row { color: red; }\n", 200)
+	h := compress(staticFiles(fstest.MapFS{"app.css": {Data: []byte(css)}, "noise.txt": {Data: noise(4 * minCompress)}}))
+	get := func(path string, hdr ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for _, hdr := range [][]string{fromApp, {"Sec-Fetch-Site", "same-origin"}} {
+		w := get("/app.css", hdr...)
+		if vary := w.Result().Header.Values("Vary"); len(vary) != 1 || vary[0] != "Accept-Encoding" {
+			t.Errorf("app.css %v: Vary %q", hdr, vary)
+		}
+	}
+	w := get("/noise.txt", fromApp...)
+	if sent := w.Result().Header; sent.Get("Content-Encoding") != "" || !strings.HasPrefix(sent.Get("ETag"), `"`) ||
+		sent.Get("Vary") != "" || !bytes.Equal(w.Body.Bytes(), noise(4*minCompress)) {
+		t.Errorf("noise.txt: %v", sent)
+	}
+}
+
+type wrapped struct{ http.ResponseWriter }
+
+func (w wrapped) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func TestLeaveEncoding(t *testing.T) {
+	t.Parallel()
+	c := &compressWriter{ResponseWriter: httptest.NewRecorder()}
+	leaveEncoding(wrapped{wrapped{c}})
+	if !c.own {
+		t.Error("compressWriter under two wrappers not found")
+	}
+	leaveEncoding(httptest.NewRecorder()) // nothing to find
+	leaveEncoding(wrapped{nil})
 }

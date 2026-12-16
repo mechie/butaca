@@ -103,8 +103,9 @@ func sameOriginRequest(r *http.Request) bool {
 // compress gzips text responses (pages, the JSON export) of minCompress
 // bytes or more, when the client takes gzip and
 // the request comes from the app itself (sameOriginRequest). It leaves
-// alone responses that set their own Content-Encoding (static files are
-// compressed once, by staticFiles), partial content and Range requests,
+// alone responses that set their own Content-Encoding or call
+// leaveEncoding (static files are compressed once, by staticFiles),
+// partial content and Range requests,
 // and bodiless statuses. A strong ETag on a compressed response turns
 // weak, since the bytes differ from the uncompressed ones.
 func compress(next http.Handler) http.Handler {
@@ -124,6 +125,7 @@ var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
 type compressWriter struct {
 	http.ResponseWriter
 	on      bool // the request may get a compressed response
+	own     bool // the handler picks the encoding itself (leaveEncoding)
 	status  int  // the handler's status, held until the body decides
 	decided bool // the header has gone out, plain or compressed
 	held    bool // compressible: the body is buffered in buf
@@ -132,6 +134,22 @@ type compressWriter struct {
 }
 
 func (c *compressWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+// leaveEncoding tells compress, if it's behind w, that the handler
+// encodes its body and says how it varies itself.
+func leaveEncoding(w http.ResponseWriter) {
+	for w != nil {
+		if c, ok := w.(*compressWriter); ok {
+			c.own = true
+			return
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = u.Unwrap()
+	}
+}
 
 func (c *compressWriter) WriteHeader(code int) {
 	if c.decided || c.status != 0 {
@@ -148,6 +166,9 @@ func (c *compressWriter) WriteHeader(code int) {
 // compressed; first is the body's first bytes, to sniff a missing
 // Content-Type as net/http would.
 func (c *compressWriter) eligible(first []byte) bool {
+	if c.own {
+		return false
+	}
 	h := c.Header()
 	if h.Get("Content-Type") == "" && len(first) > 0 && h.Get("Content-Encoding") == "" {
 		h.Set("Content-Type", http.DetectContentType(first))
@@ -280,7 +301,8 @@ func (f *staticFile) gzipped() []byte {
 // take it, each compressed once and kept. Each encoding has its own
 // strong ETag (the plain one's hash, then "-gzip"), so a stale copy is
 // a 304 rather than the whole file; http.ServeContent answers Range and
-// conditional requests over the bytes sent. Directories aren't listed.
+// conditional requests over the bytes sent. A file gzip doesn't shrink
+// always goes plain. Directories aren't listed.
 func staticFiles(fsys fs.FS) http.Handler {
 	files := map[string]*staticFile{}
 	fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
@@ -305,6 +327,7 @@ func staticFiles(fsys fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		leaveEncoding(w)
 		h := w.Header()
 		h.Set("Content-Type", f.ctype)
 		body, etag := f.plain, f.etag
