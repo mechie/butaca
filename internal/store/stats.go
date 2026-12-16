@@ -237,38 +237,12 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	return rows, nil
 }
 
-// ScoreSpread counts the user's scores: Counts[n-1] items scored n. An
-// item is a work or a show's season, scored by its latest scored pass;
-// board games by their entry's score. In a year (0 = ever), an item is
-// scored by the mean of its scored passes in that year, rounded, as the
-// year's lists score entries (v_year_score).
+// ScoreSpread counts the user's scores: counts[n-1] items scored n, as
+// Scores spreads them.
 func (s *Store) ScoreSpread(ctx context.Context, userID int64, year int) (counts [10]int, total int, err error) {
-	items := `SELECT i.score FROM v_item_score i JOIN library_entries e ON e.id = i.entry_id
-		WHERE e.user_id = ?1 AND e.score IS NULL`
-	games, args := ``, []any{userID}
-	if year != 0 {
-		args = append(args, year)
-		items = `SELECT round(avg(p.score)) AS score FROM v_passes p
-		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
-		GROUP BY p.entry_id, p.season_work_id`
-		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
-	}
-	type bin struct{ score, n int }
-	bins, err := queryList(ctx, s.q(ctx), func(r scanner) (bin, error) {
-		var b bin
-		return b, r.Scan(&b.score, &b.n)
-	}, `SELECT CAST(score AS INTEGER), count(*) FROM (
-		`+items+`
-		UNION ALL
-		SELECT e.score FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
-		WHERE e.user_id = ?1 AND e.deleted_at IS NULL`+games+`
-	) WHERE score BETWEEN 1 AND 10
-	GROUP BY 1`, args...)
-	for _, b := range bins {
-		counts[b.score-1] = b.n
-		total += b.n
-	}
-	return counts, total, err
+	items, err := s.itemScores(ctx, userID, year)
+	sc := spread(items)
+	return sc.Spread, sc.Scored, err
 }
 
 // BacklogCounts returns the backlog's size per type. The backlog holds

@@ -48,6 +48,11 @@ func TestStats(t *testing.T) {
 		t.Error("an unscored movie is among the year's best")
 	}
 	s.wantContains("#numbers", "Won, 1 of 1")
+	// Month by month: the movie, finished in June, is the only finish.
+	if s.count(`#months svg.months[role=img]`) != 1 {
+		t.Error("no month chart")
+	}
+	s.wantContains("#months [data-hook=busiest]", "June, with 1 title finished")
 	people := `#people a[href^="/library?companion="]`
 	if got := s.texts(people); !slices.Equal(got, []string{"Jordan", "Sam"}) {
 		t.Errorf("people: %q", got)

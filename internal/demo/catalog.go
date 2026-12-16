@@ -183,6 +183,7 @@ type hardcoverBook struct {
 	Title       string
 	Slug        string
 	Released    string // YYYY-MM-DD
+	Pages       int    // 0: Hardcover has no count (null)
 	Description string
 	Authors     []string
 	Translator  string // a contribution that isn't the author's
@@ -212,6 +213,11 @@ func (b hardcoverBook) work() catalogWork {
 	}
 	book["book_series"] = series
 	book["release_year"], _ = strconv.Atoi(b.Released[:4])
+	if b.Pages > 0 {
+		book["pages"] = b.Pages
+	} else {
+		book["pages"] = nil
+	}
 	w := provider.Work{
 		Candidate: provider.Candidate{Source: "hardcover", ID: strconv.Itoa(b.ID), Type: "book", Title: b.Title,
 			ReleaseDate: provider.Date(b.Released), Overview: b.Description},
