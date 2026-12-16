@@ -218,6 +218,10 @@ counts again when either moves.
   idle server writes nothing. A version kept by triggers on just the
   tables the counts read would skip those, for a migration and a test
   that no table is missed.
+- **Requests take turns on the watcher's one connection.** One that gives
+  up while waiting leaves the line and counts without it; one whose turn
+  came finishes, since cutting it short would close the connection and
+  drop every kept count.
 
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table

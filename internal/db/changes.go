@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"sync"
 	"time"
 
 	"github.com/ncruces/go-sqlite3/driver"
@@ -17,12 +16,13 @@ import (
 // the asking one commits; this one never writes, so every commit counts.
 type Changes struct {
 	db   *sql.DB
-	mu   sync.Mutex
+	turn chan struct{} // holds one token while a Version or Close runs
 	conn *sql.Conn
 	n    int64 // connections taken so far
 }
 
-// versionTimeout bounds one Version, past the connection's busy_timeout.
+// versionTimeout bounds one Version's wait for its turn, and then its
+// query, past the connection's busy_timeout.
 const versionTimeout = 10 * time.Second
 
 // Version is the state of the database as Changes last saw it. Two
@@ -39,7 +39,7 @@ func WatchChanges(ctx context.Context, path string) (*Changes, error) {
 		return nil, err
 	}
 	d.SetMaxOpenConns(1)
-	c := &Changes{db: d}
+	c := &Changes{db: d, turn: make(chan struct{}, 1)}
 	if _, err := c.Version(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -52,13 +52,17 @@ func WatchChanges(ctx context.Context, path string) (*Changes, error) {
 // It errs if the database can't be asked, and the next call starts over
 // on a new connection, whose Versions differ from the old one's.
 func (c *Changes) Version(ctx context.Context) (Version, error) {
-	// The connection serves every request, so one request giving up must
-	// not close it (and with it every kept count); a stuck database still
-	// gives up.
+	// Requests take turns on the one connection. One that gives up while
+	// waiting leaves the line (and counts without it); one whose turn
+	// came is not cut short: the connection serves every request, so one
+	// request giving up must not close it (and with it every kept count),
+	// though a stuck database still gives up.
+	if err := c.wait(ctx); err != nil {
+		return Version{}, err
+	}
+	defer func() { <-c.turn }()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionTimeout)
 	defer cancel()
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.conn == nil {
 		conn, err := c.db.Conn(ctx)
 		if err != nil {
@@ -76,10 +80,29 @@ func (c *Changes) Version(ctx context.Context) (Version, error) {
 	return v, nil
 }
 
+// wait takes the turn: at once if it's free, even for a request that has
+// given up, else when it frees, unless the request gives up or waits
+// versionTimeout first.
+func (c *Changes) wait(ctx context.Context) error {
+	select {
+	case c.turn <- struct{}{}:
+		return nil
+	default:
+	}
+	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	select {
+	case c.turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // Close closes the connection.
 func (c *Changes) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.turn <- struct{}{}
+	defer func() { <-c.turn }()
 	if c.conn != nil {
 		c.conn.Close()
 		c.conn = nil
