@@ -181,6 +181,24 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 		}
 	}
 
+	// The history page offers Undo on a change just when undoing it
+	// would work (Superseded), tried in a transaction rolled back.
+	for _, e := range entries {
+		for _, c := range must[[]Change](t)(s.History(ctx, u, e)) {
+			if !c.Undoable {
+				continue
+			}
+			tx, err := s.DB.BeginTx(ctx, nil)
+			check(t, err)
+			err = undoChange(ctx, tx, c)
+			check(t, tx.Rollback())
+			var verr *ValidationError
+			if refused := errors.As(err, &verr) && verr.Msg == "error.undo_changed"; refused != c.Superseded || err != nil && !refused {
+				t.Fatalf("change %d (%s %s) superseded %v, undo: %v:%s", c.ID, c.Op, c.Table, c.Superseded, err, trace())
+			}
+		}
+	}
+
 	switch mode {
 	case "history":
 		// The history page: every undoable change, newest first.

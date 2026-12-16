@@ -84,7 +84,11 @@ write path can forget it, a stock `sqlite3` shell included.
 ### Undo goes through the change log (2026-10-27, 2026-11-12)
 - **One change of an entry's history** is undone, refused when those
   fields changed since; the entry's own add and delete are the Trash's.
-  An undo is logged, so it can be undone.
+  An undo is logged, so it can be undone. The history page leaves out the
+  Undo of a change a newer one in the same history rewrote, told from
+  the changes it already reads (no query per change). A pass a merge
+  moved has its later changes in the other entry's history, so its Undo
+  still shows there and is refused.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
   history can undo, the toast can. A backlog move that renumbered the
@@ -92,7 +96,8 @@ write path can forget it, a stock `sqlite3` shell included.
 - **A restore's undo trashes the row again as of when it was trashed**,
   so that trash can still be undone after it.
 - **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
-  random taps on a library and compares the export with the one before;
+  random taps on a library and compares the export with the one before,
+  checks the history offers Undo just where it would work, and that
   every table logging an entry's changes is undone or listed in
   `notUndone` with why.
 - **A rematch's moves are undone together** (the toast) or not at all:

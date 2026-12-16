@@ -75,8 +75,10 @@ func (sd *seeder) assistantActions() {
 				Finished: sd.day(0), Score: 6, Companions: []string{"Alex"}})
 			return "Kites over Lisbon", err
 		})
-		// Rated again by the user since: that action's Undo is gone.
+		// Rated again by the user since, twice: that action's Undo is
+		// gone, and so is the first rating's in the entry's history.
 		sd.do("rating the assistant's pass again", func() error { return s.RatePass(ctx, u, pass, 7, "", "") })
+		sd.do("rating the assistant's pass once more", func() error { return s.RatePass(ctx, u, pass, 8, "", "") })
 	}
 	ferry := sd.entries["Ferryman's Song"]
 	dropped := act("take_off_backlog", func(ctx context.Context) (string, error) {

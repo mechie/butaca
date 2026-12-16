@@ -899,6 +899,15 @@ func TestUndo(t *testing.T) {
 		t.Errorf("redirected to %s", loc)
 	}
 	contains(t, "score back", c.get(entry), ">6<")
+	// Its Undo would be refused now, so the history no longer offers it;
+	// the undo itself is offered, newest.
+	page := c.get(entry + "/history")
+	if strings.Contains(page, `href="`+edit+`"`) {
+		t.Error("the history still offers Undo on the undone edit")
+	}
+	if l := regexp.MustCompile(`href="(` + entry + `/history/` + idRE + `/undo)"`).FindStringSubmatch(page); l == nil || l[1] == edit {
+		t.Errorf("the undo itself isn't offered first: %v", l)
+	}
 	// Undoing it again is refused with a message: the score moved on.
 	w := c.req(http.MethodPost, edit, form())
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "changed again since") {

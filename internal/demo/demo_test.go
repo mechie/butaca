@@ -279,6 +279,9 @@ var features = []struct{ name, query string }{
 	{"news marked seen in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND after ->> 'news_seen_at' IS NOT NULL`},
 	{"a rematch in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update'
 		AND before ->> 'work_id' IS NOT after ->> 'work_id'`},
+	{"a change a later one rewrote, with no Undo in its history", `SELECT count(*) FROM change_log a JOIN change_log b ON b.table_name = a.table_name AND b.row_id = a.row_id AND b.id > a.id
+		WHERE a.table_name = 'passes' AND a.op = 'update' AND b.op = 'update'
+			AND a.before ->> 'score' IS NOT a.after ->> 'score' AND b.before ->> 'score' IS NOT b.after ->> 'score'`},
 	{"a history over several days", `SELECT count(DISTINCT substr(at, 1, 10)) - 1 FROM change_log`},
 	{"an entry in the Trash", `SELECT count(*) FROM library_entries WHERE deleted_at IS NOT NULL AND merged_into IS NULL`},
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
