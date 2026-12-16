@@ -42,7 +42,9 @@ the internet can add lines to them.
 - Cross-origin form posts are refused (`net/http.CrossOriginProtection`).
 - Every response has a strict same-origin Content-Security-Policy and
   `Cross-Origin-Resource-Policy: same-origin`, so other sites can't load
-  anything from it, not even an image.
+  anything from it, not even an image. The policy requires Trusted Types:
+  scripts build elements rather than HTML text, and its one policy only
+  passes on the app's own pages (decision "Trusted Types").
 - Notes go through Butaca's own Markdown renderer (`internal/markdown`).
   The note's text is always escaped and raw HTML shows as typed; the only
   tags are the renderer's own, and links go only to http(s) URLs with a

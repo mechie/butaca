@@ -19,6 +19,12 @@ import (
 // internal/db/testdata (users 1 and 2), and a read-only connection to it.
 func seeded(t *testing.T) (string, *sql.DB) {
 	t.Helper()
+	return seededWith(t, "")
+}
+
+// seededWith is seeded with more rows, written by extra.
+func seededWith(t *testing.T, extra string) (string, *sql.DB) {
+	t.Helper()
 	rw, path := dbtest.MigratedFile(t)
 	for _, f := range []string{"seed.sql", "seed_steam.sql", "seed_matches.sql"} {
 		b, err := os.ReadFile(filepath.Join("..", "db", "testdata", f))
@@ -27,6 +33,11 @@ func seeded(t *testing.T) (string, *sql.DB) {
 		}
 		if _, err := rw.Exec(string(b)); err != nil {
 			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	if extra != "" {
+		if _, err := rw.Exec(extra); err != nil {
+			t.Fatalf("extra rows: %v", err)
 		}
 	}
 	rw.Close()

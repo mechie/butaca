@@ -253,7 +253,7 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 		// (or the client lost the new one). End the whole grant.
 		s.log.Warn("oauth refresh token reused: grant revoked", "grant_id", t.grantID, "user_id", t.userID)
 		return end("reuse", invalidGrant("refresh token already used; the grant is revoked"))
-	case t.expires <= ts(now), t.grantExpiry <= ts(now):
+	case t.expires <= ts(now) || t.grantExpiry <= ts(now):
 		return nil, invalidGrant("the grant expired; connect again")
 	}
 	if ok, err := s.userAllowed(ctx, tx, t.userID); err != nil {

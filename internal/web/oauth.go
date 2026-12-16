@@ -122,8 +122,7 @@ func consentCSP(w http.ResponseWriter, redirectOrigin string) {
 	if redirectOrigin == "" {
 		return
 	}
-	w.Header().Set("Content-Security-Policy",
-		"default-src 'self'; base-uri 'none'; form-action 'self' "+redirectOrigin+"; frame-ancestors 'none'; object-src 'none'")
+	w.Header().Set("Content-Security-Policy", cspFormAction(redirectOrigin))
 }
 
 // remoteData is the Settings section on remote MCP: the address to
