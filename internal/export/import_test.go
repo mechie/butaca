@@ -33,6 +33,7 @@ INSERT INTO library_entries (id, user_id, work_id) VALUES (45, 1, 18);
 INSERT INTO library_entries (id, user_id, work_id, merged_into, deleted_at) VALUES (39, 1, 8, 45, '2026-10-06T00:00:00Z');
 INSERT INTO year_ranks (user_id, year, entry_id, rank) VALUES (1, 2025, 40, 'a0');
 INSERT INTO series_follows (user_id, collection_id, muted_at) VALUES (1, 93, '2026-10-07T00:00:00Z');
+UPDATE works SET custom_genres = '["drama","mystery"]' WHERE is_custom = 1 AND parent_id IS NULL;
 `
 
 func importSource(t *testing.T) (*sql.DB, *pid.Codec) {
@@ -207,6 +208,15 @@ func TestImportRoundTrip(t *testing.T) {
 			dst.QueryRowContext(t.Context(), `SELECT count(*) FROM works WHERE is_custom = 1 AND created_by = ?`, user).Scan(&custom)
 			if custom == 0 || rep.CustomWorks != custom {
 				t.Errorf("%d custom works, report says %d", custom, rep.CustomWorks)
+			}
+			// A custom work's picked genres come along, and what's kept
+			// from them follows.
+			var genres, counts string
+			dst.QueryRowContext(t.Context(), `SELECT
+				(SELECT group_concat(DISTINCT genres) FROM works WHERE is_custom = 1 AND parent_id IS NULL),
+				(SELECT group_concat(genre || ' ' || entries, ', ') FROM genre_counts WHERE user_id = ?1 AND entries > 0)`, user).Scan(&genres, &counts)
+			if genres != `["drama","mystery"]` || counts == "" {
+				t.Errorf("custom works' genres %q, counts %q", genres, counts)
 			}
 			if !slices.Equal(rep.Settings, []string{"locale", "theme", "steam_id"}) || rep.PendingMatches != 1 {
 				t.Errorf("settings %v, pending %d", rep.Settings, rep.PendingMatches)
