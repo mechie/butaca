@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
@@ -52,6 +53,7 @@ var pageData = map[string]reflect.Type{
 	"confirm":        reflect.TypeFor[confirmData](),
 	"consent":        reflect.TypeFor[consentData](),
 	"connection":     reflect.TypeFor[connectionData](),
+	"import":         reflect.TypeFor[importData](),
 	"token_new":      reflect.TypeFor[tokenNewData](),
 	"token_shown":    reflect.TypeFor[tokenShownData](),
 	"entry":          reflect.TypeFor[*entryData](),
@@ -279,7 +281,15 @@ func (s *server) withUser(next http.Handler) http.Handler {
 		// The store shows titles in the printer's language.
 		ctx := i18n.WithLang(context.WithValue(r.Context(), reqKey{}, rc), rc.printer.Lang)
 		if r.Method == http.MethodPost {
+			if r.URL.Path == importPath {
+				uploadDeadlines(w)
+			}
 			if err := parseForm(w, r); err != nil {
+				var big *http.MaxBytesError
+				if errors.As(err, &big) && r.URL.Path == importPath {
+					s.importRefused(w, r.WithContext(ctx), &export.Error{Code: export.CodeTooLarge})
+					return
+				}
 				http.Error(w, "bad form", http.StatusBadRequest)
 				return
 			}

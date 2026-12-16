@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -20,6 +21,7 @@ type homeData struct {
 	ToReview      int
 	Unscored      int
 	RateURL       string
+	Importable    bool // a brand-new library, which can take an export
 }
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
@@ -73,9 +75,18 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Only a library with no titles can be brand-new.
+	importable := false
+	if len(types) == 0 {
+		if importable, err = export.Empty(ctx, s.DB, u); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	s.render(w, r, http.StatusOK, "home", "home", "", homeData{
 		Type: typ, Types: types,
 		InProgress: inProgress, AllInProgress: more, UpNext: upNext, Recent: recent, ToReview: matches[store.MatchReview],
 		Unscored: unscored.Total, RateURL: rateURL(rateFilter, "", ""),
+		Importable: importable,
 	})
 }

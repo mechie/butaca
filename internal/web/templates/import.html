@@ -1,0 +1,18 @@
+{{define "heading"}}{{template "named_heading" dict "URL" "/" "Label" (t "nav.home") "Name" .Title}}{{end}}
+
+{{define "content"}}
+{{if .Data.Empty}}
+<form method="post" action="/import" enctype="multipart/form-data" class="stack" data-task="page">
+  <p>{{t "import.intro"}}</p>
+  <label{{if eq .Field "file"}} class="invalid"{{end}}>{{t "import.file"}}
+    <input type="file" name="file" accept=".json,.zip,application/json,application/zip" required></label>
+  <p class="muted">{{t "import.notes"}}</p>
+  <div class="actions">
+    <button class="primary" data-hook="import">{{t "import.action"}}</button>
+    <a class="button" href="/" data-leave>{{t "action.cancel"}}</a>
+  </div>
+</form>
+{{else}}
+{{template "empty" dict "Icon" "info" "Text" (t "import.not_empty")}}
+{{end}}
+{{end}}

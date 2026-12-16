@@ -1047,6 +1047,12 @@ textarea { padding: var(--s-3); }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 input[type="checkbox"], input[type="radio"] { min-height: auto; width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+/* A file field: the picker's button as a small button, the file's name beside it. */
+input[type=file] { min-height: auto; padding: var(--s-2); font-size: 0.875rem; color: var(--muted); }
+input[type=file]::file-selector-button {
+  min-height: 34px; margin-right: var(--s-3); padding: 0 var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-pill);
+  background: transparent; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer;
+}
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { font-size: 0.875rem; font-weight: 600; padding: 0; margin-bottom: 6px; }
 fieldset.date, fieldset.range { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
