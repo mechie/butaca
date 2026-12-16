@@ -196,6 +196,9 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 	if err != nil {
 		return c, nil, notFound(err)
 	}
+	// mine is the user's rows for the collection's works, worked out for
+	// those alone: a LEFT JOIN on v_library would work out the whole
+	// library first.
 	items, err := queryList(ctx, s.q(ctx), func(r scanner) (CollectionItem, error) {
 		var it CollectionItem
 		var entryID sql.NullInt64
@@ -206,10 +209,12 @@ func (s *Store) Collection(ctx context.Context, userID, id int64) (Collection, [
 		it.EntryID, it.Type, it.Title = entryID.Int64, typ.String, title.String
 		it.ReleaseYear, it.Status, it.Ongoing, it.Score = int(release.Int64), status.String, ongoing.Int64 == 1, score.Float64
 		return it, err
-	}, `SELECT w.id, coalesce(cw.position, 0), coalesce(cw.number, ''), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
+	}, `WITH mine AS MATERIALIZED (SELECT l.work_id, l.entry_id, l.status, l.ongoing, l.score
+			FROM collection_works cw JOIN v_library l ON l.work_id = cw.work_id AND l.user_id = ?1 WHERE cw.collection_id = ?2)
+		SELECT w.id, coalesce(cw.position, 0), coalesce(cw.number, ''), l.entry_id, w.type, `+shownTitle(ctx, "w")+`, w.release_year,
 			l.status, l.ongoing, l.score, CASE WHEN l.entry_id IS NULL AND NOT ?3 THEN '' ELSE coalesce(w.cover_path, '') END
 		FROM collection_works cw JOIN works w ON w.id = cw.work_id AND w.deleted_at IS NULL
-		LEFT JOIN v_library l ON l.work_id = w.id AND l.user_id = ?1
+		LEFT JOIN mine l ON l.work_id = w.id
 		WHERE cw.collection_id = ?2
 		ORDER BY `+collectionOrder(ctx), userID, id, c.Shared)
 	return c, items, err

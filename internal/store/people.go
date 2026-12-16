@@ -20,9 +20,16 @@ type Person struct {
 // "Sam/Jordan", "Sam+Jordan") into names.
 func SplitNames(s string) []string {
 	s = strings.NewReplacer(" and ", ",", " & ", ",", "/", ",", "+", ",", ";", ",").Replace(s)
+	return cleanNames(strings.Split(s, ","))
+}
+
+// cleanNames tidies names that each came whole (a form's rows of known
+// people): spaces collapsed, blanks dropped, each name once whatever its
+// case.
+func cleanNames(names []string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for n := range strings.SplitSeq(s, ",") {
+	for _, n := range names {
 		if n = strings.Join(strings.Fields(n), " "); n != "" && !seen[strings.ToLower(n)] {
 			seen[strings.ToLower(n)] = true
 			out = append(out, n)
@@ -33,8 +40,10 @@ func SplitNames(s string) []string {
 
 // resolvePeople maps names to the user's people. A name matches an alias
 // first (one alias may name several people), then a person's name, both
-// ignoring case. Unknown names become new people.
+// ignoring case and tidied as cleanNames does. Unknown names become new
+// people.
 func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string) ([]int64, error) {
+	names = cleanNames(names)
 	var ids []int64
 	seen := map[int64]bool{}
 	add := func(id int64) {
@@ -60,6 +69,9 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		err = tx.QueryRowContext(ctx, `SELECT id FROM people WHERE user_id = ? AND deleted_at IS NULL AND name = ? COLLATE NOCASE
 			ORDER BY id LIMIT 1`, userID, name).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
+			id, err = untidyPerson(ctx, tx, userID, name)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO people (user_id, name) VALUES (?, ?)`, userID, name)
 			if err != nil {
 				return nil, err
@@ -73,6 +85,29 @@ func resolvePeople(ctx context.Context, tx *sql.Tx, userID int64, names []string
 		add(id)
 	}
 	return ids, nil
+}
+
+// untidyPerson finds the user's person whose name, saved before names
+// were tidied, reads as name once tidied; sql.ErrNoRows if none does.
+func untidyPerson(ctx context.Context, tx *sql.Tx, userID int64, name string) (int64, error) {
+	type person struct {
+		id   int64
+		name string
+	}
+	odd, err := queryList(ctx, tx, func(r scanner) (person, error) {
+		var p person
+		return p, r.Scan(&p.id, &p.name)
+	}, `SELECT id, name FROM people WHERE user_id = ? AND deleted_at IS NULL
+		AND (name <> trim(name) OR instr(name, '  ') > 0 OR name GLOB '*['||char(9, 10, 11, 12, 13)||']*') ORDER BY id`, userID)
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range odd {
+		if strings.EqualFold(strings.Join(strings.Fields(p.name), " "), name) {
+			return p.id, nil
+		}
+	}
+	return 0, sql.ErrNoRows
 }
 
 // PersonSummary is a row of the People page.

@@ -1,6 +1,8 @@
 package oauth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -179,6 +181,66 @@ func FuzzToken(f *testing.F) {
 		var e map[string]string
 		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e["error"] == "" {
 			t.Fatalf("%q: body %s", body, w.Body)
+		}
+	})
+}
+
+// No revocation ends a token it wasn't given: whatever the body, the
+// client's live grant and its tokens, whose secrets the fuzzer can't
+// know, stay as they were; and every answer is 200 or an OAuth error,
+// never stored by a cache.
+func FuzzRevoke(f *testing.F) {
+	f.Add("token=butaca_r_x&client_id=c1", "")
+	f.Add("token=butaca_a_x&token_type_hint=access_token", "c1:")
+	f.Add("token=&client_id=c1", "")
+	f.Add("token=x&client_id=c1&client_id=c2", "c2:x")
+	f.Add("token=x", "")
+	s := fuzzServer(f)
+	secret := make([]byte, 32)
+	rand.Read(secret)
+	for _, q := range []string{
+		`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at)
+			VALUES (1, 1, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-24T11:00:00Z', '2027-01-22T11:00:00Z')`,
+		`INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at) VALUES ('` + hashSecret("butaca_a_"+hex.EncodeToString(secret)) + `', 1, 'access', '2026-10-24T13:00:00Z')`,
+		`INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at) VALUES ('` + hashSecret("butaca_r_"+hex.EncodeToString(secret)) + `', 1, 'refresh', '2027-01-22T11:00:00Z')`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			f.Fatal(err)
+		}
+	}
+	state := func(t *testing.T) string {
+		t.Helper()
+		var out string
+		if err := s.db.QueryRow(`SELECT (g.revoked_at IS NULL) || ' ' || group_concat(t.kind || ':' || t.expires_at, ' ' ORDER BY t.kind)
+			FROM oauth_grants g JOIN oauth_tokens t ON t.grant_id = g.id WHERE g.id = 1`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const live = "1 access:2026-10-24T13:00:00Z refresh:2027-01-22T11:00:00Z"
+	f.Fuzz(func(t *testing.T, body, basic string) {
+		r := httptest.NewRequest(http.MethodPost, "/oauth/revoke", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if user, pass, ok := strings.Cut(basic, ":"); ok {
+			r.SetBasicAuth(user, pass)
+		}
+		w := httptest.NewRecorder()
+		s.HandleRevoke(w, r)
+		if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("%q: Cache-Control %q", body, w.Header().Get("Cache-Control"))
+		}
+		switch w.Code {
+		case http.StatusOK:
+		case http.StatusBadRequest, http.StatusUnauthorized:
+			var e map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e["error"] == "" {
+				t.Fatalf("%q: body %s", body, w.Body)
+			}
+		default:
+			t.Fatalf("%q (%q): %d %s", body, basic, w.Code, w.Body)
+		}
+		if got := state(t); got != live {
+			t.Fatalf("%q (%q) changed the client's grant: %s", body, basic, got)
 		}
 	})
 }
