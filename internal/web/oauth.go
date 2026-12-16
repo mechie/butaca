@@ -9,8 +9,8 @@ import (
 	"github.com/mechie/butaca/internal/oauth"
 )
 
-// authorize is the OAuth consent page for remote MCP (GET shows it, POST
-// answers it). It lives here, on the tailnet origin, so the person
+// authorize is the OAuth consent page for remote MCP (GET and HEAD show
+// it, POST answers it). It lives here, on the tailnet origin, so the person
 // consenting is the Tailscale login, allowed by BUTACA_ALLOWED_LOGINS
 // like any page. The POST passes the app's cross-origin protection like
 // every form: it comes from this page.
@@ -50,7 +50,9 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		s.answered(w, r, answer)
 		return
 	}
-	if r.Method == http.MethodGet && a.Started == "" {
+	// Only a POST answers: GET, and the HEAD its route also takes, show
+	// the page, and a HEAD must not decide anything.
+	if r.Method != http.MethodPost && a.Started == "" {
 		// The client's link: from now on the page knows its age.
 		seeOther(w, r, s.OAuth.StartedURL(r.URL.Path, a))
 		return
@@ -59,7 +61,7 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.expired"})
 		return
 	}
-	if r.Method == http.MethodGet {
+	if r.Method != http.MethodPost {
 		pick, err := s.OAuth.LastLifetime(r.Context(), userID(r), false, oauth.DefaultConnection)
 		if err != nil {
 			s.serverError(w, r, err)

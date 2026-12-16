@@ -52,6 +52,15 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		return c.get(u.RequestURI()), u.Query()
 	}
 	page, q := open('a')
+	// A HEAD, which the GET route also takes, answers nothing: a link
+	// checker or a prefetch mustn't deny the request (the Allow below
+	// would then find it denied).
+	if w := c.req(http.MethodHead, "/oauth/authorize?"+link('a').Encode(), nil); w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "started=") {
+		t.Errorf("HEAD of the client's link: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if w := c.req(http.MethodHead, "/oauth/authorize?"+q.Encode(), nil); w.Code != http.StatusOK || w.Header().Get("Location") != "" {
+		t.Errorf("HEAD of the consent page: %d %s", w.Code, w.Header().Get("Location"))
+	}
 	contains(t, "consent", page, `name="started" value="`, "Claude wants to use your Butaca library", `name="access" value="read" checked`, `name="code_challenge" value="aaaa`, `value="allow"`,
 		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
