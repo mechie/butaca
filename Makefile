@@ -66,14 +66,21 @@ fuzz:
 # still pass with is a change no test notices: LIVED, with its line. Weekly,
 # .github/workflows/mutation.yml runs each in its own job and only
 # reports; internal/web is left out, as each change reruns its tests.
-MUTATE ?= internal/antennapod internal/export internal/fuzzy internal/markdown internal/match internal/pid internal/rank internal/refresh internal/sharelink internal/store internal/titles
+# Two skip their subpackages' files: covers its jpeg16, a fork of the
+# standard library's decoder, and provider each provider's own client.
+MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/markdown internal/match internal/mcp internal/oauth internal/pid internal/provider internal/rank internal/refresh internal/remote internal/sharelink internal/store internal/titles
 mutate-targets:
 	@for pkg in $(MUTATE); do echo $$pkg; done
 
 mutate:
 	@for pkg in $(MUTATE); do \
 		echo "$$pkg"; \
-		$(TOOL) gremlins unleash --output-statuses l ./$$pkg || exit 1; \
+		case $$pkg in \
+		internal/covers) skip='^jpeg16/' ;; \
+		internal/provider) skip='^[a-z0-9]+/' ;; \
+		*) skip='' ;; \
+		esac; \
+		$(TOOL) gremlins unleash --output-statuses l $${skip:+-E "$$skip"} ./$$pkg || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the
