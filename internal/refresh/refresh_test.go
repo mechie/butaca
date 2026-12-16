@@ -24,6 +24,7 @@ type fakeTMDB struct {
 	during  func() // runs while a fetch is out
 	fetches int
 	fresh   bool
+	cover   string // the CoverURL it sends
 }
 
 func (f *fakeTMDB) ID() string      { return "tmdb" }
@@ -48,7 +49,7 @@ func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, e
 		return nil, provider.ErrNotFound
 	}
 	return &provider.Work{
-		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: "Paper Moons (renamed)", ReleaseDate: "2022-04-01"},
+		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: "Paper Moons (renamed)", ReleaseDate: "2022-04-01", CoverURL: f.cover},
 		ExternalIDs: map[string]any{"tmdb": 201, "imdb": "tt0000201"},
 		Seasons: []provider.Season{
 			{Number: 1, Title: "Season 1", ExternalIDs: map[string]any{"tmdb": 3001}},
