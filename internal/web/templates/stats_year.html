@@ -87,7 +87,9 @@
   <h3>{{t "stats.by_type"}}</h3>
   <ul class="bars" data-hook="type-scores">
     {{- range .}}
-    {{template "stat_bar" (dict "Label" (t (printf "stats.type.%s" .Type)) "Value" (num .Average) "Meta" (t "stats.type_score" .N (num .AllTime)) "N" .Bar "Max" 100 "Track" 100 "Class" (printf "t-%s" .Type))}}
+    {{- /* No all-time average from no scores (they were just deleted). */}}
+    {{- $meta := t "stats.type_scored" .N}}{{if .AllTimeN}}{{$meta = t "stats.type_score" .N (num .AllTime)}}{{end}}
+    {{template "stat_bar" (dict "Label" (t (printf "stats.type.%s" .Type)) "Value" (num .Average) "Meta" $meta "N" .Bar "Max" 100 "Track" 100 "Class" (printf "t-%s" .Type))}}
     {{- end}}
   </ul>
   {{- end}}

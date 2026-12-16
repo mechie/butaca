@@ -604,6 +604,7 @@ var en = map[string]string{
 	"stats.tile.listened":        "Audiobook time",
 	"stats.listened_from":        "from %[1]d of %[2]d audiobooks",
 	"stats.type_score":           "%[1]d scored · all time %[2]s",
+	"stats.type_scored":          "%[1]d scored",
 	"stats.tile.streak":          "Longest streak",
 	"stats.weeks.one":            "%d week",
 	"stats.weeks.other":          "%d weeks",

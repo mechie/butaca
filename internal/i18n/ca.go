@@ -985,6 +985,7 @@ var ca = map[string]string{
 	"stats.tile.listened":        "Temps d'audiollibres",
 	"stats.listened_from":        "segons %[1]d de %[2]d audiollibres",
 	"stats.type_score":           "%[1]d puntuats · mitjana històrica de %[2]s",
+	"stats.type_scored":          "%[1]d puntuats",
 	"stats.tile.streak":          "Ratxa més llarga",
 	"stats.weeks.one":            "%d setmana",
 	"stats.weeks.other":          "%d setmanes",
