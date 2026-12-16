@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strconv"
@@ -247,33 +249,91 @@ func TestUndoCoversEntryTables(t *testing.T) {
 
 // A move that runs out of room renumbers the whole backlog; its Undo puts
 // the other entries' places back too, or the moved one would land among
-// keys it was never placed between.
+// keys it was never placed between. Another entry's move in the toast's
+// range (it starts after the entry's last change) stays.
 func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
 	var ids []int64
-	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days"} {
+	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days", "Starfall"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: title, Backlog: true})))
 	}
 	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	keys := func() []string {
+		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
+	}
 	// Keys that collide (imported data): no key fits between them.
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'm'`))
-	want := order()
 
-	last := ids[2]
-	from := must[int64](t)(s.LastChange(ctx, u, last)) + 1
-	check(t, s.MoveBacklog(ctx, u, last, "", MoveUp))
-	to := must[int64](t)(s.LastChange(ctx, u, last))
-	if got := order(); slices.Equal(got, want) {
-		t.Fatalf("the move changed nothing: %v", got)
+	// The toast brackets from the entry's last change, as undoToast does.
+	moved := ids[3]
+	from := must[int64](t)(s.LastChange(ctx, u, moved)) + 1
+	// Another entry's move (its own toast), then the one that renumbers.
+	check(t, s.MoveBacklog(ctx, u, ids[1], "", MoveBottom))
+	want, wantKeys := order(), keys()
+	check(t, s.MoveBacklog(ctx, u, moved, "", MoveUp))
+	to := must[int64](t)(s.LastChange(ctx, u, moved))
+	if got := keys(); slices.Equal(got, wantKeys) || got[0] == "m" {
+		t.Fatalf("the move didn't renumber: %v", got)
 	}
-	check(t, s.UndoChanges(ctx, u, last, from, to))
+
+	check(t, s.UndoChanges(ctx, u, moved, from, to))
 	if got := order(); !slices.Equal(got, want) {
 		t.Errorf("after undo %v, want %v", got, want)
 	}
-	if n := must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT backlog_rank FROM library_entries`)); !slices.Equal(n, []string{"m"}) {
-		t.Errorf("keys %v, want them as they were", n)
+	if got := keys(); !slices.Equal(got, wantKeys) {
+		t.Errorf("keys %v, want %v as they were", got, wantKeys)
+	}
+}
+
+// An assistant's action that renumbered the backlog undoes cleanly: it
+// visits each renumbered entry itself.
+func TestUndoActionThatRenumbered(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	g := grant(t, s, u, "Pocket Assistant")
+	var ids []int64
+	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: title, Backlog: true})))
+	}
+	check(t, s.SetBacklog(ctx, u, ids[2], false))
+	// A key too long to add after: putting one at the end renumbers.
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'zzzzzzzzzzzzzzzzz' WHERE id = `+strconv.FormatInt(ids[1], 10)))
+	keys := func() []sql.NullString {
+		return must[[]sql.NullString](t)(queryList(ctx, s.DB, scanOne[sql.NullString], `SELECT backlog_rank FROM library_entries ORDER BY id`))
+	}
+	want := keys()
+	id := must[int64](t)(s.Record(ctx, u, g, "add_to_backlog", func(ctx context.Context) (string, error) {
+		return "Harbor Days", s.SetBacklog(ctx, u, ids[2], true)
+	}))
+	if got := keys(); got[1] == want[1] {
+		t.Fatalf("adding didn't renumber: %v", got)
+	}
+	check(t, s.UndoAction(ctx, u, id, UndoneByUser))
+	if got := keys(); !slices.Equal(got, want) {
+		t.Errorf("keys %v, want %v", got, want)
+	}
+}
+
+// Setting an entry already on the backlog keeps every place as it was.
+func TestSetBacklogAgainKeepsPlaces(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound", Backlog: true}))
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Paper Boats", Backlog: true}))
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'zzzzzzzzzzzzzzzzz'`))
+	var before int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT max(id) FROM change_log`).Scan(&before))
+	check(t, s.SetBacklog(ctx, u, a, true))
+	var n int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > ?`, before).Scan(&n))
+	if n != 0 {
+		t.Errorf("%d changes, want none", n)
 	}
 }

@@ -244,6 +244,13 @@ func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, e
 // first: everything one tap did, for its toast's Undo. Either all of them
 // are undone or none is.
 func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
+	return s.undoChanges(ctx, userID, entryID, from, to, true)
+}
+
+// undoChanges is UndoChanges; withRenumbered also undoes the renumbering
+// the entry's backlog moves made (renumbered), which UndoAction, visiting
+// every entry the action changed, undoes entry by entry.
+func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64, withRenumbered bool) error {
 	changes, err := s.history(ctx, userID, entryID, from, to, -1)
 	if err != nil {
 		return err
@@ -253,12 +260,14 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 		return ErrNotFound
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		others, err := renumbered(ctx, tx, userID, entryID, from, to)
-		if err != nil {
-			return err
+		if withRenumbered {
+			others, err := renumbered(ctx, tx, userID, entryID, from, to)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, others...)
+			slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		}
-		changes = append(changes, others...)
-		slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		for _, c := range changes {
 			if err := undoChange(ctx, tx, c); err != nil {
 				return err
@@ -268,12 +277,16 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 	})
 }
 
-// renumbered lists the changes from from to to that gave the user's
-// other entries new places in the backlog, and nothing else: a move that
-// ran out of room between two keys renumbers the whole list (placeKey),
-// and undoing the move alone would put the entry back among keys it was
-// never placed between. A move made in another tab within the same
-// moment would be undone with it.
+// renumbered lists the changes that renumbered the user's backlog for one
+// of the entry's moves from from to to: a move that runs out of room
+// between two keys gives the other entries new keys (placeKey) and then
+// the entry its own, all in one transaction, so their changes come just
+// before the entry's. Undoing the move alone would put the entry back
+// among keys it was never placed between. Only that run is taken: other
+// entries' moves between from and to (a toast's range starts after the
+// entry's last change, so it can span other taps) stay. A move of another
+// entry just before the renumbering, and not in it (one taken off the
+// backlog since), would be taken with it.
 func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64) ([]Change, error) {
 	cols, err := queryList(ctx, tx, scanOne[string], `SELECT name FROM pragma_table_info('library_entries')`)
 	if err != nil {
@@ -281,21 +294,46 @@ func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64
 	}
 	type logged struct {
 		id            int64
+		row           int64
 		before, after string
 	}
 	rows, err := queryList(ctx, tx, func(r scanner) (logged, error) {
 		var l logged
-		return l, r.Scan(&l.id, &l.before, &l.after)
-	}, `SELECT id, before, after FROM change_log
-		WHERE id BETWEEN ? AND ? AND user_id = ? AND table_name = 'library_entries' AND op = 'update' AND row_id IS NOT ?
-		ORDER BY id`, from, to, userID, entryID)
+		return l, r.Scan(&l.id, &l.row, &l.before, &l.after)
+	}, `SELECT id, row_id, before, after FROM change_log
+		WHERE id BETWEEN ? AND ? AND user_id = ? AND table_name = 'library_entries' AND op = 'update'
+		ORDER BY id`, from, to, userID)
 	if err != nil {
 		return nil, err
 	}
-	var out []Change
+	keyOnly := map[int64]int64{} // a change of an entry's key alone: its entry
+	var moves []int64            // the entry's own changes of its key
 	for _, l := range rows {
-		if slices.Equal(changedFields(l.before, l.after, cols), []string{"backlog_rank"}) {
-			out = append(out, Change{ID: l.id, Table: "library_entries", Op: "update"})
+		fields := changedFields(l.before, l.after, cols)
+		if slices.Equal(fields, []string{"backlog_rank"}) {
+			keyOnly[l.id] = l.row
+		}
+		if l.row == entryID && slices.Contains(fields, "backlog_rank") {
+			moves = append(moves, l.id)
+		}
+	}
+	var out []Change
+	for _, m := range moves {
+		// A renumbering gives each entry one new key, so an entry met
+		// twice is an earlier move (IDs run on from one transaction to
+		// the next). The run may hold the entry's own new key too (a
+		// renumbering that included it), which its history undoes.
+		seen := map[int64]bool{}
+		for id := m - 1; ; id-- {
+			row, ok := keyOnly[id]
+			if !ok || seen[row] {
+				break
+			}
+			seen[row] = true
+			if row != entryID {
+				out = append(out, Change{ID: id, Table: "library_entries", Op: "update"})
+			}
+			delete(keyOnly, id)
 		}
 	}
 	return out, nil

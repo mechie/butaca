@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -21,7 +22,9 @@ import (
 // library (the taps of the entry pages, the backlog and the inbox), then
 // every one of them undone, newest first, either the way each tap's
 // toast undoes it (UndoChanges over its changes) or one change at a time
-// from the entries' histories (UndoChange). Afterwards the user's export
+// from the entries' histories (UndoChange). An assistant's actions aren't
+// in it: undoing an older one after a newer one on the same field is
+// refused by design (the user's latest call stands). Afterwards the user's export
 // must match the one taken before, and the other user's must not have
 // moved at all. A table whose writes reach no change log, or a change
 // undo skips or puts back wrong, shows up as a difference.
@@ -30,15 +33,41 @@ import (
 // seeds; the nightly fuzz job (make fuzz) mutates them, and saves any
 // failing program under testdata/fuzz/FuzzUndo to replay.
 func FuzzUndo(f *testing.F) {
+	for _, prog := range undoSeeds() {
+		f.Add(prog)
+	}
+	f.Fuzz(func(t *testing.T, prog []byte) { runUndoModel(t, prog) })
+}
+
+// undoSeeds are FuzzUndo's seed programs, drawn from fixed random seeds.
+func undoSeeds() [][]byte {
+	var out [][]byte
 	for seed := range uint64(24) {
 		r := rand.New(rand.NewPCG(seed, 0x756e646f)) // #nosec G404 -- test programs, not secrets
 		prog := make([]byte, 64+r.IntN(400))
 		for i := range prog {
 			prog[i] = byte(r.Uint32())
 		}
-		f.Add(prog)
+		out = append(out, prog)
 	}
-	f.Fuzz(func(t *testing.T, prog []byte) { runUndoModel(t, prog) })
+	return out
+}
+
+// The seeds change every table undo covers, so a table added to
+// undoTables without a step in undoStep that writes it fails here.
+func TestUndoSeedsCoverUndoTables(t *testing.T) {
+	t.Parallel()
+	changed := map[string]bool{}
+	for _, prog := range undoSeeds() {
+		for table := range runUndoModel(t, prog) {
+			changed[table] = true
+		}
+	}
+	for table := range undoTables {
+		if !changed[table] {
+			t.Errorf("no seed program changes %s: give undoStep a step that does", table)
+		}
+	}
 }
 
 // undoProgram reads a fuzz input: each call takes a byte and picks one of
@@ -87,7 +116,9 @@ type undoTap struct {
 	entry, from, to int64
 }
 
-func runUndoModel(t *testing.T, prog []byte) {
+// runUndoModel runs one program, undoes it and compares the exports. It
+// returns the tables whose changes were undone.
+func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 	s := newStore(t)
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
@@ -110,7 +141,9 @@ func runUndoModel(t *testing.T, prog []byte) {
 	start := lastChange()
 
 	p := &undoProgram{b: prog}
-	byHistory := p.pick(2) == 1
+	// How it's all undone: each tap's toast, or the history page change
+	// by change.
+	mode := pickOf(p, []string{"toasts", "history"})
 	var taps []undoTap
 	trace := func() string {
 		var b strings.Builder
@@ -122,9 +155,13 @@ func runUndoModel(t *testing.T, prog []byte) {
 	for !p.done() && len(taps) < 200 {
 		e := pickOf(p, entries)
 		before := lastChange()
+		// A toast brackets its tap from the entry's last change, as
+		// undoToast does: the range can span other entries' taps.
+		from := must[int64](t)(s.LastChange(ctx, u, e)) + 1
 		what, err := undoStep(ctx, t, s, u, e, p)
 		after := lastChange()
-		taps = append(taps, undoTap{what: fmt.Sprintf("%s on entry %d: %v", what, e, err), entry: e, from: before + 1, to: after})
+		backdateTrash(t, s, before, after, len(taps))
+		taps = append(taps, undoTap{what: fmt.Sprintf("%s on entry %d: %v", what, e, err), entry: e, from: from, to: must[int64](t)(s.LastChange(ctx, u, e))})
 		if err != nil && after != before {
 			t.Fatalf("a refused change wrote %d change_log rows:%s", after-before, trace())
 		}
@@ -134,7 +171,8 @@ func runUndoModel(t *testing.T, prog []byte) {
 		}
 	}
 
-	if byHistory {
+	switch mode {
+	case "history":
 		// The history page: every undoable change, newest first.
 		entryOf := map[int64]int64{} // an undoable change, and whose history shows it
 		for _, e := range entries {
@@ -149,7 +187,7 @@ func runUndoModel(t *testing.T, prog []byte) {
 				t.Fatalf("undoing change %d: %v:%s", id, err, trace())
 			}
 		}
-	} else {
+	default:
 		// Each tap's toast, newest first.
 		for _, tap := range slices.Backward(taps) {
 			if tap.to < tap.from {
@@ -162,16 +200,49 @@ func runUndoModel(t *testing.T, prog []byte) {
 		}
 	}
 
+	undone := map[string]bool{}
+	for _, table := range must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT table_name FROM change_log WHERE id > ?`, start)) {
+		if _, ok := undoTables[table]; ok {
+			undone[table] = true
+		}
+	}
 	if got := exportOf(other); got != theirs {
 		t.Fatalf("the other user's export changed:%s", trace())
 	}
 	want, got := undoNormalize(t, mine, mine), undoNormalize(t, mine, exportOf(u))
 	if got != want {
-		mode := "toasts"
-		if byHistory {
-			mode = "history"
-		}
 		t.Fatalf("after undoing every change (by %s), the export differs:\n%s\nchanges:%s", mode, undoDiff(want, got), trace())
+	}
+	return undone
+}
+
+// backdateTrash moves what the changes after before up to after trashed
+// back in time, a moment of its own for each tap n: the timestamps are
+// whole seconds, and an undo that puts back the wrong one would otherwise
+// go unseen whenever the program runs within one.
+func backdateTrash(t *testing.T, s *Store, before, after int64, n int) {
+	t.Helper()
+	ctx := t.Context()
+	type trashed struct {
+		id, row int64
+		table   string
+	}
+	rows := must[[]trashed](t)(queryList(ctx, s.DB, func(r scanner) (trashed, error) {
+		var x trashed
+		return x, r.Scan(&x.id, &x.row, &x.table)
+	}, `SELECT id, row_id, table_name FROM change_log WHERE id > ? AND id <= ? AND op = 'delete' ORDER BY id`, before, after))
+	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Minute).Format("2006-01-02T15:04:05Z")
+	for _, x := range rows {
+		if !undoTables[x.table] {
+			continue // a link row, deleted rather than trashed
+		}
+		// The row's own update logs a change; it isn't one of the tap's.
+		_, err := s.DB.ExecContext(ctx, `UPDATE `+db.QuoteIdent(x.table)+` SET deleted_at = ? WHERE rowid = ?`, at, x.row) // #nosec G202 -- a table from change_log
+		check(t, err)
+		_, err = s.DB.ExecContext(ctx, `DELETE FROM change_log WHERE id = (SELECT max(id) FROM change_log)`)
+		check(t, err)
+		_, err = s.DB.ExecContext(ctx, `UPDATE change_log SET after = json_set(after, '$.deleted_at', ?) WHERE id = ?`, at, x.id)
+		check(t, err)
 	}
 }
 
@@ -181,7 +252,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	// ids lists the IDs a query finds for the entry, oldest first.
 	ids := func(q string) []int64 {
 		t.Helper()
-		return must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], q, e))
+		return must[[]int64](t)(queryList(ctx, s.q(ctx), scanOne[int64], q, e))
 	}
 	// pickID picks one of them, 0 (no such row) when there's none.
 	pickID := func(q string) int64 {
@@ -254,7 +325,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 		return "score a board game", s.SetEntryScore(ctx, u, e, p.pick(11))
 	case 16:
 		var title string
-		check(t, s.DB.QueryRowContext(ctx, `SELECT w.title FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, e).Scan(&title))
+		check(t, s.q(ctx).QueryRowContext(ctx, `SELECT w.title FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, e).Scan(&title))
 		_, err := s.UpdateEntry(ctx, u, e, EntryEdit{Title: title, Notes: pickOf(p, undoNotes), Score: p.pick(11)})
 		return "edit the entry's notes", err
 	case 17:

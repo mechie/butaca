@@ -231,7 +231,8 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				}
 			}
 			if slices.ContainsFunc(e.Changes, func(c Change) bool { return c.inRange }) {
-				if err := s.UndoChanges(ctx, userID, e.EntryID, a.First, a.Last); err != nil {
+				// Without the renumbering: those entries are in the list too.
+				if err := s.undoChanges(ctx, userID, e.EntryID, a.First, a.Last, false); err != nil {
 					return err
 				}
 			}
