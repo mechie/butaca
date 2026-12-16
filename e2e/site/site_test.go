@@ -12,12 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/serviceworker"
 	"github.com/chromedp/chromedp"
 )
@@ -62,13 +64,61 @@ func browser(t *testing.T) context.Context {
 	if os.Getenv("CI") != "" || os.Getenv("BUTACA_E2E_NO_SANDBOX") == "1" {
 		opts = append(opts, chromedp.NoSandbox)
 	}
-	actx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)
+	// Not t.Context(): it ends before cleanups run, and reportViolations'
+	// cleanup still talks to the browser. The cleanups below close it.
+	actx, cancel := chromedp.NewExecAllocator(context.WithoutCancel(t.Context()), opts...)
 	t.Cleanup(cancel)
 	actx, cancel = context.WithTimeout(actx, 4*time.Minute)
 	t.Cleanup(cancel)
 	ctx, cancel := chromedp.NewContext(actx)
 	t.Cleanup(cancel)
+	reportViolations(t, ctx)
 	return ctx
+}
+
+// reportViolations fails the test on any CSP violation, Trusted Types'
+// included, on the pages the app's worker draws (they carry the app's
+// policy) and on the site's own: as the e2e harness does, from a world
+// of its own that pages can't see.
+func reportViolations(t *testing.T, ctx context.Context) {
+	t.Helper()
+	const world = "site-csp"
+	run(t, ctx, "listen for CSP violations", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, tg, runtime.AddBinding, runtime.AddBindingParams{Name: "cspViolation", ExecutionContextName: world}); err != nil {
+			return err
+		}
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{WorldName: world,
+			Source: `document.addEventListener("securitypolicyviolation", e => cspViolation(e.effectiveDirective + " " + e.sourceFile + ":" + e.lineNumber + " " + e.sample), true)`})
+		return err
+	}))
+	var (
+		mu   sync.Mutex
+		seen []string
+	)
+	// Listen sees each event before the reply to any later command, so the
+	// round trip in the cleanup delivers every violation sent before it.
+	err := chromedp.Listen(ctx, func(ev any) {
+		if ev, ok := ev.(*runtime.EventBindingCalled); ok && ev.Name == "cspViolation" {
+			mu.Lock()
+			seen = append(seen, ev.Payload)
+			mu.Unlock()
+		}
+	})
+	if err != nil {
+		t.Fatalf("listen for CSP violations: %v", err)
+	}
+	t.Cleanup(func() {
+		if ctx.Err() == nil {
+			run(t, ctx, "deliver the last CSP violations", chromedp.Evaluate[int]("0"))
+		} else {
+			t.Errorf("the last CSP violations weren't delivered: %v", ctx.Err())
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, v := range seen {
+			t.Errorf("CSP violation: %s", v)
+		}
+	})
 }
 
 func run[T any](t *testing.T, ctx context.Context, what string, a chromedp.Action[T]) T {
@@ -221,8 +271,11 @@ func TestSite(t *testing.T) {
 		t.Errorf("the person's photo is %q after the worker restarted, %q before", got, after)
 	}
 
+	// The tab closes after its violations are checked: cleanups run last
+	// first.
 	tab, closeTab := chromedp.NewContext(ctx)
-	defer closeTab()
+	t.Cleanup(closeTab)
+	reportViolations(t, tab)
 	open(t, tab, base+entry)
 	if !eval[bool](t, tab, hasTag) {
 		t.Error("the tag is missing in a new tab")
