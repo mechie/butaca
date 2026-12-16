@@ -645,3 +645,185 @@ func TestMapSeasons(t *testing.T) {
 		t.Errorf("ambiguous title sure: %+v", got)
 	}
 }
+
+// A title AniList doesn't know is searched again by the list's other
+// title, in one more request for all such works.
+func TestAnimeAltTitle(t *testing.T) {
+	t.Parallel()
+	w := animeWork("movie", "paper-sky", "Sky of Paper", nil, pass(0, "done", "2021"))
+	w.Hints.AltTitles = []string{"Kami no Sora"}
+	s := newAnimeSetup(t, w, animeWork("movie", "nothing", "Nothing Here", nil, pass(0, "done", "2021")))
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if len(s.al.Batches) != 2 || len(s.al.Batches[1]) != 1 || s.al.Batches[1][0].Text != "Kami no Sora" {
+		t.Errorf("batches %v", s.al.Batches)
+	}
+	if m := s.byTitle(t)["movie:paper-sky"]; m.Status != store.MatchAccepted || m.SourceID != "9401" {
+		t.Errorf("Sky of Paper %+v", m)
+	}
+}
+
+// A match whose entry went to the Trash before it ran fails, saying so,
+// and AniList isn't asked.
+func TestAnimeEntryTrashed(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t)
+	ctx := t.Context()
+	entry, err := storetest.Add(ctx, s.store, s.user, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.TrashEntry(ctx, s.user, entry); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if m := s.byTitle(t)["show:star-garden"]; m.Status != store.MatchFailed || m.Error == "" {
+		t.Errorf("trashed entry's match %+v", m)
+	}
+	if len(s.al.Batches) != 0 {
+		t.Errorf("searched %v", s.al.Batches)
+	}
+}
+
+// Without AniList, anime goes to review saying no provider could match
+// it, rather than to TMDB or nowhere.
+func TestAnimeWithoutAniList(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t, animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020")))
+	s.m.Sources = []provider.Source{s.tmdb}
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if m := s.byTitle(t)["show:star-garden"]; m.Status != store.MatchReview || m.Error != NoProvider {
+		t.Errorf("Star Garden %+v", m)
+	}
+	if len(s.tmdb.searches) != 0 {
+		t.Errorf("anime searched on TMDB: %v", s.tmdb.searches)
+	}
+}
+
+// PickAnimeShow takes its ID from a form: a pick for a film, for a match
+// already decided, or of an ID that isn't one is refused as not found
+// and queues nothing.
+func TestAnimePickRefused(t *testing.T) {
+	t.Parallel()
+	unsure := func(w storetest.ImportedWork) storetest.ImportedWork { w.Hints.Uncertain = true; return w }
+	s := newAnimeSetup(t,
+		unsure(animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))),
+		unsure(animeWork("movie", "paper-sky", "Paper Sky", nil, pass(0, "done", "2021"))),
+		animeWork("show", "moon-tales", "Moon Tales", nil, pass(1, "done", "2016")),
+	)
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	sg, film, accepted := ms["show:star-garden"], ms["movie:paper-sky"], ms["show:moon-tales"]
+	if sg.Status != store.MatchReview || film.Status != store.MatchReview || accepted.Status != store.MatchAccepted {
+		t.Fatalf("Star Garden %s, Paper Sky %s, Moon Tales %s", sg.Status, film.Status, accepted.Status)
+	}
+	for _, c := range []struct {
+		name    string
+		matchID int64
+		id      string
+	}{
+		{"a film", film.ID, "9401"},
+		{"an accepted show", accepted.ID, "9201"},
+		{"a word", sg.ID, "abc"},
+		{"zero", sg.ID, "0"},
+		{"a negative ID", sg.ID, "-9101"},
+		{"an empty ID", sg.ID, ""},
+	} {
+		if err := s.m.PickAnimeShow(ctx, s.user, c.matchID, c.id, 1); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	var walks int
+	s.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND done_at IS NULL`, KindAnimeWalk).Scan(&walks)
+	if walks != 0 {
+		t.Errorf("%d walks queued", walks)
+	}
+	for _, id := range []int64{sg.ID, film.ID} {
+		if m, _ := s.store.Match(ctx, s.user, id); m.Proposal != nil {
+			t.Errorf("%s: proposal %+v", m.Title, m.Proposal)
+		}
+	}
+}
+
+// A pick whose chain is all films proposes nothing: the review says the
+// entry has no seasons.
+func TestAnimePickNoSeasons(t *testing.T) {
+	t.Parallel()
+	w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
+	w.Hints.Uncertain = true
+	s := newAnimeSetup(t, w)
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	sg := s.byTitle(t)["show:star-garden"]
+	if err := s.m.PickAnimeShow(ctx, s.user, sg.ID, "9401", 0.5); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	m, _ := s.store.Match(ctx, s.user, sg.ID)
+	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.Error != NoSeasons {
+		t.Errorf("films-only pick %+v, proposal %+v", m, m.Proposal)
+	}
+}
+
+// The store refuses a chain for a match that isn't a show, or a season
+// mapped to an entry outside the chain, whatever the matcher checked
+// first; and a refusal leaves the show as it was, custom and in review.
+func TestAcceptAnimeMatchRefuses(t *testing.T) {
+	t.Parallel()
+	unsure := func(w storetest.ImportedWork) storetest.ImportedWork { w.Hints.Uncertain = true; return w }
+	s := newAnimeSetup(t,
+		animeWork("show", "long-river", "Long River", map[int]string{2: "Kaigan Arc", 3: "Epilogue"},
+			pass(1, "done", "2011"), pass(2, "done", "2013"), pass(3, "done", "2014")),
+		unsure(animeWork("movie", "paper-sky", "Paper Sky", nil, pass(0, "done", "2021"))),
+	)
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	lr, film := ms["show:long-river"], ms["movie:paper-sky"]
+	if lr.Status != store.MatchReview || lr.Proposal == nil || film.Status != store.MatchReview {
+		t.Fatalf("Long River %+v, Paper Sky %+v", lr, film)
+	}
+	ch, err := s.al.Walk(ctx, 9301)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac, err := store.AnimeChainFrom(ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.store.AcceptAnimeMatch(ctx, s.user, film.ID, ac, nil, 9301, "user", 1); err == nil {
+		t.Error("a film accepted as an anime show")
+	}
+	foreign := map[int64]int64{lr.Proposal.Seasons[2].WorkID: 9201}
+	if _, _, err := s.store.AcceptAnimeMatch(ctx, s.user, lr.ID, ac, foreign, 9301, "user", 1); err == nil {
+		t.Error("a season of another chain accepted")
+	}
+	for _, mt := range []store.Match{lr, film} {
+		var custom bool
+		s.store.DB.QueryRowContext(ctx, `SELECT is_custom FROM works WHERE id = ?`, mt.WorkID).Scan(&custom)
+		if m, _ := s.store.Match(ctx, s.user, mt.ID); m.Status != store.MatchReview || !custom {
+			t.Errorf("%s after a refused accept: %s, custom %v", mt.Title, m.Status, custom)
+		}
+	}
+	if seasons, _ := s.seasonsOf(t, lr.WorkID); seasons[1] != 0 || seasons[2] != 0 || seasons[3] != 0 {
+		t.Errorf("Long River seasons keyed %v", seasons)
+	}
+}
