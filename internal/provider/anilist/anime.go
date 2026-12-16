@@ -19,7 +19,7 @@ import (
 // as a season rather than a film.
 const minSeasonEpisodes = 6
 
-const animeFields = `id idMal type format status episodes duration nextAiringEpisode { episode }
+const animeFields = `id idMal type format status genres episodes duration nextAiringEpisode { episode }
   title { romaji english native }
   startDate { year month day }
   description(asHtml: false)

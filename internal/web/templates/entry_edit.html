@@ -14,6 +14,7 @@
   {{template "type_choice" dict "Types" .Data.Types "Input" "radio" "Checked" (index .Form "type") "Invalid" (eq .Field "type")}}
   <p class="muted">{{t "entry.type_hint"}}</p>
   {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+  {{template "genre_choice" .Data.Genres}}
   {{end}}
   {{if eq $e.Work.Type "board_game"}}
   {{template "score_input" dict "Name" "score" "Value" (.Form.Get "score")}}

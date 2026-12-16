@@ -732,9 +732,9 @@ filter.
   Rejected: a `style-src` nonce, more policy for no gain; a chart
   library, which breaks the no-JS rule, sets inline styles and adds a
   dependency.
-- **Page counts and genres**, when built, are read from `works.metadata`
-  at query time, showing coverage: copying TMDB's into columns wouldn't
-  escape its six-month limit. Runtimes went another way (below).
+- **Page counts**, when built, are read from `works.metadata` at query
+  time, showing coverage: copying TMDB's into columns wouldn't escape its
+  six-month limit. Runtimes and genres went another way (below).
 - **When in the year** (2026-12-16): months count done finishes that
   have a month, and say the undated ones in a line rather than spread
   them; a streak is a run of Monday-to-Sunday weeks with anything dated
@@ -763,6 +763,38 @@ filter.
   coverage line (it read as noise).
 - **Durations read "2h 12min"** in both languages, a no-break space
   between hours and minutes; from 10h, whole hours. Game playtime too.
+
+### Genres (2026-12-16)
+- **One vocabulary for every provider**, Butaca's own (`genre_names`,
+  migration 0035): each provider's genre, by its English name, maps to
+  none, one or several of ~40 genres (TMDB's "Sci-Fi & Fantasy" is both),
+  named in both catalogs (`genre.<id>`). Story genres are shared across
+  types; a type's own kinds (a game's role-playing, a podcast's news)
+  sit in the same list and show only where they occur. A provider genre
+  with no mapping is dropped: Indie, Fiction, Classics say nothing a
+  filter could use. Rejected: providers' own names, which split one
+  genre three ways ("Sci-Fi", "Science Fiction", "Sci-Fi & Fantasy")
+  and stay English.
+- **Kept by triggers like lengths**: `works.genres`, a sorted JSON list
+  of genre IDs, follows `metadata` (`v_metadata_genres`), so every write
+  path, restore and migration agrees, and TMDB's age limit takes it
+  along. A season carries its show's. Not audited, not exported.
+- **What each provider gives**: TMDB `genres`, BoardGameGeek
+  `boardgamecategory` links, Podcast Index `categories` and Open
+  Library `subjects` were already in stored snapshots; AniList
+  `genres`, IGDB `genres` and `themes`, and Hardcover's top five "Genre"
+  reader tags (`cached_tags`) are asked for in the same requests as
+  before. ComicVine has none. An AniList anime is also Animation.
+- **Backfill in the sweep's slices**: works fetched before their
+  provider was asked for genres are refreshed a bounded number a day,
+  as lengths were (`internal/refresh/sweep.go`); anime chains are walked
+  again.
+- **Shown on the entry and filtered in Library**: the entry's About card
+  lists its genres, each a link to Library filtered by it; Library's
+  filters list the genres in the library, most common first, any of
+  those picked. Stats builds on `works.genres`.
+- **No genres by hand yet**: a custom work has none, and a provider
+  work shows what its provider says.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

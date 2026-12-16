@@ -1,4 +1,6 @@
 {"data":{"books":[{"id":501,"title":"The Long Orbit","subtitle":null,"release_date":"2019-09-10","release_year":2019,"pages":432,"slug":"the-long-orbit","description":"A courier ship loses its way.",
+ "cached_tags":{"Genre":[{"tag":"Science Fiction","tagSlug":"science-fiction","category":"Genre","categorySlug":"genre","spoilerRatio":0,"count":41},{"tag":"Fiction","tagSlug":"fiction","category":"Genre","categorySlug":"genre","spoilerRatio":0,"count":30},{"tag":"Space Opera","tagSlug":"space-opera","category":"Genre","categorySlug":"genre","spoilerRatio":0,"count":12}],
+  "Mood":[{"tag":"adventurous","tagSlug":"adventurous","category":"Mood","categorySlug":"mood","spoilerRatio":0,"count":20}]},
  "image":{"url":"https://assets.hardcover.app/book_mappings/1/orbit.jpeg"},
  "contributions":[{"author":{"name":"Ada Quill"},"contribution":null},{"author":{"name":"Ben Okafor"},"contribution":"Translator"}],
  "book_series":[{"featured":false,"series":{"id":78,"name":"Quill's Universe"}},{"featured":true,"series":{"id":77,"name":"Orbit Cycle"}}]}]}}

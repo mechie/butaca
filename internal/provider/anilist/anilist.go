@@ -57,7 +57,7 @@ func (s *Source) ID() string              { return "anilist" }
 func (s *Source) Types() []string         { return []string{"comic", "show", "movie"} }
 func (s *Source) Status() provider.Status { return s.Client.Status() }
 
-const mediaFields = `id idMal type format status
+const mediaFields = `id idMal type format status genres
   title { romaji english native }
   startDate { year month day }
   chapters volumes description(asHtml: false)
@@ -65,10 +65,11 @@ const mediaFields = `id idMal type format status
   staff(perPage: 3, sort: [RELEVANCE]) { edges { role node { name { full } } } }`
 
 type media struct {
-	ID     int64  `json:"id"`
-	IDMal  *int64 `json:"idMal"`
-	Format string `json:"format"`
-	Status string `json:"status"`
+	ID     int64    `json:"id"`
+	IDMal  *int64   `json:"idMal"`
+	Format string   `json:"format"`
+	Status string   `json:"status"`
+	Genres []string `json:"genres"`
 	Title  struct {
 		Romaji  string `json:"romaji"`
 		English string `json:"english"`

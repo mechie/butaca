@@ -32,6 +32,7 @@ type Work struct {
 	// when there is none. Title stays the canonical one: edit forms show it.
 	LocalTitle string
 	Length     Length
+	Genres     []string // genre IDs from its provider data (works.genres), sorted
 }
 
 // Shown is the title the viewer sees: LocalTitle, else Title.
@@ -165,23 +166,26 @@ func entrySelect(ctx context.Context) string {
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),
 	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(` + localTitle(ctx, "w") + `, ''), coalesce(w.release_date, ''),
 	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, ''), w.external_ids,
-	coalesce(w.links, '{}'), ` + lengthCols("w") + `
+	coalesce(w.links, '{}'), ` + lengthCols("w") + `, coalesce(w.genres, '[]')
 	FROM library_entries e JOIN works w ON w.id = e.work_id`
 }
 
 func scanEntry(r scanner) (Entry, error) {
 	var e Entry
-	var date, ids, links string
+	var date, ids, links, genres string
 	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.Notes, &e.AddedAt, &e.DeletedAt,
 		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &e.Work.LocalTitle, &date,
 		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids, &links,
-		&e.Work.Length.Minutes, &e.Work.Length.Episodes, &e.Work.Length.Aired)
+		&e.Work.Length.Minutes, &e.Work.Length.Episodes, &e.Work.Length.Aired, &genres)
 	e.Work.ReleaseDate = fuzzy.Date(date)
 	if err == nil {
 		err = json.Unmarshal([]byte(ids), &e.Work.ExternalIDs)
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(links), &e.Work.Links)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(genres), &e.Work.Genres)
 	}
 	return e, err
 }
@@ -261,8 +265,9 @@ type EntryEdit struct {
 	OriginalTitle string
 	ReleaseDate   fuzzy.Date
 	Notes         string
-	Score         int    // board games only
-	Type          string // custom works only; empty keeps it
+	Score         int      // board games only
+	Type          string   // custom works only; empty keeps it
+	Genres        []string // custom works only (GenreIDs; others are dropped)
 }
 
 // UpdateEntry saves an edited entry. The work's fields are shared with
@@ -303,8 +308,8 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 			return invalid("score", "error.score_board_games")
 		}
 		if custom {
-			if _, err := tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?, updated_at = `+nowSQL+`
-				WHERE id = ?`, ed.Title, nullString(ed.OriginalTitle), ed.ReleaseDate.Null(), workID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?, custom_genres = ?, updated_at = `+nowSQL+`
+				WHERE id = ?`, ed.Title, nullString(ed.OriginalTitle), ed.ReleaseDate.Null(), customGenres(ed.Genres), workID); err != nil {
 				return err
 			}
 		}

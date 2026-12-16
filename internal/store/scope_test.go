@@ -28,6 +28,7 @@ var sharedMethods = map[string]string{
 	"SetSeasonEpisodes":           "stores a shared season's episodes from its provider",
 	"TMDBShowsWithoutEpisodes":    "the background episodes fetch's list of shared TMDB shows",
 	"AniListFilmsWithoutDuration": "the background refresh's list of shared AniList films",
+	"WorksWithoutGenres":          "the background refresh's list of shared works fetched without genres",
 	"DropExpiredSeasons":          "drops shared seasons' provider data past its age limit",
 	"Work":                        "a shared provider work, for the background refresh",
 	"RefreshWork":                 "rewrites a shared provider work's data, from the background refresh",

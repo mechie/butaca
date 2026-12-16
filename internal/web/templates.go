@@ -117,6 +117,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 		"month":    p.MonthName,
 		"typ":      func(t string) string { return p.T("type." + t) },
 		"status":   func(s string) string { return p.T("status." + s) },
+		"genre":    func(s string) string { return p.T("genre." + s) },
 		"format": func(f string) string {
 			if knownFormat(f) {
 				return p.T("format." + f)

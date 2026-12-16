@@ -658,10 +658,10 @@ func (sd *seeder) organize() {
 		_, err := s.DB.ExecContext(ctx, `UPDATE change_log SET at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-3 days') WHERE user_id = ?`, u)
 		return err
 	})
-	// A custom work renamed: its history has an edit to undo.
+	// A custom work renamed and given genres: its history has an edit to undo.
 	sd.do("editing an entry", func() error {
 		_, err := s.UpdateEntry(ctx, u, sd.entries["Harbour Lights"], store.EntryEdit{Title: "Harbour Lights", ReleaseDate: sd.released(1),
-			Notes: "Saw it on a plane."})
+			Notes: "Saw it on a plane.", Genres: []string{"drama", "music"}})
 		return err
 	})
 	// A custom work entered as the wrong type, then corrected.

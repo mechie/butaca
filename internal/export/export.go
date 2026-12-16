@@ -120,6 +120,8 @@ var internal = map[string]bool{
 	"oauth_tokens":  true,
 	// What assistants did: a log over change_log, tied to the grants.
 	"agent_actions": true,
+	// The genre vocabulary, which migrations write.
+	"genre_names": true,
 }
 
 // columnExprs replace a column's value. works.metadata is a raw provider
@@ -140,17 +142,18 @@ var columnExprs = map[string]map[string]string{
 var omitColumns = map[string]map[string]bool{
 	// titles: provider titles in other languages, and links: IDs at
 	// other sites, both re-fetchable like the snapshot. created_by can name another user (who entered a work
-	// before it joined the catalog).
-	"works":   {"metadata_at": true, "titles": true, "links": true, "links_at": true, "created_by": true},
+	// before it joined the catalog). genres are read from the snapshot.
+	"works":   {"metadata_at": true, "titles": true, "links": true, "links_at": true, "created_by": true, "genres": true},
 	"matches": {"candidates": true, "proposal": true},
 }
 
 // jsonColumns hold JSON text; the JSON export embeds them as JSON.
 var jsonColumns = map[string]bool{
-	"external_ids": true,
-	"details":      true,
-	"metadata":     true,
-	"hints":        true,
+	"external_ids":  true,
+	"details":       true,
+	"metadata":      true,
+	"hints":         true,
+	"custom_genres": true,
 }
 
 type Column struct {

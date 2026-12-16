@@ -21,6 +21,7 @@
         {{$picked := index $f "status"}}
         {{range $d.Statuses}}<label class="chip"><input type="checkbox" name="status" value="{{.}}"{{if inList . $picked}} checked{{end}}><span class="status status-{{.}}">{{if eq . "backlog"}}{{t "badge.backlog"}}{{else}}{{status .}}{{end}}</span></label>{{end}}
       </fieldset>
+      {{if $d.Genres.Chips}}{{template "genre_choice" $d.Genres}}{{end}}
       <div class="pair">
       <fieldset class="range">
         <legend>{{t "library.consumed_in"}}</legend>

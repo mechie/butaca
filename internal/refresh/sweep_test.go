@@ -1,6 +1,7 @@
 package refresh
 
 import (
+	"context"
 	"database/sql"
 	"strconv"
 	"testing"
@@ -185,4 +186,74 @@ func queryJobs(d *sql.DB, kind string) (map[string]string, error) {
 		out[k] = at
 	}
 	return out, rows.Err()
+}
+
+// fakeIGDB answers fetches with a game's genres.
+type fakeIGDB struct{ broken bool }
+
+func (f *fakeIGDB) ID() string      { return "igdb" }
+func (f *fakeIGDB) Types() []string { return []string{"game"} }
+func (f *fakeIGDB) Status() provider.Status {
+	if f.broken {
+		return provider.Status{BrokenUntil: time.Now().Add(time.Hour)}
+	}
+	return provider.Status{}
+}
+func (f *fakeIGDB) Search(context.Context, string, string) ([]provider.Candidate, error) {
+	return nil, nil
+}
+func (f *fakeIGDB) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
+	return &provider.Work{
+		Candidate:   provider.Candidate{Source: "igdb", ID: id, Type: typ, Title: "Tidewalker"},
+		ExternalIDs: map[string]any{"igdb": 7001},
+		Raw:         []byte(`[{"id":7001,"genres":[{"id":12,"name":"Role-playing (RPG)"}]}]`),
+	}, nil
+}
+
+// Games fetched before genres were asked for are fetched again, a slice
+// of IGDB's budget a day, unless its breaker is open.
+func TestSweepBackfillsGenres(t *testing.T) {
+	t.Parallel()
+	src := &fakeIGDB{}
+	r, st, d, now := setup(t, nil)
+	r.Sources = []provider.Source{src}
+	ctx := t.Context()
+	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, "alex@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "game", Title: "Tidewalker", Source: "igdb",
+		ExternalIDs: map[string]any{"igdb": 7001}, Metadata: []byte(`[{"id":7001}]`)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE works SET metadata_at = '2025-01-01T00:00:00Z' WHERE id = ?`, a.WorkID); err != nil {
+		t.Fatal(err)
+	}
+	src.broken = true
+	if err := r.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := queryJobs(d, KindRefresh); len(got) != 0 {
+		t.Errorf("queued %v while the breaker is open", got)
+	}
+	src.broken = false
+	if err := r.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := queryJobs(d, KindRefresh); got[workKey(a.WorkID)] != now.UTC().Format("2006-01-02T15:04:05Z") {
+		t.Fatalf("queued %v, want work %d now", got, a.WorkID)
+	}
+	runJobs(t, r)
+	var genres string
+	d.QueryRow(`SELECT genres FROM works WHERE id = ?`, a.WorkID).Scan(&genres)
+	if genres != `["role_playing"]` {
+		t.Errorf("genres after the backfill: %q", genres)
+	}
+	if err := r.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := queryJobs(d, KindRefresh); len(got) != 0 {
+		t.Errorf("queued again: %v", got)
+	}
 }

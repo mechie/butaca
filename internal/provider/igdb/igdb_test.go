@@ -44,6 +44,9 @@ func fake(t *testing.T) (*Source, *fakeIGDB) {
 			q := string(b)
 			f.queries = append(f.queries, q)
 			file := "search.json"
+			if strings.Contains(q, "where id =") && !strings.Contains(q, "genres.name,themes.name") {
+				t.Errorf("a fetch without genres and themes: %s", q)
+			}
 			if strings.Contains(q, "where id = 7001;") {
 				file = "game_7001.json"
 			} else if strings.Contains(q, "where id") {

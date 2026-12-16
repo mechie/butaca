@@ -34,9 +34,10 @@ const (
 	lastSeason = `SELECT e.id, s.id AS season FROM library_entries e JOIN works s ON s.parent_id = e.work_id AND s.deleted_at IS NULL AND s.is_custom = 1
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND s.sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = s.parent_id AND o.deleted_at IS NULL)
 			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id AND p.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
-	showEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'show' AND w.created_by = ?1 ORDER BY e.id LIMIT 1`
-	gameEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'board_game' ORDER BY e.id LIMIT 1`
-	backlog2  = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
+	showEntry   = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'show' AND w.created_by = ?1 ORDER BY e.id LIMIT 1`
+	customEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.is_custom = 1 ORDER BY e.id LIMIT 1`
+	gameEntry   = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'board_game' ORDER BY e.id LIMIT 1`
+	backlog2    = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
 		JOIN library_entries b ON b.user_id = a.user_id AND b.in_backlog = 1 AND b.deleted_at IS NULL AND b.id <> a.id JOIN works bw ON bw.id = b.work_id AND bw.type = aw.type
 		WHERE a.user_id = ?1 AND a.in_backlog = 1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
 	anyPass   = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY p.id LIMIT 1`
@@ -108,8 +109,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101"},
 
 	{pattern: "GET /entries/{id}", ids: anyEntry},
-	{pattern: "GET /entries/{id}/edit", ids: anyEntry},
-	{pattern: "POST /entries/{id}/edit", ids: anyEntry, form: "title=Renamed&release_y=2020", invalid: "title=Renamed&notes={long}"},
+	{pattern: "GET /entries/{id}/edit", ids: customEntry},
+	{pattern: "POST /entries/{id}/edit", ids: customEntry, form: "title=Renamed&release_y=2020&genre=drama", invalid: "title=Renamed&notes={long}&genre=drama"},
 	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},

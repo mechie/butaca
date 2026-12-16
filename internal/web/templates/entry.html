@@ -110,9 +110,12 @@
   </div>
 </div>
 
-{{if or .Data.Description $e.Notes .Data.Source .Data.AlsoOn}}
+{{if or .Data.Description $e.Notes .Data.Source .Data.AlsoOn $e.Work.Genres}}
 <section class="card about">
   <h2 class="sr">{{t "entry.about"}}</h2>
+  {{with .Data.Genres}}<nav class="chips genres" aria-label="{{t "genre.label"}}">
+    {{range .}}<a class="chip" href="/library?genre={{.ID}}">{{.Name}}</a>{{end}}
+  </nav>{{end}}
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}
   {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description" data-hook="description"><summary><span class="text">{{.}}</span>

@@ -53,6 +53,7 @@ func (n node) fields() map[string]any {
 		"title":       map[string]any{"romaji": fmt.Sprintf("Romaji %d", n.id), "english": fmt.Sprintf("Title %d", n.id), "native": nil},
 		"coverImage":  map[string]any{"large": fmt.Sprintf("https://s4.anilist.co/file/%d.png", n.id)},
 		"description": fmt.Sprintf("About <i>%d</i>.<br>More.", n.id),
+		"genres":      []string{"Drama", fmt.Sprintf("Genre %d", n.id)},
 	}
 	m["format"] = nil
 	if n.format != "" {
@@ -426,24 +427,30 @@ func TestWalkCachesEntries(t *testing.T) {
 	if n.Load() != first {
 		t.Errorf("second walk made %d requests", n.Load()-first)
 	}
-	// An entry cached before durations were fetched is fetched again.
-	body, ok, err := s.Client.Cache.Get(t.Context(), s.Client.Name, entryKey(2), s.Client.Now())
-	if err != nil || !ok {
-		t.Fatalf("entry 2 not cached: %v", err)
+	if got := c.Seasons[1].Genres; !slices.Equal(got, []string{"Drama", "Genre 2"}) {
+		t.Errorf("entry 2's genres from the cache: %q", got)
 	}
-	var old map[string]any
-	if err := json.Unmarshal(body, &old); err != nil {
-		t.Fatal(err)
+	// An entry cached before durations, or genres, were fetched is
+	// fetched again.
+	for _, key := range []string{"duration", "genres"} {
+		body, ok, err := s.Client.Cache.Get(t.Context(), s.Client.Name, entryKey(2), s.Client.Now())
+		if err != nil || !ok {
+			t.Fatalf("entry 2 not cached: %v", err)
+		}
+		var old map[string]any
+		if err := json.Unmarshal(body, &old); err != nil {
+			t.Fatal(err)
+		}
+		delete(old, key)
+		body, _ = json.Marshal(old)
+		if err := s.Client.Cache.Put(t.Context(), s.Client.Name, entryKey(2), body, s.Client.Now(), entryTTL); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Walk(t.Context(), 4); err != nil || n.Load() == first {
+			t.Errorf("a walk used an entry cached without its %s (%v)", key, err)
+		}
+		first = n.Load()
 	}
-	delete(old, "duration")
-	body, _ = json.Marshal(old)
-	if err := s.Client.Cache.Put(t.Context(), s.Client.Name, entryKey(2), body, s.Client.Now(), entryTTL); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Walk(t.Context(), 4); err != nil || n.Load() == first {
-		t.Errorf("a walk used an entry cached without a duration (%v)", err)
-	}
-	first = n.Load()
 	if _, err := s.Walk(provider.Fresh(t.Context()), 4); err != nil || n.Load() == first {
 		t.Errorf("a fresh walk used the cache (%v)", err)
 	}
@@ -478,6 +485,14 @@ func TestEntryLength(t *testing.T) {
 	b, _ := json.Marshal(Entry{ID: 1})
 	if !strings.Contains(string(b), `"duration":null`) {
 		t.Errorf("unknown duration left out: %s", b)
+	}
+	// So are genres, as [] when AniList has none.
+	var n walkNode
+	if err := json.Unmarshal([]byte(`{"id":1,"genres":null}`), &n); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(n.entry()); !strings.Contains(string(b), `"genres":[]`) {
+		t.Errorf("no genres left out: %s", b)
 	}
 }
 

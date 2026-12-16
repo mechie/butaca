@@ -76,6 +76,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		TagID:        s.formID(q, "tag"),
 		Recommender:  s.formID(q, "recommender"),
 		Companion:    s.formID(q, "companion"),
+		Genres:       q["genre"],
 		HasNotes:     q.Get("notes") == "1",
 		Repeated:     q.Get("repeated") == "1",
 		OpenSeasons:  q.Get("open_seasons") == "1",
@@ -117,7 +118,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 // viewParams are the library's query parameters a saved view keeps.
 var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
 	"score_min", "score_max", "unscored", "format", "platform", "city", "hours_min", "completion",
-	"tag", "recommender", "companion", "notes", "repeated", "open_seasons", "sort", "dir"}
+	"tag", "recommender", "companion", "genre", "notes", "repeated", "open_seasons", "sort", "dir"}
 
 // viewQuery is the canonical form of a library query: known parameters
 // with a value, the default sort and order left out, keys sorted. Two
@@ -216,6 +217,17 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	genres, err := s.store.Genres(ctx, u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// A genre picked that no entry has (a saved view's) stays, to be unpicked.
+	for _, g := range f.Genres {
+		if store.IsGenre(g) && !slices.Contains(genres, g) {
+			genres = append(genres, g)
+		}
+	}
 	active := s.activeFilters(r, q, people, tags)
 	// A filter on one status says it for every row.
 	fixed := ""
@@ -228,10 +240,14 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "library", &page{Nav: "library", Title: "library.title", Form: q, Data: libraryData{
 		Groups: groupRows(rows, f.Sort == "type", counts, g.From), Count: total, Grow: g, Ranked: f.Sort == "score" && f.Desc,
 		Fixed: fixed, Filter: f, Types: store.WorkTypes, Statuses: append(slices.Clone(store.Statuses), "backlog"), People: people,
-		Tags: tags, Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
+		Tags: tags, Genres: genreChoice(reqCtx(ctx).printer, genres, f.Genres, peekGenres, "genre.more"), Formats: formats, Platforms: platforms, Cities: cities, Completions: store.Completions,
 		Sorts: sortLinks(q, f), Active: active, Views: views, Current: current, Query: query,
 	}})
 }
+
+// peekGenres is how many of the library's most common genres its filter
+// shows before the rest are opened.
+const peekGenres = 6
 
 // libraryData is the library: its rows by group, the filter and what it
 // can be set to, the sorts and the saved views (Current, the one shown).
@@ -245,6 +261,7 @@ type libraryData struct {
 	Types, Statuses                         []string
 	People                                  []store.PersonSummary
 	Tags                                    []store.Tag
+	Genres                                  genrePicker // in the library, the most common first
 	Formats, Platforms, Cities, Completions []string
 	Sorts                                   []sortLink
 	Active                                  []activeFilter
@@ -404,6 +421,11 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 	for _, tg := range tags {
 		if tg.ID == f.TagID && f.TagID != 0 {
 			out = append(out, activeFilter{"#" + tg.Name, without("tag")})
+		}
+	}
+	for _, g := range q["genre"] {
+		if store.IsGenre(g) {
+			out = append(out, activeFilter{p.T("genre." + g), withoutValue("genre", g)})
 		}
 	}
 	for _, x := range []struct{ val, key string }{{f.Format, "format"}, {f.Platform, "platform"}, {f.City, "city"}} {
