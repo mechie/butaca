@@ -87,7 +87,14 @@ write path can forget it, a stock `sqlite3` shell included.
   An undo is logged, so it can be undone.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
-  history can undo, the toast can.
+  history can undo, the toast can. A backlog move that renumbered the
+  list puts the other entries' places back with it.
+- **A restore's undo trashes the row again as of when it was trashed**,
+  so that trash can still be undone after it.
+- **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
+  random taps on a library and compares the export with the one before;
+  every table logging an entry's changes is undone or listed in
+  `notUndone` with why.
 - **A rematch's moves are undone together** (the toast) or not at all:
   alone, one would leave the rest behind. A pass's season picked within
   the same show is the exception.
