@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
@@ -45,6 +46,7 @@ func init() {
 // Config is what the web layer needs from the app.
 type Config struct {
 	DB            *sql.DB
+	Changes       *db.Changes // keeps the menu's counts until the database changes; nil: counted on every page
 	AllowedLogins []string
 	Log           *slog.Logger
 	Version       string
@@ -70,7 +72,7 @@ type Config struct {
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
 func New(cfg Config) http.Handler {
-	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
+	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB, Changes: cfg.Changes}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
 		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log)}
 	rand.Read(s.thumbKey)
 

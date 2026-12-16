@@ -21,6 +21,10 @@ import (
 // shared works through their entries).
 type Store struct {
 	DB *sql.DB
+	// Changes, when set, lets Waiting keep a user's counts until the
+	// database changes; nil counts them each time.
+	Changes *db.Changes
+	waiting waitingCache
 }
 
 // Shared reads and writes what is no one user's: the catalog of provider

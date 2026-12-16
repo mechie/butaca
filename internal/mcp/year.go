@@ -83,6 +83,19 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 	if err != nil {
 		return "", err
 	}
+	// Page counts are Hardcover's, read at query time, as Stats reads them
+	// (store.Pages): only positive counts, and no audiobooks.
+	read, err := scan[struct{ Pages, Counted, Books string }](ctx, l.DB, `
+		SELECT sum(n) AS pages, count(n) AS counted, count(*) AS books FROM (
+		  SELECT CASE WHEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
+		    THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n
+		  FROM v_passes p JOIN works w ON w.id = p.work_id
+		  WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND w.type = 'book' AND coalesce(p.format, '') NOT IN ('audio', 'audiobook')
+		    AND ?3 IN ('', 'book'))
+		HAVING count(n) > 0`, l.User.ID, a.Year, a.Type)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d: %d entries.\n", a.Year, len(rows))
 	for _, w := range watched {
@@ -96,6 +109,9 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		if len(parts) > 0 {
 			fmt.Fprintf(&b, "watched %s: %s (done passes of known length)\n", w.Type, strings.Join(parts, ", "))
 		}
+	}
+	for _, r := range read {
+		fmt.Fprintf(&b, "read book: %s pages (%s of %s done passes have a page count)\n", r.Pages, r.Counted, r.Books)
 	}
 	for _, g := range groups {
 		fmt.Fprintf(&b, "%s: %d (", g.typ, len(g.rows))

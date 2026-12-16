@@ -7,9 +7,20 @@
   {{template "stat_tile" (dict "Value" $d.Volume.Total "Label" (t "stats.tile.items") "URL" "/library")}}
   {{template "stat_tile" (dict "Value" $d.Volume.Finished "Label" (t "stats.tile.finished"))}}
   {{template "stat_tile" (dict "Value" $d.Volume.Plays "Label" (t "stats.tile.plays"))}}
+  {{- with $d.Watched.Minutes}}
+  {{template "stat_tile" (dict "Value" (hours .) "Label" (t "stats.tile.watched"))}}
+  {{- end}}
+  {{- with $d.Pages}}{{if .Pages}}
+  {{- $from := ""}}{{if lt .Counted .Books}}{{$from = t "stats.pages_from" .Counted .Books}}{{end}}
+  {{template "stat_tile" (dict "Value" .Pages "Label" (t "stats.tile.pages") "Meta" $from)}}
+  {{- end}}
+  {{- if .Listened}}
+  {{- $from := ""}}{{if lt .Timed .Audiobooks}}{{$from = t "stats.listened_from" .Timed .Audiobooks}}{{end}}
+  {{template "stat_tile" (dict "Value" (hours .Listened) "Label" (t "stats.tile.listened") "Meta" $from)}}
+  {{- end}}{{end}}
   {{- if $d.FirstYear}}
   {{- $years := printf "%d" $d.FirstYear}}{{if ne $d.FirstYear $d.LastYear}}{{$years = printf "%d–%d" $d.FirstYear $d.LastYear}}{{end}}
-  {{template "stat_tile" (dict "Value" $years "Label" (t "stats.tile.years"))}}
+  {{template "stat_tile" (dict "Value" $years "Label" (t "stats.tile.years") "Class" "words")}}
   {{- end}}
 </ul>
 

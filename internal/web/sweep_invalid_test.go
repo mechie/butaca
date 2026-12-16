@@ -64,7 +64,7 @@ func TestFormErrors(t *testing.T) {
 				if w.Code != http.StatusUnprocessableEntity {
 					t.Fatalf("%s: %d, want 422\n%s", lang, w.Code, pageMessage(page))
 				}
-				d, err := digest(t.Context(), a.d)
+				d, err := exactDigest(t.Context(), a.d)
 				if err != nil {
 					t.Fatal(err)
 				}
