@@ -874,13 +874,18 @@ func TestRevokeEndpoint(t *testing.T) {
 		return err == nil
 	}
 	a := e.connect(1, Year, false)
-	// Another client's token, or an unknown one: 200, and nothing happens.
-	for _, tok := range []string{a.RefreshToken, a.AccessToken, "butaca_r_x"} {
+	// Another client's token, an unknown one, or a token the user made:
+	// 200, and nothing happens.
+	token, _, err := e.s.NewToken(t.Context(), 1, "CLI", Year, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{a.RefreshToken, a.AccessToken, "butaca_r_x", token} {
 		if w := revoke("c2", tok); w.Code != http.StatusOK || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("revoking %.9s as c2: %d %s", tok, w.Code, w.Body)
 		}
 	}
-	if !live(a) {
+	if !live(a) || !live(tokenResponse{AccessToken: token}) {
 		t.Fatal("another client's revocation ended a grant")
 	}
 	if got := oauthError(revoke("c1", "")); got != "Bad Request invalid_request: token is required" {
