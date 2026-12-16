@@ -108,3 +108,50 @@ func TestNewSeasons(t *testing.T) {
 		t.Errorf("after starting season 3: %v", n)
 	}
 }
+
+func TestNewSeasonsOrder(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	const today = fuzzy.Date("2026-11-28")
+
+	// Entries are added in the order the query returns them, so the
+	// expected order below can't come from it.
+	var ids []int64
+	for i, c := range []struct {
+		title, second string
+	}{
+		{"Coming Late", "2098-01"},
+		{"Out Early", "2020-05-01"},
+		{"Coming Soon", "2097-01"},
+		{"Out Late", "2022-05-01"},
+	} {
+		w := CatalogWork{Type: "show", Title: c.title, Source: "tmdb", ExternalIDs: map[string]any{"tmdb": i + 1}, Seasons: []CatalogSeason{
+			{Number: 1, Title: "One", ReleaseDate: "2015", ExternalIDs: map[string]any{"tmdb": 10 + i}},
+		}}
+		a := must[Added](t)(s.AddFromCatalog(ctx, u, w, false))
+		must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: must[Entry](t)(s.Entry(ctx, u, a.EntryID)).Seasons[0].ID, Status: "done", Finished: "2016"}))
+		w.Seasons = append(w.Seasons, CatalogSeason{Number: 2, Title: "Two", ReleaseDate: fuzzy.Date(c.second), ExternalIDs: map[string]any{"tmdb": 20 + i}})
+		check(t, shared(s).RefreshWork(ctx, a.WorkID, w))
+		ids = append(ids, a.EntryID)
+	}
+
+	var got []string
+	for _, n := range must[[]NewSeasons](t)(s.NewSeasons(ctx, u, today)) {
+		got = append(got, n.Title)
+	}
+	if want := []string{"Out Late", "Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
+		t.Errorf("order %q, want %q", got, want)
+	}
+
+	// A skip stamped as a bare date counts like a full timestamp.
+	check(t, exec(s, `UPDATE library_entries SET news_seen_at = '2023-01-01' WHERE id = `+strconv.FormatInt(ids[3], 10)))
+	got = nil
+	for _, n := range must[[]NewSeasons](t)(s.NewSeasons(ctx, u, today)) {
+		got = append(got, n.Title)
+	}
+	if want := []string{"Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
+		t.Errorf("after skipping Out Late on a date: %q, want %q", got, want)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -311,5 +312,136 @@ func TestApplyAnimeChainSkipsCustomFilms(t *testing.T) {
 		if it.WorkID == custom {
 			t.Errorf("custom movie in the shared collection: %+v", items)
 		}
+	}
+}
+
+func TestApplyAnimeChainRefusesIncompleteChains(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	a := anime(t, s, user(t, s, "alex@example.com"), 10)
+	for name, change := range map[string]func(*AnimeChain){
+		"no seasons":    func(c *AnimeChain) { c.Seasons = nil },
+		"no root ID":    func(c *AnimeChain) { c.Root.AniList = 0 },
+		"no root title": func(c *AnimeChain) { c.Root.Title = "" },
+	} {
+		c := chain([]int64{10, 11})
+		change(&c)
+		if _, err := shared(s).ApplyAnimeChain(ctx, a.WorkID, c); err == nil {
+			t.Errorf("%s: applied", name)
+		}
+	}
+	res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID+1000, chain([]int64{50, 51})))
+	if res.ShowID != 0 || len(res.Merged) != 0 {
+		t.Errorf("a chain none of whose seasons is in the catalog: %+v", res)
+	}
+}
+
+func TestApplyAnimeChainNeedsCover(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+
+	// Keyed by another season than the root, even with a cover.
+	picked := anime(t, s, u, 12)
+	must[string](t)(shared(s).SetCover(ctx, picked.WorkID, "12.jpg"))
+	if res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, picked.WorkID, chain([]int64{10, 11, 12}))); !res.NeedsCover {
+		t.Error("a show keyed by a later season, with a cover, doesn't need the root's")
+	}
+	// Keyed by the root with a cover: no.
+	if res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, picked.WorkID, chain([]int64{10, 11, 12}))); res.NeedsCover {
+		t.Error("a show keyed by the root with a cover needs one")
+	}
+	// Keyed by the root, but without a cover.
+	bare := anime(t, s, u, 30)
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, bare.WorkID, chain([]int64{30, 31})))
+	if res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, bare.WorkID, chain([]int64{30, 31}))); !res.NeedsCover {
+		t.Error("a show without a cover doesn't need one")
+	}
+}
+
+func TestApplyAnimeChainCollection(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	positions := func(name string) map[int64]int {
+		t.Helper()
+		rows := must[[]struct{ work, pos int64 }](t)(queryList(ctx, s.DB, func(r scanner) (struct{ work, pos int64 }, error) {
+			var x struct{ work, pos int64 }
+			return x, r.Scan(&x.work, &x.pos)
+		}, `SELECT cw.work_id, cw.position FROM collection_works cw JOIN collections c ON c.id = cw.collection_id
+			WHERE c.name = ? AND c.deleted_at IS NULL`, name))
+		out := map[int64]int{}
+		for _, r := range rows {
+			out[r.work] = int(r.pos)
+		}
+		return out
+	}
+
+	a := anime(t, s, u, 10)
+	res := must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11})))
+	var n int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM collections WHERE kind = 'series'`).Scan(&n))
+	if n != 0 {
+		t.Errorf("a chain without films made %d collections", n)
+	}
+	res = must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, chain([]int64{10, 11}, 20)))
+	film20 := res.Unfetched[20]
+	if got, want := positions("Title 10"), map[int64]int{a.WorkID: 1, film20: 2}; !maps.Equal(got, want) {
+		t.Fatalf("positions %v, want %v", got, want)
+	}
+
+	// Walked again: renamed, with an earlier film, which goes before.
+	c := chain([]int64{10, 11}, 20, 21)
+	c.Root.Title = "Renamed Show"
+	c.Films[1].ReleaseDate = "2005-04-01"
+	res = must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, c))
+	film21 := res.Unfetched[21]
+	if got, want := positions("Renamed Show"), map[int64]int{a.WorkID: 1, film21: 2, film20: 3}; !maps.Equal(got, want) {
+		t.Errorf("positions after a second walk %v, want %v", got, want)
+	}
+	if got := positions("Title 10"); len(got) != 0 {
+		t.Errorf("the old name is still a collection: %v", got)
+	}
+}
+
+func TestApplyAnimeChainFoldsDuplicatesAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, sam := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
+	show := anime(t, s, alex, 10)
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
+	keeper := must[[]seasonRow](t)(func() ([]seasonRow, error) { return showSeasons(t, s, show.WorkID), nil }())[1].ID
+
+	prov := anime(t, s, sam, 12)
+	var dup, hand int64
+	check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, external_ids)
+		VALUES ('show', 'dup', ?, 2, '{"anilist": 11}') RETURNING id`, prov.WorkID).Scan(&dup))
+	check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index)
+		VALUES ('show', 'Recap special', ?, 3) RETURNING id`, prov.WorkID).Scan(&hand))
+	dupPass := must[int64](t)(s.AddPass(ctx, sam, prov.EntryID, PassInput{SeasonID: dup, Status: "done", Finished: "2025"}))
+	handPass := must[int64](t)(s.AddPass(ctx, sam, prov.EntryID, PassInput{SeasonID: hand, Status: "done", Finished: "2025"}))
+
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, prov.WorkID, chain([]int64{10, 11, 12})))
+
+	var mergedInto int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT coalesce(merged_into, 0) FROM works WHERE id = ? AND deleted_at IS NOT NULL`, dup).Scan(&mergedInto))
+	if mergedInto != keeper {
+		t.Errorf("duplicate season merged into %d, want %d", mergedInto, keeper)
+	}
+	var parent, index int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT parent_id, sort_index FROM works WHERE id = ? AND deleted_at IS NULL`, hand).Scan(&parent, &index))
+	if parent != show.WorkID || index != 4 {
+		t.Errorf("hand-made season under %d at %d, want %d at 4", parent, index, show.WorkID)
+	}
+	byID := map[int64]Pass{}
+	for _, p := range must[[]Pass](t)(s.Passes(ctx, sam, prov.EntryID)) {
+		byID[p.ID] = p
+	}
+	if byID[dupPass].SeasonID != keeper || byID[handPass].SeasonID != hand {
+		t.Errorf("passes %+v", byID)
 	}
 }
