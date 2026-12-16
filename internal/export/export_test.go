@@ -343,3 +343,33 @@ func TestNeedsMigrating(t *testing.T) {
 		t.Errorf("unmigrated database: %v", err)
 	}
 }
+
+// Text that happens to be valid JSON stays a string outside the JSON
+// columns, and a table without rows is an empty array.
+func TestJSONKeepsTextAsText(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	if _, err := d.ExecContext(t.Context(), `UPDATE people SET name = '1984' WHERE id = 20`); err != nil {
+		t.Fatal(err)
+	}
+	doc, raw := exportJSON(t, d, 1)
+	if got := doc.Tables["people"][0]["name"]; got != "1984" {
+		t.Errorf("name %#v", got)
+	}
+	if !strings.Contains(raw, `"name": "1984"`) {
+		t.Errorf("name not a string in:\n%s", raw)
+	}
+	empty := 0
+	for _, tb := range tables {
+		if len(doc.Tables[tb.name]) > 0 {
+			continue
+		}
+		empty++
+		if !strings.Contains(raw, `"`+tb.name+`": []`) {
+			t.Errorf("%s: empty table is not []", tb.name)
+		}
+	}
+	if empty == 0 {
+		t.Fatal("no empty table to check")
+	}
+}
