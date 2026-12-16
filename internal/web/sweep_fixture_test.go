@@ -509,7 +509,7 @@ func (f *sweepFixture) app(t *testing.T) *sweepApp {
 
 // fullConfig is the app on d with every optional part configured, so no
 // route is off.
-func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Config {
+func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Config {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := &store.Store{DB: d}
