@@ -53,11 +53,14 @@ URL is a sure match. The URL itself is never sent.
 `
 
 func importCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "antennapod" {
-		fmt.Fprint(stderr, antennapodUsage)
-		return flag.ErrHelp
+	switch {
+	case len(args) > 0 && args[0] == "antennapod":
+		return antennapodCmd(ctx, cfg, args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "export":
+		return importExportCmd(ctx, cfg, args[1:], stdout, stderr)
 	}
-	return antennapodCmd(ctx, cfg, args[1:], stdout, stderr)
+	fmt.Fprint(stderr, antennapodUsage, "\n", importExportUsage)
+	return flag.ErrHelp
 }
 
 func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {

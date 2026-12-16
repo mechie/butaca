@@ -124,7 +124,7 @@ checked, not its text) on another page of the same route, such as the
 sheets of every entry like the first, stays shut, and so do the header's
 menus after the first page. It runs with reduced motion, so nothing
 slides. It runs with fake TMDB, Wikidata and Steam servers and remote MCP on,
-and tours a second, empty library and the 403, 404 and 500 pages; one
+and tours a second, empty library in every setup and the 403, 404 and 500 pages; one
 setup tours the library made long (`butaca-demo -long`) on a 320px phone,
 signed in with a long name and email, so a chip or button cuts long text short (`.clip`) and running text
 wraps. It fails on errors, sideways scrolling (naming what sticks out), unlabelled fields, images without alt text,

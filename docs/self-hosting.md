@@ -16,6 +16,7 @@ butaca snapshot                            write a verified snapshot to the back
 butaca restore FILE                        replace the database with a snapshot (app must be stopped)
 butaca export -login L [-format json|csv]  L's data as JSON, or a zip of CSVs
 butaca import antennapod -login L BACKUP   import L's podcast history (-plan previews)
+butaca import export -login L FILE         import an export into L's empty library (-dry-run previews)
 butaca version                             print the version
 butaca help                                list every command, flag, and environment variable
 butaca <command> -h                        explain <command>
