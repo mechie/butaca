@@ -172,6 +172,13 @@ func TestChangesWaitInLine(t *testing.T) {
 	}
 
 	c.turn <- struct{}{} // another request's turn, stuck
+	// Give it back if the test stops early, or Close would wait for it.
+	t.Cleanup(func() {
+		select {
+		case <-c.turn:
+		default:
+		}
+	})
 	// A request that gives up leaves the line at once.
 	gone, cancel := context.WithCancel(t.Context())
 	left := version(gone)
