@@ -41,13 +41,13 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	answered, err := s.OAuth.Answered(r.Context(), userID(r), a)
+	answer, err := s.OAuth.Answered(r.Context(), userID(r), a)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if answered {
-		s.alreadyAllowed(w, r)
+	if answer != oauth.Unanswered {
+		s.answered(w, r, answer)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -66,26 +66,41 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 			l = oauth.DefaultConnection
 		}
 		to, err = s.OAuth.IssueCode(r.Context(), userID(r), a, l, accessWrite(r.PostForm))
-		if errors.Is(err, oauth.ErrAnswered) {
-			s.alreadyAllowed(w, r)
-			return
-		}
-		if errors.As(err, &ae) {
-			to = s.OAuth.ErrorRedirect(a, ae)
-		} else if err != nil {
+	} else {
+		err = s.OAuth.Decline(r.Context(), userID(r), a)
+	}
+	if errors.Is(err, oauth.ErrAnswered) {
+		// Answered since the check above: in another tab, or by
+		// another user who had the same link.
+		if answer, err = s.OAuth.Answered(r.Context(), userID(r), a); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+		s.answered(w, r, answer)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	// #nosec G710 -- the client's redirect URI, as above
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// alreadyAllowed answers a consent page gone back to after allowing it:
-// the client has its code, and allowing again would make a connection
-// nobody uses.
-func (s *server) alreadyAllowed(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.already_allowed", Back: "/settings#connections"})
+// answered answers a consent page gone back to, or sent again, after it
+// was answered: allowing, the client has its code, and allowing again
+// would make a connection nobody uses; denying, the client was told no,
+// and a second answer can't change that. A request another user answered
+// isn't this user's to answer.
+func (s *server) answered(w http.ResponseWriter, r *http.Request, a oauth.Answer) {
+	switch a {
+	case oauth.Allowed:
+		s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.already_allowed", Back: "/settings#connections"})
+	case oauth.Declined:
+		s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.already_denied"})
+	default:
+		s.render(w, r, http.StatusBadRequest, "message", "", "oauth.title", messageData{Message: "oauth.bad_request"})
+	}
 }
 
 // consentData is the page that asks whether to let a client in, and for

@@ -161,19 +161,60 @@ func (s *Server) ErrorRedirect(a *AuthRequest, e *AuthError) string {
 // Denied is the error for a user who declined.
 var Denied = &AuthError{Code: "access_denied", Description: "the user declined", Redirect: true}
 
-// Answered reports whether the user already allowed this request: a
-// page gone back to after allowing, whose code the client has had.
-func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,
-		a.Client.ID, a.CodeChallenge, userID).Scan(&n)
-	return n > 0, err
+// Answer is what the user said to an authorization request.
+type Answer int
+
+const (
+	Unanswered Answer = iota
+	Allowed           // the client has had its code
+	Declined          // the client was sent access_denied
+)
+
+// Answered says whether the user with this ID already answered this
+// request: a consent page gone back to, or sent again, can't answer it a
+// second time. A request is remembered as long as its code (codeMemory).
+func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (Answer, error) {
+	var scope string
+	err := s.db.QueryRowContext(ctx, `SELECT scope FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,
+		a.Client.ID, a.CodeChallenge, userID).Scan(&scope)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Unanswered, nil
+	case err != nil:
+		return Unanswered, err
+	case scope == declinedScope:
+		return Declined, nil
+	}
+	return Allowed, nil
+}
+
+// declinedScope marks a declined request's row in oauth_codes: it grants
+// nothing, has already expired, and its code was never handed out.
+const declinedScope = ""
+
+// Decline records that the user with this ID declined a checked request,
+// so the consent page gone back to can't allow it after all. ErrAnswered
+// if the request was answered before.
+func (s *Server) Decline(ctx context.Context, userID int64, a *AuthRequest) error {
+	_, hash := newSecret(prefixCode)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
+		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
+		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, declinedScope, a.Resource, string(DefaultConnection), ts(s.now()))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrAnswered
+	}
+	s.log.Info("oauth consent declined", "user_id", userID, "client_id", a.Client.ID)
+	return nil
 }
 
 // IssueCode records the consent of the user with this ID to a checked
 // request, for a grant lasting l that may write if write is set, and
 // returns where to send the browser: the client's redirect URI with a
-// single-use code. ErrAnswered if the request was allowed before.
+// single-use code. ErrAnswered if the request was answered before.
 func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime, write bool) (string, error) {
 	code, hash := newSecret(prefixCode)
 	now := s.now()

@@ -61,6 +61,43 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	if w := c.req(http.MethodPost, "/oauth/authorize", q); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "You already allowed this connection.") {
 		t.Errorf("allowing twice: %d", w.Code)
 	}
+	// Denying is an answer too: the page gone back to says so, and a copy
+	// of it can't allow after all.
+	denied := url.Values{}
+	for k, v := range get {
+		denied[k] = v
+	}
+	denied.Set("code_challenge", strings.Repeat("d", 43))
+	deny, allow := url.Values{"decision": {"deny"}}, url.Values{"decision": {"allow"}}
+	for k, v := range denied {
+		deny[k], allow[k] = v, v
+	}
+	if loc := c.post("/oauth/authorize", deny); !strings.HasPrefix(loc, "https://claude.ai/api/mcp/auth_callback?") || !strings.Contains(loc, "error=access_denied") {
+		t.Errorf("after denying: %s", loc)
+	}
+	contains(t, "consent gone back to after denying", c.get("/oauth/authorize?"+denied.Encode()), "You denied this connection.")
+	for name, f := range map[string]url.Values{"allowing after denying": allow, "denying twice": deny} {
+		if w := c.req(http.MethodPost, "/oauth/authorize", f); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "You denied this connection.") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Header().Get("Location"))
+		}
+	}
+	ca := *c
+	ca.lang = "ca"
+	contains(t, "consent gone back to after denying, in Catalan", ca.get("/oauth/authorize?"+denied.Encode()), "Has denegat aquesta connexió.")
+	// A request someone else with the link answered isn't this user's.
+	if _, err := d.Exec(`INSERT INTO users (display_name, auth_subject) VALUES ('Robin', 'robin@example.com')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO oauth_codes (hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		SELECT 'h', 'c1', id, 'https://claude.ai/api/mcp/auth_callback', ?, 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '1y', '2026-10-24T11:01:00Z'
+		FROM users WHERE auth_subject = 'robin@example.com'`, strings.Repeat("r", 43)); err != nil {
+		t.Fatal(err)
+	}
+	allow.Set("code_challenge", strings.Repeat("r", 43))
+	if w := c.req(http.MethodPost, "/oauth/authorize", allow); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This connection request isn") {
+		t.Errorf("allowing what another user answered: %d %s", w.Code, w.Header().Get("Location"))
+	}
+
 	if _, err := d.Exec(`INSERT INTO oauth_grants (id, user_id, client_id, scope, resource, created_at, expires_at, used_at)
 		SELECT 5, id, 'c1', 'library:read', 'https://butaca-mcp.example.ts.net/mcp', '2026-10-24T11:00:00Z', '2027-01-22T11:00:00Z', '2026-10-24T11:00:00Z'
 		FROM users WHERE auth_subject = ?`, alex); err != nil {

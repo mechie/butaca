@@ -340,7 +340,7 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	e.clientID = e.register()
 
 	// The consent page names the client and the user, and asks how long.
-	verifier, challenge := pkce()
+	_, challenge := pkce()
 	q := e.authQuery(e.clientID, challenge)
 	w = e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
 	if w.Code != http.StatusOK {
@@ -370,6 +370,10 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	}
 
 	// A wrong verifier spends the code.
+	verifier, challenge := pkce()
+	q = e.authQuery(e.clientID, challenge)
+	allow = e.authQuery(e.clientID, challenge)
+	allow.Set("decision", "allow")
 	code := e.consent(alex, e.clientID, challenge)
 	other, _ := pkce()
 	other = strings.Replace(other, "v", "w", 1)
@@ -524,6 +528,76 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens WHERE hash IN (?, ?)`, a2.access, a2.refresh).Scan(&n)
 	if n != 0 {
 		t.Error("a token is stored as is")
+	}
+}
+
+// Denying answers a request as allowing does: the consent page gone back
+// to, or sent again, can't turn it into a connection, however long after.
+func TestDenyIsFinal(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Limits{})
+	e.clientID = e.register()
+	codes := func() (n int) {
+		e.rw.QueryRow(`SELECT count(*) FROM oauth_codes WHERE scope != ''`).Scan(&n)
+		return n
+	}
+	answered := func(name, login string, q url.Values, want string) {
+		t.Helper()
+		method, path, form := http.MethodPost, "/oauth/authorize", q
+		if q.Get("decision") == "" {
+			method, path, form = http.MethodGet, "/oauth/authorize?"+q.Encode(), nil
+		}
+		w := e.appReq(login, method, path, form, "same-origin")
+		if w.Code != http.StatusOK || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), want) ||
+			strings.Contains(w.Body.String(), `name="decision"`) {
+			t.Errorf("%s: %d %s\n%s", name, w.Code, w.Header().Get("Location"), w.Body)
+		}
+	}
+
+	_, denied := pkce()
+	page := e.authQuery(e.clientID, denied)
+	deny, allow := e.authQuery(e.clientID, denied), e.authQuery(e.clientID, denied)
+	deny.Set("decision", "deny")
+	allow.Set("decision", "allow")
+	w := e.appReq(alex, http.MethodPost, "/oauth/authorize", deny, "same-origin")
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "error=access_denied") {
+		t.Fatalf("deny: %d %s", w.Code, loc)
+	}
+	// Back to the page, it says so and asks nothing; a copy of it kept by
+	// the browser can't allow, or deny again.
+	answered("page after denying", alex, page, "You denied this connection.")
+	answered("allow after denying", alex, allow, "You denied this connection.")
+	answered("deny twice", alex, deny, "You denied this connection.")
+	// Nor once a code would have expired.
+	e.clock.advance(oauth.CodeTTL + time.Minute)
+	answered("allow a while after denying", alex, allow, "You denied this connection.")
+	if n := codes(); n != 0 {
+		t.Errorf("%d codes after denying", n)
+	}
+	// Nor by another user with the link.
+	w = e.appReq(robin, http.MethodPost, "/oauth/authorize", allow, "same-origin")
+	if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" || codes() != 0 {
+		t.Errorf("Robin allowing what Alex denied: %d %s", w.Code, w.Header().Get("Location"))
+	}
+
+	// Allowing, then denying, is still the allow.
+	verifier, challenge := pkce()
+	deny = e.authQuery(e.clientID, challenge)
+	deny.Set("decision", "deny")
+	code := e.consent(alex, e.clientID, challenge)
+	answered("deny after allowing", alex, deny, "You already allowed this connection.")
+	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusOK {
+		t.Errorf("the code after denying it: %d %s", w.Code, w.Body)
+	}
+
+	// Like an allowed one, a denied request is forgotten with its code, a
+	// day on; by then its client gave up on it.
+	e.clock.advance(25 * time.Hour)
+	if _, err := e.auth.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.appReq(alex, http.MethodGet, "/oauth/authorize?"+page.Encode(), nil, "same-origin"); !strings.Contains(w.Body.String(), `name="decision"`) {
+		t.Errorf("a denied request a day later: %d", w.Code)
 	}
 }
 

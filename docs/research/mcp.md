@@ -111,9 +111,10 @@ No password, no new identity. The phone must be on the tailnet to
 connect. The consent page names the client, the user and where the
 code goes (the redirect host, which the client registered), asks whether
 it may change the library and how long the connection lasts, and warns to allow only a connection the user just
-started. Opened again after allowing, with the same client and PKCE
-challenge, it says the connection was allowed instead of asking again,
-so no second, unused grant is made. Its POST passes
+started. Opened again after an answer, with the same client and PKCE
+challenge, it says the connection was allowed or denied instead of
+asking again: no second, unused grant is made, and a denial can't be
+turned into a grant by going back to the page. Its POST passes
 `CrossOriginProtection` like every form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 

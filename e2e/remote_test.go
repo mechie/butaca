@@ -22,8 +22,8 @@ import (
 // way a hosted assistant does: it registers and exchanges tokens on the
 // public socket, while the user consents in the browser on the app,
 // picking how long the connection lasts, and later revokes it in
-// Settings. Going back to the consent page after allowing finds it
-// answered. Then the user makes a token, which is shown once, works as a
+// Settings. Going back to the consent page after denying or allowing
+// finds it answered. Then the user makes a token, which is shown once, works as a
 // bearer token, and is revoked too. The client's redirect URI is a server
 // on this machine, so the browser never leaves it.
 func TestRemoteMCPConnection(t *testing.T) {
@@ -82,13 +82,32 @@ func TestRemoteMCPConnection(t *testing.T) {
 		t.Fatalf("register: %d %s", code, body)
 	}
 
-	verifier := strings.Repeat("e2e-verifier-", 4)
-	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{
-		"response_type": {"code"}, "client_id": {reg.ClientID}, "redirect_uri": {redirect}, "state": {"e2e"},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-		"resource": {mcpURL + "/mcp"},
+	authorize := func(verifier string) url.Values {
+		sum := sha256.Sum256([]byte(verifier))
+		return url.Values{
+			"response_type": {"code"}, "client_id": {reg.ClientID}, "redirect_uri": {redirect}, "state": {"e2e"},
+			"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+			"resource": {mcpURL + "/mcp"},
+		}
 	}
+
+	// Denying sends the client access_denied, and Back can't undo it.
+	s.open("/oauth/authorize?" + authorize(strings.Repeat("e2e-denied-", 4)).Encode())
+	s.tapToLoad(`button[name=decision][value=deny]`)
+	mu.Lock()
+	params := got
+	mu.Unlock()
+	if params.Get("error") != "access_denied" || params.Get("code") != "" {
+		t.Fatalf("callback after denying got %v", params)
+	}
+	s.history("back", "/oauth/authorize")
+	s.waitText("main", "You denied this connection.")
+	if n := s.count(`button[name=decision]`); n != 0 {
+		t.Errorf("the consent page gone back to after denying still asks (%d buttons)", n)
+	}
+
+	verifier := strings.Repeat("e2e-verifier-", 4)
+	q := authorize(verifier)
 	consent := "/oauth/authorize?" + q.Encode()
 	s.open(consent)
 	s.wantContains("main", "Claude")
@@ -100,7 +119,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	s.wantText(`.access .access-write`, "Can also add works, log what you watch, read and play, and take things off the backlog. Each change is listed under this connection in Settings, with Undo.")
 	s.tapToLoad(`button[name=decision][value=allow]`)
 	mu.Lock()
-	params := got
+	params = got
 	mu.Unlock()
 	if params.Get("state") != "e2e" || params.Get("code") == "" {
 		t.Fatalf("callback got %v", params)

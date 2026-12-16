@@ -6,9 +6,9 @@
 // revocation. The design and its lifetimes are in docs/research/mcp.md.
 //
 // Users consent on the app's tailnet origin, where Tailscale identifies
-// them (internal/web serves that page through Server.CheckAuthorize and
-// Server.IssueCode); everything else here is served on the public
-// listener (internal/remote).
+// them (internal/web serves that page through Server.CheckAuthorize,
+// Server.IssueCode and Server.Decline); everything else here is served
+// on the public listener (internal/remote).
 //
 // Tokens and codes are 256-bit random strings, stored only as SHA-256
 // hashes and looked up on every use, so revocation is immediate. Nothing
@@ -71,7 +71,8 @@ const (
 var (
 	// ErrNotFound: no such grant for this user (or no longer live).
 	ErrNotFound = errors.New("not found")
-	// ErrAnswered: the user already allowed this authorization request.
+	// ErrAnswered: the user already allowed or declined this
+	// authorization request.
 	ErrAnswered = errors.New("authorization request already answered")
 )
 
