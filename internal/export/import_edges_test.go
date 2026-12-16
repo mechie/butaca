@@ -160,6 +160,59 @@ func TestReadZipManifest(t *testing.T) {
 	}
 }
 
+// A zip whose files can't be read as a manifest and CSVs isn't an export.
+func TestReadZipFiles(t *testing.T) {
+	t.Parallel()
+	manifest := `{"format": "butaca-export", "version": 1, "tables": [{"name": "tags", "file": "tags.csv"}]}`
+	for name, c := range map[string]struct {
+		manifest string
+		files    map[string]string
+	}{
+		"a missing file":        {manifest, nil},
+		"a manifest not JSON":   {`{"format": `, map[string]string{"tags.csv": "name\ncozy\n"}},
+		"no header row":         {manifest, map[string]string{"tags.csv": ""}},
+		"an unterminated quote": {manifest, map[string]string{"tags.csv": "name\n\"cozy\n"}},
+	} {
+		if code := readCode(zipOf(t, c.manifest, c.files)); code != CodeNotExport {
+			t.Errorf("%s: %q", name, code)
+		}
+	}
+}
+
+// Exports before 2026-12 left out a followed series holding none of the
+// user's works: the follow is dropped, and the rest comes in.
+func TestImportFollowWithoutSeries(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	b := editExport(t, exportBytes(t, src, 1, false), func(doc map[string]any) {
+		for name, rows := range tablesOf(doc) {
+			if name == "series_follows" {
+				continue
+			}
+			kept := []any{}
+			for _, r := range rows.([]any) {
+				r := r.(map[string]any)
+				if (name == "collections" && r["id"] == float64(93)) || r["collection_id"] == float64(93) {
+					continue
+				}
+				kept = append(kept, r)
+			}
+			tablesOf(doc)[name] = kept
+		}
+	})
+	dst := dbtest.Migrated(t)
+	user := newUser(t, dst, "alex@example.com")
+	importBytes(t, dst, user, b, ids)
+	var follows, entries int
+	if err := dst.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM series_follows WHERE user_id = ?1),
+		(SELECT count(*) FROM library_entries WHERE user_id = ?1)`, user).Scan(&follows, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if follows != 0 || entries == 0 {
+		t.Errorf("%d follows and %d entries, want none and some", follows, entries)
+	}
+}
+
 func TestImportRowErrors(t *testing.T) {
 	t.Parallel()
 	src, ids := importSource(t)

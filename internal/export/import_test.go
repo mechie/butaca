@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -318,6 +319,13 @@ func TestImportRefuses(t *testing.T) {
 		{"missing reference", CodeInvalid, edit(func(d map[string]any) { firstRow(d, "passes")["entry_id"] = 12345 })},
 		{"repeated id", CodeInvalid, edit(func(d map[string]any) {
 			tablesOf(d)["tags"] = append(tablesOf(d)["tags"].([]any), firstRow(d, "tags"))
+		})},
+		{"data after the document", CodeNotExport, slices.Concat(good, []byte(` {}`))},
+		{"no tables", CodeNotExport, edit(func(d map[string]any) { delete(d, "tables") })},
+		{"two users", CodeInvalid, edit(func(d map[string]any) {
+			other := maps.Clone(firstRow(d, "users"))
+			other["id"] = 2
+			tablesOf(d)["users"] = append(tablesOf(d)["users"].([]any), other)
 		})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
