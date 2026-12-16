@@ -53,3 +53,37 @@ func TestCleanNames(t *testing.T) {
 		t.Errorf("cleanNames: %q, want %q", got, want)
 	}
 }
+
+// A name saved untidy, before names were tidied, still names its person
+// when the play sheet sends it back.
+func TestPlayFindsAPersonSavedUntidy(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Harbor Lights"}))
+	var people []int64
+	for _, name := range []string{" Jo  Lee", "Ana\tMar", "Sam "} {
+		res, err := s.DB.ExecContext(ctx, `INSERT INTO people (user_id, name) VALUES (?, ?)`, u, name)
+		check(t, err)
+		people = append(people, must[int64](t)(res.LastInsertId()))
+	}
+	play := must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive",
+		Others: []string{" Jo  Lee", "ana mar", "Sam "}, Winners: []string{"Sam "}}))
+	got := must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], `SELECT person_id FROM play_players WHERE play_id = ? AND NOT is_self ORDER BY person_id`, play))
+	if !slices.Equal(got, people) {
+		t.Errorf("players %v, want the people saved untidy %v", got, people)
+	}
+	var n int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE user_id = ?`, u).Scan(&n))
+	if n != 3 {
+		t.Errorf("%d people, want 3", n)
+	}
+	// A name none of them tidies to is someone new.
+	before := n
+	must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Outcome: "competitive", Others: []string{"Jo"}}))
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM people WHERE user_id = ?`, u).Scan(&n))
+	if n != before+1 {
+		t.Errorf("%d people after a new name, want %d", n, before+1)
+	}
+}
