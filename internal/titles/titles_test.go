@@ -75,6 +75,7 @@ func TestMainAndSubtitle(t *testing.T) {
 		{"Iron Garden: Book Two - Rust", "Iron Garden", "Book Two - Rust"},
 		{"Deep Field — Arc 2", "Deep Field", "Arc 2"},
 		{": Leading", ": Leading", ""},
+		{": Leading - Part", ": Leading", "Part"},
 		{"Well-Known", "Well-Known", ""},
 	} {
 		if got := Main(c.in); got != c.main {
