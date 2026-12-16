@@ -45,3 +45,23 @@ func TestActivities(t *testing.T) {
 		t.Errorf("%d live rows, want the two imported pass years and the note", live)
 	}
 }
+
+func TestAddActivityDedupe(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Paper Moons"}))
+	check(t, s.AddActivity(ctx, u, e, "2024-03", "", true))
+	check(t, s.AddActivity(ctx, u, e, "2024-03", "", true))
+	var n int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM activity WHERE entry_id = ?`, e).Scan(&n))
+	if n != 1 {
+		t.Errorf("%d rows for one date, want 1", n)
+	}
+	check(t, s.AddActivity(ctx, u, e, "2024-03", "", false))
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM activity WHERE entry_id = ?`, e).Scan(&n))
+	if n != 2 {
+		t.Errorf("%d rows after a row without dedupe, want 2", n)
+	}
+}
