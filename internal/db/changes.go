@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"sync"
+	"time"
 
 	"github.com/ncruces/go-sqlite3/driver"
 )
@@ -20,6 +21,9 @@ type Changes struct {
 	conn *sql.Conn
 	n    int64 // connections taken so far
 }
+
+// versionTimeout bounds one Version, past the connection's busy_timeout.
+const versionTimeout = 10 * time.Second
 
 // Version is the state of the database as Changes last saw it. Two
 // Versions are equal only if nothing was committed between them.
@@ -48,6 +52,11 @@ func WatchChanges(ctx context.Context, path string) (*Changes, error) {
 // It errs if the database can't be asked, and the next call starts over
 // on a new connection, whose Versions differ from the old one's.
 func (c *Changes) Version(ctx context.Context) (Version, error) {
+	// The connection serves every request, so one request giving up must
+	// not close it (and with it every kept count); a stuck database still
+	// gives up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), versionTimeout)
+	defer cancel()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.conn == nil {

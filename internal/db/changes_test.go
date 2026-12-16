@@ -110,3 +110,27 @@ func TestChangesClose(t *testing.T) {
 		t.Error("Version after Close succeeded")
 	}
 }
+
+func TestChangesOutlastCancelledRequests(t *testing.T) {
+	t.Parallel()
+	_, path := openTest(t)
+	c, err := WatchChanges(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	v, err := c.Version(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A request that gave up neither fails nor drops the connection, whose
+	// versions would then all be new.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := c.Version(gone); err != nil || got != v {
+		t.Errorf("Version for a cancelled request: %v, %v; want %v", got, err, v)
+	}
+	if got, err := c.Version(t.Context()); err != nil || got != v {
+		t.Errorf("Version after a cancelled request: %v, %v; want %v", got, err, v)
+	}
+}

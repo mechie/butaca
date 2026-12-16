@@ -200,6 +200,11 @@ counts again when either moves.
   store, the jobs and the importers, and a forgotten one would show a
   wrong count until the next day. Rejected too: counts kept up by
   triggers, since the inbox's depend on today's date.
+- **Any commit counts**, the provider cache's and the job queue's too, so
+  while a refresh or a sync writes, pages count as they did before; an
+  idle server writes nothing. A version kept by triggers on just the
+  tables the counts read would skip those, for a migration and a test
+  that no table is missed.
 
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table

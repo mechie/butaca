@@ -51,9 +51,10 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 	changes, err := db.WatchChanges(ctx, cfg.dbPath())
 	if err != nil {
-		return err
+		log.Warn("not watching the database for changes; the menu's counts are counted on every page", "err", err)
+	} else {
+		defer changes.Close()
 	}
-	defer changes.Close()
 
 	if exposedTCP(cfg.Addr) {
 		log.Warn("BUTACA_INSECURE_TCP is set: anyone who can connect to BUTACA_ADDR can sign in as any login by sending Tailscale-User-Login",
