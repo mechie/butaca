@@ -471,6 +471,8 @@ header.item::after { content: ""; display: block; clear: both; }
 .hero header.item p { margin: 0; }
 .other-titles { color: var(--muted); font-size: 0.875rem; }
 .hero header.item .meta { font-size: 0.875rem; }
+.hero header.item .genres { font-size: 0.875rem; color: var(--muted); }
+.hero header.item .genres a { color: var(--fg); text-decoration-color: var(--line-strong); }
 .tags-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: light-dark(rgb(255 253 249 / 0.85), rgb(28 25 22 / 0.55)); font-size: 0.8125rem; font-weight: 600; }
 .pill.good { background: var(--done-soft); color: var(--done-soft-fg); }
@@ -486,8 +488,6 @@ header.item::after { content: ""; display: block; clear: both; }
 .main-actions svg.icon { width: 18px; height: 18px; stroke-width: 2.6; }
 .card.about { margin-top: var(--s-4); }
 .card.about .description { color: var(--fg); margin: 0; }
-.card.about .genres { gap: var(--s-2); margin: 0 0 var(--s-3); padding: 0; list-style: none; }
-.card.about .genres:last-child { margin-bottom: 0; }
 .links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
 /* "Also on" keeps to its links, wrapping with them. */
 .links .also { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
@@ -821,9 +821,9 @@ svg.art { display: block; max-width: 100%; height: auto; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a,
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, .item .genres a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));

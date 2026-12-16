@@ -40,6 +40,7 @@
       <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
         {{- if eq $type "show"}}{{with .Data.SeasonsOut}} · {{tn "length.seasons" .}}{{end}}{{with $e.Work.Length.Aired}} · {{tn "length.episodes" .}}{{end}}{{end}}
         {{- with runtime $e.Work.Length.Minutes}} · {{.}}{{end}}</p>
+      {{with .Data.Genres}}<p class="genres"><span class="sr">{{t "genre.label"}}: </span>{{range $i, $g := .}}{{if $i}} · {{end}}<a href="/library?genre={{$g.ID}}&amp;type={{$e.Work.Type}}">{{$g.Name}}</a>{{end}}</p>{{end}}
       <div class="tags-row" data-hook="badges">
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}
@@ -110,12 +111,9 @@
   </div>
 </div>
 
-{{if or .Data.Description $e.Notes .Data.Source .Data.AlsoOn $e.Work.Genres}}
+{{if or .Data.Description $e.Notes .Data.Source .Data.AlsoOn}}
 <section class="card about">
   <h2 class="sr">{{t "entry.about"}}</h2>
-  {{with .Data.Genres}}<ul class="chips genres" aria-label="{{t "genre.label"}}">
-    {{range .}}<li><a class="chip" href="/library?genre={{.ID}}&amp;type={{$e.Work.Type}}">{{.Name}}</a></li>{{end}}
-  </ul>{{end}}
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}
   {{with .Data.Description}}{{if $.Data.LongDescription}}<details class="description" data-hook="description"><summary><span class="text">{{.}}</span>
