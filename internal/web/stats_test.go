@@ -180,6 +180,19 @@ func TestStatsTime(t *testing.T) {
 	e = robin.post("/add", form("type", "movie", "title", "Year Film", "then", "none"))
 	robin.post(e+"/log", form("status", "done", "finished_y", "2024"))
 	contains(t, "only undated", robin.get("/stats/2024"), "1 title finished in 2024, with no month.")
+
+	// Only scored under way, with nothing finished: scores still show.
+	for _, title := range []string{"Long Game", "Longer Game", "Longest Game"} {
+		e = robin.post("/add", form("type", "game", "title", title, "then", "none"))
+		robin.post(e+"/log", form("status", "in_progress", "started_y", "2023", "started_m", "4", "score", "8"))
+	}
+	under := robin.get("/stats/2023")
+	contains(t, "under way", under, `data-hook="type-scores"`, "How you score")
+	lacks(t, "under way", under, "Nothing finished yet.", "finished titles scored")
+	// Only listened to, with month-only dates: the time still shows.
+	e = robin.post("/add", form("type", "book", "title", "Heard Book", "then", "none"))
+	robin.post(e+"/log", form("status", "done", "finished_y", "2022", "finished_m", "5", "format", "audio", "hours", "3"))
+	contains(t, "only listened", robin.get("/stats/2022"), "<strong>3h</strong><span>Audiobook time</span>")
 }
 
 // The month chart's columns: 25 apart from 2.5, 20 wide, the busiest 80

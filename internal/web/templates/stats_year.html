@@ -71,9 +71,12 @@
 
 <section id="scores">
   <h2>{{t "stats.scores"}}</h2>
-  {{- if $d.Finished}}
   {{- $rate := ""}}{{if lt $d.Scored $d.Finished}}{{$rate = printf "/rate?year=%d" $y}}{{end}}
+  {{- if $d.Finished}}
   {{template "stat_progress" (dict "Text" (t "stats.scored_year" $d.Scored $d.Finished) "N" $d.Scored "Max" $d.Finished "URL" $rate "Action" (t "stats.score_rest"))}}
+  {{- end}}
+  {{- /* A score on something still under way shows with nothing finished. */}}
+  {{- if or $d.Finished $d.SpreadN}}
   <h3>{{t "stats.spread"}}</h3>
   {{- if ge $d.SpreadN $d.MinSpread}}
   {{template "stat_spread" (dict "Columns" $d.Spread "Label" (t "stats.spread") "Year" $y)}}
@@ -95,7 +98,7 @@
 
 {{$w := $d.Watched}}
 {{$pg := $d.Pages}}
-{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $d.Streak.Weeks}}
+{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks}}
 <section id="numbers">
   <h2>{{t "stats.numbers"}}</h2>
   <ul class="tiles">

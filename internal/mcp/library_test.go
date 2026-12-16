@@ -215,6 +215,13 @@ func TestYearSummary(t *testing.T) {
 	if got := call(t, l, "year_summary", `{"year":2024,"type":"book"}`, false); strings.Contains(got, "read book") {
 		t.Errorf("pages read on an audiobook: %s", got)
 	}
+	// Nor is a pass whose format is spelled out.
+	if _, err := rw.Exec(`UPDATE passes SET format = 'audiobook' WHERE id = 3`); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, l, "year_summary", `{"year":2026,"type":"book"}`, false); strings.Contains(got, "read book") {
+		t.Errorf("pages read on an audiobook: %s", got)
+	}
 	if got := call(t, l, "year_summary", `{"year":2024,"type":"movie"}`, false); strings.Contains(got, "read book") {
 		t.Errorf("pages read on movies: %s", got)
 	}

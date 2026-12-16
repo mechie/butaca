@@ -39,7 +39,8 @@ words under it.
 
 A tile in "In numbers": the longest run of weeks in a row with
 something logged, with its first and last week under it ("Mar 2 to
-May 3"), and "still going" when it reaches this week.
+May 3"), and "still going" when it reaches this week or the one before
+(this week may not have had its turn yet).
 
 - **Weeks, Monday to Sunday**, not days: logging is by the day a thing
   ended, so a day streak measures logging habits, not watching ones.

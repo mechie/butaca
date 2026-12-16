@@ -305,16 +305,18 @@ type Pages struct {
 // Pages sums the pages of books finished in year, or ever (year 0), and
 // the time spent listening to audiobooks finished. Page counts are
 // Hardcover's, read from the work's snapshot; listening time is what
-// the user logged on each pass.
+// the user logged on each pass. Formats are stored as typed: "audio" is
+// the log sheet's, "audiobook" the assistant's example and a likely one
+// to type.
 func (s *Store) Pages(ctx context.Context, userID int64, year int) (Pages, error) {
 	var p Pages
 	var listened float64
 	err := s.q(ctx).QueryRowContext(ctx, `SELECT coalesce(sum(n), 0), count(n), count(*) - count(audio),
 			coalesce(sum(h), 0), count(h), count(audio) FROM (
-		SELECT CASE WHEN p.format IS NOT 'audio' AND CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
+		SELECT CASE WHEN coalesce(p.format, '') NOT IN ('audio', 'audiobook') AND CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
 				THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n,
-			CASE WHEN p.format IS 'audio' THEN 1 END AS audio,
-			CASE WHEN p.format IS 'audio' AND p.hours > 0 THEN p.hours END AS h
+			CASE WHEN p.format IN ('audio', 'audiobook') THEN 1 END AS audio,
+			CASE WHEN p.format IN ('audio', 'audiobook') AND p.hours > 0 THEN p.hours END AS h
 		FROM v_passes p JOIN works w ON w.id = p.work_id
 		WHERE p.user_id = ?1 AND p.status = 'done' AND w.type = 'book' AND (?2 = 0 OR p.finished_year = ?2))`,
 		userID, year).Scan(&p.Pages, &p.Counted, &p.Books, &listened, &p.Timed, &p.Audiobooks)

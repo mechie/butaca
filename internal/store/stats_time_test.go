@@ -193,9 +193,10 @@ func TestPages(t *testing.T) {
 		t.Errorf("ever %+v", got)
 	}
 	// Listened to, Salt and Static isn't read again: its hours count as
-	// time listened, and The Long Orbit's audiobook has none logged.
+	// time listened, and The Long Orbit's audiobook (as the assistant
+	// names the format) has none logged.
 	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO passes (id, entry_id, status, started, finished, format, hours)
-		VALUES (12, 5, 'done', '2026-09-01', '2026-09-02', 'audio', 9.5), (13, 6, 'done', '2026-10', '2026-10', 'audio', NULL)`)
+		VALUES (12, 5, 'done', '2026-09-01', '2026-09-02', 'audio', 9.5), (13, 6, 'done', '2026-10', '2026-10', 'audiobook', NULL)`)
 	check(t, err)
 	if got := must[Pages](t)(s.Pages(t.Context(), 1, 2026)); got != (Pages{Pages: 640, Counted: 2, Books: 3, Listened: 570, Timed: 1, Audiobooks: 2}) {
 		t.Errorf("with audiobooks: %+v", got)

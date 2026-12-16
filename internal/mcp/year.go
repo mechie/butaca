@@ -90,7 +90,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		  SELECT CASE WHEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0
 		    THEN CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) END AS n
 		  FROM v_passes p JOIN works w ON w.id = p.work_id
-		  WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND w.type = 'book' AND p.format IS NOT 'audio'
+		  WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND w.type = 'book' AND coalesce(p.format, '') NOT IN ('audio', 'audiobook')
 		    AND ?3 IN ('', 'book'))
 		HAVING count(n) > 0`, l.User.ID, a.Year, a.Type)
 	if err != nil {
