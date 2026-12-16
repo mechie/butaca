@@ -37,7 +37,7 @@ func TestGenres(t *testing.T) {
 	}
 	s.tapToLoad(saveForm)
 
-	link := `a[href="/library?genre=drama"]`
+	link := `a[href="/library?genre=drama&type=movie"]`
 	s.wantText(link, "Drama")
 	s.open("/entries/" + film + "/edit")
 	if s.shown(drama+`:has(input:checked)`) != 1 {

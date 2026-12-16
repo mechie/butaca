@@ -800,21 +800,27 @@ filter.
 - **Backfill in the sweep's slices**: works fetched before their
   provider was asked for genres are refreshed a bounded number a day,
   as lengths were (`store.WorksWithoutGenres`, `internal/refresh/sweep.go`);
-  anime chains are walked again. A work refreshed since then without
-  genres (its provider has none for it, or no longer has it) isn't
-  asked again; its refresh job is the record, pruned after a month.
+  anime chains are walked again. A work refreshed since then isn't
+  asked again (its refresh job is the record, pruned after a month); one
+  whose refresh failed is, after the works not yet tried, the oldest
+  failure first, so a provider that was down doesn't leave it without
+  genres and one that no longer has it doesn't hold up the rest.
 - **Shown on the entry and filtered in Library**: the entry's About card
-  lists its genres A to Z, each a link to Library filtered by it.
-  Library's filter lists only genres some entry has, plus any picked;
+  lists its genres A to Z, each a link to Library filtered by it and the
+  entry's type. Library's filter lists only genres some entry of the
+  types picked has (of any type when none is), plus any picked;
   it peeks out: the six most common (a tie by name) and the picked
   ones, a dashed chip opening the rest, A to Z (a checkbox and `:has()`,
-  so no JavaScript; without `:has()` all show). Any of those picked.
+  so no JavaScript; without `:has()` all show). An entry must have all
+  of those picked: a genre narrows, as "science fiction and comedy"
+  means. Rejected: any of them, which grows the list with each pick.
   Names sort with case and accents set aside (`titles.Plain`), which
   covers Catalan without a collation library. Stats builds on
   `works.genres`.
 - **Counts kept by triggers**: `genre_counts` holds each user's entries
-  per genre, so the filter reads ~50 rows instead of every entry's
-  genres (on 50,000 works, 0.1 ms against 63 ms; `BenchmarkGenres`).
+  per type and genre, so the filter reads a few hundred rows at most
+  instead of every entry's genres (on 50,000 works, 0.6 ms against
+  63 ms; `BenchmarkGenres`).
   `TestUpgrades` and the store tests check it against counting afresh,
   and every upgrade rebuilds it (`db.Migrate`), so drift lasts one
   release at most. Genres a newer mapping or an import knows and this

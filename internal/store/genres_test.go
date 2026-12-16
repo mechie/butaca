@@ -259,7 +259,7 @@ func TestWorkGenres(t *testing.T) {
 		t.Errorf("%d change_log rows name genres", after)
 	}
 
-	// The library: any of the genres picked; unknown ones are ignored.
+	// The library: all of the genres picked; unknown ones are ignored.
 	titles := func(f Filter) []string {
 		t.Helper()
 		var out []string
@@ -272,17 +272,24 @@ func TestWorkGenres(t *testing.T) {
 	if got, want := titles(Filter{Genres: []string{"science_fiction"}}), []string{"book hardcover", "book openlibrary", "show tmdb"}; !slices.Equal(got, want) {
 		t.Errorf("science fiction: %q, want %q", got, want)
 	}
-	if got, want := titles(Filter{Genres: []string{"war", "news", "nope"}}), []string{"board_game bgg", "podcast podcastindex"}; !slices.Equal(got, want) {
-		t.Errorf("war or news: %q, want %q", got, want)
+	if got, want := titles(Filter{Genres: []string{"science_fiction", "adventure", "nope", "adventure"}}), []string{"book hardcover", "show tmdb"}; !slices.Equal(got, want) {
+		t.Errorf("science fiction and adventure: %q, want %q", got, want)
+	}
+	if got := titles(Filter{Genres: []string{"war", "news"}}); len(got) != 0 {
+		t.Errorf("war and news: %q, want none", got)
 	}
 	if got, all := titles(Filter{Genres: []string{"nope"}}), titles(Filter{}); !slices.Equal(got, all) {
 		t.Errorf("unknown genre filtered: %q", got)
 	}
-	got := must[[]GenreCount](t)(s.Genres(ctx, u))
+	got := must[[]GenreCount](t)(s.Genres(ctx, u, nil))
 	if want := []GenreCount{{"fantasy", 3}, {"science_fiction", 3}, {"adventure", 2}, {"animation", 2}, {"comedy", 2}}; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Errorf("library genres, most common first: %v, want %v first", got, want)
 	}
-	if other := must[[]GenreCount](t)(s.Genres(ctx, user(t, s, "sam@example.com"))); len(other) != 0 {
+	books := must[[]GenreCount](t)(s.Genres(ctx, u, []string{"book", "nope"}))
+	if want := []GenreCount{{"science_fiction", 2}, {"adventure", 1}, {"romance", 1}, {"young_adult", 1}}; !slices.Equal(books, want) {
+		t.Errorf("books' genres: %v, want %v", books, want)
+	}
+	if other := must[[]GenreCount](t)(s.Genres(ctx, user(t, s, "sam@example.com"), nil)); len(other) != 0 {
 		t.Errorf("another user's library genres: %v", other)
 	}
 	wantGenreCounts(t, s)
@@ -292,10 +299,10 @@ func TestWorkGenres(t *testing.T) {
 // entries' works' genres gives.
 func wantGenreCounts(t *testing.T, s *Store) {
 	t.Helper()
-	const kept = `SELECT user_id || ' ' || genre || ' ' || entries FROM genre_counts WHERE entries <> 0 ORDER BY 1`
-	const counted = `SELECT e.user_id || ' ' || g.value || ' ' || count(*)
+	const kept = `SELECT user_id || ' ' || type || ' ' || genre || ' ' || entries FROM genre_counts WHERE entries <> 0 ORDER BY 1`
+	const counted = `SELECT e.user_id || ' ' || w.type || ' ' || g.value || ' ' || count(*)
 		FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
-		WHERE e.deleted_at IS NULL GROUP BY e.user_id, g.value ORDER BY 1`
+		WHERE e.deleted_at IS NULL GROUP BY e.user_id, w.type, g.value ORDER BY 1`
 	got := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string], kept))
 	want := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string], counted))
 	if !slices.Equal(got, want) {
@@ -351,7 +358,7 @@ func TestGenreCounts(t *testing.T) {
 	}
 	want := func(what string, userID int64, want ...GenreCount) {
 		t.Helper()
-		if got := must[[]GenreCount](t)(s.Genres(ctx, userID)); !slices.Equal(got, want) {
+		if got := must[[]GenreCount](t)(s.Genres(ctx, userID, nil)); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", what, got, want)
 		}
 		wantGenreCounts(t, s)
@@ -378,6 +385,14 @@ func TestGenreCounts(t *testing.T) {
 	want("one this version doesn't know", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
 	exec(`UPDATE works SET custom_genres = '["fantasy"]' WHERE id = ?`, none)
 	want("the moved-to work's genres", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1}, GenreCount{"fantasy", 1})
+	exec(`UPDATE works SET type = 'book' WHERE id = ?`, none)
+	want("the work's type changed", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1}, GenreCount{"fantasy", 1})
+	if got, want := must[[]GenreCount](t)(s.Genres(ctx, u, []string{"book"})), []GenreCount{{"fantasy", 1}}; !slices.Equal(got, want) {
+		t.Errorf("books' genres after the type change: %v, want %v", got, want)
+	}
+	if got, want := must[[]GenreCount](t)(s.Genres(ctx, u, []string{"movie"})), []GenreCount{{"comedy", 1}, {"drama", 1}}; !slices.Equal(got, want) {
+		t.Errorf("films' genres after the type change: %v, want %v", got, want)
+	}
 	exec(`DELETE FROM library_entries WHERE id = ?`, ea)
 	want("deleted", u, GenreCount{"fantasy", 1})
 	exec(`UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, eb)

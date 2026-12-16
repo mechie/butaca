@@ -152,11 +152,11 @@ func recount(ctx context.Context, db *sql.DB) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM genre_counts`); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO genre_counts (user_id, genre, entries)
-		SELECT e.user_id, g.value, count(DISTINCT e.id)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO genre_counts (user_id, type, genre, entries)
+		SELECT e.user_id, w.type, g.value, count(DISTINCT e.id)
 		FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
 		WHERE e.deleted_at IS NULL AND g.type = 'text'
-		GROUP BY 1, 2`); err != nil {
+		GROUP BY 1, 2, 3`); err != nil {
 		return err
 	}
 	return tx.Commit()

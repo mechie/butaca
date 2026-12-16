@@ -28,15 +28,22 @@ type GenreCount struct {
 	Entries int
 }
 
-// Genres returns the genres of the user's live entries' works with how
-// many entries have each, the most common first. genre_counts keeps the
-// numbers, so this doesn't read the entries.
-func (s *Store) Genres(ctx context.Context, userID int64) ([]GenreCount, error) {
+// Genres returns the genres of the user's live entries' works of types
+// (any type when none), with how many entries have each, the most common
+// first. genre_counts keeps the numbers, so this doesn't read the entries.
+func (s *Store) Genres(ctx context.Context, userID int64, types []string) ([]GenreCount, error) {
+	where, args := "", []any{userID}
+	if len(types) > 0 {
+		where = " AND type IN (" + placeholders(len(types)) + ")"
+		for _, t := range types {
+			args = append(args, t)
+		}
+	}
 	counts, err := queryList(ctx, s.q(ctx), func(r scanner) (GenreCount, error) {
 		var g GenreCount
 		return g, r.Scan(&g.Genre, &g.Entries)
-	}, `SELECT genre, entries FROM genre_counts
-		WHERE user_id = ? AND entries > 0 ORDER BY entries DESC, genre`, userID)
+	}, `SELECT genre, sum(entries) FROM genre_counts WHERE user_id = ?`+where+`
+		GROUP BY genre HAVING sum(entries) > 0 ORDER BY 2 DESC, genre`, args...) // #nosec G202 -- where holds placeholders only
 	// A work's genres can hold IDs this version doesn't know, from an
 	// import or a newer release's mapping; the filter has no name for them.
 	return slices.DeleteFunc(counts, func(c GenreCount) bool { return !IsGenre(c.Genre) }), err

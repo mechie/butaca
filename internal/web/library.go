@@ -217,7 +217,7 @@ func (s *server) library(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	genres, err := s.store.Genres(ctx, u)
+	genres, err := s.store.Genres(ctx, u, f.Types)
 	if err != nil {
 		s.fail(w, r, err)
 		return

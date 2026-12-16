@@ -324,34 +324,36 @@ WHERE g.work_id = works.id AND works.parent_id IS NULL AND NOT works.is_custom;
 UPDATE works SET genres = (SELECT p.genres FROM works p WHERE p.id = works.parent_id)
 WHERE parent_id IS NOT NULL;
 
--- How many of each user's live entries have each genre, kept by triggers
--- so the library filter lists genres without reading every entry's work.
--- A count can reach 0; readers skip those.
+-- How many of each user's live entries of each work type have each
+-- genre, kept by triggers so the library filter lists the genres of the
+-- types it shows without reading every entry's work. A count can reach
+-- 0; readers skip those.
 CREATE TABLE genre_counts (
     user_id INTEGER NOT NULL REFERENCES users(id),
+    type    TEXT NOT NULL,
     genre   TEXT NOT NULL,
     entries INTEGER NOT NULL,
-    PRIMARY KEY (user_id, genre)
+    PRIMARY KEY (user_id, type, genre)
 ) STRICT;
 
-INSERT INTO genre_counts (user_id, genre, entries)
-SELECT e.user_id, g.value, count(DISTINCT e.id)
+INSERT INTO genre_counts (user_id, type, genre, entries)
+SELECT e.user_id, w.type, g.value, count(DISTINCT e.id)
 FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
 WHERE e.deleted_at IS NULL AND g.type = 'text'
-GROUP BY 1, 2;
+GROUP BY 1, 2, 3;
 
 CREATE TRIGGER genre_counts_entry_insert AFTER INSERT ON library_entries WHEN NEW.deleted_at IS NULL BEGIN
-    INSERT INTO genre_counts (user_id, genre, entries)
-    SELECT DISTINCT NEW.user_id, g.value, 1 FROM works w, json_each(w.genres) g WHERE w.id = NEW.work_id AND g.type = 'text'
+    INSERT INTO genre_counts (user_id, type, genre, entries)
+    SELECT DISTINCT NEW.user_id, w.type, g.value, 1 FROM works w, json_each(w.genres) g WHERE w.id = NEW.work_id AND g.type = 'text'
     ON CONFLICT DO UPDATE SET entries = entries + 1;
 END;
 
 CREATE TRIGGER genre_counts_entry_update AFTER UPDATE OF user_id, work_id, deleted_at ON library_entries BEGIN
     UPDATE genre_counts SET entries = entries - 1
     WHERE OLD.deleted_at IS NULL AND user_id = OLD.user_id
-        AND genre IN (SELECT g.value FROM works w, json_each(w.genres) g WHERE w.id = OLD.work_id);
-    INSERT INTO genre_counts (user_id, genre, entries)
-    SELECT DISTINCT NEW.user_id, g.value, 1 FROM works w, json_each(w.genres) g
+        AND (type, genre) IN (SELECT w.type, g.value FROM works w, json_each(w.genres) g WHERE w.id = OLD.work_id);
+    INSERT INTO genre_counts (user_id, type, genre, entries)
+    SELECT DISTINCT NEW.user_id, w.type, g.value, 1 FROM works w, json_each(w.genres) g
     WHERE NEW.deleted_at IS NULL AND w.id = NEW.work_id AND g.type = 'text'
     ON CONFLICT DO UPDATE SET entries = entries + 1;
 END;
@@ -359,17 +361,18 @@ END;
 CREATE TRIGGER genre_counts_entry_delete AFTER DELETE ON library_entries WHEN OLD.deleted_at IS NULL BEGIN
     UPDATE genre_counts SET entries = entries - 1
     WHERE user_id = OLD.user_id
-        AND genre IN (SELECT g.value FROM works w, json_each(w.genres) g WHERE w.id = OLD.work_id);
+        AND (type, genre) IN (SELECT w.type, g.value FROM works w, json_each(w.genres) g WHERE w.id = OLD.work_id);
 END;
 
--- A work's new genres move its live entries' counts. A user has at most
--- one live entry per work.
-CREATE TRIGGER genre_counts_work_update AFTER UPDATE OF genres ON works WHEN OLD.genres IS NOT NEW.genres BEGIN
+-- A work's new genres, or new type, move its live entries' counts. A
+-- user has at most one live entry per work.
+CREATE TRIGGER genre_counts_work_update AFTER UPDATE OF genres, type ON works
+WHEN OLD.genres IS NOT NEW.genres OR OLD.type IS NOT NEW.type BEGIN
     UPDATE genre_counts SET entries = entries - 1
-    WHERE genre IN (SELECT value FROM json_each(OLD.genres))
+    WHERE type = OLD.type AND genre IN (SELECT value FROM json_each(OLD.genres))
         AND user_id IN (SELECT user_id FROM library_entries WHERE work_id = NEW.id AND deleted_at IS NULL);
-    INSERT INTO genre_counts (user_id, genre, entries)
-    SELECT DISTINCT e.user_id, g.value, 1 FROM library_entries e, json_each(NEW.genres) g
+    INSERT INTO genre_counts (user_id, type, genre, entries)
+    SELECT DISTINCT e.user_id, NEW.type, g.value, 1 FROM library_entries e, json_each(NEW.genres) g
     WHERE e.work_id = NEW.id AND e.deleted_at IS NULL AND g.type = 'text'
     ON CONFLICT DO UPDATE SET entries = entries + 1;
 END;

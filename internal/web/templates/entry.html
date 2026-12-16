@@ -114,7 +114,7 @@
 <section class="card about">
   <h2 class="sr">{{t "entry.about"}}</h2>
   {{with .Data.Genres}}<ul class="chips genres" aria-label="{{t "genre.label"}}">
-    {{range .}}<li><a class="chip" href="/library?genre={{.ID}}">{{.Name}}</a></li>{{end}}
+    {{range .}}<li><a class="chip" href="/library?genre={{.ID}}&amp;type={{$e.Work.Type}}">{{.Name}}</a></li>{{end}}
   </ul>{{end}}
   {{/* A long description starts as three lines, opened and closed by its
      More and Less; a short one is just shown. */}}

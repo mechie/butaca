@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -17,11 +18,16 @@ func BenchmarkGenres(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	types, err := json.Marshal(WorkTypes)
+	if err != nil {
+		b.Fatal(err)
+	}
 	if _, err := s.DB.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000),
-		g(k, id) AS (SELECT row_number() OVER (ORDER BY genre) - 1, genre FROM (SELECT DISTINCT genre FROM genre_names))
+		g(k, id) AS (SELECT row_number() OVER (ORDER BY genre) - 1, genre FROM (SELECT DISTINCT genre FROM genre_names)),
+		c(n) AS (SELECT count(*) FROM g)
 		INSERT INTO works (type, title, is_custom, custom_genres)
-		SELECT 'movie', 'Work ' || i, 1, json_array(a.id, b.id)
-		FROM n JOIN g a ON a.k = i % 49 JOIN g b ON b.k = (i * 7 + 3) % 49`); err != nil {
+		SELECT ?1 ->> (i % json_array_length(?1)), 'Work ' || i, 1, json_array(a.id, b.id)
+		FROM n, c JOIN g a ON a.k = i % c.n JOIN g b ON b.k = (i * 7 + 3) % c.n`, string(types)); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := s.DB.ExecContext(ctx, `INSERT INTO library_entries (user_id, work_id) SELECT ?, id FROM works`, u.ID); err != nil {
@@ -29,7 +35,7 @@ func BenchmarkGenres(b *testing.B) {
 	}
 	b.Run("genres", func(b *testing.B) {
 		for b.Loop() {
-			if g, err := s.Genres(ctx, u.ID); err != nil || len(g) != len(GenreIDs) {
+			if g, err := s.Genres(ctx, u.ID, nil); err != nil || len(g) != len(GenreIDs) {
 				b.Fatal(g, err)
 			}
 		}
