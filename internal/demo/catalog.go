@@ -82,6 +82,10 @@ var (
 	tmdbGenreIDs = map[string]int{"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80,
 		"Documentary": 99, "Drama": 18, "Family": 10751, "Fantasy": 14, "History": 36, "Mystery": 9648, "Romance": 10749,
 		"Science Fiction": 878, "Thriller": 53, "TV Movie": 10770, "Sci-Fi & Fantasy": 10765, "Soap": 10766}
+	// IGDB's genre and theme IDs, which genre_names matches.
+	igdbGenreIDs = map[string]int{"genres/Simulator": 13, "genres/Indie": 32, "genres/Adventure": 31, "genres/Puzzle": 9,
+		"genres/Role-playing (RPG)": 12, "genres/Strategy": 15, "genres/Platform": 8, "themes/Fantasy": 17,
+		"themes/Open world": 38, "themes/Science fiction": 18, "themes/Comedy": 27}
 )
 
 // pick is the demo work id's turn of choices.
@@ -555,8 +559,8 @@ func (g igdbGame) work() catalogWork {
 		{{"Role-playing (RPG)"}, {"Fantasy", "Open world"}}, {{"Strategy"}, {"Science fiction"}}, {{"Platform", "Indie"}, {"Comedy"}}})
 	for i, field := range []string{"genres", "themes"} {
 		var named []any
-		for j, n := range kinds[i] {
-			named = append(named, map[string]any{"id": 10*i + j + 1, "name": n})
+		for _, n := range kinds[i] {
+			named = append(named, map[string]any{"id": igdbGenreIDs[field+"/"+n], "name": n})
 		}
 		if named != nil {
 			game[field] = named

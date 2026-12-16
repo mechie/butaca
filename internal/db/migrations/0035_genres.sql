@@ -6,225 +6,224 @@
 -- genre.<id>.
 CREATE TABLE genre_names (
     vocabulary TEXT NOT NULL, -- tmdb, anilist, igdb, books (Hardcover and Open Library), bgg, podcastindex
-    name TEXT NOT NULL,       -- the provider's name, lower case
+    key TEXT NOT NULL,        -- the provider's ID for TMDB ('18') and IGDB ('genres/12', 'themes/17'), else its name in lower case
     genre TEXT NOT NULL,
-    PRIMARY KEY (vocabulary, name, genre)
+    name TEXT,                -- the provider's name for an ID, to read and to check live
+    PRIMARY KEY (vocabulary, key, genre)
 );
 
-INSERT INTO genre_names (vocabulary, name, genre) VALUES
-    ('tmdb', 'action', 'action'),
-    ('tmdb', 'action & adventure', 'action'),
-    ('tmdb', 'action & adventure', 'adventure'),
-    ('tmdb', 'adventure', 'adventure'),
-    ('tmdb', 'animation', 'animation'),
-    ('tmdb', 'comedy', 'comedy'),
-    ('tmdb', 'crime', 'crime'),
-    ('tmdb', 'documentary', 'documentary'),
-    ('tmdb', 'drama', 'drama'),
-    ('tmdb', 'soap', 'drama'),
-    ('tmdb', 'family', 'family'),
-    ('tmdb', 'fantasy', 'fantasy'),
-    ('tmdb', 'sci-fi & fantasy', 'fantasy'),
-    ('tmdb', 'history', 'history'),
-    ('tmdb', 'horror', 'horror'),
-    ('tmdb', 'kids', 'kids'),
-    ('tmdb', 'music', 'music'),
-    ('tmdb', 'mystery', 'mystery'),
-    ('tmdb', 'news', 'news'),
-    ('tmdb', 'reality', 'reality'),
-    ('tmdb', 'romance', 'romance'),
-    ('tmdb', 'sci-fi & fantasy', 'science_fiction'),
-    ('tmdb', 'science fiction', 'science_fiction'),
-    ('tmdb', 'thriller', 'thriller'),
-    ('tmdb', 'war', 'war'),
-    ('tmdb', 'war & politics', 'war'),
-    ('tmdb', 'western', 'western'),
-    ('anilist', 'action', 'action'),
-    ('anilist', 'adventure', 'adventure'),
-    ('anilist', 'animation', 'animation'),
-    ('anilist', 'comedy', 'comedy'),
-    ('anilist', 'drama', 'drama'),
-    ('anilist', 'fantasy', 'fantasy'),
-    ('anilist', 'mahou shoujo', 'fantasy'),
-    ('anilist', 'horror', 'horror'),
-    ('anilist', 'mecha', 'mecha'),
-    ('anilist', 'music', 'music'),
-    ('anilist', 'mystery', 'mystery'),
-    ('anilist', 'psychological', 'psychological'),
-    ('anilist', 'romance', 'romance'),
-    ('anilist', 'sci-fi', 'science_fiction'),
-    ('anilist', 'slice of life', 'slice_of_life'),
-    ('anilist', 'sports', 'sports'),
-    ('anilist', 'supernatural', 'supernatural'),
-    ('anilist', 'thriller', 'thriller'),
-    ('igdb', 'action', 'action'),
-    ('igdb', 'hack and slash/beat ''em up', 'action'),
-    ('igdb', 'adventure', 'adventure'),
-    ('igdb', 'point-and-click', 'adventure'),
-    ('igdb', 'arcade', 'arcade'),
-    ('igdb', 'pinball', 'arcade'),
-    ('igdb', 'business', 'business'),
-    ('igdb', 'card & board game', 'card_game'),
-    ('igdb', 'comedy', 'comedy'),
-    ('igdb', 'drama', 'drama'),
-    ('igdb', 'fantasy', 'fantasy'),
-    ('igdb', 'fighting', 'fighting'),
-    ('igdb', 'historical', 'history'),
-    ('igdb', 'horror', 'horror'),
-    ('igdb', 'indie', 'indie'),
-    ('igdb', 'kids', 'kids'),
-    ('igdb', 'music', 'music'),
-    ('igdb', 'mystery', 'mystery'),
-    ('igdb', 'non-fiction', 'nonfiction'),
-    ('igdb', 'party', 'party'),
-    ('igdb', 'platform', 'platform'),
-    ('igdb', 'puzzle', 'puzzle'),
-    ('igdb', 'racing', 'racing'),
-    ('igdb', 'role-playing (rpg)', 'role_playing'),
-    ('igdb', 'romance', 'romance'),
-    ('igdb', 'science fiction', 'science_fiction'),
-    ('igdb', 'shooter', 'shooter'),
-    ('igdb', 'simulator', 'simulation'),
-    ('igdb', 'sport', 'sports'),
-    ('igdb', 'stealth', 'stealth'),
-    ('igdb', '4x (explore, expand, exploit, and exterminate)', 'strategy'),
-    ('igdb', 'moba', 'strategy'),
-    ('igdb', 'real time strategy (rts)', 'strategy'),
-    ('igdb', 'strategy', 'strategy'),
-    ('igdb', 'tactical', 'strategy'),
-    ('igdb', 'turn-based strategy (tbs)', 'strategy'),
-    ('igdb', 'survival', 'survival'),
-    ('igdb', 'thriller', 'thriller'),
-    ('igdb', 'quiz/trivia', 'trivia'),
-    ('igdb', 'visual novel', 'visual_novel'),
-    ('igdb', 'warfare', 'war'),
-    ('books', 'adventure', 'adventure'),
-    ('books', 'adventure fiction', 'adventure'),
-    ('books', 'adventure stories', 'adventure'),
-    ('books', 'autobiography', 'biography'),
-    ('books', 'biography', 'biography'),
-    ('books', 'biography & autobiography', 'biography'),
-    ('books', 'memoir', 'biography'),
-    ('books', 'memoirs', 'biography'),
-    ('books', 'business', 'business'),
-    ('books', 'business & economics', 'business'),
-    ('books', 'comedy', 'comedy'),
-    ('books', 'humor', 'comedy'),
-    ('books', 'humour', 'comedy'),
-    ('books', 'crime', 'crime'),
-    ('books', 'crime fiction', 'crime'),
-    ('books', 'true crime', 'crime'),
-    ('books', 'epic fantasy', 'fantasy'),
-    ('books', 'fantasy', 'fantasy'),
-    ('books', 'fantasy fiction', 'fantasy'),
-    ('books', 'high fantasy', 'fantasy'),
-    ('books', 'urban fantasy', 'fantasy'),
-    ('books', 'historical fiction', 'history'),
-    ('books', 'history', 'history'),
-    ('books', 'horror', 'horror'),
-    ('books', 'horror fiction', 'horror'),
-    ('books', 'horror tales', 'horror'),
-    ('books', 'children''s fiction', 'kids'),
-    ('books', 'children''s stories', 'kids'),
-    ('books', 'juvenile fiction', 'kids'),
-    ('books', 'music', 'music'),
-    ('books', 'detective and mystery stories', 'mystery'),
-    ('books', 'mystery', 'mystery'),
-    ('books', 'mystery fiction', 'mystery'),
-    ('books', 'non-fiction', 'nonfiction'),
-    ('books', 'nonfiction', 'nonfiction'),
-    ('books', 'love stories', 'romance'),
-    ('books', 'romance', 'romance'),
-    ('books', 'science', 'science'),
-    ('books', 'cyberpunk', 'science_fiction'),
-    ('books', 'dystopian', 'science_fiction'),
-    ('books', 'dystopias', 'science_fiction'),
-    ('books', 'sci-fi', 'science_fiction'),
-    ('books', 'science fiction', 'science_fiction'),
-    ('books', 'science-fiction', 'science_fiction'),
-    ('books', 'space opera', 'science_fiction'),
-    ('books', 'politics', 'society'),
-    ('books', 'social science', 'society'),
-    ('books', 'sociology', 'society'),
-    ('books', 'sports', 'sports'),
-    ('books', 'paranormal', 'supernatural'),
-    ('books', 'supernatural', 'supernatural'),
-    ('books', 'technology', 'technology'),
-    ('books', 'suspense', 'thriller'),
-    ('books', 'thriller', 'thriller'),
-    ('books', 'thrillers', 'thriller'),
-    ('books', 'war', 'war'),
-    ('books', 'war stories', 'war'),
-    ('books', 'western', 'western'),
-    ('books', 'western stories', 'western'),
-    ('books', 'westerns', 'western'),
-    ('books', 'young adult', 'young_adult'),
-    ('books', 'young adult fiction', 'young_adult'),
-    ('bgg', 'adventure', 'adventure'),
-    ('bgg', 'exploration', 'adventure'),
-    ('bgg', 'pirates', 'adventure'),
-    ('bgg', 'economic', 'business'),
-    ('bgg', 'card game', 'card_game'),
-    ('bgg', 'humor', 'comedy'),
-    ('bgg', 'mafia', 'crime'),
-    ('bgg', 'fantasy', 'fantasy'),
-    ('bgg', 'mythology', 'fantasy'),
-    ('bgg', 'fighting', 'fighting'),
-    ('bgg', 'age of reason', 'history'),
-    ('bgg', 'ancient', 'history'),
-    ('bgg', 'medieval', 'history'),
-    ('bgg', 'napoleonic', 'history'),
-    ('bgg', 'pike and shot', 'history'),
-    ('bgg', 'post-napoleonic', 'history'),
-    ('bgg', 'prehistoric', 'history'),
-    ('bgg', 'renaissance', 'history'),
-    ('bgg', 'horror', 'horror'),
-    ('bgg', 'zombies', 'horror'),
-    ('bgg', 'children''s game', 'kids'),
-    ('bgg', 'music', 'music'),
-    ('bgg', 'deduction', 'mystery'),
-    ('bgg', 'murder/mystery', 'mystery'),
-    ('bgg', 'party game', 'party'),
-    ('bgg', 'puzzle', 'puzzle'),
-    ('bgg', 'racing', 'racing'),
-    ('bgg', 'science fiction', 'science_fiction'),
-    ('bgg', 'space exploration', 'science_fiction'),
-    ('bgg', 'sports', 'sports'),
-    ('bgg', 'abstract strategy', 'strategy'),
-    ('bgg', 'spies/secret agents', 'thriller'),
-    ('bgg', 'trivia', 'trivia'),
-    ('bgg', 'american civil war', 'war'),
-    ('bgg', 'american revolutionary war', 'war'),
-    ('bgg', 'civil war', 'war'),
-    ('bgg', 'korean war', 'war'),
-    ('bgg', 'modern warfare', 'war'),
-    ('bgg', 'napoleonic', 'war'),
-    ('bgg', 'pike and shot', 'war'),
-    ('bgg', 'vietnam war', 'war'),
-    ('bgg', 'wargame', 'war'),
-    ('bgg', 'world war i', 'war'),
-    ('bgg', 'world war ii', 'war'),
-    ('bgg', 'american west', 'western'),
-    ('podcastindex', 'animation', 'animation'),
-    ('podcastindex', 'business', 'business'),
-    ('podcastindex', 'comedy', 'comedy'),
-    ('podcastindex', 'crime', 'crime'),
-    ('podcastindex', 'true crime', 'crime'),
-    ('podcastindex', 'documentary', 'documentary'),
-    ('podcastindex', 'drama', 'drama'),
-    ('podcastindex', 'family', 'family'),
-    ('podcastindex', 'history', 'history'),
-    ('podcastindex', 'kids', 'kids'),
-    ('podcastindex', 'music', 'music'),
-    ('podcastindex', 'daily', 'news'),
-    ('podcastindex', 'news', 'news'),
-    ('podcastindex', 'politics', 'news'),
-    ('podcastindex', 'science', 'science'),
-    ('podcastindex', 'science-fiction', 'science_fiction'),
-    ('podcastindex', 'culture', 'society'),
-    ('podcastindex', 'society', 'society'),
-    ('podcastindex', 'sports', 'sports'),
-    ('podcastindex', 'technology', 'technology');
+INSERT INTO genre_names (vocabulary, key, genre, name) VALUES
+    ('tmdb', '10759', 'action', 'Action & Adventure'),
+    ('tmdb', '28', 'action', 'Action'),
+    ('tmdb', '10759', 'adventure', 'Action & Adventure'),
+    ('tmdb', '12', 'adventure', 'Adventure'),
+    ('tmdb', '16', 'animation', 'Animation'),
+    ('tmdb', '35', 'comedy', 'Comedy'),
+    ('tmdb', '80', 'crime', 'Crime'),
+    ('tmdb', '99', 'documentary', 'Documentary'),
+    ('tmdb', '10766', 'drama', 'Soap'),
+    ('tmdb', '18', 'drama', 'Drama'),
+    ('tmdb', '10751', 'family', 'Family'),
+    ('tmdb', '10765', 'fantasy', 'Sci-Fi & Fantasy'),
+    ('tmdb', '14', 'fantasy', 'Fantasy'),
+    ('tmdb', '36', 'history', 'History'),
+    ('tmdb', '27', 'horror', 'Horror'),
+    ('tmdb', '10762', 'kids', 'Kids'),
+    ('tmdb', '10402', 'music', 'Music'),
+    ('tmdb', '9648', 'mystery', 'Mystery'),
+    ('tmdb', '10763', 'news', 'News'),
+    ('tmdb', '10764', 'reality', 'Reality'),
+    ('tmdb', '10749', 'romance', 'Romance'),
+    ('tmdb', '10765', 'science_fiction', 'Sci-Fi & Fantasy'),
+    ('tmdb', '878', 'science_fiction', 'Science Fiction'),
+    ('tmdb', '53', 'thriller', 'Thriller'),
+    ('tmdb', '10752', 'war', 'War'),
+    ('tmdb', '10768', 'war', 'War & Politics'),
+    ('tmdb', '37', 'western', 'Western'),
+    ('anilist', 'action', 'action', NULL),
+    ('anilist', 'adventure', 'adventure', NULL),
+    ('anilist', 'animation', 'animation', NULL),
+    ('anilist', 'comedy', 'comedy', NULL),
+    ('anilist', 'drama', 'drama', NULL),
+    ('anilist', 'fantasy', 'fantasy', NULL),
+    ('anilist', 'mahou shoujo', 'fantasy', NULL),
+    ('anilist', 'horror', 'horror', NULL),
+    ('anilist', 'mecha', 'mecha', NULL),
+    ('anilist', 'music', 'music', NULL),
+    ('anilist', 'mystery', 'mystery', NULL),
+    ('anilist', 'psychological', 'psychological', NULL),
+    ('anilist', 'romance', 'romance', NULL),
+    ('anilist', 'sci-fi', 'science_fiction', NULL),
+    ('anilist', 'slice of life', 'slice_of_life', NULL),
+    ('anilist', 'sports', 'sports', NULL),
+    ('anilist', 'supernatural', 'supernatural', NULL),
+    ('anilist', 'thriller', 'thriller', NULL),
+    ('igdb', 'genres/25', 'action', 'Hack and slash/Beat ''em up'),
+    ('igdb', 'themes/1', 'action', 'Action'),
+    ('igdb', 'genres/2', 'adventure', 'Point-and-click'),
+    ('igdb', 'genres/31', 'adventure', 'Adventure'),
+    ('igdb', 'genres/30', 'arcade', 'Pinball'),
+    ('igdb', 'genres/33', 'arcade', 'Arcade'),
+    ('igdb', 'themes/28', 'business', 'Business'),
+    ('igdb', 'genres/35', 'card_game', 'Card & Board Game'),
+    ('igdb', 'themes/27', 'comedy', 'Comedy'),
+    ('igdb', 'themes/31', 'drama', 'Drama'),
+    ('igdb', 'themes/17', 'fantasy', 'Fantasy'),
+    ('igdb', 'genres/4', 'fighting', 'Fighting'),
+    ('igdb', 'themes/22', 'history', 'Historical'),
+    ('igdb', 'themes/19', 'horror', 'Horror'),
+    ('igdb', 'genres/32', 'indie', 'Indie'),
+    ('igdb', 'themes/35', 'kids', 'Kids'),
+    ('igdb', 'genres/7', 'music', 'Music'),
+    ('igdb', 'themes/43', 'mystery', 'Mystery'),
+    ('igdb', 'themes/32', 'nonfiction', 'Non-fiction'),
+    ('igdb', 'themes/40', 'party', 'Party'),
+    ('igdb', 'genres/8', 'platform', 'Platform'),
+    ('igdb', 'genres/9', 'puzzle', 'Puzzle'),
+    ('igdb', 'genres/10', 'racing', 'Racing'),
+    ('igdb', 'genres/12', 'role_playing', 'Role-playing (RPG)'),
+    ('igdb', 'themes/44', 'romance', 'Romance'),
+    ('igdb', 'themes/18', 'science_fiction', 'Science fiction'),
+    ('igdb', 'genres/5', 'shooter', 'Shooter'),
+    ('igdb', 'genres/13', 'simulation', 'Simulator'),
+    ('igdb', 'genres/14', 'sports', 'Sport'),
+    ('igdb', 'themes/23', 'stealth', 'Stealth'),
+    ('igdb', 'genres/11', 'strategy', 'Real Time Strategy (RTS)'),
+    ('igdb', 'genres/15', 'strategy', 'Strategy'),
+    ('igdb', 'genres/16', 'strategy', 'Turn-based strategy (TBS)'),
+    ('igdb', 'genres/24', 'strategy', 'Tactical'),
+    ('igdb', 'genres/36', 'strategy', 'MOBA'),
+    ('igdb', 'themes/41', 'strategy', '4X (explore, expand, exploit, and exterminate)'),
+    ('igdb', 'themes/21', 'survival', 'Survival'),
+    ('igdb', 'themes/20', 'thriller', 'Thriller'),
+    ('igdb', 'genres/26', 'trivia', 'Quiz/Trivia'),
+    ('igdb', 'genres/34', 'visual_novel', 'Visual Novel'),
+    ('igdb', 'themes/39', 'war', 'Warfare'),
+    ('books', 'adventure', 'adventure', NULL),
+    ('books', 'adventure fiction', 'adventure', NULL),
+    ('books', 'adventure stories', 'adventure', NULL),
+    ('books', 'autobiography', 'biography', NULL),
+    ('books', 'biography', 'biography', NULL),
+    ('books', 'biography & autobiography', 'biography', NULL),
+    ('books', 'memoir', 'biography', NULL),
+    ('books', 'memoirs', 'biography', NULL),
+    ('books', 'business', 'business', NULL),
+    ('books', 'business & economics', 'business', NULL),
+    ('books', 'comedy', 'comedy', NULL),
+    ('books', 'humor', 'comedy', NULL),
+    ('books', 'humour', 'comedy', NULL),
+    ('books', 'crime', 'crime', NULL),
+    ('books', 'crime fiction', 'crime', NULL),
+    ('books', 'true crime', 'crime', NULL),
+    ('books', 'epic fantasy', 'fantasy', NULL),
+    ('books', 'fantasy', 'fantasy', NULL),
+    ('books', 'fantasy fiction', 'fantasy', NULL),
+    ('books', 'high fantasy', 'fantasy', NULL),
+    ('books', 'urban fantasy', 'fantasy', NULL),
+    ('books', 'historical fiction', 'history', NULL),
+    ('books', 'history', 'history', NULL),
+    ('books', 'horror', 'horror', NULL),
+    ('books', 'horror fiction', 'horror', NULL),
+    ('books', 'horror tales', 'horror', NULL),
+    ('books', 'children''s fiction', 'kids', NULL),
+    ('books', 'children''s stories', 'kids', NULL),
+    ('books', 'juvenile fiction', 'kids', NULL),
+    ('books', 'music', 'music', NULL),
+    ('books', 'detective and mystery stories', 'mystery', NULL),
+    ('books', 'mystery', 'mystery', NULL),
+    ('books', 'mystery fiction', 'mystery', NULL),
+    ('books', 'non-fiction', 'nonfiction', NULL),
+    ('books', 'nonfiction', 'nonfiction', NULL),
+    ('books', 'love stories', 'romance', NULL),
+    ('books', 'romance', 'romance', NULL),
+    ('books', 'science', 'science', NULL),
+    ('books', 'cyberpunk', 'science_fiction', NULL),
+    ('books', 'dystopian', 'science_fiction', NULL),
+    ('books', 'dystopias', 'science_fiction', NULL),
+    ('books', 'sci-fi', 'science_fiction', NULL),
+    ('books', 'science fiction', 'science_fiction', NULL),
+    ('books', 'science-fiction', 'science_fiction', NULL),
+    ('books', 'space opera', 'science_fiction', NULL),
+    ('books', 'politics', 'society', NULL),
+    ('books', 'social science', 'society', NULL),
+    ('books', 'sociology', 'society', NULL),
+    ('books', 'sports', 'sports', NULL),
+    ('books', 'paranormal', 'supernatural', NULL),
+    ('books', 'supernatural', 'supernatural', NULL),
+    ('books', 'technology', 'technology', NULL),
+    ('books', 'suspense', 'thriller', NULL),
+    ('books', 'thriller', 'thriller', NULL),
+    ('books', 'thrillers', 'thriller', NULL),
+    ('books', 'war', 'war', NULL),
+    ('books', 'war stories', 'war', NULL),
+    ('books', 'western', 'western', NULL),
+    ('books', 'western stories', 'western', NULL),
+    ('books', 'westerns', 'western', NULL),
+    ('books', 'young adult', 'young_adult', NULL),
+    ('books', 'young adult fiction', 'young_adult', NULL),
+    ('bgg', 'adventure', 'adventure', NULL),
+    ('bgg', 'exploration', 'adventure', NULL),
+    ('bgg', 'pirates', 'adventure', NULL),
+    ('bgg', 'economic', 'business', NULL),
+    ('bgg', 'card game', 'card_game', NULL),
+    ('bgg', 'humor', 'comedy', NULL),
+    ('bgg', 'mafia', 'crime', NULL),
+    ('bgg', 'fantasy', 'fantasy', NULL),
+    ('bgg', 'mythology', 'fantasy', NULL),
+    ('bgg', 'fighting', 'fighting', NULL),
+    ('bgg', 'age of reason', 'history', NULL),
+    ('bgg', 'ancient', 'history', NULL),
+    ('bgg', 'medieval', 'history', NULL),
+    ('bgg', 'napoleonic', 'history', NULL),
+    ('bgg', 'pike and shot', 'history', NULL),
+    ('bgg', 'post-napoleonic', 'history', NULL),
+    ('bgg', 'prehistoric', 'history', NULL),
+    ('bgg', 'renaissance', 'history', NULL),
+    ('bgg', 'horror', 'horror', NULL),
+    ('bgg', 'zombies', 'horror', NULL),
+    ('bgg', 'children''s game', 'kids', NULL),
+    ('bgg', 'music', 'music', NULL),
+    ('bgg', 'deduction', 'mystery', NULL),
+    ('bgg', 'murder/mystery', 'mystery', NULL),
+    ('bgg', 'party game', 'party', NULL),
+    ('bgg', 'puzzle', 'puzzle', NULL),
+    ('bgg', 'racing', 'racing', NULL),
+    ('bgg', 'science fiction', 'science_fiction', NULL),
+    ('bgg', 'space exploration', 'science_fiction', NULL),
+    ('bgg', 'political', 'society', NULL),
+    ('bgg', 'sports', 'sports', NULL),
+    ('bgg', 'abstract strategy', 'strategy', NULL),
+    ('bgg', 'spies/secret agents', 'thriller', NULL),
+    ('bgg', 'trivia', 'trivia', NULL),
+    ('bgg', 'american civil war', 'war', NULL),
+    ('bgg', 'american revolutionary war', 'war', NULL),
+    ('bgg', 'civil war', 'war', NULL),
+    ('bgg', 'korean war', 'war', NULL),
+    ('bgg', 'modern warfare', 'war', NULL),
+    ('bgg', 'napoleonic', 'war', NULL),
+    ('bgg', 'pike and shot', 'war', NULL),
+    ('bgg', 'vietnam war', 'war', NULL),
+    ('bgg', 'wargame', 'war', NULL),
+    ('bgg', 'world war i', 'war', NULL),
+    ('bgg', 'world war ii', 'war', NULL),
+    ('bgg', 'american west', 'western', NULL),
+    ('podcastindex', 'business', 'business', NULL),
+    ('podcastindex', 'comedy', 'comedy', NULL),
+    ('podcastindex', 'true crime', 'crime', NULL),
+    ('podcastindex', 'documentary', 'documentary', NULL),
+    ('podcastindex', 'drama', 'drama', NULL),
+    ('podcastindex', 'family', 'family', NULL),
+    ('podcastindex', 'history', 'history', NULL),
+    ('podcastindex', 'kids', 'kids', NULL),
+    ('podcastindex', 'music', 'music', NULL),
+    ('podcastindex', 'daily', 'news', NULL),
+    ('podcastindex', 'news', 'news', NULL),
+    ('podcastindex', 'science', 'science', NULL),
+    ('podcastindex', 'culture', 'society', NULL),
+    ('podcastindex', 'politics', 'society', NULL),
+    ('podcastindex', 'society', 'society', NULL),
+    ('podcastindex', 'sports', 'sports', NULL),
+    ('podcastindex', 'technology', 'technology', NULL);
 
 -- works.genres: the work's genre IDs, a sorted JSON list, NULL when it has
 -- none. Like lengths (0033), a column kept from metadata by triggers, so
@@ -237,74 +236,85 @@ ALTER TABLE works ADD COLUMN genres TEXT;
 -- exported like the rest of what the user typed.
 ALTER TABLE works ADD COLUMN custom_genres TEXT;
 
--- The genre names in each work's provider data, by vocabulary:
--- TMDB's genres; AniList's for a manga or film (Media) and for each
--- season of a walked show, every anime being animation too; IGDB's
--- genres and themes; Hardcover's five most tagged genres and Open
--- Library's subjects; BoardGameGeek's categories; Podcast Index's
--- categories.
-CREATE VIEW v_metadata_genres(work_id, vocabulary, name) AS
-SELECT w.id, 'tmdb', g.value ->> '$.name' FROM works w, json_each(w.metadata, '$.genres') g
+-- The genres in each work's provider data, by vocabulary, as the key
+-- genre_names matches and the provider's name: TMDB's (by ID);
+-- AniList's for a manga or film (Media) and for each season of a walked
+-- show, every anime being animation too; IGDB's genres and themes (by
+-- ID); Hardcover's five most tagged genres and Open Library's subjects;
+-- BoardGameGeek's categories; Podcast Index's categories. Each branch
+-- reads works by id, so a query on one work_id reads that work alone.
+CREATE VIEW v_metadata_genres(work_id, vocabulary, key, name) AS
+SELECT w.id, 'tmdb', CAST(g.value ->> '$.id' AS TEXT), g.value ->> '$.name' FROM works w, json_each(w.metadata, '$.genres') g
     WHERE g.type = 'object'
 UNION ALL
-SELECT w.id, 'anilist', g.value FROM works w, json_each(w.metadata, '$.Media.genres') g
+SELECT w.id, 'anilist', lower(g.value), g.value FROM works w, json_each(w.metadata, '$.Media.genres') g
 UNION ALL
-SELECT w.id, 'anilist', g.value FROM works w, json_each(w.metadata, '$.anilist_chain.Seasons') s, json_each(s.value, '$.genres') g
+SELECT w.id, 'anilist', lower(g.value), g.value FROM works w, json_each(w.metadata, '$.anilist_chain.Seasons') s, json_each(s.value, '$.genres') g
 UNION ALL
-SELECT w.id, 'anilist', 'animation' FROM works w
+SELECT w.id, 'anilist', 'animation', 'Animation' FROM works w
     WHERE w.metadata ->> '$.Media.type' = 'ANIME' OR json_type(w.metadata, '$.anilist_chain') = 'object'
 UNION ALL
-SELECT w.id, 'igdb', g.value ->> '$.name' FROM works w, json_each(w.metadata, '$[0].genres') g
+SELECT w.id, 'igdb', 'genres/' || (g.value ->> '$.id'), g.value ->> '$.name' FROM works w, json_each(w.metadata, '$[0].genres') g
+    WHERE g.type = 'object'
 UNION ALL
-SELECT w.id, 'igdb', g.value ->> '$.name' FROM works w, json_each(w.metadata, '$[0].themes') g
+SELECT w.id, 'igdb', 'themes/' || (g.value ->> '$.id'), g.value ->> '$.name' FROM works w, json_each(w.metadata, '$[0].themes') g
+    WHERE g.type = 'object'
 UNION ALL
-SELECT w.id, 'books', g.value ->> '$.tag' FROM works w, json_each(w.metadata, '$.books[0].cached_tags.Genre') g
+SELECT w.id, 'books', lower(g.value ->> '$.tag'), g.value ->> '$.tag' FROM works w, json_each(w.metadata, '$.books[0].cached_tags.Genre') g
     WHERE g.key < 5
 UNION ALL
-SELECT w.id, 'books', g.value FROM works w, json_each(w.metadata, '$.work.subjects') g
+SELECT w.id, 'books', lower(g.value), g.value FROM works w, json_each(w.metadata, '$.work.subjects') g
 UNION ALL
-SELECT w.id, 'bgg', g.value ->> '$.value' FROM works w, json_each(w.metadata, '$.links') g
+SELECT w.id, 'bgg', lower(g.value ->> '$.value'), g.value ->> '$.value' FROM works w, json_each(w.metadata, '$.links') g
     WHERE g.value ->> '$.type' = 'boardgamecategory'
 UNION ALL
-SELECT w.id, 'podcastindex', g.value FROM works w, json_each(w.metadata, '$.feed.categories') g;
+SELECT w.id, 'podcastindex', lower(g.value), g.value FROM works w, json_each(w.metadata, '$.feed.categories') g;
 
--- The genres a top-level work's metadata gives.
+-- Each provider work's genres, for the whole catalog in one pass (works
+-- with none are left out): the first fill reads it. It reads every work,
+-- so filtering it by work_id doesn't make it cheap; the triggers below
+-- compute one work's on their own.
 CREATE VIEW v_work_genres(work_id, genres) AS
 SELECT v.work_id, json_group_array(DISTINCT n.genre ORDER BY n.genre)
-FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.name = lower(v.name)
+FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key
 GROUP BY v.work_id;
 
--- What a work's genres are: its show's for a season, those its user
--- picked for a custom work, else its provider data's.
-CREATE VIEW v_genres_of(work_id, genres) AS
-SELECT w.id, CASE
-    WHEN w.parent_id IS NOT NULL THEN (SELECT p.genres FROM works p WHERE p.id = w.parent_id)
-    WHEN w.is_custom THEN w.custom_genres
-    ELSE (SELECT g.genres FROM v_work_genres g WHERE g.work_id = w.id) END
-FROM works w;
-
--- A show's change reaches its seasons.
+-- Each trigger works out its one work's genres; a show's reach its
+-- seasons.
 CREATE TRIGGER works_genres_insert AFTER INSERT ON works BEGIN
-    UPDATE works SET genres = (SELECT genres FROM v_genres_of WHERE work_id = works.id)
+    UPDATE works SET genres = CASE
+        WHEN NEW.parent_id IS NOT NULL THEN (SELECT p.genres FROM works p WHERE p.id = NEW.parent_id)
+        WHEN NEW.is_custom THEN NEW.custom_genres
+        ELSE (SELECT nullif(json_group_array(DISTINCT n.genre ORDER BY n.genre), '[]')
+            FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key
+            WHERE v.work_id = NEW.id) END
     WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER works_genres_update AFTER UPDATE OF metadata, parent_id, is_custom, custom_genres ON works BEGIN
-    UPDATE works SET genres = (SELECT genres FROM v_genres_of WHERE work_id = works.id)
+    UPDATE works SET genres = CASE
+        WHEN NEW.parent_id IS NOT NULL THEN (SELECT p.genres FROM works p WHERE p.id = NEW.parent_id)
+        WHEN NEW.is_custom THEN NEW.custom_genres
+        ELSE (SELECT nullif(json_group_array(DISTINCT n.genre ORDER BY n.genre), '[]')
+            FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key
+            WHERE v.work_id = NEW.id) END
     WHERE id = NEW.id;
     UPDATE works SET genres = (SELECT p.genres FROM works p WHERE p.id = NEW.id)
     WHERE parent_id = NEW.id;
 END;
 
--- Names in provider data that genre_names doesn't map, with how many
+-- Genres in provider data that genre_names doesn't map, with how many
 -- works have each: what the vocabulary could grow by.
-CREATE VIEW v_unmapped_genres(vocabulary, name, works) AS
-SELECT v.vocabulary, lower(v.name), count(DISTINCT v.work_id) FROM v_metadata_genres v
-WHERE v.name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM genre_names n WHERE n.vocabulary = v.vocabulary AND n.name = lower(v.name))
+CREATE VIEW v_unmapped_genres(vocabulary, key, name, works) AS
+SELECT v.vocabulary, v.key, min(v.name), count(DISTINCT v.work_id) FROM v_metadata_genres v
+WHERE v.key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM genre_names n WHERE n.vocabulary = v.vocabulary AND n.key = v.key)
 GROUP BY 1, 2;
 
-UPDATE works SET genres = (SELECT genres FROM v_genres_of WHERE work_id = works.id)
-WHERE parent_id IS NULL;
+-- The first fill. A later migration that changes genre_names runs these
+-- three again: the triggers only fire when a work is written.
+UPDATE works SET genres = NULL WHERE parent_id IS NULL AND NOT is_custom AND genres IS NOT NULL;
+UPDATE works SET genres = g.genres FROM v_work_genres g
+WHERE g.work_id = works.id AND works.parent_id IS NULL AND NOT works.is_custom;
 UPDATE works SET genres = (SELECT p.genres FROM works p WHERE p.id = works.parent_id)
 WHERE parent_id IS NOT NULL;
 

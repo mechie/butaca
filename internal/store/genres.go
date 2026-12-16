@@ -32,11 +32,14 @@ type GenreCount struct {
 // many entries have each, the most common first. genre_counts keeps the
 // numbers, so this doesn't read the entries.
 func (s *Store) Genres(ctx context.Context, userID int64) ([]GenreCount, error) {
-	return queryList(ctx, s.q(ctx), func(r scanner) (GenreCount, error) {
+	counts, err := queryList(ctx, s.q(ctx), func(r scanner) (GenreCount, error) {
 		var g GenreCount
 		return g, r.Scan(&g.Genre, &g.Entries)
 	}, `SELECT genre, entries FROM genre_counts
 		WHERE user_id = ? AND entries > 0 ORDER BY entries DESC, genre`, userID)
+	// A work's genres can hold IDs this version doesn't know, from an
+	// import or a newer release's mapping; the filter has no name for them.
+	return slices.DeleteFunc(counts, func(c GenreCount) bool { return !IsGenre(c.Genre) }), err
 }
 
 // customGenres is a custom work's genres as stored: the known ones, sorted
@@ -63,7 +66,7 @@ func customGenres(ids []string) any {
 var genresMissing = map[string]string{
 	"anilist":   `json_type(metadata, '$.Media') = 'object' AND json_type(metadata, '$.Media.genres') IS NULL`,
 	"hardcover": `json_type(metadata, '$.books[0]') = 'object' AND json_type(metadata, '$.books[0].cached_tags') IS NULL`,
-	"igdb":      `json_type(metadata, '$[0].genres') IS NULL AND json_type(metadata, '$[0].themes') IS NULL`,
+	"igdb":      `json_type(metadata, '$[0]') = 'object' AND json_type(metadata, '$[0].genres') IS NULL AND json_type(metadata, '$[0].themes') IS NULL`,
 }
 
 // GenreSources are the sources whose works fetched before genres were
@@ -72,8 +75,12 @@ var GenreSources = []string{"anilist", "hardcover", "igdb"}
 
 // WorksWithoutGenres returns live, top-level works from source (one of
 // GenreSources) whose snapshot was fetched before genres were asked for,
-// oldest first, at most limit: for the refresh's backfill. AniList shows
-// get theirs on their next walk (AnimeShowsToWalk).
+// oldest first, at most limit: for the refresh's backfill. A work with a
+// refresh job since then (internal/refresh's refresh_work, keyed
+// work:<id>) is left out: it's queued, or its provider no longer has it,
+// and asking again would hold up the rest. Finished jobs are pruned
+// after a month, so such a work is tried again then. AniList shows get
+// theirs on their next walk (AnimeShowsToWalk).
 func (s *Shared) WorksWithoutGenres(ctx context.Context, source string, limit int) ([]WorkRef, error) {
 	missing, ok := genresMissing[source]
 	if !ok {
@@ -83,5 +90,7 @@ func (s *Shared) WorksWithoutGenres(ctx context.Context, source string, limit in
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> ?1 IS NOT NULL AND metadata IS NOT NULL AND `+missing+`
 		AND metadata_at < (SELECT applied_at FROM schema_migrations WHERE name = '0035_genres.sql')
+		AND id NOT IN (SELECT CAST(substr(key, 6) AS INTEGER) FROM jobs WHERE kind = 'refresh_work' AND key GLOB 'work:*'
+			AND created_at >= (SELECT applied_at FROM schema_migrations WHERE name = '0035_genres.sql'))
 		ORDER BY id LIMIT ?2`, "$."+source, limit) // #nosec G202 -- missing is one of genresMissing's constants
 }

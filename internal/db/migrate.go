@@ -128,7 +128,38 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) ([]Migration, error) {
 			applied = append(applied, m)
 		}
 	}
+	if err := recount(ctx, db); err != nil {
+		return applied, fmt.Errorf("recounting genres: %w", err)
+	}
 	return applied, nil
+}
+
+// recount rebuilds genre_counts from the entries and their works' genres.
+// Triggers keep it in step; rebuilding after every upgrade means a
+// migration that changes works.genres in bulk, or a trigger that missed a
+// case, leaves no drift behind for longer than one release.
+func recount(ctx context.Context, db *sql.DB) error {
+	var has bool
+	if err := db.QueryRowContext(ctx,
+		`SELECT count(*) > 0 FROM sqlite_schema WHERE type = 'table' AND name = 'genre_counts'`).Scan(&has); err != nil || !has {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM genre_counts`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO genre_counts (user_id, genre, entries)
+		SELECT e.user_id, g.value, count(DISTINCT e.id)
+		FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
+		WHERE e.deleted_at IS NULL AND g.type = 'text'
+		GROUP BY 1, 2`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // apply runs one migration. It reports false if another process applied it

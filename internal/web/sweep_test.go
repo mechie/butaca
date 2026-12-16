@@ -135,8 +135,8 @@ func TestRouteSweep(t *testing.T) {
 	(&server{}).routes(&registered)
 	byPattern := map[string]sweepRoute{}
 	for _, r := range sweepRoutes {
-		if _, dup := byPattern[r.pattern]; dup {
-			t.Errorf("%s is in sweepRoutes twice", r.pattern)
+		if _, dup := byPattern[r.pattern]; dup != (r.again != "") {
+			t.Errorf("%s: in sweepRoutes again, or says why it's again when it isn't (%q)", r.pattern, r.again)
 		}
 		byPattern[r.pattern] = r
 	}

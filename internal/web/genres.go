@@ -50,6 +50,7 @@ func genresByUse(p *i18n.Printer, counts []store.GenreCount, picked []string, to
 	slices.SortFunc(counts, func(a, b store.GenreCount) int {
 		return cmp.Or(cmp.Compare(b.Entries, a.Entries), byName(p.T("genre."+a.Genre), p.T("genre."+b.Genre)))
 	})
+	counts = slices.DeleteFunc(counts, func(c store.GenreCount) bool { return !store.IsGenre(c.Genre) })
 	var head, rest []string
 	for i, c := range counts {
 		if i < top {

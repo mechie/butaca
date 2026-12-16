@@ -486,7 +486,7 @@ header.item::after { content: ""; display: block; clear: both; }
 .main-actions svg.icon { width: 18px; height: 18px; stroke-width: 2.6; }
 .card.about { margin-top: var(--s-4); }
 .card.about .description { color: var(--fg); margin: 0; }
-.card.about .genres { gap: var(--s-2); margin-bottom: var(--s-3); }
+.card.about .genres { gap: var(--s-2); margin: 0 0 var(--s-3); padding: 0; list-style: none; }
 .card.about .genres:last-child { margin-bottom: 0; }
 .links { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin: 10px 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: 0.8125rem; }
 /* "Also on" keeps to its links, wrapping with them. */

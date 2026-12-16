@@ -167,7 +167,18 @@ func liveGenres(t *testing.T, src provider.Source, typ, id string, raw json.RawM
 	if !genres.Valid {
 		t.Errorf("%s: no genres from its snapshot", id)
 	}
-	rows, err := d.QueryContext(ctx, `SELECT vocabulary || ': ' || name FROM v_unmapped_genres ORDER BY 1`)
+	// TMDB's and IGDB's genres are matched by ID: each must still be
+	// the genre genre_names names.
+	var misnamed sql.NullString
+	if err := d.QueryRowContext(ctx, `SELECT group_concat(v.key || ' is ' || v.name || ', not ' || n.name, '; ')
+		FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key
+		WHERE v.work_id = ? AND n.name IS NOT NULL AND n.name <> v.name`, work).Scan(&misnamed); err != nil {
+		t.Fatal(err)
+	}
+	if misnamed.Valid {
+		t.Errorf("%s: genre IDs renamed: %s", id, misnamed.String)
+	}
+	rows, err := d.QueryContext(ctx, `SELECT vocabulary || ': ' || key || ' ' || coalesce(name, '') FROM v_unmapped_genres ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}

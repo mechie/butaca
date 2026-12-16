@@ -50,6 +50,10 @@ func TestGenresByUse(t *testing.T) {
 	if got := genresByUse(ca, []store.GenreCount{{Genre: "biography", Entries: 1}, {Genre: "music", Entries: 3}, {Genre: "war", Entries: 2}}, nil, 3); !slices.Equal(got, []string{"music", "war", "biography"}) {
 		t.Errorf("by count: %q", got)
 	}
+	// One this version doesn't know takes no place, picked or not.
+	if got := genresByUse(ca, []store.GenreCount{{Genre: "a_new_one", Entries: 9}, {Genre: "war", Entries: 2}, {Genre: "music", Entries: 1}}, []string{"a_new_one"}, 1); !slices.Equal(got, []string{"war", "music"}) {
+		t.Errorf("unknown genre: %q", got)
+	}
 	// The counts passed in are left as they were.
 	if counts[0].Genre != "drama" {
 		t.Errorf("counts reordered: %v", counts)

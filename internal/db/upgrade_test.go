@@ -131,6 +131,15 @@ func TestUpgrades(t *testing.T) {
 				t.Errorf("genre_counts %q, counted %q", kept, counted)
 			}
 
+			// The first fill gave each work the genres its triggers would.
+			filled := column(t, d, `SELECT id || ' ' || coalesce(genres, '-') FROM works ORDER BY id`)
+			if _, err := d.Exec(`UPDATE works SET metadata = metadata`); err != nil {
+				t.Fatal(err)
+			}
+			if again := column(t, d, `SELECT id || ' ' || coalesce(genres, '-') FROM works ORDER BY id`); !slices.Equal(filled, again) {
+				t.Errorf("works' genres %q, by the triggers %q", filled, again)
+			}
+
 			// No table lost rows.
 			after := rowCounts(t, d)
 			for table, n := range before {

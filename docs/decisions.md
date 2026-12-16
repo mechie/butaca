@@ -766,19 +766,23 @@ filter.
 
 ### Genres (2026-12-16)
 - **One vocabulary for every provider**, Butaca's own (`genre_names`,
-  migration 0035): each provider's genre, by its English name, maps to
-  none, one or several of ~50 genres (TMDB's "Sci-Fi & Fantasy" is both),
+  migration 0035): each provider's genre maps to none, one or several
+  of ~50 genres (TMDB's "Sci-Fi & Fantasy" is both),
   named in both catalogs (`genre.<id>`). Story genres are shared across
   types; a type's own kinds (a game's role-playing, a podcast's news)
   sit in the same list and show only where they occur. Rejected:
   providers' own names, which split one genre three ways ("Sci-Fi",
   "Science Fiction", "Sci-Fi & Fantasy") and stay English.
+- **Matched by ID where there is one**: TMDB's genre ID and IGDB's
+  genre or theme ID, so a renamed genre keeps its mapping; the live
+  test reports a name that changed. The others by name in lower case.
 - **What maps to none**: game mechanics (Open world, Sandbox), formats
   (TV Movie, Talk), labels too broad to filter by (Fiction, Classics)
   and adult tags. Indie, Arcade and Stealth are genres. Those names stay
   in the snapshots, and `v_unmapped_genres` counts them across works, so
   the list grows from what libraries actually hold: a new mapping is a
-  migration adding `genre_names` rows.
+  migration adding `genre_names` rows and rerunning 0035's first fill,
+  since the triggers only fire on a write.
 - **Kept by triggers like lengths**: `works.genres`, a sorted JSON list
   of genre IDs, follows `metadata` (`v_metadata_genres`), so every write
   path, restore and migration agrees, and TMDB's age limit takes it
@@ -796,7 +800,9 @@ filter.
 - **Backfill in the sweep's slices**: works fetched before their
   provider was asked for genres are refreshed a bounded number a day,
   as lengths were (`store.WorksWithoutGenres`, `internal/refresh/sweep.go`);
-  anime chains are walked again.
+  anime chains are walked again. A work refreshed since then without
+  genres (its provider has none for it, or no longer has it) isn't
+  asked again; its refresh job is the record, pruned after a month.
 - **Shown on the entry and filtered in Library**: the entry's About card
   lists its genres A to Z, each a link to Library filtered by it.
   Library's filter lists only genres some entry has, plus any picked;
@@ -809,7 +815,10 @@ filter.
 - **Counts kept by triggers**: `genre_counts` holds each user's entries
   per genre, so the filter reads ~50 rows instead of every entry's
   genres (on 50,000 works, 0.1 ms against 63 ms; `BenchmarkGenres`).
-  `TestUpgrades` and the store tests check it against counting afresh.
+  `TestUpgrades` and the store tests check it against counting afresh,
+  and every upgrade rebuilds it (`db.Migrate`), so drift lasts one
+  release at most. Genres a newer mapping or an import knows and this
+  version doesn't are left out of the filter.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

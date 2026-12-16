@@ -23,6 +23,9 @@ type sweepRoute struct {
 	// missing is, for a column that isn't a row ID, a value naming
 	// nothing; with it the column is swapped like a row ID.
 	missing map[string]string
+	// again says why a route already in the table is called a second
+	// way, on other rows.
+	again string
 }
 
 // rawCols are wildcards and fields that aren't row IDs.
@@ -35,6 +38,7 @@ const (
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND s.sort_index = (SELECT max(o.sort_index) FROM works o WHERE o.parent_id = s.parent_id AND o.deleted_at IS NULL)
 			AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id AND p.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
 	showEntry   = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'show' AND w.created_by = ?1 ORDER BY e.id LIMIT 1`
+	sourceEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.is_custom = 0 ORDER BY e.id LIMIT 1`
 	customEntry = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.is_custom = 1 ORDER BY e.id LIMIT 1`
 	gameEntry   = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND w.type = 'board_game' ORDER BY e.id LIMIT 1`
 	backlog2    = `SELECT a.id, b.id AS before FROM library_entries a JOIN works aw ON aw.id = a.work_id
@@ -109,8 +113,11 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /share", form: "type=movie&source=tmdb&id=101"},
 
 	{pattern: "GET /entries/{id}", ids: anyEntry},
-	{pattern: "GET /entries/{id}/edit", ids: customEntry},
-	{pattern: "POST /entries/{id}/edit", ids: customEntry, form: "title=Renamed&release_y=2020&genre=drama", invalid: "title=Renamed&notes={long}&genre=drama"},
+	{pattern: "GET /entries/{id}/edit", ids: sourceEntry},
+	{pattern: "POST /entries/{id}/edit", ids: sourceEntry, form: "title=Renamed&release_y=2020", invalid: "title=Renamed&notes={long}"},
+	{pattern: "GET /entries/{id}/edit", ids: customEntry, again: "a custom title's form also picks genres"},
+	{pattern: "POST /entries/{id}/edit", ids: customEntry, form: "title=Renamed&release_y=2020&genre=drama", invalid: "title=Renamed&notes={long}&genre=drama",
+		again: "a custom title's form also picks genres"},
 	{pattern: "GET /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/delete", ids: anyEntry},
 	{pattern: "POST /entries/{id}/backlog", ids: anyEntry, form: "on=1"},

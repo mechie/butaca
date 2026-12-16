@@ -66,7 +66,7 @@ var en = map[string]string{
 	"genre.animation":       "Animation",
 	"genre.biography":       "Biography",
 	"genre.business":        "Business",
-	"genre.card_game":       "Card games",
+	"genre.card_game":       "Card & board games",
 	"genre.comedy":          "Comedy",
 	"genre.crime":           "Crime",
 	"genre.documentary":     "Documentary",

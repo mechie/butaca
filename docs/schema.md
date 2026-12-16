@@ -47,7 +47,7 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `series_follows` | user × shared series | The user's say in a series' news in the inbox (`store.NewInSeries`): `news_seen_at`, when they last skipped them; `muted_at`, when they stopped following it (cleared to follow again). No row: followed once they've finished one of its works. Never deleted. |
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. `user_id`: the changed row's owner (NULL for a provider work). `entry_id`: the library entry the row belonged to when it was logged (the entry itself; a pass's for its companions, a play's for its players), NULL for rows of no entry; an entry's history reads it (`SELECT * FROM change_log WHERE user_id = 1 AND entry_id = 5 ORDER BY id DESC`). |
-| `genre_names` | provider's genre name × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`), `name` in lower case, `genre` (one of `store.GenreIDs`). A name may map to several genres or none. Written by migrations only. Not audited, not exported. |
+| `genre_names` | provider's genre × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`); `key`: TMDB's genre ID (`'18'`), IGDB's `genres/N` or `themes/N`, else the provider's name in lower case; `genre` (one of `store.GenreIDs`); `name`: the provider's name for an ID, to read by and for the live test to check, else NULL. A key may map to several genres or none. Written by migrations only: one that changes them reruns 0035's first fill (its last three `UPDATE works SET genres`), since the triggers only run when a work changes (`genre_counts` then follows). Not audited, not exported. |
 | `genre_counts` | user × genre | `entries`: how many of the user's live entries' works have the genre, kept by triggers on `library_entries` and `works.genres`; may be 0, which readers skip. Library's genre filter reads it. Not audited, not exported. |
 | `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data. Not audited, not exported. |
 | `app_secrets` | key the app made for itself | `pid`: the key of the opaque IDs in URLs, forms and remote MCP (`internal/pid`); made by its migration, so it travels with snapshots. Losing it only changes those URLs. Not audited, not exported. |
@@ -92,11 +92,14 @@ rows and plays name the list line they came from, and a recommendation is
 - `v_metadata_lengths(work_id, minutes, episodes, aired_episodes)`: what
   films' and seasons' `works.minutes` and friends are computed from. Query
   the columns instead.
-- `v_metadata_genres(work_id, vocabulary, name)`: the genre names in each
-  work's `metadata`, as its provider wrote them. `v_work_genres` maps
-  them through `genre_names`; `works.genres` is kept from it.
-- `v_unmapped_genres(vocabulary, name, works)`: provider genres with no
-  `genre_names` row, and how many works have each: what to map next.
+- `v_metadata_genres(work_id, vocabulary, key, name)`: the genres in each
+  work's `metadata`, keyed as `genre_names` keys them, with the
+  provider's name. Filter it by `work_id`: each branch then reads one
+  work. `v_work_genres(work_id, genres)` maps them through `genre_names`
+  for the whole catalog at once (it reads every work, filtered or not);
+  the triggers keep `works.genres` one work at a time.
+- `v_unmapped_genres(vocabulary, key, name, works)`: provider genres with
+  no `genre_names` row, and how many works have each: what to map next.
 - `v_library`: one row per live entry with `entry_id`, `user_id`,
   `work_id`, `type`, `title`,
   `original_title`, `titles` (the work's other languages), `release_year`,

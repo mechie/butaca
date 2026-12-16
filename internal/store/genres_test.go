@@ -2,7 +2,9 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/i18n"
@@ -42,57 +44,142 @@ func TestGenreIDs(t *testing.T) {
 			t.Errorf("no message genre.%s", g)
 		}
 	}
-	// Names are matched in lower case.
-	var upper int
-	check(t, s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM genre_names WHERE name <> lower(name)`).Scan(&upper))
-	if upper != 0 {
-		t.Errorf("%d names in genre_names aren't lower case", upper)
+	// Names are matched in lower case; IDs keep their names.
+	var bad int
+	check(t, s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM genre_names
+		WHERE key <> lower(key) OR (vocabulary IN ('tmdb', 'igdb')) <> (name IS NOT NULL)`).Scan(&bad))
+	if bad != 0 {
+		t.Errorf("%d genre_names rows have an upper-case key, or a name where they shouldn't", bad)
 	}
 }
 
 // Each provider's fixed list of genres is either mapped or dropped on
-// purpose: a name in neither is one the vocabulary missed.
+// purpose: one in neither is one the vocabulary missed. TMDB and IGDB
+// are matched by ID; genre_names keeps their names to check them live.
 func TestGenreVocabularies(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	lists := map[string]struct{ known, dropped []string }{
+	lists := map[string]struct {
+		known   []vocabGenre
+		dropped []string // keys
+	}{
 		"tmdb": {
-			known: []string{"Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family",
-				"Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "TV Movie", "Thriller",
-				"War", "Western", "Action & Adventure", "Kids", "News", "Reality", "Sci-Fi & Fantasy", "Soap", "Talk",
-				"War & Politics"},
-			dropped: []string{"TV Movie", "Talk"},
+			known: []vocabGenre{{"28", "Action"}, {"12", "Adventure"}, {"16", "Animation"}, {"35", "Comedy"}, {"80", "Crime"},
+				{"99", "Documentary"}, {"18", "Drama"}, {"10751", "Family"}, {"14", "Fantasy"}, {"36", "History"},
+				{"27", "Horror"}, {"10402", "Music"}, {"9648", "Mystery"}, {"10749", "Romance"}, {"878", "Science Fiction"},
+				{"10770", "TV Movie"}, {"53", "Thriller"}, {"10752", "War"}, {"37", "Western"},
+				{"10759", "Action & Adventure"}, {"10762", "Kids"}, {"10763", "News"}, {"10764", "Reality"},
+				{"10765", "Sci-Fi & Fantasy"}, {"10766", "Soap"}, {"10767", "Talk"}, {"10768", "War & Politics"}},
+			dropped: []string{"10770", "10767"},
 		},
 		"anilist": {
-			known: []string{"Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Hentai", "Horror",
+			known: byName("Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Hentai", "Horror",
 				"Mahou Shoujo", "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi", "Slice of Life",
-				"Sports", "Supernatural", "Thriller"},
-			dropped: []string{"Ecchi", "Hentai"},
+				"Sports", "Supernatural", "Thriller",
+				"Animation"), // not AniList's: v_metadata_genres gives it every anime
+			dropped: []string{"ecchi", "hentai"},
 		},
 		"igdb": {
-			known: []string{
-				// genres
-				"Point-and-click", "Fighting", "Shooter", "Music", "Platform", "Puzzle", "Racing",
-				"Real Time Strategy (RTS)", "Role-playing (RPG)", "Simulator", "Sport", "Strategy",
-				"Turn-based strategy (TBS)", "Tactical", "Hack and slash/Beat 'em up", "Quiz/Trivia", "Pinball",
-				"Adventure", "Indie", "Arcade", "Visual Novel", "Card & Board Game", "MOBA",
-				// themes
-				"Action", "Fantasy", "Science fiction", "Horror", "Thriller", "Survival", "Historical", "Stealth",
-				"Comedy", "Business", "Drama", "Non-fiction", "Sandbox", "Educational", "Kids", "Open world",
-				"Warfare", "Party", "4X (explore, expand, exploit, and exterminate)", "Erotic", "Mystery", "Romance"},
-			dropped: []string{"Sandbox", "Educational", "Open world", "Erotic"},
+			known: []vocabGenre{{"genres/2", "Point-and-click"}, {"genres/4", "Fighting"}, {"genres/5", "Shooter"},
+				{"genres/7", "Music"}, {"genres/8", "Platform"}, {"genres/9", "Puzzle"}, {"genres/10", "Racing"},
+				{"genres/11", "Real Time Strategy (RTS)"}, {"genres/12", "Role-playing (RPG)"}, {"genres/13", "Simulator"},
+				{"genres/14", "Sport"}, {"genres/15", "Strategy"}, {"genres/16", "Turn-based strategy (TBS)"},
+				{"genres/24", "Tactical"}, {"genres/25", "Hack and slash/Beat 'em up"}, {"genres/26", "Quiz/Trivia"},
+				{"genres/30", "Pinball"}, {"genres/31", "Adventure"}, {"genres/32", "Indie"}, {"genres/33", "Arcade"},
+				{"genres/34", "Visual Novel"}, {"genres/35", "Card & Board Game"}, {"genres/36", "MOBA"},
+				{"themes/1", "Action"}, {"themes/17", "Fantasy"}, {"themes/18", "Science fiction"}, {"themes/19", "Horror"},
+				{"themes/20", "Thriller"}, {"themes/21", "Survival"}, {"themes/22", "Historical"}, {"themes/23", "Stealth"},
+				{"themes/27", "Comedy"}, {"themes/28", "Business"}, {"themes/31", "Drama"}, {"themes/32", "Non-fiction"},
+				{"themes/33", "Sandbox"}, {"themes/34", "Educational"}, {"themes/35", "Kids"}, {"themes/38", "Open world"},
+				{"themes/39", "Warfare"}, {"themes/40", "Party"}, {"themes/41", "4X (explore, expand, exploit, and exterminate)"},
+				{"themes/42", "Erotic"}, {"themes/43", "Mystery"}, {"themes/44", "Romance"}},
+			dropped: []string{"themes/33", "themes/34", "themes/38", "themes/42"},
+		},
+		// BoardGameGeek's categories (boardgamecategory links).
+		"bgg": {
+			known: byName("Abstract Strategy", "Action / Dexterity", "Adventure", "Age of Reason", "American Civil War",
+				"American Indian Wars", "American Revolutionary War", "American West", "Ancient", "Animals", "Arabian",
+				"Aviation / Flight", "Bluffing", "Book", "Card Game", "Children's Game", "City Building", "Civil War",
+				"Civilization", "Collectible Components", "Comic Book / Strip", "Deduction", "Dice", "Economic",
+				"Educational", "Electronic", "Environmental", "Expansion for Base-game", "Exploration", "Fan Expansion",
+				"Fantasy", "Farming", "Fighting", "Game System", "Horror", "Humor", "Industry / Manufacturing",
+				"Korean War", "Mafia", "Math", "Mature / Adult", "Maze", "Medical", "Medieval", "Memory", "Miniatures",
+				"Modern Warfare", "Movies / TV / Radio theme", "Murder/Mystery", "Music", "Mythology", "Napoleonic",
+				"Nautical", "Negotiation", "Novel-based", "Number", "Party Game", "Pike and Shot", "Pirates", "Political",
+				"Post-Napoleonic", "Prehistoric", "Print & Play", "Puzzle", "Racing", "Real-time", "Religious",
+				"Renaissance", "Science Fiction", "Space Exploration", "Spies/Secret Agents", "Sports",
+				"Territory Building", "Trains", "Transportation", "Travel", "Trivia", "Video Game Theme", "Vietnam War",
+				"Wargame", "Word Game", "World War I", "World War II", "Zombies"),
+			dropped: []string{"action / dexterity", "american indian wars", "animals", "arabian", "aviation / flight",
+				"bluffing", "book", "city building", "civilization", "collectible components", "comic book / strip", "dice",
+				"educational", "electronic", "environmental", "expansion for base-game", "fan expansion", "farming",
+				"game system", "industry / manufacturing", "math", "mature / adult", "maze", "medical", "memory",
+				"miniatures", "movies / tv / radio theme", "nautical", "negotiation", "novel-based", "number",
+				"print & play", "real-time", "religious", "territory building", "trains", "transportation", "travel",
+				"video game theme", "word game"},
+		},
+		// Podcast Index's categories (/categories/list): Apple's, one word
+		// each ("TV & Film" comes as "Tv" and "Film").
+		"podcastindex": {
+			known: byName("Arts", "Books", "Design", "Fashion", "Beauty", "Food", "Performing", "Visual", "Business",
+				"Careers", "Entrepreneurship", "Investing", "Management", "Marketing", "Non-Profit", "Comedy",
+				"Interviews", "Improv", "Stand-Up", "Education", "Courses", "How-To", "Language", "Learning",
+				"Self-Improvement", "Fiction", "Drama", "History", "Health", "Fitness", "Alternative", "Medicine",
+				"Mental", "Nutrition", "Sexuality", "Kids", "Family", "Parenting", "Pets", "Animals", "Stories",
+				"Leisure", "Animation", "Manga", "Automotive", "Aviation", "Crafts", "Games", "Hobbies", "Home",
+				"Garden", "Video-Games", "Music", "Commentary", "News", "Daily", "Entertainment", "Government",
+				"Politics", "Buddhism", "Christianity", "Hinduism", "Islam", "Judaism", "Religion", "Spirituality",
+				"Science", "Astronomy", "Chemistry", "Earth", "Life", "Mathematics", "Natural", "Nature", "Physics",
+				"Social", "Society", "Culture", "Documentary", "Personal", "Journals", "Philosophy", "Places", "Travel",
+				"Relationships", "Sports", "Baseball", "Basketball", "Cricket", "Fantasy", "Football", "Golf", "Hockey",
+				"Rugby", "Running", "Soccer", "Swimming", "Tennis", "Volleyball", "Wilderness", "Wrestling",
+				"Technology", "True Crime", "Tv", "Film", "After-Shows", "Reviews", "Climate", "Weather", "Tabletop",
+				"Role-Playing", "Cryptocurrency"),
+			// Mapped: business, comedy, true crime, documentary, drama,
+			// family, history, kids, music, daily, news, politics,
+			// science, culture, society, sports, technology.
 		},
 	}
 	for vocab, l := range lists {
-		for _, name := range l.known {
+		mapped := map[string]bool{}
+		for _, g := range l.known {
 			var n int
-			check(t, s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM genre_names WHERE vocabulary = ? AND name = lower(?)`,
-				vocab, name).Scan(&n))
-			if dropped := slices.Contains(l.dropped, name); (n > 0) == dropped {
-				t.Errorf("%s %q: mapped %v, dropped %v", vocab, name, n > 0, dropped)
+			var name *string
+			check(t, s.DB.QueryRowContext(t.Context(), `SELECT count(*), max(name) FROM genre_names WHERE vocabulary = ? AND key = ?`,
+				vocab, g.key).Scan(&n, &name))
+			if vocab == "podcastindex" {
+				// No category is dropped on purpose: most aren't genres.
+				mapped[g.key] = n > 0
+				continue
+			}
+			if dropped := slices.Contains(l.dropped, g.key); (n > 0) == dropped {
+				t.Errorf("%s %q (%s): mapped %v, dropped %v", vocab, g.name, g.key, n > 0, dropped)
+			}
+			if name != nil && *name != g.name {
+				t.Errorf("%s %s is named %q in genre_names, %q by the provider", vocab, g.key, *name, g.name)
+			}
+		}
+		// Nothing mapped that the provider doesn't send.
+		keys := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string], `SELECT DISTINCT key FROM genre_names WHERE vocabulary = ?`, vocab))
+		for _, k := range keys {
+			if !slices.ContainsFunc(l.known, func(g vocabGenre) bool { return g.key == k }) {
+				t.Errorf("%s: genre_names maps %q, which the provider doesn't list", vocab, k)
 			}
 		}
 	}
+}
+
+// vocabGenre is one of a provider's genres: the key genre_names matches
+// and its name.
+type vocabGenre struct{ key, name string }
+
+// byName are genres matched by name: the key is the name in lower case.
+func byName(ns ...string) []vocabGenre {
+	out := make([]vocabGenre, len(ns))
+	for i, n := range ns {
+		out[i] = vocabGenre{strings.ToLower(n), n}
+	}
+	return out
 }
 
 // Genres follow provider data by trigger, whatever the provider; seasons
@@ -134,7 +221,7 @@ func TestWorkGenres(t *testing.T) {
 		{"type":"boardgamecategory","id":2,"value":"Nautical"},{"type":"boardgamemechanic","id":3,"value":"Racing"}]}`)
 	wantGenres(t, s, "BGG game, by its categories alone", boardGame.WorkID, "history", "war")
 	podcast := add("podcast", "podcastindex", 5001, `{"feed":{"id":5001,"categories":{"55":"News","59":"Politics","104":"Tv"}}}`)
-	wantGenres(t, s, "Podcast Index feed", podcast.WorkID, "news")
+	wantGenres(t, s, "Podcast Index feed", podcast.WorkID, "news", "society")
 
 	// An AniList show: the genres of its walk's seasons, and animation;
 	// its seasons carry them.
@@ -215,6 +302,29 @@ func wantGenreCounts(t *testing.T, s *Store) {
 	}
 }
 
+// A work's genres are read from that work alone: the triggers run this on
+// every write to a work, so a scan of works would make each write cost
+// the whole catalog.
+func TestWorkGenresPlan(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	rows, err := s.DB.QueryContext(t.Context(), `EXPLAIN QUERY PLAN SELECT nullif(json_group_array(DISTINCT n.genre ORDER BY n.genre), '[]')
+		FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key WHERE v.work_id = ?`, 1)
+	check(t, err)
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		check(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	check(t, rows.Err())
+	check(t, rows.Close())
+	if p := strings.Join(plan, "\n"); strings.Contains(p, "SCAN w") || !strings.Contains(p, "USING INTEGER PRIMARY KEY") {
+		t.Errorf("a work's genres read every work:\n%s", p)
+	}
+}
+
 // genre_counts follows entries added, trashed, restored, moved to
 // another work and deleted, and works whose genres change.
 func TestGenreCounts(t *testing.T) {
@@ -263,6 +373,8 @@ func TestGenreCounts(t *testing.T) {
 	exec(`UPDATE works SET custom_genres = '["comedy","drama"]' WHERE id = ?`, a)
 	want("the work's genres changed", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
 	want("for everyone with it", v, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
+	exec(`UPDATE works SET custom_genres = '["a_new_one","comedy","drama"]' WHERE id = ?`, a)
+	want("one this version doesn't know", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
 	exec(`UPDATE works SET custom_genres = '["fantasy"]' WHERE id = ?`, none)
 	want("the moved-to work's genres", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1}, GenreCount{"fantasy", 1})
 	exec(`DELETE FROM library_entries WHERE id = ?`, ea)
@@ -351,6 +463,19 @@ func TestWorksWithoutGenres(t *testing.T) {
 	book := add("book", "hardcover", 1, `{"books":[{"id":1}]}`, true)
 	add("book", "hardcover", 2, `{"books":[{"id":2,"cached_tags":null}]}`, true)
 	add("book", "tmdb", 3, `{"books":[{"id":3}]}`, true)
+	add("game", "igdb", 4, `{"id":4}`, true) // not IGDB's shape
+	// Refreshed since genres were asked for, and not found: left out. A
+	// job from before doesn't count, nor another kind's.
+	gone := add("comic", "anilist", 5, `{"Media":{"id":5,"type":"MANGA"}}`, true)
+	job := func(kind string, workID int64, created string) {
+		t.Helper()
+		check(t, mustAffect(s.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, created_at, done_at, failed) VALUES (?, ?, ?, ?, 1)`,
+			kind, fmt.Sprintf("work:%d", workID), created, created)))
+	}
+	job("refresh_work", gone, "2999-01-01T00:00:00Z")
+	job("refresh_work", manga, "2000-01-01T00:00:00Z")
+	job("cover", game, "2999-01-01T00:00:00Z")
+	job("refresh_work", game+1000, "2999-01-01T00:00:00Z")
 	for src, want := range map[string]int64{"anilist": manga, "igdb": game, "hardcover": book} {
 		got := must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, src, 10))
 		if len(got) != 1 || got[0].ID != want || got[0].SourceID != "1" {

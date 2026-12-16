@@ -171,7 +171,8 @@ links, no API use. Beyond that:
   an igdb.com/games/ URL (the share target uses it).
 - Genres: `genres.name` (Role-playing (RPG), Indie, Simulator, …) and
   `themes.name` (Fantasy, Science fiction, Open world, …), expanded in
-  the fetch's query; a game with none of either leaves the field out.
+  the fetch's query; each comes as `{id, name}`, and Butaca maps the ID.
+  A game with none of either leaves the field out.
 - Catalan: none (`regions` and `game_localizations` cover Japan and Korea
   only; `alternative_names` are free text).
 - Images: `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/<image_id>.jpg` (528×704; `t_cover_big` is half that).

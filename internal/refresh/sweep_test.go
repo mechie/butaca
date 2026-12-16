@@ -189,7 +189,10 @@ func queryJobs(d *sql.DB, kind string) (map[string]string, error) {
 }
 
 // fakeIGDB answers fetches with a game's genres.
-type fakeIGDB struct{ broken bool }
+type fakeIGDB struct {
+	broken bool
+	gone   string // an ID it no longer has
+}
 
 func (f *fakeIGDB) ID() string      { return "igdb" }
 func (f *fakeIGDB) Types() []string { return []string{"game"} }
@@ -203,6 +206,9 @@ func (f *fakeIGDB) Search(context.Context, string, string) ([]provider.Candidate
 	return nil, nil
 }
 func (f *fakeIGDB) Fetch(_ context.Context, typ, id string) (*provider.Work, error) {
+	if id == f.gone {
+		return nil, provider.ErrNotFound
+	}
 	return &provider.Work{
 		Candidate:   provider.Candidate{Source: "igdb", ID: id, Type: typ, Title: "Tidewalker"},
 		ExternalIDs: map[string]any{"igdb": 7001},
@@ -211,10 +217,11 @@ func (f *fakeIGDB) Fetch(_ context.Context, typ, id string) (*provider.Work, err
 }
 
 // Games fetched before genres were asked for are fetched again, a slice
-// of IGDB's budget a day, unless its breaker is open.
+// of IGDB's budget a day, unless its breaker is open; one IGDB no longer
+// has is tried once, not every day.
 func TestSweepBackfillsGenres(t *testing.T) {
 	t.Parallel()
-	src := &fakeIGDB{}
+	src := &fakeIGDB{gone: "7002"}
 	r, st, d, now := setup(t, nil)
 	r.Sources = []provider.Source{src}
 	ctx := t.Context()
@@ -227,7 +234,12 @@ func TestSweepBackfillsGenres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`UPDATE works SET metadata_at = '2025-01-01T00:00:00Z' WHERE id = ?`, a.WorkID); err != nil {
+	gone, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "game", Title: "Lost Signal", Source: "igdb",
+		ExternalIDs: map[string]any{"igdb": 7002}, Metadata: []byte(`[{"id":7002}]`)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE works SET metadata_at = '2025-01-01T00:00:00Z' WHERE id IN (?, ?)`, a.WorkID, gone.WorkID); err != nil {
 		t.Fatal(err)
 	}
 	src.broken = true
@@ -241,8 +253,11 @@ func TestSweepBackfillsGenres(t *testing.T) {
 	if err := r.sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := queryJobs(d, KindRefresh); got[workKey(a.WorkID)] != now.UTC().Format("2006-01-02T15:04:05Z") {
-		t.Fatalf("queued %v, want work %d now", got, a.WorkID)
+	if got, _ := queryJobs(d, KindRefresh); len(got) != 2 || got[workKey(a.WorkID)] != now.UTC().Format("2006-01-02T15:04:05Z") {
+		t.Fatalf("queued %v, want works %d now and %d", got, a.WorkID, gone.WorkID)
+	}
+	if _, err := d.Exec(`UPDATE jobs SET run_after = created_at`); err != nil { // the second one is due later in the day
+		t.Fatal(err)
 	}
 	runJobs(t, r)
 	var genres string
