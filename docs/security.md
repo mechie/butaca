@@ -25,8 +25,9 @@ That is only safe if nothing but Serve can reach the app, so:
   ([decisions.md](decisions.md#identity-from-serve-through-a-sidecar-and-a-socket-2026-10-23-2026-10-31)).
 
 `/healthz` needs no identity, since the container's healthcheck calls
-it, and says only whether the database answers. It is reachable from the
-tailnet.
+it. It answers `ok` or names the checks that fail (database, backups,
+disk, jobs), with no paths, sizes or times; those go to the log. It is
+reachable from the tailnet, but not through remote MCP's listener.
 
 ## The container
 

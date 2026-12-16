@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
@@ -129,7 +130,22 @@ type Runner struct {
 	MaxAttempts int
 	// Ran, if set, is called after each job, however it went.
 	Ran func()
+
+	pass atomic.Int64 // when Run last finished a job or a look for one (Unix ns)
 }
+
+// LastPass is when Run last finished a job or a look for due ones; zero
+// before it starts. A runner stuck in a job, or no longer running, stops
+// moving it.
+func (r *Runner) LastPass() time.Time {
+	ns := r.pass.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+func (r *Runner) passed() { r.pass.Store(r.Queue.now().UnixNano()) }
 
 // retryDelay grows from a minute to a day.
 func retryDelay(attempts int) time.Duration {
@@ -148,6 +164,7 @@ func (r *Runner) Run(ctx context.Context) {
 	for {
 		for {
 			ran, err := r.RunOne(ctx)
+			r.passed()
 			if err != nil && ctx.Err() == nil {
 				r.Log.Error("jobs: queue", "err", err)
 			}

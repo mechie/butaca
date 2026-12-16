@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -58,6 +59,9 @@ type Config struct {
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)
 	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
 	ListBatch     int                // rows a long list loads at a time; 0: listBatch
+	// Health returns the names of failing checks beyond the database's
+	// (backups, disk, jobs), for /healthz; nil: none.
+	Health func(context.Context) []string
 }
 
 // New returns the app's root handler.
@@ -98,13 +102,23 @@ type server struct {
 	grants   *oauth.Grants
 }
 
+// healthz answers "ok", or 503 and the names of the failing checks.
+// Anyone on the tailnet can call it, so why a check fails goes only to
+// the log.
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
+	var failing []string
 	var one int
 	if err := s.DB.QueryRowContext(ctx, `SELECT 1`).Scan(&one); err != nil {
 		s.Log.Error("healthz: database", "err", err)
-		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		failing = append(failing, "database")
+	}
+	if s.Health != nil {
+		failing = append(failing, s.Health(ctx)...)
+	}
+	if len(failing) > 0 {
+		http.Error(w, "unhealthy: "+strings.Join(failing, ", "), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
