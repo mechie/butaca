@@ -254,8 +254,10 @@ from, or All time. A statsSwitch. */}}
 {{end}}
 
 {{/* One tile of a ul.tiles: a number and what it is, a link when the
-titles behind it are a Library filter. dict: Value, Label, URL */}}
-{{define "stat_tile"}}<li>{{if .URL}}<a href="{{.URL}}">{{end}}<strong>{{.Value}}</strong><span>{{.Label}}</span>{{if .URL}}</a>{{end}}</li>{{end}}
+titles behind it are a Library filter. dict: Value, Label, URL, Meta
+(a line under the label, optional), Class (the value's: words, for
+one in words that may break between them) */}}
+{{define "stat_tile"}}<li>{{if .URL}}<a href="{{.URL}}">{{end}}<strong{{with .Class}} class="{{.}}"{{end}}>{{.Value}}</strong><span>{{.Label}}</span>{{with .Meta}}<span class="tile-meta" data-hook="meta">{{.}}</span>{{end}}{{if .URL}}</a>{{end}}</li>{{end}}
 
 {{/* A stat that needs more data first: what unlocks it, and where to
 get it, if anywhere. dict: Text, URL, Action */}}
