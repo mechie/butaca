@@ -66,6 +66,28 @@ the scripts build elements (app.js's `el`, `svg`, `icon`).
   and `TestScriptsBuildElements` rejects HTML sinks in the static
   scripts, so a new script or inline SVG builder fails before it ships.
 
+### Gzip in the app, and only for its own requests (2026-12-16)
+Tailscale Serve proxies responses as they come, so the app compresses
+them (`internal/web/compress.go`): pages and other text from about one
+packet up, on the fly; static files once, the first time each is asked
+for, with an ETag per encoding. That cuts a first visit's CSS and
+scripts from about 180 KB to 48 KB, and a library page by about 80 %.
+- **Pages are gzipped only when `Sec-Fetch-Site` is `same-origin` or
+  `none`.** BREACH reads a secret from a compressed page by loading it
+  many times with guesses reflected beside it and watching sizes on the
+  wire. There are no CSRF tokens or session cookies to steal, but a page
+  can show a token just made or private notes beside a search the URL
+  fills in, and Serve signs in any request from the user's device, so
+  another site's `<img>` or link would load it as them (CORP blocks the
+  answer, not the request). Those requests say `cross-site` and go out
+  plain. Static files hold nothing secret and are always compressed.
+- **Gzip only.** Brotli or zstd would shave a little more but need a
+  dependency outside the standard library.
+- **Nothing precompressed in the repo or a build step**: the copies are
+  made in memory, so they can't drift from the files.
+- **The demo site never gets compressed bodies** (`demosite.Do` drops
+  `Accept-Encoding`): a service worker's `Response` isn't decoded.
+
 ### TMDB's AI clause needs no special handling (2026-10-24)
 TMDB forbids using its content "in connection with" an AI application.
 Butaca never sends TMDB data to an AI service, and an assistant reading
