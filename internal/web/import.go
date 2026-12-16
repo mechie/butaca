@@ -90,18 +90,25 @@ func (s *server) importRefused(w http.ResponseWriter, r *http.Request, e *export
 		s.fail(w, r, err)
 		return
 	}
-	p := reqCtx(r.Context()).printer
-	msg := p.T("import.error." + e.Code)
 	if e.Code == export.CodeInvalid {
 		// The schema's own words are English: the log keeps them.
 		s.Log.Info("import refused", "detail", e.Detail)
-		msg = p.T("import.error.invalid_table", e.Table)
-		if e.Row > 0 {
-			msg = p.T("import.error.invalid", e.Table, e.Row)
-		}
 	}
+	msg := refusedMessage(reqCtx(r.Context()).printer, e)
 	s.renderPage(w, r, http.StatusUnprocessableEntity, "import",
 		&page{Nav: "home", Title: "import.title", Data: importData{Empty: empty}, Error: msg, Field: "file"})
+}
+
+// refusedMessage says why an export was refused, in the user's language.
+func refusedMessage(p *i18n.Printer, e *export.Error) string {
+	switch {
+	case e.Code != export.CodeInvalid:
+		return p.T("import.error." + e.Code)
+	case e.Row > 0:
+		return p.T("import.error.invalid", e.Table, e.Row)
+	default:
+		return p.T("import.error.invalid_table", e.Table)
+	}
 }
 
 // importCounts says what an import brought in: its titles, and the

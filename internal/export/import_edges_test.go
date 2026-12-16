@@ -319,3 +319,63 @@ func TestImportRepeatedWork(t *testing.T) {
 		t.Errorf("reused %d works, want the repeated one", rep.WorksReused)
 	}
 }
+
+// A shared series whose IDs find two of the server's is the one its
+// first ID by key finds, whatever their order.
+func TestImportSeriesFirstKey(t *testing.T) {
+	t.Parallel()
+	d, ids := importSource(t)
+	if _, err := d.ExecContext(t.Context(), `INSERT INTO collections (id, user_id, name, kind, external_ids)
+		VALUES (80, NULL, 'Harbor Films', 'series', '{"tmdb_collection": 5}')`); err != nil {
+		t.Fatal(err)
+	}
+	b := editExport(t, exportBytes(t, d, 1, false), func(doc map[string]any) {
+		rowWithID(doc, "collections", 93)["external_ids"] = map[string]any{"hardcover_series": 77, "tmdb_collection": 5}
+	})
+	user := newUser(t, d, "copy@example.com")
+	importBytes(t, d, user, b, ids)
+	var got int64
+	if err := d.QueryRowContext(t.Context(), `SELECT collection_id FROM series_follows WHERE user_id = ?`, user).Scan(&got); err != nil || got != 93 {
+		t.Errorf("follows %d, want 93 (%v)", got, err)
+	}
+}
+
+// A JSON row that isn't an object once decoded, or a CSV row the server
+// refuses, is named by its table and number.
+func TestDataEach(t *testing.T) {
+	t.Parallel()
+	d := &Data{raw: map[string][]json.RawMessage{"tags": {json.RawMessage(`{"id": 1}`), json.RawMessage(`{"id":`)}}}
+	err := d.each("tags", func(int, map[string]any) error { return nil })
+	var ie *Error
+	if !errors.As(err, &ie) || ie.Code != CodeNotExport || !strings.HasPrefix(ie.Detail, "tags row 2: ") {
+		t.Errorf("%v", err)
+	}
+	src, _ := importSource(t)
+	csv := &Data{Header: Header{Format: Format, Version: Version, SchemaVersion: 1},
+		Tables: map[string][]map[string]any{"tags": {{"id": "1", "name": "cozy", "user_id": "1"}, {"id": "2", "colour": "red"}}}}
+	_, err = Import(t.Context(), src, newUser(t, src, "copy@example.com"), csv, nil, true)
+	if !errors.As(err, &ie) || ie.Table != "tags" || ie.Row != 2 || !strings.HasPrefix(ie.Detail, "tags row 2: ") {
+		t.Errorf("%v", err)
+	}
+}
+
+// ImportLogin's failures to find or add the user stop it.
+func TestImportLoginFails(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	data, err := Read(exportBytes(t, src, 1, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dbtest.Migrated(t)
+	if _, err := d.ExecContext(t.Context(), `CREATE TRIGGER no_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'no new users'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportLogin(t.Context(), d, "new@example.com", data, ids, true); err == nil || !strings.Contains(err.Error(), "no new users") {
+		t.Errorf("a user that can't be added: %v", err)
+	}
+	d.Close()
+	if _, err := ImportLogin(t.Context(), d, "new@example.com", data, ids, true); err == nil {
+		t.Error("a closed database: no error")
+	}
+}

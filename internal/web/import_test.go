@@ -240,3 +240,20 @@ func TestImportRefusedRow(t *testing.T) {
 		t.Errorf("%d %s", w.Code, pageMessage(body))
 	}
 }
+
+func TestRefusedMessage(t *testing.T) {
+	t.Parallel()
+	p := i18n.For("en")
+	for _, c := range []struct {
+		e    export.Error
+		want string
+	}{
+		{export.Error{Code: export.CodeNewer}, "This export comes from a newer Butaca: update this one first."},
+		{export.Error{Code: export.CodeInvalid, Table: "passes", Row: 1}, "Row 1 of the passes table can't be added, so nothing was imported."},
+		{export.Error{Code: export.CodeInvalid, Table: "works"}, "The works table can't be added, so nothing was imported."},
+	} {
+		if got := refusedMessage(p, &c.e); got != c.want {
+			t.Errorf("%+v: %q", c.e, got)
+		}
+	}
+}

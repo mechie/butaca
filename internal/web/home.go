@@ -75,9 +75,9 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	// Only a library with nothing on Home can be brand-new.
+	// Only a library with no titles can be brand-new.
 	importable := false
-	if len(types) == 0 && len(inProgress) == 0 && len(upNext) == 0 && len(recent) == 0 {
+	if len(types) == 0 {
 		if importable, err = export.Empty(ctx, s.DB, u); err != nil {
 			s.fail(w, r, err)
 			return

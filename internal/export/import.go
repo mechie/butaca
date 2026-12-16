@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -362,9 +363,12 @@ func (im *importer) table(t string) error {
 // insert adds one row, or for a work or a shared collection the server
 // already has, uses that one. It returns the row's ID.
 func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (int64, error) {
+	var work catalogKey // a provider work added: later rows of it are this one
 	switch t {
 	case "works":
-		id, err := im.catalogWork(r, vals)
+		var id int64
+		var err error
+		id, work, err = im.catalogWork(r, vals)
 		if err != nil || id != 0 {
 			if id != 0 {
 				im.reused[t][r.id()] = true
@@ -410,13 +414,8 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 		return 0, nil
 	}
 	id, err := res.LastInsertId()
-	if t == "works" && im.works != nil && vals["parent_id"] == nil && vals["deleted_at"] == nil && vals["merged_into"] == nil {
-		// A second row of the same provider work later in the export is this one.
-		typ, _ := vals["type"].(string)
-		ext, _ := vals["external_ids"].(string)
-		if custom, _ := vals["is_custom"].(int64); custom == 0 {
-			im.addWork(id, typ, ext)
-		}
+	if work != (catalogKey{}) {
+		im.works[work] = id
 	}
 	return id, err
 }
@@ -424,29 +423,30 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 // catalogWork returns the server's live work that an exported live
 // provider work is (the same type and ID at its source, as adding from
 // the catalog finds it), or a season of it with the same number; 0 if
-// none.
-func (im *importer) catalogWork(r row, vals map[string]any) (int64, error) {
+// none. A provider work the server lacks comes with its key, under which
+// the work added for it is found.
+func (im *importer) catalogWork(r row, vals map[string]any) (int64, catalogKey, error) {
 	if vals["deleted_at"] != nil || vals["merged_into"] != nil {
-		return 0, nil
+		return 0, catalogKey{}, nil
 	}
 	if custom, _ := vals["is_custom"].(int64); custom != 0 {
-		return 0, nil
+		return 0, catalogKey{}, nil
 	}
 	var id int64
 	if parent, ok := r.ref("parent_id"); ok {
 		if !im.reused["works"][parent] {
-			return 0, nil
+			return 0, catalogKey{}, nil
 		}
 		err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index IS ? AND deleted_at IS NULL
 			ORDER BY id LIMIT 1`, vals["parent_id"], vals["sort_index"]).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil
+			return 0, catalogKey{}, nil
 		}
-		return id, err
+		return id, catalogKey{}, err
 	}
 	if im.works == nil {
 		if err := im.loadWorks(); err != nil {
-			return 0, err
+			return 0, catalogKey{}, err
 		}
 	}
 	ext, _ := vals["external_ids"].(string)
@@ -458,9 +458,10 @@ func (im *importer) catalogWork(r row, vals map[string]any) (int64, error) {
 			continue
 		}
 		// The work's source is its first; others don't name it.
-		return im.works[catalogKey{typ, src.ID, v}], nil
+		k := catalogKey{typ, src.ID, v}
+		return im.works[k], k, nil
 	}
-	return 0, nil
+	return 0, catalogKey{}, nil
 }
 
 // loadWorks reads the server's live provider works (not seasons) by type
@@ -534,13 +535,13 @@ func (im *importer) sharedCollection(vals map[string]any) (int64, error) {
 		name, _ := vals["name"].(string)
 		return im.collections[catalogKey{kind, "", name}], nil
 	}
-	var found int64
-	for src, v := range ids {
-		if id := im.collections[catalogKey{kind, src, v}]; id != 0 && (found == 0 || id < found) {
-			found = id
+	// Several IDs may each find one: the first by key wins.
+	for _, src := range slices.Sorted(maps.Keys(ids)) {
+		if id := im.collections[catalogKey{kind, src, ids[src]}]; id != 0 {
+			return id, nil
 		}
 	}
-	return found, nil
+	return 0, nil
 }
 
 // loadCollections reads the server's live shared collections by kind and
