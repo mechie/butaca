@@ -11,7 +11,7 @@ import (
 
 // importPath is the page that imports an export. Its form alone takes a
 // file as large as an export can be (parseForm).
-const importPath = "/settings/import"
+const importPath = "/import"
 
 type importData struct {
 	Empty bool // the library holds nothing, so the form shows
@@ -25,7 +25,7 @@ func (s *server) importPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, "settings_import", "more", "import.title", importData{Empty: empty})
+	s.render(w, r, http.StatusOK, "import", "home", "import.title", importData{Empty: empty})
 }
 
 // importSave imports the export sent into the user's empty library,
@@ -95,8 +95,8 @@ func (s *server) importRefused(w http.ResponseWriter, r *http.Request, e *export
 	if e.Code == export.CodeInvalid {
 		msg = p.T("import.error.invalid", e.Detail)
 	}
-	s.renderPage(w, r, http.StatusUnprocessableEntity, "settings_import",
-		&page{Nav: "more", Title: "import.title", Data: importData{Empty: empty}, Error: msg, Field: "file"})
+	s.renderPage(w, r, http.StatusUnprocessableEntity, "import",
+		&page{Nav: "home", Title: "import.title", Data: importData{Empty: empty}, Error: msg, Field: "file"})
 }
 
 // importCounts says what an import brought in: its titles, and the

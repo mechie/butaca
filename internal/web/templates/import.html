@@ -1,15 +1,15 @@
-{{define "heading"}}{{template "named_heading" dict "URL" "/settings#data" "Label" (t "settings.title") "Name" .Title}}{{end}}
+{{define "heading"}}{{template "named_heading" dict "URL" "/" "Label" (t "nav.home") "Name" .Title}}{{end}}
 
 {{define "content"}}
 {{if .Data.Empty}}
-<form method="post" action="/settings/import" enctype="multipart/form-data" class="stack" data-task="page">
+<form method="post" action="/import" enctype="multipart/form-data" class="stack" data-task="page">
   <p>{{t "import.intro"}}</p>
   <label{{if eq .Field "file"}} class="invalid"{{end}}>{{t "import.file"}}
     <input type="file" name="file" accept=".json,.zip,application/json,application/zip" required></label>
   <p class="muted">{{t "import.notes"}}</p>
   <div class="actions">
     <button class="primary" data-hook="import">{{t "import.action"}}</button>
-    <a class="button" href="/settings#data" data-leave>{{t "action.cancel"}}</a>
+    <a class="button" href="/" data-leave>{{t "action.cancel"}}</a>
   </div>
 </form>
 {{else}}

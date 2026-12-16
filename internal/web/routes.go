@@ -130,8 +130,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /settings/tokens/new", s.tokenNew)
 	mux.HandleFunc("POST /settings/tokens", s.tokenCreate)
 	mux.HandleFunc("GET /settings/tokens/{id}", s.tokenShown)
-	mux.HandleFunc("GET /settings/import", s.importPage)
-	mux.HandleFunc("POST /settings/import", s.importSave)
+	mux.HandleFunc("GET /import", s.importPage)
+	mux.HandleFunc("POST /import", s.importSave)
 
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	mux.HandleFunc("POST /oauth/authorize", s.authorize)

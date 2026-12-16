@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1 class="sr">{{t "nav.home"}}</h1>
+{{if .Data.Importable}}<div class="nudge">{{icon "import"}}<span>{{t "home.import_notice"}}</span><a class="button small primary" href="/import">{{t "home.import"}}</a></div>{{end}}
 {{with .Data.ToReview}}<div class="nudge">{{icon "link"}}<span>{{tn "review.notice" .}}</span><a class="button small primary" href="/review">{{t "home.review"}}</a></div>{{end}}
 {{$type := .Data.Type}}
 {{if gt (len .Data.Types) 1}}

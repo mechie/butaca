@@ -56,15 +56,19 @@ func TestImportPage(t *testing.T) {
 	}
 	file := w.Body.Bytes()
 
-	if page := alex.get("/settings"); !strings.Contains(page, `href="/settings/import"`) {
-		t.Error("Settings doesn't link to the import page")
+	// Home offers the import to a brand-new library only.
+	if page := robin.get("/"); !strings.Contains(page, `href="/import"`) {
+		t.Error("Home doesn't offer an import to a brand-new library")
+	}
+	if page := alex.get("/"); strings.Contains(page, `href="/import"`) {
+		t.Error("Home offers an import to a library that isn't brand-new")
 	}
 	// Alex's library isn't empty: no form, and a form sent all the same
 	// is refused.
-	if page := alex.get(importPath); strings.Contains(page, `name="file"`) || !strings.Contains(page, "only be imported into an empty library") {
+	if page := alex.get(importPath); strings.Contains(page, `name="file"`) || !strings.Contains(page, "only be imported into a brand-new library") {
 		t.Errorf("a library that isn't empty gets the form:\n%s", pageMessage(page))
 	}
-	if w := alex.sendExport(file); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "isn&#39;t empty any more") {
+	if w := alex.sendExport(file); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Something has been added to this library") {
 		t.Errorf("import into a library that isn't empty: %d %s", w.Code, pageMessage(w.Body.String()))
 	}
 
@@ -105,6 +109,9 @@ func TestImportPage(t *testing.T) {
 	}
 	if page := robin.get(importPath); strings.Contains(page, `name="file"`) {
 		t.Error("the form shows after importing")
+	}
+	if page := robin.get("/"); strings.Contains(page, `href="/import"`) {
+		t.Error("Home offers an import after importing")
 	}
 }
 

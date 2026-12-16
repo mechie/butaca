@@ -54,6 +54,7 @@ var tourExtra = []string{
 	"/backlog?type=live_event",       // an empty backlog: its illustration
 	"/offline",                       // the service worker's fallback
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
+	"/import",                        // only Home's notice in a brand-new library links it: here, why not
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
@@ -282,7 +283,7 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 func (tr *tour) empty() {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
-	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats", "/settings", "/settings/import"} {
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats", "/settings", "/import"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}

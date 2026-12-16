@@ -382,14 +382,15 @@ the complete export). Built in `internal/export`.
 
 ## Import
 
-`butaca import export -login L [-dry-run] FILE`, or Settings → Your data
-→ Import an export (`/settings/import`), read an export (JSON or the CSV
-zip, up to 64 MB) back into L's library. Built in `internal/export`
+`butaca import export -login L [-dry-run] FILE`, or the import page
+(`/import`, offered by a notice on Home while the library is brand-new),
+read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built in `internal/export`
 (`Read`, `Import`).
 
 - **Into an empty library only**: L has no rows of their own besides the
   user row, trashed ones included (`export.Empty`, the export's own
-  table scopes). The web page shows no form otherwise. Nothing is merged.
+  table scopes). The web page shows no form otherwise, and Home no
+  notice. Nothing is merged.
 - **Every row gets a new ID**; references follow the schema's foreign
   keys (`pragma_foreign_key_list`), so a new table or column needs no
   import code. A reference to the exporting user is L. A self-reference

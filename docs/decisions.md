@@ -192,8 +192,11 @@ reused, as Add would find them. Merging into a library in use is left for
 later: it would make this a bulk import (an entry of a work already there
 gains the export's passes, people and tags join by name), and `Read` and
 the per-column checks are apart from `Import` so it can reuse them.
-Replacing a library (trash it, then import) was rejected: Trash would be
-the only undo. The web import has no Undo either; the CLI snapshots first.
+It's offered by a notice on Home while the library is brand-new, not in
+Settings, where it would sit useless once anything is added; anything
+ever added counts, Trash, Steam and follows included, so there is one
+plain rule to explain. Replacing a library (trash it, then import) was
+rejected: Trash would be the only undo. The web import has no Undo either; the CLI snapshots first.
 
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table

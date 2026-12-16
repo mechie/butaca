@@ -170,6 +170,8 @@ var ca = map[string]string{
 	"home.unscored.other":      "%d sense puntuació",
 	"home.rate":                "Puntua",
 	"home.review":              "Revisa",
+	"home.import_notice":       "Véns d'un altre Butaca? Porta-hi la teva biblioteca.",
+	"home.import":              "Importa",
 
 	"add.title":               "Afegeix",
 	"add.type":                "Tipus",
@@ -977,7 +979,7 @@ var ca = map[string]string{
 	"import.file":             "Fitxer d'exportació",
 	"import.notes":            "Les exportacions no porten portades ni fotos: els títols d'un catàleg les tornen a baixar, a la resta les has d'afegir a mà. Aquí no es pot desfer una importació.",
 	"import.action":           "Importa",
-	"import.not_empty":        "La teva biblioteca ja té títols o altres dades, la paperera inclosa. Una exportació només es pot importar a una biblioteca buida.",
+	"import.not_empty":        "Una exportació només es pot importar a una biblioteca nova, a la qual no s'hi hagi afegit mai res.",
 	"import.n_titles.one":     "%d títol",
 	"import.n_titles.other":   "%d títols",
 	"import.n_people.one":     "%d persona",
@@ -989,7 +991,7 @@ var ca = map[string]string{
 	"import.error.too_large":  "Aquest fitxer passa de 64 MB, més del que pot ocupar una exportació.",
 	"import.error.version":    "Aquesta exportació té un format que aquest Butaca no sap llegir.",
 	"import.error.newer":      "Aquesta exportació ve d'un Butaca més nou: primer actualitza aquest.",
-	"import.error.not_empty":  "La teva biblioteca ja no és buida, així que no s'ha importat res.",
+	"import.error.not_empty":  "En aquesta biblioteca ja s'hi ha afegit alguna cosa, així que no s'ha importat res. Una exportació només es pot importar a una biblioteca nova.",
 	"import.error.invalid":    "Hi ha alguna cosa en aquesta exportació que no s'hi pot afegir (%s), així que no s'ha importat res.",
 
 	"steam.settings":         "Steam",
