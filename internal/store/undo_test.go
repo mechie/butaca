@@ -288,6 +288,32 @@ func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
 	}
 }
 
+// A move that didn't renumber undoes alone, though another entry's move
+// came just before it (the backlog page's flow).
+func TestUndoBacklogMoveAfterAnother(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+	}
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", 10))) }
+	b, c := ids[1], ids[2]
+	check(t, s.MoveBacklog(ctx, u, c, "game", MoveTop))
+	from := must[int64](t)(s.LastChange(ctx, u, c)) + 1
+	check(t, s.MoveBacklog(ctx, u, b, "game", MoveUp))
+	want := order()
+	check(t, s.MoveBacklog(ctx, u, c, "game", MoveDown))
+	to := must[int64](t)(s.LastChange(ctx, u, c))
+
+	check(t, s.UndoChanges(ctx, u, c, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+}
+
 // An assistant's action that renumbered the backlog undoes cleanly: it
 // visits each renumbered entry itself.
 func TestUndoActionThatRenumbered(t *testing.T) {

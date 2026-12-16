@@ -114,6 +114,7 @@ var (
 type undoTap struct {
 	what            string
 	entry, from, to int64
+	before          string // the export before it, when undone by toasts
 }
 
 // runUndoModel runs one program, undoes it and compares the exports. It
@@ -123,8 +124,14 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 	ctx := t.Context()
 	u := user(t, s, "alex@example.com")
 	other := user(t, s, "robin@example.com")
+	p := &undoProgram{b: prog}
 	entries := seedUndoLibrary(t, s, u)
 	seedUndoLibrary(t, s, other)
+	if p.pick(2) == 1 {
+		// An imported backlog whose places collide, so moves renumber it.
+		_, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = 'm' WHERE user_id = ? AND in_backlog = 1`, u)
+		check(t, err)
+	}
 
 	exportOf := func(userID int64) string {
 		t.Helper()
@@ -140,7 +147,6 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 	}
 	start := lastChange()
 
-	p := &undoProgram{b: prog}
 	// How it's all undone: each tap's toast, or the history page change
 	// by change.
 	mode := pickOf(p, []string{"toasts", "history"})
@@ -158,10 +164,14 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 		// A toast brackets its tap from the entry's last change, as
 		// undoToast does: the range can span other entries' taps.
 		from := must[int64](t)(s.LastChange(ctx, u, e)) + 1
+		var was string
+		if mode == "toasts" {
+			was = exportOf(u)
+		}
 		what, err := undoStep(ctx, t, s, u, e, p)
 		after := lastChange()
 		backdateTrash(t, s, before, after, len(taps))
-		taps = append(taps, undoTap{what: fmt.Sprintf("%s on entry %d: %v", what, e, err), entry: e, from: from, to: must[int64](t)(s.LastChange(ctx, u, e))})
+		taps = append(taps, undoTap{what: fmt.Sprintf("%s on entry %d: %v", what, e, err), entry: e, from: from, to: must[int64](t)(s.LastChange(ctx, u, e)), before: was})
 		if err != nil && after != before {
 			t.Fatalf("a refused change wrote %d change_log rows:%s", after-before, trace())
 		}
@@ -188,14 +198,17 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 			}
 		}
 	default:
-		// Each tap's toast, newest first.
-		for _, tap := range slices.Backward(taps) {
-			if tap.to < tap.from {
-				continue
+		// Each tap's toast, newest first: each puts the library back as
+		// it was before its tap.
+		for i, tap := range slices.Backward(taps) {
+			if tap.to >= tap.from {
+				err := s.UndoChanges(ctx, u, tap.entry, tap.from, tap.to)
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					t.Fatalf("undoing %s: %v:%s", tap.what, err, trace())
+				}
 			}
-			err := s.UndoChanges(ctx, u, tap.entry, tap.from, tap.to)
-			if err != nil && !errors.Is(err, ErrNotFound) {
-				t.Fatalf("undoing %s: %v:%s", tap.what, err, trace())
+			if want, got := undoNormalize(t, tap.before, tap.before), undoNormalize(t, tap.before, exportOf(u)); got != want {
+				t.Fatalf("after undoing tap %d, the export differs:\n%s\nchanges:%s", i+1, undoDiff(want, got), trace())
 			}
 		}
 	}
@@ -283,7 +296,13 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 		}
 		return in
 	}
-	switch op := p.pick(21); op {
+	// The backlog's moves and drags come up more often: their undo
+	// depends on the taps around them.
+	op := p.pick(25)
+	if op > 22 {
+		op = 14
+	}
+	switch op {
 	case 0:
 		_, err := s.AddPass(ctx, u, e, passInput())
 		return "add a pass", err
@@ -372,9 +391,6 @@ func seedUndoLibrary(t *testing.T, s *Store, u int64) []int64 {
 	check(t, s.AddTag(ctx, u, movie, "favourites"))
 	check(t, s.AddRecommendation(ctx, u, book, "Robin", "", "you'll love it", "2025"))
 	check(t, s.AddActivity(ctx, u, videogame, "2025", "", true))
-	// An imported backlog whose places collide, so moves renumber it.
-	_, err := s.DB.ExecContext(ctx, `UPDATE library_entries SET backlog_rank = 'm' WHERE user_id = ? AND in_backlog = 1`, u)
-	check(t, err)
 	return []int64{movie, book, boats, show, game, live, videogame}
 }
 

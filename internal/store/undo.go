@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/rank"
 )
 
 // undoTables are the tables whose changes can be undone from an entry's
@@ -279,14 +280,13 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 
 // renumbered lists the changes that renumbered the user's backlog for one
 // of the entry's moves from from to to: a move that runs out of room
-// between two keys gives the other entries new keys (placeKey) and then
-// the entry its own, all in one transaction, so their changes come just
-// before the entry's. Undoing the move alone would put the entry back
-// among keys it was never placed between. Only that run is taken: other
-// entries' moves between from and to (a toast's range starts after the
-// entry's last change, so it can span other taps) stay. A move of another
-// entry just before the renumbering, and not in it (one taken off the
-// backlog since), would be taken with it.
+// between two keys gives the other entries fresh keys (placeKey,
+// rank.Spread) and then the entry its own between two of them, all in one
+// transaction, so their changes come just before the entry's. Undoing the
+// move alone would put the entry back among keys it was never placed
+// between. A renumbering is told by those keys, so other entries' moves
+// between from and to (a toast's range starts after the entry's last
+// change, so it can span other taps) stay.
 func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64) ([]Change, error) {
 	cols, err := queryList(ctx, tx, scanOne[string], `SELECT name FROM pragma_table_info('library_entries')`)
 	if err != nil {
@@ -296,45 +296,71 @@ func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64
 		id            int64
 		row           int64
 		before, after string
+		key           string // its new backlog key
 	}
 	rows, err := queryList(ctx, tx, func(r scanner) (logged, error) {
 		var l logged
-		return l, r.Scan(&l.id, &l.row, &l.before, &l.after)
-	}, `SELECT id, row_id, before, after FROM change_log
+		return l, r.Scan(&l.id, &l.row, &l.before, &l.after, &l.key)
+	}, `SELECT id, row_id, before, after, coalesce(after ->> 'backlog_rank', '') FROM change_log
 		WHERE id BETWEEN ? AND ? AND user_id = ? AND table_name = 'library_entries' AND op = 'update'
 		ORDER BY id`, from, to, userID)
 	if err != nil {
 		return nil, err
 	}
-	keyOnly := map[int64]int64{} // a change of an entry's key alone: its entry
-	var moves []int64            // the entry's own changes of its key
+	keyOnly := map[int64]logged{} // changes of an entry's key alone
+	var out []Change
 	for _, l := range rows {
 		fields := changedFields(l.before, l.after, cols)
 		if slices.Equal(fields, []string{"backlog_rank"}) {
-			keyOnly[l.id] = l.row
+			keyOnly[l.id] = l
 		}
-		if l.row == entryID && slices.Contains(fields, "backlog_rank") {
-			moves = append(moves, l.id)
+		if l.row != entryID || !slices.Contains(fields, "backlog_rank") {
+			continue
 		}
-	}
-	var out []Change
-	for _, m := range moves {
-		// A renumbering gives each entry one new key, so an entry met
-		// twice is an earlier move (IDs run on from one transaction to
-		// the next). The run may hold the entry's own new key too (a
-		// renumbering that included it), which its history undoes.
-		seen := map[int64]bool{}
-		for id := m - 1; ; id-- {
-			row, ok := keyOnly[id]
-			if !ok || seen[row] {
+		// The keys that changed just before.
+		var run []logged
+		for id := l.id - 1; ; id-- {
+			k, ok := keyOnly[id]
+			if !ok {
 				break
 			}
-			seen[row] = true
-			if row != entryID {
-				out = append(out, Change{ID: id, Table: "library_entries", Op: "update"})
+			run = append(run, k)
+		}
+		slices.Reverse(run)
+		// The longest tail of them that is a renumbering with the entry
+		// placed in it.
+		for n := len(run); n > 0; n-- {
+			tail := run[len(run)-n:]
+			keys := make([]string, n)
+			for i, r := range tail {
+				keys[i] = r.key
 			}
-			delete(keyOnly, id)
+			if spread := rank.Spread(n); slices.Equal(keys, spread) && placedIn(spread, l.key) {
+				for _, r := range tail {
+					out = append(out, Change{ID: r.id, Table: "library_entries", Op: "update"})
+					delete(keyOnly, r.id)
+				}
+				break
+			}
 		}
 	}
 	return out, nil
+}
+
+// placedIn says whether key is where a move places an entry among keys:
+// between two of them, or before or after them all.
+func placedIn(keys []string, key string) bool {
+	for i := range len(keys) + 1 {
+		lo, hi := "", ""
+		if i > 0 {
+			lo = keys[i-1]
+		}
+		if i < len(keys) {
+			hi = keys[i]
+		}
+		if k, err := rank.Between(lo, hi); err == nil && k == key {
+			return true
+		}
+	}
+	return false
 }
