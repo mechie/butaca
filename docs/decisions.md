@@ -551,8 +551,8 @@ wrapping pills, which did three jobs and took several rows on a phone.
 - **Settings save as they change**; Save buttons stay for no-JS.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
-Every list the user's own actions grow without limit (Library,
-Collections, People, the Steam tabs, Trash, the review queue, a
+Every list the user's own actions grow without limit (Library, the
+backlog, Collections, People, the Steam tabs, Trash, the review queue, a
 connection's activity) is drawn the same way: the first 50 rows
 (`?n=`), the full count, and a Show more link to the same page with 50
 more.
@@ -566,6 +566,9 @@ more.
   the same rows at the same place, and so do forms sent from the list.
 - **No Show all**: a long list's search runs on the server, finding rows
   not loaded yet, where find-in-page couldn't.
+- **A list sorted by hand grows too** (the backlog): the rows a batch
+  adds drag like the first ones, and a row dropped under the last row
+  loaded goes just below it, not to the bottom of rows not loaded yet.
 
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses

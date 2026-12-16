@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -79,6 +80,27 @@ func (s *server) growURL(path string, q url.Values, form url.Values) string {
 		return path
 	}
 	return path + "?" + q.Encode()
+}
+
+// grownBack is where a form sent from a growing list goes back to: its
+// back (else def) with as many rows as the form's n says were shown, or
+// as back's own n says if that's more (one more, to keep in view a row
+// moved below the last one shown), at the row back's #fragment names.
+func (s *server) grownBack(r *http.Request, def string) string {
+	back := r.PostFormValue("back")
+	if !localPath(back) {
+		back = def
+	}
+	u, _ := url.Parse(back) // a local path parses
+	q := u.Query()
+	atoi := func(v string) int { n, _ := strconv.Atoi(v); return n }
+	n := max(atoi(q.Get("n")), atoi(r.PostFormValue("n")))
+	q.Del("n")
+	to := s.growURL(u.Path, q, url.Values{"n": {strconv.Itoa(n)}})
+	if u.Fragment != "" {
+		to += "#" + u.EscapedFragment()
+	}
+	return to
 }
 
 // searchParams is a list's search, as its links keep it.
