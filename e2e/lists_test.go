@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"testing"
@@ -163,6 +164,24 @@ func TestBacklogGrows(t *testing.T) {
 	s.reloadUntil("the drop saved", all, func() bool {
 		now := s.attrs(backlogRows, "data-id")
 		return len(now) == len(ids) && now[len(now)-2] == last && now[len(now)-1] == before
+	})
+}
+
+// A row dropped under the last one loaded, before the next ones come,
+// goes just below it, not to the bottom of the rows not loaded yet.
+func TestBacklogDropBelowLoaded(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	release := s.hold(func(r *http.Request) bool { return r.URL.Path == "/backlog" && r.URL.Query().Has("from") })
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	if len(ids) != 10 {
+		t.Fatalf("%d rows, want the first 10", len(ids))
+	}
+	s.dragRow(ids[5], ids[9], 0.75)
+	release()
+	s.reloadUntil("the drop saved", "/backlog?n=13", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return len(now) == 13 && now[8] == ids[9] && now[9] == ids[5]
 	})
 }
 

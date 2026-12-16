@@ -10,7 +10,7 @@
 <div id="backlog-rows">
 <ol class="rows backlog" data-reorder>
   {{range $i, $r := .Data.Rows}}
-  <li class="row" data-id="{{pid $r.EntryID}}" data-key="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
+  <li class="row" id="row-{{pid $r.EntryID}}" data-id="{{pid $r.EntryID}}" data-key="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
     <span class="rank">{{add $i (add $g.From 1)}}</span>
     {{template "thumb" dict "Cover" $r.CoverPath "Type" $r.Type "Title" $r.Title}}
     <span class="row-main">
@@ -23,7 +23,13 @@
       <details class="row-menu" data-hook="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Title}}">{{icon "more"}}</summary>
         <div class="pop">
+          {{if and $g.More (eq (add $i (add $g.From 1)) $g.Shown)}}
+          {{/* The last row loaded: moved down, it comes back loaded and in view. */}}
+          {{$through := printf "/backlog?n=%d#row-%s" (add $g.Shown 1) (pid $r.EntryID)}}{{if $type}}{{$through = printf "/backlog?n=%d&type=%s#row-%s" (add $g.Shown 1) $type (pid $r.EntryID)}}{{end}}
+          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Type" $type "Back" $through "Shown" $g.Shown}}
+          {{else}}
           {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Type" $type "Back" $back "Shown" $g.Shown}}
+          {{end}}
           <hr>
           <form method="post" action="/entries/{{pid $r.EntryID}}/backlog">
             <input type="hidden" name="back" value="{{$back}}">
@@ -44,7 +50,8 @@
 
 {{/* A backlog row's top, up and down buttons. Type is the type shown
    ("" for all), whose rows up and down step over; Shown is how many rows
-   the page shows, which it comes back with (Back, n). */}}
+   the page shows, which it comes back with (Back, n), unless Back asks
+   for more. */}}
 {{define "backlog_moves"}}
 <form method="post" action="/entries/{{pid .ID}}/move">
   <input type="hidden" name="back" value="{{.Back}}">
