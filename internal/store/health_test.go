@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -64,12 +65,12 @@ func TestOddPasses(t *testing.T) {
 	}
 	pass(other, add(other, "Theirs", "2020"), PassInput{Started: "2019"})
 
-	got, n, err := s.OddPasses(ctx, u, today, Window{Limit: 10})
+	got, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 6 {
-		t.Errorf("count %d, want 6", n)
+	if n != (HealthCount{Open: 6}) {
+		t.Errorf("count %+v, want 6", n)
 	}
 	var ids []int64
 	for _, p := range got {
@@ -98,17 +99,17 @@ func TestOddPasses(t *testing.T) {
 	}
 
 	// A window: the count stays whole.
-	page, n, err := s.OddPasses(ctx, u, today, Window{Offset: 2, Limit: 2})
-	if err != nil || n != 6 || len(page) != 2 || page[0].PassID != byDay || page[1].PassID != byMonth {
+	page, n, err := s.OddPasses(ctx, u, today, false, Window{Offset: 2, Limit: 2})
+	if err != nil || n.Open != 6 || len(page) != 2 || page[0].PassID != byDay || page[1].PassID != byMonth {
 		t.Errorf("window: %v, %d, %v", page, n, err)
 	}
 	// None: no list.
-	none, n, err := s.OddPasses(ctx, user(t, s, "none@example.com"), today, Window{Limit: 10})
-	if err != nil || n != 0 || none != nil {
+	none, n, err := s.OddPasses(ctx, user(t, s, "none@example.com"), today, false, Window{Limit: 10})
+	if err != nil || n != (HealthCount{}) || none != nil {
 		t.Errorf("a user with none: %v, %d, %v", none, n, err)
 	}
-	theirs, n, err := s.OddPasses(ctx, other, today, Window{Limit: 10})
-	if err != nil || n != 1 || len(theirs) != 1 || theirs[0].Title != "Theirs" {
+	theirs, n, err := s.OddPasses(ctx, other, today, false, Window{Limit: 10})
+	if err != nil || n.Open != 1 || len(theirs) != 1 || theirs[0].Title != "Theirs" {
 		t.Errorf("another user: %v, %d, %v", theirs, n, err)
 	}
 }
@@ -152,7 +153,7 @@ func TestLikelySamePeople(t *testing.T) {
 	}
 	must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Companions: []string{"Kaï"}}))
 
-	got, err := s.LikelySamePeople(ctx, u)
+	got, _, err := s.LikelySamePeople(ctx, u, false, Window{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestLikelySamePeople(t *testing.T) {
 		t.Errorf("pairs %+v", got)
 	}
 
-	theirs, err := s.LikelySamePeople(ctx, other)
+	theirs, _, err := s.LikelySamePeople(ctx, other, false, Window{})
 	if err != nil || len(theirs) != 0 {
 		t.Errorf("another user: %v, %v", theirs, err)
 	}
@@ -209,7 +210,7 @@ func TestLikelySameEntries(t *testing.T) {
 	catalog(other, "Night Ferry", 1, "2019-04-02")
 	custom(other, "movie", "Night Ferry", "", "")
 
-	got, err := s.LikelySameEntries(ctx, u)
+	got, _, err := s.LikelySameEntries(ctx, u, false, Window{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,11 +231,11 @@ func TestLikelySameEntries(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom'`); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.LikelySameEntries(ctx, u)
+	got, _, err = s.LikelySameEntries(ctx, u, false, Window{})
 	if err != nil || len(got) != 5 {
 		t.Errorf("after the queue: %d pairs, %v", len(got), err)
 	}
-	theirs, err := s.LikelySameEntries(ctx, other)
+	theirs, _, err := s.LikelySameEntries(ctx, other, false, Window{})
 	if err != nil || len(theirs) != 1 {
 		t.Errorf("another user: %v, %v", theirs, err)
 	}
@@ -281,12 +282,12 @@ func TestCoverlessEntries(t *testing.T) {
 		}
 		return out
 	}
-	list, n, err := s.CoverlessEntries(ctx, u, Window{Limit: 10})
-	if err != nil || n != 2 || !slices.Equal(titlesOf(list), []string{"A Book by Hand", "Another by Hand"}) {
+	list, n, err := s.CoverlessEntries(ctx, u, false, Window{Limit: 10})
+	if err != nil || n.Open != 2 || !slices.Equal(titlesOf(list), []string{"A Book by Hand", "Another by Hand"}) {
 		t.Errorf("coverless: %v, %d, %v", titlesOf(list), n, err)
 	}
-	list, n, err = s.CoverlessEntries(ctx, u, Window{Offset: 1, Limit: 1})
-	if err != nil || n != 2 || len(list) != 1 || list[0].ID != another {
+	list, n, err = s.CoverlessEntries(ctx, u, false, Window{Offset: 1, Limit: 1})
+	if err != nil || n.Open != 2 || len(list) != 1 || list[0].ID != another {
 		t.Errorf("coverless window: %v, %d, %v", titlesOf(list), n, err)
 	}
 
@@ -294,15 +295,161 @@ func TestCoverlessEntries(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `UPDATE matches SET status = 'kept_custom'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, n, err := s.CoverlessEntries(ctx, u, Window{Limit: 10}); err != nil || n != 3 {
+	if _, n, err := s.CoverlessEntries(ctx, u, false, Window{Limit: 10}); err != nil || n.Open != 3 {
 		t.Errorf("after the queue: %d, %v", n, err)
 	}
-	list, n, err = s.CoverlessEntries(ctx, other, Window{Limit: 10})
-	if err != nil || n != 1 || list[0].Work.Title != "Theirs" {
+	list, n, err = s.CoverlessEntries(ctx, other, false, Window{Limit: 10})
+	if err != nil || n.Open != 1 || list[0].Work.Title != "Theirs" {
 		t.Errorf("another user's coverless: %v, %d, %v", titlesOf(list), n, err)
 	}
-	none, n, err := s.CoverlessEntries(ctx, user(t, s, "none@example.com"), Window{Limit: 10})
-	if err != nil || n != 0 || none != nil {
+	none, n, err := s.CoverlessEntries(ctx, user(t, s, "none@example.com"), false, Window{Limit: 10})
+	if err != nil || n != (HealthCount{}) || none != nil {
 		t.Errorf("a user with none: %v, %d, %v", none, n, err)
+	}
+}
+
+// A problem the user dismisses moves to the dismissed list, until what
+// made it one changes or they show it again; dismissing one check's
+// problem leaves the entry's others.
+func TestHealthDismissals(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u, other := user(t, s, "dismiss@example.com"), user(t, s, "other@example.com")
+	today := fuzzy.Date("2026-06-15")
+	early := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Festival Cut", ReleaseDate: "2020"}))
+	before := must[int64](t)(s.AddPass(ctx, u, early, PassInput{Status: "done", Started: "2019-09"}))
+	again := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "festival cut"}))
+	zoe := must[int64](t)(s.AddPerson(ctx, u, "Zoe"))
+	zoe2 := must[int64](t)(s.AddPerson(ctx, u, "Zoë"))
+
+	dates := func(dismissed bool) ([]int64, HealthCount) {
+		t.Helper()
+		list, n, err := s.OddPasses(ctx, u, today, dismissed, Window{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, p := range list {
+			ids = append(ids, p.PassID)
+		}
+		return ids, n
+	}
+	covers := func(dismissed bool) ([]int64, HealthCount) {
+		t.Helper()
+		list, n, err := s.CoverlessEntries(ctx, u, dismissed, Window{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, e := range list {
+			ids = append(ids, e.ID)
+		}
+		return ids, n
+	}
+
+	// A dismissed pass leaves the open list for the dismissed one; the
+	// entry's cover is still a problem.
+	about := must[[]string](t)(s.DismissHealth(ctx, u, today, HealthDates, before, 0))
+	if !slices.Equal(about, []string{"Festival Cut"}) {
+		t.Errorf("dismissed %v", about)
+	}
+	if ids, n := dates(false); ids != nil || n != (HealthCount{Dismissed: 1}) {
+		t.Errorf("open dates %v, %+v", ids, n)
+	}
+	if ids, _ := dates(true); !slices.Equal(ids, []int64{before}) {
+		t.Errorf("dismissed dates %v", ids)
+	}
+	if ids, n := covers(false); !slices.Equal(ids, []int64{early, again}) || n.Dismissed != 0 {
+		t.Errorf("covers %v, %+v", ids, n)
+	}
+	// Again changes nothing: one live dismissal.
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthDates, before, 0))
+	var live int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM health_dismissals WHERE deleted_at IS NULL`).Scan(&live); err != nil || live != 1 {
+		t.Errorf("live dismissals %d, %v", live, err)
+	}
+	// Another year to blame: it's back.
+	if err := s.UpdatePass(ctx, u, before, PassInput{Status: "done", Started: "2018"}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, n := dates(false); !slices.Equal(ids, []int64{before}) || n != (HealthCount{Open: 1}) {
+		t.Errorf("dates after an edit %v, %+v", ids, n)
+	}
+	// Shown again by hand.
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthDates, before, 0))
+	if about := must[[]string](t)(s.RestoreHealth(ctx, u, today, HealthDates, before, 0)); !slices.Equal(about, []string{"Festival Cut"}) {
+		t.Errorf("shown again %v", about)
+	}
+	if ids, n := dates(false); !slices.Equal(ids, []int64{before}) || n != (HealthCount{Open: 1}) {
+		t.Errorf("dates shown again %v, %+v", ids, n)
+	}
+	if _, err := s.RestoreHealth(ctx, u, today, HealthDates, before, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("shown again twice: %v", err)
+	}
+
+	// A cover.
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthCovers, again, 0))
+	if ids, n := covers(false); !slices.Equal(ids, []int64{early}) || n != (HealthCount{Open: 1, Dismissed: 1}) {
+		t.Errorf("covers %v, %+v", ids, n)
+	}
+	if ids, _ := covers(true); !slices.Equal(ids, []int64{again}) {
+		t.Errorf("dismissed covers %v", ids)
+	}
+
+	// A pair, named in either order.
+	twice := func(dismissed bool) HealthCount {
+		t.Helper()
+		list, n, err := s.LikelySameEntries(ctx, u, dismissed, Window{Limit: 10})
+		if err != nil || len(list) != n.Of(dismissed) {
+			t.Fatalf("twice %v, %+v, %v", list, n, err)
+		}
+		return n
+	}
+	if n := twice(false); n != (HealthCount{Open: 1}) {
+		t.Errorf("twice %+v", n)
+	}
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthTwice, again, early))
+	if n := twice(true); n != (HealthCount{Dismissed: 1}) {
+		t.Errorf("twice dismissed %+v", n)
+	}
+	// A year for the one without: no longer alike in the same way.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET release_date = '2020' WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`, again); err != nil {
+		t.Fatal(err)
+	}
+	if n := twice(false); n != (HealthCount{Open: 1}) {
+		t.Errorf("twice after a year %+v", n)
+	}
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthTwice, early, again))
+	must[[]string](t)(s.RestoreHealth(ctx, u, today, HealthTwice, again, early))
+	if n := twice(false); n != (HealthCount{Open: 1}) {
+		t.Errorf("twice shown again %+v", n)
+	}
+
+	about = must[[]string](t)(s.DismissHealth(ctx, u, today, HealthPeople, zoe2, zoe))
+	if !slices.Equal(about, []string{"Zoe", "Zoë"}) {
+		t.Errorf("people dismissed %v", about)
+	}
+	if list, n, err := s.LikelySamePeople(ctx, u, true, Window{}); err != nil || len(list) != 1 || n != (HealthCount{Dismissed: 1}) {
+		t.Errorf("people dismissed %v, %+v, %v", list, n, err)
+	}
+
+	// No problem there, the wrong shape or another user's: not found.
+	for name, call := range map[string]func() error{
+		"no problem": func() error {
+			_, err := s.DismissHealth(ctx, u, today, HealthDates, must[int64](t)(s.AddPass(ctx, u, early, PassInput{Status: "done", Started: "2021"})), 0)
+			return err
+		},
+		"one of two":       func() error { _, err := s.DismissHealth(ctx, u, today, HealthTwice, early, 0); return err },
+		"two of one":       func() error { _, err := s.DismissHealth(ctx, u, today, HealthCovers, early, again); return err },
+		"no check":         func() error { _, err := s.DismissHealth(ctx, u, today, "expired", early, 0); return err },
+		"another user's":   func() error { _, err := s.DismissHealth(ctx, other, today, HealthCovers, early, 0); return err },
+		"another's pair":   func() error { _, err := s.DismissHealth(ctx, other, today, HealthPeople, zoe, zoe2); return err },
+		"restore theirs":   func() error { _, err := s.RestoreHealth(ctx, other, today, HealthCovers, again, 0); return err },
+		"restore shape":    func() error { _, err := s.RestoreHealth(ctx, u, today, HealthCovers, again, early); return err },
+		"restore no check": func() error { _, err := s.RestoreHealth(ctx, u, today, "expired", again, 0); return err },
+	} {
+		if err := call(); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

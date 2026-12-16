@@ -23,6 +23,9 @@ type Rematched struct {
 	KeptScore, DroppedScore int
 	Same                    bool // the entry was already on that work: nothing changed
 	NeedsCover              bool // the work has no cover yet
+	// DroppedCover is the cover file uploaded for a work entered by hand,
+	// which the provider work doesn't keep: the caller deletes it.
+	DroppedCover string
 }
 
 // RematchEntry moves the user's entry off the provider work it was
@@ -131,7 +134,7 @@ func rematchCustom(ctx context.Context, tx *sql.Tx, userID, entryID, old int64, 
 		}
 	}
 	var merged bool
-	if res.WorkID, merged, err = becomeProvider(ctx, tx, old, w.Type, w); err != nil {
+	if res.WorkID, merged, res.DroppedCover, err = becomeProvider(ctx, tx, old, w.Type, w); err != nil {
 		return err
 	}
 	res.Created = !merged

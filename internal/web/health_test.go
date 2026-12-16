@@ -1,6 +1,8 @@
 package web
 
 import (
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -77,7 +79,10 @@ func TestHealth(t *testing.T) {
 		`href="/entries/`+c.id(again)+`/match"`, "TMDB, 2024", `href="/entries/`+c.id(ferryHand)+`/match"`,
 		"Entered by hand · <a href=\"/entries/"+c.id(ferry)+`">also TMDB, 2019`,
 		// Coverless custom works: the edit form, which takes a cover.
-		`href="/entries/`+c.id(books[0])+`/edit">Add cover`,
+		`href="/entries/`+c.id(books[0])+`/edit" aria-describedby="health-covers-`+c.id(books[0])+`">Add cover`,
+		`id="health-covers-`+c.id(books[0])+`" href="/entries/`+c.id(books[0])+`"`,
+		// Each says what it isn't, from its ⋯.
+		`action="/health/dismiss"`, `name="check" value="covers"`, "Not a problem",
 		// Four coverless (the books and the ferry by hand), three shown.
 		`href="/health?show=covers">See all 4`)
 	lacks(t, "health, all checks", page, `data-hook="grow"`, `href="/entries/`+c.id(northbound)+`/edit"`)
@@ -92,6 +97,70 @@ func TestHealth(t *testing.T) {
 	contains(t, "unknown check", c.get("/health?show=nonsense"), `list-count">8 things to look at`)
 	// Without images no cover can be added: no such check.
 	lacks(t, "without images", newApp(t, d, withSources(src)).get("/health"), "show=covers", "Add cover")
+
+	lacks(t, "nothing dismissed", page, "dismissed=1")
+
+	// Not a problem: the row leaves for Dismissed, the others stay.
+	w := c.req(http.MethodPost, "/health/dismiss", form("check", "covers", "a", c.id(books[0]), "show", "covers"))
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != "/health?show=covers" {
+		t.Fatalf("dismiss: %d %s", w.Code, loc)
+	}
+	if v := toastValues(t, w); v.Get("m") != "toast.health_dismissed" || v.Get("t") != "Book One" || v.Get("e") != "" {
+		t.Errorf("dismiss toast %v", v)
+	}
+	// A pair, named either way round.
+	w = c.req(http.MethodPost, "/health/dismiss", form("check", "people", "a", c.id(zoe2), "b", c.id(zoe)))
+	if v := toastValues(t, w); w.Header().Get("Location") != "/health" || v.Get("t") != "Zoë and Zoe" {
+		t.Errorf("dismiss people: %s %v", w.Header().Get("Location"), v)
+	}
+	page = c.get("/health")
+	contains(t, "after dismissing", page, `href="/health?dismissed=1">Dismissed <span class="n">2</span>`,
+		`list-count">6 things to look at`, "Book Two")
+	lacks(t, "after dismissing", page, `href="/entries/`+c.id(books[0])+`/edit"`, "show=people", "Zoë")
+	gone := c.get("/health?dismissed=1")
+	contains(t, "dismissed", gone, `aria-current="page" href="/health?dismissed=1"`, "You said these", "Book One", "Zoë and Zoe",
+		`action="/health/restore"`, `name="dismissed" value="1"`, "Show again")
+	lacks(t, "dismissed", gone, "Book Two", "Northbound", "things to look at")
+	contains(t, "dismissed, one check", c.get("/health?show=covers&dismissed=1"), "Book One")
+	lacks(t, "dismissed, one check", c.get("/health?show=covers&dismissed=1"), "Zoë")
+
+	// Not found: another user's, no such problem, the wrong shape.
+	for _, f := range []url.Values{
+		form("check", "covers", "a", c.id(northbound)), form("check", "expired", "a", c.id(books[1])),
+		form("check", "people", "a", c.id(zoe)), form("check", "covers"),
+	} {
+		if w := c.req(http.MethodPost, "/health/dismiss", f); w.Code != http.StatusNotFound {
+			t.Errorf("dismiss %v: %d", f, w.Code)
+		}
+	}
+	if w := c.as(robin).req(http.MethodPost, "/health/dismiss", form("check", "covers", "a", c.id(books[1]))); w.Code != http.StatusNotFound {
+		t.Errorf("robin dismissing alex's: %d", w.Code)
+	}
+	if w := c.as(robin).req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]))); w.Code != http.StatusNotFound {
+		t.Errorf("robin showing alex's: %d", w.Code)
+	}
+
+	// Shown again.
+	w = c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]), "dismissed", "1"))
+	if v := toastValues(t, w); w.Header().Get("Location") != "/health?dismissed=1" || v.Get("m") != "toast.health_restored" || v.Get("t") != "Book One" {
+		t.Errorf("restore: %s %v", w.Header().Get("Location"), v)
+	}
+	if w := c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]))); w.Code != http.StatusNotFound {
+		t.Errorf("restoring twice: %d", w.Code)
+	}
+	contains(t, "shown again", c.get("/health"), `href="/entries/`+c.id(books[0])+`/edit"`, `Dismissed <span class="n">1</span>`)
+	// Shown again once it's no longer a problem: back, with nothing to say.
+	c.post("/health/dismiss", form("check", "covers", "a", c.id(books[1])))
+	if _, err := d.ExecContext(t.Context(), `UPDATE works SET cover_path = ? WHERE id = (SELECT work_id FROM library_entries WHERE id = ?)`,
+		strings.Repeat("c", 26)+".jpg", books[1]); err != nil {
+		t.Fatal(err)
+	}
+	w = c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[1])))
+	if v := toastValues(t, w); w.Code != http.StatusSeeOther || v.Get("m") != "" {
+		t.Errorf("restoring what's fixed: %d, toast %v", w.Code, v)
+	}
+	c.post("/health/restore", form("check", "people", "a", c.id(zoe), "b", c.id(zoe2)))
+	contains(t, "none dismissed", c.get("/health?dismissed=1"), "Nothing dismissed.")
 
 	contains(t, "menu", c.get("/"), `href="/health"`)
 	c.checkCatalan("/health")

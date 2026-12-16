@@ -67,6 +67,7 @@ var tourEvery = []string{"/review/{id}", "/collections/{id}"}
 // one (whatever else it holds).
 var tourStates = map[string][]string{
 	"/inbox":        {"show=seasons", "show=coming", "show=played", "show=unplayed", "show=ignored"},
+	"/health":       {"dismissed=1"},
 	"/library":      {"dir=desc&sort=type"},
 	"/stats/all":    {"stalled=all"},
 	"/entries/{id}": {"plays=all"},

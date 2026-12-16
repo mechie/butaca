@@ -45,7 +45,7 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
   and of all time.
 - **Tidying**: a library health page lists what looks wrong (impossible dates,
-  people or titles entered twice, titles without a cover), each with a link to fix it.
+  people or titles entered twice, titles without a cover), each with a link to fix it, or to say it isn't a problem.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,

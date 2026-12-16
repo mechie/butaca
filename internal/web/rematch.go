@@ -177,6 +177,11 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 			s.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
 		}
 	}
+	if res.DroppedCover != "" && s.Covers != nil {
+		if err := s.Covers.Remove(res.DroppedCover); err != nil {
+			s.Log.Error("removing the custom work's cover", "work", res.WorkID, "err", err)
+		}
+	}
 	if res.NeedsCover {
 		s.fetchCovers(ctx, store.Added{WorkID: res.WorkID}, work)
 	}

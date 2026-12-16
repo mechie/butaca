@@ -108,6 +108,8 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("POST /people/{id}/delete", s.personDelete)
 
 	mux.HandleFunc("GET /health", s.health)
+	mux.HandleFunc("POST /health/dismiss", s.healthDismiss)
+	mux.HandleFunc("POST /health/restore", s.healthRestore)
 
 	mux.HandleFunc("GET /trash", s.trash)
 	mux.HandleFunc("POST /trash/restore", s.restore)

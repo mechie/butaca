@@ -324,6 +324,7 @@ var features = []struct{ name, query string }{
 	{"a title in the library twice, from TMDB and by hand", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
 		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom AND NOT aw.is_custom
 		WHERE aw.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a problem the user said isn't one", `SELECT count(*) FROM health_dismissals WHERE deleted_at IS NULL`},
 	// Imports, matching, Steam.
 	{"history from the Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
 	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},

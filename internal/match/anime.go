@@ -429,6 +429,7 @@ func (m *Matcher) acceptAnime(ctx context.Context, userID, matchID int64, p stor
 		return res, err
 	}
 	m.Log.Info("anime match accepted", "match", matchID, "anilist", p.Seed, "by", by, "show", res.WorkID, "merged", res.Merged)
+	m.removeCover(res)
 	if m.Refresh != nil {
 		if err := m.Refresh.AfterAnimeMatch(ctx, applied, &ch); err != nil {
 			m.Log.Error("queueing after an anime chain", "work", res.WorkID, "err", err)

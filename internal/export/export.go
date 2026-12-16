@@ -96,6 +96,8 @@ var tables = []table{
 	{"saved_views", "t.user_id = ?1"},
 	{"year_ranks", "t.user_id = ?1"},
 	{"series_follows", "t.user_id = ?1"},
+	// What the user said the health page shouldn't list.
+	{"health_dismissals", "t.user_id = ?1"},
 	// The Steam mirror: re-fetchable, but which games were ignored is the
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},

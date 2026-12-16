@@ -11,28 +11,34 @@ import (
 )
 
 // Library health: what in the user's library looks wrong, by check
-// (store.HealthChecks), each item with a link to where it's fixed. The
-// page only reads. All checks show their first few; ?show= one check,
-// whole, growing as it's scrolled.
+// (store.HealthChecks), each item with a link to where it's fixed and a
+// way to say it isn't a problem. The page reads the library; it writes
+// only those dismissals. All checks show their first few; ?show= one
+// check, whole, growing as it's scrolled. ?dismissed=1 lists what the
+// user dismissed instead, to show it again.
 
 // healthShown is how many items of each check the page shows before
 // "See all".
 const healthShown = 3
 
-// healthData is the health page: how many items each check found
-// (Counts, Total all), and the items shown, all checks' first few or
-// Show's, growing (Grow).
+// healthData is the health page: how many open problems each check found
+// (Counts, Total all) and how many the user dismissed (Gone, GoneTotal),
+// and the items shown, all checks' first few or Show's, growing (Grow):
+// the open ones, or with Dismissed the dismissed ones.
 type healthData struct {
-	Checks []string
-	Counts map[string]int
-	Total  int
-	Show   string
-	Shown  int // how many items of each check show under All
-	Dates  []store.OddPass
-	People []store.PeoplePair
-	Twice  []twiceRow
-	Covers []store.Entry
-	Grow   growth
+	Checks    []string
+	Counts    map[string]int
+	Total     int
+	Gone      map[string]int
+	GoneTotal int
+	Dismissed bool
+	Show      string
+	Shown     int // how many items of each check show under All
+	Dates     []store.OddPass
+	People    []store.PeoplePair
+	Twice     []twiceRow
+	Covers    []store.Entry
+	Grow      growth
 }
 
 // healthEntry is an entry a check found, with the provider its work
@@ -58,6 +64,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(store.HealthChecks, show) {
 		show = ""
 	}
+	gone := q.Get("dismissed") == "1"
 	g := s.growing(q)
 	// win is the window of a check's items to read: all checks' first
 	// few, or the shown check's batch (the others are only counted).
@@ -67,76 +74,125 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		}
 		return store.Window{Limit: healthShown}
 	}
-	d := healthData{Checks: store.HealthChecks, Counts: map[string]int{}, Show: show, Shown: healthShown}
-	params := url.Values{"show": {show}}
+	d := healthData{Checks: store.HealthChecks, Counts: map[string]int{}, Gone: map[string]int{}, Dismissed: gone, Show: show,
+		Shown: healthShown}
+	count := func(check string, n store.HealthCount) {
+		d.Counts[check], d.Gone[check] = n.Open, n.Dismissed
+	}
 
-	dates, n, err := s.store.OddPasses(ctx, u, fuzzy.DayOf(s.today(r)), win(store.HealthDates))
+	dates, n, err := s.store.OddPasses(ctx, u, fuzzy.DayOf(s.today(r)), gone, win(store.HealthDates))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d.Counts[store.HealthDates], d.Dates = n, dates
+	count(store.HealthDates, n)
+	d.Dates = dates
 
-	people, err := s.store.LikelySamePeople(ctx, u)
+	if d.People, n, err = s.store.LikelySamePeople(ctx, u, gone, win(store.HealthPeople)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	count(store.HealthPeople, n)
+
+	pairs, n, err := s.store.LikelySameEntries(ctx, u, gone, win(store.HealthTwice))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d.Counts[store.HealthPeople] = len(people)
-	d.People = healthFirst(people)
-
-	pairs, err := s.store.LikelySameEntries(ctx, u)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d.Counts[store.HealthTwice] = len(pairs)
-	for _, p := range healthFirst(pairs) {
+	count(store.HealthTwice, n)
+	for _, p := range pairs {
 		d.Twice = append(d.Twice, s.twiceRow(p))
 	}
 
 	// A cover is added on the entry's edit form, which takes one only
 	// with images on.
 	if s.Covers != nil {
-		covers, n, err := s.store.CoverlessEntries(ctx, u, win(store.HealthCovers))
-		if err != nil {
+		if d.Covers, n, err = s.store.CoverlessEntries(ctx, u, gone, win(store.HealthCovers)); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		d.Counts[store.HealthCovers], d.Covers = n, covers
+		count(store.HealthCovers, n)
 	}
 
 	for _, c := range d.Checks {
 		d.Total += d.Counts[c]
+		d.GoneTotal += d.Gone[c]
 	}
 	if show != "" {
-		// One check, whole: the others' items go, and the lists made in
-		// Go are cut to the window.
-		d.People, d.Twice = nil, nil
-		switch show {
-		case store.HealthPeople:
-			d.People, d.Grow = rowsOf(s, people, g, "/health", params)
-		case store.HealthTwice:
-			var shown []store.EntryPair
-			shown, d.Grow = rowsOf(s, pairs, g, "/health", params)
-			for _, p := range shown {
-				d.Twice = append(d.Twice, s.twiceRow(p))
-			}
-		default:
-			d.Grow = s.grown(g, d.Counts[show], "/health", params)
-		}
+		// One check, whole: the others' items go.
 		if show != store.HealthDates {
 			d.Dates = nil
+		}
+		if show != store.HealthPeople {
+			d.People = nil
+		}
+		if show != store.HealthTwice {
+			d.Twice = nil
 		}
 		if show != store.HealthCovers {
 			d.Covers = nil
 		}
+		shown := d.Counts
+		if gone {
+			shown = d.Gone
+		}
+		d.Grow = s.grown(g, shown[show], "/health", healthQuery(show, gone))
 	}
 	s.render(w, r, http.StatusOK, "health", "more", "health.title", d)
 }
 
-// healthFirst is the first few of a check's items, as all checks show them.
-func healthFirst[T any](all []T) []T { return all[:min(len(all), healthShown)] }
+// healthQuery is the health page's query: one check's items (show, ""
+// for all), dismissed or open.
+func healthQuery(show string, dismissed bool) url.Values {
+	q := url.Values{}
+	if show != "" {
+		q.Set("show", show)
+	}
+	if dismissed {
+		q.Set("dismissed", "1")
+	}
+	return q
+}
+
+// healthDismiss records that a problem the page shows isn't one; the
+// form names its check and subject (a, and b for a pair).
+func (s *server) healthDismiss(w http.ResponseWriter, r *http.Request) {
+	check, a, b := r.PostForm.Get("check"), s.formID(r.PostForm, "a"), s.formID(r.PostForm, "b")
+	about, err := s.store.DismissHealth(r.Context(), userID(r), fuzzy.DayOf(s.today(r)), check, a, b)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setToast(w, toast{Msg: "toast.health_dismissed", Title: andList(reqCtx(r.Context()).printer, about)})
+	s.healthBack(w, r)
+}
+
+// healthRestore shows a problem the user dismissed again.
+func (s *server) healthRestore(w http.ResponseWriter, r *http.Request) {
+	check, a, b := r.PostForm.Get("check"), s.formID(r.PostForm, "a"), s.formID(r.PostForm, "b")
+	about, err := s.store.RestoreHealth(r.Context(), userID(r), fuzzy.DayOf(s.today(r)), check, a, b)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(about) > 0 {
+		s.setToast(w, toast{Msg: "toast.health_restored", Title: andList(reqCtx(r.Context()).printer, about)})
+	}
+	s.healthBack(w, r)
+}
+
+// healthBack goes back to the health page a form was sent from.
+func (s *server) healthBack(w http.ResponseWriter, r *http.Request) {
+	show := r.PostForm.Get("show")
+	if !slices.Contains(store.HealthChecks, show) {
+		show = ""
+	}
+	u := "/health"
+	if q := healthQuery(show, r.PostForm.Get("dismissed") == "1"); len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	seeOther(w, r, u)
+}
 
 // healthEntryOf is e with the provider its work comes from.
 func healthEntryOf(e store.Entry) healthEntry {

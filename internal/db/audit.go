@@ -17,24 +17,25 @@ import (
 // auditOwners lists the audited tables, each with an SQL expression for
 // the user who owns a row; X stands for OLD or NEW.
 var auditOwners = map[string]string{
-	"users":            "X.id",
-	"works":            "X.created_by", // NULL for provider works: shared catalog data
-	"people":           "X.user_id",
-	"person_aliases":   "X.user_id",
-	"library_entries":  "X.user_id",
-	"recommendations":  entryOwner,
-	"tags":             "X.user_id",
-	"entry_tags":       entryOwner,
-	"passes":           entryOwner,
-	"pass_people":      "(SELECT e.user_id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.pass_id)",
-	"activity":         entryOwner,
-	"plays":            entryOwner,
-	"play_players":     "(SELECT e.user_id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.play_id)",
-	"collections":      "X.user_id",
-	"collection_works": "(SELECT user_id FROM collections WHERE id = X.collection_id)",
-	"saved_views":      "X.user_id",
-	"year_ranks":       "X.user_id",
-	"series_follows":   "X.user_id",
+	"users":             "X.id",
+	"works":             "X.created_by", // NULL for provider works: shared catalog data
+	"people":            "X.user_id",
+	"person_aliases":    "X.user_id",
+	"library_entries":   "X.user_id",
+	"recommendations":   entryOwner,
+	"tags":              "X.user_id",
+	"entry_tags":        entryOwner,
+	"passes":            entryOwner,
+	"pass_people":       "(SELECT e.user_id FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.pass_id)",
+	"activity":          entryOwner,
+	"plays":             entryOwner,
+	"play_players":      "(SELECT e.user_id FROM plays p JOIN library_entries e ON e.id = p.entry_id WHERE p.id = X.play_id)",
+	"collections":       "X.user_id",
+	"collection_works":  "(SELECT user_id FROM collections WHERE id = X.collection_id)",
+	"saved_views":       "X.user_id",
+	"year_ranks":        "X.user_id",
+	"series_follows":    "X.user_id",
+	"health_dismissals": "X.user_id",
 }
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
@@ -52,6 +53,9 @@ var auditEntries = map[string]string{
 	"plays":           "X.entry_id",
 	"play_players":    "(SELECT entry_id FROM plays WHERE id = X.play_id)",
 	"year_ranks":      "X.entry_id",
+	// The user's say about the health page, not a change to the entry:
+	// kept out of its history.
+	"health_dismissals": "NULL",
 }
 
 // unaudited tables are left out of change_log. A test fails
@@ -147,7 +151,7 @@ func createAuditTriggers(ctx context.Context, tx *sql.Tx) error {
 			owner = "NULL"
 		}
 		entry := ""
-		if byEntry {
+		if byEntry && auditEntries[t] != "NULL" {
 			entry = auditEntries[t]
 		}
 		for _, stmt := range auditTriggers(t, owner, entry, cols) {

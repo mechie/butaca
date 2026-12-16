@@ -279,6 +279,9 @@ type AcceptResult struct {
 	EntryID    int64 // the user's entry for it
 	Merged     bool  // the custom work was merged into an existing one
 	NeedsCover bool  // the work has no cover yet
+	// DroppedCover is the cover file uploaded for the custom work, which
+	// the provider work doesn't keep: the caller deletes it.
+	DroppedCover string
 }
 
 // ErrWouldMerge is an automatic accept refused because it would merge a
@@ -352,11 +355,11 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 				return err
 			}
 		}
-		target, merged, err := becomeProvider(ctx, tx, workID, typ, w)
+		target, merged, dropped, err := becomeProvider(ctx, tx, workID, typ, w)
 		if err != nil {
 			return err
 		}
-		res.Merged = merged
+		res.Merged, res.DroppedCover = merged, dropped
 		if err := keptApart(ctx, tx, by, keepApart, userID, since); err != nil {
 			return err
 		}
@@ -383,7 +386,28 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 // work w: converted in place, or, when the catalog has w already, merged
 // into it (merged), its seasons by number and its entries into the ones
 // users have there. Its custom seasons left over take the show's title.
-func becomeProvider(ctx context.Context, tx *sql.Tx, workID int64, typ string, w CatalogWork) (target int64, merged bool, err error) {
+// A cover uploaded for it was the user's alone, and the shared work
+// shows the provider's: it's dropped (cover), for the caller to delete.
+func becomeProvider(ctx context.Context, tx *sql.Tx, workID int64, typ string, w CatalogWork) (target int64, merged bool, cover string, err error) {
+	if cover, err = dropCover(ctx, tx, workID); err != nil {
+		return 0, false, "", err
+	}
+	target, merged, err = becomeProviderWork(ctx, tx, workID, typ, w)
+	return target, merged, cover, err
+}
+
+// dropCover takes custom work workID's cover off it, as it becomes a
+// shared work, returning the file ("" if none) for the caller to delete.
+func dropCover(ctx context.Context, tx *sql.Tx, workID int64) (string, error) {
+	var cover sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT cover_path FROM works WHERE id = ?`, workID).Scan(&cover); err != nil || !cover.Valid {
+		return "", err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE works SET cover_path = NULL WHERE id = ?`, workID)
+	return cover.String, err
+}
+
+func becomeProviderWork(ctx context.Context, tx *sql.Tx, workID int64, typ string, w CatalogWork) (target int64, merged bool, err error) {
 	ids, err := json.Marshal(w.ExternalIDs)
 	if err != nil {
 		return 0, false, err

@@ -38,3 +38,33 @@ func TestHealthFixMatch(t *testing.T) {
 		t.Error("the pair is still on Library health")
 	}
 }
+
+// TestHealthNotAProblem says a title entered by hand needs no cover:
+// it leaves Library health for Dismissed, and Show again brings it back.
+func TestHealthNotAProblem(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Lake Weekend", "none", "")
+	id := s.entryID()
+	row := `li:has(input[name=check][value=covers]):has(input[name=a][value="` + id + `"])`
+
+	s.open("/health?show=covers")
+	if s.count(row) != 1 {
+		t.Fatal("a title entered by hand isn't listed without a cover")
+	}
+	s.tap(row + ` [data-hook=row-menu] > summary`)
+	s.tapToLoad(row + ` form[action="/health/dismiss"] button`)
+	if s.count(row) != 0 {
+		t.Error("a dismissed title is still listed")
+	}
+
+	s.tapToLoad(`a[href="/health?dismissed=1"]`)
+	if s.count(row) != 1 {
+		t.Fatal("Dismissed doesn't list it")
+	}
+	s.tap(row + ` [data-hook=row-menu] > summary`)
+	s.tapToLoad(row + ` form[action="/health/restore"] button`)
+	s.open("/health?show=covers")
+	if s.count(row) != 1 {
+		t.Error("Show again didn't bring it back")
+	}
+}

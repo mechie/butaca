@@ -473,7 +473,10 @@ another work.
 - **A work entered by hand becomes the one picked**, as accepting a
   match does: converted in place, or merged into the catalog's copy, its
   entry into the user's there. Its open match, if imported, is accepted
-  as the user's pick. No Undo: the custom work is gone. AniList isn't
+  as the user's pick. No Undo: the custom work is gone. A cover uploaded
+  for it is deleted, here and on accepting a match: the work is now
+  shared, and other users would see the upload; its source's cover is
+  fetched instead. AniList isn't
   offered for a show entered by hand, whose seasons need the review
   queue's mapping; types no provider has (events, others) get no Fix
   match.
@@ -725,7 +728,8 @@ More: chores, not news.
 
 ### Library health lists what to fix by hand (2026-12-16)
 `/health`, in More, lists problems in the user's own library, each with
-a link to where it's fixed; the page writes nothing. A check earns its
+a link to where it's fixed; the page itself writes only what the user
+says isn't a problem. A check earns its
 place only if a healthy Butaca can show it, nothing fixes it on its own,
 and the user would want it fixed:
 - **Dates**: a pass dated after today, or in a year before the work (or
@@ -743,6 +747,12 @@ and the user would want it fixed:
 - **Rejected: provider data that ran out.** A refresh fetches it back on
   schedule; when it can't, there's nothing for the user to do.
 - What waits in the review queue is left to it.
+- **Not a problem** is said per problem, not per row: a pass can show
+  under Dates while its entry shows under Covers, and dismissing one
+  leaves the other. The dismissal keeps the values that made it a
+  problem, so it comes back when they change (a new year, a renamed
+  person). Dismissed lists them, with Show again; that's the undo, as
+  the toast's Undo belongs to an entry's history and these aren't in it.
 
 ### Stats is the year in review (2026-11-12)
 Stats opens on this year's review; a year's list is Library's year

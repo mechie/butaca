@@ -72,8 +72,15 @@ const (
 		WHERE c.user_id IS NULL AND c.name LIKE 'Sweep Saga %' AND cw.number = '2'
 		AND EXISTS (SELECT 1 FROM collection_works v JOIN library_entries e ON e.work_id = v.work_id WHERE v.collection_id = c.id AND e.user_id = ?1)
 		ORDER BY 1 LIMIT 1`
-	collWork    = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
-	twoPeople   = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
+	collWork  = `SELECT cw.collection_id AS id, cw.work_id AS work FROM collection_works cw JOIN collections c ON c.id = cw.collection_id JOIN works w ON w.id = cw.work_id WHERE c.user_id = ?1 AND c.deleted_at IS NULL AND w.created_by = ?1 ORDER BY 1, 2 LIMIT 1`
+	twoPeople = `SELECT a.id, b.id AS "from" FROM people a JOIN people b ON b.user_id = a.user_id AND b.id <> a.id AND b.deleted_at IS NULL WHERE a.user_id = ?1 AND a.deleted_at IS NULL ORDER BY a.id, b.id LIMIT 1`
+	// A title the health page finds without a cover, and one the user
+	// said isn't a problem.
+	coverless = `SELECT e.id AS a FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+		AND w.is_custom = 1 AND w.cover_path IS NULL AND w.type NOT IN ('live_event', 'other')
+		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.status IN ('pending', 'review'))
+		AND NOT EXISTS (SELECT 1 FROM health_dismissals d WHERE d.entry_id = e.id AND d.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
+	dismissed   = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	anyPerson   = `SELECT id FROM people WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	trashed     = `SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NOT NULL AND merged_into IS NULL ORDER BY id LIMIT 1`
 	reviewItem  = `SELECT id FROM matches WHERE user_id = ?1 AND status = 'review' ORDER BY id LIMIT 1`
@@ -199,6 +206,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /people/{id}/delete", ids: anyPerson},
 
 	{pattern: "GET /health", form: "show=covers&n=2&from=1"},
+	{pattern: "POST /health/dismiss", ids: coverless, form: "check=covers&a={a}&show=covers"},
+	{pattern: "POST /health/restore", ids: dismissed, form: "check=covers&a={a}&dismissed=1"},
 
 	{pattern: "GET /trash", form: "n=2&from=1"},
 	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},

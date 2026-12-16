@@ -680,7 +680,8 @@ func (sd *seeder) organize() {
 // health adds what the library health page finds (the custom works
 // without a cover are already there): a film in twice, from TMDB and
 // entered by hand, a book read the year before it came out, a person
-// typed twice and one named like another's alias. A pass dated in the
+// typed twice and one named like another's alias; and a title without a
+// cover the user said isn't a problem. A pass dated in the
 // future would be one too, but nothing here is dated after now
 // (TestSeed).
 func (sd *seeder) health() {
@@ -703,4 +704,12 @@ func (sd *seeder) health() {
 		return sd.s.UpdatePerson(sd.ctx, sd.u, sd.persons["Morgan"], "Morgan", "", []string{"the twins", "Mo"})
 	})
 
+	// A home video entered by hand will never have a cover: not a
+	// problem, the user said.
+	trip := sd.add("movie", "Lake Weekend (home video)", "", 0, false)
+	sd.done(trip, 220, 0)
+	sd.do("dismissing a problem", func() error {
+		_, err := sd.s.DismissHealth(sd.ctx, sd.u, sd.day(0), store.HealthCovers, trip, 0)
+		return err
+	})
 }

@@ -294,6 +294,9 @@ func TestChangeLog(t *testing.T) {
 	mustExec(t, db, `UPDATE play_players SET score = coalesce(score, 0) + 1 WHERE rowid = (SELECT min(rowid) FROM play_players)`)
 	mustExec(t, db, `INSERT INTO year_ranks (user_id, year, entry_id, rank) SELECT user_id, 2998, id, 'a' FROM library_entries LIMIT 1`)
 	for _, table := range slices.Sorted(maps.Keys(auditEntries)) {
+		if auditEntries[table] == "NULL" {
+			continue // kept out of the entry's history on purpose
+		}
 		if n := scalar[int](t, db, `SELECT count(*) FROM change_log WHERE table_name = ? AND entry_id IS NOT NULL`, table); n == 0 {
 			t.Errorf("no %s change names its entry", table)
 		}
@@ -302,6 +305,7 @@ func TestChangeLog(t *testing.T) {
 			WHEN 'library_entries' THEN row_id
 			WHEN 'pass_people' THEN (SELECT entry_id FROM passes WHERE id = coalesce(after ->> 'pass_id', before ->> 'pass_id'))
 			WHEN 'play_players' THEN (SELECT entry_id FROM plays WHERE id = coalesce(after ->> 'play_id', before ->> 'play_id'))
+			WHEN 'health_dismissals' THEN NULL
 			ELSE coalesce(after ->> 'entry_id', before ->> 'entry_id') END`); n != 0 {
 		t.Errorf("%d changes name the wrong entry", n)
 	}
