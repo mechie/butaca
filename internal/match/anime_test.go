@@ -1,6 +1,7 @@
 package match
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -825,5 +827,224 @@ func TestAcceptAnimeMatchRefuses(t *testing.T) {
 	}
 	if seasons, _ := s.seasonsOf(t, lr.WorkID); seasons[1] != 0 || seasons[2] != 0 || seasons[3] != 0 {
 		t.Errorf("Long River seasons keyed %v", seasons)
+	}
+}
+
+func TestIsAnime(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		typ   string
+		anime bool
+		want  bool
+	}{
+		{"show", true, true},
+		{"movie", true, true},
+		{"book", true, false},
+		{"game", true, false},
+		{"show", false, false},
+		{"movie", false, false},
+	}
+	for _, c := range cases {
+		if got := IsAnime(store.Match{Type: c.typ, Hints: store.ImportHints{Anime: c.anime}}); got != c.want {
+			t.Errorf("%s, marked anime %v: %v", c.typ, c.anime, got)
+		}
+	}
+}
+
+// Seasons are matched by title at the edges of what counts: the title's
+// similarity is pinned by words one letter or so apart, and the chain's
+// titles are single words so it is the number of letters changed that
+// decides.
+func TestMapSeasonsTitleEdges(t *testing.T) {
+	t.Parallel()
+	chain := func(titles ...string) *anilist.Chain {
+		ch := &anilist.Chain{}
+		for i, title := range titles {
+			ch.Seasons = append(ch.Seasons, anilist.Entry{ID: int64(10 * (i + 1)), English: title})
+		}
+		return ch
+	}
+	const title = "abcdefghij"
+	sureTitle := "abcdefghijklmnopqrst"
+	if got := TitleSimilarity(title, "abcdefwxyz"); got != SeasonTitleMin {
+		t.Fatalf("setup: similarity %v is not the least a title counts for", got)
+	}
+	if got := TitleSimilarity(sureTitle, "abcdefghijklmnopqxyz"); got != SeasonTitleSure {
+		t.Fatalf("setup: similarity %v is not the least that is sure", got)
+	}
+	if got := TitleSimilarity(title, "abcdefghix"); got != 0.9 {
+		t.Fatalf("setup: similarity %v", got)
+	}
+	cases := []struct {
+		name   string
+		season store.KeepSeason
+		chain  *anilist.Chain
+		want   store.SeasonMapping
+	}{
+		{"the first chain season, by its title, against the number",
+			store.KeepSeason{WorkID: 1, Number: 2, Title: "Crimson Tide"}, chain("Crimson Tide", "Other Thing"),
+			store.SeasonMapping{WorkID: 1, AniList: 10, How: "title", Score: 1, Sure: true}},
+		{"alike titles: the first",
+			store.KeepSeason{WorkID: 1, Number: 2, Title: "Crimson Tide"}, chain("Crimson Tide", "Crimson Tide"),
+			store.SeasonMapping{WorkID: 1, AniList: 10, How: "title", Score: 1}},
+		{"the least similarity that counts",
+			store.KeepSeason{WorkID: 1, Number: 1, Title: title}, chain("abcdefwxyz"),
+			store.SeasonMapping{WorkID: 1, AniList: 10, How: "title", Score: 0.6}},
+		{"just below it falls back to the number",
+			store.KeepSeason{WorkID: 1, Number: 1, Title: title}, chain("abcdefvwxyz"),
+			store.SeasonMapping{WorkID: 1, AniList: 10, How: "number"}},
+		{"the least similarity that is sure",
+			store.KeepSeason{WorkID: 1, Number: 1, Title: sureTitle}, chain("abcdefghijklmnopqxyz"),
+			store.SeasonMapping{WorkID: 1, AniList: 10, How: "title", Score: 0.85, Sure: true}},
+		{"a runner-up a tenth behind is no rival",
+			store.KeepSeason{WorkID: 1, Number: 1, Title: title}, chain("abcdefghix", title),
+			store.SeasonMapping{WorkID: 1, AniList: 20, How: "title", Score: 1, Sure: true}},
+		{"a runner-up less than a tenth behind is",
+			store.KeepSeason{WorkID: 1, Number: 1, Title: title}, chain("abcdefghix", title, "abcdefghijk"),
+			store.SeasonMapping{WorkID: 1, AniList: 20, How: "title", Score: 1}},
+	}
+	for _, c := range cases {
+		got, _ := MapSeasons("Moon Tales", []store.KeepSeason{c.season}, c.chain)
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func sourceIDs(srcs []provider.Source) []string {
+	var ids []string
+	for _, src := range srcs {
+		ids = append(ids, src.ID())
+	}
+	return ids
+}
+
+func TestReviewSources(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t)
+	withoutAniList := &Matcher{Sources: []provider.Source{s.tmdb}}
+	anime := store.ImportHints{Anime: true}
+	cases := []struct {
+		name string
+		m    *Matcher
+		mt   store.Match
+		want []string
+	}{
+		{"a show", s.m, store.Match{Type: "show"}, []string{"tmdb", "anilist"}},
+		{"an anime show: AniList first", s.m, store.Match{Type: "show", Hints: anime}, []string{"anilist", "tmdb"}},
+		{"an anime film", s.m, store.Match{Type: "movie", Hints: anime}, []string{"anilist", "tmdb"}},
+		{"an anime of TMDB's: only AniList", s.m, store.Match{Type: "show", Hints: store.ImportHints{FromTMDB: true}}, []string{"anilist"}},
+		{"a book has no AniList", s.m, store.Match{Type: "book", Hints: anime}, nil},
+		{"AniList not configured", withoutAniList, store.Match{Type: "show", Hints: anime}, []string{"tmdb"}},
+	}
+	for _, c := range cases {
+		if got := sourceIDs(c.m.ReviewSources(c.mt)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// reviewShow is an anime show that went to review with no pick yet.
+func reviewShow(t *testing.T) (*animeSetup, store.Match) {
+	t.Helper()
+	w := animeWork("show", "star-garden", "Star Garden", nil, pass(1, "done", "2020"))
+	w.Hints.Uncertain = true
+	s := newAnimeSetup(t, w)
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	mt := s.byTitle(t)["show:star-garden"]
+	if mt.Status != store.MatchReview {
+		t.Fatalf("Star Garden %+v", mt)
+	}
+	return s, mt
+}
+
+func TestProposeErrors(t *testing.T) {
+	t.Parallel()
+	s, mt := reviewShow(t)
+	ctx := t.Context()
+	const gone = 987654
+	if err := s.m.propose(ctx, s.user, gone, "9101", 1, "user"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a user's pick of a match that isn't there: %v", err)
+	}
+	if err := s.m.propose(ctx, s.user, gone, "9101", 1, "auto"); err != nil {
+		t.Errorf("a pick by the job of a match dealt with meanwhile: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.m.propose(cancelled, s.user, mt.ID, "9101", 1, "auto"); err == nil {
+		t.Error("a pick the database refused went unnoticed")
+	}
+	if m, _ := s.store.Match(ctx, s.user, mt.ID); m.Proposal != nil {
+		t.Errorf("proposal %+v", m.Proposal)
+	}
+}
+
+// A pick by the user runs its walk now, even if one is waiting; the
+// matching job's own pick waits its turn.
+func TestProposeRunsUserPickNow(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{"user", "auto"} {
+		s, mt := reviewShow(t)
+		ctx := t.Context()
+		later := time.Now().Add(time.Hour)
+		if err := s.queue.Enqueue(ctx, KindAnimeWalk, walkKey(mt.ID, 9101), walkJob{UserID: s.user, MatchID: mt.ID, Seed: 9101}, later); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.m.propose(ctx, s.user, mt.ID, "9101", 1, by); err != nil {
+			t.Fatal(err)
+		}
+		ran, err := s.runner.RunOne(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := by == "user"; ran != want {
+			t.Errorf("picked by %s: walk ran %v, want %v", by, ran, want)
+		}
+	}
+}
+
+// A walk job does nothing for an entry that is no longer the pick, or a
+// match no longer open to the one who picked it.
+func TestRunWalkLeavesStaleJobs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		by     string // who picked; "" for nobody
+		status string
+		seed   int64
+		walks  int
+	}{
+		{"nothing picked", "", store.MatchReview, 9101, 0},
+		{"another entry picked", "user", store.MatchReview, 9201, 0},
+		{"the user's pick, in review", "user", store.MatchReview, 9101, 1},
+		{"the user's pick, failed", "user", store.MatchFailed, 9101, 1},
+		{"the job's pick, still pending", "auto", store.MatchPending, 9101, 1},
+		{"the job's pick, already in review", "auto", store.MatchReview, 9101, 0},
+		{"the job's pick, failed", "auto", store.MatchFailed, 9101, 0},
+		{"the user's pick, accepted", "user", store.MatchAccepted, 9101, 0},
+		{"the job's pick, accepted", "auto", store.MatchAccepted, 9101, 0},
+		{"the user's pick, kept custom", "user", store.MatchKeptCustom, 9101, 0},
+	}
+	for _, c := range cases {
+		s, mt := reviewShow(t)
+		ctx := t.Context()
+		if c.by != "" {
+			if err := s.store.PickAnime(ctx, s.user, mt.ID, 9101, 1, c.by); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.store.DB.ExecContext(ctx, `UPDATE matches SET status = ? WHERE id = ?`, c.status, mt.ID); err != nil {
+			t.Fatal(err)
+		}
+		payload := fmt.Sprintf(`{"user_id":%d,"match_id":%d,"seed":%d}`, s.user, mt.ID, c.seed)
+		if err := s.m.runWalk(ctx, json.RawMessage(payload)); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if len(s.al.Walks) != c.walks {
+			t.Errorf("%s: %d walks, want %d", c.name, len(s.al.Walks), c.walks)
+		}
 	}
 }

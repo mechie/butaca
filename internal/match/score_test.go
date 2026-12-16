@@ -1,6 +1,7 @@
 package match
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -22,6 +23,7 @@ func TestTitleSimilarity(t *testing.T) {
 		{"Iron Garden", "Iron Gardens", 0.85, 0.99},                   // a typo
 		{"Iron Garden", "Iron Garden Saga Collected Edition", 0, 0.7}, // extra words
 		{"Northbound", "Southbound", 0, 0.8},
+		{"Dune", "Dune Messiah", 0.5, 0.5}, // the shared words alone are not a match
 		{"Deep Field", "Small Hours", 0, 0.3},
 	}
 	for _, c := range cases {
@@ -63,6 +65,10 @@ func TestScore(t *testing.T) {
 		{"another author", book, store.MatchCandidate{Title: "The Long Orbit", Hint: "Sam Park"}, 0.9},
 		{"several creators", Subject{Type: "comic", Titles: []string{"Iron Garden"}, Creator: "Kim and Lee Ortega"},
 			store.MatchCandidate{Title: "Iron Garden", Hint: "Lee Ortega"}, 1.1},
+		{"year known, release date not", Subject{Titles: []string{"Northbound"}, Year: 2024}, cand("tmdb", "1", "Northbound", ""), 1},
+		{"a creator but no hint", book, store.MatchCandidate{Title: "The Long Orbit"}, 1},
+		{"a hint but no creator", Subject{Type: "book", Titles: []string{"The Long Orbit"}},
+			store.MatchCandidate{Title: "The Long Orbit", Hint: "Ana Ruiz"}, 1},
 		{"games ignore creator", Subject{Type: "game", Titles: []string{"Tidebreaker"}, Creator: "Some Studio"},
 			store.MatchCandidate{Title: "Tidebreaker", Hint: "PC, Switch"}, 1},
 	}
@@ -82,6 +88,7 @@ func TestDecisive(t *testing.T) {
 	}{
 		{"none", nil, false},
 		{"one good", []store.MatchCandidate{{Source: "tmdb", Score: 1}}, true},
+		{"just good enough", []store.MatchCandidate{{Source: "tmdb", Score: AutoAccept}}, true},
 		{"one weak", []store.MatchCandidate{{Source: "tmdb", Score: 0.85}}, false},
 		{"clearly ahead", []store.MatchCandidate{{Source: "tmdb", Score: 1.1}, {Source: "tmdb", Score: 1}}, true},
 		{"a remake with the same title", []store.MatchCandidate{{Source: "tmdb", Score: 1}, {Source: "tmdb", Score: 1}}, false},
@@ -91,6 +98,49 @@ func TestDecisive(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := Decisive(c.cands); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestSubjectOf(t *testing.T) {
+	t.Parallel()
+	mt := store.Match{Type: "movie", Title: "Northbound", Release: fuzzy.Date("2024-03"), FirstSeen: 2025,
+		Hints: store.ImportHints{AltTitles: []string{"Rumbo Norte"}, Creator: "Ana Ruiz"}}
+	got := SubjectOf(mt)
+	if got.Year != 2024 || got.FirstSeen != 2025 || got.Creator != "Ana Ruiz" || got.Type != "movie" ||
+		!slices.Equal(got.Titles, []string{"Northbound", "Rumbo Norte"}) {
+		t.Errorf("year from the release date: %+v", got)
+	}
+	mt.Hints.Year = 2019
+	if got := SubjectOf(mt); got.Year != 2019 {
+		t.Errorf("the list's year beats the release date: %+v", got)
+	}
+}
+
+func TestOneToOne(t *testing.T) {
+	t.Parallel()
+	to := func(ids ...int64) []store.SeasonMapping {
+		var out []store.SeasonMapping
+		for _, id := range ids {
+			out = append(out, store.SeasonMapping{AniList: id})
+		}
+		return out
+	}
+	cases := []struct {
+		name    string
+		seasons []store.SeasonMapping
+		n       int
+		want    bool
+	}{
+		{"each to its own", to(1, 2, 3), 3, true},
+		{"fewer seasons than the chain", to(1, 2), 3, false},
+		{"more seasons than the chain", to(1, 2, 3), 2, false},
+		{"two to one", to(1, 1, 3), 3, false},
+		{"one to none", to(1, 0, 3), 3, false},
+	}
+	for _, c := range cases {
+		if got := oneToOne(c.seasons, c.n); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
