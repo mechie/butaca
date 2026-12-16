@@ -72,6 +72,7 @@ var unaudited = map[string]bool{
 	"genre_names":       true, // the genre vocabulary, written by migrations
 	"genre_counts":      true, // derived from entries and works by triggers
 	"agent_actions":     true, // a log of assistants' changes, which change_log holds already
+	"years":             true, // the years a date can hold, written by its migration
 }
 
 // auditSkipColumns are left out of the logged JSON: updated_at repeats

@@ -52,8 +52,11 @@ type table struct {
 // parent and seasons. A shared series the user follows or muted comes
 // too, holding their works or not, and so do the works the user's
 // matches name (an imported work a match merged away, trashed).
+// my_entries reads live and deleted entries apart, so that an index
+// serves each half.
 const scope = `WITH RECURSIVE
-  my_entries(id) AS (SELECT id FROM library_entries WHERE user_id = ?1),
+  my_entries(id) AS (SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NULL
+    UNION ALL SELECT id FROM library_entries WHERE user_id = ?1 AND deleted_at IS NOT NULL),
   my_passes(id) AS (SELECT id FROM passes WHERE entry_id IN my_entries),
   my_plays(id) AS (SELECT id FROM plays WHERE entry_id IN my_entries),
   my_collections(id) AS (
@@ -63,7 +66,7 @@ const scope = `WITH RECURSIVE
       WHERE cw.collection_id = c.id AND e.user_id = ?1)
       OR c.id IN (SELECT collection_id FROM series_follows WHERE user_id = ?1)))),
   my_works(id) AS (
-    SELECT work_id FROM library_entries WHERE user_id = ?1
+    SELECT work_id FROM library_entries WHERE id IN my_entries
     UNION SELECT season_work_id FROM passes WHERE entry_id IN my_entries AND season_work_id IS NOT NULL
     UNION SELECT work_id FROM collection_works WHERE collection_id IN my_collections
     UNION SELECT work_id FROM matches WHERE user_id = ?1
@@ -80,7 +83,7 @@ var tables = []table{
 	{"people", "t.user_id = ?1"},
 	{"person_aliases", "t.user_id = ?1"},
 	{"tags", "t.user_id = ?1"},
-	{"library_entries", "t.user_id = ?1"},
+	{"library_entries", "t.id IN my_entries"},
 	{"passes", "t.entry_id IN my_entries"},
 	{"pass_people", "t.pass_id IN my_passes"},
 	{"activity", "t.entry_id IN my_entries"},
@@ -124,6 +127,8 @@ var internal = map[string]bool{
 	"genre_names": true,
 	// Genre counts per user, which triggers keep from entries.
 	"genre_counts": true,
+	// The years a date can hold, which v_entry_years joins on.
+	"years": true,
 }
 
 // columnExprs replace a column's value. works.metadata is a raw provider

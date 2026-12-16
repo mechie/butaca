@@ -398,8 +398,8 @@ func (s *Store) YearBest(ctx context.Context, userID int64, year, n int) ([]Row,
 
 // Years returns the years that have anything in them, newest first.
 func (s *Store) Years(ctx context.Context, userID int64) ([]int, error) {
-	return queryList(ctx, s.q(ctx), scanOne[int], `SELECT DISTINCT y.year FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id
-		WHERE e.user_id = ? AND y.year IS NOT NULL ORDER BY y.year DESC`, userID)
+	return queryList(ctx, s.q(ctx), scanOne[int], `SELECT DISTINCT year FROM v_entry_years
+		WHERE user_id = ? AND year IS NOT NULL ORDER BY year DESC`, userID)
 }
 
 // RecentPass is a pass on the home screen's recent list.
