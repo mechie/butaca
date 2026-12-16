@@ -979,7 +979,7 @@ var ca = map[string]string{
 	"import.file":                "Fitxer d'exportació",
 	"import.notes":               "Les exportacions no porten portades ni fotos: els títols d'un catàleg les tornen a baixar, a la resta les has d'afegir a mà. Aquí no es pot desfer una importació.",
 	"import.action":              "Importa",
-	"import.not_empty":           "Una exportació només es pot importar a una biblioteca nova, a la qual no s'hi hagi afegit mai res.",
+	"import.not_empty":           "Una exportació només es pot importar a una biblioteca nova, a la qual no s'hagi afegit mai res.",
 	"import.n_titles.one":        "%d títol",
 	"import.n_titles.other":      "%d títols",
 	"import.n_people.one":        "%d persona",
@@ -991,7 +991,7 @@ var ca = map[string]string{
 	"import.error.too_large":     "Aquest fitxer passa de 64 MB, més del que pot ocupar una exportació.",
 	"import.error.version":       "Aquesta exportació té un format que aquest Butaca no sap llegir.",
 	"import.error.newer":         "Aquesta exportació ve d'un Butaca més nou: primer actualitza aquest.",
-	"import.error.not_empty":     "En aquesta biblioteca ja s'hi ha afegit alguna cosa, així que no s'ha importat res. Una exportació només es pot importar a una biblioteca nova.",
+	"import.error.not_empty":     "En aquesta biblioteca ja s'ha afegit alguna cosa, així que no s'ha importat res. Una exportació només es pot importar a una biblioteca nova.",
 	"import.error.invalid":       "No s'ha pogut afegir la fila %[2]d de la taula %[1]s, així que no s'ha importat res.",
 	"import.error.invalid_table": "No s'ha pogut afegir la taula %s, així que no s'ha importat res.",
 
