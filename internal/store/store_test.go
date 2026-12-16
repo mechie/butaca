@@ -14,7 +14,7 @@ import (
 func newStore(t *testing.T) *Store {
 	t.Helper()
 	d := dbtest.Migrated(t)
-	return &Store{DB: d}
+	return &Store{DB: d, Changes: dbtest.Changes(t, d)}
 }
 
 func shared(s *Store) *Shared { return &Shared{DB: s.DB} }

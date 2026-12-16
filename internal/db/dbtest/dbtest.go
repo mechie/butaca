@@ -67,3 +67,19 @@ func MigratedFile(t testing.TB) (*sql.DB, string) {
 	t.Cleanup(func() { d.Close() })
 	return d, path
 }
+
+// Changes watches d (db.WatchChanges) until the test ends, for a store
+// that keeps what it read until the database changes.
+func Changes(t testing.TB, d *sql.DB) *db.Changes {
+	t.Helper()
+	var path string
+	if err := d.QueryRowContext(t.Context(), `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	c, err := db.WatchChanges(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
