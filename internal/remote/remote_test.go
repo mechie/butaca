@@ -857,6 +857,52 @@ func TestCodeExchangeRefusals(t *testing.T) {
 	}
 }
 
+// RFC 7009: a client revokes only its own tokens, an access token ends
+// alone, and an unknown token is answered like a known one.
+func TestRevoke(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Limits{})
+	a := e.connect(alex)
+	revoke := func(clientID, token string) *httptest.ResponseRecorder {
+		return e.post("/oauth/revoke", url.Values{"token": {token}, "client_id": {clientID}})
+	}
+
+	// Another client holding the token can't end it, and learns nothing.
+	other := e.register()
+	if w := revoke(other, a.refresh); w.Code != http.StatusOK {
+		t.Errorf("another client's revoke: %d", w.Code)
+	}
+	if w := revoke(other, a.access); w.Code != http.StatusOK {
+		t.Errorf("another client's revoke of the access token: %d", w.Code)
+	}
+	if _, code := e.callTool(a.access, "backlog", `{}`); code != http.StatusOK {
+		t.Errorf("after another client's revoke: %d", code)
+	}
+
+	// Unknown tokens get the same answer.
+	if w := revoke(e.clientID, "butaca_r_unknown"); w.Code != http.StatusOK {
+		t.Errorf("unknown token: %d", w.Code)
+	}
+	if w := revoke(e.clientID, ""); w.Code != http.StatusBadRequest || decode(t, w)["error"] != "invalid_request" {
+		t.Errorf("no token: %d %s", w.Code, w.Body)
+	}
+
+	// Revoking the access token ends it; the grant goes on.
+	if w := revoke(e.clientID, a.access); w.Code != http.StatusOK {
+		t.Errorf("revoking the access token: %d", w.Code)
+	}
+	if _, code := e.callTool(a.access, "backlog", `{}`); code != http.StatusUnauthorized {
+		t.Errorf("revoked access token: %d", code)
+	}
+	a2, w := e.refresh(e.clientID, a.refresh)
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh after revoking the access token: %d %s", w.Code, w.Body)
+	}
+	if _, code := e.callTool(a2.access, "backlog", `{}`); code != http.StatusOK {
+		t.Errorf("new access token: %d", code)
+	}
+}
+
 // An over-long state goes back to the client as an error, not into a
 // code.
 func TestAuthorizeStateTooLong(t *testing.T) {
@@ -889,6 +935,33 @@ func TestTokens(t *testing.T) {
 	}
 	if !strings.Contains(page("/settings/tokens/new"), `name="lifetime" value="90d" checked`) {
 		t.Error("a first token isn't offered 90 days")
+	}
+	// A refused form makes nothing and comes back as sent; a lifetime it
+	// doesn't offer comes back as the default.
+	tokens := func() (n int) {
+		e.rw.QueryRow(`SELECT count(*) FROM oauth_grants`).Scan(&n)
+		return n
+	}
+	before := tokens()
+	for _, c := range []struct {
+		name       string
+		form       url.Values
+		want, lack string
+	}{
+		{"a blank name", url.Values{"name": {"  "}, "lifetime": {"30d"}}, `name="lifetime" value="30d" checked`, ""},
+		{"an unknown lifetime", url.Values{"name": {"Laptop"}, "lifetime": {"7y"}}, `name="lifetime" value="90d" checked`, `value="7y"`},
+	} {
+		w := e.appReq(alex, http.MethodPost, "/settings/tokens", c.form, "same-origin")
+		body := w.Body.String()
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(body, c.want) || (c.lack != "" && strings.Contains(body, c.lack)) {
+			t.Errorf("%s: %d\n%s", c.name, w.Code, body)
+		}
+		if c.form.Get("name") == "Laptop" && !strings.Contains(body, `value="Laptop"`) {
+			t.Errorf("%s: the name isn't kept", c.name)
+		}
+	}
+	if n := tokens(); n != before {
+		t.Errorf("refused forms made %d tokens", n-before)
 	}
 	w := e.appReq(alex, http.MethodPost, "/settings/tokens", url.Values{"name": {"Steve laptop"}, "lifetime": {"30d"}}, "same-origin")
 	shown := w.Header().Get("Location")

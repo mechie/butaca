@@ -25,6 +25,7 @@ type Fake struct {
 	mu      sync.Mutex
 	Batches [][]anilist.Query // each SearchBatch call's queries
 	Walks   []int64           // each Walk's seed
+	Fresh   []bool            // whether each Walk was asked past the cache
 }
 
 // New returns a fake holding entries.
@@ -115,9 +116,10 @@ func (f *Fake) Fetch(_ context.Context, typ, id string) (*provider.Work, error) 
 }
 
 // Walk builds the chain around seed with the real rules.
-func (f *Fake) Walk(_ context.Context, seed int64) (*anilist.Chain, error) {
+func (f *Fake) Walk(ctx context.Context, seed int64) (*anilist.Chain, error) {
 	f.mu.Lock()
 	f.Walks = append(f.Walks, seed)
+	f.Fresh = append(f.Fresh, provider.IsFresh(ctx))
 	f.mu.Unlock()
 	if f.Err != nil {
 		return nil, f.Err
