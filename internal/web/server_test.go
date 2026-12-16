@@ -151,8 +151,29 @@ func TestHealthzDatabaseDown(t *testing.T) {
 	}
 	d.Close()
 	h := New(Config{DB: d, Log: slog.New(slog.DiscardHandler)}) // healthz needs no IDs
-	if got := do(h, req{path: "/healthz"}).Code; got != http.StatusServiceUnavailable {
-		t.Errorf("got %d", got)
+	if w := do(h, req{path: "/healthz"}); w.Code != http.StatusServiceUnavailable || body(w) != "unhealthy: database\n" {
+		t.Errorf("got %d %q", w.Code, body(w))
+	}
+	h = New(Config{DB: d, Log: slog.New(slog.DiscardHandler), Health: func(context.Context) []string { return []string{"disk"} }})
+	if w := do(h, req{path: "/healthz"}); w.Code != http.StatusServiceUnavailable || body(w) != "unhealthy: database, disk\n" {
+		t.Errorf("with the disk failing too: %d %q", w.Code, body(w))
+	}
+}
+
+// The other checks fail /healthz by name only: anyone on the tailnet can
+// call it.
+func TestHealthzChecks(t *testing.T) {
+	t.Parallel()
+	var failing []string
+	h := newApp(t, dbtest.Migrated(t), func(c *Config) {
+		c.Health = func(context.Context) []string { return failing }
+	}).h
+	if w := do(h, req{path: "/healthz"}); w.Code != http.StatusOK || body(w) != "ok\n" {
+		t.Errorf("none failing: %d %q", w.Code, body(w))
+	}
+	failing = []string{"backups", "jobs"}
+	if w := do(h, req{path: "/healthz"}); w.Code != http.StatusServiceUnavailable || body(w) != "unhealthy: backups, jobs\n" {
+		t.Errorf("two failing: %d %q", w.Code, body(w))
 	}
 }
 
