@@ -90,6 +90,8 @@ that need a database take a migrated copy from `internal/db/dbtest`, and
 imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
 `storetest`, `anilisttest`, `i18ntest`), never in what `cmd/butaca` links.
+`go test ./internal/store -run '^$' -bench Waiting` times More's counts
+on a library 4,000 entries bigger than the demo, counted and kept.
 
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
@@ -265,7 +267,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `cmd/butaca` | the subcommands (`butaca help` lists them) |
 | `cmd/butaca-demo` | the demo library behind a header-adding proxy; the demo site's files |
 | `cmd/butaca-wasm` | the app for the demo site, run by its service worker (`GOOS=js`) |
-| `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore |
+| `internal/db` | open, read-only hardening, migrations, change-log triggers, snapshots, restore, watching for commits |
 | `internal/store` | every read and write the app makes, scoped to the signed-in user |
 | `internal/web` | handlers, middleware, templates, static files |
 | `internal/provider` | the client every provider call goes through (pacing, backoff, circuit breaker, response cache), and one package per provider |

@@ -49,6 +49,11 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if _, err := migrateWithSnapshot(ctx, cfg, d, log); err != nil {
 		return err
 	}
+	changes, err := db.WatchChanges(ctx, cfg.dbPath())
+	if err != nil {
+		return err
+	}
+	defer changes.Close()
 
 	if exposedTCP(cfg.Addr) {
 		log.Warn("BUTACA_INSECURE_TCP is set: anyone who can connect to BUTACA_ADDR can sign in as any login by sending Tailscale-User-Login",
@@ -114,7 +119,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	background.Go(func() { runner.Run(ctx) })
 	background.Go(func() { maintain(ctx, d, queue, refresher, steamSync, log) })
 	app := web.Config{
-		DB: d, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
+		DB: d, Changes: changes, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
 		Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
 	}
