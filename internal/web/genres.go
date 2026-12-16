@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"net/http"
 	"slices"
 
 	"github.com/mechie/butaca/internal/i18n"
@@ -80,6 +81,13 @@ type genrePicker struct {
 type genreChip struct {
 	ID, Name     string
 	Picked, Rest bool
+}
+
+// customGenres is the picker of a custom work's genres, every one A to
+// Z, all but the picked ones behind the chip that opens them.
+func customGenres(r *http.Request, picked []string) genrePicker {
+	p := reqCtx(r.Context()).printer
+	return genreChoice(p, genreNames(p, store.GenreIDs), picked, 0, "genre.label")
 }
 
 // genreChoice makes a picker of ids, in that order, with the picked ones

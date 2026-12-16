@@ -265,10 +265,12 @@ func TestSweepBackfillsGenres(t *testing.T) {
 	if genres != `["role_playing"]` {
 		t.Errorf("genres after the backfill: %q", genres)
 	}
+	// The one IGDB no longer has is asked again, with room in the slice;
+	// the one it filled isn't.
 	if err := r.sweep(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := queryJobs(d, KindRefresh); len(got) != 0 {
-		t.Errorf("queued again: %v", got)
+	if got, _ := queryJobs(d, KindRefresh); len(got) != 1 || got[workKey(gone.WorkID)] == "" {
+		t.Errorf("queued again: %v, want work %d alone", got, gone.WorkID)
 	}
 }

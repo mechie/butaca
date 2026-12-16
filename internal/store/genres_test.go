@@ -430,6 +430,16 @@ func TestCustomGenres(t *testing.T) {
 		t.Errorf("custom_genres for none %q, want NULL", *null)
 	}
 
+	// Picked as it's added, a show's seasons too.
+	added := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Low Tide", Seasons: 1, Genres: []string{"mystery", "nope", "crime"}}))
+	e = must[Entry](t)(s.Entry(ctx, u, added))
+	if want := []string{"crime", "mystery"}; !slices.Equal(e.Work.Genres, want) {
+		t.Errorf("custom show added with genres %q, want %q", e.Work.Genres, want)
+	}
+	for _, se := range e.Seasons {
+		wantGenres(t, s, "added custom show's season", se.ID, "crime", "mystery")
+	}
+
 	// A provider's work: the form's genres are ignored.
 	film := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "movie", Title: "Northbound", Source: "tmdb",
 		ExternalIDs: map[string]any{"tmdb": 101}, Metadata: json.RawMessage(`{"genres":[{"id":18,"name":"Drama"}]}`)}, false))
@@ -465,18 +475,20 @@ func TestWorksWithoutGenres(t *testing.T) {
 	add("book", "hardcover", 2, `{"books":[{"id":2,"cached_tags":null}]}`, true)
 	add("book", "tmdb", 3, `{"books":[{"id":3}]}`, true)
 	add("game", "igdb", 4, `{"id":4}`, true) // not IGDB's shape
-	// Refreshed since genres were asked for, and not found: left out. A
-	// job from before doesn't count, nor another kind's.
-	gone := add("comic", "anilist", 5, `{"Media":{"id":5,"type":"MANGA"}}`, true)
-	job := func(kind string, workID int64, created string) {
+	// Refreshed since genres were asked for, or queued: left out. A job
+	// from before doesn't count, nor another kind's.
+	refreshed := add("comic", "anilist", 5, `{"Media":{"id":5,"type":"MANGA"}}`, true)
+	queued := add("comic", "anilist", 6, `{"Media":{"id":6,"type":"MANGA"}}`, true)
+	job := func(kind string, workID int64, created string, done any, failed bool) {
 		t.Helper()
-		check(t, mustAffect(s.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, created_at, done_at, failed) VALUES (?, ?, ?, ?, 1)`,
-			kind, fmt.Sprintf("work:%d", workID), created, created)))
+		check(t, mustAffect(s.DB.ExecContext(ctx, `INSERT INTO jobs (kind, key, created_at, done_at, failed) VALUES (?, ?, ?, ?, ?)`,
+			kind, fmt.Sprintf("work:%d", workID), created, done, failed)))
 	}
-	job("refresh_work", gone, "2999-01-01T00:00:00Z")
-	job("refresh_work", manga, "2000-01-01T00:00:00Z")
-	job("cover", game, "2999-01-01T00:00:00Z")
-	job("refresh_work", game+1000, "2999-01-01T00:00:00Z")
+	job("refresh_work", refreshed, "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z", false)
+	job("refresh_work", queued, "2999-01-01T00:00:00Z", nil, false)
+	job("refresh_work", manga, "2000-01-01T00:00:00Z", "2000-01-01T00:00:00Z", false)
+	job("cover", game, "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z", false)
+	job("refresh_work", game+1000, "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z", false)
 	for src, want := range map[string]int64{"anilist": manga, "igdb": game, "hardcover": book} {
 		got := must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, src, 10))
 		if len(got) != 1 || got[0].ID != want || got[0].SourceID != "1" {
@@ -485,6 +497,24 @@ func TestWorksWithoutGenres(t *testing.T) {
 		if got := must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, src, 0)); len(got) != 0 {
 			t.Errorf("%s, none asked for: %+v", src, got)
 		}
+	}
+	// Failed refreshes are tried again after the rest, the oldest
+	// failure first.
+	later := add("comic", "anilist", 7, `{"Media":{"id":7,"type":"MANGA"}}`, true)
+	sooner := add("comic", "anilist", 8, `{"Media":{"id":8,"type":"MANGA"}}`, true)
+	job("refresh_work", later, "2999-01-02T00:00:00Z", "2999-01-03T00:00:00Z", true)
+	job("refresh_work", sooner, "2999-01-01T00:00:00Z", "2999-01-02T00:00:00Z", true)
+	job("refresh_work", manga, "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z", true)
+	var ids []int64
+	for _, w := range must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, "anilist", 10)) {
+		ids = append(ids, w.ID)
+	}
+	if want := []int64{manga, sooner, later}; !slices.Equal(ids, want) {
+		t.Errorf("AniList works with failed refreshes: %v, want %v", ids, want)
+	}
+	job("refresh_work", sooner, "2999-01-04T00:00:00Z", nil, false)
+	if got := must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, "anilist", 1)); len(got) != 1 || got[0].ID != manga {
+		t.Errorf("a failed refresh queued again: %+v, want work %d first and alone", got, manga)
 	}
 	if _, err := sh.WorksWithoutGenres(ctx, "tmdb", 10); err == nil {
 		t.Error("TMDB works were listed for a genres backfill")

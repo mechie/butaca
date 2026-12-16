@@ -273,8 +273,7 @@ type entryEditData struct {
 func (s *server) editData(r *http.Request, e store.Entry, picked []string) entryEditData {
 	d := entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}
 	if e.Work.IsCustom {
-		p := reqCtx(r.Context()).printer
-		d.Genres = genreChoice(p, genreNames(p, store.GenreIDs), picked, 0, "genre.label")
+		d.Genres = customGenres(r, picked)
 	}
 	return d
 }

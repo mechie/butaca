@@ -787,10 +787,10 @@ filter.
   of genre IDs, follows `metadata` (`v_metadata_genres`), so every write
   path, restore and migration agrees, and TMDB's age limit takes it
   along. A season carries its show's. Not audited, not exported.
-- **A custom work's are picked by hand** on its edit form
-  (`works.custom_genres`, audited and exported); a provider's work shows
-  what its provider says. Matched to a provider later, it takes the
-  provider's.
+- **A custom work's are picked by hand** when it's added and on its
+  edit form (`works.custom_genres`, audited and exported); a provider's
+  work shows what its provider says. Matched to a provider later, it
+  takes the provider's.
 - **What each provider gives**: TMDB `genres`, BoardGameGeek
   `boardgamecategory` links, Podcast Index `categories` and Open
   Library `subjects` were already in stored snapshots; AniList

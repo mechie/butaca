@@ -104,7 +104,7 @@ var sweepRoutes = []sweepRoute{
 
 	{pattern: "GET /add", form: "type=movie&q=Northbound&src=tmdb"},
 	{pattern: "GET /add/local", form: "type=movie&q=North"},
-	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020", invalid: "type=movie&title=&original_title=Sweep+Original&release_y=2020&shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F101&people=Sam&note=Sweep+note"},
+	{pattern: "POST /add", form: "type=movie&title=A+Sweep+Film&release_y=2020&genre=drama", invalid: "type=movie&title=&original_title=Sweep+Original&release_y=2020&genre=drama&shared=https%3A%2F%2Fwww.themoviedb.org%2Fmovie%2F101&people=Sam&note=Sweep+note"},
 	{pattern: "POST /add/catalog", form: "type=movie&source=tmdb&id=101&title=Northbound"},
 	{pattern: "GET /add/thumb", want: http.StatusNotFound}, // needs a signed URL from a search
 	{pattern: "GET /covers/{name}", ids: cover, missing: map[string]string{"name": "aaaaaaaaaaaaaaaaaaaaaaaaaa.jpg"}},
