@@ -100,7 +100,7 @@ func cleanName(s string) string {
 		}
 		return r
 	}, strings.TrimSpace(s))
-	if r := []rune(s); len(r) > 80 {
+	if r := []rune(s); len(r) > 80 { //nomutant:conditionals-boundary cutting 80 runes to 80 changes nothing
 		s = string(r[:80])
 	}
 	if s == "" {
