@@ -102,3 +102,12 @@ func TestCompare(t *testing.T) {
 		t.Errorf("%v", ds)
 	}
 }
+
+func TestMonthOfAYearMonth(t *testing.T) {
+	if d := Date("2019-03"); d.Month() != 3 || d.Day() != 0 || d.Precision() != Month {
+		t.Errorf("parts of %s", d)
+	}
+	if d := Date("2019-1"); d.Month() != 0 {
+		t.Errorf("month of a short date: %d", d.Month())
+	}
+}
