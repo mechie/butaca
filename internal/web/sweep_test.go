@@ -51,7 +51,7 @@ func (l *routeList) HandleFunc(pattern string, _ func(http.ResponseWriter, *http
 }
 
 // values reads the IDs a route needs for one user.
-func (f *sweepFixture) values(t *testing.T, d *sql.DB, r sweepRoute, login string) map[string]string {
+func (f *sweepFixture) values(t testing.TB, d *sql.DB, r sweepRoute, login string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	if r.ids == "" {
@@ -95,7 +95,7 @@ func (f *sweepFixture) values(t *testing.T, d *sql.DB, r sweepRoute, login strin
 }
 
 // fill puts values into a pattern's path and a form.
-func fill(t *testing.T, pattern, form string, v map[string]string) (method, path, body string) {
+func fill(t testing.TB, pattern, form string, v map[string]string) (method, path, body string) {
 	t.Helper()
 	method, path, _ = strings.Cut(pattern, " ")
 	sub := func(s string) string {

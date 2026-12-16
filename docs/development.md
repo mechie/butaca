@@ -91,6 +91,15 @@ imported history from `internal/store/storetest`. Code only tests or the
 demo use lives in `_test.go` files or `*test` packages (`dbtest`,
 `storetest`, `anilisttest`, `i18ntest`), never in what `cmd/butaca` links.
 
+Large libraries are seeded in `internal/web/large_test.go`: the demo's
+first user gets thousands of entries more. `TestPagesStayIndexed` runs
+every page as the other user and fails on a statement that reads
+another user's rows, showing its plan; `knownScans` lists the few
+allowed, with why. `go test ./internal/web -run '^$' -bench LargeLibrary`
+times each page as the large library's owner, with the statements, the
+rows read without an index and SQLite's steps per request, which compare
+across machines; `-v` names each page's slowest statements.
+
 Browser tests live in `e2e/`, a separate module. They build the app, run
 it on scratch data, and tap through the core flows in headless Chrome at
 phone size. `make e2e` runs `e2e/getchrome.sh`, which fetches the pinned
