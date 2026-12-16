@@ -12,7 +12,13 @@ import (
 func (s *Store) SetBacklog(ctx context.Context, userID, id int64, on bool) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var key any
-		if on {
+		var already bool
+		err := tx.QueryRowContext(ctx, `SELECT in_backlog FROM library_entries WHERE id = ? AND user_id = ?`, id, userID).Scan(&already)
+		if err != nil {
+			return notFound(err)
+		}
+		// One already there keeps its place, and the others theirs.
+		if on && !already {
 			k, err := backlogKeyAtEnd(ctx, tx, userID)
 			if err != nil {
 				return err

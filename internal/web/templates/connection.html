@@ -15,7 +15,7 @@
         <p class="title">{{.Text}}</p>
         {{with .Details}}<div class="history-details">{{range .}}<p class="meta">{{.}}</p>{{end}}</div>{{end}}
       </div>
-      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}<form method="get" action="/settings/actions/{{pid .ID}}/undo"><input type="hidden" name="n" value="{{$.Data.Grow.Shown}}"><button class="small">{{t "history.undo"}}</button></form>{{end}}
+      {{with .Undone}}<span class="meta">{{t .}}</span>{{else}}{{if not .Refused}}<form method="get" action="/settings/actions/{{pid .ID}}/undo"><input type="hidden" name="n" value="{{$.Data.Grow.Shown}}"><button class="small">{{t "history.undo"}}</button></form>{{end}}{{end}}
     </div>
   </li>
   {{end}}

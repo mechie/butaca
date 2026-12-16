@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/rank"
 )
 
 // undoTables are the tables whose changes can be undone from an entry's
@@ -123,7 +125,14 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok {
 			return changed
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
+		// A restore goes back to when the row was trashed, which the
+		// trash's own undo checks for; an added row is trashed now.
+		at, args := nowSQL, []any{rowID}
+		if c.Op == "restore" {
+			at, _ = jsonValue("deleted_at")
+			args = []any{before.String, rowID}
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = coalesce(`+at+`, `+nowSQL+`), updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
 		return err
 	case soft && c.Op == "delete":
 		ok, err := matches(after.String, []string{"deleted_at"})
@@ -236,6 +245,13 @@ func (s *Store) LastChange(ctx context.Context, userID, entryID int64) (int64, e
 // first: everything one tap did, for its toast's Undo. Either all of them
 // are undone or none is.
 func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64) error {
+	return s.undoChanges(ctx, userID, entryID, from, to, true)
+}
+
+// undoChanges is UndoChanges; withRenumbered also undoes the renumbering
+// the entry's backlog moves made (renumbered), which UndoAction, visiting
+// every entry the action changed, undoes entry by entry.
+func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64, withRenumbered bool) error {
 	changes, err := s.history(ctx, userID, entryID, from, to, -1)
 	if err != nil {
 		return err
@@ -245,6 +261,14 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 		return ErrNotFound
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if withRenumbered {
+			others, err := renumbered(ctx, tx, userID, entryID, from, to)
+			if err != nil {
+				return err
+			}
+			changes = append(changes, others...)
+			slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
+		}
 		for _, c := range changes {
 			if err := undoChange(ctx, tx, c); err != nil {
 				return err
@@ -252,4 +276,175 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 		}
 		return nil
 	})
+}
+
+// renumbered lists the changes that renumbered the user's backlog for one
+// of the entry's moves from from to to: a move that runs out of room
+// between two keys gives the other entries fresh keys (placeKey,
+// rank.Spread) and then the entry its own between two of them, all in one
+// transaction, so their changes come just before the entry's. Undoing the
+// move alone would put the entry back among keys it was never placed
+// between. A toast's range starts after the entry's last change, so it
+// can span other taps, whose moves stay: the log doesn't say which
+// transaction wrote a change, so a renumbering is told by the backlog
+// around it (renumberedBy).
+func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64) ([]Change, error) {
+	cols, err := queryList(ctx, tx, scanOne[string], `SELECT name FROM pragma_table_info('library_entries')`)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryList(ctx, tx, func(r scanner) (keyChange, error) {
+		var l keyChange
+		var before, after string
+		err := r.Scan(&l.id, &l.row, &before, &after, &l.key)
+		fields := changedFields(before, after, cols)
+		l.keyOnly = slices.Equal(fields, []string{"backlog_rank"})
+		l.moves = slices.Contains(fields, "backlog_rank")
+		return l, err
+	}, `SELECT id, row_id, before, after, coalesce(after ->> 'backlog_rank', '') FROM change_log
+		WHERE id BETWEEN ? AND ? AND user_id = ? AND table_name = 'library_entries' AND op = 'update'
+		ORDER BY id`, from, to, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Change
+	for i, l := range rows {
+		if l.row != entryID || !l.moves {
+			continue
+		}
+		// The keys other entries got just before, in the same transaction
+		// if at all (one writer: its changes are contiguous).
+		first := i
+		for first > 0 && rows[first-1].keyOnly && rows[first-1].row != entryID && rows[first-1].id == rows[first].id-1 {
+			first--
+		}
+		run, err := renumberedBy(ctx, tx, userID, l, rows[first:i])
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range run {
+			out = append(out, Change{ID: r.id, Table: "library_entries", Op: "update"})
+		}
+	}
+	return out, nil
+}
+
+// keyChange is a logged update of an entry, for renumbered.
+type keyChange struct {
+	id, row int64
+	key     string // its new backlog key
+	keyOnly bool   // it changed the key alone
+	moves   bool   // it changed the key
+}
+
+// renumberedBy returns the tail of run (other entries' key changes just
+// before move) that renumbered the backlog for move, or none. The
+// backlog just before move must hold exactly rank.Spread's keys with the
+// moved entry placed among them; the run's changes must be the spread's,
+// in its order; and the backlog before them must be in the same order with
+// no room where the entry went, as placeKey renumbers only then. Entries
+// already holding their spread key aren't in the run: nothing changed.
+func renumberedBy(ctx context.Context, tx *sql.Tx, userID int64, move keyChange, run []keyChange) ([]keyChange, error) {
+	if len(run) == 0 {
+		return nil, nil
+	}
+	after, err := backlogAt(ctx, tx, userID, move.id, move.row)
+	if err != nil {
+		return nil, err
+	}
+	spread := rank.Spread(len(after))
+	to, ok := placedIn(spread, move.key)
+	if !ok || !slices.Equal(orderedKeys(after), spread) {
+		return nil, nil
+	}
+	place := map[int64]int{}
+	for i, x := range after {
+		place[x.id] = i
+	}
+	// The longest tail written in the spread's order, a place each. (Each
+	// change in it is then to its entry's spread key, which it holds by the
+	// move: another key would need a later change, out of that order.)
+	start := len(run)
+	for start > 0 {
+		i, ok := place[run[start-1].row]
+		if !ok || start < len(run) && i >= place[run[start].row] {
+			break
+		}
+		start--
+	}
+	for ; start < len(run); start++ {
+		before, err := backlogAt(ctx, tx, userID, run[start].id, move.row)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.EqualFunc(before, after, func(a, b ordered) bool { return a.id == b.id }) {
+			continue
+		}
+		lo, hi := "", ""
+		if to > 0 {
+			lo = before[to-1].key
+		}
+		if to < len(before) {
+			hi = before[to].key
+		}
+		if key, err := rank.Between(lo, hi); err != nil || len(key) > longKey {
+			// Putting the old keys back is right only on the backlog the
+			// move left: an entry placed among the new keys since would
+			// land elsewhere among the old ones.
+			now, err := backlogAt(ctx, tx, userID, math.MaxInt64, move.row)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Equal(now, after) {
+				return nil, invalid("undo", "error.undo_changed")
+			}
+			return run[start:], nil
+		}
+	}
+	return nil, nil
+}
+
+// backlogAt is the user's backlog as it was just before change at, in
+// order, without entry skip: each entry as the first change to it since
+// left it, or as it is.
+func backlogAt(ctx context.Context, tx *sql.Tx, userID, at, skip int64) ([]ordered, error) {
+	return queryList(ctx, tx, func(r scanner) (ordered, error) {
+		var x ordered
+		return x, r.Scan(&x.id, &x.key)
+	}, `WITH first AS (
+			SELECT row_id, min(id) AS id FROM change_log
+			WHERE user_id = ?1 AND table_name = 'library_entries' AND id >= ?2 GROUP BY row_id),
+		was AS (
+			SELECT e.id, iif(c.id IS NULL, json_object('in_backlog', e.in_backlog, 'deleted_at', e.deleted_at, 'backlog_rank', e.backlog_rank), c.before) AS row
+			FROM library_entries e LEFT JOIN first f ON f.row_id = e.id LEFT JOIN change_log c ON c.id = f.id
+			WHERE e.user_id = ?1 AND e.id != ?3)
+		SELECT id, row ->> 'backlog_rank' FROM was
+		WHERE row ->> 'in_backlog' = 1 AND row ->> 'deleted_at' IS NULL
+		ORDER BY row ->> 'backlog_rank', id`, userID, at, skip)
+}
+
+func orderedKeys(list []ordered) []string {
+	keys := make([]string, len(list))
+	for i, x := range list {
+		keys[i] = x.key
+	}
+	return keys
+}
+
+// placedIn says where a move places an entry among keys, as the index it
+// goes before: between two of them, or before or after them all.
+func placedIn(keys []string, key string) (int, bool) {
+	for i := range len(keys) + 1 {
+		lo, hi := "", ""
+		if i > 0 {
+			lo = keys[i-1]
+		}
+		if i < len(keys) {
+			hi = keys[i]
+		}
+		if k, err := rank.Between(lo, hi); err == nil && k == key {
+			return i, true
+		}
+	}
+	return 0, false
 }

@@ -119,10 +119,24 @@ write path can forget it, a stock `sqlite3` shell included.
 ### Undo goes through the change log (2026-10-27, 2026-11-12)
 - **One change of an entry's history** is undone, refused when those
   fields changed since; the entry's own add and delete are the Trash's.
-  An undo is logged, so it can be undone.
+  An undo is logged, so it can be undone. The history page leaves out the
+  Undo of a change a newer one in the same history rewrote, told from
+  the changes it already reads (no query per change). A pass a merge
+  moved has its later changes in the other entry's history, so its Undo
+  still shows there and is refused.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
-  history can undo, the toast can.
+  history can undo, the toast can. A backlog move that renumbered the
+  list puts the other entries' places back with it, and is refused once
+  the backlog changed since (an entry placed among the new keys would
+  land elsewhere among the old ones).
+- **A restore's undo trashes the row again as of when it was trashed**,
+  so that trash can still be undone after it.
+- **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
+  random taps on a library and compares the export with the one before,
+  checks the history offers Undo just where it would work, and that
+  every table logging an entry's changes is undone or listed in
+  `notUndone` with why.
 - **A rematch's moves are undone together** (the toast) or not at all:
   alone, one would leave the rest behind. A pass's season picked within
   the same show is the exception.
@@ -861,7 +875,9 @@ model are in `research/mcp.md`, "Writes".
   (contiguous, since SQLite has one writer). Entry history says which
   connection made a change; Settings lists a connection's actions, each
   with an Undo that reverses its range entry by entry and sends entries
-  it added to the Trash, all or nothing. Rejected: an actor column set by
+  it added to the Trash, all or nothing. An action changed since, even
+  by a change later undone, can't be undone: the user's latest call
+  stands, and its Undo isn't shown. Rejected: an actor column set by
   the triggers, which can't see the request; "undo everything since",
   whose conflicts with the user's later edits need UI of their own.
 - **Retries change nothing twice**: adding a work the library has

@@ -166,6 +166,22 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An action whose entry the user changed since can't be undone: no Undo.
+	var edited int64
+	changed, err := st.Record(t.Context(), u, 7, "add_work", func(ctx context.Context) (string, error) {
+		var err error
+		edited, err = st.AddEntry(ctx, u, store.NewEntry{Type: "movie", Title: "Glass Harbour", Backlog: true})
+		return "Glass Harbour", err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBacklog(t.Context(), u, edited, false); err != nil {
+		t.Fatal(err)
+	}
+	activity := c.get("/settings/connections/" + c.id(7))
+	contains(t, "an action that can be undone", activity, `action="/settings/actions/`+c.id(action)+`/undo"`)
+	lacks(t, "an action changed since", activity, `action="/settings/actions/`+c.id(changed)+`/undo"`)
 	if _, err := d.Exec(`UPDATE oauth_grants SET revoked_at = '2026-10-01T11:00:00Z', revoked_by = 'user' WHERE id = 7`); err != nil {
 		t.Fatal(err)
 	}

@@ -298,6 +298,9 @@ var features = []struct{ name, query string }{
 	{"news marked seen in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND after ->> 'news_seen_at' IS NOT NULL`},
 	{"a rematch in a history", `SELECT count(*) FROM change_log WHERE table_name = 'library_entries' AND op = 'update'
 		AND before ->> 'work_id' IS NOT after ->> 'work_id'`},
+	{"a change a later one rewrote, with no Undo in its history", `SELECT count(*) FROM change_log a JOIN change_log b ON b.table_name = a.table_name AND b.row_id = a.row_id AND b.id > a.id
+		WHERE a.table_name = 'passes' AND a.op = 'update' AND b.op = 'update'
+			AND a.before ->> 'score' IS NOT a.after ->> 'score' AND b.before ->> 'score' IS NOT b.after ->> 'score'`},
 	{"a history over several days", `SELECT count(DISTINCT substr(at, 1, 10)) - 1 FROM change_log`},
 	{"an entry in the Trash", `SELECT count(*) FROM library_entries WHERE deleted_at IS NOT NULL AND merged_into IS NULL`},
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
@@ -339,6 +342,8 @@ var features = []struct{ name, query string }{
 	{"a revoked assistant with activity", `SELECT count(*) FROM oauth_grants g WHERE revoked_at IS NOT NULL AND client_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_actions a WHERE a.grant_id = g.id)`},
 	{"an expired token", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND revoked_at IS NULL AND expires_at < '9999' AND julianday(expires_at) < julianday('now')`},
 	{"an assistant's action, and one undone", `SELECT count(*) = 2 FROM (SELECT DISTINCT undone_at IS NULL FROM agent_actions)`},
+	{"an assistant's action changed since, with no Undo", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id > a.last_change AND c.table_name = 'passes' AND c.op = 'update'
+		AND c.row_id IN (SELECT row_id FROM change_log r WHERE r.id BETWEEN a.first_change AND a.last_change AND r.table_name = 'passes' AND r.op = 'insert') WHERE a.undone_at IS NULL`},
 	{"an assistant's change in an entry's history", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change WHERE c.table_name = 'pass_people'`},
 	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},
 	{"a Steam game in the inbox matched, IGDB has no cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id IS NOT NULL AND cover_url = ''

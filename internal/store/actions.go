@@ -231,7 +231,8 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 				}
 			}
 			if slices.ContainsFunc(e.Changes, func(c Change) bool { return c.inRange }) {
-				if err := s.UndoChanges(ctx, userID, e.EntryID, a.First, a.Last); err != nil {
+				// Without the renumbering: those entries are in the list too.
+				if err := s.undoChanges(ctx, userID, e.EntryID, a.First, a.Last, false); err != nil {
 					return err
 				}
 			}
@@ -248,6 +249,13 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 	})
 }
 
+// UndoRefused says whether UndoAction would refuse the action for what
+// was done since (undoRefused), given its entries (ActionEntries): the
+// connection's page leaves its Undo out.
+func (s *Store) UndoRefused(ctx context.Context, userID int64, a Action, entries []ActionEntry) (bool, error) {
+	return undoRefused(ctx, s.q(ctx), userID, a, entries)
+}
+
 // undoRefused says whether undoing action a would undo something done
 // since: a row it added changed since (a pass's score, which would go
 // with it), or a row linked to it (a companion on a pass it added); a
@@ -256,7 +264,7 @@ func (s *Store) UndoAction(ctx context.Context, userID, id int64, by string) err
 // user's latest call stands); an entry it added merged into another
 // (its data lives on there) or, still live, edited since (laterEdits);
 // or an entry it trashed, restored and trashed again since.
-func undoRefused(ctx context.Context, tx *sql.Tx, userID int64, a Action, entries []ActionEntry) (bool, error) {
+func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entries []ActionEntry) (bool, error) {
 	var later int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log l WHERE l.id > :last AND l.user_id = :user AND (
 			(l.table_name NOT IN ('library_entries', 'works') AND EXISTS (SELECT 1 FROM change_log r
@@ -295,7 +303,7 @@ func undoRefused(ctx context.Context, tx *sql.Tx, userID int64, a Action, entrie
 // logged anything on it (a pass, a tag), changed its backlog, score or
 // notes, trashed or restored it, or another entry was merged into it. Reordering the backlog doesn't
 // count, nor matching its work.
-func laterEdits(ctx context.Context, tx *sql.Tx, userID, entryID, after int64) (bool, error) {
+func laterEdits(ctx context.Context, tx querier, userID, entryID, after int64) (bool, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM change_log WHERE id > :after AND user_id = :user
 		AND (entry_id = :entry AND (table_name NOT IN ('library_entries', 'works')
