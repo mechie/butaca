@@ -108,6 +108,13 @@ func TestHealth(t *testing.T) {
 	if v := toastValues(t, w); v.Get("m") != "toast.health_dismissed" || v.Get("t") != "Book One" || v.Get("e") != "" {
 		t.Errorf("dismiss toast %v", v)
 	}
+	// A long list stays as long as it had grown.
+	contains(t, "grown", c.get("/health?show=covers&n=60"), `name="n" value="60"`)
+	w = c.req(http.MethodPost, "/health/dismiss", form("check", "covers", "a", c.id(books[1]), "show", "covers", "n", "60"))
+	if loc := w.Header().Get("Location"); loc != "/health?n=60&show=covers" {
+		t.Errorf("dismissing from a grown list: %s", loc)
+	}
+	c.post("/health/restore", form("check", "covers", "a", c.id(books[1])))
 	// A pair, named either way round.
 	w = c.req(http.MethodPost, "/health/dismiss", form("check", "people", "a", c.id(zoe2), "b", c.id(zoe)))
 	if v := toastValues(t, w); w.Header().Get("Location") != "/health" || v.Get("t") != "Zoë and Zoe" {
@@ -136,17 +143,21 @@ func TestHealth(t *testing.T) {
 	if w := c.as(robin).req(http.MethodPost, "/health/dismiss", form("check", "covers", "a", c.id(books[1]))); w.Code != http.StatusNotFound {
 		t.Errorf("robin dismissing alex's: %d", w.Code)
 	}
-	if w := c.as(robin).req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]))); w.Code != http.StatusNotFound {
+	// Nothing of robin's to show again: back to the page, alex's untouched.
+	if w := c.as(robin).req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]))); w.Code != http.StatusSeeOther {
 		t.Errorf("robin showing alex's: %d", w.Code)
 	}
+	contains(t, "robin showing alex's", c.get("/health"), `Dismissed <span class="n">2</span>`)
 
 	// Shown again.
 	w = c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]), "dismissed", "1"))
 	if v := toastValues(t, w); w.Header().Get("Location") != "/health?dismissed=1" || v.Get("m") != "toast.health_restored" || v.Get("t") != "Book One" {
 		t.Errorf("restore: %s %v", w.Header().Get("Location"), v)
 	}
-	if w := c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]))); w.Code != http.StatusNotFound {
-		t.Errorf("restoring twice: %d", w.Code)
+	// Pressed twice, or from another tab: the page, with nothing to say.
+	w = c.req(http.MethodPost, "/health/restore", form("check", "covers", "a", c.id(books[0]), "dismissed", "1"))
+	if v := toastValues(t, w); w.Header().Get("Location") != "/health?dismissed=1" || v.Get("m") != "" {
+		t.Errorf("restoring twice: %d %s %v", w.Code, w.Header().Get("Location"), v)
 	}
 	contains(t, "shown again", c.get("/health"), `href="/entries/`+c.id(books[0])+`/edit"`, `Dismissed <span class="n">1</span>`)
 	// Shown again once it's no longer a problem: back, with nothing to say.

@@ -751,7 +751,7 @@ and the user would want it fixed:
   under Dates while its entry shows under Covers, and dismissing one
   leaves the other. The dismissal keeps the values that made it a
   problem, so it comes back when they change (a new year, a renamed
-  person). Dismissed lists them, with Show again; that's the undo, as
+  person); a missing cover has none. Dismissed lists them, with Show again; that's the undo, as
   the toast's Undo belongs to an entry's history and these aren't in it.
 
 ### Stats is the year in review (2026-11-12)

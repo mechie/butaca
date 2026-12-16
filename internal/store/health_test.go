@@ -432,6 +432,25 @@ func TestHealthDismissals(t *testing.T) {
 	if list, n, err := s.LikelySamePeople(ctx, u, true, Window{}); err != nil || len(list) != 1 || n != (HealthCount{Dismissed: 1}) {
 		t.Errorf("people dismissed %v, %+v, %v", list, n, err)
 	}
+	// Alike through an alias: when the alias that links them changes,
+	// though their names don't, they're listed again.
+	sam, sammy := must[int64](t)(s.AddPerson(ctx, u, "Sam")), must[int64](t)(s.AddPerson(ctx, u, "Sammy"))
+	check(t, s.UpdatePerson(ctx, u, sam, "Sam", "", []string{"Sammy"}))
+	must[[]string](t)(s.DismissHealth(ctx, u, today, HealthPeople, sam, sammy))
+	people := func() HealthCount {
+		t.Helper()
+		_, n, err := s.LikelySamePeople(ctx, u, false, Window{})
+		check(t, err)
+		return n
+	}
+	if n := people(); n != (HealthCount{Dismissed: 2}) {
+		t.Errorf("alias pair dismissed %+v", n)
+	}
+	check(t, s.UpdatePerson(ctx, u, sam, "Sam", "", nil))
+	check(t, s.UpdatePerson(ctx, u, sammy, "Sammy", "", []string{"Sam"}))
+	if n := people(); n != (HealthCount{Open: 1, Dismissed: 1}) {
+		t.Errorf("alias moved %+v", n)
+	}
 
 	// No problem there, the wrong shape or another user's: not found.
 	for name, call := range map[string]func() error{

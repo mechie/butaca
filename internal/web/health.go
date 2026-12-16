@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -171,6 +172,12 @@ func (s *server) healthDismiss(w http.ResponseWriter, r *http.Request) {
 func (s *server) healthRestore(w http.ResponseWriter, r *http.Request) {
 	check, a, b := r.PostForm.Get("check"), s.formID(r.PostForm, "a"), s.formID(r.PostForm, "b")
 	about, err := s.store.RestoreHealth(r.Context(), userID(r), fuzzy.DayOf(s.today(r)), check, a, b)
+	if errors.Is(err, store.ErrNotFound) {
+		// Shown again already (pressed twice, or from another tab): the
+		// page as it is.
+		s.healthBack(w, r)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -187,11 +194,8 @@ func (s *server) healthBack(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(store.HealthChecks, show) {
 		show = ""
 	}
-	u := "/health"
-	if q := healthQuery(show, r.PostForm.Get("dismissed") == "1"); len(q) > 0 {
-		u += "?" + q.Encode()
-	}
-	seeOther(w, r, u)
+	// As far as the list had grown, too.
+	seeOther(w, r, s.growURL("/health", healthQuery(show, r.PostForm.Get("dismissed") == "1"), r.PostForm))
 }
 
 // healthEntryOf is e with the provider its work comes from.

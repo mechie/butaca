@@ -113,6 +113,7 @@ Title, Data (the page's) */}}
       {{- with .B}}<input type="hidden" name="b" value="{{pid .}}">{{end}}
       {{- with $d.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
       {{- if $d.Dismissed}}<input type="hidden" name="dismissed" value="1">{{end}}
+      {{- if $d.Show}}<input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
       <button>{{if $d.Dismissed}}{{t "health.restore"}}{{else}}{{t "health.dismiss"}}{{end}}</button>
     </form>
   </div>
