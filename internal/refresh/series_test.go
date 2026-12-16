@@ -74,11 +74,17 @@ func TestSeriesSync(t *testing.T) {
 	for _, at := range refreshes {
 		times = append(times, at)
 	}
+	if times[0] == times[1] {
+		t.Errorf("member fetches all at %v", times[0])
+	}
 	if first, second := now.Format(tsFormat), now.Add(memberGap).Format(tsFormat); !(times[0] == first && times[1] == second || times[1] == first && times[0] == second) {
 		t.Errorf("member fetches at %v", times)
 	}
 	if err := r.AfterAdd(ctx, "hardcover", "book", a.WorkID); err != nil {
 		t.Fatal(err)
+	}
+	if got, _ := queryJobs(d, KindSeries); len(got) != 1 {
+		t.Errorf("a series already read, queued again: %v", got)
 	}
 	if _, err := d.Exec(`DELETE FROM jobs`); err != nil {
 		t.Fatal(err)
