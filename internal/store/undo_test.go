@@ -433,6 +433,42 @@ func TestUndoBacklogMoveAfterSpreadLikeMove(t *testing.T) {
 	}
 }
 
+// Another entry's earlier move that left the others as a spread, from a
+// place no key fits after, isn't taken for a renumbering: the backlog
+// before it was in another order.
+func TestUndoBacklogMoveAfterMoveIntoSpread(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+	}
+	x, y, z, m := ids[0], ids[1], ids[2], ids[3]
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	spread := rank.Spread(3)
+	last := strings.Repeat("z", longKey+1)
+	for id, key := range map[int64]string{m: "0", x: spread[0], z: spread[2], y: last} {
+		check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(id, 10)))
+	}
+	from := must[int64](t)(s.LastChange(ctx, u, m)) + 1
+	// Tin Harbor from the bottom to between the other two, landing on the
+	// middle key of a spread of three.
+	check(t, s.PlaceBacklog(ctx, u, y, z))
+	if got := must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries WHERE id = ?`, y)); !slices.Equal(got, spread[1:2]) {
+		t.Fatalf("Tin Harbor's key %v, want %v", got, spread[1:2])
+	}
+	want := order()
+	check(t, s.MoveBacklog(ctx, u, m, "", MoveBottom))
+	to := must[int64](t)(s.LastChange(ctx, u, m))
+
+	check(t, s.UndoChanges(ctx, u, m, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+}
+
 // A renumbering that left some keys as they were (already where the
 // spread put them, so not logged) is still undone with its move.
 func TestUndoBacklogMoveThatRenumberedPartly(t *testing.T) {
