@@ -91,9 +91,10 @@ func TestHomeAndTabs(t *testing.T) {
 		t.Fatalf("browser problems on plain pages: %v", p)
 	}
 
-	// The watcher does catch a CSP violation: an inline script is refused.
-	step(s, "inject inline script", chromedp.Evaluate[bool](
-		`document.head.appendChild(Object.assign(document.createElement("script"), {textContent: "1"})), true`))
+	// The watcher does catch a CSP violation: an inline style is refused.
+	// (An inline script would be refused by Trusted Types first.)
+	step(s, "inject inline style", chromedp.Evaluate[bool](
+		`document.body.setAttribute("style", "outline: 1px solid"), true`))
 	s.eventually("the CSP violation to be reported", func(context.Context) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()

@@ -128,7 +128,7 @@
         x.type = "button";
         x.className = "x";
         x.setAttribute("aria-label", list.dataset.remove.replace("{}", c.name));
-        x.innerHTML = icon(paths.close);
+        x.appendChild(icon(paths.close));
         x.addEventListener("click", function () {
           chosen.splice(i, 1);
           drawChips();
@@ -201,7 +201,7 @@
         el.className = o.isNew ? "make" : "";
         if (o.isNew) el.dataset.hook = "make";
         if (o.isNew) {
-          el.innerHTML = icon(paths.plus);
+          el.appendChild(icon(paths.plus));
           el.appendChild(document.createTextNode(list.dataset.add.replace("{}", o.label)));
         } else {
           var who = document.createElement("span");

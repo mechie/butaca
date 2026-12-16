@@ -10,6 +10,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	imagepng "image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -477,7 +478,13 @@ func TestJPEGEstimateMatchesDecode(t *testing.T) {
 		rgb := append(body[:eoi:eoi], "\xff\xe0\x00\x07JFXX\x00\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00\xff\xd9"...)
 		for name, body := range map[string][]byte{filepath.Base(p): body, filepath.Base(p) + " as RGB": rgb} {
 			need := decodedBytes(cfg, "jpeg", body)
-			used := totalAlloc(func() { _, _ = jpeg16.Decode(bytes.NewReader(body)) })
+			// The least of three decodes: a first one, and a garbage
+			// collection or coverage counters landing in one, allocate
+			// what the image doesn't.
+			used := uint64(math.MaxUint64)
+			for range 3 {
+				used = min(used, totalAlloc(func() { _, _ = jpeg16.Decode(bytes.NewReader(body)) }))
+			}
 			if int64(used) > need+slack {
 				t.Errorf("%s: estimated %d bytes, decoding allocated %d", name, need, used)
 			}

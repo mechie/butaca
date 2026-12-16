@@ -74,27 +74,8 @@ type handler struct {
 }
 
 func Handler(cfg Config) http.Handler {
-	if cfg.Limits == (Limits{}) {
-		cfg.Limits = DefaultLimits
-	}
-	if cfg.Now == nil {
-		cfg.Now = time.Now
-	}
-	if cfg.Timeout == 0 {
-		cfg.Timeout = 10 * time.Second
-	}
-	l := cfg.Limits
-	h := &handler{
-		Config:     cfg,
-		perGrant:   newLimiter(l.PerGrant, time.Minute, cfg.Now),
-		perUser:    newLimiter(l.PerUser, time.Minute, cfg.Now),
-		token:      newLimiter(l.Token, time.Minute, cfg.Now),
-		register:   newLimiter(l.Register, time.Hour, cfg.Now),
-		failedAuth: newLimiter(l.FailedAuth, time.Minute, cfg.Now),
-		slots:      newSlots(l.UserConcurrency, l.Concurrency),
-		origin:     cfg.OAuth.Issuer(),
-	}
-	o := cfg.OAuth
+	h := newHandler(cfg)
+	o := h.OAuth
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", o.HandleResourceMetadata)
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", o.HandleResourceMetadata)
@@ -106,7 +87,31 @@ func Handler(cfg Config) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 	})
-	return logRequests(cfg.Log, headers(mux))
+	return logRequests(h.Log, headers(mux))
+}
+
+// newHandler fills in cfg's defaults and makes the limiters.
+func newHandler(cfg Config) *handler {
+	if cfg.Limits == (Limits{}) {
+		cfg.Limits = DefaultLimits
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 10 * time.Second
+	}
+	l := cfg.Limits
+	return &handler{
+		Config:     cfg,
+		perGrant:   newLimiter(l.PerGrant, time.Minute, cfg.Now),
+		perUser:    newLimiter(l.PerUser, time.Minute, cfg.Now),
+		token:      newLimiter(l.Token, time.Minute, cfg.Now),
+		register:   newLimiter(l.Register, time.Hour, cfg.Now),
+		failedAuth: newLimiter(l.FailedAuth, time.Minute, cfg.Now),
+		slots:      newSlots(l.UserConcurrency, l.Concurrency),
+		origin:     cfg.OAuth.Issuer(),
+	}
 }
 
 // limited runs next while the shared bucket has room, else answers 429.
