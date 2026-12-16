@@ -31,7 +31,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		Type, Pos, EntryID, Title, Status, Ongoing, Score, Finished, Plays string
 	}
 	rows, err := scan[row](ctx, l.DB, `
-		WITH y AS (SELECT DISTINCT entry_id FROM v_entry_years WHERE year = ?1),
+		WITH y AS (SELECT DISTINCT entry_id FROM v_entry_years WHERE user_id = ?2 AND year = ?1),
 		ranked AS (
 		  SELECT r.entry_id, row_number() OVER (PARTITION BY l.type ORDER BY r.rank, r.entry_id) AS pos
 		  FROM year_ranks r JOIN v_library l ON l.entry_id = r.entry_id

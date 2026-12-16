@@ -188,7 +188,7 @@ func (s *Store) RepeatShare(ctx context.Context, userID int64, year int) (Repeat
 	x := RepeatShare{Year: year}
 	err := s.q(ctx).QueryRowContext(ctx, `WITH `+repeatPasses+`
 		SELECT count(*), coalesce(sum(rep), 0) FROM rp
-		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
+		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE user_id = ?1 AND year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
 	return x, err
 }
 
@@ -212,8 +212,8 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	}
 	args = append(args, userID)
 	if year != 0 {
-		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`
-		args = append(args, year)
+		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year = ?)`
+		args = append(args, userID, year)
 	}
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (Coverage, error) {
 		var c Coverage
