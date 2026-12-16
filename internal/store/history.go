@@ -74,6 +74,9 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 		row           int64
 		before, after string
 	}
+	// The + keeps the ID range off the rowid: walking the range reads
+	// every user's changes, the indexes on entry and row read the
+	// entry's.
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (logged, error) {
 		var l logged
 		var before, after sql.NullString
@@ -91,7 +94,7 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
+		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
 			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
