@@ -220,7 +220,8 @@ func (l *Library) Tools() []Tool {
 			Title: "A year in review",
 			Description: "What was consumed in a year: counts, status and average score per type, then each entry with its status, its score in that year " +
 				"(the mean of that year's scored passes, per season for shows), finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked). " +
-				"Also the time spent on films and shows finished that year: each done pass's runtime (a season's aired episodes, rewatches again).",
+				"Also the time spent on films and shows finished that year: each done pass's runtime (a season's aired episodes, rewatches again), " +
+				"and the pages of books finished that year where the page count is known (rereads again).",
 			InputSchema: object(map[string]any{
 				"year": map[string]any{"type": "integer"},
 				"type": typeProp,

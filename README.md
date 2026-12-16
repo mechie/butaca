@@ -41,6 +41,9 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
   game activity is synced daily from your Steam library, and an export
   can be imported into a brand-new library (on this server or another).
+- **Stats**: a review of each year (what you finished by type and by month, the best of it,
+  who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
+  and of all time.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
@@ -56,7 +59,6 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - more Catalan metadata
 - logging while offline
 - additional providers
-- better stats
 
 ## Human-facing Documentation
 

@@ -20,6 +20,20 @@
   </ul>
 </section>
 
+{{$m := $d.MonthCounts}}
+{{if or $m.Dated $m.Undated}}
+<section id="months">
+  <h2>{{t "stats.months"}}</h2>
+  {{- if $m.Dated}}
+  {{template "stat_months" (dict "Columns" $d.Months "Label" (t "stats.months"))}}
+  <p class="meta" data-hook="busiest">{{tn "stats.busiest" (index $m.Totals (sub $d.Busiest 1)) (t (printf "month.long.%d" $d.Busiest))}}</p>
+  {{- end}}
+  {{- with $m.Undated}}
+  <p class="meta" data-hook="undated">{{if $m.Dated}}{{tn "stats.undated" . $y}}{{else}}{{tn "stats.undated_only" . $y}}{{end}}</p>
+  {{- end}}
+</section>
+{{end}}
+
 <section id="best">
   <h2>{{t "stats.best_of" $y}}</h2>
   {{- if $d.HasTop}}{{template "stat_covers" (dict "Top" $d.Top "Ranks" $d.Ranks)}}
@@ -57,14 +71,27 @@
 
 <section id="scores">
   <h2>{{t "stats.scores"}}</h2>
-  {{- if $d.Finished}}
   {{- $rate := ""}}{{if lt $d.Scored $d.Finished}}{{$rate = printf "/rate?year=%d" $y}}{{end}}
+  {{- if $d.Finished}}
   {{template "stat_progress" (dict "Text" (t "stats.scored_year" $d.Scored $d.Finished) "N" $d.Scored "Max" $d.Finished "URL" $rate "Action" (t "stats.score_rest"))}}
+  {{- end}}
+  {{- /* A score on something still under way shows with nothing finished. */}}
+  {{- if or $d.Finished $d.SpreadN}}
   <h3>{{t "stats.spread"}}</h3>
   {{- if ge $d.SpreadN $d.MinSpread}}
   {{template "stat_spread" (dict "Columns" $d.Spread "Label" (t "stats.spread") "Year" $y)}}
   {{- else}}
   {{template "stat_not_enough" (dict "Text" (t "stats.not_enough" $d.MinSpread $d.SpreadN) "URL" $rate "Action" (t "stats.rate_now"))}}
+  {{- end}}
+  {{- with $d.TypeScores}}
+  <h3>{{t "stats.by_type"}}</h3>
+  <ul class="bars" data-hook="type-scores">
+    {{- range .}}
+    {{- /* No all-time average from no scores (they were just deleted). */}}
+    {{- $meta := t "stats.type_scored" .N}}{{if .AllTimeN}}{{$meta = t "stats.type_score" .N (num .AllTime)}}{{end}}
+    {{template "stat_bar" (dict "Label" (t (printf "stats.type.%s" .Type)) "Value" (num .Average) "Meta" $meta "N" .Bar "Max" 100 "Track" 100 "Class" (printf "t-%s" .Type))}}
+    {{- end}}
+  </ul>
   {{- end}}
   {{- else}}
   <p class="muted">{{t "stats.coverage_empty"}}</p>
@@ -72,7 +99,8 @@
 </section>
 
 {{$w := $d.Watched}}
-{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes}}
+{{$pg := $d.Pages}}
+{{if or $d.Games.Plays $d.Share.Repeats $w.Minutes $w.Episodes $pg.Pages $pg.Listened $d.Streak.Weeks}}
 <section id="numbers">
   <h2>{{t "stats.numbers"}}</h2>
   <ul class="tiles">
@@ -82,6 +110,19 @@
     {{- with $w.Episodes}}
     {{template "stat_tile" (dict "Value" . "Label" (t "stats.tile.episodes"))}}
     {{- end}}
+    {{- if $pg.Pages}}
+    {{- $from := ""}}{{if lt $pg.Counted $pg.Books}}{{$from = t "stats.pages_from" $pg.Counted $pg.Books}}{{end}}
+    {{template "stat_tile" (dict "Value" $pg.Pages "Label" (t "stats.tile.pages") "Meta" $from)}}
+    {{- end}}
+    {{- if $pg.Listened}}
+    {{- $from := ""}}{{if lt $pg.Timed $pg.Audiobooks}}{{$from = t "stats.listened_from" $pg.Timed $pg.Audiobooks}}{{end}}
+    {{template "stat_tile" (dict "Value" (hours $pg.Listened) "Label" (t "stats.tile.listened") "Meta" $from)}}
+    {{- end}}
+    {{- with $d.Streak}}{{if .Weeks}}
+    {{- $from := t (printf "month.of.%d" .FromM)}}
+    {{- $span := t "stats.streak_span" $from .FromD (t (printf "month.of.%d" .ToM)) .ToD}}{{if .Going}}{{$span = t "stats.streak_going" $from .FromD}}{{end}}
+    {{template "stat_tile" (dict "Value" (tn "stats.weeks" .Weeks) "Label" (t "stats.tile.streak") "Meta" $span "Class" "words")}}
+    {{- end}}{{end}}
     {{- if $d.Games.Plays}}
     {{template "stat_tile" (dict "Value" $d.Games.Plays "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}
     {{- if $d.Decided}}
@@ -160,6 +201,23 @@ score, then count. dict: Columns, Label, Year (0 = ever) */}}
   {{- else}}
   <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>
   {{- end}}
+  {{- end}}
+  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
+</svg>
+{{end}}
+
+{{/* What was finished each month, a column per month stacked by type
+from the baseline up, with its total over it; read out as month and
+count. dict: Columns (monthColumn), Label */}}
+{{define "stat_months"}}
+<svg class="columns months" viewBox="0 0 300 120" role="img" aria-label="{{.Label}}: {{range $i, $c := .Columns}}{{if $i}}, {{end}}{{t (printf "month.long.%d" .Month)}} {{.Total}}{{end}}">
+  {{- range .Columns}}{{$c := .}}
+  {{- range $i, $s := .Segments}}
+  <rect class="t-{{.Type}}" x="{{fixed $c.X}}" y="{{fixed .Y}}" width="20" height="{{fixed .H}}"/>
+  {{- if $i}}<line class="gap" x1="{{fixed $c.X}}" x2="{{fixed $c.X2}}" y1="{{fixed .Bottom}}" y2="{{fixed .Bottom}}"/>{{end}}
+  {{- end}}
+  {{- if .Total}}<text class="value" x="{{fixed .X}}" dx="10" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.Total}}</text>{{end}}
+  <text class="axis" x="{{fixed .X}}" dx="10" y="116" text-anchor="middle">{{t (printf "month.initial.%d" .Month)}}</text>
   {{- end}}
   <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
 </svg>
