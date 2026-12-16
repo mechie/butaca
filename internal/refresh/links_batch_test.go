@@ -54,12 +54,11 @@ func TestLinksBatches(t *testing.T) {
 		seasons int
 		typ     string
 		want    []int // IDs in each query
-		partial bool  // the run may stop with works left for the next
 	}{
-		{"as many IDs as fit", wikidata.MaxBatch / 2, 1, "show", []int{wikidata.MaxBatch}, false},
-		{"more IDs than fit", 60, 3, "show", []int{wikidata.MaxBatch}, true},
-		{"as many works as fit", linksWorks + 1, 0, "movie", []int{linksWorks, 1}, false},
-		{"a work with more IDs than fit", 1, wikidata.MaxBatch + 10, "show", []int{wikidata.MaxBatch}, false},
+		{"as many IDs as fit", wikidata.MaxBatch / 2, 1, "show", []int{wikidata.MaxBatch}},
+		{"more IDs than fit", 60, 3, "show", []int{wikidata.MaxBatch, 40}},
+		{"as many works as fit", linksWorks + 1, 0, "movie", []int{linksWorks, 1}},
+		{"a work with more IDs than fit", 1, wikidata.MaxBatch + 10, "show", []int{wikidata.MaxBatch}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -71,14 +70,11 @@ func TestLinksBatches(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := idsAsked(*queries)
-			if c.partial {
-				got = got[:1]
-			}
 			if !equalInts(got, c.want) {
 				t.Errorf("IDs per query %v, want %v", got, c.want)
 			}
 			var unasked int
-			if err := d.QueryRow(`SELECT count(*) FROM works WHERE parent_id IS NULL AND links_at IS NULL`).Scan(&unasked); err != nil || (unasked != 0 && !c.partial) {
+			if err := d.QueryRow(`SELECT count(*) FROM works WHERE parent_id IS NULL AND links_at IS NULL`).Scan(&unasked); err != nil || unasked != 0 {
 				t.Errorf("%d works not asked after (%v)", unasked, err)
 			}
 		})

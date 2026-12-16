@@ -42,6 +42,7 @@ func (r *Refresher) links(ctx context.Context, _ json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		fetched := len(works)
 		var ids []string
 		for i, w := range works {
 			if len(ids)+len(w.AniList) > wikidata.MaxBatch {
@@ -58,6 +59,7 @@ func (r *Refresher) links(ctx context.Context, _ json.RawMessage) error {
 		if len(works) == 0 {
 			return nil
 		}
+		more := fetched == linksWorks || len(works) < fetched
 		found, err := r.Wikidata.Anime(ctx, ids)
 		if err != nil {
 			return err
@@ -73,7 +75,7 @@ func (r *Refresher) links(ctx context.Context, _ json.RawMessage) error {
 			}
 		}
 		r.Log.Info("wikidata: linked anime", "works", len(works), "with_links", linked)
-		if len(works) < linksWorks {
+		if !more {
 			return nil
 		}
 	}
