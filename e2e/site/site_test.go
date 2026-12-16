@@ -64,7 +64,9 @@ func browser(t *testing.T) context.Context {
 	if os.Getenv("CI") != "" || os.Getenv("BUTACA_E2E_NO_SANDBOX") == "1" {
 		opts = append(opts, chromedp.NoSandbox)
 	}
-	actx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)
+	// Not t.Context(): it ends before cleanups run, and reportViolations'
+	// cleanup still talks to the browser. The cleanups below close it.
+	actx, cancel := chromedp.NewExecAllocator(context.WithoutCancel(t.Context()), opts...)
 	t.Cleanup(cancel)
 	actx, cancel = context.WithTimeout(actx, 4*time.Minute)
 	t.Cleanup(cancel)
@@ -108,6 +110,8 @@ func reportViolations(t *testing.T, ctx context.Context) {
 	t.Cleanup(func() {
 		if ctx.Err() == nil {
 			run(t, ctx, "deliver the last CSP violations", chromedp.Evaluate[int]("0"))
+		} else {
+			t.Errorf("the last CSP violations weren't delivered: %v", ctx.Err())
 		}
 		mu.Lock()
 		defer mu.Unlock()

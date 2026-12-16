@@ -29,7 +29,7 @@ var (
 // options object.
 var (
 	loads     = regexp.MustCompile(`\b(serviceWorker\.register|Worker|SharedWorker|importScripts)\s*\(\s*`)
-	scriptURL = regexp.MustCompile(`^pages\.createScriptURL\("[^"]*"\)\s*(\)|,\s*\{)`)
+	scriptURL = regexp.MustCompile(`^pages\.createScriptURL\("[^"]*"\)\s*(,\s*\{[^{}]*\}\s*)?\)`)
 )
 
 // Where a script gives a name a value: a function declaration, or an
@@ -232,6 +232,7 @@ func TestScriptSinks(t *testing.T) {
 		`importScripts(pages.createScriptURL("/sw.js"), "/extra.js");`,
 		`new Worker(pages.createScriptURL(u));`,
 		`navigator.serviceWorker.register(pages.createScriptURL("/sw.js")); importScripts("/a.js");`,
+		`importScripts(pages.createScriptURL("/sw.js"), {}, "/extra.js");`,
 	} {
 		if badLoads(line) == nil {
 			t.Errorf("%q passes", line)
