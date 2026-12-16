@@ -820,6 +820,8 @@ var en = map[string]string{
 	"oauth.allow":             "Allow",
 	"oauth.deny":              "Deny",
 	"oauth.already_allowed":   "You already allowed this connection. It's in Settings.",
+	"oauth.expired":           "This connection request has expired. Start connecting again from your assistant.",
+	"oauth.already_denied":    "You denied this connection. To connect after all, start again from your assistant.",
 	"oauth.bad_request":       "This connection request isn't valid: the client isn't registered here, or the link was changed. Start connecting again from your assistant.",
 	"oauth.settings":          "Assistant connections",
 	"oauth.settings_hint":     "To use your library from an AI assistant, add this URL to it as a remote MCP server (often called a custom connector).",

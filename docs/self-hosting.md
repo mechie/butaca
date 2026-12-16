@@ -35,6 +35,8 @@ The main variables:
 | `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
 | `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
+| `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this. `0` turns that check off. |
+| `BUTACA_HEALTH_MIN_FREE_MB` | `256` | The health check fails when the data or backup folder's disk has less free than this, or than twice the database. `0` turns that check off. |
 | `TZ` | UTC | Time zone for snapshot names, the snapshot schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` |  | An email address to put in the User-Agent sent to providers. Open Library allows more requests with one. |
 | `TMDB_READ_ACCESS_TOKEN` |  | TMDB v4 read access token. Enables movie and show search via TMDB. |
@@ -175,6 +177,41 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.
+
+### The health check
+
+The snapshot job and the job queue only log their failures, so the
+image's healthcheck (`butaca healthcheck`, which calls `/healthz`) marks
+the container unhealthy when any of these is true:
+
+- **database:** the database doesn't answer.
+- **backups:** the newest snapshot is older than
+  `BUTACA_HEALTH_BACKUP_HOURS` (36 by default: one missed night shows the
+  next afternoon; at most 8760), there is none, or the backup folder
+  can't be read. For an hour after Butaca starts this check passes, so
+  the startup snapshot has time to finish; after that a restart doesn't
+  hide an old snapshot.
+- **disk:** the data or backup folder's disk has less free than
+  `BUTACA_HEALTH_MIN_FREE_MB`, or than twice the database: room for a
+  snapshot and for SQLite's write-ahead log. The covers mirrored into
+  the backup folder aren't counted in that.
+- **jobs:** the job runner hasn't finished a job, or a look for one, in
+  an hour: it's stuck in a job or stopped. A long wait on a provider's
+  rate limit or retry-after inside one job can trip it too, and it
+  clears once the job ends.
+
+`/healthz` answers `ok`, or 503 and the names of what fails
+(`unhealthy: backups, disk`); anyone on the tailnet can call it, so the
+reasons, with paths and sizes, go to the log, once when a check starts
+failing and once when it passes again. The other checks are looked at
+at most every 30 seconds, one look at a time; a check that hangs (a
+stalled network mount, say) counts as failing until it returns. `docker ps` shows the state, and `docker
+inspect --format '{{json .State.Health}}' butaca` shows which checks fail.
+
+Docker doesn't restart an unhealthy container, and a restart wouldn't
+fix any of these. Don't hand the check to an auto-restart tool (or run
+Butaca under Swarm, which replaces unhealthy containers); point a
+monitor or notifier at the health state instead.
 
 ### Restore drill
 

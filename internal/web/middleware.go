@@ -72,8 +72,18 @@ func decodeHeader(v string) string {
 }
 
 // contentSecurityPolicy allows only same-origin resources: no inline
-// scripts or styles, no framing, forms post back to the app only.
-const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+// scripts or styles, no framing either way, forms post back to the app
+// only. Trusted Types keep HTML text out of the DOM: the scripts build
+// elements, and the one policy, "butaca" (app.js), passes on the pages
+// the server sends.
+const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; " +
+	"require-trusted-types-for 'script'; trusted-types butaca"
+
+// cspFormAction is contentSecurityPolicy with forms also allowed to end
+// up at origin.
+func cspFormAction(origin string) string {
+	return strings.Replace(contentSecurityPolicy, "form-action 'self'", "form-action 'self' "+origin, 1)
+}
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -162,7 +162,10 @@ func healthcheck(ctx context.Context, cfg config) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthz: %s", resp.Status)
+		// The body names the failing checks; Docker keeps it in the
+		// container's health log. Why they fail is in the app's log.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("healthz: %s: %s (the app's log says why)", resp.Status, strings.TrimSpace(string(body)))
 	}
 	return nil
 }

@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,5 +88,75 @@ func TestActivityGrows(t *testing.T) {
 	contains(t, "confirming Undo", c.get(undo+"?n=4"), `name="n" value="4"`, `href="`+page+`?n=4" data-leave`)
 	if loc := c.post(undo, form("n", "4")); loc != page+"?n=4" {
 		t.Errorf("after undoing: %s", loc)
+	}
+}
+
+func TestBacklogGrows(t *testing.T) {
+	t.Parallel()
+	c := newApp(t, dbtest.Migrated(t), func(c *Config) { c.ListBatch = 2 })
+	var ids []string
+	for _, title := range []string{"Ash Garden", "Brine Tower", "Copper Kite"} {
+		ids = append(ids, c.post("/add", form("type", "book", "title", title, "then", "backlog")))
+	}
+	a, b, k := ids[0], ids[1], ids[2]
+	order := func() string {
+		return strings.Join(regexp.MustCompile(`(Ash Garden|Brine Tower|Copper Kite)</a>`).FindAllString(c.get("/backlog?n=4"), -1), ",")
+	}
+
+	first := c.get("/backlog?type=book")
+	contains(t, "first batch", first, `id="backlog-rows"`, "Ash Garden", "Brine Tower",
+		`href="/backlog?n=4&amp;type=book" data-grow="2"`, `<input type="hidden" name="n" value="2">`)
+	lacks(t, "first batch", first, "Copper Kite")
+	contains(t, "all types", c.get("/backlog"), `href="/backlog?n=4" data-grow="2"`)
+	rest := c.get("/backlog?type=book&n=4&from=2")
+	contains(t, "next batch", rest, `<span class="rank">3</span>`, "Copper Kite", `<input type="hidden" name="n" value="4">`)
+	lacks(t, "next batch", rest, "Ash Garden", `data-hook="grow"`, " disabled")
+
+	// The last row loaded, moved down, comes back loaded and in view.
+	through := "/backlog?n=3&type=book#row-" + strings.TrimPrefix(b, "/entries/")
+	contains(t, "last row loaded", first, `<input type="hidden" name="back" value="`+strings.ReplaceAll(through, "&", "&amp;")+`">`,
+		`id="row-`+strings.TrimPrefix(b, "/entries/")+`"`)
+	if loc := c.post(b+"/move", form("move", "down", "back", through, "n", "2")); loc != "/backlog?n=3&type=book#row-"+strings.TrimPrefix(b, "/entries/") {
+		t.Errorf("moved below the rows shown: back to %s", loc)
+	}
+	c.post(b+"/move", form("move", "up", "back", "/backlog?type=book", "n", "2"))
+	// Its forms come back to as many rows as were shown.
+	if loc := c.post(k+"/move", form("move", "up", "back", "/backlog?type=book", "n", "4")); loc != "/backlog?n=4&type=book" {
+		t.Errorf("moved: back to %s", loc)
+	}
+	if loc := c.post(k+"/move", form("move", "down", "back", "/backlog", "n", "2")); loc != "/backlog" {
+		t.Errorf("moved in the first batch: back to %s", loc)
+	}
+	// A drop under the last row shown: below it, not at the very bottom.
+	if loc := c.post(k+"/move", form("after", strings.TrimPrefix(a, "/entries/"))); loc != "/backlog" {
+		t.Errorf("dropped: back to %s", loc)
+	}
+	if got := order(); got != "Ash Garden</a>,Copper Kite</a>,Brine Tower</a>" {
+		t.Errorf("after the drop: %s", got)
+	}
+	c.post(a+"/move", form("after", strings.TrimPrefix(a, "/entries/")))
+	if got := order(); got != "Ash Garden</a>,Copper Kite</a>,Brine Tower</a>" {
+		t.Errorf("dropped after itself: %s", got)
+	}
+	if w := c.req(http.MethodPost, a+"/move", form("after", "nonsense")); w.Code != http.StatusNotFound {
+		t.Errorf("drop below nonsense: %d", w.Code)
+	}
+	// Another user's entry is as missing as nonsense, under either.
+	robin := c.as("robin@example.com")
+	r := robin.post("/add", form("type", "book", "title", "Dune Lamp", "then", "backlog"))
+	if w := robin.req(http.MethodPost, r+"/move", form("after", strings.TrimPrefix(a, "/entries/"))); w.Code != http.StatusNotFound {
+		t.Errorf("drop below another user's entry: %d", w.Code)
+	}
+	if w := robin.req(http.MethodPost, a+"/move", form("after", strings.TrimPrefix(r, "/entries/"))); w.Code != http.StatusNotFound {
+		t.Errorf("another user's drop: %d", w.Code)
+	}
+	if got := order(); got != "Ash Garden</a>,Copper Kite</a>,Brine Tower</a>" {
+		t.Errorf("after another user's drops: %s", got)
+	}
+	if loc := c.post(b+"/backlog", form("on", "0", "back", "/backlog?type=book", "n", "4")); loc != "/backlog?n=4&type=book" {
+		t.Errorf("removed: back to %s", loc)
+	}
+	if loc := c.post(a+"/backlog", form("on", "0")); loc != a {
+		t.Errorf("removed from the entry: back to %s", loc)
 	}
 }

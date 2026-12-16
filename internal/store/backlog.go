@@ -108,6 +108,19 @@ func (s *Store) PlaceBacklog(ctx context.Context, userID, id, before int64) erro
 	})
 }
 
+// PlaceBacklogAfter moves an entry just below another backlog entry: a
+// drop under the last row of a backlog that shows only its first rows,
+// where the bottom of the page isn't the bottom of the backlog.
+func (s *Store) PlaceBacklogAfter(ctx context.Context, userID, id, after int64) error {
+	if after == id {
+		return nil
+	}
+	return s.placeBacklog(ctx, userID, id, func(others []ordered, _ int) (int, bool) {
+		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == after })
+		return i + 1, i >= 0
+	})
+}
+
 // placeBacklog moves entry id within the backlog (reorder).
 func (s *Store) placeBacklog(ctx context.Context, userID, id int64, where func(others []ordered, pos int) (int, bool)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {

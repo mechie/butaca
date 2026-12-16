@@ -19,6 +19,7 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/health"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/oauth"
@@ -123,6 +124,7 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		DB: d, Changes: changes, AllowedLogins: cfg.AllowedLogins, Log: log, Version: version,
 		Sources: sources, Wikidata: refresher.Wikidata, Covers: coverStore, Refresh: refresher, Steam: steamSync,
 		Matcher: matcher, OAuth: mcpRemote.authServer(), IDs: ids, ListBatch: cfg.ListBatch,
+		Health: healthChecks(cfg, runner, log).Failing,
 	}
 	srv := &http.Server{
 		Handler:           web.New(app),
@@ -151,6 +153,27 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 		return serveErr
 	}
 	return err
+}
+
+// jobsStuckAfter is how long the job runner may go without finishing a
+// pass before /healthz reports it. Provider calls time out and back off
+// in minutes, so a job that runs this long is stuck.
+const jobsStuckAfter = time.Hour
+
+// healthChecks are what /healthz looks at beyond the database: the
+// snapshot job and the job runner only log their failures, and a full
+// disk fails both.
+func healthChecks(cfg config, runner *jobs.Runner, log *slog.Logger) *health.Checker {
+	started := time.Now()
+	c := &health.Checker{Log: log}
+	if cfg.HealthBackupAge > 0 {
+		c.Checks = append(c.Checks, health.Backups(cfg.BackupDir, cfg.HealthBackupAge, started))
+	}
+	if cfg.HealthMinFree > 0 {
+		c.Checks = append(c.Checks, health.Disk(cfg.dbPath(), cfg.HealthMinFree, cfg.DataDir, cfg.BackupDir))
+	}
+	c.Checks = append(c.Checks, health.Jobs(runner.LastPass, jobsStuckAfter, started))
+	return c
 }
 
 func userAgent() string { return userAgentWith("") }

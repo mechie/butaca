@@ -25,7 +25,9 @@ func (s *Server) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 	hash := hashSecret(token)
 	var kind, client string
 	var grantID int64
-	err := s.db.QueryRowContext(ctx, `SELECT t.kind, t.grant_id, g.client_id FROM oauth_tokens t
+	// A token the user made has no client ('' here), so no client's
+	// request matches it.
+	err := s.db.QueryRowContext(ctx, `SELECT t.kind, t.grant_id, coalesce(g.client_id, '') FROM oauth_tokens t
 		JOIN oauth_grants g ON g.id = t.grant_id WHERE t.hash = ?`, hash).Scan(&kind, &grantID, &client)
 	switch {
 	case errors.Is(err, sql.ErrNoRows) || (err == nil && client != clientID):

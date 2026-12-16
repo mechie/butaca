@@ -380,7 +380,7 @@ func (s *server) entryBacklog(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
 		return s.store.SetBacklog(ctx, u, id, r.PostFormValue("on") == "1")
 	}); ok {
-		redirect(w, r, s.entryURL(id))
+		seeOther(w, r, s.grownBack(r, s.entryURL(id)))
 	}
 }
 
@@ -399,6 +399,15 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = s.store.PlaceBacklog(r.Context(), userID(r), id, before)
+	} else if a := r.PostFormValue("after"); a != "" {
+		// Dropped under the last row of a backlog that shows only its
+		// first rows: below that entry, not at the very bottom.
+		after, ok := s.IDs.Decode(a)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		err = s.store.PlaceBacklogAfter(r.Context(), userID(r), id, after)
 	} else {
 		// Up and down step over the rows the page shows: one type's, or all.
 		typ := r.PostFormValue("type")
@@ -413,7 +422,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/backlog")
+	seeOther(w, r, s.grownBack(r, "/backlog"))
 }
 
 func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
