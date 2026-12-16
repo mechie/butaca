@@ -352,6 +352,42 @@ func TestUndoBacklogRenumberingAfterAnotherMove(t *testing.T) {
 	}
 }
 
+// A stale Undo of a move that renumbered is refused once another entry
+// was placed among the new keys: the old keys would put the others on one
+// side of it.
+func TestUndoBacklogRenumberingAfterLaterPlace(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+	}
+	later := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Paper Comet"}))
+	b, m := ids[1], ids[3]
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = '0' WHERE id = `+strconv.FormatInt(m, 10)))
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	from := must[int64](t)(s.LastChange(ctx, u, m)) + 1
+	check(t, s.PlaceBacklog(ctx, u, m, b))
+	to := must[int64](t)(s.LastChange(ctx, u, m))
+	check(t, s.SetBacklog(ctx, u, later, true))
+	check(t, s.PlaceBacklog(ctx, u, later, b))
+	want := order()
+	if i, j := slices.Index(want, "Paper Comet"), slices.Index(want, "Tin Harbor"); i != j-1 || want[0] == "Paper Comet" {
+		t.Fatalf("backlog %v: Paper Comet isn't just before Tin Harbor", want)
+	}
+
+	var verr *ValidationError
+	if err := s.UndoChanges(ctx, u, m, from, to); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Fatalf("undo: %v, want it refused as changed since", err)
+	}
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after a refused undo %v, want %v", got, want)
+	}
+}
+
 // A renumbering is undone with its move to either end, and keys that
 // look like a spread but aren't one (the backlog around them isn't) stay.
 func TestUndoBacklogRenumberings(t *testing.T) {

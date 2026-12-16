@@ -92,7 +92,9 @@ write path can forget it, a stock `sqlite3` shell included.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
   history can undo, the toast can. A backlog move that renumbered the
-  list puts the other entries' places back with it.
+  list puts the other entries' places back with it, and is refused once
+  the backlog changed since (an entry placed among the new keys would
+  land elsewhere among the old ones).
 - **A restore's undo trashes the row again as of when it was trashed**,
   so that trash can still be undone after it.
 - **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes

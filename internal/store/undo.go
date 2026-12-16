@@ -388,6 +388,16 @@ func renumberedBy(ctx context.Context, tx *sql.Tx, userID int64, move keyChange,
 			hi = before[to].key
 		}
 		if key, err := rank.Between(lo, hi); err != nil || len(key) > longKey {
+			// Putting the old keys back is right only on the backlog the
+			// move left: an entry placed among the new keys since would
+			// land elsewhere among the old ones.
+			now, err := backlogAt(ctx, tx, userID, math.MaxInt64, move.row)
+			if err != nil {
+				return nil, err
+			}
+			if !slices.Equal(now, after) {
+				return nil, invalid("undo", "error.undo_changed")
+			}
 			return run[start:], nil
 		}
 	}
