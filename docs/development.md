@@ -30,6 +30,12 @@ make site-test  # make site, then drive it in Chrome
 Plain `go test ./...` is fine while working; `make test` adds the race
 detector, bar the packages the `Makefile` names and says why.
 
+Once a change to Go code passes its tests, mutation-test what it
+changed: `go tool -modfile=$PWD/tools/go.mod gremlins unleash
+--test-selection --diff main`, and write a test for each mutant that
+LIVED. The `gremlins` skill (`.claude/skills/gremlins/SKILL.md`) walks
+an agent through it.
+
 ## What CI checks
 
 On every pull request and push to `main`
