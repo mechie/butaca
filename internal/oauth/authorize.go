@@ -172,7 +172,8 @@ const (
 
 // Answered says whether the user with this ID already answered this
 // request: a consent page gone back to, or sent again, can't answer it a
-// second time. A request is remembered as long as its code (codeMemory).
+// second time. The answer is kept as long as a spent code (codeMemory,
+// until the daily prune); nothing else ends a request.
 func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (Answer, error) {
 	var scope string
 	err := s.db.QueryRowContext(ctx, `SELECT scope FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,

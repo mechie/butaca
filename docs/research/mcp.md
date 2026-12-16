@@ -114,7 +114,12 @@ it may change the library and how long the connection lasts, and warns to allow 
 started. Opened again after an answer, with the same client and PKCE
 challenge, it says the connection was allowed or denied instead of
 asking again: no second, unused grant is made, and a denial can't be
-turned into a grant by going back to the page. Its POST passes
+turned into a grant by going back to the page. The answer is kept as
+long as a spent code, a day until the daily prune (so a day to two);
+nothing else ends a request, so a tab left open longer can answer it
+again. What that could give out is a 60-second code sent only to the
+client's registered redirect URI and useless without the PKCE verifier
+the client made for that request. Its POST passes
 `CrossOriginProtection` like every form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 

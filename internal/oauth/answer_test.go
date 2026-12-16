@@ -1,9 +1,12 @@
 package oauth
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +72,19 @@ func TestAnswerOnce(t *testing.T) {
 		t.Errorf("denying after allowing: %v", err)
 	}
 	answer("allowed, then denied", 1, allowed, Allowed)
+
+	// Were a denial's code ever known, it still wouldn't redeem.
+	verifier := strings.Repeat("v", 50)
+	sum := sha256.Sum256([]byte(verifier))
+	if _, err := d.Exec(`INSERT INTO oauth_codes (hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		VALUES (?, 'c1', 1, 'https://claude.ai/api/mcp/auth_callback', ?, '', ?, '1y', ?)`,
+		hashSecret("butaca_c_known"), base64.RawURLEncoding.EncodeToString(sum[:]), s.Resource(), ts(now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := s.exchangeCode(t.Context(), "c1", url.Values{"code": {"butaca_c_known"}, "redirect_uri": {"https://claude.ai/api/mcp/auth_callback"},
+		"code_verifier": {verifier}}); e == nil || e.code != "invalid_grant" {
+		t.Errorf("a denial's code redeemed: %+v", e)
+	}
 
 	d.Close()
 	if _, err := s.Answered(t.Context(), 1, request('x')); err == nil {

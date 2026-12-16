@@ -532,7 +532,8 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 }
 
 // Denying answers a request as allowing does: the consent page gone back
-// to, or sent again, can't turn it into a connection, however long after.
+// to, or sent again, can't turn it into a connection, for as long as the
+// answer is kept (a day, as for an allow).
 func TestDenyIsFinal(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, Limits{})
@@ -591,7 +592,9 @@ func TestDenyIsFinal(t *testing.T) {
 	}
 
 	// Like an allowed one, a denied request is forgotten with its code, a
-	// day on; by then its client gave up on it.
+	// day on: nothing else ends a request, so a tab left open that long
+	// asks again. By then the client gave up on it, and a code sent to it
+	// is useless without the verifier it made for the request.
 	e.clock.advance(25 * time.Hour)
 	if _, err := e.auth.Prune(t.Context()); err != nil {
 		t.Fatal(err)
