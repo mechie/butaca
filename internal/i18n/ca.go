@@ -27,8 +27,10 @@ package i18n
 // ("50\u00a0%"), "…" for an ellipsis. Work under way reads "S'està
 // cercant…", not a bare gerund. History lines put the noun first
 // ("Vegada eliminada"): "Eliminada una vegada" also reads "deleted once".
-// Write "el %s", "al %s", "del %d": Printer.T elides them before 1 and 11
-// ("l'1 de març", "a l'11", "de l'1 %").
+// Write "el %s", "al %s", "del %d": Printer.T elides a message's own
+// article when the argument after it reads 1 or 11 ("l'1 de març", "a
+// l'11", "de l'1 %"); the arguments themselves, titles included, are
+// never changed.
 var ca = map[string]string{
 	"app.description": "Apunta el que mires, llegeixes, jugues i escoltes.",
 
