@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"sync"
 
+	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/fuzzy"
 )
 
@@ -15,7 +17,62 @@ type Waiting struct {
 
 func (w Waiting) Any() bool { return w.Review+w.Inbox+w.Unscored > 0 }
 
+// Waiting counts what waits on the user as of today. Every page shows
+// the counts, and counting reads most of the library, so with s.Changes
+// set they're kept until the database changes or the day does.
 func (s *Store) Waiting(ctx context.Context, userID int64, today fuzzy.Date) (Waiting, error) {
+	if s.Changes == nil || ctx.Value(txKey{}) != nil {
+		// In a transaction, what's counted may still roll back.
+		return s.countWaiting(ctx, userID, today)
+	}
+	v, err := s.Changes.Version(ctx)
+	if err != nil {
+		return s.countWaiting(ctx, userID, today)
+	}
+	if w, ok := s.waiting.get(userID, v, today); ok {
+		return w, nil
+	}
+	w, err := s.countWaiting(ctx, userID, today)
+	if err == nil {
+		s.waiting.put(userID, v, today, w)
+	}
+	return w, err
+}
+
+// waitingCache keeps each user's last counts with the version of the
+// database and the day they were counted for. The version is read before
+// counting, so a commit while counting leaves the counts behind it.
+type waitingCache struct {
+	mu     sync.Mutex
+	byUser map[int64]keptWaiting
+}
+
+type keptWaiting struct {
+	version db.Version
+	today   fuzzy.Date
+	counts  Waiting
+}
+
+func (c *waitingCache) get(userID int64, v db.Version, today fuzzy.Date) (Waiting, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k, ok := c.byUser[userID]
+	if !ok || k.version != v || k.today != today {
+		return Waiting{}, false
+	}
+	return k.counts, true
+}
+
+func (c *waitingCache) put(userID int64, v db.Version, today fuzzy.Date, w Waiting) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byUser == nil {
+		c.byUser = map[int64]keptWaiting{}
+	}
+	c.byUser[userID] = keptWaiting{version: v, today: today, counts: w}
+}
+
+func (s *Store) countWaiting(ctx context.Context, userID int64, today fuzzy.Date) (Waiting, error) {
 	var w Waiting
 	if err := s.q(ctx).QueryRowContext(ctx, `SELECT count(*) FROM matches WHERE user_id = ? AND status = ?`,
 		userID, MatchReview).Scan(&w.Review); err != nil {

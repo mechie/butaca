@@ -280,6 +280,8 @@ func (sd *seeder) anime() {
 	film, _ := sd.catalog(courier[3].film(), false)
 	sd.pass(film, store.PassInput{Status: "done", Started: sd.day(420), Finished: sd.day(420), Score: 8, Format: "cinema",
 		Companions: []string{"Jordan", "Sam"}})
+	// Seen again this year, when exactly not noted: the year's undated finish.
+	sd.pass(film, store.PassInput{Status: "done", Finished: sd.year(0)})
 	show, _ := sd.catalog(courier[0].anime(), false)
 	if sd.err != nil {
 		return
@@ -385,7 +387,7 @@ func (sd *seeder) walk(showID int64, courier []aniListMedia) {
 func (sd *seeder) books() {
 	y := sd.yearsAgo
 	fog, _ := sd.catalog(hardcoverBook{ID: 970001, Title: "A Field Guide to Fog", Slug: "a-field-guide-to-fog",
-		Released: fmt.Sprintf("%d-03-14", y(5)), Authors: []string{"Imogen Vale"}, Series: "Field Guides", SeriesID: 975002, Position: 1,
+		Released: fmt.Sprintf("%d-03-14", y(5)), Pages: 196, Authors: []string{"Imogen Vale"}, Series: "Field Guides", SeriesID: 975002, Position: 1,
 		Description: "Where fog comes from, why it lingers in some valleys and not others, and how to walk through it " +
 			"without getting lost: a naturalist's year of mornings, with maps, recipes for a flask of soup, and " +
 			"a chapter on the foghorns of the north coast and the people who kept them sounding.",
@@ -401,13 +403,13 @@ func (sd *seeder) books() {
 
 	// A series on Hardcover, also a collection of the user's.
 	daughter, _ := sd.catalog(hardcoverBook{ID: 970002, Title: "The Cartographer's Daughter", Slug: "the-cartographers-daughter",
-		Released: fmt.Sprintf("%d-09-01", y(10)), Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
+		Released: fmt.Sprintf("%d-09-01", y(10)), Pages: 412, Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
 		Series: "The Mapmakers", SeriesID: 975001, Position: 1,
 		Description: "A girl who can draw maps of places that don't exist yet.",
 	}.work(), false)
 	sd.pass(daughter, store.PassInput{Status: "done", Started: sd.day(310), Finished: sd.day(290), Score: 5, Format: "ebook"})
 	copper, _ := sd.catalog(hardcoverBook{ID: 970003, Title: "Under the Copper Sky", Slug: "under-the-copper-sky",
-		Released: fmt.Sprintf("%d-05-20", y(8)), Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
+		Released: fmt.Sprintf("%d-05-20", y(8)), Pages: 288, Authors: []string{"Tomás Ferrer"}, Translator: "Ana Lind",
 		Series: "The Mapmakers", SeriesID: 975001, Position: 2,
 		Description: "The maps start coming true.",
 	}.work(), false)
