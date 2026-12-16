@@ -317,6 +317,41 @@ func TestUndoBacklogMoveAfterAnother(t *testing.T) {
 	}
 }
 
+// The steps of a reported bug: B to the bottom, then D up with a
+// renumbering. Undoing D's move leaves B last.
+func TestUndoBacklogRenumberingAfterAnotherMove(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+	}
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	keys := func() []string {
+		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
+	}
+	b, d := ids[1], ids[3]
+	from := must[int64](t)(s.LastChange(ctx, u, d)) + 1
+	check(t, s.MoveBacklog(ctx, u, b, "", MoveBottom))
+	want, wantKeys := order(), keys()
+	check(t, s.MoveBacklog(ctx, u, d, "", MoveUp))
+	if got := keys(); got[0] == wantKeys[0] && got[2] == wantKeys[2] {
+		t.Fatalf("the move didn't renumber: %v", got)
+	}
+	to := must[int64](t)(s.LastChange(ctx, u, d))
+
+	check(t, s.UndoChanges(ctx, u, d, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+	if got := keys(); !slices.Equal(got, wantKeys) {
+		t.Errorf("keys %v, want %v", got, wantKeys)
+	}
+}
+
 // A renumbering is undone with its move to either end, and keys that
 // look like a spread but aren't one (the backlog around them isn't) stay.
 func TestUndoBacklogRenumberings(t *testing.T) {
