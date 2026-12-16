@@ -2,8 +2,10 @@ package web
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"maps"
 	"mime/multipart"
 	"net/http"
@@ -77,7 +79,7 @@ func FuzzForms(f *testing.F) {
 			rig.discard() // it may have written: the next input gets a fresh copy
 			return
 		}
-		d, err := digest(t.Context(), a.d)
+		d, err := exactDigest(t.Context(), a.d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,37 +150,42 @@ func multipartRequest(t *testing.T, path, body string, file []byte) *http.Reques
 }
 
 // formRig keeps one copy of the fixture's database while inputs leave it
-// as it was, since copying it is most of an input's time.
+// as it was, since copying it is most of an input's time. Each input gets
+// a new server on it, so nothing an input leaves in memory (searches
+// under way, tokens to show) reaches the next, and a saved failing input
+// fails again on its own.
 type formRig struct {
 	fx   *sweepFixture
 	dir  string
 	n    int
 	path string
-	a    *sweepApp
+	d    *sql.DB
 	log  bytes.Buffer
 }
 
 func (r *formRig) app(t *testing.T) *sweepApp {
 	t.Helper()
 	r.log.Reset()
-	if r.a == nil {
+	if r.d == nil {
 		r.n++
 		r.path = filepath.Join(r.dir, fmt.Sprintf("forms-%d.db", r.n))
-		r.a = r.fx.appAt(t, r.path, &r.log)
+		r.d = r.fx.copyAt(t, r.path)
 	}
-	return r.a
+	cfg := fullConfig(t, r.d, r.fx.ids, r.fx.coversDir)
+	cfg.Log = slog.New(slog.NewTextHandler(&r.log, &slog.HandlerOptions{Level: slog.LevelError}))
+	return &sweepApp{d: r.d, h: New(cfg)}
 }
 
 // discard drops the copy, which the next input replaces.
 func (r *formRig) discard() {
-	if r.a == nil {
+	if r.d == nil {
 		return
 	}
-	r.a.d.Close()
+	r.d.Close()
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		os.Remove(r.path + suffix)
 	}
-	r.a = nil
+	r.d = nil
 }
 
 func (r *formRig) close() { r.discard() }
