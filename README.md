@@ -39,7 +39,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - TMDB\* (movies and shows)
 - **Updating**: providers are polled regularly for new seasons, sequels, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  and game activity is synced daily from your Steam library.
+  game activity is synced daily from your Steam library, and an export
+  can be imported into a brand-new library (on this server or another).
 - **Stats**: a review of each year (what you finished by type and by month, the best of it,
   who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
   and of all time.
@@ -56,7 +57,6 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 ### Planned Features
 
 - more Catalan metadata
-- importing an export
 - logging while offline
 - additional providers
 

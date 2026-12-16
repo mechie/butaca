@@ -49,20 +49,25 @@ type table struct {
 // catalog the export references: the works of the user's entries, the
 // seasons their passes name, the works in their collections (and in shared
 // collections holding any of their works), and each of those works'
-// parent and seasons.
+// parent and seasons. A shared series the user follows or muted comes
+// too, holding their works or not, and so do the works the user's
+// matches name (an imported work a match merged away, trashed).
 const scope = `WITH RECURSIVE
   my_entries(id) AS (SELECT id FROM library_entries WHERE user_id = ?1),
   my_passes(id) AS (SELECT id FROM passes WHERE entry_id IN my_entries),
   my_plays(id) AS (SELECT id FROM plays WHERE entry_id IN my_entries),
   my_collections(id) AS (
     SELECT c.id FROM collections c
-    WHERE c.user_id = ?1 OR (c.user_id IS NULL AND EXISTS (
+    WHERE c.user_id = ?1 OR (c.user_id IS NULL AND (EXISTS (
       SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id
-      WHERE cw.collection_id = c.id AND e.user_id = ?1))),
+      WHERE cw.collection_id = c.id AND e.user_id = ?1)
+      OR c.id IN (SELECT collection_id FROM series_follows WHERE user_id = ?1)))),
   my_works(id) AS (
     SELECT work_id FROM library_entries WHERE user_id = ?1
     UNION SELECT season_work_id FROM passes WHERE entry_id IN my_entries AND season_work_id IS NOT NULL
     UNION SELECT work_id FROM collection_works WHERE collection_id IN my_collections
+    UNION SELECT work_id FROM matches WHERE user_id = ?1
+    UNION SELECT into_work_id FROM matches WHERE user_id = ?1 AND into_work_id IS NOT NULL
     UNION SELECT w.parent_id FROM works w JOIN my_works m ON w.id = m.id WHERE w.parent_id IS NOT NULL
     UNION SELECT w.id FROM works w JOIN my_works m ON w.parent_id = m.id)
 `

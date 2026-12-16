@@ -181,9 +181,22 @@ rather than `people.aliases JSON`.
 One user's data as JSON or CSVs (format in `docs/schema.md`), read in one
 transaction, trashed rows included. No change log (snapshots keep it), no
 provider snapshots or covers: external IDs fetch the rest, and TMDB's
-terms limit how long its data may be kept. **No import yet**: it needs
-answers first (empty database or merge, how IDs and shared works are
-matched, what happens to existing rows).
+terms limit how long its data may be kept.
+
+### Importing an export: empty libraries only (2026-12-16)
+An export comes back into an **empty** library (`schema.md`, "Import"):
+nothing existing is merged or overwritten, so no conflict rules. Rows get
+new IDs, remapped through the schema's foreign keys, so new tables need
+no import code; provider works and shared collections the server has are
+reused, as Add would find them. Merging into a library in use is left for
+later: it would make this a bulk import (an entry of a work already there
+gains the export's passes, people and tags join by name), and `Read` and
+the per-column checks are apart from `Import` so it can reuse them.
+It's offered by a notice on Home while the library is brand-new, not in
+Settings, where it would sit useless once anything is added; anything
+ever added counts, Trash, Steam and follows included, so there is one
+plain rule to explain. Replacing a library (trash it, then import) was
+rejected: Trash would be the only undo. The web import has no Undo either; the CLI snapshots first.
 
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table

@@ -37,6 +37,8 @@ commands (butaca <command> -h tells more):
                import L's podcast history from it
   import antennapod -rollback -login L
                trash what AntennaPod imports added
+  import export -login L [-dry-run] FILE
+               import a Butaca export into L's empty library
   export -login L [-format json|csv] [-o FILE] [-db FILE]
                L's data as JSON, or a zip of one CSV per table
   healthcheck  exit 0 if the running app reports healthy
