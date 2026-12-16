@@ -192,3 +192,29 @@ func sampleArgs(ref string) (args []any, wants []string) {
 	}
 	return args, wants
 }
+
+// Catalan elides el, al and del before 1 and 11, whatever an argument
+// puts there; English and other numbers are left alone.
+func TestCatalanElision(t *testing.T) {
+	ca, en := For("ca"), For("en")
+	for _, c := range []struct{ got, want string }{
+		{ca.T("entry.fetched", ca.Date("2026-03-01")), "Obtingut l'1 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-10-11")), "Obtingut l'11 d'oct. 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-04")), "Obtingut el 4 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-21")), "Obtingut el 21 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-10")), "Obtingut el 10 de març 2026"},
+		{ca.T("oauth.lasts_until", ca.Date("2026-08-01")), "Fins a l'1 d'ag. 2026."},
+		{ca.T("inbox.series_out", ca.Date("2026-03-11")), "des de l'11 de març 2026"},
+		{ca.T("toast.score_kept", 8, 1), "es queda el seu 8, no l'1"},
+		{ca.T("review.score", 11), "coincidència de l'11 %"},
+		{ca.T("review.score", 111), "coincidència del 111 %"},
+		{ca.T("stats.same_as", 2011), "Igual que el 2011"},
+		{elide("El 1 i el 11"), "L'1 i l'11"},
+		{elide("Al 1, del 1"), "A l'1, de l'1"},
+		{en.T("entry.fetched", en.Date("2026-03-01")), "Fetched 1 Mar 2026"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+}

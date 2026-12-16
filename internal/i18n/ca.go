@@ -27,6 +27,8 @@ package i18n
 // ("50\u00a0%"), "…" for an ellipsis. Work under way reads "S'està
 // cercant…", not a bare gerund. History lines put the noun first
 // ("Vegada eliminada"): "Eliminada una vegada" also reads "deleted once".
+// Write "el %s", "al %s", "del %d": Printer.T elides them before 1 and 11
+// ("l'1 de març", "a l'11", "de l'1 %").
 var ca = map[string]string{
 	"app.description": "Apunta el que mires, llegeixes, jugues i escoltes.",
 
@@ -719,7 +721,7 @@ var ca = map[string]string{
 	"oauth.pick_lifetime":     "Tria quant de temps dura.",
 	"oauth.token":             "Token",
 	"oauth.url":               "URL del servidor",
-	"oauth.copy_now":          "Copia aquest token, no es tornarà a mostrar.",
+	"oauth.copy_now":          "Copia aquest token: no es tornarà a mostrar.",
 	"oauth.copied":            "Copiat",
 	"oauth.token_gone":        "Aquest token només es mostra una vegada. Si no l'has copiat, revoca'l a Configuració i fes-ne un altre.",
 	"oauth.access":            "Accés",
@@ -857,7 +859,7 @@ var ca = map[string]string{
 	"error.recommender":             "Digues qui o què ho ha recomanat.",
 	"error.move":                    "Moviment desconegut.",
 	"error.merge_self":              "Tria una altra persona per fusionar.",
-	"error.merge_notes_long":        "Les seves notes juntes són massa llargues. Primer escurça les d'una de les dues.",
+	"error.merge_notes_long":        "Les seves notes juntes són massa llargues. Primer escurça les notes d'una de les dues.",
 	"error.outcome":                 "Tria com ha anat la partida.",
 	"error.plays_board_games":       "Només els jocs de taula tenen partides.",
 	"error.restore_duplicate":       "Ja n'hi ha una còpia activa; elimina-la primer.",
@@ -972,7 +974,7 @@ var ca = map[string]string{
 	"steam.id_label":         "El teu identificador de Steam",
 	"steam.id_hint":          "El teu SteamID64 (17 xifres) o l'enllaç del perfil",
 	"steam.id_hint_public":   "Els detalls dels jocs han de ser públics",
-	"steam.invalid_id":       "Això no és un SteamID64: 17 xifres que comencen per 7656, o un enllaç steamcommunity.com/profiles/….",
+	"steam.invalid_id":       "Això no és un SteamID64: 17 xifres que comencen per 7656, o un enllaç steamcommunity.com/profiles/…",
 	"steam.last_sync":        "Última sincronització: %s",
 	"steam.never_synced":     "Encara no s'ha sincronitzat",
 	"steam.sync_pending":     "s'està sincronitzant…",

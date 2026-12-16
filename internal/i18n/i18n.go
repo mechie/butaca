@@ -10,6 +10,7 @@ package i18n
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -87,7 +88,31 @@ func (p *Printer) T(id string, args ...any) string {
 	if len(args) == 0 || !strings.Contains(m, "%") {
 		return m
 	}
-	return fmt.Sprintf(m, args...)
+	s := fmt.Sprintf(m, args...)
+	if p.Lang == "ca" {
+		s = elide(s)
+	}
+	return s
+}
+
+// elidable finds Catalan's el, al and del before 1 or 11, the numbers
+// read with a vowel (u, onze), which an argument can put there: "el %s"
+// with a date on the 1st, "del %d %%" at 1 %.
+var elidable = regexp.MustCompile(`\b([Ee]l|[Aa]l|[Dd]el) (1|11)\b`)
+
+// elide gives them their elided forms: "l'1 de març", "a l'11", "de
+// l'1 %". Other numbers, years included, keep el, al and del.
+func elide(s string) string {
+	if !strings.Contains(s, "l 1") {
+		return s
+	}
+	return elidable.ReplaceAllStringFunc(s, func(m string) string {
+		art, n, _ := strings.Cut(m, " ")
+		elided := map[string]string{
+			"el": "l'", "El": "L'", "al": "a l'", "Al": "A l'", "del": "de l'", "Del": "De l'",
+		}[art]
+		return elided + n
+	})
 }
 
 // N returns the plural form of id for n, formatted with n and then args.
