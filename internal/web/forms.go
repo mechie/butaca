@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/mechie/butaca/internal/export"
@@ -160,6 +161,21 @@ const maxUpload = 21 << 20
 // maxExportUpload bounds the import form: the largest export and the form
 // around it.
 const maxExportUpload = export.MaxSize + 1<<20
+
+// uploadTime is how long an export may take to send and import: the
+// server's own timeouts (cmd/butaca, serve) fit forms, not a large file
+// sent from a phone on a slow connection.
+const uploadTime = 10 * time.Minute
+
+// uploadDeadlines gives the import page's POST uploadTime to read the
+// file and as long again to import it and answer.
+func uploadDeadlines(w http.ResponseWriter) {
+	rc := http.NewResponseController(w)
+	now := time.Now()
+	// Not supported by a test's recorder: the server's own timeouts stay.
+	_ = rc.SetReadDeadline(now.Add(uploadTime))
+	_ = rc.SetWriteDeadline(now.Add(2 * uploadTime))
+}
 
 // parseForm reads a POST form into r.PostForm: up to 1 MB, or maxUpload
 // for one sent as multipart (maxExportUpload on the import page), whose files

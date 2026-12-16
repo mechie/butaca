@@ -16,12 +16,51 @@ import (
 const MaxSize = 64 << 20
 
 // Data is an export read back: its header and each table's rows, a row
-// being its columns by name. A JSON export's values are json.RawMessage;
-// a CSV export's are strings, or nil for an empty field. Import reads
-// them by the target column's type.
+// being its columns by name (each). A JSON export's values are
+// json.RawMessage; a CSV export's are strings, or nil for an empty field.
+// Import reads them by the target column's type.
 type Data struct {
 	Header Header
-	Tables map[string][]map[string]any
+	Tables map[string][]map[string]any // a CSV export's rows
+	// raw are a JSON export's rows, each a JSON object, decoded one at a
+	// time as they're imported: rows as maps take about ten times the
+	// file's size.
+	raw map[string][]json.RawMessage
+}
+
+// tableNames are the tables the export has.
+func (d *Data) tableNames() []string {
+	names := make([]string, 0, len(d.Tables)+len(d.raw))
+	for name := range d.Tables {
+		names = append(names, name)
+	}
+	for name := range d.raw {
+		names = append(names, name)
+	}
+	return names
+}
+
+// each calls f with each of table t's rows, numbered from 1.
+func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
+	for i, b := range d.raw[t] {
+		var cols map[string]json.RawMessage
+		if err := json.Unmarshal(b, &cols); err != nil {
+			return fileError(CodeNotExport, "%s row %d: %v", t, i+1, err)
+		}
+		r := make(map[string]any, len(cols))
+		for k, v := range cols {
+			r[k] = v
+		}
+		if err := f(i+1, r); err != nil {
+			return err
+		}
+	}
+	for i, r := range d.Tables[t] {
+		if err := f(i+1, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Read parses an export, JSON or a CSV zip (told apart by their first
@@ -40,7 +79,7 @@ func Read(b []byte) (*Data, error) {
 func readJSON(b []byte) (*Data, error) {
 	var doc struct {
 		Header
-		Tables map[string][]map[string]json.RawMessage `json:"tables"`
+		Tables map[string][]json.RawMessage `json:"tables"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if err := dec.Decode(&doc); err != nil {
@@ -55,21 +94,14 @@ func readJSON(b []byte) (*Data, error) {
 	if doc.Tables == nil {
 		return nil, fileError(CodeNotExport, "no tables")
 	}
-	d := &Data{Header: doc.Header, Tables: map[string][]map[string]any{}}
 	for name, rows := range doc.Tables {
-		out := make([]map[string]any, len(rows))
 		for i, r := range rows {
-			if r == nil {
+			if r = bytes.TrimSpace(r); len(r) == 0 || r[0] != '{' {
 				return nil, fileError(CodeNotExport, "%s row %d is not an object", name, i+1)
 			}
-			out[i] = make(map[string]any, len(r))
-			for k, v := range r {
-				out[i][k] = v
-			}
 		}
-		d.Tables[name] = out
 	}
-	return d, nil
+	return &Data{Header: doc.Header, raw: doc.Tables}, nil
 }
 
 func readZip(b []byte) (*Data, error) {
@@ -165,10 +197,14 @@ func (h Header) check() error {
 }
 
 // Error is an export Read or Import refuses. Code says why, for the user;
-// Detail is the specifics, in English.
+// Detail is the specifics, in English. A row the schema refused
+// (CodeInvalid) is also named by its Table and Row, numbered from 1 (0:
+// the table as a whole).
 type Error struct {
 	Code   string
 	Detail string
+	Table  string
+	Row    int
 }
 
 // The codes of Error. CodeInvalid is a row the schema refused: Detail

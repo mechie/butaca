@@ -27,6 +27,7 @@ type Report struct {
 	FiltersDropped    int            // saved views' tag and person filters that couldn't be carried over
 	Settings          []string       // the user's settings filled from the export
 	PendingMatches    int            // imported titles waiting to be matched to a provider
+	NewUser           bool           // the user was added with the import (ImportLogin)
 }
 
 // Entries is how many library entries came in, the number the user
@@ -104,6 +105,37 @@ type catalogKey struct{ kind, source, value string }
 // the rest. ids decodes and encodes the IDs in saved views' queries (nil:
 // their filters by tag and person are dropped).
 func Import(ctx context.Context, d *sql.DB, userID int64, data *Data, ids *pid.Codec, dry bool) (Report, error) {
+	return importInto(ctx, d, userID, "", data, ids, dry)
+}
+
+// ImportLogin is Import into the library of the user signed in as login,
+// added with the import when there's none yet. Nothing is written on a
+// dry run, a new user included.
+func ImportLogin(ctx context.Context, d *sql.DB, login string, data *Data, ids *pid.Codec, dry bool) (Report, error) {
+	userID, err := UserID(ctx, d, login)
+	if errors.Is(err, ErrUnknownLogin) {
+		userID, err = 0, nil
+	}
+	if err != nil {
+		return Report{Rows: map[string]int{}}, err
+	}
+	return importInto(ctx, d, userID, login, data, ids, dry)
+}
+
+// addUser adds the user signed in as login, named as a new login is
+// (store.Shared.EnsureUser).
+func addUser(ctx context.Context, tx *sql.Tx, login string) (int64, error) {
+	name, _, _ := strings.Cut(login, "@")
+	res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, auth_subject) VALUES (?, ?)`, name, login)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// importInto imports data into userID's library, or with userID 0, a new
+// user's signed in as login.
+func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data *Data, ids *pid.Codec, dry bool) (Report, error) {
 	rep := Report{Rows: map[string]int{}}
 	version, err := db.SchemaVersion(ctx, d)
 	if err != nil {
@@ -116,7 +148,7 @@ func Import(ctx context.Context, d *sql.DB, userID int64, data *Data, ids *pid.C
 	for _, t := range tables {
 		known[t.name] = true
 	}
-	for name := range data.Tables {
+	for _, name := range data.tableNames() {
 		if !known[name] {
 			return rep, fileError(CodeNotExport, "unknown table %s", name)
 		}
@@ -126,6 +158,12 @@ func Import(ctx context.Context, d *sql.DB, userID int64, data *Data, ids *pid.C
 		return rep, err
 	}
 	defer tx.Rollback()
+	if userID == 0 {
+		if userID, err = addUser(ctx, tx, login); err != nil {
+			return rep, err
+		}
+		rep.NewUser = true
+	}
 	empty, err := Empty(ctx, tx, userID)
 	if err != nil {
 		return rep, err
@@ -199,8 +237,8 @@ func (im *importer) table(t string) error {
 	}
 	var rows []row
 	exported := map[int64]bool{}
-	for i, raw := range im.data.Tables[t] {
-		r := row{n: i + 1, vals: map[string]any{}}
+	err = im.data.each(t, func(n int, raw map[string]any) error {
+		r := row{n: n, vals: map[string]any{}}
 		for name, v := range raw {
 			c, ok := cols[name]
 			if !ok {
@@ -223,6 +261,10 @@ func (im *importer) table(t string) error {
 			exported[id] = true
 		}
 		rows = append(rows, r)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if t == "users" {
 		return im.users(rows)
@@ -277,6 +319,11 @@ func (im *importer) table(t string) error {
 			case t == "series_follows":
 				// Exports before 2026-12 left out a followed series
 				// holding none of the user's works: nothing to follow.
+				skip = true
+			case t == "matches":
+				// They also left out the imported work an accepted match
+				// merged away: its match goes too, as Undo has nothing
+				// to bring back.
 				skip = true
 			default:
 				return im.invalid(t, r.n, fmt.Errorf("%s names %s %d, which isn't in the export", name, c.ref, old))
@@ -593,10 +640,11 @@ func (im *importer) viewQuery(q string) string {
 }
 
 func (im *importer) invalid(t string, n int, err error) error {
+	e := &Error{Code: CodeInvalid, Detail: fmt.Sprintf("%s row %d: %v", t, n, err), Table: t, Row: n}
 	if n == 0 {
-		return &Error{Code: CodeInvalid, Detail: fmt.Sprintf("%s: %v", t, err)}
+		e.Detail = fmt.Sprintf("%s: %v", t, err)
 	}
-	return &Error{Code: CodeInvalid, Detail: fmt.Sprintf("%s row %d: %v", t, n, err)}
+	return e
 }
 
 // convert reads an exported value as column c's type: from JSON (a

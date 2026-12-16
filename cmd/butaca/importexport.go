@@ -11,21 +11,21 @@ import (
 
 	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/pid"
-	"github.com/mechie/butaca/internal/store"
 )
 
 const importExportUsage = `usage: butaca import export -login LOGIN [-dry-run] FILE
 
 Imports a Butaca export (butaca export, or Settings, Your data: the JSON
-file or the CSV zip) into LOGIN's library, which must be empty (trashed
-rows count). Every row gets a new ID; works the server already has from a
+file or the CSV zip) into LOGIN's library, which must be brand-new
+(nothing ever added, trashed rows included); a login with no user yet
+gets one. Every row gets a new ID; works the server already has from a
 provider, and shared series, are used rather than copied. Covers and
 photos aren't in an export: provider works fetch theirs again, others
 need theirs again by hand. LOGIN's own settings are only filled where
 unset. docs/schema.md, "Import", says the rest.
 
 One transaction, after a snapshot (restoring it is the undo); -dry-run
-reports without writing. Imported titles still waiting for a provider
+reports without writing anything, a new user included. Imported titles still waiting for a provider
 match are matched from /review (Match imported titles).
 `
 
@@ -51,15 +51,11 @@ func importExportCmd(ctx context.Context, cfg config, args []string, stdout, std
 		return err
 	}
 	defer d.Close()
-	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, *login, "")
-	if err != nil {
-		return err
-	}
 	ids, err := pid.Load(ctx, d)
 	if err != nil {
 		return err
 	}
-	rep, err := export.Import(ctx, d, u.ID, data, ids, *dry)
+	rep, err := export.ImportLogin(ctx, d, *login, data, ids, *dry)
 	if err != nil {
 		return err
 	}
@@ -91,6 +87,9 @@ func printImport(w io.Writer, rep export.Report, dry bool) {
 		verb = "would import (dry run)"
 	}
 	fmt.Fprintf(w, "%s: %d titles\n", verb, rep.Entries())
+	if rep.NewUser {
+		fmt.Fprintln(w, "the login had no user: added with the import")
+	}
 	tables := make([]string, 0, len(rep.Rows))
 	for t, n := range rep.Rows {
 		if n > 0 {

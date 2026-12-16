@@ -3,6 +3,8 @@ package web
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/export"
@@ -140,6 +143,53 @@ func TestImportSize(t *testing.T) {
 			t.Errorf("%d bytes: %d %s", size, w.Code, pageMessage(w.Body.String()))
 		}
 	}
+	// A file larger than the form may be is stopped as it's read, and
+	// gets the page all the same, in the user's language.
+	robin.lang = "ca"
+	if w := robin.sendExport(make([]byte, maxExportUpload)); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "passa de 64 MB") || !strings.Contains(w.Body.String(), `name="file"`) {
+		t.Errorf("a file over the form's limit: %d %s", w.Code, pageMessage(w.Body.String()))
+	}
+}
+
+// The import's POST may take longer to send than the server allows a
+// form, and longer to answer.
+func TestUploadDeadlines(t *testing.T) {
+	t.Parallel()
+	for _, extend := range []bool{false, true} {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if extend {
+				uploadDeadlines(w)
+			}
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+			w.Write(b)
+		}))
+		srv.Config.ReadTimeout = 200 * time.Millisecond
+		srv.Config.WriteTimeout = 200 * time.Millisecond
+		srv.Start()
+		pr, pw := io.Pipe()
+		go func() {
+			pw.Write([]byte("slow "))
+			time.Sleep(300 * time.Millisecond)
+			pw.Write([]byte("upload"))
+			pw.Close()
+		}()
+		res, err := http.Post(srv.URL, "text/plain", pr)
+		var got []byte
+		if err == nil {
+			got, err = io.ReadAll(res.Body)
+			res.Body.Close()
+		}
+		if ok := err == nil && string(got) == "slow upload"; ok != extend {
+			t.Errorf("extended %t: %q, %v", extend, got, err)
+		}
+		srv.Close()
+	}
 }
 
 // Titles the export left waiting for a match are queued to be matched.
@@ -166,5 +216,27 @@ func TestImportQueuesMatches(t *testing.T) {
 	d.QueryRowContext(t.Context(), `SELECT count(*) FROM jobs WHERE kind = ?`, match.Kind).Scan(&queued)
 	if queued != 1 {
 		t.Errorf("%d matches queued", queued)
+	}
+}
+
+// A row the server can't add is named in the user's language, not the
+// schema's English.
+func TestImportRefusedRow(t *testing.T) {
+	t.Parallel()
+	alex := newClient(t)
+	alex.post("/add", form("type", "live_event", "title", "Moonlight Fair", "then", "none"))
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(alex.get("/export/json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	entries := doc["tables"].(map[string]any)["library_entries"].([]any)
+	entries[0].(map[string]any)["colour"] = "red"
+	file, _ := json.Marshal(doc)
+	robin := alex.as(robin)
+	robin.lang = "ca"
+	w := robin.sendExport(file)
+	if body := w.Body.String(); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "la fila 1 de la taula library_entries") || strings.Contains(body, "colour") {
+		t.Errorf("%d %s", w.Code, pageMessage(body))
 	}
 }

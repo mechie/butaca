@@ -23,6 +23,7 @@ func TestImportExportCmd(t *testing.T) {
 	}
 	_, err = d.ExecContext(t.Context(), `
 		INSERT INTO users (id, display_name, auth_subject, theme) VALUES (1, 'Alex', 'alex@example.com', 'dark');
+		INSERT INTO users (id, display_name, auth_subject) VALUES (2, 'Jo Rivers', 'jo@example.com');
 		INSERT INTO works (id, type, title, is_custom) VALUES (1, 'book', 'The Long Orbit', 1);
 		INSERT INTO library_entries (user_id, work_id) VALUES (1, 1);`)
 	d.Close()
@@ -47,15 +48,27 @@ func TestImportExportCmd(t *testing.T) {
 	}
 
 	code, out, errOut := runCmd(t, "import", "export", "-login", "robin@example.com", "-dry-run", file)
-	if code != 0 || !strings.Contains(out, "would import (dry run): 1 titles") || !strings.Contains(out, "settings filled: theme") {
+	if code != 0 || !strings.Contains(out, "would import (dry run): 1 titles") || !strings.Contains(out, "settings filled: theme") ||
+		!strings.Contains(out, "added with the import") {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
 	if snaps, _ := os.ReadDir(backups); len(snaps) != 0 {
 		t.Errorf("dry run took a snapshot: %v", snaps)
 	}
+	if n := query(t, dataDir, `SELECT count(*) FROM users WHERE auth_subject = 'robin@example.com'`); n != "0" {
+		t.Error("the dry run added robin")
+	}
+	// A user who has one keeps their name.
+	code, out, errOut = runCmd(t, "import", "export", "-login", "jo@example.com", file)
+	if code != 0 || strings.Contains(out, "added with the import") {
+		t.Fatalf("import for jo: %d\n%s\n%s", code, out, errOut)
+	}
+	if n := query(t, dataDir, `SELECT display_name FROM users WHERE auth_subject = 'jo@example.com'`); n != "Jo Rivers" {
+		t.Errorf("jo is called %q now", n)
+	}
 	code, out, errOut = runCmd(t, "import", "export", "-login", "robin@example.com", file)
 	if code != 0 || !strings.Contains(out, "imported: 1 titles") || !strings.Contains(out, "snapshot ") ||
-		!strings.Contains(out, "1 added (1 entered by hand)") {
+		!strings.Contains(out, "1 added (1 entered by hand)") || !strings.Contains(out, "added with the import") {
 		t.Fatalf("import: %d\n%s\n%s", code, out, errOut)
 	}
 	// Robin's library isn't empty any more.
@@ -103,4 +116,19 @@ func TestPrintImport(t *testing.T) {
 			t.Errorf("no %q in\n%s", line, buf.String())
 		}
 	}
+}
+
+// query runs a one-value query on the server's database.
+func query(t *testing.T, dataDir, q string) string {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(dataDir, "butaca.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var v string
+	if err := d.QueryRowContext(t.Context(), q).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

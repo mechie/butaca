@@ -83,7 +83,7 @@ func importFile(r *http.Request) (*export.Data, error) {
 }
 
 // importRefused shows the page again with why the file was refused (a
-// row the schema refused names its table and row).
+// row the schema refused by its table and row).
 func (s *server) importRefused(w http.ResponseWriter, r *http.Request, e *export.Error) {
 	empty, err := export.Empty(r.Context(), s.DB, userID(r))
 	if err != nil {
@@ -93,7 +93,12 @@ func (s *server) importRefused(w http.ResponseWriter, r *http.Request, e *export
 	p := reqCtx(r.Context()).printer
 	msg := p.T("import.error." + e.Code)
 	if e.Code == export.CodeInvalid {
-		msg = p.T("import.error.invalid", e.Detail)
+		// The schema's own words are English: the log keeps them.
+		s.Log.Info("import refused", "detail", e.Detail)
+		msg = p.T("import.error.invalid_table", e.Table)
+		if e.Row > 0 {
+			msg = p.T("import.error.invalid", e.Table, e.Row)
+		}
 	}
 	s.renderPage(w, r, http.StatusUnprocessableEntity, "import",
 		&page{Nav: "home", Title: "import.title", Data: importData{Empty: empty}, Error: msg, Field: "file"})

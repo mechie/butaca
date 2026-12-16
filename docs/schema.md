@@ -354,8 +354,10 @@ the complete export). Built in `internal/export`.
 
 - **What's in it.** The user's row in `users`, their rows of every user
   table, and the catalog rows those reference: the works of their entries
-  and collections, each work's parent and seasons, and shared collections
-  holding any of their works or that they follow (`series_follows`). Trashed rows are included, with
+  and collections, each work's parent and seasons, the works their
+  `matches` name (an imported work merged away, trashed), and shared
+  collections holding any of their works or that they follow
+  (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
   `provider_state`, `schema_migrations`, `app_secrets` and the `oauth_*` tables; generated columns
@@ -377,7 +379,8 @@ the complete export). Built in `internal/export`.
 - **CSV**: a zip of `<table>.csv` files (a header row of column names,
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty
-  field is NULL in a nullable column; JSON columns hold JSON text.
+  field is NULL in a nullable column, so an empty text there comes back
+  NULL (JSON keeps it); JSON columns hold JSON text.
 - `version` changes only when a reader would misread the old shape.
 
 ## Import
@@ -387,6 +390,8 @@ the complete export). Built in `internal/export`.
 read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built in `internal/export`
 (`Read`, `Import`).
 
+- **A login with no user** gets one with the import (the CLI;
+  `export.ImportLogin`); a dry run adds nothing, that user included.
 - **Into an empty library only**: L has no rows of their own besides the
   user row, trashed ones included (`export.Empty`, the export's own
   table scopes). The web page shows no form otherwise, and Home no
@@ -402,7 +407,9 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   of the same `sort_index`. A shared collection is the server's live one
   of the same `kind` with an equal `external_ids` entry, or with none,
   the same `name`. Everything else is added; custom works get
-  `created_by` = L.
+  `created_by` = L. Provider works, their seasons and shared collections
+  are everyone's, so a hand-edited export can add catalog rows other
+  users see: import exports you'd trust to add titles.
 - **Not carried**: covers and photos (`works.cover_path`,
   `people.photo_path`, Steam `cover_path`/`cover_url`) and
   `collections.synced_at`. Provider works come without `metadata`, so
@@ -420,7 +427,9 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   row the schema refuses aborts the import, naming the table and row.
 - **Versions**: `format` must be `butaca-export` and `version` 1; a
   `schema_version` newer than the server's is refused, an older one read
-  by column name.
+  by column name (every upgrade fixture's export imports,
+  `TestImportOlderExports`). Exports before 2026-12 left out the work an
+  accepted match merged away; such a match is dropped.
 - **One transaction**; `-dry-run` rolls it back. The CLI takes a
   snapshot first; the web page doesn't (the nightly one is there), and
   there's no Undo. Pending `matches` are queued after a web import, and
