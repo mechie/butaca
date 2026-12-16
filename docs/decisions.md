@@ -470,7 +470,13 @@ another work.
 - **Seasons by number**; a pass on a season the new work lacks refuses
   the move. Onto a work the user already has, the entries merge (no
   Undo: see "Undo goes through the change log").
-- Custom works go through the review queue instead.
+- **A work entered by hand becomes the one picked**, as accepting a
+  match does: converted in place, or merged into the catalog's copy, its
+  entry into the user's there. Its open match, if imported, is accepted
+  as the user's pick. No Undo: the custom work is gone. AniList isn't
+  offered for a show entered by hand, whose seasons need the review
+  queue's mapping; types no provider has (events, others) get no Fix
+  match.
 
 ### A custom work's type can be changed (2026-11-06)
 On the custom work's edit form, not in review, because a work with no
@@ -716,6 +722,27 @@ More: chores, not news.
 - **Rejected: push notifications**: Web Push needs VAPID keys, payload
   encryption and a browser vendor's service off the tailnet, for a few
   items a month.
+
+### Library health lists what to fix by hand (2026-12-16)
+`/health`, in More, lists problems in the user's own library, each with
+a link to where it's fixed; the page writes nothing. A check earns its
+place only if a healthy Butaca can show it, nothing fixes it on its own,
+and the user would want it fixed:
+- **Dates**: a pass dated after today, or in a year before the work (or
+  its season) came out. Within the release year a pass can be early (a
+  festival, a preview), so only the year counts.
+- **People**: names that fold alike (case, accents, punctuation), or one
+  named like another's alias. Merge keeps the one used more.
+- **Twice**: two entries of a type whose titles fold alike and whose
+  known years agree. Fix match on the one entered by hand (or the later
+  of two from providers) merges them.
+- **Covers**: titles entered by hand, of a type that has covers. A
+  provider work's cover comes with it.
+- **Local only**: each check reads only the user's rows. Comparing
+  against the catalog would need a title index for little gain.
+- **Rejected: provider data that ran out.** A refresh fetches it back on
+  schedule; when it can't, there's nothing for the user to do.
+- What waits in the review queue is left to it.
 
 ### Stats is the year in review (2026-11-12)
 Stats opens on this year's review; a year's list is Library's year

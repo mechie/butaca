@@ -20,7 +20,7 @@ func (sd *seeder) people() {
 	ctx, s, u := sd.ctx, sd.s, sd.u
 	ids := map[string]int64{}
 	sd.persons = ids
-	for _, name := range []string{"Alex", "Sam", "Jordan", "Riley", "Morgan", "Sammy"} {
+	for _, name := range []string{"Alex", "Sam", "Jordan", "Riley", "Morgan", "Sammy", "Zoë"} {
 		sd.do("adding a person", func() (err error) {
 			ids[name], err = s.AddPerson(ctx, u, name)
 			return err
@@ -675,4 +675,32 @@ func (sd *seeder) organize() {
 	sd.do("trashing an entry", func() error { return s.TrashEntry(ctx, u, dup) })
 	extra := sd.done(sd.entries["A Quiet Orbit"], 499, 7)
 	sd.do("trashing a pass", func() error { return s.TrashPass(ctx, u, extra) })
+}
+
+// health adds what the library health page finds (the custom works
+// without a cover are already there): a film in twice, from TMDB and
+// entered by hand, a book read the year before it came out, a person
+// typed twice and one named like another's alias. A pass dated in the
+// future would be one too, but nothing here is dated after now
+// (TestSeed).
+func (sd *seeder) health() {
+	crossing, _ := sd.catalog(tmdbWork{ID: 910040, Title: "Low Tide Crossing", Released: sd.date(4, 20), IMDb: "tt9100040",
+		Overview: "Strangers share a cabin on the overnight crossing."}.movie(), false)
+	// Zoe, typed without the accent, becomes a second Zoë.
+	sd.pass(crossing, store.PassInput{Status: "done", Started: sd.day(1200), Finished: sd.day(1200), Score: 7,
+		Companions: []string{"Zoe"}})
+	// The same film added by hand before, with no year.
+	again := sd.add("movie", "Low Tide Crossing", "", 0, false)
+	sd.done(again, 1300, 0)
+
+	// Read the year before it came out, as written down.
+	salt := sd.add("book", "The Salt Archive", sd.released(0), 0, false)
+	sd.pass(salt, store.PassInput{Status: "done", Started: sd.day(400), Finished: sd.day(390), Score: 6})
+
+	// Mo, added on their own, is also Morgan's alias.
+	sd.do("adding a person", func() error { _, err := sd.s.AddPerson(sd.ctx, sd.u, "Mo"); return err })
+	sd.do("editing a person", func() error {
+		return sd.s.UpdatePerson(sd.ctx, sd.u, sd.persons["Morgan"], "Morgan", "", []string{"the twins", "Mo"})
+	})
+
 }

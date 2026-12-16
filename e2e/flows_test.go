@@ -80,7 +80,7 @@ func TestHomeAndTabs(t *testing.T) {
 	if !step(s, "service worker control", chromedp.Evaluate[bool](`navigator.serviceWorker.controller !== null`)) {
 		t.Error("the service worker doesn't control the page")
 	}
-	for _, p := range []string{"/people", "/trash", "/settings"} {
+	for _, p := range []string{"/people", "/health", "/trash", "/settings"} {
 		s.tap(`[data-hook=more] > summary`)
 		s.tapToLoad(`[data-hook=more] a[href="` + p + `"]`)
 		if got := s.path(); got != p {

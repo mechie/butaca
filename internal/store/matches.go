@@ -324,14 +324,6 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 	if err != nil {
 		return res, err
 	}
-	ids, err := json.Marshal(w.ExternalIDs)
-	if err != nil {
-		return res, err
-	}
-	titles, err := w.titlesJSON()
-	if err != nil {
-		return res, err
-	}
 	srcID := w.sourceID()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		since, err := lastChange(ctx, tx)
@@ -360,38 +352,12 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 				return err
 			}
 		}
-		target, err := providerWork(ctx, tx, typ, w.Source, srcID)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			target = workID
-			if err := convertCustom(ctx, tx, workID, w, string(ids)); err != nil {
-				return err
-			}
-		case err != nil:
+		target, merged, err := becomeProvider(ctx, tx, workID, typ, w)
+		if err != nil {
 			return err
-		default:
-			res.Merged = true
-			if titles != nil {
-				if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, target); err != nil {
-					return err
-				}
-			}
-			for _, se := range w.Seasons {
-				if _, err := ensureSeason(ctx, tx, target, se); err != nil {
-					return err
-				}
-			}
-			if err := mergeSeasonsByNumber(ctx, tx, target, workID); err != nil {
-				return err
-			}
-			if err := mergeWorks(ctx, tx, target, workID); err != nil {
-				return err
-			}
 		}
+		res.Merged = merged
 		if err := keptApart(ctx, tx, by, keepApart, userID, since); err != nil {
-			return err
-		}
-		if err := retitleCustomSeasons(ctx, tx, target); err != nil {
 			return err
 		}
 		res.WorkID = target
@@ -411,6 +377,50 @@ func (s *Store) AcceptMatch(ctx context.Context, userID, matchID int64, w Catalo
 			w.Source, srcID, score, by, target, matchID))
 	})
 	return res, err
+}
+
+// becomeProvider makes custom work workID (of type typ) the provider
+// work w: converted in place, or, when the catalog has w already, merged
+// into it (merged), its seasons by number and its entries into the ones
+// users have there. Its custom seasons left over take the show's title.
+func becomeProvider(ctx context.Context, tx *sql.Tx, workID int64, typ string, w CatalogWork) (target int64, merged bool, err error) {
+	ids, err := json.Marshal(w.ExternalIDs)
+	if err != nil {
+		return 0, false, err
+	}
+	titles, err := w.titlesJSON()
+	if err != nil {
+		return 0, false, err
+	}
+	target, err = providerWork(ctx, tx, typ, w.Source, w.sourceID())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		target = workID
+		if err := convertCustom(ctx, tx, workID, w, string(ids)); err != nil {
+			return 0, false, err
+		}
+	case err != nil:
+		return 0, false, err
+	default:
+		merged = true
+		if titles != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, target); err != nil {
+				return 0, false, err
+			}
+		}
+		for _, se := range w.Seasons {
+			if _, err := ensureSeason(ctx, tx, target, se); err != nil {
+				return 0, false, err
+			}
+		}
+		if err := mergeSeasonsByNumber(ctx, tx, target, workID); err != nil {
+			return 0, false, err
+		}
+		if err := mergeWorks(ctx, tx, target, workID); err != nil {
+			return 0, false, err
+		}
+	}
+	return target, merged, retitleCustomSeasons(ctx, tx, target)
 }
 
 // openStatuses are the statuses, as a JSON array, of the matches an

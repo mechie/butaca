@@ -283,7 +283,7 @@ func (tr *tour) errorPage(s *session, path, label string, status int64) {
 func (tr *tour) empty() {
 	s := tr.s.as(emptyLogin)
 	tr.prepare(s)
-	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/trash", "/review", "/rate", "/stats", "/settings", "/import"} {
+	for _, p := range []string{"/", "/library", "/backlog", "/people", "/collections", "/inbox", "/health", "/trash", "/review", "/rate", "/stats", "/settings", "/import"} {
 		s.open(p)
 		tr.audit(s, "empty:"+p, "", nil)
 	}

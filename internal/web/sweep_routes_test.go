@@ -198,6 +198,8 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /people/{id}/delete", ids: anyPerson},
 	{pattern: "POST /people/{id}/delete", ids: anyPerson},
 
+	{pattern: "GET /health", form: "show=covers&n=2&from=1"},
+
 	{pattern: "GET /trash", form: "n=2&from=1"},
 	{pattern: "POST /trash/restore", ids: trashed, form: "kind=entry&id={id}&n=60"},
 

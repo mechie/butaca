@@ -1,0 +1,88 @@
+{{define "content"}}
+{{$d := .Data}}
+{{if $d.Total}}
+<nav class="strip" aria-label="{{t "health.filter"}}">
+  {{template "tab" dict "URL" "/health" "Label" (t "inbox.filter.all") "Current" (not $d.Show)}}
+  {{range $c := $d.Checks}}{{with index $d.Counts $c}}{{template "tab" dict "URL" (printf "/health?show=%s" $c) "Label" (t (printf "health.tab.%s" $c)) "Current" (eq $c $d.Show) "N" . "Counted" true}}{{end}}{{end}}
+</nav>
+{{if not $d.Show}}<p class="muted list-count">{{tn "health.count" $d.Total}}</p>{{end}}
+<div id="health-rows">
+{{with $d.Dates}}
+{{template "health_head" dict "Check" "dates" "Data" $d}}
+<ul class="rows">
+  {{range .}}
+  <li class="row trailing">
+    {{template "thumb" dict "Cover" .Cover "Type" .Type "Title" .Title}}
+    <span class="row-main">
+      <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+      <span class="meta">{{with .Season}}{{t "seasons.short" .}} · {{end}}
+        {{- with .Started}}{{t "pass.started_on" (date .)}}{{end}}{{if and .Started .Finished}} · {{end}}{{with .Finished}}{{t "health.finished" (date .)}}{{end}}</span>
+      <span class="meta">{{if .Future}}{{t "health.dates.future"}}{{else}}{{t "health.dates.before" (date .Release)}}{{end}}</span>
+    </span>
+    <a class="button small" href="/passes/{{pid .PassID}}/edit">{{t "action.edit"}}</a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.People}}
+{{template "health_head" dict "Check" "people" "Data" $d}}
+<ul class="rows">
+  {{range .}}
+  <li class="row trailing">
+    {{template "avatar" dict "ID" .Into.ID "Name" .Into.Name}}
+    <span class="row-main">
+      <a class="title" data-hook="title" href="/people/{{pid .Into.ID}}">{{t "list.and" .Into.Name .From.Name}}</a>
+      <span class="meta">{{if .Alias}}{{t "health.people.alias" .Alias .AliasOf}}{{else}}{{t "health.people.name"}}{{end}}</span>
+    </span>
+    <a class="button small" href="/people/{{pid .Into.ID}}/merge?from={{pid .From.ID}}">{{t "people.merge_button"}}</a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.Twice}}
+{{template "health_head" dict "Check" "twice" "Data" $d}}
+<ul class="rows">
+  {{range .}}
+  <li class="row{{if .Fix}} trailing{{end}}">
+    {{template "thumb" dict "Cover" .A.Work.CoverPath "Type" .A.Work.Type "Title" .A.Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" href="/entries/{{pid .A.ID}}">{{.A.Work.Shown}}</a>
+      <span class="meta">{{template "health_origin" .A}} · <a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
+    </span>
+    {{with .Fix}}<a class="button small" href="{{.}}">{{t "health.twice.fix"}}</a>{{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.Covers}}
+{{template "health_head" dict "Check" "covers" "Data" $d}}
+<ul class="rows">
+  {{range .}}
+  <li class="row trailing">
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate.Year}} · {{.}}{{end}}</span>
+    </span>
+    <a class="button small" href="/entries/{{pid .ID}}/edit">{{t "health.add_cover"}}</a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{if $d.Show}}{{template "grow" $d.Grow}}{{end}}
+</div>
+{{else}}{{template "empty" dict "Icon" "check" "Text" (t "health.empty")}}
+{{end}}
+{{end}}
+
+{{/* A check's heading, with "See all" when it shows only its first few,
+and what it looks for. dict: Check, Data (the page's) */}}
+{{define "health_head"}}{{$d := .Data}}
+<div class="section-head"><h2>{{t (printf "health.check.%s" .Check)}}</h2>
+  {{- $n := index $d.Counts .Check}}{{if and (not $d.Show) (gt $n $d.Shown)}}<a href="/health?show={{.Check}}">{{t "home.see_all" $n}}</a>{{end}}</div>
+<p class="muted">{{t (printf "health.note.%s" .Check)}}</p>
+{{end}}
+
+{{/* Where an entry's work comes from, for two that look alike: entered
+by hand, or its provider, with its year. */}}
+{{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}

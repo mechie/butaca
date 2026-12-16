@@ -2,7 +2,7 @@
 
 {{define "content"}}
 {{$e := .Data.Entry}}{{$d := .Data}}{{$here := printf "/entries/%s" (pid $e.ID)}}
-<p class="muted">{{t "rematch.about"}}{{with $d.Source}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}</p>
+<p class="muted">{{if $e.Work.IsCustom}}{{t "rematch.about_custom"}}{{else}}{{t "rematch.about"}}{{end}}{{with $d.Source}} <a class="link-chip" href="{{.URL}}" target="_blank" rel="noreferrer">{{t "entry.on_source" (t (printf "provider.%s" .Provider))}}</a>{{end}}</p>
 
 {{with $d.Problem}}<p class="error" role="alert">{{t .}}</p>{{end}}
 

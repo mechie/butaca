@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -31,10 +32,16 @@ func TestRematch(t *testing.T) {
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != entry {
 		t.Fatalf("rematch: %d %s", w.Code, w.Header().Get("Location"))
 	}
-	if !strings.Contains(w.Header().Get("Set-Cookie"), toastCookie+"=") {
-		t.Error("no toast")
+	if v := toastValues(t, w); v.Get("m") != "toast.rematched" || v.Get("e") == "" {
+		t.Errorf("rematch toast %v, want one with Undo", v)
 	}
 	contains(t, "rematched", alex.get(entry), "Northbound Ferry", "2019", `href="https://www.themoviedb.org/movie/102"`, ">7<")
+
+	for _, f := range []url.Values{form("source", "tmdb", "work", ""), form("source", "nope", "work", "102"), form("work", "102")} {
+		if w := alex.req(http.MethodPost, entry+"/match", f); w.Code != http.StatusNotFound {
+			t.Errorf("pick %v: %d", f, w.Code)
+		}
+	}
 
 	// A pasted link does the same.
 	if loc := alex.post(entry+"/match", form("link", "https://www.themoviedb.org/movie/101")); loc != entry {
@@ -62,9 +69,28 @@ func TestRematch(t *testing.T) {
 	if w := robin.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "102")); w.Code != http.StatusNotFound {
 		t.Errorf("another user's entry: %d", w.Code)
 	}
-	own := alex.post("/add", form("type", "movie", "title", "Home Movies", "then", "none"))
-	lacks(t, "custom work's menu", alex.get(own), own+"/match")
-	if w := alex.req(http.MethodGet, own+"/match", nil); w.Code != http.StatusNotFound {
-		t.Errorf("custom work: %d", w.Code)
+
+	// A title entered by hand becomes the work picked, here one already
+	// in the catalog (no one's entry now): no Undo, it's gone into it.
+	own := alex.post("/add", form("type", "movie", "title", "northbound", "then", "none"))
+	contains(t, "custom work's menu", alex.get(own), `href="`+own+`/match"`)
+	contains(t, "custom work's match", alex.get(own+"/match?q=northbound&src=tmdb"), "Entered by hand?", `name="work" value="101"`)
+	w = alex.req(http.MethodPost, own+"/match", form("source", "tmdb", "work", "101"))
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || loc != own {
+		t.Fatalf("custom rematch: %d %s", w.Code, loc)
+	}
+	if v := toastValues(t, w); v.Get("m") != "toast.rematched" || v.Get("e") != "" {
+		t.Errorf("custom rematch toast %v", v)
+	}
+	contains(t, "custom rematched", alex.get(own), `href="https://www.themoviedb.org/movie/101"`, "Northbound")
+
+	// One no source can look up has nothing to match to.
+	event := alex.post("/add", form("type", "other", "title", "A Picnic", "then", "none"))
+	lacks(t, "unmatchable custom work's menu", alex.get(event), event+"/match")
+	if w := alex.req(http.MethodGet, event+"/match", nil); w.Code != http.StatusNotFound {
+		t.Errorf("unmatchable custom work: %d", w.Code)
+	}
+	if w := alex.req(http.MethodPost, event+"/match", form("source", "tmdb", "work", "101")); w.Code != http.StatusNotFound {
+		t.Errorf("unmatchable custom work, posted: %d", w.Code)
 	}
 }

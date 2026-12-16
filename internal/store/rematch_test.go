@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"slices"
 	"testing"
@@ -80,12 +81,6 @@ func TestRematchEntry(t *testing.T) {
 	}
 	if _, err := s.Entry(ctx, alex, wrong.EntryID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("merged entry still live: %v", err)
-	}
-
-	// A custom work has nothing to rematch.
-	own := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "book", Title: "Notes"}))
-	if _, err := s.RematchEntry(ctx, alex, own, book("902")); !errors.Is(err, ErrNotFound) {
-		t.Errorf("custom work: %v", err)
 	}
 }
 
@@ -174,5 +169,88 @@ func TestRematchMergeScores(t *testing.T) {
 				t.Errorf("rematched %+v, want kept %d dropped %d", res, c.wantKept, c.wantDropped)
 			}
 		})
+	}
+}
+
+func TestRematchCustom(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	book := func(id string) CatalogWork {
+		return CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover", ExternalIDs: map[string]any{"hardcover": id}}
+	}
+	custom := func(title string) int64 {
+		t.Helper()
+		return must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "book", Title: title}))
+	}
+	workOf := func(userID, entryID int64) Work {
+		t.Helper()
+		return must[Entry](t)(s.Entry(ctx, userID, entryID)).Work
+	}
+
+	// Not in the catalog yet: the work entered by hand becomes it, and an
+	// import's match records the pick.
+	mine := custom("long orbit")
+	own := workOf(alex, mine).ID
+	must[int64](t)(s.AddPass(ctx, alex, mine, PassInput{Status: "done", Score: 8}))
+	check(t, s.AddTag(ctx, alex, mine, "space"))
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, status) VALUES (?, ?, 'review')`, alex, own); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RematchEntry(ctx, robin, mine, book("900")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's entry: %v", err)
+	}
+	res := must[Rematched](t)(s.RematchEntry(ctx, alex, mine, book("900")))
+	if !res.Created || res.Merged || res.Same || res.EntryID != mine || res.WorkID != own || !res.NeedsCover {
+		t.Fatalf("rematched %+v", res)
+	}
+	if w := workOf(alex, mine); w.IsCustom || w.Title != "The Long Orbit" || w.ExternalIDs["hardcover"] != "900" {
+		t.Errorf("work %+v", w)
+	}
+	if got := entryPasses(t, s, mine); len(got) != 1 {
+		t.Errorf("passes %v", got)
+	}
+	var status, by string
+	var into int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT status, decided_by, into_work_id FROM matches WHERE work_id = ?`, own).Scan(&status, &by, &into); err != nil ||
+		status != MatchAccepted || by != "user" || into != own {
+		t.Errorf("match %s by %s into %d, %v", status, by, into, err)
+	}
+
+	// In the catalog, and the user has it: the entries merge.
+	copyID := custom("Orbit (my copy)")
+	copyWork := workOf(alex, copyID).ID
+	must[int64](t)(s.AddPass(ctx, alex, copyID, PassInput{Status: "done"}))
+	res = must[Rematched](t)(s.RematchEntry(ctx, alex, copyID, book("900")))
+	if !res.Merged || res.Created || res.EntryID != mine || res.WorkID != own || res.Moved != 1 {
+		t.Errorf("merged %+v", res)
+	}
+	if got := entryPasses(t, s, mine); len(got) != 2 {
+		t.Errorf("merged passes %v", got)
+	}
+	var merged sql.NullInt64
+	if err := s.DB.QueryRowContext(ctx, `SELECT merged_into FROM works WHERE id = ? AND deleted_at IS NOT NULL`, copyWork).Scan(&merged); err != nil || merged.Int64 != own {
+		t.Errorf("the custom work merged into %v, %v", merged, err)
+	}
+
+	// In the catalog, someone else's: the entry moves onto it.
+	theirs := must[Added](t)(s.AddFromCatalog(ctx, robin, book("901"), false))
+	other := custom("Orbit, the sequel")
+	res = must[Rematched](t)(s.RematchEntry(ctx, alex, other, book("901")))
+	if res.Merged || res.Created || res.EntryID != other || res.WorkID != theirs.WorkID {
+		t.Errorf("moved %+v", res)
+	}
+	if w := workOf(alex, other); w.ID != theirs.WorkID {
+		t.Errorf("work %d, want %d", w.ID, theirs.WorkID)
+	}
+
+	// Only the user who entered it can.
+	notMine := custom("Not Mine")
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET created_by = ? WHERE id = ?`, robin, workOf(alex, notMine).ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RematchEntry(ctx, alex, notMine, book("902")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a work someone else entered: %v", err)
 	}
 }
