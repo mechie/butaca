@@ -75,9 +75,48 @@
   var root = document.documentElement;
   // Line icons drawn here; the paths are icons.go's.
   var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
-  var icon = function (d, lead) {
-    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (lead || "") + '<path d="' + d + '"/></svg>';
+  // The scripts build what they add to a page from elements, never from
+  // HTML text: the CSP requires Trusted Types (middleware.go), so the one
+  // place HTML is parsed, a page the server sent (post, fetchPage), goes
+  // through the policy below. el makes an element with those attributes
+  // and children (elements or text); svg an SVG one with those attributes.
+  var el = function (tag, attrs, kids) {
+    var e = document.createElement(tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (kids) e.append.apply(e, kids);
+    return e;
   };
+  var svg = function (tag, attrs) {
+    var e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  };
+  // icon draws the path d, after the shape lead if there is one.
+  var icon = function (d, lead) {
+    var s = svg("svg", { "class": "icon", viewBox: "0 0 24 24", "aria-hidden": "true" });
+    if (lead) s.appendChild(lead);
+    s.appendChild(svg("path", { d: d }));
+    return s;
+  };
+  // pages is the one Trusted Types policy the CSP allows ("butaca"): it
+  // passes HTML through as it is, and is used only on pages fetched from
+  // this app's own server; the one script URL it passes is the service
+  // worker's. A page written in place (post) runs this script again in
+  // the same window, which keeps the policy it made, and a second one by
+  // that name would be refused. Without Trusted Types (an older browser)
+  // it hands back strings.
+  var pages = window.butacaPages;
+  if (!pages) {
+    var rules = {
+      createHTML: function (s) { return s; },
+      createScriptURL: function (s) {
+        if (s !== "/sw.js") throw new TypeError("not a script of this app: " + s);
+        return s;
+      },
+    };
+    pages = window.trustedTypes ? trustedTypes.createPolicy("butaca", rules) : rules;
+    Object.defineProperty(window, "butacaPages", { value: pages });
+  }
   var each = function (list, f) {
     Array.prototype.slice.call(list).forEach(f);
   };
@@ -93,7 +132,7 @@
   var enhance = function (scope) {
     enhancers.forEach(function (f) { f(scope); });
   };
-  window.butaca = { root: root, paths: paths, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, enhancers: enhancers };
+  window.butaca = { root: root, paths: paths, el: el, svg: svg, icon: icon, each: each, busy: busy, still: still, fetchPage: fetchPage, redraw: redraw, enhancers: enhancers };
   // What the last tap did floats above the tab bar for a few seconds,
   // longer while a finger or the focus is on it (its Undo).
   var float = function (t) {
@@ -451,7 +490,7 @@
     });
   });
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    navigator.serviceWorker.register(pages.createScriptURL("/sw.js"), { updateViaCache: "none" });
   }
 
   // sheet fetches a link's page and shows its main content in a bottom
@@ -479,7 +518,7 @@
       close.type = "button";
       close.className = "close";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
-      close.innerHTML = icon(paths.close);
+      close.appendChild(icon(paths.close));
       var body = document.createElement("div");
       body.className = "sheet-body";
       each(main.childNodes, function (n) {
@@ -551,7 +590,7 @@
       }
       return r.text().then(function (page) {
         document.open();
-        document.write(page);
+        document.write(pages.createHTML(page));
         document.close();
       });
     }).catch(function () {
@@ -667,7 +706,7 @@
         b.dataset.hook = "strip-" + dir;
         b.tabIndex = -1;
         b.setAttribute("aria-hidden", "true");
-        b.innerHTML = icon(dir === "prev" ? paths.back : paths.chevron);
+        b.appendChild(icon(dir === "prev" ? paths.back : paths.chevron));
         b.addEventListener("click", function () {
           strip.scrollBy({ left: (dir === "prev" ? -1 : 1) * strip.clientWidth * 0.7, behavior: still() ? "auto" : "smooth" });
         });
@@ -806,7 +845,7 @@
       }
       return r.text();
     }).then(function (text) {
-      return new DOMParser().parseFromString(text, "text/html");
+      return new DOMParser().parseFromString(pages.createHTML(text), "text/html");
     });
   }
 

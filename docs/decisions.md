@@ -50,12 +50,47 @@ place is closed separately:
   integer 404 instead of naming another row. Local MCP keeps plain IDs,
   matching its `query` tool.
 
+### Trusted Types, with one policy for the server's pages (2026-12-16)
+The CSP requires Trusted Types, so no script can hand the DOM HTML text:
+the scripts build elements (app.js's `el`, `svg`, `icon`).
+- **One policy, `butaca`, passes HTML through unchanged** (app.js
+  `pages`), used only for pages fetched from the app itself: a page shown
+  in place after a POST (`document.write`, which has no element-built
+  equivalent that runs the page's scripts) and pages parsed for sheets
+  and redraws. Its only script URL is `/sw.js`. Rejected: no policy at
+  all, which would mean reloading every refused form and redrawn region.
+- **The policy lives on `window`**, since `document.write` reruns app.js
+  in the same window and a second policy by the name is refused.
+  Rejected: `'allow-duplicates'`, which lets any script make one.
+- **Every e2e tab reports CSP violations** (`securitypolicyviolation`),
+  and `TestScriptsBuildElements` rejects HTML sinks in the static
+  scripts, so a new script or inline SVG builder fails before it ships.
+
 ### TMDB's AI clause needs no special handling (2026-10-24)
 TMDB forbids using its content "in connection with" an AI application.
 Butaca never sends TMDB data to an AI service, and an assistant reading
 stored data (`butaca sql`, `butaca mcp`, a snapshot) makes no TMDB
 requests; we treat that like opening an archived file. So no columns
 are blanked for it.
+
+### The health check covers what fails quietly (2026-12-16)
+The snapshot job and the job runner only log their failures, so
+`/healthz` also fails on a stale snapshot, a nearly full disk and a
+runner that stopped passing (`internal/health`, `docs/self-hosting.md`).
+- **Names only on `/healthz`**: the tailnet can call it, so reasons
+  (paths, sizes, ages) go to the log, on each change of state.
+  Rejected: a detailed view for signed-in users, a page for something
+  `docker inspect` and the log already show.
+- **One endpoint, no liveness/readiness split**: Docker has one
+  healthcheck and doesn't restart on unhealthy, and nothing waits on
+  Butaca being ready (Serve proxies regardless).
+- **Failed jobs don't count**: a provider's 404 gives up a job for good,
+  and the work's page shows it. A runner that hasn't finished a pass in
+  an hour does.
+- **Backups pass for an hour after a start**, while the startup snapshot
+  runs, then go by the newest snapshot's real age: counting the start as
+  a snapshot let a restart hide one days old. For the job runner the
+  start does stand in for its first pass.
 
 ## Data and storage
 
