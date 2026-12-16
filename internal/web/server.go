@@ -65,6 +65,8 @@ type Config struct {
 // Every response gets the security headers. /healthz is served without
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
+// Text responses are gzipped for the app's own requests (compress), and
+// static files are gzipped once and kept (staticFiles).
 func New(cfg Config) http.Handler {
 	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
 		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log)}
@@ -73,10 +75,10 @@ func New(cfg Config) http.Handler {
 	app := http.NewServeMux()
 	s.routes(app)
 	static, _ := fs.Sub(staticFS, "static")
-	app.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", http.FileServerFS(static))))
+	app.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", staticFiles(static))))
 
 	protected := requireIdentity(cfg.Log, cfg.AllowedLogins,
-		http.NewCrossOriginProtection().Handler(s.withUser(app)))
+		http.NewCrossOriginProtection().Handler(compress(s.withUser(app))))
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.healthz)

@@ -269,6 +269,9 @@ func (s *Server) Do(r *http.Request, mode, tz string) *http.Response {
 	}
 	r.Header.Set("Tailscale-User-Login", Login)
 	r.Header.Set("Tailscale-User-Name", "Demo")
+	// A service worker's Response is taken as already decoded, so a
+	// gzipped body would reach the page as gzip.
+	r.Header.Del("Accept-Encoding")
 	rec := httptest.NewRecorder()
 	s.app.ServeHTTP(rec, r)
 	res := rec.Result()
