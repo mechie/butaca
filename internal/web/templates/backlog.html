@@ -5,11 +5,13 @@
   {{range .Data.Counts}}{{template "tab" dict "URL" (printf "/backlog?type=%s" .Type) "Label" (or (and (eq .Type "show") (t "stats.shows_label")) (t (printf "stats.type.%s" .Type))) "Current" (eq .Type $type) "N" .Count "Counted" true}}{{end}}
 </nav>
 {{$back := "/backlog"}}{{if $type}}{{$back = printf "/backlog?type=%s" $type}}{{end}}
+{{$g := .Data.Grow}}
 {{if .Data.Rows}}
+<div id="backlog-rows">
 <ol class="rows backlog" data-reorder>
   {{range $i, $r := .Data.Rows}}
-  <li class="row" data-id="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
-    <span class="rank">{{add $i 1}}</span>
+  <li class="row" data-id="{{pid $r.EntryID}}" data-key="{{pid $r.EntryID}}" data-move="/entries/{{pid $r.EntryID}}/move">
+    <span class="rank">{{add $i (add $g.From 1)}}</span>
     {{template "thumb" dict "Cover" $r.CoverPath "Type" $r.Type "Title" $r.Title}}
     <span class="row-main">
       <a class="title" data-hook="title" href="/entries/{{pid $r.EntryID}}">{{$r.Title}}</a>
@@ -21,10 +23,11 @@
       <details class="row-menu" data-hook="row-menu">
         <summary aria-label="{{t "backlog.actions" $r.Title}}">{{icon "more"}}</summary>
         <div class="pop">
-          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq $i 0) "Type" $type "Back" $back}}
+          {{template "backlog_moves" dict "ID" $r.EntryID "First" (eq (add $i $g.From) 0) "Type" $type "Back" $back "Shown" $g.Shown}}
           <hr>
           <form method="post" action="/entries/{{pid $r.EntryID}}/backlog">
             <input type="hidden" name="back" value="{{$back}}">
+            <input type="hidden" name="n" value="{{$g.Shown}}">
             <button class="danger">{{t "backlog.remove"}}</button>
           </form>
         </div>
@@ -33,15 +36,19 @@
   </li>
   {{end}}
 </ol>
+{{template "grow" $g}}
+</div>
 {{else}}{{template "empty" dict "Art" "backlog" "Text" (t "home.backlog_empty") "URL" "/add" "Action" (t "home.add_something")}}
 {{end}}
 {{end}}
 
 {{/* A backlog row's top, up and down buttons. Type is the type shown
-   ("" for all), whose rows up and down step over. */}}
+   ("" for all), whose rows up and down step over; Shown is how many rows
+   the page shows, which it comes back with (Back, n). */}}
 {{define "backlog_moves"}}
 <form method="post" action="/entries/{{pid .ID}}/move">
   <input type="hidden" name="back" value="{{.Back}}">
+  <input type="hidden" name="n" value="{{.Shown}}">
   {{with .Type}}<input type="hidden" name="type" value="{{.}}">{{end}}
   <button name="move" value="top"{{if .First}} disabled{{end}}>{{t "backlog.top"}}</button>
   <button name="move" value="up"{{if .First}} disabled{{end}}>{{t "backlog.up"}}</button>

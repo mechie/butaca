@@ -256,6 +256,7 @@ var features = []struct{ name, query string }{
 		WHERE y.score <> l.score`},
 	// Around the entries.
 	{"a backlog of several types", `SELECT count(DISTINCT type) - 3 FROM v_library WHERE in_backlog`},
+	{"a backlog longer than e2e's batch of ten, so it grows", `SELECT count(*) - 10 FROM v_library WHERE in_backlog`},
 	{"tags", `SELECT count(*) FROM entry_tags`},
 	{"a recommendation by a person", `SELECT count(*) FROM recommendations WHERE person_id IS NOT NULL`},
 	{"a recommendation by something else", `SELECT count(*) FROM recommendations WHERE free_text IS NOT NULL`},
