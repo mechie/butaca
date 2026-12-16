@@ -12,8 +12,9 @@ import (
 // characters tell them apart), one never used; after them, an assistant
 // the user revoked and a token that expired. They show where remote MCP
 // is on (make qa); the tokens behind them are none anyone holds. The
-// assistant has added a film, finished a season and dropped a film from
-// the backlog, which was undone; the revoked one added a book.
+// assistant has added a film, finished a season (rated again by the user
+// since, so it can't be undone) and dropped a film from the backlog,
+// which was undone; the revoked one added a book.
 func (sd *seeder) connections() {
 	ctx, d, u := sd.ctx, sd.s.DB, sd.u
 	const resource = "https://butaca-mcp.example.ts.net/mcp"
@@ -67,11 +68,15 @@ func (sd *seeder) assistantActions() {
 	kites := sd.entries["Kites over Lisbon"]
 	seasons := sd.seasons(kites)
 	if len(seasons) > 0 {
+		var pass int64
 		act("finish_pass", func(ctx context.Context) (string, error) {
-			_, err := s.AddPass(ctx, u, kites, store.PassInput{SeasonID: seasons[0].ID, Status: "done",
+			var err error
+			pass, err = s.AddPass(ctx, u, kites, store.PassInput{SeasonID: seasons[0].ID, Status: "done",
 				Finished: sd.day(0), Score: 6, Companions: []string{"Alex"}})
 			return "Kites over Lisbon", err
 		})
+		// Rated again by the user since: that action's Undo is gone.
+		sd.do("rating the assistant's pass again", func() error { return s.RatePass(ctx, u, pass, 7, "", "") })
 	}
 	ferry := sd.entries["Ferryman's Song"]
 	dropped := act("take_off_backlog", func(ctx context.Context) (string, error) {

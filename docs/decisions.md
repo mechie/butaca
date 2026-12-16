@@ -801,7 +801,9 @@ model are in `research/mcp.md`, "Writes".
   (contiguous, since SQLite has one writer). Entry history says which
   connection made a change; Settings lists a connection's actions, each
   with an Undo that reverses its range entry by entry and sends entries
-  it added to the Trash, all or nothing. Rejected: an actor column set by
+  it added to the Trash, all or nothing. An action changed since, even
+  by a change later undone, can't be undone: the user's latest call
+  stands, and its Undo isn't shown. Rejected: an actor column set by
   the triggers, which can't see the request; "undo everything since",
   whose conflicts with the user's later edits need UI of their own.
 - **Retries change nothing twice**: adding a work the library has

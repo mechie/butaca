@@ -320,6 +320,8 @@ var features = []struct{ name, query string }{
 	{"a revoked assistant with activity", `SELECT count(*) FROM oauth_grants g WHERE revoked_at IS NOT NULL AND client_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_actions a WHERE a.grant_id = g.id)`},
 	{"an expired token", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND revoked_at IS NULL AND expires_at < '9999' AND julianday(expires_at) < julianday('now')`},
 	{"an assistant's action, and one undone", `SELECT count(*) = 2 FROM (SELECT DISTINCT undone_at IS NULL FROM agent_actions)`},
+	{"an assistant's action changed since, with no Undo", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id > a.last_change AND c.table_name = 'passes' AND c.op = 'update'
+		AND c.row_id IN (SELECT row_id FROM change_log r WHERE r.id BETWEEN a.first_change AND a.last_change AND r.table_name = 'passes' AND r.op = 'insert') WHERE a.undone_at IS NULL`},
 	{"an assistant's change in an entry's history", `SELECT count(*) FROM agent_actions a JOIN change_log c ON c.id BETWEEN a.first_change AND a.last_change WHERE c.table_name = 'pass_people'`},
 	{"a Steam game in the inbox with its IGDB cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id = 9910010 AND cover_url <> ''`},
 	{"a Steam game in the inbox matched, IGDB has no cover", `SELECT count(*) FROM steam_games WHERE minutes > 0 AND igdb_id IS NOT NULL AND cover_url = ''
