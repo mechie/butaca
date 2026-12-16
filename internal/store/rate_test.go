@@ -14,7 +14,7 @@ func TestRateKey(t *testing.T) {
 			t.Errorf("%q parsed as %+v, %v", k.String(), got, ok)
 		}
 	}
-	for _, bad := range []string{"", "p17", "2024_x1", "2024_p0", "2024_p-3", "2024-13_p1", "nope_p1", "2024_p"} {
+	for _, bad := range []string{"", "p17", "2024_x1", "2024_p0", "2024_p-3", "2024-13_p1", "nope_p1", "2024_p", "2024_", "_"} {
 		if _, ok := ParseRateKey(bad); ok {
 			t.Errorf("%q parsed", bad)
 		}
@@ -216,5 +216,26 @@ func TestRatePassAsks(t *testing.T) {
 	}
 	if c := card("p", game); c.Score != 9 {
 		t.Errorf("a refused save changed the score: %+v", c)
+	}
+}
+
+func TestRatePassScoreBounds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done"}))
+	for _, c := range []struct {
+		score int
+		ok    bool
+	}{{-1, false}, {1, true}, {10, true}, {11, false}} {
+		err := s.RatePass(ctx, u, p, c.score, "", "")
+		if (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
+			t.Errorf("score %d: %v", c.score, err)
+		}
+	}
+	if got := must[Pass](t)(s.Pass(ctx, u, p)).Score; got != 10 {
+		t.Errorf("score %d, want 10", got)
 	}
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -140,5 +141,43 @@ func TestCollectionAbsent(t *testing.T) {
 	}
 	if got := must[[]AbsentWork](t)(s.CollectionAbsent(ctx, u, res.CollectionID)); len(got) != 0 {
 		t.Errorf("still absent %+v", got)
+	}
+}
+
+func TestNewInSeriesSkipDates(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "a@example.com")
+	today := fuzzy.DayOf(time.Now())
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false))
+	must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{Status: "done", Finished: "2024-03"}))
+	res := must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+		member("501", "1", "The Long Orbit", "2019-09-10"),
+		member("511", "1.5", "Between Stations", "2025-01-10"),
+		member("502", "2", "Wide Orbit", "2023-03-02"), // out before it was read
+		member("503", "3", "Last Orbit", ""),
+	}}))
+	check(t, s.SkipSeriesNews(ctx, u, res.CollectionID))
+	out := func(seen string) []string {
+		t.Helper()
+		_, err := s.DB.ExecContext(ctx, `UPDATE series_follows SET news_seen_at = ?`, seen)
+		check(t, err)
+		var titles []string
+		for _, n := range must[[]SeriesNews](t)(s.NewInSeries(ctx, u, today)) {
+			for _, e := range n.Out {
+				titles = append(titles, e.Title)
+			}
+		}
+		return titles
+	}
+	// Skipped before it was finished: finishing is what counts.
+	if got := out("2020-01-01T00:00:00Z"); !slices.Equal(got, []string{"Between Stations"}) {
+		t.Errorf("skipped before finishing: %q", got)
+	}
+	// Skipped after the latest came out, stamped as a bare date.
+	if got := out("2025-06-01"); len(got) != 0 {
+		t.Errorf("skipped on a date after: %q", got)
 	}
 }

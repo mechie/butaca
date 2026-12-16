@@ -108,3 +108,36 @@ func TestApplySeries(t *testing.T) {
 		t.Errorf("closed, past allCutoff: %v", got)
 	}
 }
+
+func TestApplySeriesRefusesUnnamedOrUnkeyed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	ok := &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{member("501", "1", "The Long Orbit", "2019-09-10")}}
+	named := func(name string) *provider.Series { c := *ok; c.Name = name; return &c }
+	for name, c := range map[string]struct {
+		source, id string
+		sr         *provider.Series
+	}{
+		"no such source": {"anilist", "77", ok},
+		"no ID":          {"hardcover", "", ok},
+		"no name":        {"hardcover", "77", named("")},
+	} {
+		if _, err := shared(s).ApplySeries(ctx, c.source, c.id, c.sr); err == nil {
+			t.Errorf("%s: applied", name)
+		}
+	}
+	if _, err := shared(s).ApplySeries(ctx, "hardcover", "77", ok); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIdValue(t *testing.T) {
+	t.Parallel()
+	if got := idValue("501"); got != int64(501) {
+		t.Errorf("a number: %#v", got)
+	}
+	if got := idValue("the-long-orbit"); got != "the-long-orbit" {
+		t.Errorf("a slug: %#v", got)
+	}
+}

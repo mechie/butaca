@@ -155,3 +155,23 @@ func TestNewSeasonsOrder(t *testing.T) {
 		t.Errorf("after skipping Out Late on a date: %q, want %q", got, want)
 	}
 }
+
+func TestNewSeasonsSkippedBeforeFinishing(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	w := CatalogWork{Type: "show", Title: "Old Pier", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 2}, Seasons: []CatalogSeason{
+		{Number: 1, Title: "One", ReleaseDate: "2014", ExternalIDs: map[string]any{"tmdb": 21}},
+		{Number: 2, Title: "Two", ReleaseDate: "2015", ExternalIDs: map[string]any{"tmdb": 22}},
+	}}
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, w, false))
+	must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{SeasonID: a.Seasons[0], Status: "done", Finished: "2016"}))
+	check(t, s.SkipNews(ctx, u, a.EntryID))
+	for _, seen := range []string{"2010-01-01T00:00:00Z", "2010-01-01"} {
+		check(t, exec(s, `UPDATE library_entries SET news_seen_at = '`+seen+`'`))
+		if n := must[[]NewSeasons](t)(s.NewSeasons(ctx, u, "2026-11-28")); len(n) != 0 {
+			t.Errorf("skipped at %s, before finishing: season 2 had come out before that: %+v", seen, n)
+		}
+	}
+}

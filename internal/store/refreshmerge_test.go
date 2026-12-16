@@ -17,6 +17,8 @@ func TestKeepMerge(t *testing.T) {
 		{`{"a":1}`, ``, `{"a":1}`},
 		{``, `{"a":1}`, `{"a":1}`},
 		{`{"l":[1,2]}`, `{"l":[3]}`, `{"l":[3]}`},
+		{``, `{}`, `{}`},
+		{``, `null`, `null`},
 	} {
 		var got, want any
 		check(t, json.Unmarshal(keepMerge(json.RawMessage(c.old), json.RawMessage(c.fresh)), &got))
