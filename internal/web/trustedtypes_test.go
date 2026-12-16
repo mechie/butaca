@@ -11,12 +11,49 @@ import (
 // spelled: the bare words catch +=, bracket access, a sink called
 // through a variable and an assignment split over two lines, and the
 // "script" literal any script element built here (its text or src).
-// A first argument to setTimeout or setInterval must be a function, on
-// the same line as the call.
-var sinks = regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|setHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|srcdoc|parseFromString|write|writeln|eval|Function)\b|["'\x60]script["'\x60]|\bset(Timeout|Interval)\s*\(\s*([^\sfa-zA-Z(]|$)`)
+var sinks = regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|setHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|srcdoc|parseFromString|write|writeln|eval|Function)\b|["'\x60]script["'\x60]`)
 
-// loads are what runs a script from a URL.
-var loads = regexp.MustCompile(`\b(serviceWorker\.register|Worker|SharedWorker|importScripts)\s*\(\s*([^,)]*)`)
+// timers are setTimeout and setInterval calls, with what follows their
+// parenthesis. Their first argument must be a function, on the same
+// line: a function expression, an arrow function or a name passed
+// as is (not called, which could make a string).
+var (
+	timers   = regexp.MustCompile(`\bset(Timeout|Interval)\s*\(\s*(.*)`)
+	callback = regexp.MustCompile(`^(function\b|\([^()]*\)\s*=>|[A-Za-z_$][\w$]*\s*(=>|[,)]))`)
+)
+
+// loads are what runs a script from a URL, with what follows their
+// parenthesis. The only URL is a literal through the policy, and the
+// only other argument an options object.
+var (
+	loads     = regexp.MustCompile(`\b(serviceWorker\.register|Worker|SharedWorker|importScripts)\s*\(\s*(.*)`)
+	scriptURL = regexp.MustCompile(`^pages\.createScriptURL\("[^"]*"\)\s*(\)|,\s*\{)`)
+)
+
+// sink is the first thing on line that hands the DOM text as HTML or
+// code, or "".
+func sink(line string) string {
+	if m := sinks.FindString(line); m != "" {
+		return m
+	}
+	for _, m := range timers.FindAllStringSubmatch(line, -1) {
+		if !callback.MatchString(m[2]) {
+			return m[0]
+		}
+	}
+	return ""
+}
+
+// badLoads are the script loads on line that don't take a URL from the
+// policy alone.
+func badLoads(line string) (bad []string) {
+	for _, m := range loads.FindAllStringSubmatch(line, -1) {
+		if !scriptURL.MatchString(m[2]) {
+			bad = append(bad, m[0])
+		}
+	}
+	return bad
+}
 
 // checkScript reports each line of the script js (named name) that hands
 // the DOM text as HTML or code, unless it parses a page through the
@@ -28,17 +65,15 @@ func checkScript(t *testing.T, name, js string) (parsed int) {
 		if strings.HasPrefix(strings.TrimSpace(line), "//") {
 			continue
 		}
-		if m := sinks.FindString(line); m != "" {
+		if m := sink(line); m != "" {
 			if pageParse.MatchString(line) {
 				parsed++
 			} else {
 				t.Errorf("%s:%d: %q hands the DOM text as HTML or code; build elements instead", name, i+1, m)
 			}
 		}
-		for _, m := range loads.FindAllStringSubmatch(line, -1) {
-			if !strings.HasPrefix(m[2], "pages.createScriptURL(") {
-				t.Errorf("%s:%d: %s loads %q, not a script URL through the policy", name, i+1, m[1], m[2])
-			}
+		for _, m := range badLoads(line) {
+			t.Errorf("%s:%d: %q loads a script by a URL not made by the policy alone", name, i+1, m)
 		}
 	}
 	return parsed
@@ -104,20 +139,21 @@ func TestScriptSinks(t *testing.T) {
 		`el.innerHTML`, `document["write"](s);`, `var w = document.write;`, `w.call(document, s);
 		document.writeln(s);`, `Function("return 1")();`, `new Function(s);`, `eval(s);`,
 		`setTimeout("go()", 10);`, "setInterval(`go()`, 10);", `setTimeout(  'go()');`, `setTimeout ("go()", 10);`,
-		`setTimeout(`,
+		`setTimeout(`, `setTimeout(String("go()"), 10);`, `setTimeout(a.b, 10);`, `x(); setTimeout("go()");`,
 		`var s = document.createElement("script");`, `el.insertAdjacentHTML("beforeend", s);`,
 		`new DOMParser().parseFromString(s, "text/html");`, `document.write(page);`,
 		`document.write(pages.createHTML(page)); el.innerHTML = s;`,
 	} {
-		if !sinks.MatchString(line) || pageParse.MatchString(line) {
+		if sink(line) == "" || pageParse.MatchString(line) {
 			t.Errorf("%q passes", line)
 		}
 	}
 	for _, line := range []string{
-		`setTimeout(function () {`, `setTimeout(search, 300, i);`, `setTimeout(() => go(), 1);`,
+		`setTimeout(function () {`, `setTimeout(search, 300, i);`, `setTimeout(() => go(), 1);`, `setTimeout(tick)`,
+		`setTimeout(t => go(t), 1);`, `setTimeout(function () { t.remove(); }, 300);`,
 		`navigator.clipboard.writeText(v);`, `return r.text();`, `el.textContent = s;`, `writer.close();`,
 	} {
-		if sinks.MatchString(line) {
+		if sink(line) != "" {
 			t.Errorf("%q refused", line)
 		}
 	}
@@ -132,9 +168,20 @@ func TestScriptSinks(t *testing.T) {
 	for _, line := range []string{
 		`navigator.serviceWorker.register("/sw.js");`, `navigator.serviceWorker.register ("/sw.js");`,
 		`navigator.serviceWorker.register(`, `new Worker(u);`, `importScripts("/a.js");`,
+		`navigator.serviceWorker.register(pages.createScriptURL("/sw.js") + "?v=2");`,
+		`importScripts(pages.createScriptURL("/sw.js"), "/extra.js");`,
+		`new Worker(pages.createScriptURL(u));`,
 	} {
-		if m := loads.FindStringSubmatch(line); m == nil || strings.HasPrefix(m[2], "pages.createScriptURL(") {
+		if badLoads(line) == nil {
 			t.Errorf("%q passes", line)
+		}
+	}
+	for _, line := range []string{
+		`    navigator.serviceWorker.register(pages.createScriptURL("/sw.js"), { updateViaCache: "none" });`,
+		`importScripts(pages.createScriptURL("/a.js"));`, `postMessage(x); fetch(u);`,
+	} {
+		if bad := badLoads(line); bad != nil {
+			t.Errorf("%q refused: %q", line, bad)
 		}
 	}
 }

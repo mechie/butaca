@@ -93,20 +93,22 @@ func reportViolations(t *testing.T, ctx context.Context) {
 		mu   sync.Mutex
 		seen []string
 	)
-	events := chromedp.Events(ctx, runtime.BindingCalled)
-	go func() {
-		for ev, err := range events {
-			if err != nil {
-				return
-			}
-			if ev.Name == "cspViolation" {
-				mu.Lock()
-				seen = append(seen, ev.Payload)
-				mu.Unlock()
-			}
+	// Listen sees each event before the reply to any later command, so the
+	// round trip in the cleanup delivers every violation sent before it.
+	err := chromedp.Listen(ctx, func(ev any) {
+		if ev, ok := ev.(*runtime.EventBindingCalled); ok && ev.Name == "cspViolation" {
+			mu.Lock()
+			seen = append(seen, ev.Payload)
+			mu.Unlock()
 		}
-	}()
+	})
+	if err != nil {
+		t.Fatalf("listen for CSP violations: %v", err)
+	}
 	t.Cleanup(func() {
+		if ctx.Err() == nil {
+			run(t, ctx, "deliver the last CSP violations", chromedp.Evaluate[int]("0"))
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		for _, v := range seen {
@@ -265,8 +267,10 @@ func TestSite(t *testing.T) {
 		t.Errorf("the person's photo is %q after the worker restarted, %q before", got, after)
 	}
 
+	// The tab closes after its violations are checked: cleanups run last
+	// first.
 	tab, closeTab := chromedp.NewContext(ctx)
-	defer closeTab()
+	t.Cleanup(closeTab)
 	reportViolations(t, tab)
 	open(t, tab, base+entry)
 	if !eval[bool](t, tab, hasTag) {
