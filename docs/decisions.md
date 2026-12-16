@@ -657,6 +657,14 @@ filter.
 - **Page counts and genres**, when built, are read from `works.metadata`
   at query time, showing coverage: copying TMDB's into columns wouldn't
   escape its six-month limit. Runtimes went another way (below).
+- **When in the year** (2026-12-16): months count done finishes that
+  have a month, and say the undated ones in a line rather than spread
+  them; a streak is a run of Monday-to-Sunday weeks with anything dated
+  to the day, cut at the year's ends (logging is by the day a thing
+  ended, so days measure logging, not watching). Scores by type show
+  from 3 scored items, as recommenders' averages do. Pages read are
+  Hardcover's counts only, so their coverage is shown when partial,
+  unlike runtimes.
 
 ### Runtimes and episode counts (2026-12-12)
 - **Columns kept by triggers**: `works.minutes`, `episodes` and
