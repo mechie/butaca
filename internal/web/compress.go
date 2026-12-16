@@ -195,19 +195,21 @@ func (c *compressWriter) Write(b []byte) (int, error) {
 			c.held = true
 		}
 	}
-	if c.gz != nil {
-		return c.gz.Write(b)
-	}
-	if !c.held {
-		return c.ResponseWriter.Write(b)
-	}
-	c.buf = append(c.buf, b...)
-	if len(c.buf) >= minCompress {
+	if c.held {
+		if len(c.buf)+len(b) < minCompress {
+			c.buf = append(c.buf, b...)
+			return len(b), nil
+		}
+		// Only what's held is copied: a large write (an export, built
+		// whole) goes to the gzip writer as it is.
 		if err := c.startGzip(); err != nil {
 			return 0, err
 		}
 	}
-	return len(b), nil
+	if c.gz != nil {
+		return c.gz.Write(b)
+	}
+	return c.ResponseWriter.Write(b)
 }
 
 func (c *compressWriter) sendHeader() {
@@ -242,7 +244,11 @@ func (c *compressWriter) Flush() {
 		c.held = true
 	}
 	if c.held {
-		c.startGzip()
+		// A failed write means the client is gone: nothing to flush, and
+		// the gzip writer keeps the error for the handler's next write.
+		if err := c.startGzip(); err != nil {
+			return
+		}
 	} else if !c.decided {
 		c.sendHeader()
 	}
@@ -302,7 +308,8 @@ func (f *staticFile) gzipped() []byte {
 // strong ETag (the plain one's hash, then "-gzip"), so a stale copy is
 // a 304 rather than the whole file; http.ServeContent answers Range and
 // conditional requests over the bytes sent. A file gzip doesn't shrink
-// always goes plain. Directories aren't listed.
+// always goes plain, and so does a Range request. Directories aren't
+// listed.
 func staticFiles(fsys fs.FS) http.Handler {
 	files := map[string]*staticFile{}
 	fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
@@ -333,7 +340,11 @@ func staticFiles(fsys fs.FS) http.Handler {
 		body, etag := f.plain, f.etag
 		if gz := f.gzipped(); gz != nil {
 			h.Add("Vary", "Accept-Encoding")
-			if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+			// A range is of the plain file, as compress does: a slice of a
+			// gzip stream doesn't decode, and several ranges would label
+			// a plain multipart body gzip. Browsers don't ask for ranges
+			// of these files.
+			if r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 				body, etag = gz, etag+"-gzip"
 				h.Set("Content-Encoding", "gzip")
 			}

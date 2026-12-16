@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -265,6 +266,57 @@ func TestCompressFlush(t *testing.T) {
 	}
 }
 
+// brokenConn is a client gone mid-response: every write fails.
+type brokenConn struct {
+	*flushRecorder
+}
+
+func (b brokenConn) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestCompressFlushBroken(t *testing.T) {
+	t.Parallel()
+	w := brokenConn{&flushRecorder{ResponseRecorder: httptest.NewRecorder()}}
+	cw := &compressWriter{ResponseWriter: w, on: true}
+	cw.Header().Set("Content-Type", "text/plain")
+	io.WriteString(cw, "short")
+	cw.Flush()
+	if len(w.at) != 0 {
+		t.Errorf("flushed a failed write at %v", w.at)
+	}
+	if n, err := io.WriteString(cw, "more"); err == nil || n != 0 {
+		t.Errorf("write after a failed flush: %d, %v", n, err)
+	}
+	cw.finish()
+}
+
+// A body written in one large piece, as export writes, isn't copied
+// into the held buffer: only what's held before it is. Not parallel, so
+// the bytes allocated are this test's alone.
+func TestCompressLargeWrite(t *testing.T) {
+	big := bytes.Repeat([]byte(`{"title": "Alex's pick"},`+"\n"), 300000) // 8 MB
+	for name, first := range map[string]string{"alone": "", "after a held piece": "[\n"} {
+		rec := httptest.NewRecorder()
+		cw := &compressWriter{ResponseWriter: rec, on: true}
+		cw.Header().Set("Content-Type", "application/json")
+		io.WriteString(cw, first)
+		var before, after goruntime.MemStats
+		goruntime.ReadMemStats(&before)
+		n, err := cw.Write(big)
+		goruntime.ReadMemStats(&after)
+		if n != len(big) || err != nil {
+			t.Fatalf("%s: wrote %d, %v", name, n, err)
+		}
+		// A gzip writer, when the pool has none, is about 1 MB.
+		if got := after.TotalAlloc - before.TotalAlloc; got >= uint64(len(big)/2) {
+			t.Errorf("%s: allocated %d bytes for a %d-byte write", name, got, len(big))
+		}
+		cw.finish()
+		if rec.Header().Get("Content-Encoding") != "gzip" || gunzip(t, rec.Body.Bytes()) != first+string(big) {
+			t.Errorf("%s: %v", name, rec.Header())
+		}
+	}
+}
+
 func TestCompressUnwraps(t *testing.T) {
 	t.Parallel()
 	w := httptest.NewRecorder()
@@ -325,6 +377,22 @@ func TestStaticFiles(t *testing.T) {
 	}
 	if w := get("/app.css", "Range", "bytes=0-4"); w.Code != http.StatusPartialContent || w.Body.String() != css[:5] {
 		t.Errorf("range: %d %q", w.Code, w.Body.String())
+	}
+	// Ranges are of the plain file, gzip taken or not.
+	if w := get("/app.css", "Range", "bytes=0-4", "Accept-Encoding", "gzip"); w.Code != http.StatusPartialContent ||
+		w.Body.String() != css[:5] || w.Header().Get("Content-Encoding") != "" || w.Header().Get("ETag") != etag {
+		t.Errorf("range with gzip: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	if w := get("/app.css", "Range", "bytes=0-4,10-14", "Accept-Encoding", "gzip"); w.Code != http.StatusPartialContent ||
+		w.Header().Get("Content-Encoding") != "" || !strings.HasPrefix(w.Header().Get("Content-Type"), "multipart/byteranges") ||
+		!strings.Contains(w.Body.String(), css[:5]) || !strings.Contains(w.Body.String(), css[10:15]) {
+		t.Errorf("ranges with gzip: %d %v", w.Code, w.Header())
+	}
+	// A range resumed from the gzipped copy: its ETag doesn't match the
+	// plain file's, so the whole plain file comes back.
+	if w := get("/app.css", "Range", "bytes=0-4", "If-Range", gzETag, "Accept-Encoding", "gzip"); w.Code != http.StatusOK ||
+		w.Body.String() != css || w.Header().Get("Content-Encoding") != "" {
+		t.Errorf("If-Range of the gzip copy: %d %v", w.Code, w.Header())
 	}
 
 	for path, ctype := range map[string]string{"/small.svg": "image/svg+xml", "/icon.png": "image/png", "/fonts/a.woff2": "font/woff2", "/notes": "text/plain; charset=utf-8"} {
@@ -415,12 +483,17 @@ func TestCompressEdges(t *testing.T) {
 
 	// Headers flushed before any body and with no type: nothing to sniff,
 	// so not compressed.
+	// A type set once the header has gone out changes nothing, even at a
+	// later flush.
 	w = serveCompress(func(w http.ResponseWriter, r *http.Request) {
 		http.NewResponseController(w).Flush()
 		io.WriteString(w, exactly)
+		w.Header().Set("Content-Type", "text/plain")
+		http.NewResponseController(w).Flush()
+		io.WriteString(w, exactly)
 	}, fromApp...)
-	if w.Header().Get("Content-Encoding") != "" || w.Body.String() != exactly {
-		t.Errorf("flushed untyped: %v", w.Header())
+	if sent := w.Result().Header; sent.Get("Content-Encoding") != "" || w.Body.String() != exactly+exactly {
+		t.Errorf("flushed untyped: %v, body %d bytes", sent, w.Body.Len())
 	}
 }
 
