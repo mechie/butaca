@@ -80,6 +80,7 @@ var en = map[string]string{
 	"genre.mecha":           "Mecha",
 	"genre.music":           "Music",
 	"genre.mystery":         "Mystery",
+	"genre.nature":          "Nature",
 	"genre.news":            "News",
 	"genre.nonfiction":      "Non-fiction",
 	"genre.party":           "Party",

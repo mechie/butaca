@@ -108,6 +108,7 @@ var ca = map[string]string{
 	"genre.mecha":           "Mecha",
 	"genre.music":           "Música",
 	"genre.mystery":         "Misteri",
+	"genre.nature":          "Natura",
 	"genre.news":            "Actualitat",
 	"genre.nonfiction":      "No-ficció",
 	"genre.party":           "Festa",

@@ -13,7 +13,7 @@ import (
 var GenreIDs = []string{
 	"action", "adventure", "animation", "arcade", "biography", "business", "card_game", "comedy", "crime",
 	"documentary", "drama", "family", "fantasy", "fighting", "history", "horror", "indie", "kids", "mecha",
-	"music", "mystery", "news", "nonfiction", "party", "platform", "psychological", "puzzle",
+	"music", "mystery", "nature", "news", "nonfiction", "party", "platform", "psychological", "puzzle",
 	"racing", "reality", "role_playing", "romance", "science", "science_fiction", "shooter",
 	"simulation", "slice_of_life", "society", "sports", "stealth", "strategy", "supernatural", "survival",
 	"technology", "thriller", "trivia", "visual_novel", "war", "western", "young_adult",
