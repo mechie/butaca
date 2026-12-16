@@ -280,3 +280,93 @@ func TestMoveBySeed(t *testing.T) {
 		}
 	})
 }
+
+// moveShow adds a TMDB anime show to a fresh setup and returns the user's
+// match for it after the moves job ran.
+func moveShow(t *testing.T, s *animeSetup, w store.CatalogWork) store.Match {
+	t.Helper()
+	ctx := t.Context()
+	a, err := s.store.AddFromCatalog(ctx, s.user, w, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.queue.Enqueue(ctx, KindAnimeMoves, "tmdb", struct{}{}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	for _, st := range store.MatchStatuses {
+		ms, err := s.store.Matches(ctx, s.user, st, store.Window{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			if m.WorkID == a.WorkID {
+				return m
+			}
+		}
+	}
+	t.Fatal("no match for the moved show")
+	return store.Match{}
+}
+
+// Wikidata names the entry whatever the show is called: AniList's search
+// for this title finds nothing.
+func TestWikidataNamesTheEntry(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t)
+	s.m.Wikidata = wikidataKnows(t)
+	mt := moveShow(t, s, tmdbShow(5001, "Nameless Wonder", animeSnapshot, "Season 1"))
+	if mt.Proposal == nil || mt.Proposal.Seed != 9101 || mt.Proposal.By != "auto" {
+		t.Errorf("proposal %+v", mt.Proposal)
+	}
+	for _, q := range s.al.Batches {
+		for _, query := range q {
+			t.Errorf("AniList was searched for %q", query.Text)
+		}
+	}
+}
+
+// Without Wikidata, or when it can't answer, the title is searched.
+func TestMoveSearchesWithoutWikidata(t *testing.T) {
+	t.Parallel()
+	failing := func(t *testing.T) *wikidata.Linker {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "no", http.StatusBadRequest)
+		}))
+		t.Cleanup(srv.Close)
+		l := wikidata.New(provider.NewClient("wikidata", "test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)))
+		l.Endpoint = srv.URL
+		return l
+	}
+	for name, linker := range map[string]*wikidata.Linker{"not configured": nil, "failing": failing(t)} {
+		s := newAnimeSetup(t)
+		s.m.Wikidata = linker
+		mt := moveShow(t, s, tmdbShow(5001, "Star Garden", animeSnapshot, "Season 1", "Season 2", "Season 3"))
+		if mt.Proposal == nil || mt.Proposal.Seed != 9101 {
+			t.Errorf("%s: proposal %+v", name, mt.Proposal)
+		}
+		if len(s.al.Batches) == 0 {
+			t.Errorf("%s: AniList wasn't searched", name)
+		}
+	}
+}
+
+func TestQueueAnimeMoves(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newAnimeSetup(t)
+	if err := s.m.QueueAnimeMoves(ctx, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := s.queue.Pending(ctx, KindAnimeMoves, "tmdb"); err != nil || !pending {
+		t.Errorf("pending %v, %v", pending, err)
+	}
+	none := newAnimeSetup(t)
+	none.m.Sources = []provider.Source{none.tmdb}
+	if err := none.m.QueueAnimeMoves(ctx, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := none.queue.Pending(ctx, KindAnimeMoves, "tmdb"); err != nil || pending {
+		t.Errorf("without AniList: pending %v, %v", pending, err)
+	}
+}

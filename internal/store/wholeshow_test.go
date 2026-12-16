@@ -85,3 +85,39 @@ func TestSplitPass(t *testing.T) {
 		t.Errorf("restored: %v", err)
 	}
 }
+
+func TestSplitPassRepeatByWhenItStarted(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "The Tidewater Inn", Seasons: 2}))
+	ss := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
+	whole := must[int64](t)(s.AddPass(ctx, u, show, PassInput{Status: "done", Started: "2021-01", Finished: "2021-05", IsRepeat: true}))
+	// Season 1 was started between the whole show's start and its finish:
+	// it comes after the split pass, which has no earlier time recorded.
+	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: ss[0].ID, Status: "done", Started: "2021-03", Finished: "2021-04"}))
+	must[int64](t)(s.SplitPass(ctx, u, whole, []int64{ss[0].ID}))
+	for _, p := range must[[]Pass](t)(s.Passes(ctx, u, show)) {
+		if p.Started == "2021-01" && !p.IsRepeat {
+			t.Errorf("split pass lost its mark: %+v", p)
+		}
+	}
+}
+
+func TestSplitPassRepeatWithoutAStart(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	show := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "The Tidewater Inn", Seasons: 2}))
+	ss := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
+	whole := must[int64](t)(s.AddPass(ctx, u, show, PassInput{Status: "done", Finished: "2021-05", IsRepeat: true}))
+	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: ss[0].ID, Status: "done", Finished: "2021-03"}))
+	must[int64](t)(s.SplitPass(ctx, u, whole, []int64{ss[0].ID}))
+	for _, p := range must[[]Pass](t)(s.Passes(ctx, u, show)) {
+		if p.Finished == "2021-05" && p.IsRepeat {
+			t.Errorf("split pass kept a mark although the season was logged before: %+v", p)
+		}
+	}
+}

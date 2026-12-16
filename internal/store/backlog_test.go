@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -159,4 +160,53 @@ func TestBacklogKeysStayShort(t *testing.T) {
 	if longest > 16 {
 		t.Errorf("keys grew to %d characters", longest)
 	}
+}
+
+func TestBacklogEdgesMoveNothing(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "A", Backlog: true}))
+	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "B", Backlog: true}))
+	for _, typ := range []string{"", "game"} {
+		check(t, s.MoveBacklog(ctx, u, b, typ, MoveDown))
+		check(t, s.MoveBacklog(ctx, u, a, typ, MoveUp))
+	}
+	if got := rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 0))); !slices.Equal(got, []string{"A", "B"}) {
+		t.Errorf("after moving past the ends: %v", got)
+	}
+}
+
+func TestPlaceKey(t *testing.T) {
+	t.Parallel()
+	var set []int64
+	record := func(id int64, _ string) error { set = append(set, id); return nil }
+
+	list := []ordered{{id: 1, key: "a"}, {id: 2, key: "b"}}
+	if key, err := placeKey(list, 1, record); err != nil || key <= "a" || key >= "b" || len(set) != 0 {
+		t.Errorf("between short keys: %q, %v, renumbered %v", key, err, set)
+	}
+
+	// A key of exactly the longest length is kept; one longer renumbers.
+	list = []ordered{{id: 1, key: strings.Repeat("z", longKey-1)}}
+	if key, err := placeKey(list, 1, record); err != nil || len(key) != longKey || len(set) != 0 {
+		t.Errorf("a key of %d characters: %q, %v, renumbered %v", longKey, key, err, set)
+	}
+	list = []ordered{{id: 1, key: strings.Repeat("z", longKey)}}
+	if _, err := placeKey(list, 1, record); err != nil || !slices.Equal(set, []int64{1}) {
+		t.Errorf("a key past %d characters: %v, renumbered %v", longKey, err, set)
+	}
+}
+
+func TestBacklogMoveValidation(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "A", Backlog: true}))
+	if err := s.MoveBacklog(ctx, u, a, "", "sideways"); !isInvalid(err, "move") {
+		t.Errorf("unknown move: %v", err)
+	}
+	check(t, s.PlaceBacklog(ctx, u, a, a))
 }

@@ -1,6 +1,10 @@
 package store
 
 import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -133,5 +137,105 @@ func TestStatusFilterShowDoneBySeasons(t *testing.T) {
 		if got := len(must[[]Row](t)(s.Library(ctx, u, Filter{Statuses: []string{st}}))); got != want {
 			t.Errorf("%s: %d rows, want %d", st, got, want)
 		}
+	}
+}
+
+func TestPassLimits(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+
+	for _, c := range []struct {
+		score int
+		ok    bool
+	}{{-1, false}, {0, true}, {10, true}, {11, false}} {
+		_, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Score: c.score})
+		if (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
+			t.Errorf("score %d: %v", c.score, err)
+		}
+	}
+
+	for _, c := range []struct {
+		hours float64
+		ok    bool
+	}{{-0.5, false}, {0, true}, {MaxHours - 1, true}, {MaxHours, false}, {math.NaN(), false}, {math.Inf(1), false}} {
+		if got := ValidHours(c.hours); got != c.ok {
+			t.Errorf("ValidHours(%v) = %v", c.hours, got)
+		}
+	}
+
+	crowd := make([]string, MaxPeople)
+	for i := range crowd {
+		crowd[i] = fmt.Sprintf("Guest %d", i)
+	}
+	if _, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Companions: crowd}); err != nil {
+		t.Errorf("%d companions: %v", MaxPeople, err)
+	}
+
+	custom := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Notes"}))
+	if _, err := s.UpdateEntry(ctx, u, custom, EntryEdit{Title: "Notes", Notes: strings.Repeat("é", MaxNotes)}); err != nil {
+		t.Errorf("%d characters of notes: %v", MaxNotes, err)
+	}
+	if _, err := s.UpdateEntry(ctx, u, custom, EntryEdit{Title: "Notes", Notes: strings.Repeat("é", MaxNotes+1)}); !isInvalid(err, "notes") {
+		t.Errorf("%d characters of notes: %v", MaxNotes+1, err)
+	}
+}
+
+func TestPassKey(t *testing.T) {
+	t.Parallel()
+	if got := (&PassInput{Started: "2020-01", Finished: "2021"}).Key(); got != "2020-01" {
+		t.Errorf("a pass with both: %q", got)
+	}
+	if got := (&PassInput{Finished: "2021"}).Key(); got != "2021" {
+		t.Errorf("a pass without a start: %q", got)
+	}
+}
+
+func TestPassCompanionsReplaced(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	id := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Companions: []string{"Sam", "Robin", "Kit"}}))
+	names := func() []string {
+		var out []string
+		for _, c := range must[Pass](t)(s.Pass(ctx, u, id)).Companions {
+			out = append(out, c.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{"Kit", "Robin", "Sam"}) {
+		t.Fatalf("companions %v", got)
+	}
+	check(t, s.UpdatePass(ctx, u, id, PassInput{Status: "done", Companions: []string{"Kit", "Alex", "Jo"}}))
+	if got := names(); !slices.Equal(got, []string{"Alex", "Jo", "Kit"}) {
+		t.Errorf("companions after the edit %v", got)
+	}
+}
+
+func TestPassValidation(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Lantern Drift"}))
+	if _, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Completion: "most of it"}); !isInvalid(err, "completion") {
+		t.Errorf("completion: %v", err)
+	}
+	if _, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Hours: -1}); !isInvalid(err, "hours") {
+		t.Errorf("hours: %v", err)
+	}
+	// Ongoing only makes sense while in progress.
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Ongoing: true, Finished: "2026"}))
+	if got := must[Pass](t)(s.Pass(ctx, u, p)); got.Ongoing {
+		t.Errorf("a finished pass kept ongoing: %+v", got)
+	}
+	q := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Ongoing: true, Started: "2026"}))
+	if got := must[Pass](t)(s.Pass(ctx, u, q)); !got.Ongoing {
+		t.Errorf("an in-progress pass lost ongoing: %+v", got)
 	}
 }

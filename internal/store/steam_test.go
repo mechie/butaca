@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -109,6 +110,10 @@ func TestSteamInbox(t *testing.T) {
 		t.Errorf("another user's game: %v", err)
 	}
 
+	waiting := func() int { return must[Waiting](t)(s.Waiting(ctx, u, "2026-10-02")).Inbox }
+	if n := waiting(); n != 1 {
+		t.Errorf("inbox count %d, want the one untracked game played", n)
+	}
 	check(t, s.SetSteamIgnored(ctx, u, 10, true))
 	if got := must[[]SteamGame](t)(s.SteamInbox(ctx, u, SteamPlayed)); len(got) != 0 {
 		t.Errorf("played after ignoring %v", appIDs(got))
@@ -131,6 +136,9 @@ func TestSteamInbox(t *testing.T) {
 	check(t, s.TrashEntry(ctx, u, steamEntry))
 	if got := appIDs(must[[]SteamGame](t)(s.SteamInbox(ctx, u, SteamPlayed))); !slices.Equal(got, []int64{10, 30}) {
 		t.Errorf("played after trashing %v", got)
+	}
+	if n := waiting(); n != 2 {
+		t.Errorf("inbox count %d after trashing, want 2", n)
 	}
 }
 
@@ -199,5 +207,41 @@ func TestSyncSteamHours(t *testing.T) {
 	// Nothing new: nothing written.
 	if n := must[int](t)(s.SyncSteamHours(ctx, u)); n != 0 {
 		t.Errorf("second run updated %d", n)
+	}
+}
+
+func TestSyncSteamHoursIgnoresMinutesThatRoundToNothing(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 1, Name: "Brief", Minutes: 2}}, time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)))
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Brief", ExternalIDs: map[string]any{"steam": "1"}}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Started: "2026-09"}))
+	if n := must[int](t)(s.SyncSteamHours(ctx, u)); n != 0 {
+		t.Errorf("%d passes updated for two minutes of play", n)
+	}
+	var hours *float64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT hours FROM passes WHERE id = ?`, p).Scan(&hours))
+	if hours != nil {
+		t.Errorf("hours %v, want none", *hours)
+	}
+}
+
+func TestLoadSteamLinksSkipsUnusableIDs(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	for i, steam := range []any{0, -5, "abc", 730} {
+		must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "game", Title: fmt.Sprintf("Game %d", i), Source: "igdb",
+			ExternalIDs: map[string]any{"igdb": 900 + i, "steam": steam}}, false))
+	}
+	l := must[steamLinks](t)(loadSteamLinks(ctx, s.DB, u))
+	if len(l.bySteam) != 1 || l.bySteam[730] == 0 {
+		t.Errorf("by Steam ID %v, want only 730", l.bySteam)
+	}
+	if len(l.byIGDB) != 4 {
+		t.Errorf("by IGDB ID %v, want all four", l.byIGDB)
 	}
 }

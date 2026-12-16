@@ -255,3 +255,80 @@ func TestNotABackup(t *testing.T) {
 		t.Error("read a missing file")
 	}
 }
+
+func TestMillis(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		ms   int64
+		ok   bool
+	}{
+		{"zero", 0, false},
+		{"one", 1, false},
+		{"negative", -1, false},
+		{"before 2000", time.Date(1999, 12, 31, 23, 59, 59, 999e6, time.UTC).UnixMilli(), false},
+		{"start of 2000", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), true},
+		{"end of 2999", time.Date(2999, 12, 31, 23, 59, 59, 999e6, time.UTC).UnixMilli(), true},
+		{"start of 3000", time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), false},
+		{"recent", time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC).UnixMilli(), true},
+	} {
+		got, ok := millis(c.ms)
+		if ok != c.ok || got.UnixMilli() != c.ms || got.Location() != time.UTC {
+			t.Errorf("%s: millis(%d) = %v, %v", c.name, c.ms, got, ok)
+		}
+	}
+}
+
+func TestFeedWeb(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://example.com/feed.rss": true,
+		"http://example.com/feed.rss":  true,
+		"HTTPS://example.com/feed.rss": true,
+		"https://":                     false,
+		"http://":                      false,
+		"https:///feed.rss":            false,
+		"ftp://example.com/feed.rss":   false,
+		"antennapod_local:content://x": false,
+		"example.com/feed.rss":         false,
+		"":                             false,
+		"%zz":                          false,
+	} {
+		if got := (Feed{URL: url}).Web(); got != want {
+			t.Errorf("Feed{%q}.Web() = %v", url, got)
+		}
+	}
+}
+
+func TestAssembleThresholds(t *testing.T) {
+	asOf := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	feed := func(name string, episodes, played int, newest, last time.Time, state int) Feed {
+		return Feed{
+			URL: "https://example.com/" + name, Title: name, State: state,
+			Episodes: episodes, Played: played, Newest: newest, Listens: []time.Time{last},
+		}
+	}
+	anchor := feed("anchor", 1, 0, asOf, asOf, NotSubscribed)
+	for _, c := range []struct {
+		feed Feed
+		want string
+	}{
+		{feed("ended-exactly-90-days", 2, 2, asOf.Add(-endedAfter), asOf.Add(-endedAfter), NotSubscribed), StatusPaused},
+		{feed("ended-past-90-days", 2, 2, asOf.Add(-endedAfter-time.Second), asOf.Add(-endedAfter-time.Second), NotSubscribed), StatusDone},
+		{feed("no-episodes", 0, 0, asOf.Add(-endedAfter-time.Hour), asOf.Add(-endedAfter-time.Hour), NotSubscribed), StatusPaused},
+		{feed("one-unplayed", 2, 1, asOf.Add(-endedAfter-time.Hour), asOf.Add(-endedAfter-time.Hour), NotSubscribed), StatusPaused},
+		{feed("no-newest", 2, 2, time.Time{}, asOf.Add(-endedAfter-time.Hour), NotSubscribed), StatusPaused},
+		{feed("subscribed-exactly-183-days", 2, 1, asOf, asOf.Add(-currentWithin), Subscribed), StatusInProgress},
+		{feed("subscribed-past-183-days", 2, 1, asOf, asOf.Add(-currentWithin-time.Second), Subscribed), StatusPaused},
+		{feed("unsubscribed-recent", 2, 1, asOf, asOf, NotSubscribed), StatusPaused},
+	} {
+		p := Assemble([]Feed{anchor, c.feed}, time.UTC)
+		var got string
+		for _, pc := range p.Podcasts {
+			if pc.Title == c.feed.Title {
+				got = pc.Status
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.feed.Title, got, c.want)
+		}
+	}
+}

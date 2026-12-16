@@ -1,0 +1,117 @@
+package store
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestDiff(t *testing.T) {
+	t.Parallel()
+	changed := func(fs []FieldChange) []string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.Field+":"+f.Before+">"+f.After)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name          string
+		before, after string
+		want          []string
+	}{
+		{"update", `{"id":1,"status":"in_progress","score":null,"work_id":4,"created_at":"x","added_at":"y"}`,
+			`{"id":1,"status":"done","score":8,"work_id":5,"created_at":"x2","added_at":"y2"}`,
+			[]string{"score:>8", "status:in_progress>done"}},
+		{"unchanged", `{"status":"done"}`, `{"status":"done"}`, nil},
+		{"insert skips blanks", `null`, `{"id":1,"notes":null,"status":"done","title":"","pass_id":3}`, []string{"status:>done"}},
+		{"update to blank is shown", `{"notes":"hi"}`, `{"notes":""}`, []string{"notes:hi>"}},
+		{"delete", `{"id":1,"notes":"hi","entry_id":2}`, `null`, []string{"notes:hi>"}},
+		{"row references", `{"merged_into":null,"created_by":1,"tag_id":2,"idx":1}`, `{"merged_into":3,"created_by":2,"tag_id":4,"idx":2}`, []string{"idx:1>2"}},
+	} {
+		if got := changed(diff(c.before, c.after)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestIsRowRef(t *testing.T) {
+	t.Parallel()
+	for col, want := range map[string]bool{
+		"id": true, "work_id": true, "entry_id": true, "merged_into": true, "created_by": true,
+		"identity": false, "valid": false, "id_x": false, "idx": false, "status": false, "merged": false, "created": false,
+	} {
+		if got := isRowRef(col); got != want {
+			t.Errorf("isRowRef(%q) = %v", col, got)
+		}
+	}
+}
+
+func TestHistoryNamesMoves(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	show := func(id int, name string) CatalogWork {
+		w := CatalogWork{Type: "show", Title: name, Source: "tmdb", ExternalIDs: map[string]any{"tmdb": id}}
+		for n := 1; n <= 2; n++ {
+			w.Seasons = append(w.Seasons, CatalogSeason{Number: n, Title: name + " S" + string(rune('0'+n))})
+		}
+		return w
+	}
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, show(400, "Paper Moons"), false))
+	p := must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{Status: "in_progress"}))
+	in := must[Pass](t)(s.Pass(ctx, u, p)).Input()
+
+	moved := func(table string) []Change {
+		var out []Change
+		for _, c := range must[[]Change](t)(s.History(ctx, u, a.EntryID)) {
+			if c.Table == table && c.Op == "update" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	fieldOf := func(c Change, field string) (FieldChange, bool) {
+		for _, f := range c.Fields {
+			if f.Field == field {
+				return f, true
+			}
+		}
+		return FieldChange{}, false
+	}
+
+	in.SeasonID = a.Seasons[0]
+	check(t, s.UpdatePass(ctx, u, p, in))
+	in.SeasonID = a.Seasons[1]
+	check(t, s.UpdatePass(ctx, u, p, in))
+	got := moved("passes")
+	if len(got) != 2 {
+		t.Fatalf("pass updates %+v", got)
+	}
+	if f, ok := fieldOf(got[0], "season_work_id"); !ok || f.Before != "Paper Moons S1" || f.After != "Paper Moons S2" || !got[0].Undoable {
+		t.Errorf("season to season: %+v undoable %v", f, got[0].Undoable)
+	}
+	if f, ok := fieldOf(got[1], "season_work_id"); !ok || f.Before != "" || f.After != "Paper Moons S1" || !got[1].Undoable {
+		t.Errorf("whole show to a season: %+v undoable %v", f, got[1].Undoable)
+	}
+	if _, ok := fieldOf(got[0], "id"); ok {
+		t.Error("the row ID is shown as a field")
+	}
+
+	res := must[Rematched](t)(s.RematchEntry(ctx, u, a.EntryID, show(402, "Paper Stars")))
+	if res.Merged {
+		t.Fatalf("merged %+v", res)
+	}
+	entry := moved("library_entries")
+	if len(entry) != 1 {
+		t.Fatalf("entry updates %+v", entry)
+	}
+	if f, ok := fieldOf(entry[0], "work_id"); !ok || f.Before != "Paper Moons" || f.After != "Paper Stars" || entry[0].Undoable {
+		t.Errorf("rematch: %+v undoable %v", f, entry[0].Undoable)
+	}
+	if got := moved("passes"); len(got) != 3 {
+		t.Fatalf("pass updates after rematch %+v", got)
+	} else if f, ok := fieldOf(got[0], "season_work_id"); !ok || f.Before != "Paper Moons S2" || f.After != "Paper Stars S2" || got[0].Undoable {
+		t.Errorf("season onto another show's: %+v undoable %v", f, got[0].Undoable)
+	}
+}

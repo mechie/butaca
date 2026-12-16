@@ -1,6 +1,7 @@
 package sharelink
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/mechie/butaca/internal/provider"
@@ -131,6 +132,61 @@ func TestTitle(t *testing.T) {
 	for _, c := range cases {
 		if got := Title(Parse(c.url), c.title, c.text); got != c.want {
 			t.Errorf("Title(%q, %q, %q) = %q, want %q", c.url, c.title, c.text, got, c.want)
+		}
+	}
+}
+
+func TestRecognizedNeedsSourceAndRef(t *testing.T) {
+	for l, want := range map[Link]bool{
+		{Source: "tmdb", Ref: "101"}: true,
+		{Source: "tmdb"}:             false,
+		{Ref: "101"}:                 false,
+		{}:                           false,
+	} {
+		if got := l.Recognized(); got != want {
+			t.Errorf("%+v.Recognized() = %v", l, got)
+		}
+	}
+}
+
+func TestFindSkipsUnusableLinks(t *testing.T) {
+	if got, want := Find("", "see https://. and https://example.com/a"), "https://example.com/a"; got != want {
+		t.Errorf("Find = %q, want %q", got, want)
+	}
+	prefix := "https://example.com/"
+	atLimit := prefix + strings.Repeat("a", 2048-len(prefix))
+	for url, want := range map[string]string{atLimit: atLimit, atLimit + "a": ""} {
+		if got := Find(url, ""); got != want {
+			t.Errorf("Find of a %d byte URL = %d bytes, want %d", len(url), len(got), len(want))
+		}
+		if got := Parse(url).URL; got != want {
+			t.Errorf("Parse of a %d byte URL keeps %d bytes, want %d", len(url), len(got), len(want))
+		}
+	}
+}
+
+func TestParseOtherSites(t *testing.T) {
+	for _, c := range []struct {
+		url  string
+		want Link
+	}{
+		{"https://www.goodreads.com/book/show/777.The%20Long%20Orbit", Link{Site: "goodreads", Type: "book", Query: "The Long Orbit"}},
+		{"https://letterboxd.com/alex/film/", Link{}},
+		{"https://letterboxd.com/alex/list/northbound/", Link{}},
+		{"https://open.spotify.com/episode/abc", Link{Site: "spotify", Type: "podcast"}},
+		{"https://open.spotify.com/track/abc", Link{}},
+	} {
+		c.want.URL = c.url
+		if got := Parse(c.url); got != c.want {
+			t.Errorf("Parse(%q)\n got %+v\nwant %+v", c.url, got, c.want)
+		}
+	}
+}
+
+func TestTitleIsCapped(t *testing.T) {
+	for _, c := range []struct{ n, want int }{{199, 199}, {200, 200}, {201, 200}, {300, 200}} {
+		if got := Title(Link{}, strings.Repeat("é", c.n), ""); len([]rune(got)) != c.want {
+			t.Errorf("%d runes become %d, want %d", c.n, len([]rune(got)), c.want)
 		}
 	}
 }

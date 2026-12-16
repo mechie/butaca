@@ -3,6 +3,7 @@ package match
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -442,4 +443,218 @@ func assertNoJobsLeft(t *testing.T, s *setup) {
 	if n != 0 {
 		t.Errorf("%d match jobs waiting to retry", n)
 	}
+}
+
+// importWork adds an imported work for the user and queues its match,
+// without running it.
+func importWork(t *testing.T, s *setup, typ, key, title string, hints store.ImportHints) {
+	t.Helper()
+	hints.Key = typ + ":" + key
+	if _, err := storetest.Add(t.Context(), s.store, s.user, storetest.ImportedWork{NewEntry: store.NewEntry{Type: typ, Title: title}, Hints: hints}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestComicSourcesAllSearched(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	anilist := &fake{id: "anilist", types: []string{"comic"}, works: []provider.Work{work("anilist", "11", "comic", "Iron Garden", "2015", "")}}
+	comicvine := &fake{id: "comicvine", types: []string{"comic"}, works: []provider.Work{work("comicvine", "22", "comic", "Iron Garden", "2015", "")}}
+	s.m.Sources = append(s.m.Sources, anilist, comicvine)
+	importWork(t, s, "comic", "iron-garden", "Iron Garden", store.ImportHints{})
+	s.runAll(t)
+	if !slices.Equal(comicvine.searches, []string{"Iron Garden"}) {
+		t.Errorf("ComicVine searched for %q after AniList found it", comicvine.searches)
+	}
+	if m := s.byTitle(t)["comic:iron-garden"]; m.Status != store.MatchAccepted || m.Source != "anilist" {
+		t.Errorf("Iron Garden %+v", m)
+	}
+}
+
+func TestAltTitleSearchedOnlyWhenNeeded(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	s.tmdb.works = append(s.tmdb.works,
+		work("tmdb", "301", "movie", "Quiet Harbor", "2020", ""),
+		work("tmdb", "302", "movie", "Ember Coast", "2021", ""))
+	importWork(t, s, "movie", "silent-port", "Silent Port", store.ImportHints{AltTitles: []string{"Quiet Harbor"}})
+	importWork(t, s, "movie", "ember-coast", "Ember Coast", store.ImportHints{AltTitles: []string{"Fire Shore"}})
+	s.runAll(t)
+	if !slices.Contains(s.tmdb.searches, "Quiet Harbor") {
+		t.Errorf("the other title wasn't searched when the title found nothing: %q", s.tmdb.searches)
+	}
+	if slices.Contains(s.tmdb.searches, "Fire Shore") {
+		t.Errorf("the other title was searched after the title was decisive: %q", s.tmdb.searches)
+	}
+	ms := s.byTitle(t)
+	if m := ms["movie:silent-port"]; m.Status != store.MatchAccepted || m.SourceID != "301" {
+		t.Errorf("Silent Port %+v", m)
+	}
+	if m := ms["movie:ember-coast"]; m.Status != store.MatchAccepted || m.SourceID != "302" {
+		t.Errorf("Ember Coast %+v", m)
+	}
+}
+
+func TestSearchable(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		mt   store.Match
+		want []string
+	}{
+		{"title and other title", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{"Quiet Harbor", "Third"}}},
+			[]string{"Silent Port", "Quiet Harbor"}},
+		{"other title with only an address", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{"someone@example.com"}}},
+			[]string{"Silent Port"}},
+		{"empty other title", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{""}}}, []string{"Silent Port"}},
+		{"title with only an address", store.Match{Title: "someone@example.com", Hints: store.ImportHints{AltTitles: []string{"Quiet Harbor"}}},
+			[]string{"Quiet Harbor"}},
+	}
+	for _, c := range cases {
+		if got := searchable(&c.mt); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestMatchBySameFeedFirstResult(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	// Its title is far from the imported one: only the feed makes it sure.
+	pi := podcastFake([3]string{"5001", "Small Hours Weekly Extended Edition", "https://feeds.example.org/small-hours.rss"})
+	feedMatch(t, s, pi, "Small Hours", "https://feeds.example.org/small-hours.rss", nil)
+	ms, err := s.store.Matches(t.Context(), s.user, store.MatchAccepted, store.Window{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(ms, func(m store.Match) bool { return m.Source == "podcastindex" && m.SourceID == "5001" }) {
+		t.Errorf("accepted %+v", ms)
+	}
+}
+
+// lostOnFetch finds works but can't fetch them.
+type lostOnFetch struct{ *fake }
+
+func (lostOnFetch) Fetch(context.Context, string, string) (*provider.Work, error) {
+	return nil, provider.ErrNotFound
+}
+
+func TestAcceptedWorkLostBeforeFetchGoesToReview(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	s.m.Sources = []provider.Source{lostOnFetch{s.tmdb}}
+	s.tmdb.works = append(s.tmdb.works, work("tmdb", "303", "movie", "Lost Reel", "2020", ""))
+	importWork(t, s, "movie", "lost-reel", "Lost Reel", store.ImportHints{})
+	s.runAll(t)
+	assertNoJobsLeft(t, s)
+	if m := s.byTitle(t)["movie:lost-reel"]; m.Status != store.MatchReview || len(m.Candidates) == 0 {
+		t.Errorf("Lost Reel %+v", m)
+	}
+}
+
+func TestCandidateOverviewCut(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		runes int
+		want  int
+		cut   bool
+	}{{279, 279, false}, {280, 280, false}, {281, 280, true}} {
+		got := candidate(provider.Candidate{Overview: strings.Repeat("ñ", c.runes)}).Overview
+		if n := len([]rune(got)); n != c.want || strings.HasSuffix(got, "…") != c.cut {
+			t.Errorf("%d runes became %d, cut %v", c.runes, n, strings.HasSuffix(got, "…"))
+		}
+	}
+}
+
+func TestAccept(t *testing.T) {
+	t.Parallel()
+	pending := func(t *testing.T, s *setup, key string) store.Match {
+		t.Helper()
+		if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+			t.Fatal(err)
+		}
+		mt, ok := s.byTitle(t)[key]
+		if !ok {
+			t.Fatalf("no match %s", key)
+		}
+		return mt
+	}
+	jobs := func(t *testing.T, s *setup, kind, key string) bool {
+		t.Helper()
+		pending, err := s.queue.Pending(t.Context(), kind, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pending
+	}
+
+	t.Run("a source that isn't there", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t)
+		mt := pending(t, s, "movie:northbound")
+		for _, src := range []string{"nowhere", "hardcover"} {
+			if _, err := s.m.Accept(t.Context(), s.user, mt.ID, src, "101", "user", 1); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("%s: %v", src, err)
+			}
+		}
+	})
+
+	t.Run("without a refresher", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t)
+		s.m.Refresh = nil
+		mt := pending(t, s, "movie:northbound")
+		if res, err := s.m.Accept(t.Context(), s.user, mt.ID, "tmdb", "101", "user", 1); err != nil || res.Merged {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	})
+
+	t.Run("a work without a cover", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t)
+		s.tmdb.works[0].CoverURL = ""
+		mt := pending(t, s, "movie:northbound")
+		res, err := s.m.Accept(t.Context(), s.user, mt.ID, "tmdb", "101", "user", 1)
+		if err != nil || !res.NeedsCover {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if jobs(t, s, refresh.KindCover, "work:"+itoa(res.WorkID)) {
+			t.Error("a cover without a URL was queued")
+		}
+	})
+
+	t.Run("a work already in the catalog", func(t *testing.T) {
+		t.Parallel()
+		s := newSetup(t)
+		s.hc.works[0].ExternalIDs["hardcover_series"] = 77
+		hc := seriesFake{s.hc}
+		s.m.Sources = []provider.Source{s.tmdb, hc, s.ol, s.bgg}
+		s.m.Refresh.Sources = []provider.Source{hc}
+		first := pending(t, s, "book:the-long-orbit")
+		res, err := s.m.Accept(t.Context(), s.user, first.ID, "hardcover", "501", "user", 1)
+		if err != nil || res.Merged || !res.NeedsCover {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if !jobs(t, s, refresh.KindCover, "work:"+itoa(res.WorkID)) || !jobs(t, s, refresh.KindSeries, "series:hardcover:77") {
+			t.Fatal("a new work's cover and series weren't queued")
+		}
+		if _, err := s.store.DB.Exec(`UPDATE jobs SET done_at = datetime('now')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.store.DB.Exec(`UPDATE works SET cover_path = 'covers/a.jpg' WHERE id = ?`, res.WorkID); err != nil {
+			t.Fatal(err)
+		}
+		importWork(t, s, "book", "long-orbit-again", "The Long Orbit", store.ImportHints{})
+		again := pending(t, s, "book:long-orbit-again")
+		res, err = s.m.Accept(t.Context(), s.user, again.ID, "hardcover", "501", "user", 1)
+		if err != nil || !res.Merged {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if jobs(t, s, refresh.KindCover, "work:"+itoa(res.WorkID)) || jobs(t, s, refresh.KindSeries, "series:hardcover:77") {
+			t.Errorf("a work that was there already got a cover or a series queued again: %+v", res)
+		}
+	})
 }

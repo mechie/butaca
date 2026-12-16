@@ -186,3 +186,75 @@ func exec(s *Store, q string) error {
 	_, err := s.DB.Exec(q)
 	return err
 }
+
+func TestLinks(t *testing.T) {
+	for link, want := range map[string][]string{
+		"https://example.com/a": {"https://example.com/a"},
+		"http://example.com":    {"http://example.com"},
+		"ftp://example.com/a":   nil,
+		"https://":              nil,
+		"example.com/a":         nil,
+		"":                      nil,
+		"http://exa mple.com/%": nil,
+	} {
+		if got := links(link); !slices.Equal(got, want) {
+			t.Errorf("links(%q) = %v, want %v", link, got, want)
+		}
+	}
+}
+
+func TestNormFeedURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://WWW.Example.com/feed/":        "example.com/feed",
+		"  http://example.com/feed?id=3 ":      "example.com/feed?id=3",
+		"https://example.com/":                 "example.com",
+		"https://example.com/a%20b/":           "example.com/a%20b",
+		"https://www.www.example.com/feed.xml": "www.example.com/feed.xml",
+		"not a url":                            "",
+		"https://":                             "",
+		"":                                     "",
+		"http://[::1":                          "",
+	} {
+		if got := normFeedURL(in); got != want {
+			t.Errorf("normFeedURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if SameFeed("", "") || SameFeed("https://a.example/x", "https://b.example/x") || !SameFeed("http://a.example/x/", "https://www.a.example/x") {
+		t.Error("SameFeed")
+	}
+}
+
+func TestImportAntennaPodFinds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+
+	addWork := func(title, original, externalIDs, metadata string) {
+		t.Helper()
+		var work int64
+		check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, original_title, external_ids, metadata)
+			VALUES ('podcast', ?, nullif(?, ''), ?, ?) RETURNING id`, title, original, externalIDs, metadata).Scan(&work))
+		check(t, s.DB.QueryRowContext(ctx, `INSERT INTO library_entries (user_id, work_id) VALUES (?, ?) RETURNING id`, u, work).Scan(new(int64)))
+	}
+	addWork("Renamed Show", "", `{"feed_url": "https://feeds.example.com/renamed.rss"}`, `{}`)
+	addWork("Hinted Show", "", `{}`, `{"antennapod": {"feed_url": "https://feeds.example.com/hinted.rss"}}`)
+	addWork("Localised Show", "Original Name", `{}`, `{}`)
+	addWork("Bare Show", "", `{}`, `{}`)
+
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Another Name", "https://www.feeds.example.com/renamed.rss/", "paused", false, "2025-01-01", ""),
+		podcast("Other Name", "http://feeds.example.com/hinted.rss", "paused", false, "2025-01-01", ""),
+		podcast("original  NAME", "https://feeds.example.com/localised.rss", "paused", false, "2025-01-01", ""),
+		podcast("Unrelated", "", "paused", false, "2025-01-01", ""),
+	}}, false))
+	found := map[string]string{}
+	for _, r := range rep.Podcasts {
+		found[r.Title] = r.Found
+	}
+	if want := map[string]string{
+		"Another Name": "feed URL", "Other Name": "feed URL", "original  NAME": "title", "Unrelated": "new",
+	}; !maps.Equal(found, want) {
+		t.Errorf("found %v, want %v", found, want)
+	}
+}

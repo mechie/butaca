@@ -73,3 +73,38 @@ func TestSimilar(t *testing.T) {
 		t.Errorf("another user's library: %d matches", len(es))
 	}
 }
+
+func TestSimilarBestOfAWorksTitles(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), t.Context()
+	u := must[User](t)(shared(s).EnsureUser(ctx, "sim@example.com", "")).ID
+	for _, e := range []NewEntry{
+		{Type: "movie", Title: "Ab", OriginalTitle: "Ab Cd"},
+		{Type: "movie", Title: "Ab Ef", OriginalTitle: "Ab"},
+	} {
+		must[int64](t)(s.AddEntry(ctx, u, e))
+	}
+	es := must[[]Entry](t)(s.Similar(ctx, u, "movie", "ab", 10))
+	var got []string
+	for _, e := range es {
+		got = append(got, e.Work.Title)
+	}
+	if want := []string{"Ab", "Ab Ef"}; !slices.Equal(got, want) {
+		t.Errorf("Similar = %q, want %q (each work by its best title)", got, want)
+	}
+}
+
+func TestTitleMatchPunctuationOnly(t *testing.T) {
+	t.Parallel()
+	q := [2]string{"", ""}
+	for _, c := range []struct {
+		raw, t string
+		want   int
+	}{
+		{"!", "!", 0}, {" ! ", "!", 0}, {"!", "?", -1}, {"", "", -1}, {"!", "", -1},
+	} {
+		if got := titleMatch(q, c.raw, c.t); got != c.want {
+			t.Errorf("titleMatch(%q, %q) = %d, want %d", c.raw, c.t, got, c.want)
+		}
+	}
+}
