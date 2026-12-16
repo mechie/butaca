@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -291,5 +292,30 @@ func TestBoolCmp(t *testing.T) {
 	t.Parallel()
 	if boolCmp(true, false) != 1 || boolCmp(false, true) != -1 || boolCmp(true, true) != 0 || boolCmp(false, false) != 0 {
 		t.Error("boolCmp")
+	}
+}
+
+// A provider work twice in one export (a hand-edited one) is added once:
+// the second row is the first one's work.
+func TestImportRepeatedWork(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	b := editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+		works := tablesOf(d)["works"].([]any)
+		for _, w := range works {
+			w := w.(map[string]any)
+			if w["parent_id"] == nil && w["is_custom"] == float64(0) && w["deleted_at"] == nil {
+				again := maps.Clone(w)
+				again["id"] = float64(9999)
+				tablesOf(d)["works"] = append(works, again)
+				return
+			}
+		}
+		panic("no provider work")
+	})
+	dst := dbtest.Migrated(t)
+	rep := importBytes(t, dst, newUser(t, dst, "alex@example.com"), b, ids)
+	if rep.WorksReused != 1 {
+		t.Errorf("reused %d works, want the repeated one", rep.WorksReused)
 	}
 }

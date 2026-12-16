@@ -85,7 +85,16 @@ type importer struct {
 	rep    *Report
 	idMap  map[string]map[int64]int64 // old ID → new, by table
 	reused map[string]map[int64]bool  // old IDs that became the server's own rows
+	// The server's live catalog works and shared collections by what
+	// finds them, read once (nil until the first lookup).
+	works       map[catalogKey]int64
+	collections map[catalogKey]int64
 }
+
+// catalogKey finds a catalog work (kind its type) or a shared collection
+// (kind its kind) by a provider ID, or a collection without one by name
+// (source "").
+type catalogKey struct{ kind, source, value string }
 
 // Import adds an export's rows to an empty library, the user's, in one
 // transaction (rolled back if dry). Every row gets a new ID and the
@@ -353,7 +362,16 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 	if !hasID {
 		return 0, nil
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if t == "works" && im.works != nil && vals["parent_id"] == nil && vals["deleted_at"] == nil && vals["merged_into"] == nil {
+		// A second row of the same provider work later in the export is this one.
+		typ, _ := vals["type"].(string)
+		ext, _ := vals["external_ids"].(string)
+		if custom, _ := vals["is_custom"].(int64); custom == 0 {
+			im.addWork(id, typ, ext)
+		}
+	}
+	return id, err
 }
 
 // catalogWork returns the server's live work that an exported live
@@ -379,26 +397,75 @@ func (im *importer) catalogWork(r row, vals map[string]any) (int64, error) {
 		}
 		return id, err
 	}
-	var ext map[string]any
-	if s, ok := vals["external_ids"].(string); ok {
-		if json.Unmarshal([]byte(s), &ext) != nil {
-			return 0, nil
+	if im.works == nil {
+		if err := im.loadWorks(); err != nil {
+			return 0, err
 		}
 	}
+	ext, _ := vals["external_ids"].(string)
+	ids := providerIDs(ext)
+	typ, _ := vals["type"].(string)
 	for _, src := range registry.Sources {
-		v, ok := ext[src.ID]
-		if !ok || v == nil {
+		v, ok := ids[src.ID]
+		if !ok {
 			continue
 		}
-		err := im.tx.QueryRowContext(im.ctx, `SELECT id FROM works
-			WHERE type = ? AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND CAST(external_ids ->> ? AS TEXT) = ?
-			ORDER BY id LIMIT 1`, vals["type"], "$."+src.ID, fmt.Sprint(v)).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil // the work's source is its first; others don't name it
-		}
-		return id, err
+		// The work's source is its first; others don't name it.
+		return im.works[catalogKey{typ, src.ID, v}], nil
 	}
 	return 0, nil
+}
+
+// loadWorks reads the server's live provider works (not seasons) by type
+// and provider ID, the first of each.
+func (im *importer) loadWorks() error {
+	im.works = map[catalogKey]int64{}
+	rows, err := im.tx.QueryContext(im.ctx, `SELECT id, type, external_ids FROM works
+		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0 AND external_ids <> '{}' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var typ, ext string
+		if err := rows.Scan(&id, &typ, &ext); err != nil {
+			return err
+		}
+		im.addWork(id, typ, ext)
+	}
+	return rows.Err()
+}
+
+// addWork makes a provider work findable by its IDs, unless another
+// already is.
+func (im *importer) addWork(id int64, typ, ext string) {
+	for src, v := range providerIDs(ext) {
+		if k := (catalogKey{typ, src, v}); im.works[k] == 0 {
+			im.works[k] = id
+		}
+	}
+}
+
+// providerIDs reads an external_ids object: each ID as text, as SQLite
+// gives it (a number as written), nulls left out.
+func providerIDs(ext string) map[string]string {
+	dec := json.NewDecoder(strings.NewReader(ext))
+	dec.UseNumber()
+	var raw map[string]any
+	if dec.Decode(&raw) != nil {
+		return nil
+	}
+	ids := make(map[string]string, len(raw))
+	for k, v := range raw {
+		switch v := v.(type) {
+		case json.Number:
+			ids[k] = v.String()
+		case string:
+			ids[k] = v
+		}
+	}
+	return ids
 }
 
 // sharedCollection returns the server's live shared collection an
@@ -408,18 +475,57 @@ func (im *importer) sharedCollection(vals map[string]any) (int64, error) {
 	if vals["user_id"] != nil || vals["deleted_at"] != nil {
 		return 0, nil
 	}
-	ext, _ := vals["external_ids"].(string)
-	var id int64
-	err := im.tx.QueryRowContext(im.ctx, `SELECT c.id FROM collections c
-		WHERE c.user_id IS NULL AND c.deleted_at IS NULL AND c.kind = ?1 AND CASE WHEN json_valid(?2) AND ?2 <> '{}'
-			THEN EXISTS (SELECT 1 FROM json_each(c.external_ids) a JOIN json_each(?2) b ON a.key = b.key
-				WHERE CAST(a.value AS TEXT) = CAST(b.value AS TEXT))
-			ELSE c.external_ids = '{}' AND c.name = ?3 END
-		ORDER BY c.id LIMIT 1`, vals["kind"], ext, vals["name"]).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+	if im.collections == nil {
+		if err := im.loadCollections(); err != nil {
+			return 0, err
+		}
 	}
-	return id, err
+	kind, _ := vals["kind"].(string)
+	ext, _ := vals["external_ids"].(string)
+	ids := providerIDs(ext)
+	if len(ids) == 0 {
+		name, _ := vals["name"].(string)
+		return im.collections[catalogKey{kind, "", name}], nil
+	}
+	var found int64
+	for src, v := range ids {
+		if id := im.collections[catalogKey{kind, src, v}]; id != 0 && (found == 0 || id < found) {
+			found = id
+		}
+	}
+	return found, nil
+}
+
+// loadCollections reads the server's live shared collections by kind and
+// each provider ID, or with none, by name; the first of each.
+func (im *importer) loadCollections() error {
+	im.collections = map[catalogKey]int64{}
+	rows, err := im.tx.QueryContext(im.ctx, `SELECT id, kind, name, external_ids FROM collections
+		WHERE user_id IS NULL AND deleted_at IS NULL ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind, name, ext string
+		if err := rows.Scan(&id, &kind, &name, &ext); err != nil {
+			return err
+		}
+		keys := []catalogKey{{kind, "", name}}
+		if ids := providerIDs(ext); len(ids) > 0 {
+			keys = keys[:0]
+			for src, v := range ids {
+				keys = append(keys, catalogKey{kind, src, v})
+			}
+		}
+		for _, k := range keys {
+			if im.collections[k] == 0 {
+				im.collections[k] = id
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // users fills the target user's unset settings from the export's user.

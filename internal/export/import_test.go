@@ -61,7 +61,7 @@ func newUser(t *testing.T, d *sql.DB, login string) int64 {
 	return id
 }
 
-func exportBytes(t *testing.T, d *sql.DB, user int64, csv bool) []byte {
+func exportBytes(t testing.TB, d *sql.DB, user int64, csv bool) []byte {
 	t.Helper()
 	write := JSON
 	if csv {
