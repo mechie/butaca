@@ -130,14 +130,14 @@ type tourSetup struct {
 	mobile        bool
 	dark          bool
 	locale        string
-	// others tours a second user's empty library too.
-	others bool
+	// serverError tours the 500 page too: one page, so one setup.
+	serverError bool
 	// long tours the demo library with every name, title and note long.
 	long bool
 }
 
-// emptyLogin is the second user of the setup with others, with nothing
-// in their library.
+// emptyLogin is every setup's second user, with nothing in their
+// library.
 const emptyLogin = "empty@example.com"
 
 // tour is one setup's run: where its screenshots and findings go.
@@ -162,7 +162,7 @@ type tour struct {
 // turn, which left the longest tests for last.
 
 func TestTourPhoneLight(t *testing.T) {
-	tourIn(t, tourSetup{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en", others: true})
+	tourIn(t, tourSetup{name: "phone-light-en", width: screenW, height: screenH, mobile: true, locale: "en", serverError: true})
 }
 
 func TestTourPhoneDark(t *testing.T) {
@@ -218,8 +218,8 @@ func tourIn(t *testing.T, setup tourSetup) {
 	}
 	// A missing entry is the 404 page, toured like any other.
 	tr.errorPage(s, "/entries/999999", "/entries/999999", http.StatusNotFound)
-	if setup.others {
-		tr.empty()
+	tr.empty()
+	if setup.serverError {
 		tr.serverError()
 	}
 }
