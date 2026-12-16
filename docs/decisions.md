@@ -198,6 +198,27 @@ ever added counts, Trash, Steam and follows included, so there is one
 plain rule to explain. Replacing a library (trash it, then import) was
 rejected: Trash would be the only undo. The web import has no Undo either; the CLI snapshots first.
 
+### The menu's counts are kept until the database changes (2026-12-16)
+Every page shows More's counts (review, inbox, unscored), and counting
+reads most of the library: about 40 ms a page with 4,000 entries
+(`BenchmarkWaiting`). `store.Waiting` keeps each user's counts with the
+day and the database's version (`db.Changes`: `PRAGMA data_version` on a
+read-only connection of its own, which moves on any commit, by this
+process or another, such as an import run beside the server), and
+counts again when either moves.
+- **The version is read before counting**, so a commit during a count
+  leaves that count behind it; counts read in a transaction, which may
+  roll back, aren't kept.
+- **Rejected: invalidating from the writes.** They are spread over the
+  store, the jobs and the importers, and a forgotten one would show a
+  wrong count until the next day. Rejected too: counts kept up by
+  triggers, since the inbox's depend on today's date.
+- **Any commit counts**, the provider cache's and the job queue's too, so
+  while a refresh or a sync writes, pages count as they did before; an
+  idle server writes nothing. A version kept by triggers on just the
+  tables the counts read would skip those, for a migration and a test
+  that no table is missed.
+
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table
 with `legacy_alter_table` on; otherwise renaming the old table rewrites
