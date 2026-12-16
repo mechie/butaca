@@ -40,6 +40,7 @@ type actionLine struct {
 	Text    string
 	Details []string
 	Undone  string // who undid it (assist.undone_by_*); "" if it wasn't
+	Refused bool   // not undone, and its Undo would be refused: none shown
 }
 
 // maxActionTitles is how many of the entries an action touched it names.
@@ -111,6 +112,11 @@ func (s *server) actionLine(r *http.Request, p *i18n.Printer, a store.Action) (a
 	entries, err := s.store.ActionEntries(r.Context(), userID(r), a)
 	if err != nil {
 		return l, err
+	}
+	if !a.Undone() {
+		if l.Refused, err = s.store.UndoRefused(r.Context(), userID(r), a, entries); err != nil {
+			return l, err
+		}
 	}
 	if len(entries) == 1 {
 		// Oldest first, each change by its details, or by its headline

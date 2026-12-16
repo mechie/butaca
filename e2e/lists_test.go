@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"testing"
@@ -138,5 +139,61 @@ func TestListSearch(t *testing.T) {
 	})
 	if n := s.count(`#collections-list svg, #collections-list .empty-icon`); n != 0 {
 		t.Error("a search that finds nothing shows the page's empty-state picture")
+	}
+}
+
+const backlogRows = `#backlog-rows ol[data-reorder] > li`
+
+// The backlog loads more as it's scrolled too, and a row it loaded later
+// drags like the first ones.
+func TestBacklogGrows(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	s.eventually("the backlog's next rows", func(context.Context) bool { return s.count(backlogRows) > 10 })
+	s.settle()
+	ids := s.attrs(backlogRows, "data-id")
+	if n := s.count(backlogRows + ` > [data-hook=handle]`); n != len(ids) {
+		t.Errorf("%d drag handles for %d rows", n, len(ids))
+	}
+	if ranks := s.texts(backlogRows + ` .rank`); ranks[len(ranks)-1] != strconv.Itoa(len(ids)) {
+		t.Errorf("ranks %v", ranks)
+	}
+	last, before := ids[len(ids)-1], ids[len(ids)-2]
+	s.dragRow(last, before, 0.25) // a row of the second batch, up one
+	all := "/backlog?n=" + strconv.Itoa(len(ids))
+	s.reloadUntil("the drop saved", all, func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return len(now) == len(ids) && now[len(now)-2] == last && now[len(now)-1] == before
+	})
+}
+
+// A row dropped under the last one loaded, before the next ones come,
+// goes just below it, not to the bottom of the rows not loaded yet.
+func TestBacklogDropBelowLoaded(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	release := s.hold(func(r *http.Request) bool { return r.URL.Path == "/backlog" && r.URL.Query().Has("from") })
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	if len(ids) != 10 {
+		t.Fatalf("%d rows, want the first 10", len(ids))
+	}
+	s.dragRow(ids[5], ids[9], 0.75)
+	release()
+	s.reloadUntil("the drop saved", "/backlog?n=13", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return len(now) == 13 && now[8] == ids[9] && now[9] == ids[5]
+	})
+}
+
+// Without JavaScript, the backlog's Show more is a link to more rows.
+func TestBacklogGrowsWithoutJS(t *testing.T) {
+	s := start(t, seeded, batchOf10, withoutJS)
+	s.open("/backlog")
+	if n := s.count(backlogRows); n != 10 {
+		t.Fatalf("%d rows, want 10", n)
+	}
+	s.tapToLoad(`[data-hook=grow]`)
+	if n := s.count(backlogRows); n <= 10 {
+		t.Errorf("%d rows after Show more, want more than 10", n)
 	}
 }

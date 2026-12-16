@@ -162,7 +162,7 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 		return refuse(invalidGrant("code already used"))
 	}
 	switch {
-	case c.expires <= ts(now):
+	case c.expires <= ts(now), c.scope == declinedScope: // a denial has no code to give out, but check
 		return refuse(invalidGrant("unknown or expired code"))
 	case c.clientID != clientID:
 		return refuse(invalidGrant("code issued to another client"))

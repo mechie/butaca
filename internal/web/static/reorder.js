@@ -7,7 +7,8 @@
     document.querySelectorAll("ol[data-reorder]").forEach(reorder);
   }
   // Drag a row by its handle; on drop, tell the server which row it now
-  // sits above, at the row's data-move URL. Pointer events cover touch and mouse. The list captures
+  // sits above (or, at the end of a list still growing, below), at the
+  // row's data-move URL. Pointer events cover touch and mouse. The list captures
   // the pointer, not the handle: moving the row in the DOM would release
   // the handle's capture and lose the rest of the gesture.
   function reorder(list) {
@@ -16,17 +17,24 @@
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
-    rows().forEach(function (li) {
-      var h = document.createElement("span");
-      h.className = "handle";
-      h.dataset.hook = "handle";
-      h.setAttribute("aria-hidden", "true");
-      h.textContent = "\u283f";
-      li.insertBefore(h, li.firstChild);
-      h.addEventListener("pointerdown", function (ev) {
-        drag(ev, li);
+    // Every row gets a handle, also those a long list adds as it's
+    // scrolled (app.js's grow).
+    var handles = function () {
+      rows().forEach(function (li) {
+        if (li.querySelector(":scope > .handle")) return;
+        var h = document.createElement("span");
+        h.className = "handle";
+        h.dataset.hook = "handle";
+        h.setAttribute("aria-hidden", "true");
+        h.textContent = "\u283f";
+        li.insertBefore(h, li.firstChild);
+        h.addEventListener("pointerdown", function (ev) {
+          drag(ev, li);
+        });
       });
-    });
+    };
+    handles();
+    if (window.MutationObserver) new MutationObserver(handles).observe(list, { childList: true });
     // slide makes a change in the rows' order, and the rows it moves
     // glide from where they were to where they are now.
     function slide(change) {
@@ -77,7 +85,12 @@
           var n = r.querySelector(".rank");
           if (n) n.textContent = n.textContent.replace(/\d+/, String(i + 1));
         });
-        var body = next && next.dataset.id ? { before: next.dataset.id } : { move: "bottom" };
+        // Under the last row of a list that shows only its first rows,
+        // the row goes after that one, not to the bottom of the rest.
+        var prev = li.previousElementSibling;
+        var more = list.parentNode.querySelector("a[data-grow]");
+        var body = next && next.dataset.id ? { before: next.dataset.id }
+          : more && prev && prev.dataset.id ? { after: prev.dataset.id } : { move: "bottom" };
         rows().forEach(function (r, i) {
           r.querySelectorAll("button[value=top], button[value=up]").forEach(function (b) {
             b.disabled = i === 0;

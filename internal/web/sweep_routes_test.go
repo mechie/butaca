@@ -217,8 +217,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/tokens", form: "name=Laptop&lifetime=90d&access=write", invalid: "name={long}&lifetime=90d&access=write"},
 	{pattern: "GET /settings/tokens/{id}", ids: token},
 
-	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s"},
-	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny"},
+	// The client's link is stamped with when it was opened (a redirect);
+	// a form without that stamp has expired.
+	{pattern: "GET /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s", want: http.StatusSeeOther},
+	{pattern: "POST /oauth/authorize", form: "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&code_challenge_method=S256&state=s&decision=deny", want: http.StatusOK},
 
 	{pattern: "GET /inbox", form: "show=played&q=a&n=2&from=1"},
 	{pattern: "POST /inbox/{id}/backlog", ids: anyEntry},

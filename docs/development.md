@@ -46,8 +46,9 @@ check` and `make e2e` run what CI runs; typos checks spelling as well (`typos.ym
 each pull request's commits, and daily the whole git history alongside
 govulncheck (`security.yml`), which also reviews the dependencies a
 pull request adds. lychee checks the links in the Markdown files and the headings they point to, when a pull request changes one and weekly (`links.yml`, `lychee.toml`). Each fuzz target (the parsers of outside input,
-and `FuzzForms`, which posts every form through the router and fails
-on a 500 or on a refused form that wrote anything) runs nightly for 10 minutes in its own job, carrying on from the inputs
+`FuzzForms`, which posts every form through the router and fails
+on a 500 or on a refused form that wrote anything, and `FuzzUndo`, random
+taps undone) runs nightly for 10 minutes in its own job, carrying on from the inputs
 earlier nights found (`fuzz.yml`; a failing input lands in the
 package's `testdata/fuzz/`, to commit with the fix). `make mutate` runs weekly, each package in its own job, and reports the changes to the code no test notices (`mutation.yml`). `make live` runs
 weekly (`live.yml`) with the providers' keys as repository secrets.
@@ -285,6 +286,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/covers` | cover downloads from allow-listed hosts, shrunk; cover tints |
 | `internal/covers/jpeg16` | the standard library's JPEG decoder, copied, with progressive coefficients in 16 bits |
 | `internal/jobs` | the nightly snapshot; the job queue and its runner |
+| `internal/health` | what `/healthz` checks beyond the database: backups' age, free disk, a stuck job runner |
 | `internal/refresh` | background refreshes, the sweep and cover retries |
 | `internal/match` | matching imported works to providers |
 | `internal/titles` | how titles and names are folded to be compared |

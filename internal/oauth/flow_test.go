@@ -309,8 +309,8 @@ func TestIssueCodeAndRedirects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := e.s.Answered(t.Context(), 1, a); err != nil || ok {
-		t.Fatalf("answered before consent: %v %v", ok, err)
+	if got, err := e.s.Answered(t.Context(), 1, a); err != nil || got != Unanswered {
+		t.Fatalf("answered before consent: %v %v", got, err)
 	}
 	to, err := e.s.IssueCode(t.Context(), 1, a, Days90, true)
 	if err != nil {
@@ -329,11 +329,11 @@ func TestIssueCodeAndRedirects(t *testing.T) {
 	if !strings.Contains(e.logs.String(), "oauth consent") || strings.Contains(e.logs.String(), code) {
 		t.Errorf("log %s", e.logs)
 	}
-	if ok, err := e.s.Answered(t.Context(), 1, a); err != nil || !ok {
-		t.Errorf("not answered after consent: %v %v", ok, err)
+	if got, err := e.s.Answered(t.Context(), 1, a); err != nil || got != Allowed {
+		t.Errorf("not allowed after consent: %v %v", got, err)
 	}
-	if ok, _ := e.s.Answered(t.Context(), 2, a); ok {
-		t.Error("answered for another user")
+	if got, _ := e.s.Answered(t.Context(), 2, a); got != Unanswered {
+		t.Errorf("answered for another user: %v", got)
 	}
 	if _, err := e.s.IssueCode(t.Context(), 1, a, Days90, true); !errors.Is(err, ErrAnswered) {
 		t.Errorf("a second consent: %v", err)
