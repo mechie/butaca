@@ -255,6 +255,7 @@ func TestStreakView(t *testing.T) {
 		{"Monday, over", run(2, "2026-09-28", "2026-10-11", "2026-10-05"), day("2026-10-19"), streakView{Weeks: 2, FromM: 9, FromD: 28, ToM: 10, ToD: 11}},
 		// On a Sunday, the week is the one that began six days before.
 		{"Sunday", run(2, "2026-10-12", "2026-10-25", "2026-10-19"), day("2026-10-25"), streakView{Weeks: 2, FromM: 10, FromD: 12, ToM: 10, ToD: 25, Going: true}},
+		{"ahead", run(2, "2026-11-02", "2026-11-15", "2026-11-09"), sat, streakView{Weeks: 2, FromM: 11, FromD: 2, ToM: 11, ToD: 15}},
 		{"another year", run(2, "2025-12-15", "2025-12-28", "2025-12-22"), day("2026-01-02"), streakView{Weeks: 2, FromM: 12, FromD: 15, ToM: 12, ToD: 28}},
 	} {
 		if got := newStreakView(c.st, c.today); got != c.want {

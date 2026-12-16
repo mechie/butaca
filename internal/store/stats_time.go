@@ -208,12 +208,12 @@ type itemScore struct {
 // passes in that year, as the year's lists score entries (v_year_score).
 func (s *Store) itemScores(ctx context.Context, userID int64, year int) ([]itemScore, error) {
 	items := `SELECT w.type, i.score FROM v_item_score i JOIN library_entries e ON e.id = i.entry_id
-		JOIN works w ON w.id = e.work_id
+		JOIN works w ON w.id = e.work_id AND w.type != 'board_game'
 		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND e.score IS NULL`
 	games, args := ``, []any{userID}
 	if year != 0 {
 		args = append(args, year)
-		items = `SELECT w.type, avg(p.score) FROM v_passes p JOIN works w ON w.id = p.work_id
+		items = `SELECT w.type, avg(p.score) FROM v_passes p JOIN works w ON w.id = p.work_id AND w.type != 'board_game'
 		JOIN library_entries e ON e.id = p.entry_id AND e.score IS NULL
 		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
 		GROUP BY p.entry_id, p.season_work_id`

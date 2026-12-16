@@ -133,7 +133,9 @@ func newStreakView(st store.Streak, today time.Time) streakView {
 	v.ToM, v.ToD = int(st.To.Month()), st.To.Day()
 	y, m, d := today.Date()
 	monday := time.Date(y, m, d-(int(today.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
-	v.Going = st.To.Year() == today.Year() && monday.Sub(st.Last) <= 7*24*time.Hour
+	// Not a run of weeks still to come (dates logged ahead).
+	since := monday.Sub(st.Last)
+	v.Going = st.To.Year() == today.Year() && since >= 0 && since <= 7*24*time.Hour
 	return v
 }
 

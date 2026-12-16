@@ -168,6 +168,14 @@ func TestScores(t *testing.T) {
 	if got := must[Scores](t)(s.Scores(t.Context(), 1, 2026)); got.Scored != 7 || got.Types[0] != want[0] {
 		t.Errorf("with a board game's pass scored %+v", got)
 	}
+	// Nor when its entry has no score: then it isn't scored at all.
+	_, err = s.DB.ExecContext(t.Context(), `UPDATE library_entries SET score = NULL WHERE id = 8`)
+	check(t, err)
+	for _, year := range []int{2026, 0} {
+		if got := must[Scores](t)(s.Scores(t.Context(), 1, year)); got.Scored != 6 || len(got.Types) > 0 && got.Types[0].Type == "board_game" {
+			t.Errorf("%d, an unscored board game's pass scored: %+v", year, got)
+		}
+	}
 }
 
 // Scores out of 1 to 10 once rounded aren't counted; none, no average.
