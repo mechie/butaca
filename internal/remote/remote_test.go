@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -194,6 +195,29 @@ func (e *env) authQuery(clientID, challenge string) url.Values {
 	}
 }
 
+// open follows the client's link to the consent page as login: the app
+// stamps it with when it was first shown and shows it. It returns the page
+// and its parameters, as its form posts them back.
+func (e *env) open(login string, q url.Values) (*httptest.ResponseRecorder, url.Values) {
+	e.t.Helper()
+	w := e.appReq(login, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	loc, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || err != nil || loc.Path != "/oauth/authorize" || loc.Query().Get("started") == "" {
+		e.t.Fatalf("the client's link as %s: %d %s\n%s", login, w.Code, w.Header().Get("Location"), w.Body)
+	}
+	return e.appReq(login, http.MethodGet, loc.RequestURI(), nil, "cross-site"), loc.Query()
+}
+
+// answer is the consent form for page, as open returned it, answered with
+// decision.
+func answer(page url.Values, decision string) url.Values {
+	f := url.Values{"decision": {decision}}
+	for k, v := range page {
+		f[k] = v
+	}
+	return f
+}
+
 // consent runs the consent page as login and returns the code from the
 // redirect to the client.
 func (e *env) consent(login, clientID, challenge string) string {
@@ -210,8 +234,7 @@ func (e *env) consentFor(login, clientID, challenge, lifetime string) string {
 // consentWith is consentFor picking the access too ("" leaves it read-only).
 func (e *env) consentWith(login, clientID, challenge, lifetime, access string) string {
 	e.t.Helper()
-	q := e.authQuery(clientID, challenge)
-	w := e.appReq(login, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	w, q := e.open(login, e.authQuery(clientID, challenge))
 	if w.Code != http.StatusOK {
 		e.t.Fatalf("consent page as %s: %d\n%s", login, w.Code, w.Body)
 	}
@@ -340,9 +363,8 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	e.clientID = e.register()
 
 	// The consent page names the client and the user, and asks how long.
-	verifier, challenge := pkce()
-	q := e.authQuery(e.clientID, challenge)
-	w = e.appReq(alex, http.MethodGet, "/oauth/authorize?"+q.Encode(), nil, "cross-site")
+	_, challenge := pkce()
+	w, page := e.open(alex, e.authQuery(e.clientID, challenge))
 	if w.Code != http.StatusOK {
 		t.Fatalf("consent page: %d %s", w.Code, w.Body)
 	}
@@ -356,20 +378,20 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	}
 
 	// A cross-site POST of the consent form is refused.
-	allow := e.authQuery(e.clientID, challenge)
-	allow.Set("decision", "allow")
-	if w := e.appReq(alex, http.MethodPost, "/oauth/authorize", allow, "cross-site"); w.Code != http.StatusForbidden {
+	if w := e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "allow"), "cross-site"); w.Code != http.StatusForbidden {
 		t.Errorf("cross-site consent: %d", w.Code)
 	}
 	// Declining goes back with access_denied.
-	deny := e.authQuery(e.clientID, challenge)
-	deny.Set("decision", "deny")
-	w = e.appReq(alex, http.MethodPost, "/oauth/authorize", deny, "same-origin")
+	w = e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "deny"), "same-origin")
 	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "error=access_denied") || !strings.Contains(loc, "state=st-123") {
 		t.Errorf("deny: %d %s", w.Code, loc)
 	}
 
 	// A wrong verifier spends the code.
+	verifier, challenge := pkce()
+	q := e.authQuery(e.clientID, challenge)
+	allow := e.authQuery(e.clientID, challenge)
+	allow.Set("decision", "allow")
 	code := e.consent(alex, e.clientID, challenge)
 	other, _ := pkce()
 	other = strings.Replace(other, "v", "w", 1)
@@ -524,6 +546,149 @@ func TestOAuthFlowAndMCP(t *testing.T) {
 	e.rw.QueryRow(`SELECT count(*) FROM oauth_tokens WHERE hash IN (?, ?)`, a2.access, a2.refresh).Scan(&n)
 	if n != 0 {
 		t.Error("a token is stored as is")
+	}
+}
+
+// Denying answers a request as allowing does: the consent page gone back
+// to, or sent again, can't turn it into a connection, for as long as the
+// answer is kept (a day, as for an allow).
+func TestDenyIsFinal(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Limits{})
+	e.clientID = e.register()
+	codes := func() (n int) {
+		e.rw.QueryRow(`SELECT count(*) FROM oauth_codes WHERE scope != ''`).Scan(&n)
+		return n
+	}
+	answered := func(name, login string, q url.Values, want string) {
+		t.Helper()
+		method, path, form := http.MethodPost, "/oauth/authorize", q
+		if q.Get("decision") == "" {
+			method, path, form = http.MethodGet, "/oauth/authorize?"+q.Encode(), nil
+		}
+		w := e.appReq(login, method, path, form, "same-origin")
+		if w.Code != http.StatusOK || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), want) ||
+			strings.Contains(w.Body.String(), `name="decision"`) {
+			t.Errorf("%s: %d %s\n%s", name, w.Code, w.Header().Get("Location"), w.Body)
+		}
+	}
+
+	_, denied := pkce()
+	_, page := e.open(alex, e.authQuery(e.clientID, denied))
+	deny, allow := answer(page, "deny"), answer(page, "allow")
+	w := e.appReq(alex, http.MethodPost, "/oauth/authorize", deny, "same-origin")
+	if loc := w.Header().Get("Location"); w.Code != http.StatusSeeOther || !strings.Contains(loc, "error=access_denied") {
+		t.Fatalf("deny: %d %s", w.Code, loc)
+	}
+	// Back to the page, it says so and asks nothing; a copy of it kept by
+	// the browser can't allow, or deny again.
+	answered("page after denying", alex, page, "You denied this connection.")
+	answered("allow after denying", alex, allow, "You denied this connection.")
+	answered("deny twice", alex, deny, "You denied this connection.")
+	// Nor once a code would have expired.
+	e.clock.advance(oauth.CodeTTL + time.Minute)
+	answered("allow a while after denying", alex, allow, "You denied this connection.")
+	if n := codes(); n != 0 {
+		t.Errorf("%d codes after denying", n)
+	}
+	// Nor by another user with the link.
+	w = e.appReq(robin, http.MethodPost, "/oauth/authorize", allow, "same-origin")
+	if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" || codes() != 0 {
+		t.Errorf("Robin allowing what Alex denied: %d %s", w.Code, w.Header().Get("Location"))
+	}
+
+	// Allowing, then denying, is still the allow.
+	verifier, challenge := pkce()
+	deny = answer(e.authQuery(e.clientID, challenge), "deny")
+	code := e.consent(alex, e.clientID, challenge)
+	answered("deny after allowing", alex, deny, "You already allowed this connection.")
+	if _, w := e.exchange(e.clientID, code, verifier); w.Code != http.StatusOK {
+		t.Errorf("the code after denying it: %d %s", w.Code, w.Body)
+	}
+
+	// Like an allowed one, a denied request is forgotten with its code, a
+	// day on; its page expired long before.
+	e.clock.advance(25 * time.Hour)
+	if _, err := e.auth.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	answered("page a day after denying", alex, page, "This connection request has expired.")
+	answered("allow a day after denying", alex, allow, "This connection request has expired.")
+	if n := codes(); n != 0 {
+		t.Errorf("%d codes a day after denying", n)
+	}
+}
+
+// TestRequestExpiry: the user has RequestTTL from when the consent page
+// was first shown to answer it. After that the page, reloaded, gone back
+// to or sent as it was, says the request expired and gives out no code.
+func TestRequestExpiry(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, Limits{})
+	e.clientID = e.register()
+	codes := func() (n int) {
+		e.rw.QueryRow(`SELECT count(*) FROM oauth_codes`).Scan(&n)
+		return n
+	}
+	expired := func(name string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != http.StatusOK || w.Header().Get("Location") != "" || !strings.Contains(w.Body.String(), "This connection request has expired.") ||
+			strings.Contains(w.Body.String(), `name="decision"`) {
+			t.Errorf("%s: %d %s\n%s", name, w.Code, w.Header().Get("Location"), w.Body)
+		}
+	}
+
+	// Just in time.
+	verifier, challenge := pkce()
+	_, page := e.open(alex, e.authQuery(e.clientID, challenge))
+	e.clock.advance(oauth.RequestTTL - time.Second)
+	w := e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "allow"), "same-origin")
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || loc.Query().Get("code") == "" {
+		t.Fatalf("allowing just in time: %d %s", w.Code, loc)
+	}
+	if _, w := e.exchange(e.clientID, loc.Query().Get("code"), verifier); w.Code != http.StatusOK {
+		t.Errorf("the code allowed just in time: %d %s", w.Code, w.Body)
+	}
+
+	// Too late: a tab left open, then Allow; going back or reloading;
+	// Deny. None leaves a code.
+	_, challenge = pkce()
+	_, page = e.open(alex, e.authQuery(e.clientID, challenge))
+	before := codes()
+	e.clock.advance(oauth.RequestTTL)
+	expired("allow when it expired", e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "allow"), "same-origin"))
+	expired("the page reloaded", e.appReq(alex, http.MethodGet, "/oauth/authorize?"+page.Encode(), nil, "same-origin"))
+	expired("deny when it expired", e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "deny"), "same-origin"))
+	e.clock.advance(3 * 24 * time.Hour)
+	expired("allow days later", e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "allow"), "same-origin"))
+	if n := codes(); n != before {
+		t.Errorf("%d codes after answering an expired request, %d before", n, before)
+	}
+
+	// The time can't be changed, or taken from another request's page, or
+	// left out of the form.
+	_, page = e.open(alex, e.authQuery(e.clientID, challenge))
+	stamp, sig, _ := strings.Cut(page.Get("started"), ".")
+	unix, _ := strconv.ParseInt(stamp, 10, 64)
+	later := answer(page, "allow")
+	later.Set("started", strconv.FormatInt(unix+3600, 10)+"."+sig)
+	expired("a later time", e.appReq(alex, http.MethodPost, "/oauth/authorize", later, "same-origin"))
+	_, other := pkce()
+	_, otherPage := e.open(alex, e.authQuery(e.clientID, other))
+	borrowed := answer(page, "allow")
+	borrowed.Set("started", otherPage.Get("started"))
+	expired("another request's time", e.appReq(alex, http.MethodPost, "/oauth/authorize", borrowed, "same-origin"))
+	none := answer(page, "allow")
+	none.Del("started")
+	expired("no time", e.appReq(alex, http.MethodPost, "/oauth/authorize", none, "same-origin"))
+	if n := codes(); n != before {
+		t.Errorf("%d codes after forged times, %d before", n, before)
+	}
+	// The page shown fresh from the client's link is a new request, and
+	// still works.
+	if w := e.appReq(alex, http.MethodPost, "/oauth/authorize", answer(page, "allow"), "same-origin"); w.Code != http.StatusSeeOther {
+		t.Errorf("allowing the fresh page: %d", w.Code)
 	}
 }
 

@@ -113,7 +113,7 @@ func TestPersonPhoto(t *testing.T) {
 	jordan := step(s, "find Jordan", chromedp.Evaluate[string](`(async () => {
 		for (const a of document.querySelectorAll('main a[href^="/people/"]')) {
 			const page = await (await fetch(a.getAttribute("href") + "?edit=1")).text();
-			const name = new DOMParser().parseFromString(page, "text/html").querySelector("input[name=name]");
+			const name = new DOMParser().parseFromString(butacaPages.createHTML(page), "text/html").querySelector("input[name=name]");
 			if (name && name.value === "Jordan") return a.getAttribute("href");
 		}
 		return "";

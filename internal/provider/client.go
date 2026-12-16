@@ -131,7 +131,7 @@ func NewClient(name, userAgent string, lim Limits, cache *Cache, log *slog.Logge
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
+	if d <= 0 { //nomutant:conditionals-boundary a timer of 0 fires at once: no longer a wait, only a race with ctx
 		return ctx.Err()
 	}
 	t := time.NewTimer(d)

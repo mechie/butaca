@@ -2,12 +2,17 @@ package oauth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +25,9 @@ type AuthRequest struct {
 	CodeChallenge string
 	Scope         string // as requested; the user picks what is granted
 	Resource      string
+	// Started is when the consent page was first shown, signed
+	// (StartedURL); "" on the client's own link.
+	Started string
 }
 
 type Client struct {
@@ -91,7 +99,40 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 		return fail("invalid_target", "resource must be "+s.resource)
 	}
 	a.Resource = s.resource
+	a.Started = v.Get(startedParam)
 	return a, nil
+}
+
+// startedParam is the consent page's own parameter, beside the client's:
+// when the page was first shown, as Unix seconds and a signature.
+const startedParam = "started"
+
+// StartedURL is the consent page at path for a request the client just
+// sent the user to, stamped with the time: from then on, reloading the
+// page or going back to it finds how long it has been open.
+func (s *Server) StartedURL(path string, a *AuthRequest) string {
+	q := a.Fields()
+	q.Set(startedParam, s.startStamp(a, s.now().Unix()))
+	return path + "?" + q.Encode()
+}
+
+func (s *Server) startStamp(a *AuthRequest, unix int64) string {
+	t := strconv.FormatInt(unix, 10)
+	m := hmac.New(sha256.New, s.startKey)
+	m.Write([]byte(a.Client.ID + "\n" + a.CodeChallenge + "\n" + t))
+	return t + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// Expired reports whether the user's time to answer the request is over:
+// RequestTTL since its page was first shown, or a page this run of the
+// server didn't show.
+func (s *Server) Expired(a *AuthRequest) bool {
+	t, _, _ := strings.Cut(a.Started, ".")
+	unix, err := strconv.ParseInt(t, 10, 64)
+	if err != nil || !hmac.Equal([]byte(a.Started), []byte(s.startStamp(a, unix))) {
+		return true
+	}
+	return !s.now().Before(time.Unix(unix, 0).Add(RequestTTL))
 }
 
 func (s *Server) client(ctx context.Context, id string) (Client, error) {
@@ -114,7 +155,7 @@ func (s *Server) client(ctx context.Context, id string) (Client, error) {
 
 // Fields are the request's parameters, for the consent form to post back.
 func (a *AuthRequest) Fields() url.Values {
-	return url.Values{
+	v := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {a.Client.ID},
 		"redirect_uri":          {a.RedirectURI},
@@ -124,6 +165,10 @@ func (a *AuthRequest) Fields() url.Values {
 		"scope":                 {a.Scope},
 		"resource":              {a.Resource},
 	}
+	if a.Started != "" {
+		v.Set(startedParam, a.Started)
+	}
+	return v
 }
 
 // RedirectHost is the redirect URI's host, which the consent page names.
@@ -161,19 +206,61 @@ func (s *Server) ErrorRedirect(a *AuthRequest, e *AuthError) string {
 // Denied is the error for a user who declined.
 var Denied = &AuthError{Code: "access_denied", Description: "the user declined", Redirect: true}
 
-// Answered reports whether the user already allowed this request: a
-// page gone back to after allowing, whose code the client has had.
-func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,
-		a.Client.ID, a.CodeChallenge, userID).Scan(&n)
-	return n > 0, err
+// Answer is what the user said to an authorization request.
+type Answer int
+
+const (
+	Unanswered Answer = iota
+	Allowed           // the client has had its code
+	Declined          // the client was sent access_denied
+)
+
+// Answered says whether the user with this ID already answered this
+// request: a consent page gone back to, or sent again, can't answer it a
+// second time. The answer is kept as long as a spent code (codeMemory,
+// until the daily prune), well past RequestTTL (Expired).
+func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (Answer, error) {
+	var scope string
+	err := s.db.QueryRowContext(ctx, `SELECT scope FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,
+		a.Client.ID, a.CodeChallenge, userID).Scan(&scope)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return Unanswered, nil
+	case err != nil:
+		return Unanswered, err
+	case scope == declinedScope:
+		return Declined, nil
+	}
+	return Allowed, nil
+}
+
+// declinedScope marks a declined request's row in oauth_codes: it grants
+// nothing, has already expired, and its code was never handed out.
+const declinedScope = ""
+
+// Decline records that the user with this ID declined a checked request,
+// so the consent page gone back to can't allow it after all. ErrAnswered
+// if the request was answered before.
+func (s *Server) Decline(ctx context.Context, userID int64, a *AuthRequest) error {
+	_, hash := newSecret(prefixCode)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
+		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
+		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, declinedScope, a.Resource, string(DefaultConnection), ts(s.now()))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrAnswered
+	}
+	s.log.Info("oauth consent declined", "user_id", userID, "client_id", a.Client.ID)
+	return nil
 }
 
 // IssueCode records the consent of the user with this ID to a checked
 // request, for a grant lasting l that may write if write is set, and
 // returns where to send the browser: the client's redirect URI with a
-// single-use code. ErrAnswered if the request was allowed before.
+// single-use code. ErrAnswered if the request was answered before.
 func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime, write bool) (string, error) {
 	code, hash := newSecret(prefixCode)
 	now := s.now()
