@@ -263,7 +263,7 @@ func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
 	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days", "Starfall"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}
@@ -302,7 +302,7 @@ func TestUndoBacklogMoveAfterAnother(t *testing.T) {
 	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "game", Window{Limit: 10}))) }
 	b, c := ids[1], ids[2]
 	check(t, s.MoveBacklog(ctx, u, c, "game", MoveTop))
 	from := must[int64](t)(s.LastChange(ctx, u, c)) + 1
@@ -329,7 +329,7 @@ func TestUndoBacklogRenumberingAfterAnotherMove(t *testing.T) {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}
@@ -368,7 +368,7 @@ func TestUndoBacklogRenumberingAfterLaterPlace(t *testing.T) {
 	b, m := ids[1], ids[3]
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'U'`))
 	check(t, exec(s, `UPDATE library_entries SET backlog_rank = '0' WHERE id = `+strconv.FormatInt(m, 10)))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	from := must[int64](t)(s.LastChange(ctx, u, m)) + 1
 	check(t, s.PlaceBacklog(ctx, u, m, b))
 	to := must[int64](t)(s.LastChange(ctx, u, m))
@@ -484,7 +484,7 @@ func TestUndoBacklogMoveAfterSpreadLikeMove(t *testing.T) {
 	u := user(t, s, "alex@example.com")
 	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Moss Garden", Backlog: true}))
 	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Tin Harbor", Backlog: true}))
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	setKey := func(id int64, key string) {
 		t.Helper()
 		check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(id, 10)))
@@ -517,7 +517,7 @@ func TestUndoBacklogMoveAfterMoveIntoSpread(t *testing.T) {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
 	x, y, z, m := ids[0], ids[1], ids[2], ids[3]
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	spread := rank.Spread(3)
 	last := strings.Repeat("z", longKey+1)
 	for id, key := range map[int64]string{m: "0", x: spread[0], z: spread[2], y: last} {
@@ -551,7 +551,7 @@ func TestUndoBacklogMoveThatRenumberedPartly(t *testing.T) {
 	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
 		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
 	}
-	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", Window{Limit: 10}))) }
 	keys := func() []string {
 		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
 	}
