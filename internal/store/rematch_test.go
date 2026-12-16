@@ -139,3 +139,40 @@ func entryPasses(t *testing.T, s *Store, entryID int64) []passRow {
 	}, `SELECT id, entry_id, coalesce(season_work_id, 0), status, coalesce(notes, '') FROM passes
 		WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`, entryID))
 }
+
+func TestRematchMergeScores(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	game := func(id string) CatalogWork {
+		return CatalogWork{Type: "board_game", Title: "Harbour Masters", Source: "bgg", ExternalIDs: map[string]any{"bgg": id}}
+	}
+	for _, c := range []struct {
+		name          string
+		kept, dropped int
+		wantKept      int
+		wantDropped   int
+	}{
+		{"both scored differently", 7, 3, 7, 3},
+		{"same score", 5, 5, 0, 0},
+		{"only the kept one scored", 6, 0, 0, 0},
+		{"only the dropped one scored", 0, 4, 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			id := c.name
+			wrong := must[Added](t)(s.AddFromCatalog(ctx, alex, game("w-"+id), false))
+			had := must[Added](t)(s.AddFromCatalog(ctx, alex, game("h-"+id), false))
+			if c.kept > 0 {
+				check(t, s.SetEntryScore(ctx, alex, had.EntryID, c.kept))
+			}
+			if c.dropped > 0 {
+				check(t, s.SetEntryScore(ctx, alex, wrong.EntryID, c.dropped))
+			}
+			res := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, game("h-"+id)))
+			if !res.Merged || res.KeptScore != c.wantKept || res.DroppedScore != c.wantDropped {
+				t.Errorf("rematched %+v, want kept %d dropped %d", res, c.wantKept, c.wantDropped)
+			}
+		})
+	}
+}

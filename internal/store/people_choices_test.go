@@ -61,3 +61,31 @@ func TestPeopleChoices(t *testing.T) {
 		t.Errorf("usual %v, want %v", c.Usual, wantUsual)
 	}
 }
+
+func TestMergePreviewPhoto(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	for _, c := range []struct {
+		name       string
+		into, from string
+		want       bool
+	}{
+		{"neither has one", "", "", false},
+		{"only the merged one has one", "", "from.jpg", true},
+		{"both have one", "into.jpg", "from.jpg", false},
+		{"only the kept one has one", "into.jpg", "", false},
+	} {
+		into := must[int64](t)(s.AddPerson(ctx, u, "Into "+c.name))
+		from := must[int64](t)(s.AddPerson(ctx, u, "From "+c.name))
+		for id, file := range map[int64]string{into: c.into, from: c.from} {
+			if file != "" {
+				must[string](t)(s.SetPersonPhoto(ctx, u, id, file))
+			}
+		}
+		if m := must[MergeMoves](t)(s.MergePreview(ctx, u, into, from)); m.Photo != c.want {
+			t.Errorf("%s: photo moves = %v, want %v", c.name, m.Photo, c.want)
+		}
+	}
+}

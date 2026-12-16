@@ -361,3 +361,80 @@ func TestUndoRefusedOverLaterChanges(t *testing.T) {
 		t.Errorf("undoing a companion's removal the user redid: %v", err)
 	}
 }
+
+func TestUndoActionAcrossEntries(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	g := grant(t, s, u, "Pocket Assistant")
+	var verr *ValidationError
+	record := func(f func(ctx context.Context) error) int64 {
+		return must[int64](t)(s.Record(ctx, u, g, "add_work", func(ctx context.Context) (string, error) { return "Batch", f(ctx) }))
+	}
+	live := func(entry int64) bool {
+		var gone bool
+		check(t, s.DB.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM library_entries WHERE id = ?`, entry).Scan(&gone))
+		return !gone
+	}
+
+	// Every entry an action added is trashed, and the action is marked undone.
+	var one, two int64
+	both := record(func(ctx context.Context) (err error) {
+		if one, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Salt Flats"}); err != nil {
+			return err
+		}
+		two, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Salt Lakes"})
+		return err
+	})
+	check(t, s.UndoAction(ctx, u, both, UndoneByUser))
+	if live(one) || live(two) {
+		t.Errorf("after undoing an action that added two: first live %v, second live %v", live(one), live(two))
+	}
+	if a := must[Action](t)(s.Action(ctx, u, both)); !a.Undone() {
+		t.Errorf("not marked undone: %+v", a)
+	}
+
+	// Refused when any of its entries is: the second has a pass since.
+	var first, second int64
+	refused := record(func(ctx context.Context) (err error) {
+		if first, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Tide Pools"}); err != nil {
+			return err
+		}
+		second, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Tide Charts"})
+		return err
+	})
+	must[int64](t)(s.AddPass(ctx, u, second, PassInput{Status: "done", Score: 7}))
+	if err := s.UndoAction(ctx, u, refused, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing an action whose second entry changed since: %v", err)
+	}
+	if !live(first) || !live(second) {
+		t.Error("a refused undo trashed entries")
+	}
+
+	// An entry the action added, which the user trashed since, has nothing left to undo.
+	var gone int64
+	trashedLater := record(func(ctx context.Context) (err error) {
+		gone, err = s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Dry Docks"})
+		return err
+	})
+	check(t, s.TrashEntry(ctx, u, gone))
+	check(t, s.UndoAction(ctx, u, trashedLater, UndoneByUser))
+	if live(gone) {
+		t.Error("undoing restored an entry the user trashed")
+	}
+
+	// Likewise one it edited.
+	kept := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Long Wharf", Backlog: true}))
+	edited := record(func(ctx context.Context) error { return s.SetBacklog(ctx, u, kept, false) })
+	check(t, s.TrashEntry(ctx, u, kept))
+	check(t, s.UndoAction(ctx, u, edited, UndoneByUser))
+	if live(kept) {
+		t.Error("undoing restored an entry the user trashed since")
+	}
+	var backlog bool
+	check(t, s.DB.QueryRowContext(ctx, `SELECT in_backlog FROM library_entries WHERE id = ?`, kept).Scan(&backlog))
+	if !backlog {
+		t.Error("the edit wasn't undone")
+	}
+}

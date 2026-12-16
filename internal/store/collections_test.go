@@ -119,3 +119,63 @@ func TestAddTagIgnoresCase(t *testing.T) {
 		t.Errorf("tags %+v, want Cosy once", tags)
 	}
 }
+
+func TestMoveInCollection(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var works []int64
+	for _, title := range []string{"Alpha", "Bravo", "Charlie"} {
+		e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: title}))
+		works = append(works, must[Entry](t)(s.Entry(ctx, u, e)).Work.ID)
+		check(t, s.CollectEntry(ctx, u, e, "Trio", "custom"))
+	}
+	c := must[int64](t)(s.CollectionByName(ctx, u, "Trio", "custom"))
+	// Ties and gaps: the move renumbers from 1 first.
+	_, err := s.DB.ExecContext(ctx, `UPDATE collection_works SET position = 5 WHERE collection_id = ?`, c)
+	check(t, err)
+	state := func() map[string]int {
+		rows, err := s.DB.QueryContext(ctx, `SELECT w.title, cw.position FROM collection_works cw JOIN works w ON w.id = cw.work_id WHERE cw.collection_id = ?`, c)
+		check(t, err)
+		defer rows.Close()
+		out := map[string]int{}
+		for rows.Next() {
+			var title string
+			var pos int
+			check(t, rows.Scan(&title, &pos))
+			out[title] = pos
+		}
+		check(t, rows.Err())
+		return out
+	}
+	want := func(a, b, c3 int) {
+		t.Helper()
+		got := state()
+		if got["Alpha"] != a || got["Bravo"] != b || got["Charlie"] != c3 {
+			t.Errorf("positions %v, want Alpha %d Bravo %d Charlie %d", got, a, b, c3)
+		}
+	}
+	move := func(i int, up bool) {
+		t.Helper()
+		check(t, s.MoveInCollection(ctx, u, c, works[i], up))
+	}
+
+	move(0, true) // the first can't go up: only renumbered
+	want(1, 2, 3)
+	move(2, false) // nor the last down
+	want(1, 2, 3)
+	move(0, false)
+	want(2, 1, 3)
+	move(2, true)
+	want(3, 1, 2)
+	move(1, false)
+	want(3, 2, 1)
+	move(1, true)
+	want(3, 1, 2)
+
+	stranger := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "book", Title: "Delta"}))
+	if err := s.MoveInCollection(ctx, u, c, must[Entry](t)(s.Entry(ctx, u, stranger)).Work.ID, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("moving a work that isn't in it: %v", err)
+	}
+}
