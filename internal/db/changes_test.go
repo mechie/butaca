@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestChanges(t *testing.T) {
@@ -132,5 +134,67 @@ func TestChangesOutlastCancelledRequests(t *testing.T) {
 	}
 	if got, err := c.Version(t.Context()); err != nil || got != v {
 		t.Errorf("Version after a cancelled request: %v, %v; want %v", got, err, v)
+	}
+}
+
+func TestChangesWaitInLine(t *testing.T) {
+	t.Parallel()
+	_, path := openTest(t)
+	c, err := WatchChanges(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	v, err := c.Version(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := func(ctx context.Context) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			got, err := c.Version(ctx)
+			if err == nil && got != v {
+				err = errors.New("version changed")
+			}
+			done <- err
+		}()
+		return done
+	}
+	settled := func(done <-chan error) error {
+		t.Helper()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("Version still waits")
+			return nil
+		}
+	}
+
+	c.turn <- struct{}{} // another request's turn, stuck
+	// Give it back if the test stops early, or Close would wait for it.
+	t.Cleanup(func() {
+		select {
+		case <-c.turn:
+		default:
+		}
+	})
+	// A request that gives up leaves the line at once.
+	gone, cancel := context.WithCancel(t.Context())
+	left := version(gone)
+	cancel()
+	if err := settled(left); !errors.Is(err, context.Canceled) {
+		t.Errorf("Version for a request that gave up waiting: %v, want %v", err, context.Canceled)
+	}
+	// One still there takes its turn once the other's ends.
+	waiting := version(t.Context())
+	select {
+	case err := <-waiting:
+		t.Fatalf("Version ran during another's turn: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	<-c.turn
+	if err := settled(waiting); err != nil {
+		t.Errorf("Version after waiting its turn: %v", err)
 	}
 }
