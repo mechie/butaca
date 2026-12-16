@@ -6,7 +6,10 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/mechie/butaca/internal/rank"
 )
 
 func TestUndoChange(t *testing.T) {
@@ -311,6 +314,161 @@ func TestUndoBacklogMoveAfterAnother(t *testing.T) {
 	check(t, s.UndoChanges(ctx, u, c, from, to))
 	if got := order(); !slices.Equal(got, want) {
 		t.Errorf("after undo %v, want %v", got, want)
+	}
+}
+
+// A renumbering is undone with its move to either end, and keys that
+// look like a spread but aren't one (the backlog around them isn't) stay.
+func TestUndoBacklogRenumberings(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("0", longKey+2) + "1"
+	for _, tc := range []struct {
+		name  string
+		keys  [4]string // three others, then the moved entry
+		move  func(s *Store, u, e int64) error
+		moved bool // whether it renumbered
+	}{
+		{"to the top", [4]string{long, "m", "n", "p"}, func(s *Store, u, e int64) error {
+			return s.MoveBacklog(t.Context(), u, e, "", MoveTop)
+		}, true},
+		{"to the bottom", [4]string{"m", "n", strings.Repeat("z", longKey+1), "b"}, func(s *Store, u, e int64) error {
+			return s.MoveBacklog(t.Context(), u, e, "", MoveBottom)
+		}, true},
+		{"not a spread", [4]string{"m", "m", "z", "p"}, func(s *Store, u, e int64) error {
+			// Two entries given what a spread of three would give them,
+			// the third left as it was, then the entry placed between.
+			return spreadThen(s, 2)
+		}, false},
+		{"room for a key just long enough", [4]string{strings.Repeat("V", longKey-1), strings.Repeat("V", longKey-2) + "W", "z", "p"}, func(s *Store, u, e int64) error {
+			// All three given a spread's keys, but there was room
+			// between the first two, so it wasn't one.
+			return spreadThen(s, 3)
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ctx := t.Context()
+			u := user(t, s, "alex@example.com")
+			var ids []int64
+			for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
+				ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+			}
+			if ids[3]%4 != 0 {
+				t.Fatalf("ids %v: the cases pick entries by id %% 4", ids)
+			}
+			for i, key := range tc.keys {
+				check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(ids[i], 10)))
+			}
+			keys := func() []string {
+				return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
+			}
+			e := ids[3]
+			// The entry's own edit first: nothing before the move is
+			// another entry's key.
+			check(t, exec(s, `UPDATE library_entries SET notes = 'soon' WHERE id = `+strconv.FormatInt(e, 10)))
+			from := must[int64](t)(s.LastChange(ctx, u, e)) + 1
+			want := keys()
+			check(t, tc.move(s, u, e))
+			to := must[int64](t)(s.LastChange(ctx, u, e))
+			after := keys()
+			if tc.moved && (after[0] == want[0] || after[2] == want[2]) {
+				t.Fatalf("keys %v from %v: the move didn't renumber", after, want)
+			}
+
+			check(t, s.UndoChanges(ctx, u, e, from, to))
+			if !tc.moved {
+				want = slices.Concat(after[:3], want[3:])
+			}
+			if got := keys(); !slices.Equal(got, want) {
+				t.Errorf("keys %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// spreadThen gives the first n of the entries with IDs 1 to 3 (mod 4)
+// what rank.Spread(3) would, one change each, then places the one at 0
+// (mod 4) between the first two.
+func spreadThen(s *Store, n int) error {
+	spread := rank.Spread(3)
+	for i := range n {
+		if err := exec(s, `UPDATE library_entries SET backlog_rank = '`+spread[i]+`' WHERE id % 4 = `+strconv.Itoa(i+1)); err != nil {
+			return err
+		}
+	}
+	key, err := rank.Between(spread[0], spread[1])
+	if err != nil {
+		return err
+	}
+	return exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id % 4 = 0`)
+}
+
+// A move that didn't renumber undoes alone, though another entry's move
+// just before it wrote what a renumbering could have (rank.Spread(1)).
+func TestUndoBacklogMoveAfterSpreadLikeMove(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Moss Garden", Backlog: true}))
+	b := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Tin Harbor", Backlog: true}))
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	setKey := func(id int64, key string) {
+		t.Helper()
+		check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(id, 10)))
+	}
+	setKey(b, "z")
+	setKey(a, "zV")
+	from := must[int64](t)(s.LastChange(ctx, u, b)) + 1
+	// Moss Garden to the top, landing on the one key a spread of one gives.
+	setKey(a, rank.Spread(1)[0])
+	want := order()
+	check(t, s.MoveBacklog(ctx, u, b, "", MoveTop))
+	to := must[int64](t)(s.LastChange(ctx, u, b))
+
+	check(t, s.UndoChanges(ctx, u, b, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+}
+
+// A renumbering that left some keys as they were (already where the
+// spread put them, so not logged) is still undone with its move.
+func TestUndoBacklogMoveThatRenumberedPartly(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Moss Garden", "Tin Harbor", "Quiet Orbit", "Lantern Road"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: title, Backlog: true})))
+	}
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	keys := func() []string {
+		return must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT backlog_rank FROM library_entries ORDER BY id`))
+	}
+	spread := rank.Spread(3)
+	// The first two collide (imported data); the first already holds the
+	// key a renumbering of the other three gives it.
+	for i, key := range []string{spread[0], spread[0], spread[0] + "V", spread[0] + "k"} {
+		check(t, exec(s, `UPDATE library_entries SET backlog_rank = '`+key+`' WHERE id = `+strconv.FormatInt(ids[i], 10)))
+	}
+	moved := ids[2]
+	from := must[int64](t)(s.LastChange(ctx, u, moved)) + 1
+	want, wantKeys := order(), keys()
+	check(t, s.PlaceBacklog(ctx, u, moved, ids[1]))
+	to := must[int64](t)(s.LastChange(ctx, u, moved))
+	if got := keys(); got[0] != wantKeys[0] || got[1] == wantKeys[1] {
+		t.Fatalf("the move didn't renumber as planned: %v", got)
+	}
+
+	check(t, s.UndoChanges(ctx, u, moved, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+	if got := keys(); !slices.Equal(got, wantKeys) {
+		t.Errorf("keys %v, want %v as they were", got, wantKeys)
 	}
 }
 
