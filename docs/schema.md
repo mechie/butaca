@@ -48,6 +48,7 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. `user_id`: the changed row's owner (NULL for a provider work). `entry_id`: the library entry the row belonged to when it was logged (the entry itself; a pass's for its companions, a play's for its players), NULL for rows of no entry; an entry's history reads it (`SELECT * FROM change_log WHERE user_id = 1 AND entry_id = 5 ORDER BY id DESC`). |
 | `genre_names` | provider's genre name × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`), `name` in lower case, `genre` (one of `store.GenreIDs`). A name may map to several genres or none. Written by migrations only. Not audited, not exported. |
+| `genre_counts` | user × genre | `entries`: how many of the user's live entries' works have the genre, kept by triggers on `library_entries` and `works.genres`; may be 0, which readers skip. Library's genre filter reads it. Not audited, not exported. |
 | `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data. Not audited, not exported. |
 | `app_secrets` | key the app made for itself | `pid`: the key of the opaque IDs in URLs, forms and remote MCP (`internal/pid`); made by its migration, so it travels with snapshots. Losing it only changes those URLs. Not audited, not exported. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). `theme`: `light` or `dark` (NULL: follow the device). |
@@ -379,7 +380,7 @@ the complete export). Built in `internal/export`.
   (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
-  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names` and the `oauth_*` tables; generated columns
+  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names`, `genre_counts` and the `oauth_*` tables; generated columns
   (`*_year`); `works.created_by`, `works.metadata_at`, `works.titles` (provider titles in
   other languages), `works.genres` (read from the snapshot; a custom work's `custom_genres` is kept) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'

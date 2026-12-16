@@ -190,13 +190,86 @@ func TestWorkGenres(t *testing.T) {
 	if got, all := titles(Filter{Genres: []string{"nope"}}), titles(Filter{}); !slices.Equal(got, all) {
 		t.Errorf("unknown genre filtered: %q", got)
 	}
-	got := must[[]string](t)(s.Genres(ctx, u))
-	if want := []string{"fantasy", "science_fiction", "adventure", "animation", "comedy"}; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
-		t.Errorf("library genres, most common first: %q, want %q first", got, want)
+	got := must[[]GenreCount](t)(s.Genres(ctx, u))
+	if want := []GenreCount{{"fantasy", 3}, {"science_fiction", 3}, {"adventure", 2}, {"animation", 2}, {"comedy", 2}}; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("library genres, most common first: %v, want %v first", got, want)
 	}
-	if other := must[[]string](t)(s.Genres(ctx, user(t, s, "sam@example.com"))); len(other) != 0 {
-		t.Errorf("another user's library genres: %q", other)
+	if other := must[[]GenreCount](t)(s.Genres(ctx, user(t, s, "sam@example.com"))); len(other) != 0 {
+		t.Errorf("another user's library genres: %v", other)
 	}
+	wantGenreCounts(t, s)
+}
+
+// wantGenreCounts checks that genre_counts holds what counting the live
+// entries' works' genres gives.
+func wantGenreCounts(t *testing.T, s *Store) {
+	t.Helper()
+	const kept = `SELECT user_id || ' ' || genre || ' ' || entries FROM genre_counts WHERE entries <> 0 ORDER BY 1`
+	const counted = `SELECT e.user_id || ' ' || g.value || ' ' || count(*)
+		FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
+		WHERE e.deleted_at IS NULL GROUP BY e.user_id, g.value ORDER BY 1`
+	got := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string], kept))
+	want := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string], counted))
+	if !slices.Equal(got, want) {
+		t.Errorf("genre_counts %q, counted %q", got, want)
+	}
+}
+
+// genre_counts follows entries added, trashed, restored, moved to
+// another work and deleted, and works whose genres change.
+func TestGenreCounts(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, v := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
+	work := func(genres any) int64 {
+		t.Helper()
+		var id int64
+		check(t, s.DB.QueryRowContext(ctx, `INSERT INTO works (type, title, is_custom, custom_genres) VALUES ('movie', 'Film', 1, ?) RETURNING id`, genres).Scan(&id))
+		return id
+	}
+	entry := func(userID, workID int64) int64 {
+		t.Helper()
+		var id int64
+		check(t, s.DB.QueryRowContext(ctx, `INSERT INTO library_entries (user_id, work_id) VALUES (?, ?) RETURNING id`, userID, workID).Scan(&id))
+		return id
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		check(t, mustAffect(s.DB.ExecContext(ctx, q, args...)))
+	}
+	want := func(what string, userID int64, want ...GenreCount) {
+		t.Helper()
+		if got := must[[]GenreCount](t)(s.Genres(ctx, userID)); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		wantGenreCounts(t, s)
+	}
+	a, b, none := work(`["drama","music"]`), work(`["drama"]`), work(nil)
+	ea := entry(u, a)
+	want("one entry", u, GenreCount{"drama", 1}, GenreCount{"music", 1})
+	eb := entry(u, b)
+	entry(v, a)
+	want("two entries", u, GenreCount{"drama", 2}, GenreCount{"music", 1})
+	want("another user's", v, GenreCount{"drama", 1}, GenreCount{"music", 1})
+	exec(`UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, ea)
+	want("trashed", u, GenreCount{"drama", 1})
+	exec(`UPDATE library_entries SET notes = 'x' WHERE id = ?`, ea)
+	want("a trashed entry edited", u, GenreCount{"drama", 1})
+	exec(`UPDATE library_entries SET deleted_at = NULL WHERE id = ?`, ea)
+	want("restored", u, GenreCount{"drama", 2}, GenreCount{"music", 1})
+	exec(`UPDATE library_entries SET work_id = ? WHERE id = ?`, none, eb)
+	want("moved to a work with none", u, GenreCount{"drama", 1}, GenreCount{"music", 1})
+	exec(`UPDATE works SET custom_genres = '["comedy","drama"]' WHERE id = ?`, a)
+	want("the work's genres changed", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
+	want("for everyone with it", v, GenreCount{"comedy", 1}, GenreCount{"drama", 1})
+	exec(`UPDATE works SET custom_genres = '["fantasy"]' WHERE id = ?`, none)
+	want("the moved-to work's genres", u, GenreCount{"comedy", 1}, GenreCount{"drama", 1}, GenreCount{"fantasy", 1})
+	exec(`DELETE FROM library_entries WHERE id = ?`, ea)
+	want("deleted", u, GenreCount{"fantasy", 1})
+	exec(`UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?`, eb)
+	exec(`UPDATE works SET custom_genres = '["war"]' WHERE id = ?`, none)
+	want("a trashed entry's work changed", u)
 }
 
 // A custom work's genres are the ones picked on its edit form; a show's

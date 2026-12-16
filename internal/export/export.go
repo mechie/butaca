@@ -122,6 +122,8 @@ var internal = map[string]bool{
 	"agent_actions": true,
 	// The genre vocabulary, which migrations write.
 	"genre_names": true,
+	// Genre counts per user, which triggers keep from entries.
+	"genre_counts": true,
 }
 
 // columnExprs replace a column's value. works.metadata is a raw provider

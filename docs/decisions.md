@@ -798,11 +798,18 @@ filter.
   as lengths were (`store.WorksWithoutGenres`, `internal/refresh/sweep.go`);
   anime chains are walked again.
 - **Shown on the entry and filtered in Library**: the entry's About card
-  lists its genres, each a link to Library filtered by it. Library's
-  filter peeks out: the genres picked and the six most common in the
-  library, a dashed chip opening the rest (a checkbox and `:has()`, so
-  no JavaScript; without `:has()` all show). Any of those picked. Stats
-  builds on `works.genres`.
+  lists its genres A to Z, each a link to Library filtered by it.
+  Library's filter lists only genres some entry has, plus any picked;
+  it peeks out: the six most common (a tie by name) and the picked
+  ones, a dashed chip opening the rest, A to Z (a checkbox and `:has()`,
+  so no JavaScript; without `:has()` all show). Any of those picked.
+  Names sort with case and accents set aside (`titles.Plain`), which
+  covers Catalan without a collation library. Stats builds on
+  `works.genres`.
+- **Counts kept by triggers**: `genre_counts` holds each user's entries
+  per genre, so the filter reads ~50 rows instead of every entry's
+  genres (on 50,000 works, 0.1 ms against 63 ms; `BenchmarkGenres`).
+  `TestUpgrades` and the store tests check it against counting afresh.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

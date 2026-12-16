@@ -70,6 +70,7 @@ var unaudited = map[string]bool{
 	"oauth_codes":       true,
 	"oauth_tokens":      true,
 	"genre_names":       true, // the genre vocabulary, written by migrations
+	"genre_counts":      true, // derived from entries and works by triggers
 	"agent_actions":     true, // a log of assistants' changes, which change_log holds already
 }
 

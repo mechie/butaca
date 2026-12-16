@@ -139,6 +139,7 @@ var features = []struct{ name, query string }{
 	// Genres: from each source's snapshot, and picked for a custom work;
 	// more than the library filter shows before it's opened.
 	{"genres from every source that has them", `SELECT count(DISTINCT v.vocabulary) = 6 FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.name = lower(v.name)`},
+	{"a show's TV-only genre", `SELECT count(*) FROM v_metadata_genres v JOIN works w ON w.id = v.work_id WHERE v.vocabulary = 'tmdb' AND v.name IN ('Sci-Fi & Fantasy', 'Soap') AND w.type = 'show'`},
 	{"an anime show's genres from its walk", `SELECT count(*) FROM works WHERE metadata ->> '$.anilist_chain' IS NOT NULL AND genres IS NOT NULL`},
 	{"a custom work with genres", `SELECT count(*) FROM works WHERE is_custom AND custom_genres IS NOT NULL AND deleted_at IS NULL`},
 	{"more genres than the filter peeks at", `SELECT count(DISTINCT g.value) > 12 FROM v_library l JOIN works w ON w.id = l.work_id, json_each(w.genres) g`},

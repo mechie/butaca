@@ -22,13 +22,21 @@ var GenreIDs = []string{
 // IsGenre reports whether id is one of GenreIDs.
 func IsGenre(id string) bool { return slices.Contains(GenreIDs, id) }
 
-// Genres returns the genres of the user's live entries' works, the
-// most common first.
-func (s *Store) Genres(ctx context.Context, userID int64) ([]string, error) {
-	return queryList(ctx, s.q(ctx), scanOne[string], `SELECT g.value
-		FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
-		WHERE e.user_id = ? AND e.deleted_at IS NULL
-		GROUP BY g.value ORDER BY count(*) DESC, g.value`, userID)
+// GenreCount is how many of a user's live entries have a genre.
+type GenreCount struct {
+	Genre   string
+	Entries int
+}
+
+// Genres returns the genres of the user's live entries' works with how
+// many entries have each, the most common first. genre_counts keeps the
+// numbers, so this doesn't read the entries.
+func (s *Store) Genres(ctx context.Context, userID int64) ([]GenreCount, error) {
+	return queryList(ctx, s.q(ctx), func(r scanner) (GenreCount, error) {
+		var g GenreCount
+		return g, r.Scan(&g.Genre, &g.Entries)
+	}, `SELECT genre, entries FROM genre_counts
+		WHERE user_id = ? AND entries > 0 ORDER BY entries DESC, genre`, userID)
 }
 
 // customGenres is a custom work's genres as stored: the known ones, sorted

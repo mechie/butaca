@@ -122,6 +122,15 @@ func TestUpgrades(t *testing.T) {
 				}
 			}
 
+			// Counts kept by triggers match counting afresh.
+			kept := column(t, d, `SELECT user_id || ' ' || genre || ' ' || entries FROM genre_counts WHERE entries <> 0 ORDER BY 1`)
+			counted := column(t, d, `SELECT e.user_id || ' ' || g.value || ' ' || count(*)
+				FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
+				WHERE e.deleted_at IS NULL GROUP BY e.user_id, g.value ORDER BY 1`)
+			if !slices.Equal(kept, counted) {
+				t.Errorf("genre_counts %q, counted %q", kept, counted)
+			}
+
 			// No table lost rows.
 			after := rowCounts(t, d)
 			for table, n := range before {
