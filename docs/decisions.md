@@ -214,6 +214,27 @@ ever added counts, Trash, Steam and follows included, so there is one
 plain rule to explain. Replacing a library (trash it, then import) was
 rejected: Trash would be the only undo. The web import has no Undo either; the CLI snapshots first.
 
+### The menu's counts are kept until the database changes (2026-12-16)
+Every page shows More's counts (review, inbox, unscored), and counting
+reads most of the library: about 40 ms a page with 4,000 entries
+(`BenchmarkWaiting`). `store.Waiting` keeps each user's counts with the
+day and the database's version (`db.Changes`: `PRAGMA data_version` on a
+read-only connection of its own, which moves on any commit, by this
+process or another, such as an import run beside the server), and
+counts again when either moves.
+- **The version is read before counting**, so a commit during a count
+  leaves that count behind it; counts read in a transaction, which may
+  roll back, aren't kept.
+- **Rejected: invalidating from the writes.** They are spread over the
+  store, the jobs and the importers, and a forgotten one would show a
+  wrong count until the next day. Rejected too: counts kept up by
+  triggers, since the inbox's depend on today's date.
+- **Any commit counts**, the provider cache's and the job queue's too, so
+  while a refresh or a sync writes, pages count as they did before; an
+  idle server writes nothing. A version kept by triggers on just the
+  tables the counts read would skip those, for a migration and a test
+  that no table is missed.
+
 ### To change a CHECK, rebuild the table (2026-10-27)
 SQLite can't alter a CHECK constraint, so a migration rebuilds the table
 with `legacy_alter_table` on; otherwise renaming the old table rewrites
@@ -652,6 +673,14 @@ filter.
 - **Page counts and genres**, when built, are read from `works.metadata`
   at query time, showing coverage: copying TMDB's into columns wouldn't
   escape its six-month limit. Runtimes went another way (below).
+- **When in the year** (2026-12-16): months count done finishes that
+  have a month, and say the undated ones in a line rather than spread
+  them; a streak is a run of Monday-to-Sunday weeks with anything dated
+  to the day, cut at the year's ends (logging is by the day a thing
+  ended, so days measure logging, not watching). Scores by type show
+  from 3 scored items, as recommenders' averages do. Pages read are
+  Hardcover's counts only, so their coverage is shown when partial,
+  unlike runtimes.
 
 ### Runtimes and episode counts (2026-12-12)
 - **Columns kept by triggers**: `works.minutes`, `episodes` and
