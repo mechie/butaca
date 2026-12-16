@@ -37,7 +37,7 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 		b = &bucket{tokens: l.burst, last: now}
 		l.buckets[key] = b
 	}
-	if d := now.Sub(b.last).Seconds(); d > 0 {
+	if d := now.Sub(b.last).Seconds(); d > 0 { //nomutant:conditionals-boundary refilling for 0 seconds adds nothing
 		b.tokens = min(l.burst, b.tokens+d*l.rate)
 	}
 	b.last = now
