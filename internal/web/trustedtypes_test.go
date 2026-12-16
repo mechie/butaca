@@ -11,11 +11,12 @@ import (
 // spelled: the bare words catch +=, bracket access, a sink called
 // through a variable and an assignment split over two lines, and the
 // "script" literal any script element built here (its text or src).
-// A first argument to setTimeout or setInterval must be a function.
-var sinks = regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|setHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|srcdoc|parseFromString|write|writeln|eval|Function)\b|["'\x60]script["'\x60]|\bset(Timeout|Interval)\(\s*[^\sfa-zA-Z(]`)
+// A first argument to setTimeout or setInterval must be a function, on
+// the same line as the call.
+var sinks = regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|setHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|srcdoc|parseFromString|write|writeln|eval|Function)\b|["'\x60]script["'\x60]|\bset(Timeout|Interval)\s*\(\s*([^\sfa-zA-Z(]|$)`)
 
 // loads are what runs a script from a URL.
-var loads = regexp.MustCompile(`\b(serviceWorker\.register|Worker|SharedWorker|importScripts)\(([^,)]*)`)
+var loads = regexp.MustCompile(`\b(serviceWorker\.register|Worker|SharedWorker|importScripts)\s*\(\s*([^,)]*)`)
 
 // checkScript reports each line of the script js (named name) that hands
 // the DOM text as HTML or code, unless it parses a page through the
@@ -102,7 +103,8 @@ func TestScriptSinks(t *testing.T) {
 		`el.innerHTML = s;`, `el.innerHTML += s;`, `el["innerHTML"] = s;`, `el.outerHTML += s;`,
 		`el.innerHTML`, `document["write"](s);`, `var w = document.write;`, `w.call(document, s);
 		document.writeln(s);`, `Function("return 1")();`, `new Function(s);`, `eval(s);`,
-		`setTimeout("go()", 10);`, "setInterval(`go()`, 10);", `setTimeout(  'go()');`,
+		`setTimeout("go()", 10);`, "setInterval(`go()`, 10);", `setTimeout(  'go()');`, `setTimeout ("go()", 10);`,
+		`setTimeout(`,
 		`var s = document.createElement("script");`, `el.insertAdjacentHTML("beforeend", s);`,
 		`new DOMParser().parseFromString(s, "text/html");`, `document.write(page);`,
 		`document.write(pages.createHTML(page)); el.innerHTML = s;`,
@@ -127,7 +129,10 @@ func TestScriptSinks(t *testing.T) {
 			t.Errorf("%q refused", line)
 		}
 	}
-	for _, line := range []string{`navigator.serviceWorker.register("/sw.js");`, `new Worker(u);`, `importScripts("/a.js");`} {
+	for _, line := range []string{
+		`navigator.serviceWorker.register("/sw.js");`, `navigator.serviceWorker.register ("/sw.js");`,
+		`navigator.serviceWorker.register(`, `new Worker(u);`, `importScripts("/a.js");`,
+	} {
 		if m := loads.FindStringSubmatch(line); m == nil || strings.HasPrefix(m[2], "pages.createScriptURL(") {
 			t.Errorf("%q passes", line)
 		}

@@ -267,6 +267,7 @@ func TestSite(t *testing.T) {
 
 	tab, closeTab := chromedp.NewContext(ctx)
 	defer closeTab()
+	reportViolations(t, tab)
 	open(t, tab, base+entry)
 	if !eval[bool](t, tab, hasTag) {
 		t.Error("the tag is missing in a new tab")
