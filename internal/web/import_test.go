@@ -124,7 +124,7 @@ func TestImportCounts(t *testing.T) {
 	if got := importCounts(i18n.For("en"), rep); got != "3 titles, 2 people and 1 tag" {
 		t.Errorf("en: %q", got)
 	}
-	if got := importCounts(i18n.For("ca"), rep); got != "3 títols, 2 persones i 1 etiqueta" {
+	if got := importCounts(i18n.For("ca"), rep); got != "3 títols, 2 persones i 1 etiqueta" { // typos:ignore-line (Catalan)
 		t.Errorf("ca: %q", got)
 	}
 	rep.Rows["people"], rep.Rows["tags"] = 0, 0
