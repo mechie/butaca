@@ -67,6 +67,7 @@ func (s *Store) AddPlay(ctx context.Context, userID, entryID int64, in PlayInput
 	if err := checkNotes(in.Notes); err != nil {
 		return 0, err
 	}
+	in.Others, in.Winners = cleanNames(in.Others), cleanNames(in.Winners)
 	if err := checkPeople("players", in.Others); err != nil {
 		return 0, err
 	}

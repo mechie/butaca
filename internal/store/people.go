@@ -20,9 +20,16 @@ type Person struct {
 // "Sam/Jordan", "Sam+Jordan") into names.
 func SplitNames(s string) []string {
 	s = strings.NewReplacer(" and ", ",", " & ", ",", "/", ",", "+", ",", ";", ",").Replace(s)
+	return cleanNames(strings.Split(s, ","))
+}
+
+// cleanNames tidies names that each came whole (a form's rows of known
+// people): spaces collapsed, blanks dropped, each name once whatever its
+// case.
+func cleanNames(names []string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for n := range strings.SplitSeq(s, ",") {
+	for _, n := range names {
 		if n = strings.Join(strings.Fields(n), " "); n != "" && !seen[strings.ToLower(n)] {
 			seen[strings.ToLower(n)] = true
 			out = append(out, n)
