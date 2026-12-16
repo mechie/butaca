@@ -39,7 +39,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - TMDB\* (movies and shows)
 - **Updating**: providers are polled regularly for new seasons, sequels, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  and game activity is synced daily from your Steam library.
+  game activity is synced daily from your Steam library, and an export
+  can be imported into an empty library (on this server or another).
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
@@ -53,7 +54,6 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 ### Planned Features
 
 - more Catalan metadata
-- importing an export
 - logging while offline
 - additional providers
 - better stats

@@ -210,6 +210,9 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "POST /settings/connections/{id}/delete", ids: endedGrant},
 	{pattern: "GET /settings/actions/{id}/undo", ids: action},
 	{pattern: "POST /settings/actions/{id}/undo", ids: action},
+	{pattern: "GET /settings/import"},
+	// The demo library isn't empty, and a form that isn't multipart has no file.
+	{pattern: "POST /settings/import", want: http.StatusUnprocessableEntity, invalid: "file="},
 	{pattern: "GET /settings/tokens/new"},
 	{pattern: "POST /settings/tokens", form: "name=Laptop&lifetime=90d&access=write", invalid: "name={long}&lifetime=90d&access=write"},
 	{pattern: "GET /settings/tokens/{id}", ids: token},

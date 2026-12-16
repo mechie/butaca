@@ -49,16 +49,18 @@ type table struct {
 // catalog the export references: the works of the user's entries, the
 // seasons their passes name, the works in their collections (and in shared
 // collections holding any of their works), and each of those works'
-// parent and seasons.
+// parent and seasons. A shared series the user follows or muted comes
+// too, holding their works or not.
 const scope = `WITH RECURSIVE
   my_entries(id) AS (SELECT id FROM library_entries WHERE user_id = ?1),
   my_passes(id) AS (SELECT id FROM passes WHERE entry_id IN my_entries),
   my_plays(id) AS (SELECT id FROM plays WHERE entry_id IN my_entries),
   my_collections(id) AS (
     SELECT c.id FROM collections c
-    WHERE c.user_id = ?1 OR (c.user_id IS NULL AND EXISTS (
+    WHERE c.user_id = ?1 OR (c.user_id IS NULL AND (EXISTS (
       SELECT 1 FROM collection_works cw JOIN library_entries e ON e.work_id = cw.work_id
-      WHERE cw.collection_id = c.id AND e.user_id = ?1))),
+      WHERE cw.collection_id = c.id AND e.user_id = ?1)
+      OR c.id IN (SELECT collection_id FROM series_follows WHERE user_id = ?1)))),
   my_works(id) AS (
     SELECT work_id FROM library_entries WHERE user_id = ?1
     UNION SELECT season_work_id FROM passes WHERE entry_id IN my_entries AND season_work_id IS NOT NULL

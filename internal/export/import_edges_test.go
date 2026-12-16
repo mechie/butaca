@@ -1,0 +1,295 @@
+package export
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/pid"
+)
+
+// editExport returns the JSON export b with f applied to it.
+func editExport(t *testing.T, b []byte, f func(doc map[string]any)) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	f(doc)
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func tablesOf(doc map[string]any) map[string]any { return doc["tables"].(map[string]any) }
+
+func firstRow(doc map[string]any, table string) map[string]any {
+	return tablesOf(doc)[table].([]any)[0].(map[string]any)
+}
+
+// rowWithID returns table's row whose id is id.
+func rowWithID(doc map[string]any, table string, id float64) map[string]any {
+	for _, r := range tablesOf(doc)[table].([]any) {
+		if r := r.(map[string]any); r["id"] == id {
+			return r
+		}
+	}
+	panic("no such row")
+}
+
+// refusal imports b into a new user on a new server and returns why it
+// was refused.
+func refusal(t *testing.T, b []byte, ids *pid.Codec) *Error {
+	t.Helper()
+	dst := dbtest.Migrated(t)
+	user := newUser(t, dst, "alex@example.com")
+	data, err := Read(b)
+	if err == nil {
+		_, err = Import(t.Context(), dst, user, data, ids, false)
+	}
+	var ie *Error
+	if !errors.As(err, &ie) {
+		t.Fatalf("err %v, want an *Error", err)
+	}
+	return ie
+}
+
+func readCode(b []byte) string {
+	_, err := Read(b)
+	var ie *Error
+	if !errors.As(err, &ie) {
+		return ""
+	}
+	return ie.Code
+}
+
+func TestReadSize(t *testing.T) {
+	t.Parallel()
+	// MaxSize bytes are read (and found not to be JSON); one more isn't.
+	if code := readCode(make([]byte, MaxSize)); code != CodeNotExport {
+		t.Errorf("MaxSize bytes: %q", code)
+	}
+	if code := readCode(make([]byte, MaxSize+1)); code != CodeTooLarge {
+		t.Errorf("MaxSize+1 bytes: %q", code)
+	}
+}
+
+func TestReadRowNotObject(t *testing.T) {
+	t.Parallel()
+	_, err := Read([]byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": [{}, null]}}`))
+	var ie *Error
+	if !errors.As(err, &ie) || ie.Code != CodeNotExport || ie.Detail != "tags row 2 is not an object" {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestErrorString(t *testing.T) {
+	t.Parallel()
+	if s := (&Error{Code: CodeNotEmpty}).Error(); s != "import: not_empty" {
+		t.Error(s)
+	}
+	if s := (&Error{Code: CodeInvalid, Detail: "tags row 1: x"}).Error(); s != "import: invalid: tags row 1: x" {
+		t.Error(s)
+	}
+	if s := (&importer{}).invalid("works", 0, errors.New("boom")).Error(); s != "import: invalid: works: boom" {
+		t.Error(s)
+	}
+}
+
+// zipOf makes a CSV export's zip from a manifest and files by name.
+func zipOf(t *testing.T, manifest string, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	write := func(name, body string) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("manifest.json", manifest)
+	for name, body := range files {
+		write(name, body)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// A zip may unpack to MaxSize bytes in all, and no more.
+func TestReadZipBudget(t *testing.T) {
+	t.Parallel()
+	manifest := `{"format": "butaca-export", "version": 1, "tables": [{"name": "tags", "file": "tags.csv"}]}`
+	fill := MaxSize - len(manifest) - len("name\n")
+	data, err := Read(zipOf(t, manifest, map[string]string{"tags.csv": "name\n" + strings.Repeat("x", fill)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(data.Tables["tags"][0]["name"].(string)); got != fill {
+		t.Errorf("read %d bytes of %d", got, fill)
+	}
+	if code := readCode(zipOf(t, manifest, map[string]string{"tags.csv": "name\n" + strings.Repeat("x", fill+1)})); code != CodeTooLarge {
+		t.Errorf("a byte over: %q", code)
+	}
+}
+
+func TestReadZipManifest(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"tags.csv": "name\ncozy\n"}
+	for name, tables := range map[string]string{
+		"twice":   `[{"name": "tags", "file": "tags.csv"}, {"name": "tags", "file": "tags.csv"}]`,
+		"unnamed": `[{"name": "", "file": "tags.csv"}]`,
+		"a path":  `[{"name": "tags", "file": "../tags.csv"}]`,
+	} {
+		code := readCode(zipOf(t, `{"format": "butaca-export", "version": 1, "tables": `+tables+`}`, files))
+		if code != CodeNotExport {
+			t.Errorf("%s: %q", name, code)
+		}
+	}
+}
+
+func TestImportRowErrors(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	good := exportBytes(t, src, 1, false)
+	for _, c := range []struct {
+		name, detail string
+		edit         func(doc map[string]any)
+	}{
+		{"the row is counted", "people row 2: no column colour", func(d map[string]any) {
+			tablesOf(d)["people"].([]any)[1].(map[string]any)["colour"] = "red"
+		}},
+		{"id 0", "tags row 1: missing or repeated id", func(d map[string]any) { firstRow(d, "tags")["id"] = 0 }},
+		{"only an id", "NOT NULL", func(d map[string]any) { tablesOf(d)["tags"] = []any{map[string]any{"id": 5}} }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ie := refusal(t, editExport(t, good, c.edit), ids)
+			if ie.Code != CodeInvalid || !strings.Contains(ie.Detail, c.detail) {
+				t.Errorf("%v, want %q", ie, c.detail)
+			}
+		})
+	}
+}
+
+// A pass naming a season that isn't in the export loses it, even when a
+// pass has that ID (its own).
+func TestImportDanglingSeason(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	b := editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+		p := firstRow(d, "passes")
+		p["season_work_id"] = p["id"]
+	})
+	dst := dbtest.Migrated(t)
+	user := newUser(t, dst, "alex@example.com")
+	importBytes(t, dst, user, b, ids)
+	var wrong int
+	dst.QueryRowContext(t.Context(), `SELECT count(*) FROM passes
+		WHERE season_work_id IS NOT NULL AND season_work_id NOT IN (SELECT id FROM works WHERE parent_id IS NOT NULL)`).Scan(&wrong)
+	if wrong != 0 {
+		t.Errorf("%d passes name something that isn't a season", wrong)
+	}
+}
+
+// Same server, unusual exports: the server's own works and series are
+// still found, and a trashed series isn't.
+func TestImportSameServerFinds(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name               string
+		setup              string
+		edit               func(doc map[string]any)
+		works, collections int
+	}{
+		{"seasons before their show", "", func(d map[string]any) {
+			works := tablesOf(d)["works"].([]any)
+			for i, j := 0, len(works)-1; i < j; i, j = i+1, j-1 {
+				works[i], works[j] = works[j], works[i]
+			}
+		}, 4, 2},
+		{"a null ID at the first source", `UPDATE works SET external_ids = '{"tmdb": null, "hardcover": 555}' WHERE id = 18`, nil, 4, 2},
+		{"a trashed series", "", func(d map[string]any) {
+			rowWithID(d, "collections", 93)["deleted_at"] = "2026-11-01T00:00:00Z"
+		}, 4, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d, ids := importSource(t)
+			if _, err := d.ExecContext(t.Context(), c.setup); err != nil {
+				t.Fatal(err)
+			}
+			b := exportBytes(t, d, 1, false)
+			if c.edit != nil {
+				b = editExport(t, b, c.edit)
+			}
+			rep := importBytes(t, d, newUser(t, d, "copy@example.com"), b, ids)
+			if rep.WorksReused != c.works || rep.CollectionsReused != c.collections {
+				t.Errorf("reused %d works, %d collections; want %d, %d", rep.WorksReused, rep.CollectionsReused, c.works, c.collections)
+			}
+		})
+	}
+}
+
+func TestConvert(t *testing.T) {
+	t.Parallel()
+	text := column{typ: "TEXT"}
+	textNN := column{typ: "TEXT", notNull: true}
+	integer := column{typ: "INTEGER", notNull: true}
+	real := column{typ: "REAL"}
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	for _, c := range []struct {
+		v    any
+		c    column
+		want any // an error if nil and wantErr
+		err  bool
+	}{
+		{nil, textNN, "", false},
+		{nil, text, nil, false},
+		{nil, integer, nil, false},
+		{"7", integer, int64(7), false},
+		{"1.5", real, 1.5, false},
+		{"NaN", real, nil, true},
+		{"Inf", real, nil, true},
+		{"-Inf", real, nil, true},
+		{"x", text, "x", false},
+		{raw(" null "), integer, nil, false},
+		{raw("true"), integer, int64(1), false},
+		{raw("false"), integer, int64(0), false},
+		{raw("true"), text, nil, true},
+		{raw(`"8"`), integer, nil, true},
+		{raw(`"8"`), text, "8", false},
+		{raw(`[1, 2]`), text, "[1,2]", false},
+		{raw(`{"a": 1}`), text, `{"a":1}`, false},
+		{raw(`{"a": 1}`), integer, nil, true},
+		{raw(`[1]`), real, nil, true},
+		{raw("3"), integer, int64(3), false},
+		{raw("2.5"), real, 2.5, false},
+		{raw("3"), text, "3", false},
+		{raw("3x"), text, nil, true},
+		{5, integer, nil, true},
+	} {
+		got, err := convert(c.v, c.c)
+		if (err != nil) != c.err || err == nil && !reflect.DeepEqual(got, c.want) {
+			t.Errorf("convert(%s, %s) = %#v, %v", c.v, c.c.typ, got, err)
+		}
+	}
+}
+
+func TestBoolCmp(t *testing.T) {
+	t.Parallel()
+	if boolCmp(true, false) != 1 || boolCmp(false, true) != -1 || boolCmp(true, true) != 0 || boolCmp(false, false) != 0 {
+		t.Error("boolCmp")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
@@ -156,13 +157,21 @@ func dateForm(v url.Values, name string, d fuzzy.Date) {
 // largest image Butaca takes (covers' limit) and the form around it.
 const maxUpload = 21 << 20
 
+// maxExportUpload bounds the import form: the largest export and the form
+// around it.
+const maxExportUpload = export.MaxSize + 1<<20
+
 // parseForm reads a POST form into r.PostForm: up to 1 MB, or maxUpload
-// for one sent as multipart, whose files go to r.MultipartForm (on disk
-// past a few MB).
+// for one sent as multipart (maxExportUpload on the import page), whose files
+// go to r.MultipartForm (on disk past a few MB).
 func parseForm(w http.ResponseWriter, r *http.Request) error {
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
-		r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-		return r.ParseMultipartForm(4 << 20) // #nosec G120 -- the body is capped at maxUpload just above
+		limit := int64(maxUpload)
+		if r.URL.Path == importPath {
+			limit = maxExportUpload
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		return r.ParseMultipartForm(4 << 20) // #nosec G120 -- the body is capped just above
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	return r.ParseForm()
