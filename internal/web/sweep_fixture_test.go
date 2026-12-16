@@ -92,7 +92,7 @@ func TestMain(m *testing.M) {
 
 // loadSweepFixture is the fixture, built once per run: tests only read
 // it, and each app runs on its own copy of the database.
-func loadSweepFixture(t *testing.T) *sweepFixture {
+func loadSweepFixture(t testing.TB) *sweepFixture {
 	t.Helper()
 	f, err := sharedSweepFixture()
 	if err != nil {
@@ -489,9 +489,17 @@ type sweepApp struct {
 	d *sql.DB
 }
 
-func (f *sweepFixture) app(t *testing.T) *sweepApp {
+func (f *sweepFixture) app(t testing.TB) *sweepApp {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
+	a := f.appAt(t, filepath.Join(t.TempDir(), "butaca.db"), nil)
+	t.Cleanup(func() { a.d.Close() })
+	return a
+}
+
+// appAt is the app on a fresh copy of the fixture at path, logging to
+// log (nil: nowhere). Closing a.d is the caller's.
+func (f *sweepFixture) appAt(t testing.TB, path string, log io.Writer) *sweepApp {
+	t.Helper()
 	b, err := os.ReadFile(f.golden)
 	if err != nil {
 		t.Fatal(err)
@@ -503,13 +511,16 @@ func (f *sweepFixture) app(t *testing.T) *sweepApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
-	return &sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}
+	cfg := fullConfig(t, d, f.ids, f.coversDir)
+	if log != nil {
+		cfg.Log = slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelError}))
+	}
+	return &sweepApp{d: d, h: New(cfg)}
 }
 
 // fullConfig is the app on d with every optional part configured, so no
 // route is off.
-func fullConfig(t *testing.T, d *sql.DB, ids *pid.Codec, coversDir string) Config {
+func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Config {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := &store.Store{DB: d}
