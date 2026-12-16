@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -170,5 +171,109 @@ func TestLastChangeOfAnEntry(t *testing.T) {
 	check(t, exec(s, `DELETE FROM change_log`))
 	if id := must[int64](t)(s.LastChange(ctx, u, e)); id != 0 {
 		t.Errorf("an entry with an empty history: change %d", id)
+	}
+}
+
+// Undoing a restore puts back when the row was trashed, so the trash
+// itself can then be undone, however long ago it was.
+func TestUndoRestoreKeepsWhenTrashed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Started: "2025-03"}))
+	check(t, s.TrashPass(ctx, u, p))
+	trashed := must[int64](t)(s.LastChange(ctx, u, e))
+	// Trashed a while ago: older than any timestamp the undos below write.
+	check(t, exec(s, `UPDATE change_log SET after = json_set(after, '$.deleted_at', '2020-01-01T00:00:00Z') WHERE table_name = 'passes' AND op = 'delete'`))
+	check(t, exec(s, `UPDATE passes SET deleted_at = '2020-01-01T00:00:00Z' WHERE deleted_at IS NOT NULL`))
+	check(t, exec(s, `DELETE FROM change_log WHERE id > `+strconv.FormatInt(trashed, 10)))
+
+	check(t, s.Restore(ctx, u, "pass", p))
+	check(t, s.UndoChange(ctx, u, e, must[int64](t)(s.LastChange(ctx, u, e))))
+	var at string
+	check(t, s.DB.QueryRowContext(ctx, `SELECT deleted_at FROM passes WHERE id = ?`, p).Scan(&at))
+	if at != "2020-01-01T00:00:00Z" {
+		t.Errorf("undoing the restore trashed the pass at %s", at)
+	}
+	check(t, s.UndoChange(ctx, u, e, trashed))
+	if got := must[Pass](t)(s.Pass(ctx, u, p)); got.DeletedAt != "" {
+		t.Errorf("pass still trashed: %+v", got)
+	}
+}
+
+// notUndone are the tables whose rows belong to an entry (their changes
+// log the entry) but that undo leaves alone, each with why. Every other
+// such table must be in undoTables, so a new one gets a decision.
+var notUndone = map[string]string{
+	"play_players": "written only with a new play, whose undo trashes the play; a people merge, which moves them, isn't undone",
+	"year_ranks":   "the year ranking's own order, changed on its page; not part of an entry's history",
+}
+
+func TestUndoCoversEntryTables(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	// The tables whose audit triggers log an entry, from the live schema.
+	tables := must[[]string](t)(queryList(t.Context(), s.DB, scanOne[string],
+		`SELECT DISTINCT tbl_name FROM sqlite_schema WHERE type = 'trigger' AND name GLOB 'audit_*'
+			AND sql LIKE '%INSERT INTO change_log (user_id, entry_id,%' ORDER BY tbl_name`))
+	if len(tables) == 0 {
+		t.Fatal("no audit trigger logs an entry")
+	}
+	for _, table := range tables {
+		_, undone := undoTables[table]
+		why, left := notUndone[table]
+		switch {
+		case undone && left:
+			t.Errorf("%s is both undone and left (%s)", table, why)
+		case !undone && !left:
+			t.Errorf("%s logs an entry's changes: add it to undoTables, or to notUndone with why", table)
+		case undone && !slices.Contains(entryTables, table):
+			t.Errorf("%s is undone but an entry's history doesn't show it (entryTables)", table)
+		}
+	}
+	for table := range undoTables {
+		if !slices.Contains(tables, table) {
+			t.Errorf("%s is in undoTables but its changes don't log an entry", table)
+		}
+	}
+	for table := range notUndone {
+		if !slices.Contains(tables, table) {
+			t.Errorf("%s is in notUndone but its changes don't log an entry", table)
+		}
+	}
+}
+
+// A move that runs out of room renumbers the whole backlog; its Undo puts
+// the other entries' places back too, or the moved one would land among
+// keys it was never placed between.
+func TestUndoBacklogMoveThatRenumbered(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var ids []int64
+	for _, title := range []string{"Northbound", "Paper Boats", "Harbor Days"} {
+		ids = append(ids, must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: title, Backlog: true})))
+	}
+	order := func() []string { return rowTitles(must[[]Row](t)(s.Backlog(ctx, u, "", 10))) }
+	// Keys that collide (imported data): no key fits between them.
+	check(t, exec(s, `UPDATE library_entries SET backlog_rank = 'm'`))
+	want := order()
+
+	last := ids[2]
+	from := must[int64](t)(s.LastChange(ctx, u, last)) + 1
+	check(t, s.MoveBacklog(ctx, u, last, "", MoveUp))
+	to := must[int64](t)(s.LastChange(ctx, u, last))
+	if got := order(); slices.Equal(got, want) {
+		t.Fatalf("the move changed nothing: %v", got)
+	}
+	check(t, s.UndoChanges(ctx, u, last, from, to))
+	if got := order(); !slices.Equal(got, want) {
+		t.Errorf("after undo %v, want %v", got, want)
+	}
+	if n := must[[]string](t)(queryList(ctx, s.DB, scanOne[string], `SELECT DISTINCT backlog_rank FROM library_entries`)); !slices.Equal(n, []string{"m"}) {
+		t.Errorf("keys %v, want them as they were", n)
 	}
 }

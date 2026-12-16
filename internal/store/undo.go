@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -123,7 +124,14 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok {
 			return changed
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = `+nowSQL+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
+		// A restore goes back to when the row was trashed, which the
+		// trash's own undo checks for; an added row is trashed now.
+		at, args := nowSQL, []any{rowID}
+		if c.Op == "restore" {
+			at, _ = jsonValue("deleted_at")
+			args = []any{before.String, rowID}
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = coalesce(`+at+`, `+nowSQL+`), updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
 		return err
 	case soft && c.Op == "delete":
 		ok, err := matches(after.String, []string{"deleted_at"})
@@ -245,6 +253,12 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 		return ErrNotFound
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		others, err := renumbered(ctx, tx, userID, entryID, from, to)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, others...)
+		slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		for _, c := range changes {
 			if err := undoChange(ctx, tx, c); err != nil {
 				return err
@@ -252,4 +266,37 @@ func (s *Store) UndoChanges(ctx context.Context, userID, entryID, from, to int64
 		}
 		return nil
 	})
+}
+
+// renumbered lists the changes from from to to that gave the user's
+// other entries new places in the backlog, and nothing else: a move that
+// ran out of room between two keys renumbers the whole list (placeKey),
+// and undoing the move alone would put the entry back among keys it was
+// never placed between. A move made in another tab within the same
+// moment would be undone with it.
+func renumbered(ctx context.Context, tx *sql.Tx, userID, entryID, from, to int64) ([]Change, error) {
+	cols, err := queryList(ctx, tx, scanOne[string], `SELECT name FROM pragma_table_info('library_entries')`)
+	if err != nil {
+		return nil, err
+	}
+	type logged struct {
+		id            int64
+		before, after string
+	}
+	rows, err := queryList(ctx, tx, func(r scanner) (logged, error) {
+		var l logged
+		return l, r.Scan(&l.id, &l.before, &l.after)
+	}, `SELECT id, before, after FROM change_log
+		WHERE id BETWEEN ? AND ? AND user_id = ? AND table_name = 'library_entries' AND op = 'update' AND row_id IS NOT ?
+		ORDER BY id`, from, to, userID, entryID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Change
+	for _, l := range rows {
+		if slices.Equal(changedFields(l.before, l.after, cols), []string{"backlog_rank"}) {
+			out = append(out, Change{ID: l.id, Table: "library_entries", Op: "update"})
+		}
+	}
+	return out, nil
 }
