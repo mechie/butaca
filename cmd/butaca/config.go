@@ -41,7 +41,7 @@ commands (butaca <command> -h tells more):
                import a Butaca export into L's empty library
   export -login L [-format json|csv] [-o FILE] [-db FILE]
                L's data as JSON, or a zip of one CSV per table
-  healthcheck  exit 0 if the running app reports healthy
+  healthcheck  exit 0 if the running app reports healthy; otherwise print what fails
   version      print the version
 
 environment:
@@ -53,6 +53,10 @@ environment:
                          can connect sign in as any login (default: refused)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in (default: none)
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
+  BUTACA_HEALTH_BACKUP_HOURS  report unhealthy when the newest snapshot is older (default 36;
+                         0 = don't check)
+  BUTACA_HEALTH_MIN_FREE_MB  report unhealthy when the data or backup folder's disk has less
+                         free, or less than twice the database (default 256; 0 = don't check)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
                          only /mcp and the OAuth routes, for a Funnel sidecar
   BUTACA_MCP_URL         remote MCP's public origin (https://butaca-mcp.<tailnet>.ts.net);
@@ -105,6 +109,10 @@ type config struct {
 	MCPURL, AppURL  string
 	MCPRedirectURIs []string
 	ListBatch       int // 0: the app's default
+	// What /healthz holds against: the newest snapshot's age and free
+	// disk space. 0: not checked.
+	HealthBackupAge time.Duration
+	HealthMinFree   uint64
 }
 
 func (c config) dbPath() string    { return filepath.Join(c.DataDir, "butaca.db") }
@@ -147,6 +155,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 			return c, fmt.Errorf("BUTACA_LIST_BATCH: want a number of rows")
 		}
 	}
+	hours, err := strconv.Atoi(get("BUTACA_HEALTH_BACKUP_HOURS", "36"))
+	if err != nil || hours < 0 || hours > 8760 {
+		return c, fmt.Errorf("BUTACA_HEALTH_BACKUP_HOURS: want a number of hours up to 8760 (a year), 0 to not check")
+	}
+	c.HealthBackupAge = time.Duration(hours) * time.Hour
+	mb, err := strconv.ParseUint(get("BUTACA_HEALTH_MIN_FREE_MB", "256"), 10, 32)
+	if err != nil {
+		return c, fmt.Errorf("BUTACA_HEALTH_MIN_FREE_MB: want a number of megabytes, 0 to not check")
+	}
+	c.HealthMinFree = mb << 20
 	c.AllowedLogins = list(getenv("BUTACA_ALLOWED_LOGINS"))
 	if c.SnapshotHour, c.SnapshotMin, err = jobs.ParseClock(get("BUTACA_SNAPSHOT_TIME", "03:30")); err != nil {
 		return c, fmt.Errorf("BUTACA_SNAPSHOT_TIME: %w", err)

@@ -12,7 +12,13 @@ import (
 func (s *Store) SetBacklog(ctx context.Context, userID, id int64, on bool) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var key any
-		if on {
+		var already bool
+		err := tx.QueryRowContext(ctx, `SELECT in_backlog FROM library_entries WHERE id = ? AND user_id = ?`, id, userID).Scan(&already)
+		if err != nil {
+			return notFound(err)
+		}
+		// One already there keeps its place, and the others theirs.
+		if on && !already {
 			k, err := backlogKeyAtEnd(ctx, tx, userID)
 			if err != nil {
 				return err
@@ -99,6 +105,19 @@ func (s *Store) PlaceBacklog(ctx context.Context, userID, id, before int64) erro
 		}
 		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == before })
 		return i, i >= 0
+	})
+}
+
+// PlaceBacklogAfter moves an entry just below another backlog entry: a
+// drop under the last row of a backlog that shows only its first rows,
+// where the bottom of the page isn't the bottom of the backlog.
+func (s *Store) PlaceBacklogAfter(ctx context.Context, userID, id, after int64) error {
+	if after == id {
+		return nil
+	}
+	return s.placeBacklog(ctx, userID, id, func(others []ordered, _ int) (int, bool) {
+		i := slices.IndexFunc(others, func(x ordered) bool { return x.id == after })
+		return i + 1, i >= 0
 	})
 }
 

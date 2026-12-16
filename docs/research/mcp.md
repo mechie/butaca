@@ -111,9 +111,19 @@ No password, no new identity. The phone must be on the tailnet to
 connect. The consent page names the client, the user and where the
 code goes (the redirect host, which the client registered), asks whether
 it may change the library and how long the connection lasts, and warns to allow only a connection the user just
-started. Opened again after allowing, with the same client and PKCE
-challenge, it says the connection was allowed instead of asking again,
-so no second, unused grant is made. Its POST passes
+started. Opened again after an answer, with the same client and PKCE
+challenge, it says the connection was allowed or denied instead of
+asking again: no second, unused grant is made, and a denial can't be
+turned into a grant by going back to the page. The user has 10 minutes
+from when the page was first shown to answer: the client's link
+redirects to itself with a `started` parameter (the time, signed with a
+key made at startup, so a restart ends requests under way), which the
+form posts back. After that the page, reloaded, gone back to or sent
+from a tab left open, says the request expired and gives out no code;
+an answer given in time is still shown as allowed or denied (kept as
+long as a spent code, a day until the daily prune). Opening the
+client's link again starts a new request, as signing in afresh would.
+Its POST passes
 `CrossOriginProtection` like every form; its Content-Security-Policy adds the redirect origin to
 `form-action`, which browsers apply to the redirect that answers the form.
 
@@ -132,6 +142,7 @@ so no second, unused grant is made. Its POST passes
 
 | What | Value | Why |
 | --- | --- | --- |
+| Authorization request | 10 minutes to answer, from when the consent page was first shown | long enough to read the page and pick, short enough that a tab left open can't grant later |
 | Authorization code | 60 s, single use, PKCE S256; a second use revokes what it granted | RFC 9700 |
 | Access token | 1 hour, scope `library:read` (plus `library:write` if the user allowed changes), audience = the MCP URL | short-lived and bound (RFC 9700, RFC 8707) |
 | Refresh token | rotated on every use; reuse of an old one revokes the whole grant (rotated-out ones are kept 30 days to catch it) | RFC 9700 §4.14 |

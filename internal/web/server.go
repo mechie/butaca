@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/covers"
@@ -60,6 +61,9 @@ type Config struct {
 	IDs           *pid.Codec         // the opaque IDs in URLs and forms (pid.Load)
 	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
 	ListBatch     int                // rows a long list loads at a time; 0: listBatch
+	// Health returns the names of failing checks beyond the database's
+	// (backups, disk, jobs), for /healthz; nil: none.
+	Health func(context.Context) []string
 }
 
 // New returns the app's root handler.
@@ -67,6 +71,8 @@ type Config struct {
 // Every response gets the security headers. /healthz is served without
 // identity (the container's healthcheck calls it directly); everything else
 // requires an allowed Tailscale login and passes cross-origin protection.
+// Text responses are gzipped for the app's own requests (compress), and
+// static files are gzipped once and kept (staticFiles).
 func New(cfg Config) http.Handler {
 	s := &server{Config: cfg, store: &store.Store{DB: cfg.DB, Changes: cfg.Changes}, shared: &store.Shared{DB: cfg.DB}, thumbKey: make([]byte, 32),
 		grants: oauth.NewGrants(cfg.DB, cfg.Now, cfg.Log)}
@@ -75,10 +81,10 @@ func New(cfg Config) http.Handler {
 	app := http.NewServeMux()
 	s.routes(app)
 	static, _ := fs.Sub(staticFS, "static")
-	app.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", http.FileServerFS(static))))
+	app.Handle("GET /static/", cacheStatic(http.StripPrefix("/static/", staticFiles(static))))
 
 	protected := requireIdentity(cfg.Log, cfg.AllowedLogins,
-		http.NewCrossOriginProtection().Handler(s.withUser(app)))
+		http.NewCrossOriginProtection().Handler(compress(s.withUser(app))))
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.healthz)
@@ -100,13 +106,23 @@ type server struct {
 	grants   *oauth.Grants
 }
 
+// healthz answers "ok", or 503 and the names of the failing checks.
+// Anyone on the tailnet can call it, so why a check fails goes only to
+// the log.
 func (s *server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
+	var failing []string
 	var one int
 	if err := s.DB.QueryRowContext(ctx, `SELECT 1`).Scan(&one); err != nil {
 		s.Log.Error("healthz: database", "err", err)
-		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		failing = append(failing, "database")
+	}
+	if s.Health != nil {
+		failing = append(failing, s.Health(ctx)...)
+	}
+	if len(failing) > 0 {
+		http.Error(w, "unhealthy: "+strings.Join(failing, ", "), http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

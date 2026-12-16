@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -293,5 +294,47 @@ func TestEnqueueNowWhileRunning(t *testing.T) {
 	}
 	if st, _, err := q.Latest(ctx, "walk", "x"); err != nil || st.Pending || st.Failed {
 		t.Errorf("latest: %+v %v", st, err)
+	}
+}
+
+// LastPass moves when Run finishes a look for jobs, idle or not, and not
+// while a job runs: /healthz reads a runner stuck in a job from it.
+func TestLastPass(t *testing.T) {
+	t.Parallel()
+	q, _ := testQueue(t)
+	var clock atomic.Int64
+	t0 := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	clock.Store(t0.UnixNano())
+	q.Now = func() time.Time { return time.Unix(0, clock.Load()) }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	during, after := make(chan time.Time, 1), make(chan time.Time, 1)
+	var r *Runner
+	r = &Runner{Queue: q, Log: slog.New(slog.DiscardHandler), Every: time.Hour, Handlers: map[string]Handler{
+		"ok": func(context.Context, json.RawMessage) error { during <- r.LastPass(); return nil },
+	}, Ran: func() { after <- r.LastPass() }}
+	if !r.LastPass().IsZero() {
+		t.Errorf("before Run: %v", r.LastPass())
+	}
+	go r.Run(ctx)
+	for deadline := time.Now().Add(10 * time.Second); !r.LastPass().Equal(t0); {
+		if time.Now().After(deadline) {
+			t.Fatalf("an idle look left LastPass at %v", r.LastPass())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	clock.Store(t0.Add(time.Hour).UnixNano())
+	if err := q.Enqueue(ctx, "ok", "a", nil, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for ch, want := range map[chan time.Time]time.Time{during: t0, after: t0.Add(time.Hour)} {
+		select {
+		case got := <-ch:
+			if !got.Equal(want) {
+				t.Errorf("LastPass %v, want %v", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the job didn't run")
+		}
 	}
 }

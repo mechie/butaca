@@ -6,9 +6,9 @@
 // revocation. The design and its lifetimes are in docs/research/mcp.md.
 //
 // Users consent on the app's tailnet origin, where Tailscale identifies
-// them (internal/web serves that page through Server.CheckAuthorize and
-// Server.IssueCode); everything else here is served on the public
-// listener (internal/remote).
+// them (internal/web serves that page through Server.CheckAuthorize,
+// Server.IssueCode and Server.Decline); everything else here is served
+// on the public listener (internal/remote).
 //
 // Tokens and codes are 256-bit random strings, stored only as SHA-256
 // hashes and looked up on every use, so revocation is immediate. Nothing
@@ -54,8 +54,11 @@ func GrantScope(write bool) string {
 
 // Lifetimes; see the table in docs/research/mcp.md.
 const (
-	CodeTTL   = 60 * time.Second
-	AccessTTL = time.Hour
+	CodeTTL = 60 * time.Second
+	// RequestTTL is how long the user has to answer the consent page,
+	// from when it was first shown.
+	RequestTTL = 10 * time.Minute
+	AccessTTL  = time.Hour
 	// A spent or expired code is kept this long, so going back to the
 	// consent page finds the request answered.
 	codeMemory = 24 * time.Hour
@@ -71,7 +74,8 @@ const (
 var (
 	// ErrNotFound: no such grant for this user (or no longer live).
 	ErrNotFound = errors.New("not found")
-	// ErrAnswered: the user already allowed this authorization request.
+	// ErrAnswered: the user already allowed or declined this
+	// authorization request.
 	ErrAnswered = errors.New("authorization request already answered")
 )
 
@@ -104,6 +108,9 @@ type Server struct {
 	logins       map[string]bool
 	now          func() time.Time
 	log          *slog.Logger
+	// startKey signs when a consent page was first shown (StartedURL); a
+	// new one each run, so a restart ends the requests under way.
+	startKey []byte
 }
 
 func New(cfg Config) (*Server, error) {
@@ -120,9 +127,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	s := &Server{
 		db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
-		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins),
+		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins), startKey: make([]byte, 32),
 		now: cfg.Now, log: cfg.Log,
 	}
+	rand.Read(s.startKey) // never fails
 	if s.now == nil {
 		s.now = time.Now
 	}

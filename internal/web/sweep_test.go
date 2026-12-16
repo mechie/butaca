@@ -51,7 +51,7 @@ func (l *routeList) HandleFunc(pattern string, _ func(http.ResponseWriter, *http
 }
 
 // values reads the IDs a route needs for one user.
-func (f *sweepFixture) values(t *testing.T, d *sql.DB, r sweepRoute, login string) map[string]string {
+func (f *sweepFixture) values(t testing.TB, d *sql.DB, r sweepRoute, login string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	if r.ids == "" {
@@ -95,7 +95,7 @@ func (f *sweepFixture) values(t *testing.T, d *sql.DB, r sweepRoute, login strin
 }
 
 // fill puts values into a pattern's path and a form.
-func fill(t *testing.T, pattern, form string, v map[string]string) (method, path, body string) {
+func fill(t testing.TB, pattern, form string, v map[string]string) (method, path, body string) {
 	t.Helper()
 	method, path, _ = strings.Cut(pattern, " ")
 	sub := func(s string) string {
@@ -191,7 +191,7 @@ func TestRouteSweep(t *testing.T) {
 				if strings.Contains(a.do(method, path, probe).Body.String(), "evil.example") {
 					t.Errorf("a back link from the query leads off the site")
 				}
-				d, err := digest(t.Context(), a.d)
+				d, err := exactDigest(t.Context(), a.d)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -221,20 +221,26 @@ func TestRouteSweep(t *testing.T) {
 				if own[col] == theirs[col] {
 					t.Fatalf("%s: alex and robin share row %s; select one only alex can reach", col, own[col])
 				}
-				try := func(val string) (*httptest.ResponseRecorder, map[string]string) {
+				// try returns the answer, and the digest (or the exact one)
+				// of what it left.
+				try := func(val string, exact bool) (*httptest.ResponseRecorder, map[string]string) {
 					v := maps.Clone(own)
 					v[col] = val
 					m, p, b := fill(t, r.pattern, r.form, v)
 					a := f.app(t)
 					w := a.do(m, p, b)
-					d, err := digest(t.Context(), a.d)
+					hash := digest
+					if exact {
+						hash = exactDigest
+					}
+					d, err := hash(t.Context(), a.d)
 					if err != nil {
 						t.Fatal(err)
 					}
 					return w, d
 				}
-				wt, dt := try(theirs[col])
-				wm, dm := try(missing)
+				wt, dt := try(theirs[col], false)
+				wm, dm := try(missing, false)
 				if strings.Contains(rawPath, "{"+col+"}") && wt.Code != http.StatusNotFound {
 					t.Errorf("alex's %s in the path: %d, want 404", col, wt.Code)
 				}
@@ -246,12 +252,14 @@ func TestRouteSweep(t *testing.T) {
 				}
 				// A 404 writes nothing, not even what alex's ID and a
 				// missing one would both write.
-				if c := changed(f.digest, dm); wm.Code == http.StatusNotFound && len(c) > 0 {
-					t.Errorf("a missing %s: 404, but changed %v", col, c)
+				if wm.Code == http.StatusNotFound {
+					if _, de := try(missing, true); len(changed(f.digest, de)) > 0 {
+						t.Errorf("a missing %s: 404, but changed %v", col, changed(f.digest, de))
+					}
 				}
 				// So does a malformed one.
 				if !rawCols[col] {
-					wg, dg := try("not-an-id")
+					wg, dg := try("not-an-id", false)
 					if c := changed(dm, dg); wg.Code != wm.Code || len(c) > 0 {
 						t.Errorf("a malformed %s: %d, changed %v; a missing one: %d", col, wg.Code, c, wm.Code)
 					}

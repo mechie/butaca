@@ -282,18 +282,22 @@ func seedDemo(name, login string, args ...string) (string, error) {
 }
 
 // proxy returns the URL of a proxy in front of the app that signs
-// requests in as login, named name.
-func (a *app) proxy(t *testing.T, login, name string) string {
+// requests in as login, named name, and keeps those held back.
+func (a *app) proxy(t *testing.T, login, name string, held *holds) string {
 	t.Helper()
 	target := &url.URL{Scheme: "http", Host: "app"}
-	proxy := httptest.NewServer(&httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
+	rp := &httputil.ReverseProxy{Transport: a.transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
 		r.Out.Header.Set("Tailscale-User-Login", login)
 		r.Out.Header.Set("Tailscale-User-Name", name)
 		// The tests read English text, whatever the machine's locale.
 		r.Out.Header.Set("Accept-Language", "en")
-	}})
+	}}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		held.wait(r)
+		rp.ServeHTTP(w, r)
+	}))
 	t.Cleanup(proxy.Close)
 	return proxy.URL
 }
@@ -324,8 +328,50 @@ type session struct {
 	base string
 	taps int // taps and clicks so far
 
+	held *holds // requests its proxy keeps from the app (hold)
+
 	mu       sync.Mutex
 	problems []string // console errors, exceptions, CSP violations, error pages
+}
+
+// holds are the requests a session's proxy keeps from the app for now.
+type holds struct {
+	mu    sync.Mutex
+	match func(*http.Request) bool
+	done  chan struct{}
+}
+
+// wait keeps r until its hold is released, if it's held.
+func (h *holds) wait(r *http.Request) {
+	h.mu.Lock()
+	match, done := h.match, h.done
+	h.mu.Unlock()
+	if match != nil && match(r) {
+		select {
+		case <-done:
+		case <-r.Context().Done():
+		}
+	}
+}
+
+// hold keeps the requests that match from reaching the app until release
+// (or the test's end): to act on a page while its request is under way.
+func (s *session) hold(match func(*http.Request) bool) (release func()) {
+	done := make(chan struct{})
+	s.held.mu.Lock()
+	s.held.match, s.held.done = match, done
+	s.held.mu.Unlock()
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			s.held.mu.Lock()
+			s.held.match = nil
+			s.held.mu.Unlock()
+			close(done)
+		})
+	}
+	s.t.Cleanup(release) // before the proxy closes, which waits for it
+	return release
 }
 
 type config struct {
@@ -416,7 +462,8 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	if c.long {
 		name = longName
 	}
-	s := &session{t: t, ctx: ctx, app: a, c: c, base: a.proxy(t, login, name)}
+	held := &holds{}
+	s := &session{t: t, ctx: ctx, app: a, c: c, held: held, base: a.proxy(t, login, name, held)}
 	err := chromedp.Do(ctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
 		if _, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: c.width, Height: c.height, DeviceScaleFactor: 2.625, Mobile: true,
@@ -430,8 +477,10 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 		if _, err := cdp.Call(ctx, tg, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: c.browserTZ}); err != nil {
 			return err
 		}
-		_, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS})
-		return err
+		if _, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS}); err != nil {
+			return err
+		}
+		return reportViolations(ctx, tg)
 	}))
 	if err != nil {
 		t.Fatalf("setting up the tab: %v", err)
@@ -441,8 +490,41 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	return s
 }
 
+// violationWorld is where the tab listens for CSP violations, Trusted
+// Types' included: a world of its own, so pages can't see or call it.
+const violationWorld = "e2e-csp"
+
+// violationScript reports each violation on every page the tab opens,
+// naming the directive, the line and what was refused. Chrome also logs
+// each one as an error, which watch's logs catch, but in words that change
+// between versions. A page written in place (app.js's post) drops this
+// listener with its own; Chrome's log still reports a violation there
+// ("This document requires 'TrustedHTML' assignment").
+const violationScript = `document.addEventListener("securitypolicyviolation", e => cspViolation(JSON.stringify({
+	directive: e.effectiveDirective, blocked: e.blockedURI, at: e.sourceFile + ":" + e.lineNumber, sample: e.sample,
+})), true)`
+
+func reportViolations(ctx context.Context, tg *chromedp.Target) error {
+	if _, err := cdp.Call(ctx, tg, runtime.AddBinding, runtime.AddBindingParams{Name: "cspViolation", ExecutionContextName: violationWorld}); err != nil {
+		return err
+	}
+	_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: violationScript, WorldName: violationWorld})
+	return err
+}
+
 // watch records what a healthy page never produces.
 func (s *session) watch() {
+	violations := chromedp.Events(s.ctx, runtime.BindingCalled)
+	go func() {
+		for ev, err := range violations {
+			if err != nil {
+				return
+			}
+			if ev.Name == "cspViolation" {
+				s.problem("CSP violation: %s", ev.Payload)
+			}
+		}
+	}()
 	exceptions := chromedp.Events(s.ctx, runtime.ExceptionThrown)
 	console := chromedp.Events(s.ctx, runtime.ConsoleAPICalled)
 	logs := chromedp.Events(s.ctx, cdplog.EntryAdded)

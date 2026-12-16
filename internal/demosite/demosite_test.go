@@ -176,6 +176,23 @@ func TestDoPassesCookiesAndMode(t *testing.T) {
 	}
 }
 
+// The worker hands the page the body as Do returns it, and a Response a
+// worker makes isn't decoded: whatever the browser would accept, nothing
+// comes back compressed.
+func TestDoServesUncompressed(t *testing.T) {
+	s := open(t)
+	for _, path := range []string{"/static/app.css", "/library"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept-Encoding", "gzip")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		res := s.Do(r, "navigate", "")
+		b, _ := io.ReadAll(res.Body)
+		if enc := res.Header.Get("Content-Encoding"); enc != "" || res.StatusCode != http.StatusOK || !bytes.Contains(b, []byte("{")) && !bytes.Contains(b, []byte("<")) {
+			t.Errorf("%s: %d, Content-Encoding %q, body %.40q", path, res.StatusCode, enc, b)
+		}
+	}
+}
+
 func TestSerializeKeepsEdits(t *testing.T) {
 	s := open(t)
 	entry := anyEntry(t, s)

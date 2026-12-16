@@ -1,7 +1,9 @@
 package store
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +115,42 @@ func TestHistoryNamesMoves(t *testing.T) {
 		t.Fatalf("pass updates after rematch %+v", got)
 	} else if f, ok := fieldOf(got[0], "season_work_id"); !ok || f.Before != "Paper Moons S2" || f.After != "Paper Stars S2" || got[0].Undoable {
 		t.Errorf("season onto another show's: %+v undoable %v", f, got[0].Undoable)
+	}
+}
+
+// The history marks a change that a later one rewrote, whose Undo would
+// be refused, and only those.
+func TestHistorySuperseded(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Started: "2025-03", Score: 7}))
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Started: "2025-03", Score: 9}))
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Started: "2025-03", Score: 9, Notes: "again"}))
+	check(t, s.UpdatePass(ctx, u, p, PassInput{Status: "done", Started: "2025-03", Score: 5, Notes: "again"}))
+	check(t, s.AddTag(ctx, u, e, "cosy"))
+	tag := must[[]Tag](t)(s.EntryTags(ctx, u, e))[0].ID
+	check(t, s.RemoveTag(ctx, u, e, tag))
+	check(t, s.AddTag(ctx, u, e, "cosy"))
+
+	var got []string
+	for _, c := range slices.Backward(must[[]Change](t)(s.History(ctx, u, e))) {
+		if c.Undoable {
+			got = append(got, fmt.Sprintf("%s %s %v", c.Table, c.Op, c.Superseded))
+		}
+	}
+	want := []string{
+		"passes insert false",     // the pass is still there
+		"passes update true",      // its score changed again
+		"passes update false",     // the notes didn't
+		"passes update false",     // the newest
+		"entry_tags insert false", // the tag is on again
+		"entry_tags delete true",  // so it can't be put back
+		"entry_tags insert false",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

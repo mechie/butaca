@@ -50,12 +50,69 @@ place is closed separately:
   integer 404 instead of naming another row. Local MCP keeps plain IDs,
   matching its `query` tool.
 
+### Trusted Types, with one policy for the server's pages (2026-12-16)
+The CSP requires Trusted Types, so no script can hand the DOM HTML text:
+the scripts build elements (app.js's `el`, `svg`, `icon`).
+- **One policy, `butaca`, passes HTML through unchanged** (app.js
+  `pages`), used only for pages fetched from the app itself: a page shown
+  in place after a POST (`document.write`, which has no element-built
+  equivalent that runs the page's scripts) and pages parsed for sheets
+  and redraws. Its only script URL is `/sw.js`. Rejected: no policy at
+  all, which would mean reloading every refused form and redrawn region.
+- **The policy lives on `window`**, since `document.write` reruns app.js
+  in the same window and a second policy by the name is refused.
+  Rejected: `'allow-duplicates'`, which lets any script make one.
+- **Every e2e tab reports CSP violations** (`securitypolicyviolation`),
+  and `TestScriptsBuildElements` rejects HTML sinks in the static
+  scripts, so a new script or inline SVG builder fails before it ships.
+
+### Gzip in the app, and only for its own requests (2026-12-16)
+Tailscale Serve proxies responses as they come, so the app compresses
+them (`internal/web/compress.go`): pages and other text from about one
+packet up, on the fly; static files once, the first time each is asked
+for, with an ETag per encoding. That cuts a first visit's CSS and
+scripts from about 180 KB to 48 KB, and a library page by about 80 %.
+- **Pages are gzipped only when `Sec-Fetch-Site` is `same-origin` or
+  `none`.** BREACH reads a secret from a compressed page by loading it
+  many times with guesses reflected beside it and watching sizes on the
+  wire. There are no CSRF tokens or session cookies to steal, but a page
+  can show a token just made or private notes beside a search the URL
+  fills in, and Serve signs in any request from the user's device, so
+  another site's `<img>` or link would load it as them (CORP blocks the
+  answer, not the request). Those requests say `cross-site` and go out
+  plain. Static files hold nothing secret and are always compressed.
+- **Gzip only.** Brotli or zstd would shave a little more but need a
+  dependency outside the standard library.
+- **Nothing precompressed in the repo or a build step**: the copies are
+  made in memory, so they can't drift from the files.
+- **The demo site never gets compressed bodies** (`demosite.Do` drops
+  `Accept-Encoding`): a service worker's `Response` isn't decoded.
+
 ### TMDB's AI clause needs no special handling (2026-10-24)
 TMDB forbids using its content "in connection with" an AI application.
 Butaca never sends TMDB data to an AI service, and an assistant reading
 stored data (`butaca sql`, `butaca mcp`, a snapshot) makes no TMDB
 requests; we treat that like opening an archived file. So no columns
 are blanked for it.
+
+### The health check covers what fails quietly (2026-12-16)
+The snapshot job and the job runner only log their failures, so
+`/healthz` also fails on a stale snapshot, a nearly full disk and a
+runner that stopped passing (`internal/health`, `docs/self-hosting.md`).
+- **Names only on `/healthz`**: the tailnet can call it, so reasons
+  (paths, sizes, ages) go to the log, on each change of state.
+  Rejected: a detailed view for signed-in users, a page for something
+  `docker inspect` and the log already show.
+- **One endpoint, no liveness/readiness split**: Docker has one
+  healthcheck and doesn't restart on unhealthy, and nothing waits on
+  Butaca being ready (Serve proxies regardless).
+- **Failed jobs don't count**: a provider's 404 gives up a job for good,
+  and the work's page shows it. A runner that hasn't finished a pass in
+  an hour does.
+- **Backups pass for an hour after a start**, while the startup snapshot
+  runs, then go by the newest snapshot's real age: counting the start as
+  a snapshot let a restart hide one days old. For the job runner the
+  start does stand in for its first pass.
 
 ## Data and storage
 
@@ -84,10 +141,24 @@ write path can forget it, a stock `sqlite3` shell included.
 ### Undo goes through the change log (2026-10-27, 2026-11-12)
 - **One change of an entry's history** is undone, refused when those
   fields changed since; the entry's own add and delete are the Trash's.
-  An undo is logged, so it can be undone.
+  An undo is logged, so it can be undone. The history page leaves out the
+  Undo of a change a newer one in the same history rewrote, told from
+  the changes it already reads (no query per change). A pass a merge
+  moved has its later changes in the other entry's history, so its Undo
+  still shows there and is refused.
 - **The toast's Undo** carries the entry's change range and reverses it
   in one transaction, all or nothing. No new bookkeeping: anything the
-  history can undo, the toast can.
+  history can undo, the toast can. A backlog move that renumbered the
+  list puts the other entries' places back with it, and is refused once
+  the backlog changed since (an entry placed among the new keys would
+  land elsewhere among the old ones).
+- **A restore's undo trashes the row again as of when it was trashed**,
+  so that trash can still be undone after it.
+- **Checked by a model test**: `FuzzUndo` (`internal/store`) undoes
+  random taps on a library and compares the export with the one before,
+  checks the history offers Undo just where it would work, and that
+  every table logging an entry's changes is undone or listed in
+  `notUndone` with why.
 - **A rematch's moves are undone together** (the toast) or not at all:
   alone, one would leave the rest behind. A pass's season picked within
   the same show is the exception.
@@ -520,8 +591,8 @@ wrapping pills, which did three jobs and took several rows on a phone.
 - **Settings save as they change**; Save buttons stay for no-JS.
 
 ### Long lists grow as you scroll; search replaces find-in-page (2026-12-08)
-Every list the user's own actions grow without limit (Library,
-Collections, People, the Steam tabs, Trash, the review queue, a
+Every list the user's own actions grow without limit (Library, the
+backlog, Collections, People, the Steam tabs, Trash, the review queue, a
 connection's activity) is drawn the same way: the first 50 rows
 (`?n=`), the full count, and a Show more link to the same page with 50
 more.
@@ -535,6 +606,9 @@ more.
   the same rows at the same place, and so do forms sent from the list.
 - **No Show all**: a long list's search runs on the server, finding rows
   not loaded yet, where find-in-page couldn't.
+- **A list sorted by hand grows too** (the backlog): the rows a batch
+  adds drag like the first ones, and a row dropped under the last row
+  loaded goes just below it, not to the bottom of rows not loaded yet.
 
 ### Pages' data is typed (2026-12-08)
 Each page's `Data` is the type `pageData` names: `writePage` refuses
@@ -827,7 +901,9 @@ model are in `research/mcp.md`, "Writes".
   (contiguous, since SQLite has one writer). Entry history says which
   connection made a change; Settings lists a connection's actions, each
   with an Undo that reverses its range entry by entry and sends entries
-  it added to the Trash, all or nothing. Rejected: an actor column set by
+  it added to the Trash, all or nothing. An action changed since, even
+  by a change later undone, can't be undone: the user's latest call
+  stands, and its Undo isn't shown. Rejected: an actor column set by
   the triggers, which can't see the request; "undo everything since",
   whose conflicts with the user's later edits need UI of their own.
 - **Retries change nothing twice**: adding a work the library has

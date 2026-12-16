@@ -23,6 +23,11 @@ type Change struct {
 	// Undoable: a change of a kind UndoChange can reverse (it may still
 	// refuse, if the row has changed again since).
 	Undoable bool
+	// Superseded: a newer change in the same history rewrote what this
+	// one wrote, so UndoChange would refuse it. Told from the history
+	// alone: a pass that a merge moved to another entry has its later
+	// changes in that entry's history, and isn't marked.
+	Superseded bool
 	// inRange: undoable with the rest of its operation (a rematch's or a
 	// merge's toast), though not on its own.
 	inRange bool
@@ -66,26 +71,30 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 	}
 	type logged struct {
 		Change
+		row           int64
 		before, after string
 	}
+	// The + keeps the ID range off the rowid: walking the range reads
+	// every user's changes, the indexes on entry and row read the
+	// entry's.
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (logged, error) {
 		var l logged
 		var before, after sql.NullString
-		if err := r.Scan(&l.ID, &l.At, &l.Table, &l.Op, &before, &after, &l.Label); err != nil {
+		if err := r.Scan(&l.ID, &l.At, &l.Table, &l.Op, &l.row, &before, &after, &l.Label); err != nil {
 			return l, err
 		}
 		l.before, l.after = before.String, after.String
 		l.Fields = diff(l.before, l.after)
 		l.Undoable = undoable(l.Table, l.Op)
 		return l, nil
-	}, `SELECT c.id, c.at, c.table_name, c.op, c.before, c.after,
+	}, `SELECT c.id, c.at, c.table_name, c.op, c.row_id, c.before, c.after,
 			coalesce(CASE c.table_name
 				WHEN 'pass_people' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 				WHEN 'entry_tags' THEN (SELECT name FROM tags WHERE id = coalesce(c.after ->> 'tag_id', c.before ->> 'tag_id'))
 				WHEN 'recommendations' THEN (SELECT name FROM people WHERE id = coalesce(c.after ->> 'person_id', c.before ->> 'person_id'))
 			END, '')
 		FROM change_log c
-		WHERE c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
+		WHERE +c.id BETWEEN ?4 AND ?5 AND ((c.user_id = ?1 AND c.entry_id = ?2 AND c.table_name IN ('`+strings.Join(entryTables, "', '")+`'))
 			OR (c.table_name = 'works' AND c.row_id IN (SELECT ?3 UNION ALL SELECT id FROM works WHERE parent_id = ?3)
 				AND (c.user_id = ?1 OR (c.user_id IS NULL AND c.id > (
 					SELECT coalesce(max(e.id), 0) FROM change_log e
@@ -96,9 +105,11 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 		return nil, err
 	}
 	out := make([]Change, len(rows))
+	now := map[string]map[string]json.RawMessage{} // each row as its newest change left it
 	for i, l := range rows {
 		c := l.Change
 		c.inRange = c.Undoable
+		c.Superseded = superseded(now, l.Table, l.Op, l.row, l.before, l.after)
 		if c.Op == "update" {
 			moves, err := s.moves(ctx, userID, l.before, l.after)
 			if err != nil {
@@ -116,6 +127,52 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 		out[i] = c
 	}
 	return out, nil
+}
+
+// superseded says whether a change (op on table's row, with its row
+// before and after) is undone in vain, as UndoChange checks it, by the
+// newest change to the same row in now. Changes come newest first, and
+// the first one seen of a row sets now's.
+func superseded(now map[string]map[string]json.RawMessage, table, op string, row int64, before, after string) bool {
+	soft, ok := undoTables[table]
+	if !ok {
+		return false
+	}
+	var b, a map[string]json.RawMessage
+	json.Unmarshal([]byte(before), &b)
+	json.Unmarshal([]byte(after), &a)
+	key := fmt.Sprint(table, " ", row)
+	if !soft {
+		// A link is its columns, and comes and goes.
+		state := a
+		if state == nil {
+			state = b
+		}
+		link, _ := json.Marshal(state)
+		key = table + " " + string(link)
+	}
+	cur, seen := now[key]
+	if !seen {
+		now[key] = a
+		return false
+	}
+	switch {
+	case !soft:
+		// Added and since removed, or removed and since added again.
+		return (op == "insert") != (cur != nil)
+	case op == "update":
+		fields := changedFields(before, after, slices.Collect(maps.Keys(a)))
+		if len(fields) == 0 {
+			return true
+		}
+		for _, f := range fields {
+			if string(cur[f]) != string(a[f]) {
+				return true
+			}
+		}
+		return false
+	}
+	return string(cur["deleted_at"]) != string(a["deleted_at"])
 }
 
 // moves lists the rows an update moved another between (a rematch's work,

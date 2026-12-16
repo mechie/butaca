@@ -17,7 +17,7 @@ import (
 type historyLine struct {
 	Text    string
 	Details []string
-	Undo    int64 // the change's ID; 0 when it can't be undone
+	Undo    int64 // the change's ID; 0 when it can't be undone, or a later change undid or rewrote it
 }
 
 // What happened at one moment: the changes logged in the same second
@@ -176,7 +176,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 		}
 	}
 	l := historyLine{Text: p.T(id, args...)}
-	if c.Undoable {
+	if c.Undoable && !c.Superseded {
 		l.Undo = c.ID
 	}
 	if c.Op != "insert" && c.Op != "update" {

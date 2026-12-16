@@ -17,6 +17,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/provider/registry"
 )
 
@@ -58,15 +59,32 @@ func TestLoadConfig(t *testing.T) {
 	if c.TMDBMaxAge != 180*24*time.Hour {
 		t.Errorf("TMDB max age default %v", c.TMDBMaxAge)
 	}
+	if c.HealthBackupAge != 36*time.Hour || c.HealthMinFree != 256<<20 {
+		t.Errorf("health defaults: %v, %d", c.HealthBackupAge, c.HealthMinFree)
+	}
+	env["BUTACA_HEALTH_BACKUP_HOURS"], env["BUTACA_HEALTH_MIN_FREE_MB"] = "48", "1024"
+	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 48*time.Hour || c.HealthMinFree != 1<<30 {
+		t.Errorf("health 48h, 1024 MB: %v %d %v", c.HealthBackupAge, c.HealthMinFree, err)
+	}
+	env["BUTACA_HEALTH_BACKUP_HOURS"] = "8760"
+	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 8760*time.Hour {
+		t.Errorf("health a year: %v %v", c.HealthBackupAge, err)
+	}
+	env["BUTACA_HEALTH_BACKUP_HOURS"], env["BUTACA_HEALTH_MIN_FREE_MB"] = "0", "0"
+	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 0 || c.HealthMinFree != 0 {
+		t.Errorf("health checks off: %v %d %v", c.HealthBackupAge, c.HealthMinFree, err)
+	}
 	env["BUTACA_TMDB_MAX_AGE_DAYS"] = "0"
 	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.TMDBMaxAge != 0 {
 		t.Errorf("TMDB max age 0: %v %v", c.TMDBMaxAge, err)
 	}
 	for k, v := range map[string]string{
-		"BUTACA_SNAPSHOT_TIME":     "late",
-		"BUTACA_LOG_LEVEL":         "loud",
-		"BUTACA_ADDR":              "8080",
-		"BUTACA_TMDB_MAX_AGE_DAYS": "-1",
+		"BUTACA_SNAPSHOT_TIME":       "late",
+		"BUTACA_LOG_LEVEL":           "loud",
+		"BUTACA_ADDR":                "8080",
+		"BUTACA_TMDB_MAX_AGE_DAYS":   "-1",
+		"BUTACA_HEALTH_BACKUP_HOURS": "-1",
+		"BUTACA_HEALTH_MIN_FREE_MB":  "lots",
 	} {
 		if _, err := loadConfig(func(key string) string {
 			if key == k {
@@ -75,6 +93,21 @@ func TestLoadConfig(t *testing.T) {
 			return ""
 		}); err == nil {
 			t.Errorf("%s=%s accepted", k, v)
+		}
+	}
+}
+
+func TestLoadConfigHealthBackupHoursCap(t *testing.T) {
+	// Past a year, hours overflow a Duration toward negative, which would
+	// turn the check off without a word.
+	for _, v := range []string{"8761", "9999999999999"} {
+		if _, err := loadConfig(func(k string) string {
+			if k == "BUTACA_HEALTH_BACKUP_HOURS" {
+				return v
+			}
+			return ""
+		}); err == nil {
+			t.Errorf("BUTACA_HEALTH_BACKUP_HOURS=%s accepted", v)
 		}
 	}
 }
@@ -206,7 +239,9 @@ func TestHealthcheck(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		w.WriteHeader(status)
+		if status != http.StatusOK {
+			http.Error(w, "unhealthy: backups", status)
+		}
 	}))
 	srv.Listener = ln
 	srv.Start()
@@ -219,12 +254,32 @@ func TestHealthcheck(t *testing.T) {
 		t.Errorf("healthy: %d %s", code, errOut)
 	}
 	status = http.StatusServiceUnavailable
-	if code, _, _ := runCmd(t, "healthcheck"); code != 1 {
-		t.Errorf("unhealthy: %d", code)
+	// Docker's health log keeps what the command prints: which check.
+	if code, _, errOut := runCmd(t, "healthcheck"); code != 1 || !strings.Contains(errOut, "503 Service Unavailable: unhealthy: backups (") {
+		t.Errorf("unhealthy: %d %q", code, errOut)
 	}
 	srv.Close()
 	if code, _, _ := runCmd(t, "healthcheck"); code != 1 {
 		t.Errorf("down: %d", code)
+	}
+}
+
+func TestHealthChecks(t *testing.T) {
+	cfg := config{DataDir: t.TempDir(), BackupDir: t.TempDir(), HealthBackupAge: time.Hour, HealthMinFree: 1}
+	log := slog.New(slog.DiscardHandler)
+	names := func(c config) []string {
+		var out []string
+		for _, ch := range healthChecks(c, &jobs.Runner{}, log).Checks {
+			out = append(out, ch.Name)
+		}
+		return out
+	}
+	if got := names(cfg); !slices.Equal(got, []string{"backups", "disk", "jobs"}) {
+		t.Errorf("all on: %q", got)
+	}
+	cfg.HealthBackupAge, cfg.HealthMinFree = 0, 0
+	if got := names(cfg); !slices.Equal(got, []string{"jobs"}) {
+		t.Errorf("thresholds 0: %q", got)
 	}
 }
 
