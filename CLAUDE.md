@@ -144,6 +144,9 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   when they are core; keep selectors on `href`/`name`/`value`, not on
   text or style classes. Where none fits (a menu's `<summary>`, a form
   page's save button), the template gives the element `data-hook="…"`.
+- **Mutation-test Go changes.** Once a change to Go code passes its
+  tests, run Gremlins on the diff and kill what lives (the `gremlins`
+  skill, `.claude/skills/gremlins/SKILL.md`).
 - **Keep the demo library complete.** UI and design work rely on
   `internal/demo`: a change that adds a feature, a state or something a
   page shows adds data showing it to the seed (provider works through
