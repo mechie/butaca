@@ -10,6 +10,7 @@ package i18n
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -87,7 +88,73 @@ func (p *Printer) T(id string, args ...any) string {
 	if len(args) == 0 || !strings.Contains(m, "%") {
 		return m
 	}
+	if p.Lang == "ca" {
+		m = elide(m, args)
+	}
 	return fmt.Sprintf(m, args...)
+}
+
+// verbs finds a message's verbs and escaped percent signs, as fmt reads
+// them; submatch 1 is a verb's explicit argument index, as in %[2]d.
+var verbs = regexp.MustCompile(`%(?:%|[-+# 0]*(?:\[(\d+)\])?(?:\*|\d+)?(?:\.(?:\*|\d+)?)?[a-zA-Z])`)
+
+// article finds Catalan's el, al or del ending a message's text just
+// before a verb.
+var article = regexp.MustCompile(`(?:^|[^\p{L}'])([Ee]l|[Aa]l|[Dd]el) $`)
+
+// oneOrEleven matches an argument that reads as 1 or 11 (u, onze), the
+// numbers that take an elided article; not an ordinal (1r, 11a) or a
+// thousand (1.000).
+var oneOrEleven = regexp.MustCompile(`^(?:1|11)(?:[^\p{L}\d.]|$)`)
+
+var elided = map[string]string{
+	"el": "l'", "El": "L'", "al": "a l'", "Al": "A l'", "del": "de l'", "Del": "De l'",
+}
+
+// elide gives the message's own el, al and del their elided forms where
+// the argument after them reads as 1 or 11: "el %s" with a date on the
+// 1st becomes "l'1 de març", "al %s" "a l'11", "del %d %%" "de l'1 %".
+// Only the message's text changes, never an argument, so a title such as
+// "El 11" is printed as it is. A message whose verbs it can't follow (a
+// width or precision from an argument) is left as it is.
+func elide(m string, args []any) string {
+	var b strings.Builder
+	written, text, next := 0, 0, 0
+	for _, loc := range verbs.FindAllStringSubmatchIndex(m, -1) {
+		// Only the text since the last verb can hold the article, and a
+		// verb glued to it ("%del") makes it part of a word.
+		spec, before, glued := m[loc[0]:loc[1]], m[text:loc[0]], text > 0
+		text = loc[1]
+		if spec == "%%" {
+			continue
+		}
+		if strings.Contains(spec, "*") {
+			return m
+		}
+		n := next
+		if loc[2] != -1 { // -1: no explicit index
+			i, err := strconv.Atoi(m[loc[2]:loc[3]])
+			if err != nil {
+				return m
+			}
+			n = i - 1
+			spec = m[loc[0]:loc[2]-1] + m[loc[3]+1:loc[1]]
+		}
+		next = n + 1
+		a := article.FindStringSubmatchIndex(before)
+		if a == nil || glued && a[2] == 0 || n < 0 || n >= len(args) || !oneOrEleven.MatchString(fmt.Sprintf(spec, args[n])) {
+			continue
+		}
+		at := loc[0] - len(before)
+		b.WriteString(m[written : at+a[2]])
+		b.WriteString(elided[before[a[2]:a[3]]])
+		written = loc[0]
+	}
+	if written == 0 {
+		return m
+	}
+	b.WriteString(m[written:])
+	return b.String()
 }
 
 // N returns the plural form of id for n, formatted with n and then args.

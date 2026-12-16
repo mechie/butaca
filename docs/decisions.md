@@ -652,7 +652,9 @@ filter.
   Catalan both use "one" only for 1, so `golang.org/x/text` adds nothing
   yet. Dates as CLDR has them ("4 de març 2026", "12 d'oct. 2026").
 - **Wording**: imperative and "tu". A pass is a "vegada", the backlog
-  "Pendents"; status labels are masculine, agreeing with "element".
+  "Pendents"; status labels are masculine, agreeing with "element". The
+  terms and typography are listed at the top of `ca.go`; new messages
+  use them.
 - **Titles from TMDB** for movies and shows; other providers have next to
   no Catalan data. One more small request (`language=ca-ES`) rather than
   `translations`, which adds tens of KB; a title equal to the English or

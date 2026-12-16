@@ -192,3 +192,55 @@ func sampleArgs(ref string) (args []any, wants []string) {
 	}
 	return args, wants
 }
+
+// Catalan elides el, al and del before 1 and 11, whatever an argument
+// puts there; English and other numbers are left alone.
+func TestCatalanElision(t *testing.T) {
+	ca, en := For("ca"), For("en")
+	for _, c := range []struct{ got, want string }{
+		{ca.T("entry.fetched", ca.Date("2026-03-01")), "Obtingut l'1 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-10-11")), "Obtingut l'11 d'oct. 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-04")), "Obtingut el 4 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-21")), "Obtingut el 21 de març 2026"},
+		{ca.T("entry.fetched", ca.Date("2026-03-10")), "Obtingut el 10 de març 2026"},
+		{ca.T("oauth.lasts_until", ca.Date("2026-08-01")), "Fins a l'1 d'ag. 2026."},
+		{ca.T("inbox.series_out", ca.Date("2026-03-11")), "des de l'11 de març 2026"},
+		{ca.T("toast.score_kept", 8, 1), "es queda el seu 8, no l'1"},
+		{ca.T("review.score", 11), "coincidència de l'11 %"},
+		{ca.T("review.score", 111), "coincidència del 111 %"},
+		{ca.T("stats.same_as", 2011), "Igual que el 2011"},
+		{ca.T("toast.score_kept", 1, 11), "es queda el seu 1, no l'11"},
+		{ca.T("toast.played", "1"), "Has apuntat una partida de 1"},
+		{fmt.Sprintf(elide("El %s i al %[1]s, del %d %%", []any{"1", 11}), "1", 11), "L'1 i a l'1, de l'11 %"},
+		{fmt.Sprintf(elide("Del %d, el %d", []any{11, 2}), 11, 2), "De l'11, el 2"},
+		{elide("Bel %s, novel %s", []any{"1", "11"}), "Bel %s, novel %s"},
+		{elide("el %[3]d", []any{1, 1}), "el %[3]d"},
+		{elide("el %[0]d", []any{1}), "el %[0]d"},
+		{elide("el %[99999999999999999999]d", []any{1}), "el %[99999999999999999999]d"},
+		{elide("el %*d i el %d", []any{3, 2, 1}), "el %*d i el %d"},
+		{elide("%del %d", []any{5, 1}), "%del %d"},
+		{elide("100%% el %d", []any{1}), "100%% l'%d"},
+		{elide("el %[2]d, el %d", []any{1, 11, 2}), "l'%[2]d, el %d"},
+		{elide("el %-[2]d, el %d", []any{11, 2, 1}), "el %-[2]d, l'%d"},
+		{elide("el %3d", []any{1}), "el %3d"},
+		{elide("el %s, el %s, el %s", []any{"1r", "1.000", "1,5"}), "el %s, el %s, l'%s"},
+		{ca.N("stats.more_than", 1, 11), "1 més que l'11"},
+		{en.T("entry.fetched", en.Date("2026-03-01")), "Fetched 1 Mar 2026"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+	// Titles are printed as they are, wherever they sit, even beside a
+	// date on the 11th that does take an elided article.
+	for _, title := range []string{"El 11", "L'1", "El 1 de 2", "11", "el 1", "Al 11", "Del 1"} {
+		if got, want := ca.T("toast.played", title), "Has apuntat una partida de "+title; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		args := []any{title, ca.Date("2026-10-11")}
+		got := fmt.Sprintf(elide("%s, el %s", args), args...)
+		if want := title + ", l'11 d'oct. 2026"; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
