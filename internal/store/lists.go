@@ -227,7 +227,7 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 			statuses = append(statuses, "l.in_backlog = 1")
 		case slices.Contains(Statuses, st):
 			statuses = append(statuses, "(l.entry_id IN "+withPassStatus+" AND l.status = ?)")
-			statusArgs = append(statusArgs, st, st)
+			statusArgs = append(statusArgs, userID, st, st)
 		}
 	}
 	if len(statuses) > 0 {
@@ -324,10 +324,13 @@ func (s *Store) Row(ctx context.Context, userID, entryID int64) (Row, error) {
 	return row, notFound(err)
 }
 
-// withPassStatus is the entries with a live pass of a status (the
-// argument): only they can have that status, and finding them costs far
-// less than working out v_library.status.
-const withPassStatus = `(SELECT entry_id FROM passes WHERE status = ? AND deleted_at IS NULL)`
+// withPassStatus is the user's entries with a live pass of a status (the
+// arguments): only they can have that status, and finding them costs far
+// less than working out v_library.status. It reads the user's live
+// entries (which library_entries_work indexes) rather than every user's
+// passes.
+const withPassStatus = `(SELECT p.entry_id FROM passes p JOIN library_entries e ON e.id = p.entry_id
+	WHERE e.user_id = ? AND e.deleted_at IS NULL AND p.status = ? AND p.deleted_at IS NULL)`
 
 // InProgress returns what the user is in the middle of: entries whose
 // latest pass is in progress, ongoing ones last; of type typ, unless "".
@@ -335,7 +338,7 @@ func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row
 	return queryList(ctx, s.q(ctx), scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN `+withPassStatus+` AND l.status = ? AND (? = '' OR l.type = ?)
 		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l")+`, l.entry_id`,
-		userID, "in_progress", "in_progress", typ, typ)
+		userID, userID, "in_progress", "in_progress", typ, typ)
 }
 
 // HomeTypes returns the types the home screen has anything to show for
