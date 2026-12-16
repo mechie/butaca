@@ -25,6 +25,7 @@ type fakeTMDB struct {
 	fetches int
 	fresh   bool
 	cover   string // the CoverURL it sends
+	err     error  // fails every fetch, if set
 }
 
 func (f *fakeTMDB) ID() string      { return "tmdb" }
@@ -42,6 +43,9 @@ func (f *fakeTMDB) Search(context.Context, string, string) ([]provider.Candidate
 func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
 	f.fetches++
 	f.fresh = provider.IsFresh(ctx)
+	if f.err != nil {
+		return nil, f.err
+	}
 	if f.during != nil {
 		f.during()
 	}

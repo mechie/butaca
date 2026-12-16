@@ -14,6 +14,12 @@ const day = 24 * time.Hour
 // runJob queues one job, runs it and says whether it gave up.
 func runJob(t *testing.T, r *Refresher, kind, key string, payload any) (failed bool) {
 	t.Helper()
+	return jobState(t, r, kind, key, payload).Failed
+}
+
+// jobState queues one job, runs it and returns how it stands.
+func jobState(t *testing.T, r *Refresher, kind, key string, payload any) jobs.State {
+	t.Helper()
 	if err := r.Queue.Enqueue(t.Context(), kind, key, payload, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +31,7 @@ func runJob(t *testing.T, r *Refresher, kind, key string, payload any) (failed b
 	if err != nil || !ok {
 		t.Fatalf("%s %s: %v %v", kind, key, ok, err)
 	}
-	return s.Failed
+	return s
 }
 
 // seasonsKept lists, by number, whether each of a show's seasons still
