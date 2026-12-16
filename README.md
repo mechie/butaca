@@ -40,6 +40,9 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - **Updating**: providers are polled regularly for new seasons, sequels, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
   and game activity is synced daily from your Steam library.
+- **Stats**: a review of each year (what you finished by type and by month, the best of it,
+  who you watched with, how you score, time watched, pages read, your longest streak)
+  and of all time.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
@@ -56,7 +59,6 @@ See the [quickstart](docs/quickstart.md) to get up and going.
 - importing an export
 - logging while offline
 - additional providers
-- better stats
 
 ## Human-facing Documentation
 

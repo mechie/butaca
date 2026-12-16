@@ -1,0 +1,217 @@
+package store
+
+import (
+	"testing"
+	"time"
+)
+
+// timeStore holds a year of finishes, scores and page counts for user 1,
+// and one finish of user 2's that no stat of user 1's may count.
+func timeStore(t *testing.T) *Store {
+	t.Helper()
+	s := newStore(t)
+	_, err := s.DB.ExecContext(t.Context(), `
+INSERT INTO users (id, display_name, auth_subject) VALUES (1, 'Alex', 'alex@example.com'), (2, 'Robin', 'robin@example.com');
+INSERT INTO works (id, type, title, parent_id, sort_index, is_custom, metadata) VALUES
+  (1, 'movie', 'Northbound', NULL, NULL, 1, NULL),
+  (2, 'show', 'Paper Moons', NULL, NULL, 1, NULL),
+  (3, 'show', 'Season 1', 2, 1, 1, NULL),
+  (4, 'show', 'Season 2', 2, 2, 1, NULL),
+  (5, 'book', 'Salt and Static', NULL, NULL, 0, '{"books":[{"id":1,"pages":320}]}'),
+  (6, 'book', 'The Long Orbit', NULL, NULL, 0, '{"books":[{"id":2,"pages":null}]}'),
+  (7, 'book', 'A Quiet Engine', NULL, NULL, 1, NULL),
+  (8, 'board_game', 'Harbor Lights', NULL, NULL, 1, NULL),
+  (9, 'game', 'Tidebreaker', NULL, NULL, 1, NULL);
+INSERT INTO library_entries (id, user_id, work_id, score) VALUES
+  (1, 1, 1, NULL), (2, 1, 2, NULL), (5, 1, 5, NULL), (6, 1, 6, NULL), (7, 1, 7, NULL), (8, 1, 8, 9), (9, 1, 9, NULL),
+  (11, 2, 1, NULL);
+INSERT INTO passes (id, entry_id, season_work_id, status, started, finished, score) VALUES
+  -- Northbound twice in March (one item), and once more in 2025.
+  (1, 1, NULL, 'done', '2026-03-02', '2026-03-02', 6),
+  (2, 1, NULL, 'done', '2026-03-20', '2026-03-20', 8),
+  (3, 1, NULL, 'done', '2025', '2025', 4),
+  -- Two seasons, one in March, one with only the year.
+  (4, 2, 3, 'done', '2026-02', '2026-03-09', 7),
+  (5, 2, 4, 'done', '2026', '2026', 9),
+  -- Salt and Static read twice (320 pages each), once without a month.
+  (6, 5, NULL, 'done', '2026-04-01', '2026-05-30', 9),
+  (7, 5, NULL, 'done', '2026', '2026', NULL),
+  -- No page count; one that's still being read.
+  (8, 6, NULL, 'done', '2026-06', '2026-06', 5),
+  (9, 7, NULL, 'in_progress', '2026-06-15', NULL, NULL),
+  (10, 9, NULL, 'dropped', '2026-01-05', '2026-01-10', 3),
+  (11, 11, NULL, 'done', '2026-07-01', '2026-07-01', 2);
+INSERT INTO activity (entry_id, date) VALUES (1, '2026-03-17'), (2, '2026-12'), (11, '2026-07-08');
+INSERT INTO plays (entry_id, date, outcome) VALUES (8, '2026-03-25', 'competitive'), (8, '2025-12-30', 'competitive');
+`)
+	check(t, err)
+	return s
+}
+
+func TestMonths(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	m := must[MonthCounts](t)(s.Months(t.Context(), 1, 2026))
+	// March: Northbound (once, though finished twice) and season 1.
+	if m.Totals != [12]int{0, 0, 2, 0, 1, 1, 0, 0, 0, 0, 0, 0} {
+		t.Errorf("totals %v", m.Totals)
+	}
+	if got := m.Types[2]; len(got) != 2 || got[0] != (TypeCount{Type: "movie", Count: 1}) || got[1] != (TypeCount{Type: "show", Count: 1, Shows: 1}) {
+		t.Errorf("March %+v", got)
+	}
+	// Season 2 has only the year; Salt and Static's undated reread is
+	// left out, its other finish having a month.
+	if m.Undated != 1 || m.Dated() != 4 || m.Busiest() != 3 {
+		t.Errorf("undated %d, dated %d, busiest %d", m.Undated, m.Dated(), m.Busiest())
+	}
+	if q := m.Quietest(12); q != 1 {
+		t.Errorf("quietest %d", q)
+	}
+	if q := (MonthCounts{Totals: [12]int{3, 1, 0, 2}}).Quietest(2); q != 2 {
+		t.Errorf("quietest up to February %d", q)
+	}
+	empty := must[MonthCounts](t)(s.Months(t.Context(), 1, 1999))
+	if empty.Busiest() != 0 || empty.Quietest(12) != 0 || empty.Undated != 0 {
+		t.Errorf("empty year %+v", empty)
+	}
+	if o := must[MonthCounts](t)(s.Months(t.Context(), 2, 2026)); o.Dated() != 1 || o.Totals[6] != 1 {
+		t.Errorf("other user %+v", o.Totals)
+	}
+}
+
+func day(s string) time.Time {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func TestStreak(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	// Weeks with a day: Jan 5 (Tidebreaker), Mar 2, Mar 9, Mar 16 (an
+	// activity row), Mar 23 (Northbound, a play), Mar 30 (Salt and
+	// Static started Apr 1), May 25, Jun 15. Months and years don't count.
+	got := must[Streak](t)(s.Streak(t.Context(), 1, 2026))
+	want := Streak{Weeks: 5, From: day("2026-03-02"), To: day("2026-04-05"), Last: day("2026-03-30")}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	// 2025's only day is a Tuesday whose week runs into 2026: cut at the
+	// year's end.
+	got = must[Streak](t)(s.Streak(t.Context(), 1, 2025))
+	if want := (Streak{Weeks: 1, From: day("2025-12-29"), To: day("2025-12-31"), Last: day("2025-12-29")}); got != want {
+		t.Errorf("2025: got %+v, want %+v", got, want)
+	}
+	if got := must[Streak](t)(s.Streak(t.Context(), 1, 1999)); got != (Streak{}) {
+		t.Errorf("empty year %+v", got)
+	}
+	// User 2's two Wednesdays a week apart.
+	if got := must[Streak](t)(s.Streak(t.Context(), 2, 2026)); got.Weeks != 2 || !got.From.Equal(day("2026-06-29")) {
+		t.Errorf("other user %+v", got)
+	}
+}
+
+func TestStreakCutsAtNewYear(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO activity (entry_id, date) VALUES (9, '2027-01-01'), (9, '2027-01-04')`)
+	check(t, err)
+	// Thursday Jan 1 2027 is in the week of Monday Dec 28 2026.
+	got := must[Streak](t)(s.Streak(t.Context(), 1, 2027))
+	if want := (Streak{Weeks: 2, From: day("2027-01-01"), To: day("2027-01-10"), Last: day("2027-01-04")}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestScoreAverages(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 1, 2026))
+	// Board games 9 (the entry's), shows (7+9)/2, movies (6+8)/2 for the
+	// year and Northbound's latest (8) ever, books 9 and 5, games 3.
+	want := []TypeAverage{
+		{Type: "board_game", Average: 9, N: 1, AllTime: 9, AllTimeN: 1},
+		{Type: "show", Average: 8, N: 2, AllTime: 8, AllTimeN: 2},
+		{Type: "movie", Average: 7, N: 1, AllTime: 8, AllTimeN: 1},
+		{Type: "book", Average: 7, N: 2, AllTime: 7, AllTimeN: 2},
+		{Type: "game", Average: 3, N: 1, AllTime: 3, AllTimeN: 1},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	// 2025: Harbor Lights through its December play, Northbound's 2025 pass.
+	if got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 1, 2025)); len(got) != 2 || got[1].Average != 4 || got[1].AllTime != 8 {
+		t.Errorf("2025 %+v", got)
+	}
+	if got := must[[]TypeAverage](t)(s.ScoreAverages(t.Context(), 2, 2026)); len(got) != 1 || got[0].Average != 2 {
+		t.Errorf("other user %+v", got)
+	}
+}
+
+func TestPages(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	// Salt and Static twice; The Long Orbit has no count.
+	if got := must[Pages](t)(s.Pages(t.Context(), 1, 2026)); got != (Pages{Pages: 640, Counted: 2, Books: 3}) {
+		t.Errorf("2026 %+v", got)
+	}
+	if got := must[Pages](t)(s.Pages(t.Context(), 1, 0)); got != (Pages{Pages: 640, Counted: 2, Books: 3}) {
+		t.Errorf("ever %+v", got)
+	}
+	if got := must[Pages](t)(s.Pages(t.Context(), 1, 2025)); got != (Pages{}) {
+		t.Errorf("2025 %+v", got)
+	}
+	if got := must[Pages](t)(s.Pages(t.Context(), 2, 0)); got != (Pages{}) {
+		t.Errorf("other user %+v", got)
+	}
+}
+
+// Two runs as long as each other: the later one is the year's.
+func TestStreakTie(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO activity (entry_id, date) VALUES
+		(9, '2028-02-01'), (9, '2028-02-08'), (9, '2028-05-02'), (9, '2028-05-09')`)
+	check(t, err)
+	got := must[Streak](t)(s.Streak(t.Context(), 1, 2028))
+	if want := (Streak{Weeks: 2, From: day("2028-05-01"), To: day("2028-05-14"), Last: day("2028-05-08")}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// December is a month like the others.
+func TestMonthsDecember(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO passes (id, entry_id, status, started, finished) VALUES (12, 9, 'done', '2027-12-05', '2027-12-05')`)
+	check(t, err)
+	m := must[MonthCounts](t)(s.Months(t.Context(), 1, 2027))
+	if m.Totals != [12]int{11: 1} || m.Busiest() != 12 || len(m.Types[11]) != 1 || m.Types[11][0].Type != "game" {
+		t.Errorf("got %+v", m)
+	}
+}
+
+func TestBusiest(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		totals [12]int
+		want   int
+	}{
+		{[12]int{}, 0},
+		{[12]int{1, 3, 2}, 2},
+		// A tie goes to the earlier month.
+		{[12]int{0, 2, 0, 0, 0, 2, 1}, 2},
+		{[12]int{11: 4}, 12},
+	} {
+		if got := (MonthCounts{Totals: c.totals}).Busiest(); got != c.want {
+			t.Errorf("%v: got %d, want %d", c.totals, got, c.want)
+		}
+	}
+}

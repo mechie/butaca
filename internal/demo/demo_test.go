@@ -229,6 +229,19 @@ var features = []struct{ name, query string }{
 		WHERE j.value ->> 'season_number' > 0 AND j.value ->> 'air_date' = '' AND j.value ->> 'episode_count' = 0`},
 	{"an anime show whose walk is still to run", `SELECT count(*) FROM jobs j JOIN works w ON j.key = 'work:' || w.id
 		WHERE j.kind = 'anilist_walk' AND j.done_at IS NULL AND w.metadata ->> '$.anilist_chain' IS NULL`},
+	// Stats over time (internal/store/stats_time.go).
+	{"a book finished this year with a page count (pages read)", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id
+		WHERE w.type = 'book' AND p.status = 'done' AND p.finished_year = 2026 AND CAST(w.metadata ->> '$.books[0].pages' AS INTEGER) > 0`},
+	{"a book finished this year with no page count (pages read is partial)", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id
+		WHERE w.type = 'book' AND p.status = 'done' AND p.finished_year = 2026 AND w.metadata ->> '$.books[0].pages' IS NULL`},
+	{"a Hardcover book with no page count, sent as null", `SELECT count(*) FROM works
+		WHERE external_ids ->> '$.hardcover' IS NOT NULL AND json_type(metadata, '$.books[0].pages') = 'null'`},
+	{"a finish with only a year (a review's undated finishes)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND length(finished) = 4`},
+	{"a type with three items scored this year (scores by type)", `SELECT count(*) FROM (SELECT w.type FROM v_passes p JOIN works w ON w.id = p.work_id
+		WHERE p.score IS NOT NULL AND p.finished_year = 2026 GROUP BY w.type HAVING count(DISTINCT p.entry_id) >= 3)`},
+	{"days logged in weeks in a row this year (the longest streak)", `WITH d AS (SELECT DISTINCT date(x, '-6 days', 'weekday 1') AS wk FROM (
+		SELECT started AS x FROM v_passes UNION SELECT finished FROM v_passes UNION SELECT date FROM activity UNION SELECT date FROM plays)
+		WHERE length(x) = 10 AND x LIKE '2026-%') SELECT count(*) FROM d a JOIN d b ON b.wk = date(a.wk, '+7 days')`},
 	{"a cover download given up", `SELECT count(*) FROM jobs WHERE kind = 'cover' AND failed AND done_at IS NOT NULL`},
 	{"provider data months old (the menu offers a refresh)", `SELECT count(*) FROM works
 		WHERE external_ids ->> '$.tmdb' IS NOT NULL AND metadata_at < date('now', '-90 days')`},

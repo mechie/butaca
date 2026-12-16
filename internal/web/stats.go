@@ -2,8 +2,10 @@ package web
 
 import (
 	"cmp"
+	"math"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/mechie/butaca/internal/store"
 )
@@ -78,6 +80,80 @@ func spreadColumns(counts [10]int) []column {
 	return out
 }
 
+// monthColumn is one month's column in the month chart: a 300×120
+// viewBox with 12 columns of 20 on a baseline at y = 100, stacked by type
+// from the baseline up.
+type monthColumn struct {
+	Month, Total int
+	X, X2, Y     float64 // the column's left and right sides, and its top
+	Segments     []monthSegment
+}
+
+type monthSegment struct {
+	Type         string
+	Y, H, Bottom float64
+}
+
+func monthColumns(m store.MonthCounts) []monthColumn {
+	most := slices.Max(m.Totals[:])
+	out := make([]monthColumn, 12)
+	for i := range out {
+		x := 2.5 + float64(i)*25
+		c := monthColumn{Month: i + 1, Total: m.Totals[i], X: x, X2: x + 20, Y: 100}
+		for _, t := range m.Types[i] {
+			if most == 0 {
+				break
+			}
+			h := 80 * float64(t.Count) / float64(most)
+			c.Segments = append(c.Segments, monthSegment{Type: t.Type, Y: c.Y - h, H: h, Bottom: c.Y})
+			c.Y -= h
+		}
+		out[i] = c
+	}
+	return out
+}
+
+// streakView is a year's longest run of weeks as the tile shows it.
+type streakView struct {
+	Weeks        int
+	FromM, FromD int
+	ToM, ToD     int
+	Going        bool // it reaches this week or the last
+}
+
+// minStreak is the shortest run of weeks the tile shows.
+const minStreak = 2
+
+func newStreakView(st store.Streak, today time.Time) streakView {
+	if st.Weeks < minStreak {
+		return streakView{}
+	}
+	v := streakView{Weeks: st.Weeks}
+	v.FromM, v.FromD = int(st.From.Month()), st.From.Day()
+	v.ToM, v.ToD = int(st.To.Month()), st.To.Day()
+	y, m, d := today.Date()
+	monday := time.Date(y, m, d-(int(today.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
+	v.Going = st.To.Year() == today.Year() && monday.Sub(st.Last) <= 7*24*time.Hour
+	return v
+}
+
+// typeScore is a type's average score in a year beside its all-time
+// one; Bar is the average in tenths, for a bar out of 100.
+type typeScore struct {
+	store.TypeAverage
+	Bar int
+}
+
+func typeScores(avgs []store.TypeAverage) []typeScore {
+	var out []typeScore
+	for _, a := range avgs {
+		if a.N >= minRecommendScored {
+			out = append(out, typeScore{TypeAverage: a, Bar: int(math.Round(10 * a.Average))})
+		}
+	}
+	return out
+}
+
 // presentTypes lists the types that appear in any year, in order.
 func presentTypes(years []store.YearVolume) []string {
 	seen := map[string]bool{}
@@ -131,6 +207,8 @@ type statsAllData struct {
 	MinRecommendScored  int
 	Stalled             []store.StalledPass
 	StalledAll          int
+	Watched             store.Watched
+	Pages               store.Pages
 }
 
 // statsAll is Stats over all time: totals, each year by type, how
@@ -149,6 +227,17 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 	}
 	today := s.today(r).Year()
 	stalled, err := s.store.Stalled(ctx, u, today-store.StalledYears)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	watched, err := s.store.Watched(ctx, u, 0)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pages, err := s.store.Pages(ctx, u, 0)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -174,6 +263,7 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		FirstYear: firstYear, LastYear: lastYear,
 		Recommenders: recs, RecommendMax: recMax, RecommendAverages: recAverages, MinRecommendScored: minRecommendScored,
 		Stalled: stalled, StalledAll: stalledAll,
+		Watched: watched, Pages: pages,
 	})
 }
 
@@ -225,12 +315,19 @@ type statsYearData struct {
 	Spread                      []column
 	SpreadN, MinSpread          int
 	Watched                     store.Watched
+	Months                      []monthColumn
+	MonthCounts                 store.MonthCounts
+	Busiest                     int // the busiest month; 0 with nothing dated
+	Streak                      streakView
+	TypeScores                  []typeScore
+	Pages                       store.Pages
 }
 
 // statsYear is a year in review: /stats is this year's.
 func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	today := s.today(r).Year()
+	now := s.today(r)
+	today := now.Year()
 	year := today
 	if r.PathValue("year") != "" {
 		y, ok := pathYear(r)
@@ -297,6 +394,26 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	months, err := s.store.Months(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	streak, err := s.store.Streak(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	averages, err := s.store.ScoreAverages(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pages, err := s.store.Pages(ctx, u, year)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var finished, scored int
 	for _, c := range coverage {
 		finished += c.Finished
@@ -327,5 +444,7 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		Finished: finished, Scored: scored,
 		Spread: spreadColumns(spread), SpreadN: spreadN, MinSpread: minSpreadScores,
 		Watched: watched,
+		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
+		Streak: newStreakView(streak, now), TypeScores: typeScores(averages), Pages: pages,
 	})
 }
