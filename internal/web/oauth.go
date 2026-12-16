@@ -50,6 +50,15 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 		s.answered(w, r, answer)
 		return
 	}
+	if r.Method == http.MethodGet && a.Started == "" {
+		// The client's link: from now on the page knows its age.
+		seeOther(w, r, s.OAuth.StartedURL(r.URL.Path, a))
+		return
+	}
+	if s.OAuth.Expired(a) {
+		s.render(w, r, http.StatusOK, "message", "", "oauth.title", messageData{Message: "oauth.expired"})
+		return
+	}
 	if r.Method == http.MethodGet {
 		pick, err := s.OAuth.LastLifetime(r.Context(), userID(r), false, oauth.DefaultConnection)
 		if err != nil {

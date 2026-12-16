@@ -54,8 +54,11 @@ func GrantScope(write bool) string {
 
 // Lifetimes; see the table in docs/research/mcp.md.
 const (
-	CodeTTL   = 60 * time.Second
-	AccessTTL = time.Hour
+	CodeTTL = 60 * time.Second
+	// RequestTTL is how long the user has to answer the consent page,
+	// from when it was first shown.
+	RequestTTL = 10 * time.Minute
+	AccessTTL  = time.Hour
 	// A spent or expired code is kept this long, so going back to the
 	// consent page finds the request answered.
 	codeMemory = 24 * time.Hour
@@ -105,6 +108,9 @@ type Server struct {
 	logins       map[string]bool
 	now          func() time.Time
 	log          *slog.Logger
+	// startKey signs when a consent page was first shown (StartedURL); a
+	// new one each run, so a restart ends the requests under way.
+	startKey []byte
 }
 
 func New(cfg Config) (*Server, error) {
@@ -121,9 +127,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	s := &Server{
 		db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
-		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins),
+		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins), startKey: make([]byte, 32),
 		now: cfg.Now, log: cfg.Log,
 	}
+	rand.Read(s.startKey) // never fails
 	if s.now == nil {
 		s.now = time.Now
 	}

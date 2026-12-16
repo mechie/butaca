@@ -2,12 +2,17 @@ package oauth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +25,9 @@ type AuthRequest struct {
 	CodeChallenge string
 	Scope         string // as requested; the user picks what is granted
 	Resource      string
+	// Started is when the consent page was first shown, signed
+	// (StartedURL); "" on the client's own link.
+	Started string
 }
 
 type Client struct {
@@ -91,7 +99,40 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 		return fail("invalid_target", "resource must be "+s.resource)
 	}
 	a.Resource = s.resource
+	a.Started = v.Get(startedParam)
 	return a, nil
+}
+
+// startedParam is the consent page's own parameter, beside the client's:
+// when the page was first shown, as Unix seconds and a signature.
+const startedParam = "started"
+
+// StartedURL is the consent page at path for a request the client just
+// sent the user to, stamped with the time: from then on, reloading the
+// page or going back to it finds how long it has been open.
+func (s *Server) StartedURL(path string, a *AuthRequest) string {
+	q := a.Fields()
+	q.Set(startedParam, s.startStamp(a, s.now().Unix()))
+	return path + "?" + q.Encode()
+}
+
+func (s *Server) startStamp(a *AuthRequest, unix int64) string {
+	t := strconv.FormatInt(unix, 10)
+	m := hmac.New(sha256.New, s.startKey)
+	m.Write([]byte(a.Client.ID + "\n" + a.CodeChallenge + "\n" + t))
+	return t + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// Expired reports whether the user's time to answer the request is over:
+// RequestTTL since its page was first shown, or a page this run of the
+// server didn't show.
+func (s *Server) Expired(a *AuthRequest) bool {
+	t, _, _ := strings.Cut(a.Started, ".")
+	unix, err := strconv.ParseInt(t, 10, 64)
+	if err != nil || !hmac.Equal([]byte(a.Started), []byte(s.startStamp(a, unix))) {
+		return true
+	}
+	return !s.now().Before(time.Unix(unix, 0).Add(RequestTTL))
 }
 
 func (s *Server) client(ctx context.Context, id string) (Client, error) {
@@ -114,7 +155,7 @@ func (s *Server) client(ctx context.Context, id string) (Client, error) {
 
 // Fields are the request's parameters, for the consent form to post back.
 func (a *AuthRequest) Fields() url.Values {
-	return url.Values{
+	v := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {a.Client.ID},
 		"redirect_uri":          {a.RedirectURI},
@@ -124,6 +165,10 @@ func (a *AuthRequest) Fields() url.Values {
 		"scope":                 {a.Scope},
 		"resource":              {a.Resource},
 	}
+	if a.Started != "" {
+		v.Set(startedParam, a.Started)
+	}
+	return v
 }
 
 // RedirectHost is the redirect URI's host, which the consent page names.
@@ -173,7 +218,7 @@ const (
 // Answered says whether the user with this ID already answered this
 // request: a consent page gone back to, or sent again, can't answer it a
 // second time. The answer is kept as long as a spent code (codeMemory,
-// until the daily prune); nothing else ends a request.
+// until the daily prune), well past RequestTTL (Expired).
 func (s *Server) Answered(ctx context.Context, userID int64, a *AuthRequest) (Answer, error) {
 	var scope string
 	err := s.db.QueryRowContext(ctx, `SELECT scope FROM oauth_codes WHERE client_id = ? AND code_challenge = ? AND user_id = ?`,

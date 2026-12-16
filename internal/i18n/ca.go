@@ -699,6 +699,7 @@ var ca = map[string]string{
 	"oauth.allow":             "Permet",
 	"oauth.deny":              "Denega",
 	"oauth.already_allowed":   "Ja has permès aquesta connexió. La trobaràs a Configuració.",
+	"oauth.expired":           "Aquesta sol·licitud de connexió ha caducat. Torna a connectar des del teu assistent.",
 	"oauth.already_denied":    "Has denegat aquesta connexió. Si al final la vols, torna a connectar des del teu assistent.",
 	"oauth.bad_request":       "Aquesta sol·licitud de connexió no és vàlida: el client no està registrat aquí, o l'enllaç s'ha modificat. Torna a connectar des del teu assistent.",
 	"oauth.settings":          "Connexions d'assistents",

@@ -34,12 +34,25 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		VALUES ('c1', 'Claude', '["https://claude.ai/api/mcp/auth_callback"]', '2026-10-24T11:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
-	q := url.Values{
-		"response_type": {"code"}, "client_id": {"c1"}, "redirect_uri": {"https://claude.ai/api/mcp/auth_callback"},
-		"code_challenge": {strings.Repeat("a", 43)}, "code_challenge_method": {"S256"}, "state": {"s"},
+	link := func(challenge byte) url.Values {
+		return url.Values{
+			"response_type": {"code"}, "client_id": {"c1"}, "redirect_uri": {"https://claude.ai/api/mcp/auth_callback"},
+			"code_challenge": {strings.Repeat(string(challenge), 43)}, "code_challenge_method": {"S256"}, "state": {"s"},
+		}
 	}
-	page := c.get("/oauth/authorize?" + q.Encode())
-	contains(t, "consent", page, "Claude wants to use your Butaca library", `name="access" value="read" checked`, `name="code_challenge" value="aaaa`, `value="allow"`,
+	// The client's link comes back stamped with when it was opened, which
+	// the form posts back.
+	open := func(challenge byte) (string, url.Values) {
+		t.Helper()
+		w := c.req(http.MethodGet, "/oauth/authorize?"+link(challenge).Encode(), nil)
+		u, err := url.Parse(w.Header().Get("Location"))
+		if w.Code != http.StatusSeeOther || err != nil || u.Path != "/oauth/authorize" || u.Query().Get("started") == "" {
+			t.Fatalf("the client's link: %d %s", w.Code, w.Header().Get("Location"))
+		}
+		return c.get(u.RequestURI()), u.Query()
+	}
+	page, q := open('a')
+	contains(t, "consent", page, `name="started" value="`, "Claude wants to use your Butaca library", `name="access" value="read" checked`, `name="code_challenge" value="aaaa`, `value="allow"`,
 		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
 	// Allowing records a code; the grant itself appears in Settings once
@@ -63,11 +76,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	}
 	// Denying is an answer too: the page gone back to says so, and a copy
 	// of it can't allow after all.
-	denied := url.Values{}
-	for k, v := range get {
-		denied[k] = v
-	}
-	denied.Set("code_challenge", strings.Repeat("d", 43))
+	_, denied := open('d')
 	deny, allow := url.Values{"decision": {"deny"}}, url.Values{"decision": {"allow"}}
 	for k, v := range denied {
 		deny[k], allow[k] = v, v
@@ -84,7 +93,14 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 	ca := *c
 	ca.lang = "ca"
 	contains(t, "consent gone back to after denying, in Catalan", ca.get("/oauth/authorize?"+denied.Encode()), "Has denegat aquesta connexió.")
-	// A request someone else with the link answered isn't this user's.
+	// A page whose time to answer is over, or was never stamped, says so.
+	forged := link('e')
+	forged.Set("started", "1.x")
+	contains(t, "expired", c.get("/oauth/authorize?"+forged.Encode()), "This connection request has expired.")
+	contains(t, "expired, in Catalan", ca.get("/oauth/authorize?"+forged.Encode()), "Aquesta sol·licitud de connexió ha caducat.")
+	// A request someone else with the link answered first isn't this
+	// user's.
+	_, taken := open('r')
 	if _, err := d.Exec(`INSERT INTO users (display_name, auth_subject) VALUES ('Robin', 'robin@example.com')`); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +109,10 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		FROM users WHERE auth_subject = 'robin@example.com'`, strings.Repeat("r", 43)); err != nil {
 		t.Fatal(err)
 	}
-	allow.Set("code_challenge", strings.Repeat("r", 43))
+	allow = url.Values{"decision": {"allow"}}
+	for k, v := range taken {
+		allow[k] = v
+	}
 	if w := c.req(http.MethodPost, "/oauth/authorize", allow); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "This connection request isn") {
 		t.Errorf("allowing what another user answered: %d %s", w.Code, w.Header().Get("Location"))
 	}
