@@ -257,3 +257,26 @@ func TestRefusedMessage(t *testing.T) {
 		}
 	}
 }
+
+// Only the import page turns a form over its limit into its own page: a
+// broken form there, or an image form too large, is a bad request.
+func TestImportBadForms(t *testing.T) {
+	t.Parallel()
+	robin := newClient(t).as(robin)
+	send := func(path, body string) int {
+		r := httptest.NewRequest(http.MethodPost, "https://butaca.example.ts.net"+path, strings.NewReader(body))
+		r.Header.Set(loginHeader, robin.login)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+		w := httptest.NewRecorder()
+		robin.h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := send(importPath, "not a form"); code != http.StatusBadRequest {
+		t.Errorf("a broken import form: %d", code)
+	}
+	big := "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\n\r\n" + strings.Repeat("a", maxUpload) + "\r\n--x--\r\n"
+	if code := send("/people/new", big); code != http.StatusBadRequest {
+		t.Errorf("an image form too large: %d", code)
+	}
+}
