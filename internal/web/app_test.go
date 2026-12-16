@@ -43,7 +43,7 @@ func testNow() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 // change the rest of its Config.
 func newApp(t *testing.T, d *sql.DB, opts ...func(*Config)) *client {
 	t.Helper()
-	cfg := Config{DB: d, IDs: testIDs(t, d), AllowedLogins: []string{alex, robin}, Version: "test", Now: testNow,
+	cfg := Config{DB: d, Changes: dbtest.Changes(t, d), IDs: testIDs(t, d), AllowedLogins: []string{alex, robin}, Version: "test", Now: testNow,
 		Log: slog.New(slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 	for _, o := range opts {
 		o(&cfg)
