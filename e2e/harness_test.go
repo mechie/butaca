@@ -430,8 +430,10 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 		if _, err := cdp.Call(ctx, tg, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: c.browserTZ}); err != nil {
 			return err
 		}
-		_, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS})
-		return err
+		if _, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS}); err != nil {
+			return err
+		}
+		return reportViolations(ctx, tg)
 	}))
 	if err != nil {
 		t.Fatalf("setting up the tab: %v", err)
@@ -441,8 +443,41 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	return s
 }
 
+// violationWorld is where the tab listens for CSP violations, Trusted
+// Types' included: a world of its own, so pages can't see or call it.
+const violationWorld = "e2e-csp"
+
+// violationScript reports each violation on every page the tab opens.
+// Chrome also logs one as an error (watch's logs), but in words that
+// change between versions, and a Trusted Types refusal a script catches
+// logs nothing else; the event names the directive and the line. A page
+// written in place (app.js's post) drops the listener with its own, and
+// keeps the log.
+const violationScript = `document.addEventListener("securitypolicyviolation", e => cspViolation(JSON.stringify({
+	directive: e.effectiveDirective, blocked: e.blockedURI, at: e.sourceFile + ":" + e.lineNumber, sample: e.sample,
+})), true)`
+
+func reportViolations(ctx context.Context, tg *chromedp.Target) error {
+	if _, err := cdp.Call(ctx, tg, runtime.AddBinding, runtime.AddBindingParams{Name: "cspViolation", ExecutionContextName: violationWorld}); err != nil {
+		return err
+	}
+	_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: violationScript, WorldName: violationWorld})
+	return err
+}
+
 // watch records what a healthy page never produces.
 func (s *session) watch() {
+	violations := chromedp.Events(s.ctx, runtime.BindingCalled)
+	go func() {
+		for ev, err := range violations {
+			if err != nil {
+				return
+			}
+			if ev.Name == "cspViolation" {
+				s.problem("CSP violation: %s", ev.Payload)
+			}
+		}
+	}()
 	exceptions := chromedp.Events(s.ctx, runtime.ExceptionThrown)
 	console := chromedp.Events(s.ctx, runtime.ConsoleAPICalled)
 	logs := chromedp.Events(s.ctx, cdplog.EntryAdded)

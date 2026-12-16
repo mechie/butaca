@@ -2,8 +2,10 @@
 // Image fields and their framer (app.js has what the scripts share).
 (function () {
   var B = window.butaca;
-  var root = B.root, each = B.each, icon = B.icon, paths = B.paths;
-  var lens = '<circle cx="11" cy="11" r="6.5"/>';
+  var root = B.root, each = B.each, el = B.el, icon = B.icon, paths = B.paths;
+  var lens = function () {
+    return B.svg("circle", { cx: "11", cy: "11", r: "6.5" });
+  };
   // An image field (a cover, a photo: images.go) frames what's picked
   // and shows it in place before Save. A photo is always framed, in a
   // circle; a cover only when it isn't about 2:3 already. The framing
@@ -19,7 +21,8 @@
     var remove = field.querySelector("input[name=image_remove]");
     var menu = field.querySelector("details");
     var now = field.querySelector(".image-now");
-    var shown = now.innerHTML;
+    // What the field showed, put back when a pick is undone.
+    var shown = Array.prototype.slice.call(now.childNodes);
     var note = document.createElement("p");
     note.className = "image-note";
     note.setAttribute("role", "status");
@@ -45,7 +48,7 @@
       input.value = "";
       frameInput.value = "";
       if (remove) remove.checked = false;
-      now.innerHTML = shown;
+      now.replaceChildren.apply(now, shown);
       field.classList.remove("removing");
       say("");
     }
@@ -56,7 +59,7 @@
         field.picked = null;
         input.value = "";
         frameInput.value = "";
-        now.innerHTML = shown;
+        now.replaceChildren.apply(now, shown);
         field.classList.add("removing");
         say(field.dataset.removed, false, restore);
       });
@@ -109,8 +112,7 @@
       c.width = 192;
       c.height = shape === "circle" ? 192 : 288;
       c.getContext("2d").drawImage(img, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-      now.innerHTML = "";
-      now.appendChild(c);
+      now.replaceChildren(c);
     }
   }
 
@@ -135,14 +137,17 @@
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", d.title);
-      box.innerHTML = '<span class="grab"></span><button type="button" class="close">' + icon(paths.close) + '</button>' +
-        '<div class="sheet-body"><h2></h2><canvas tabindex="0"></canvas><div class="zoom">' +
-        '<button type="button" data-z="-1">' + icon("M8 11h6M16 16l4 4", lens) + '</button>' +
-        '<input type="range" min="1" max="4" step="0.01" value="1">' +
-        '<button type="button" data-z="1">' + icon("M8 11h6M11 8v6M16 16l4 4", lens) + '</button></div></div>' +
-        '<div class="panel-foot"><button type="button" class="link alt"></button><button type="button" class="primary"></button></div>';
-      var close = box.querySelector(".close"), canvas = box.querySelector("canvas"), range = box.querySelector("input");
-      var alt = box.querySelector(".alt"), done = box.querySelector(".primary");
+      var close = el("button", { type: "button", "class": "close" }, [icon(paths.close)]);
+      var canvas = el("canvas", { tabindex: "0" });
+      var range = el("input", { type: "range", min: "1", max: "4", step: "0.01", value: "1" });
+      var alt = el("button", { type: "button", "class": "link alt" }), done = el("button", { type: "button", "class": "primary" });
+      box.append(el("span", { "class": "grab" }), close,
+        el("div", { "class": "sheet-body" }, [el("h2"), canvas, el("div", { "class": "zoom" }, [
+          el("button", { type: "button", "data-z": "-1" }, [icon("M8 11h6M16 16l4 4", lens())]),
+          range,
+          el("button", { type: "button", "data-z": "1" }, [icon("M8 11h6M11 8v6M16 16l4 4", lens())]),
+        ])]),
+        el("div", { "class": "panel-foot" }, [alt, done]));
       done.dataset.hook = "frame-done";
       close.setAttribute("aria-label", document.body.dataset.close || "Close");
       box.querySelector("h2").textContent = d.title;

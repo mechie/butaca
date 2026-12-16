@@ -12,12 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/serviceworker"
 	"github.com/chromedp/chromedp"
 )
@@ -68,7 +70,49 @@ func browser(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	ctx, cancel := chromedp.NewContext(actx)
 	t.Cleanup(cancel)
+	reportViolations(t, ctx)
 	return ctx
+}
+
+// reportViolations fails the test on any CSP violation, Trusted Types'
+// included, on the pages the app's worker draws (they carry the app's
+// policy) and on the site's own: as the e2e harness does, from a world
+// of its own that pages can't see.
+func reportViolations(t *testing.T, ctx context.Context) {
+	t.Helper()
+	const world = "site-csp"
+	run(t, ctx, "listen for CSP violations", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, tg, runtime.AddBinding, runtime.AddBindingParams{Name: "cspViolation", ExecutionContextName: world}); err != nil {
+			return err
+		}
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{WorldName: world,
+			Source: `document.addEventListener("securitypolicyviolation", e => cspViolation(e.effectiveDirective + " " + e.sourceFile + ":" + e.lineNumber + " " + e.sample), true)`})
+		return err
+	}))
+	var (
+		mu   sync.Mutex
+		seen []string
+	)
+	events := chromedp.Events(ctx, runtime.BindingCalled)
+	go func() {
+		for ev, err := range events {
+			if err != nil {
+				return
+			}
+			if ev.Name == "cspViolation" {
+				mu.Lock()
+				seen = append(seen, ev.Payload)
+				mu.Unlock()
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, v := range seen {
+			t.Errorf("CSP violation: %s", v)
+		}
+	})
 }
 
 func run[T any](t *testing.T, ctx context.Context, what string, a chromedp.Action[T]) T {
