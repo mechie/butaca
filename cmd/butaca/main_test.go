@@ -66,6 +66,10 @@ func TestLoadConfig(t *testing.T) {
 	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 48*time.Hour || c.HealthMinFree != 1<<30 {
 		t.Errorf("health 48h, 1024 MB: %v %d %v", c.HealthBackupAge, c.HealthMinFree, err)
 	}
+	env["BUTACA_HEALTH_BACKUP_HOURS"] = "8760"
+	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 8760*time.Hour {
+		t.Errorf("health a year: %v %v", c.HealthBackupAge, err)
+	}
 	env["BUTACA_HEALTH_BACKUP_HOURS"], env["BUTACA_HEALTH_MIN_FREE_MB"] = "0", "0"
 	if c, err := loadConfig(func(k string) string { return env[k] }); err != nil || c.HealthBackupAge != 0 || c.HealthMinFree != 0 {
 		t.Errorf("health checks off: %v %d %v", c.HealthBackupAge, c.HealthMinFree, err)
@@ -89,6 +93,21 @@ func TestLoadConfig(t *testing.T) {
 			return ""
 		}); err == nil {
 			t.Errorf("%s=%s accepted", k, v)
+		}
+	}
+}
+
+func TestLoadConfigHealthBackupHoursCap(t *testing.T) {
+	// Past a year, hours overflow a Duration toward negative, which would
+	// turn the check off without a word.
+	for _, v := range []string{"8761", "9999999999999"} {
+		if _, err := loadConfig(func(k string) string {
+			if k == "BUTACA_HEALTH_BACKUP_HOURS" {
+				return v
+			}
+			return ""
+		}); err == nil {
+			t.Errorf("BUTACA_HEALTH_BACKUP_HOURS=%s accepted", v)
 		}
 	}
 }

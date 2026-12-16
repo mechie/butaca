@@ -71,8 +71,10 @@ runner that stopped passing (`internal/health`, `docs/self-hosting.md`).
 - **Failed jobs don't count**: a provider's 404 gives up a job for good,
   and the work's page shows it. A runner that hasn't finished a pass in
   an hour does.
-- **A process's start stands in for the first snapshot and pass**, so a
-  new install or a restart doesn't fail while the startup snapshot runs.
+- **Backups pass for an hour after a start**, while the startup snapshot
+  runs, then go by the newest snapshot's real age: counting the start as
+  a snapshot let a restart hide one days old. For the job runner the
+  start does stand in for its first pass.
 
 ## Data and storage
 

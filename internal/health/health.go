@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,8 +28,8 @@ type Check struct {
 // DefaultTTL is how long a Checker keeps its result.
 const DefaultTTL = 30 * time.Second
 
-// A Checker runs its checks at most once per TTL and logs each one that
-// starts or stops failing.
+// A Checker runs its checks at most once per TTL, one run at a time,
+// and logs each check that starts or stops failing.
 type Checker struct {
 	Checks []Check
 	TTL    time.Duration // 0: DefaultTTL
@@ -36,30 +37,63 @@ type Checker struct {
 	Now    func() time.Time // time.Now if nil
 
 	mu      sync.Mutex
-	at      time.Time // when failing was found; zero: never
-	failing []string
-	failed  map[string]bool
+	at      time.Time       // when the last run started; zero: none finished
+	failing []string        // the last run's
+	running chan struct{}   // closed when the run in flight ends; nil: none
+	current string          // the check the run in flight is on
+	failed  map[string]bool // the run's own: one at a time
 }
 
 // Failing returns the names of the failing checks, in order, from a
-// result at most TTL old. Callers wait for one run at a time.
+// result at most TTL old, starting a run if none is in flight. If ctx
+// ends first (a check hangs on a stalled mount, say), it returns the last
+// result and the check the run is stuck on: that one counts as failing.
 func (c *Checker) Failing(ctx context.Context) []string {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	now := c.now()
 	ttl := c.TTL
 	if ttl == 0 {
 		ttl = DefaultTTL
 	}
-	if !c.at.IsZero() && now.Sub(c.at) < ttl {
-		return c.failing
+	if c.running == nil {
+		if !c.at.IsZero() && now.Sub(c.at) < ttl {
+			defer c.mu.Unlock()
+			return slices.Clone(c.failing)
+		}
+		c.running = make(chan struct{})
+		go c.run(now, c.running) // #nosec G118 -- the run outlives the caller on purpose: one run in flight, which later callers wait on
 	}
+	done := c.running
+	c.mu.Unlock()
+
+	select {
+	case <-done:
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return slices.Clone(c.failing)
+	case <-ctx.Done():
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	failing := slices.Clone(c.failing)
+	if c.current != "" && !slices.Contains(failing, c.current) {
+		failing = append(failing, c.current)
+	}
+	return failing
+}
+
+// run runs every check. Checks take no deadline: a hung one holds up
+// only this run, which callers stop waiting for.
+func (c *Checker) run(now time.Time, done chan struct{}) {
 	if c.failed == nil {
 		c.failed = map[string]bool{}
 	}
 	var failing []string
 	for _, ch := range c.Checks {
-		err := ch.Run(ctx, now)
+		c.mu.Lock()
+		c.current = ch.Name
+		c.mu.Unlock()
+		err := ch.Run(context.Background(), now)
 		switch {
 		case err != nil && !c.failed[ch.Name]:
 			c.Log.Error("health: check failing", "check", ch.Name, "err", err)
@@ -71,8 +105,10 @@ func (c *Checker) Failing(ctx context.Context) []string {
 			failing = append(failing, ch.Name)
 		}
 	}
-	c.at, c.failing = now, failing
-	return failing
+	c.mu.Lock()
+	c.at, c.failing, c.running, c.current = now, failing, nil, ""
+	c.mu.Unlock()
+	close(done)
 }
 
 func (c *Checker) now() time.Time {
@@ -82,33 +118,28 @@ func (c *Checker) now() time.Time {
 	return time.Now()
 }
 
-// since is how long ago t was, counting from started if t is earlier:
-// until a process has run for a check's limit, its start stands in for
-// the first snapshot or pass, which may still be under way.
-func since(now, t, started time.Time) time.Duration {
-	if t.Before(started) {
-		t = started
-	}
-	return now.Sub(t)
-}
+// BackupGrace is how long after the process starts Backups passes
+// whatever the folder holds: the startup snapshot, taken when the newest
+// is over a day old, may still be under way.
+const BackupGrace = time.Hour
 
 // Backups fails when the newest snapshot in dir is older than maxAge, or
-// dir can't be read. The snapshot job only logs its failures, so this is
-// where a backup folder that went missing or read-only shows.
+// there is none, or dir can't be read, once the process has run for
+// BackupGrace. The snapshot job only logs its failures, so this is where
+// a backup folder that went missing or read-only shows.
 func Backups(dir string, maxAge time.Duration, started time.Time) Check {
 	return Check{Name: "backups", Run: func(_ context.Context, now time.Time) error {
+		if now.Sub(started) < BackupGrace {
+			return nil
+		}
 		snaps, err := db.ListSnapshots(dir, now.Location())
 		if err != nil {
 			return err
 		}
-		var newest time.Time
-		if len(snaps) > 0 {
-			newest = snaps[0].Taken
+		if len(snaps) == 0 {
+			return fmt.Errorf("no snapshot in %s", dir)
 		}
-		if age := since(now, newest, started); age > maxAge {
-			if newest.IsZero() {
-				return fmt.Errorf("no snapshot in %s after %s", dir, age.Round(time.Minute))
-			}
+		if age := now.Sub(snaps[0].Taken); age > maxAge {
 			return fmt.Errorf("newest snapshot, %s, is %s old", snaps[0].Path, age.Round(time.Minute))
 		}
 		return nil
@@ -151,10 +182,15 @@ func Disk(dbPath string, minFree uint64, dirs ...string) Check {
 
 // Jobs fails when the job runner hasn't finished a pass (a job, or a
 // look for due ones) for longer than limit: it is stuck in a job or no
-// longer running. last is the runner's LastPass.
+// longer running. last is the runner's LastPass; until its first, the
+// process's start stands in.
 func Jobs(last func() time.Time, limit time.Duration, started time.Time) Check {
 	return Check{Name: "jobs", Run: func(_ context.Context, now time.Time) error {
-		if age := since(now, last(), started); age > limit {
+		t := last()
+		if t.Before(started) {
+			t = started
+		}
+		if age := now.Sub(t); age > limit {
 			return fmt.Errorf("the job runner's last pass was %s ago", age.Round(time.Minute))
 		}
 		return nil

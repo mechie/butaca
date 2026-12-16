@@ -156,8 +156,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 		}
 	}
 	hours, err := strconv.Atoi(get("BUTACA_HEALTH_BACKUP_HOURS", "36"))
-	if err != nil || hours < 0 {
-		return c, fmt.Errorf("BUTACA_HEALTH_BACKUP_HOURS: want a number of hours, 0 to not check")
+	if err != nil || hours < 0 || hours > 8760 {
+		return c, fmt.Errorf("BUTACA_HEALTH_BACKUP_HOURS: want a number of hours up to 8760 (a year), 0 to not check")
 	}
 	c.HealthBackupAge = time.Duration(hours) * time.Hour
 	mb, err := strconv.ParseUint(get("BUTACA_HEALTH_MIN_FREE_MB", "256"), 10, 32)

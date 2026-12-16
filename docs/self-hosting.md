@@ -187,19 +187,25 @@ the container unhealthy when any of these is true:
 - **database:** the database doesn't answer.
 - **backups:** the newest snapshot is older than
   `BUTACA_HEALTH_BACKUP_HOURS` (36 by default: one missed night shows the
-  next afternoon), or the backup folder can't be read. A new install, or
-  one just started, gets that long from its start to write one.
+  next afternoon; at most 8760), there is none, or the backup folder
+  can't be read. For an hour after Butaca starts this check passes, so
+  the startup snapshot has time to finish; after that a restart doesn't
+  hide an old snapshot.
 - **disk:** the data or backup folder's disk has less free than
   `BUTACA_HEALTH_MIN_FREE_MB`, or than twice the database: room for a
-  snapshot and for SQLite's write-ahead log.
+  snapshot and for SQLite's write-ahead log. The covers mirrored into
+  the backup folder aren't counted in that.
 - **jobs:** the job runner hasn't finished a job, or a look for one, in
-  an hour: it's stuck in a job or stopped.
+  an hour: it's stuck in a job or stopped. A long wait on a provider's
+  rate limit or retry-after inside one job can trip it too, and it
+  clears once the job ends.
 
 `/healthz` answers `ok`, or 503 and the names of what fails
 (`unhealthy: backups, disk`); anyone on the tailnet can call it, so the
 reasons, with paths and sizes, go to the log, once when a check starts
 failing and once when it passes again. The other checks are looked at
-at most every 30 seconds. `docker ps` shows the state, and `docker
+at most every 30 seconds, one look at a time; a check that hangs (a
+stalled network mount, say) counts as failing until it returns. `docker ps` shows the state, and `docker
 inspect --format '{{json .State.Health}}' butaca` shows which checks fail.
 
 Docker doesn't restart an unhealthy container, and a restart wouldn't

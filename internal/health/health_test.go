@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,6 +93,80 @@ func TestCheckerCachesAndLogsChanges(t *testing.T) {
 	failing("disk")
 }
 
+// A check that hangs holds up only its own run: callers give up when
+// their context ends, get the last result plus the hung check, and don't
+// start another run behind it.
+func TestCheckerHungCheck(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	var runs atomic.Int32
+	c := &Checker{
+		Log: slog.New(slog.DiscardHandler),
+		Now: func() time.Time { return t0 },
+		Checks: []Check{
+			{Name: "disk", Run: func(context.Context, time.Time) error { return errors.New("full") }},
+			{Name: "backups", Run: func(context.Context, time.Time) error {
+				runs.Add(1)
+				<-release
+				return nil
+			}},
+		},
+	}
+	var wg sync.WaitGroup
+	results := make([][]string, 4)
+	for i := range results {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			results[i] = c.Failing(ctx)
+		})
+	}
+	wg.Wait()
+	for i, got := range results {
+		if !slices.Equal(got, []string{"backups"}) {
+			t.Errorf("caller %d while hung: %q", i, got)
+		}
+	}
+	if n := runs.Load(); n != 1 {
+		t.Errorf("%d runs in flight", n)
+	}
+	close(release)
+	if got := c.Failing(t.Context()); !slices.Equal(got, []string{"disk"}) {
+		t.Errorf("once it ends: %q", got)
+	}
+	if n := runs.Load(); n != 1 {
+		t.Errorf("ran again within the TTL: %d runs", n)
+	}
+}
+
+// A check that failed last time and hangs this time is named once.
+func TestCheckerHungCheckThatFailed(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	defer close(release)
+	var calls atomic.Int32
+	now := t0
+	c := &Checker{
+		Log: slog.New(slog.DiscardHandler),
+		Now: func() time.Time { return now },
+		Checks: []Check{{Name: "backups", Run: func(context.Context, time.Time) error {
+			if calls.Add(1) > 1 {
+				<-release
+			}
+			return errors.New("stale")
+		}}},
+	}
+	if got := c.Failing(t.Context()); !slices.Equal(got, []string{"backups"}) {
+		t.Fatalf("first: %q", got)
+	}
+	now = now.Add(DefaultTTL)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if got := c.Failing(ctx); !slices.Equal(got, []string{"backups"}) {
+		t.Errorf("hung: %q", got)
+	}
+}
+
 func snapshotAt(t *testing.T, dir string, at time.Time) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, db.SnapshotName(at)), nil, 0o600); err != nil {
@@ -103,24 +179,27 @@ func run(ch Check, now time.Time) error { return ch.Run(context.Background(), no
 func TestBackups(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	started := t0
-	ch := Backups(dir, 36*time.Hour, started)
+	ch := Backups(dir, 36*time.Hour, t0)
 	if ch.Name != "backups" {
 		t.Errorf("name %q", ch.Name)
 	}
-	// No snapshot yet: the process's start stands in for one.
-	if err := run(ch, t0.Add(36*time.Hour)); err != nil {
-		t.Errorf("new install within 36h: %v", err)
+	// For an hour after the start, the startup snapshot may be writing.
+	if err := run(ch, t0.Add(BackupGrace-time.Nanosecond)); err != nil {
+		t.Errorf("new install within the grace: %v", err)
 	}
-	if err := run(ch, t0.Add(36*time.Hour+time.Second)); err == nil || !strings.Contains(err.Error(), "no snapshot") {
-		t.Errorf("no snapshot after 36h: %v", err)
+	if err := run(ch, t0.Add(BackupGrace)); err == nil || !strings.Contains(err.Error(), "no snapshot") {
+		t.Errorf("no snapshot after the grace: %v", err)
 	}
 
-	// An old snapshot doesn't count against a process that just started.
+	// Restarted 2h ago over a 10-day-old snapshot: the restart doesn't
+	// make it new.
 	snapshotAt(t, dir, t0.Add(-10*24*time.Hour))
 	os.WriteFile(filepath.Join(dir, "notes.txt"), nil, 0o600)
-	if err := run(ch, t0.Add(time.Hour)); err != nil {
-		t.Errorf("fresh start: %v", err)
+	if err := run(ch, t0.Add(30*time.Minute)); err != nil {
+		t.Errorf("old snapshot, within the grace: %v", err)
+	}
+	if err := run(ch, t0.Add(2*time.Hour)); err == nil || !strings.Contains(err.Error(), "is 242h0m0s old") {
+		t.Errorf("old snapshot, restarted 2h ago: %v", err)
 	}
 
 	snapshotAt(t, dir, t0.Add(48*time.Hour))
@@ -136,7 +215,8 @@ func TestBackups(t *testing.T) {
 		t.Errorf("snapshot in the future: %v", err)
 	}
 
-	if err := run(Backups(filepath.Join(dir, "missing"), 36*time.Hour, t0), t0); err == nil {
+	missing := Backups(filepath.Join(dir, "missing"), 36*time.Hour, t0)
+	if err := run(missing, t0.Add(BackupGrace)); err == nil {
 		t.Error("a backup folder that's gone passes")
 	}
 }
@@ -150,12 +230,12 @@ func TestBackupsReadsNamesInLocalTime(t *testing.T) {
 	dir := t.TempDir()
 	taken := time.Date(2026, 12, 16, 3, 30, 0, 0, madrid)
 	snapshotAt(t, dir, taken)
-	ch := Backups(dir, time.Hour, taken)
-	if err := run(ch, taken.Add(time.Hour)); err != nil {
-		t.Errorf("an hour after, in Madrid: %v", err)
+	ch := Backups(dir, 2*time.Hour, taken.Add(-BackupGrace))
+	if err := run(ch, taken.Add(2*time.Hour)); err != nil {
+		t.Errorf("2h after, in Madrid: %v", err)
 	}
-	if err := run(ch, taken.Add(time.Hour+time.Second)); err == nil {
-		t.Error("an hour and a second after, in Madrid: passed")
+	if err := run(ch, taken.Add(2*time.Hour+time.Second)); err == nil {
+		t.Error("2h and a second after, in Madrid: passed")
 	}
 }
 
