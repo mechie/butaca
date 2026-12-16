@@ -172,4 +172,7 @@ func TestLinksAfterAdd(t *testing.T) {
 	if want := now.Add(linksAfterAdd).Format("2006-01-02T15:04:05Z"); at != want {
 		t.Errorf("runs at %s, want %s", at, want)
 	}
+	if now := now.UTC().Format(tsFormat); at <= now {
+		t.Errorf("runs at %s, not after the add at %s", at, now)
+	}
 }
