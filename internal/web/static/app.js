@@ -14,6 +14,7 @@
 //                      (set here on the heading's back link of one)
 //   data-gone="/path"  POST form deleting that page: Back skips it too     confirm
 //   data-native        POST form the browser sends itself (leaves the app) consent
+//                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
 //   data-back          an item's back link: the last list this tab showed  entry
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
@@ -170,7 +171,14 @@
       return;
     }
     root.classList.add("loading");
-    if (form.method === "post" && form.dataset.native === undefined && window.fetch) {
+    if (form.method === "post" && form.dataset.native !== undefined) {
+      // It leaves the app having changed something (a consent page is
+      // answered): the copy of this page the browser keeps for Back is
+      // out of date, so pageshow draws it again.
+      try {
+        sessionStorage.setItem("changed", String(Date.now()));
+      } catch (e) {}
+    } else if (form.method === "post" && window.fetch) {
       ev.preventDefault();
       post(form, ev.submitter);
     }

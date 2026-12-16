@@ -105,6 +105,20 @@ func TestRemoteMCPConnection(t *testing.T) {
 	if n := s.count(`button[name=decision]`); n != 0 {
 		t.Errorf("the consent page gone back to after denying still asks (%d buttons)", n)
 	}
+	// A browser that keeps the page for Back (this headless Chrome
+	// doesn't) brings it back as it was left, buttons and all. Sending
+	// the form marks the tab, so the kept page draws itself again: here
+	// the form is held back and the return from Back played.
+	s.open("/oauth/authorize?" + authorize(strings.Repeat("e2e-kept-", 5)).Encode())
+	step(s, "keep the page", chromedp.Evaluate[bool](`window.kept = true;
+		addEventListener("submit", function (ev) { ev.preventDefault(); });
+		true`))
+	s.tap(`button[name=decision][value=deny]`)
+	step(s, "come back to the kept page", chromedp.Evaluate[bool](`dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}))`))
+	s.eventually("the kept page drawn again", func(ctx context.Context) bool {
+		kept, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`window.kept === true`))
+		return err == nil && !kept
+	})
 
 	verifier := strings.Repeat("e2e-verifier-", 4)
 	q := authorize(verifier)
