@@ -217,3 +217,186 @@ func wellFormed(out string) string {
 	}
 	return ""
 }
+
+func TestListItem(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		kind  byte
+		start int
+		rest  string
+	}{
+		{"- x", 'u', 0, "x"},
+		{"*\tx", 'u', 0, "x"},
+		{"-  \t x", 'u', 0, "x"},
+		{"- ", 0, 0, ""},
+		{"-", 0, 0, ""},
+		{"1. x", 'o', 1, "x"},
+		{"1) x", 'o', 1, "x"},
+		{"12.\tx", 'o', 12, "x"},
+		{"1. ", 0, 0, ""},
+		{"1.", 0, 0, ""},
+		{"1.x", 0, 0, ""},
+		{"1- x", 0, 0, ""},
+		{"x. y", 0, 0, ""},
+		{". y", 0, 0, ""},
+		{"0. x", 'o', 0, "x"},
+		{"9. x", 'o', 9, "x"},
+		{"123456789. x", 'o', 123456789, "x"},
+		{"1234567890. x", 0, 0, ""},
+		{"/. x", 0, 0, ""},
+		{":. x", 0, 0, ""},
+	} {
+		kind, start, rest, ok := listItem(c.in)
+		if kind != c.kind || start != c.start || rest != c.rest || ok != (c.kind != 0) {
+			t.Errorf("listItem(%q) = %q, %d, %q, %v", c.in, kind, start, rest, ok)
+		}
+	}
+}
+
+func TestWordByte(t *testing.T) {
+	in := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for i := range 256 {
+		c := byte(i)
+		want := c >= 0x80 || strings.IndexByte(in, c) >= 0
+		if got := wordByte(c); got != want {
+			t.Errorf("wordByte(%q) = %v", c, got)
+		}
+	}
+}
+
+func TestBareURL(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		start bool
+		end   int
+	}{
+		{"http://a", true, 8},
+		{"https://a", true, 9},
+		{"HtTpS://a", true, 9},
+		{"http://", false, 7},
+		{"https://", false, 8},
+		{"http:/", false, 6},
+		{"https://a.b/c.", true, 13},
+		{"https://a.b/c?!", true, 13},
+		{"https://a.b/c,;:'\"*_~|", true, 13},
+		{"https://a.b/c) x", true, 13},
+		{"https://a.b/(c)) x", true, 15},
+		{"https://a.b/(c))) x", true, 15},
+		{"https://a.b/c)>", true, 13},
+		{"https://a.b/c\td", true, 13},
+		{"https://a.b/c\nd", true, 13},
+		{"https://a.b/c<d", true, 13},
+		{"https://a.b/c", true, 13},
+		{"http://...", true, 7},
+	} {
+		if got := bareURLStart(c.in); got != c.start {
+			t.Errorf("bareURLStart(%q) = %v", c.in, got)
+		}
+		if !c.start {
+			continue
+		}
+		if got := bareURLEnd(c.in); got != c.end {
+			t.Errorf("bareURLEnd(%q) = %d, want %d", c.in, got, c.end)
+		}
+	}
+}
+
+func TestSafeURL(t *testing.T) {
+	pad := func(n int) string { return "https://example.com/" + strings.Repeat("a", n-len("https://example.com/")) }
+	for _, c := range []struct {
+		in string
+		ok bool
+	}{
+		{pad(maxURL), true},
+		{pad(maxURL + 1), false},
+		{"https://example.com/a", true},
+		{"https://example.com/\x1f", false},
+		{"https://example.com/\x20", false},
+		{"https://example.com/\x21", true},
+		{"https://example.com/\x7e", true},
+		{"https://example.com/\x7f", false},
+		{"https://example.com/\x80", true},
+		{"https://example.com/\\", false},
+		{"https://example.com/\t", false},
+		{"https://example.com/\n", false},
+		{"\x00https://example.com", false},
+		{"https://example.com", true},
+		{"HTTP://example.com", true},
+		{"ftp://example.com", false},
+		{"https://", false},
+		{"https:example.com", false},
+		{"https://u@example.com", false},
+		{"https://u:p@example.com", false},
+		{"example.com", false},
+		{"%zz", false},
+		{"", false},
+	} {
+		href, ok := safeURL(c.in)
+		if ok != c.ok || (!ok && href != "") {
+			t.Errorf("safeURL(%q) = %q, %v", c.in, href, ok)
+		}
+	}
+	if href, _ := safeURL("HTTP://example.com/a b"); href != "" {
+		t.Errorf("space accepted: %q", href)
+	}
+}
+
+func TestInlineEdges(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"[a](https://x.example)", `<p><a href="https://x.example" target="_blank" rel="noreferrer">a</a></p>`},
+		{"[a]()", "<p>[a]()</p>"},
+		{"[a]", "<p>[a]</p>"},
+		{"[a](", "<p>[a](</p>"},
+		{"[a](b", "<p>[a](b</p>"},
+		{"[](https://x.example)", `<p>[](<a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a>)</p>`},
+		{"[a\\]b](https://x.example)", `<p><a href="https://x.example" target="_blank" rel="noreferrer">a]b</a></p>`},
+		{"[a(https://x.example)", `<p>[a(<a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a>)</p>`},
+		{"<https://x.example", `<p>&lt;<a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a></p>`},
+		{"<>", "<p>&lt;&gt;</p>"},
+		{"<a>", "<p>&lt;a&gt;</p>"},
+		{"<https://x.example>", `<p><a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a></p>`},
+		{"a <https://x.example> b", `<p>a <a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a> b</p>`},
+		{"x <https://x.example>y", `<p>x <a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a>y</p>`},
+		{"https://x.example", `<p><a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a></p>`},
+		{"a https://x.example b", `<p>a <a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a> b</p>`},
+		{"-https://x.example", `<p>-<a href="https://x.example" target="_blank" rel="noreferrer">https://x.example</a></p>`},
+		{"0https://x.example 9https://x.example Zhttps://x.example", "<p>0https://x.example 9https://x.example Zhttps://x.example</p>"},
+		{"éhttps://x.example", "<p>éhttps://x.example</p>"},
+		{"http:// x", "<p>http:// x</p>"},
+		{"a https://u@x.example b", "<p>a https://u@x.example b</p>"},
+		{"*a*b", "<p><em>a</em>b</p>"},
+		{"a_b_", "<p>a_b_</p>"},
+		{"_a_b", "<p>_a_b</p>"},
+		{"_a_ b", "<p><em>a</em> b</p>"},
+		{"_a_", "<p><em>a</em></p>"},
+		{"0_a_ 9_a_ z_a_ Z_a_", "<p>0_a_ 9_a_ z_a_ Z_a_</p>"},
+		{"_a_0 _a_9 _a_z _a_Z _a_é", "<p>_a_0 _a_9 _a_z _a_Z _a_é</p>"},
+		{"*a *b*", "<p><em>a *b</em></p>"},
+		{"*a\\*b*", "<p><em>a*b</em></p>"},
+		{"*a\\", "<p>*a\\</p>"},
+		{"\\", "<p>\\</p>"},
+		{"a\\b", "<p>a\\b</p>"},
+		{"*a* **b** ***c***", "<p><em>a</em> <strong>b</strong> ***c***</p>"},
+		{"*", "<p>*</p>"},
+		{"**", "<p>**</p>"},
+		{"*a *", "<p>*a *</p>"},
+		{"*a*", "<p><em>a</em></p>"},
+		{"||a||", `<p><span class="spoiler" tabindex="0">a</span></p>`},
+		{"|a||", "<p>|a||</p>"},
+		{"||a|", "<p>||a|</p>"},
+		{`\!x`, "<p>!x</p>"},
+		{"- a\n\n  b", "<ul><li>a</li></ul><p>b</p>"},
+		{"1", "<p>1</p>"},
+		{"123", "<p>123</p>"},
+		{"*a ||b|| c*", `<p><em>a <span class="spoiler" tabindex="0">b</span> c</em></p>`},
+		{"||a ||b|| c||", `<p><span class="spoiler" tabindex="0">a ||b</span> c||</p>`},
+	} {
+		got := string(Render(c.in))
+		if got != c.want {
+			t.Errorf("Render(%q)\n got %s\nwant %s", c.in, got, c.want)
+		}
+		if err := wellFormed(got); err != "" {
+			t.Errorf("Render(%q): %s", c.in, err)
+		}
+	}
+}
