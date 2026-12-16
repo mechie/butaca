@@ -447,12 +447,12 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 // Types' included: a world of its own, so pages can't see or call it.
 const violationWorld = "e2e-csp"
 
-// violationScript reports each violation on every page the tab opens.
-// Chrome also logs one as an error (watch's logs), but in words that
-// change between versions, and a Trusted Types refusal a script catches
-// logs nothing else; the event names the directive and the line. A page
-// written in place (app.js's post) drops the listener with its own, and
-// keeps the log.
+// violationScript reports each violation on every page the tab opens,
+// naming the directive, the line and what was refused. Chrome also logs
+// each one as an error, which watch's logs catch, but in words that change
+// between versions. A page written in place (app.js's post) drops this
+// listener with its own; Chrome's log still reports a violation there
+// ("This document requires 'TrustedHTML' assignment").
 const violationScript = `document.addEventListener("securitypolicyviolation", e => cspViolation(JSON.stringify({
 	directive: e.effectiveDirective, blocked: e.blockedURI, at: e.sourceFile + ":" + e.lineNumber, sample: e.sample,
 })), true)`
