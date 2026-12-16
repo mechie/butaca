@@ -190,10 +190,19 @@ func growLibrary(ctx context.Context, st *store.Store, userID int64, n int, now 
 				return err
 			}
 		}
-		if typ == "board_game" && i%3 == 0 {
-			if _, err := st.AddPlay(ctx, userID, id, store.PlayInput{Date: date, Outcome: "competitive", Played: true, IWon: i%2 == 0,
-				Others: []string{fmt.Sprintf("Large Friend %d", i%60)}}); err != nil {
-				return err
+		// Board games get a few plays each, with players, so that a scan
+		// of every user's plays or players reads more than scanBudget.
+		if typ == "board_game" {
+			for k := range 2 + i%5 {
+				var others []string
+				for m := range 1 + (i+k)%3 {
+					others = append(others, fmt.Sprintf("Large Friend %d", (i+k+m)%60))
+				}
+				played := fuzzy.Date(fmt.Sprintf("%d-%02d-%02d", year, i%12+1, k+1))
+				if _, err := st.AddPlay(ctx, userID, id, store.PlayInput{Date: played, Outcome: "competitive", Played: true, IWon: (i+k)%2 == 0,
+					Others: others}); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -304,9 +313,8 @@ func get(tb testing.TB, h http.Handler, login, path string) {
 	}
 }
 
-// BenchmarkLargeLibrary times every page but the stats (as
-// TestPagesStayIndexed) on a library of benchBy more entries, as its
-// owner. Besides time it reports what a page asks of SQLite, which
+// BenchmarkLargeLibrary times every page on a library of benchBy more
+// entries, as its owner. Besides time it reports what a page asks of SQLite, which
 // doesn't vary between machines: statements run, rows read without an
 // index (scanned/op) and virtual machine steps (steps/op). With -v it
 // names each page's statements that took over a tenth of its time.
@@ -322,9 +330,6 @@ func BenchmarkLargeLibrary(b *testing.B) {
 	d, log := openLogged(b, largeLibrary(b, benchBy))
 	h := New(fullConfig(b, d, f.ids, f.coversDir))
 	for _, p := range getPages(b, f, d, alex) {
-		if strings.HasPrefix(p.name, "GET /stats") {
-			continue
-		}
 		b.Run(strings.TrimPrefix(p.name, "GET /"), func(b *testing.B) {
 			get(b, h, alex, p.path) // warm the caches
 			log.take()
@@ -372,9 +377,10 @@ const scanBudget = 500
 // knownScans are statements that read other users' rows, which
 // TestPagesStayIndexed allows: a part of the statement's text, and why.
 var knownScans = []struct{ sql, why string }{
-	{"FROM v_entry_years", "the view's years come from a recursive CTE, which SQLite computes whole before filtering by user or year"},
+	{"v_entry_years", "the view's years come from a recursive CTE, which SQLite computes whole before filtering by user or year; the stats are built on it throughout"},
 	{"SELECT id FROM library_entries WHERE user_id = ?1", "the export's entries, deleted ones too, which no index covers by user (they all skip deleted rows); one request, rarely made"},
 	{"'entry' AS kind", "the Trash's deleted entries, which no index covers by user, as above"},
+	{"FROM play_players pp JOIN plays pl", "the person merge preview counts the plays a person was at, and no index has play_players by person; the tuning migration after genres adds one"},
 }
 
 // TestPagesStayIndexed runs every page as robin, whose library is the
@@ -385,9 +391,6 @@ var knownScans = []struct{ sql, why string }{
 // down with everyone's library on the server, its owner's included. It
 // counts what SQLite did, not time, so it doesn't flake; a failure shows
 // the statement and its plan (EXPLAIN QUERY PLAN).
-//
-// The stats pages are left out: they're built on v_entry_years
-// (knownScans) throughout.
 func TestPagesStayIndexed(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -404,9 +407,6 @@ func TestPagesStayIndexed(t *testing.T) {
 		costs := map[string]map[string]cost{}
 		expanded := map[string]string{}
 		for _, p := range getPages(t, f, d, sweepAttacker) {
-			if strings.HasPrefix(p.name, "GET /stats") {
-				continue
-			}
 			get(t, h, sweepAttacker, p.path) // warm the caches
 			log.take()
 			get(t, h, sweepAttacker, p.path)
