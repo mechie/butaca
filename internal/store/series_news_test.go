@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -179,5 +180,58 @@ func TestNewInSeriesSkipDates(t *testing.T) {
 	// Skipped after the latest came out, stamped as a bare date.
 	if got := out("2025-06-01"); len(got) != 0 {
 		t.Errorf("skipped on a date after: %q", got)
+	}
+}
+
+func TestWaitingCountsSeriesWithEntriesOut(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "a@example.com")
+	today := fuzzy.DayOf(time.Now())
+	for i, c := range []struct{ id, next, release string }{{"77", "Between Stations", "2025-01-10"}, {"78", "Untitled", ""}} {
+		a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "First " + c.id, Source: "hardcover",
+			ExternalIDs: map[string]any{"hardcover": 500 + i, "hardcover_series": c.id}}, false))
+		must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{Status: "done", Finished: "2024-03"}))
+		must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", c.id, &provider.Series{Name: "Series " + c.id, Members: []provider.SeriesMember{
+			member(strconv.Itoa(500+i), "1", "First "+c.id, "2019-09-10"),
+			member(strconv.Itoa(600+i), "2", c.next, fuzzy.Date(c.release)),
+		}}))
+	}
+	if ns := must[[]SeriesNews](t)(s.NewInSeries(ctx, u, today)); len(ns) != 2 {
+		t.Fatalf("news %+v", ns)
+	}
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 1 {
+		t.Errorf("inbox count %d, want 1 (an announced entry doesn't count)", w.Inbox)
+	}
+}
+
+func TestSortNews(t *testing.T) {
+	t.Parallel()
+	news := func(dates ...fuzzy.Date) []SeriesNews {
+		var out []SeriesNews
+		for i, d := range dates {
+			out = append(out, SeriesNews{CollectionID: int64(i + 1), Coming: &SeriesEntry{Release: d}})
+		}
+		return out
+	}
+	ids := func(ns []SeriesNews) []int64 {
+		var out []int64
+		for _, n := range ns {
+			out = append(out, n.CollectionID)
+		}
+		return out
+	}
+	date := func(n SeriesNews) fuzzy.Date { return n.Coming.Release }
+
+	ns := news("2020", "2022-05", "2021")
+	sortNews(ns, date, true)
+	if got := ids(ns); !slices.Equal(got, []int64{2, 3, 1}) {
+		t.Errorf("latest first: %v", got)
+	}
+	ns = news("", "2030", "2028-02", "", "2028")
+	sortNews(ns, date, false)
+	if got := ids(ns); !slices.Equal(got, []int64{5, 3, 2, 1, 4}) {
+		t.Errorf("soonest first, undated last: %v", got)
 	}
 }

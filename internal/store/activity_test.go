@@ -65,3 +65,14 @@ func TestAddActivityDedupe(t *testing.T) {
 		t.Errorf("%d rows after a row without dedupe, want 2", n)
 	}
 }
+
+func TestAddActivityNeedsADate(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "show", Title: "Paper Moons"}))
+	if err := s.AddActivity(ctx, u, e, "", "a note", false); !isInvalid(err, "date") {
+		t.Errorf("no date: %v", err)
+	}
+}

@@ -168,6 +168,10 @@ func TestAcceptMatchInPlace(t *testing.T) {
 
 	nb := ms["Northbound"]
 	before := entryPasses(t, s, nb.EntryID)
+	if _, err := s.AcceptMatch(ctx, alex, nb.ID, store.CatalogWork{Type: "book", Title: "Northbound", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 5}}, "auto", 1); err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a movie accepted as a book: %v", err)
+	}
 	res := must[store.AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, store.CatalogWork{
 		Type: "movie", Title: "Northbound", OriginalTitle: "Cap al Nord", ReleaseDate: "2024-03-08", Source: "tmdb",
 		ExternalIDs: map[string]any{"tmdb": 101, "imdb": "tt0000101"}, Metadata: []byte(`{"id":101}`),
@@ -215,10 +219,11 @@ func TestAcceptMatchInPlace(t *testing.T) {
 			{Number: 1, Title: "Season 1", ExternalIDs: map[string]any{"tmdb": 3001}},
 			{Number: 2, Title: "Season 2", ExternalIDs: map[string]any{"tmdb": 3002}},
 			{Number: 3, Title: "Season 3", ExternalIDs: map[string]any{"tmdb": 3003}},
+			{Number: 4, Title: "Season 4", ExternalIDs: map[string]any{"tmdb": 3004}},
 		},
 	}, "user", 0.97))
 	seasons := must[store.Entry](t)(s.Entry(ctx, alex, pm.EntryID)).Seasons
-	if len(seasons) != 3 || seasons[0].ID != oldSeasons[0].ID || seasons[1].ID != oldSeasons[1].ID ||
+	if len(seasons) != 4 || seasons[3].Title != "Season 4" || seasons[0].ID != oldSeasons[0].ID || seasons[1].ID != oldSeasons[1].ID ||
 		seasons[0].Title != "Season 1" || seasons[2].Title != "Season 3" {
 		t.Errorf("seasons %+v", seasons)
 	}
@@ -258,6 +263,9 @@ func TestAcceptMatchMerges(t *testing.T) {
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, is_custom, created_by)
 		VALUES ('show', 'Paper Moons, with Alex''s notes', ?, 5, 1, ?)`, pm.WorkID, alex)
 	check(t, err)
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, is_custom, created_by)
+		VALUES ('show', 'Paper Moons, special', ?, 6, 1, ?)`, pm.WorkID, alex)
+	check(t, err)
 	customPasses := entryPasses(t, s, pm.EntryID)
 	var s5 int64
 	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index = 5`, pm.WorkID).Scan(&s5))
@@ -273,7 +281,7 @@ func TestAcceptMatchMerges(t *testing.T) {
 	// the provider's season 1, and season 5's on a season 3 after the
 	// provider's.
 	e := must[store.Entry](t)(s.Entry(ctx, alex, mine.EntryID))
-	if len(e.Seasons) != 3 || e.Seasons[2].ID != s5 || e.Notes != "from the add page" {
+	if len(e.Seasons) != 4 || e.Seasons[2].ID != s5 || e.Seasons[3].Title != "Paper Moons S4" || e.Notes != "from the add page" {
 		t.Errorf("entry %+v", e)
 	}
 	passes := entryPasses(t, s, mine.EntryID)
@@ -297,7 +305,7 @@ func TestAcceptMatchMerges(t *testing.T) {
 	}
 	// Robin's entry and seasons are untouched, but for the moved season,
 	// named after the shared show; the hints are kept.
-	if r := must[store.Entry](t)(s.Entry(ctx, robin, theirs.EntryID)); len(r.Seasons) != 3 || len(entryPasses(t, s, r.ID)) != 0 ||
+	if r := must[store.Entry](t)(s.Entry(ctx, robin, theirs.EntryID)); len(r.Seasons) != 4 || len(entryPasses(t, s, r.ID)) != 0 ||
 		r.Seasons[2].Title != "Paper Moons S3" {
 		t.Errorf("robin's entry %+v", r)
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -87,5 +88,17 @@ func TestMergePreviewPhoto(t *testing.T) {
 		if m := must[MergeMoves](t)(s.MergePreview(ctx, u, into, from)); m.Photo != c.want {
 			t.Errorf("%s: photo moves = %v, want %v", c.name, m.Photo, c.want)
 		}
+	}
+}
+
+func TestUsualGroupsNeedTwoRecords(t *testing.T) {
+	t.Parallel()
+	names := map[int64]string{1: "Alex", 2: "Sam", 3: "Kit"}
+	groups := []group{{alias: "Alex and Sam", ids: []int64{1, 2}}}
+	if got := usual([][]int64{{1, 2}, {1, 2}, {3}}, groups, names); !slices.Equal(got, []string{"Alex and Sam", "Kit"}) {
+		t.Errorf("a group seen twice: %v", got)
+	}
+	if got := usual([][]int64{{1, 2}, {3}}, groups, names); !slices.Equal(got, []string{"Alex", "Kit", "Sam"}) {
+		t.Errorf("a group seen once: %v", got)
 	}
 }

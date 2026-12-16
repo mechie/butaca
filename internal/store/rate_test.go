@@ -7,6 +7,9 @@ import (
 )
 
 func TestRateKey(t *testing.T) {
+	if got := (RateKey{}).String(); got != "" {
+		t.Errorf("an empty key is %q", got)
+	}
 	t.Parallel()
 	for _, k := range []RateKey{{Date: "2024-03", Kind: "p", ID: 17}, {Kind: "e", ID: 2}, {Date: "2019-12-31", Kind: "p", ID: 9}} {
 		got, ok := ParseRateKey(k.String())

@@ -216,3 +216,26 @@ func TestPassCompanionsReplaced(t *testing.T) {
 		t.Errorf("companions after the edit %v", got)
 	}
 }
+
+func TestPassValidation(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "Lantern Drift"}))
+	if _, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Completion: "most of it"}); !isInvalid(err, "completion") {
+		t.Errorf("completion: %v", err)
+	}
+	if _, err := s.AddPass(ctx, u, e, PassInput{Status: "done", Hours: -1}); !isInvalid(err, "hours") {
+		t.Errorf("hours: %v", err)
+	}
+	// Ongoing only makes sense while in progress.
+	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done", Ongoing: true, Finished: "2026"}))
+	if got := must[Pass](t)(s.Pass(ctx, u, p)); got.Ongoing {
+		t.Errorf("a finished pass kept ongoing: %+v", got)
+	}
+	q := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "in_progress", Ongoing: true, Started: "2026"}))
+	if got := must[Pass](t)(s.Pass(ctx, u, q)); !got.Ongoing {
+		t.Errorf("an in-progress pass lost ongoing: %+v", got)
+	}
+}

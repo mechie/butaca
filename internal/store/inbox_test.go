@@ -126,6 +126,7 @@ func TestNewSeasonsOrder(t *testing.T) {
 		{"Out Early", "2020-05-01"},
 		{"Coming Soon", "2097-01"},
 		{"Out Late", "2022-05-01"},
+		{"Out Mid", "2021-05-01"},
 	} {
 		w := CatalogWork{Type: "show", Title: c.title, Source: "tmdb", ExternalIDs: map[string]any{"tmdb": i + 1}, Seasons: []CatalogSeason{
 			{Number: 1, Title: "One", ReleaseDate: "2015", ExternalIDs: map[string]any{"tmdb": 10 + i}},
@@ -141,8 +142,11 @@ func TestNewSeasonsOrder(t *testing.T) {
 	for _, n := range must[[]NewSeasons](t)(s.NewSeasons(ctx, u, today)) {
 		got = append(got, n.Title)
 	}
-	if want := []string{"Out Late", "Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
+	if want := []string{"Out Late", "Out Mid", "Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
 		t.Errorf("order %q, want %q", got, want)
+	}
+	if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Inbox != 3 {
+		t.Errorf("inbox count %d, want the 3 shows with a season out", w.Inbox)
 	}
 
 	// A skip stamped as a bare date counts like a full timestamp.
@@ -151,7 +155,7 @@ func TestNewSeasonsOrder(t *testing.T) {
 	for _, n := range must[[]NewSeasons](t)(s.NewSeasons(ctx, u, today)) {
 		got = append(got, n.Title)
 	}
-	if want := []string{"Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
+	if want := []string{"Out Mid", "Out Early", "Coming Soon", "Coming Late"}; !slices.Equal(got, want) {
 		t.Errorf("after skipping Out Late on a date: %q, want %q", got, want)
 	}
 }

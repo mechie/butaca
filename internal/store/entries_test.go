@@ -78,3 +78,26 @@ func TestChangeTypeKeepsEventDetails(t *testing.T) {
 		t.Errorf("a movie to a live event: %v", err)
 	}
 }
+
+func TestEntryValidation(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	if _, err := s.AddEntry(ctx, u, NewEntry{Type: "podcasts", Title: "Night Signals"}); !isInvalid(err, "type") {
+		t.Errorf("unknown type: %v", err)
+	}
+	if _, err := s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: " "}); !isInvalid(err, "title") {
+		t.Errorf("no title: %v", err)
+	}
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	if _, err := s.UpdateEntry(ctx, u, e, EntryEdit{Title: "  "}); !isInvalid(err, "title") {
+		t.Errorf("update without a title: %v", err)
+	}
+	if _, err := s.UpdateEntry(ctx, u, e, EntryEdit{Title: "Northbound", Type: "podcasts"}); !isInvalid(err, "type") {
+		t.Errorf("update to an unknown type: %v", err)
+	}
+	if err := s.AddSeason(ctx, u, e); !isInvalid(err, "seasons") {
+		t.Errorf("a season of a movie: %v", err)
+	}
+}

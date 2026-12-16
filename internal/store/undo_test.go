@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -123,5 +124,51 @@ func TestUndoChangesIsAllOrNothing(t *testing.T) {
 	check(t, s.UndoChanges(ctx, u, e, from, to))
 	if got := pass(); got.Score != 7 || len(got.Companions) != 1 {
 		t.Errorf("after undo: %+v", got)
+	}
+}
+
+func TestUndoable(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		table, op string
+		want      bool
+	}{
+		{"passes", "insert", true}, {"passes", "update", true}, {"passes", "delete", true}, {"passes", "restore", true}, {"passes", "merge", false},
+		{"library_entries", "update", true}, {"library_entries", "insert", false}, {"library_entries", "delete", false}, {"library_entries", "restore", false},
+		{"entry_tags", "insert", true}, {"entry_tags", "delete", true}, {"entry_tags", "update", false}, {"entry_tags", "restore", false},
+		{"works", "update", false}, {"nothing", "insert", false},
+	} {
+		if got := undoable(c.table, c.op); got != c.want {
+			t.Errorf("undoable(%s, %s) = %v", c.table, c.op, got)
+		}
+	}
+}
+
+func TestChangedFields(t *testing.T) {
+	t.Parallel()
+	got := changedFields(
+		`{"id":1,"score":5,"notes":"a","status":"done","updated_at":"x","other":1}`,
+		`{"id":2,"score":6,"notes":"a","status":"paused","updated_at":"y","other":2}`,
+		[]string{"id", "score", "notes", "status", "updated_at"})
+	if want := []string{"score", "status"}; !slices.Equal(got, want) {
+		t.Errorf("changed %v, want %v", got, want)
+	}
+}
+
+func TestLastChangeOfAnEntry(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	if id := must[int64](t)(s.LastChange(ctx, u, e)); id == 0 {
+		t.Error("an entry just added has no change")
+	}
+	if _, err := s.LastChange(ctx, user(t, s, "robin@example.com"), e); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's entry: %v", err)
+	}
+	check(t, exec(s, `DELETE FROM change_log`))
+	if id := must[int64](t)(s.LastChange(ctx, u, e)); id != 0 {
+		t.Errorf("an entry with an empty history: change %d", id)
 	}
 }

@@ -198,3 +198,15 @@ func TestPlaceKey(t *testing.T) {
 		t.Errorf("a key past %d characters: %v, renumbered %v", longKey, err, set)
 	}
 }
+
+func TestBacklogMoveValidation(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	a := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "game", Title: "A", Backlog: true}))
+	if err := s.MoveBacklog(ctx, u, a, "", "sideways"); !isInvalid(err, "move") {
+		t.Errorf("unknown move: %v", err)
+	}
+	check(t, s.PlaceBacklog(ctx, u, a, a))
+}
