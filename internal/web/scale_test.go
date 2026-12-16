@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -59,19 +58,7 @@ func TestPagesDontScaleWithLibrary(t *testing.T) {
 	st := &store.Store{DB: d}
 	h := New(fullConfig(t, d, f.ids, f.coversDir))
 
-	// Every GET route the sweep knows, called as it calls them.
-	type page struct{ name, path string }
-	var pages []page
-	for _, r := range sweepRoutes {
-		if !strings.HasPrefix(r.pattern, "GET ") || r.want != 0 || r.pattern == "GET /covers/{name}" || r.pattern == "GET /photos/{name}" {
-			continue
-		}
-		_, p, q := fill(t, r.pattern, r.form, f.values(t, d, r, alex))
-		if q != "" {
-			p += "?" + q
-		}
-		pages = append(pages, page{r.pattern, p})
-	}
+	pages := getPages(t, f, d, alex)
 	count := func() map[string]int64 {
 		out := map[string]int64{}
 		for _, p := range pages {
