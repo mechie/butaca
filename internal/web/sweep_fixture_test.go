@@ -43,9 +43,9 @@ type sweepFixture struct {
 	golden    string // path of the seeded database, closed
 	coversDir string
 	ids       *pid.Codec
-	users     map[string]int64 // login → user ID
-	digest    map[string]string
-	moved     map[int64]bool // every row ID in the database
+	users     map[string]int64  // login → user ID
+	digest    map[string]string // exactDigest's
+	moved     map[int64]bool    // every row ID in the database
 }
 
 // sweepSeries gives a user a shared series of their own: a book they
@@ -92,7 +92,7 @@ func TestMain(m *testing.M) {
 
 // loadSweepFixture is the fixture, built once per run: tests only read
 // it, and each app runs on its own copy of the database.
-func loadSweepFixture(t *testing.T) *sweepFixture {
+func loadSweepFixture(t testing.TB) *sweepFixture {
 	t.Helper()
 	f, err := sharedSweepFixture()
 	if err != nil {
@@ -170,7 +170,7 @@ func newSweepFixture(ctx context.Context, dir string) (*sweepFixture, error) {
 		}
 		f.users[login] = id
 	}
-	if f.digest, err = digest(ctx, g); err != nil {
+	if f.digest, err = exactDigest(ctx, g); err != nil {
 		return nil, err
 	}
 	f.moved, err = rowIDs(ctx, g)
@@ -323,6 +323,17 @@ func moveIDs(ctx context.Context, d *sql.DB) error {
 // not, in change_log's before and after too: the clock moves between two
 // runs of the same request.
 func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
+	return hashTables(ctx, d, true)
+}
+
+// exactDigest hashes every table's rows as they are, timestamps too: to
+// compare with the fixture, which a request that writes nothing leaves
+// exactly as it was.
+func exactDigest(ctx context.Context, d *sql.DB) (map[string]string, error) {
+	return hashTables(ctx, d, false)
+}
+
+func hashTables(ctx context.Context, d *sql.DB, maskTime bool) (map[string]string, error) {
 	rows, err := d.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
 		return nil, err
@@ -360,6 +371,7 @@ func digest(ctx context.Context, d *sql.DB) (map[string]string, error) {
 			}
 			for i, v := range vals {
 				switch c := cols[i]; {
+				case !maskTime:
 				case isTimeColumn(c):
 					v = v != nil
 				case t == "change_log" && (c == "before" || c == "after") && v != nil:
@@ -489,9 +501,17 @@ type sweepApp struct {
 	d *sql.DB
 }
 
-func (f *sweepFixture) app(t *testing.T) *sweepApp {
+func (f *sweepFixture) app(t testing.TB) *sweepApp {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "butaca.db")
+	d := f.copyAt(t, filepath.Join(t.TempDir(), "butaca.db"))
+	t.Cleanup(func() { d.Close() })
+	return &sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}
+}
+
+// copyAt opens a fresh copy of the fixture's database at path; closing
+// it is the caller's.
+func (f *sweepFixture) copyAt(t testing.TB, path string) *sql.DB {
+	t.Helper()
 	b, err := os.ReadFile(f.golden)
 	if err != nil {
 		t.Fatal(err)
@@ -503,8 +523,7 @@ func (f *sweepFixture) app(t *testing.T) *sweepApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
-	return &sweepApp{d: d, h: New(fullConfig(t, d, f.ids, f.coversDir))}
+	return d
 }
 
 // fullConfig is the app on d with every optional part configured, so no
