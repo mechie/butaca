@@ -22,12 +22,14 @@ func byName(a, b string) int {
 	return cmp.Or(cmp.Compare(titles.Plain(a), titles.Plain(b)), cmp.Compare(a, b))
 }
 
-// genreLinks names the genre IDs in the viewer's language, in
+// genreLinks names the known genre IDs in the viewer's language, in
 // alphabetical order.
 func genreLinks(p *i18n.Printer, ids []string) []genreLink {
 	out := make([]genreLink, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, genreLink{id, p.T("genre." + id)})
+		if store.IsGenre(id) {
+			out = append(out, genreLink{id, p.T("genre." + id)})
+		}
 	}
 	slices.SortFunc(out, func(a, b genreLink) int { return byName(a.Name, b.Name) })
 	return out
@@ -61,7 +63,7 @@ func genresByUse(p *i18n.Printer, counts []store.GenreCount, picked []string, to
 		}
 	}
 	for _, g := range picked {
-		if store.IsGenre(g) && !slices.Contains(head, g) && !slices.Contains(rest, g) {
+		if !slices.Contains(head, g) && !slices.Contains(rest, g) {
 			rest = append(rest, g)
 		}
 	}

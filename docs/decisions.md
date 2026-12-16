@@ -788,8 +788,9 @@ filter.
   path, restore and migration agrees, and TMDB's age limit takes it
   along. A season carries its show's. Not audited, not exported.
 - **A custom work's are picked by hand** when it's added and on its
-  edit form (`works.custom_genres`, audited and exported); a provider's
-  work shows what its provider says. Matched to a provider later, it
+  edit form (`works.custom_genres`, audited and exported; an import
+  keeps the known IDs of it, as the form would); a provider's work
+  shows what its provider says. Matched to a provider later, it
   takes the provider's.
 - **What each provider gives**: TMDB `genres`, BoardGameGeek
   `boardgamecategory` links, Podcast Index `categories` and Open
@@ -804,10 +805,12 @@ filter.
   asked again (its refresh job is the record, pruned after a month); one
   whose refresh failed is, after the works not yet tried, the oldest
   failure first, so a provider that was down doesn't leave it without
-  genres and one that no longer has it doesn't hold up the rest.
-- **Shown on the entry and filtered in Library**: the entry's About card
-  lists its genres A to Z, each a link to Library filtered by it and the
-  entry's type. Library's filter lists only genres some entry of the
+  genres and one that no longer has it doesn't hold up the rest; three
+  failures and it's left until those jobs are pruned.
+- **Shown on the entry and filtered in Library**: the entry's header
+  lists its genres A to Z under its type and date, each a plain link to
+  Library filtered by it and the entry's type. Rejected: chips at the
+  top of About, which read as the provider link chips below them. Library's filter lists only genres some entry of the
   types picked has (of any type when none is), plus any picked;
   it peeks out: the six most common (a tie by name) and the picked
   ones, a dashed chip opening the rest, A to Z (a checkbox and `:has()`,
@@ -823,8 +826,8 @@ filter.
   63 ms; `BenchmarkGenres`).
   `TestUpgrades` and the store tests check it against counting afresh,
   and every upgrade rebuilds it (`db.Migrate`), so drift lasts one
-  release at most. Genres a newer mapping or an import knows and this
-  version doesn't are left out of the filter.
+  release at most. Genres a newer mapping knows and this version doesn't
+  are left out wherever genres show (the filter, the entry, history).
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

@@ -128,6 +128,9 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) ([]Migration, error) {
 			applied = append(applied, m)
 		}
 	}
+	if len(applied) == 0 {
+		return nil, nil
+	}
 	if err := recount(ctx, db); err != nil {
 		return applied, fmt.Errorf("recounting genres: %w", err)
 	}

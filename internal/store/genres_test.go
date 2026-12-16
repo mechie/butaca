@@ -520,6 +520,11 @@ func TestWorksWithoutGenres(t *testing.T) {
 	job("refresh_work", later, "2999-01-02T00:00:00Z", "2999-01-03T00:00:00Z", true)
 	job("refresh_work", sooner, "2999-01-01T00:00:00Z", "2999-01-02T00:00:00Z", true)
 	job("refresh_work", manga, "2999-01-01T00:00:00Z", "2999-01-01T00:00:00Z", true)
+	// Three failures and it's left alone.
+	gone := add("comic", "anilist", 9, `{"Media":{"id":9,"type":"MANGA"}}`, true)
+	for _, day := range []string{"2999-01-01T00:00:00Z", "2999-01-02T00:00:00Z", "2999-01-03T00:00:00Z"} {
+		job("refresh_work", gone, day, day, true)
+	}
 	var ids []int64
 	for _, w := range must[[]WorkRef](t)(sh.WorksWithoutGenres(ctx, "anilist", 10)) {
 		ids = append(ids, w.ID)

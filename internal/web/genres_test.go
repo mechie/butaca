@@ -21,6 +21,11 @@ func TestGenreNames(t *testing.T) {
 	if got := genreNames(i18n.For("en"), []string{"war", "biography", "comedy"}); !slices.Equal(got, []string{"biography", "comedy", "war"}) {
 		t.Errorf("English order %q", got)
 	}
+	// A genre this release doesn't know (an older or newer one's) has no
+	// name to show.
+	if got := genreLinks(i18n.For("en"), []string{"war", "a_new_one"}); !slices.Equal(got, []genreLink{{"war", "War"}}) {
+		t.Errorf("with an unknown genre %q", got)
+	}
 }
 
 // The library filter shows its most common genres first, a tie by name,

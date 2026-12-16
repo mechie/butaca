@@ -40,7 +40,7 @@
       <p class="meta" data-hook="meta">{{typ $type}}{{with $e.Work.ReleaseDate}} · {{date .}}{{end}}
         {{- if eq $type "show"}}{{with .Data.SeasonsOut}} · {{tn "length.seasons" .}}{{end}}{{with $e.Work.Length.Aired}} · {{tn "length.episodes" .}}{{end}}{{end}}
         {{- with runtime $e.Work.Length.Minutes}} · {{.}}{{end}}</p>
-      {{with .Data.Genres}}<p class="genres"><span class="sr">{{t "genre.label"}}: </span>{{range $i, $g := .}}{{if $i}} · {{end}}<a href="/library?genre={{$g.ID}}&amp;type={{$e.Work.Type}}">{{$g.Name}}</a>{{end}}</p>{{end}}
+      {{with .Data.Genres}}<p class="genres"><span class="sr">{{t "genre.list"}}: </span>{{range $i, $g := .}}{{if $i}} · {{end}}<a href="/library?genre={{$g.ID}}&amp;type={{$e.Work.Type}}">{{$g.Name}}</a>{{end}}</p>{{end}}
       <div class="tags-row" data-hook="badges">
         {{with $row.Status}}<span class="pill"><span class="status status-{{.}}" data-hook="status">{{status .}}</span></span>{{end}}
         {{if $row.Ongoing}}<span class="pill">{{t "badge.ongoing"}}</span>{{end}}

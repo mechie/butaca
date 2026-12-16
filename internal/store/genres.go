@@ -86,7 +86,8 @@ var GenreSources = []string{"anilist", "hardcover", "igdb"}
 // (internal/refresh's refresh_work, keyed work:<id>) queued or done since
 // then is left out. One whose refresh failed (its provider was down, or
 // no longer has it) is tried again, after the works not yet tried, the
-// oldest failure first, so ones that keep failing don't hold up the rest.
+// oldest failure first, so ones that keep failing don't hold up the rest;
+// after three failures it isn't (until those jobs are pruned).
 // AniList shows get theirs on their next walk (AnimeShowsToWalk).
 func (s *Shared) WorksWithoutGenres(ctx context.Context, source string, limit int) ([]WorkRef, error) {
 	missing, ok := genresMissing[source]
@@ -94,12 +95,12 @@ func (s *Shared) WorksWithoutGenres(ctx context.Context, source string, limit in
 		return nil, fmt.Errorf("no genres backfill for %q", source)
 	}
 	return queryList(ctx, s.q(ctx), scanWorkRef, `WITH since AS (SELECT applied_at FROM schema_migrations WHERE name = '0035_genres.sql'),
-		tried AS (SELECT CAST(substr(key, 6) AS INTEGER) AS work_id, max(done_at IS NULL OR NOT failed) AS settled, max(done_at) AS failed_at
+		tried AS (SELECT CAST(substr(key, 6) AS INTEGER) AS work_id, max(done_at IS NULL OR NOT failed) AS settled, max(done_at) AS failed_at, count(*) AS tries
 			FROM jobs WHERE kind = 'refresh_work' AND key GLOB 'work:*' AND created_at >= (SELECT applied_at FROM since)
 			GROUP BY 1)
 		SELECT `+workRefCols("?1")+` FROM works LEFT JOIN tried ON tried.work_id = works.id
 		WHERE parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
 		AND external_ids ->> ?1 IS NOT NULL AND metadata IS NOT NULL AND `+missing+`
-		AND metadata_at < (SELECT applied_at FROM since) AND NOT coalesce(tried.settled, 0)
+		AND metadata_at < (SELECT applied_at FROM since) AND NOT coalesce(tried.settled, 0) AND coalesce(tried.tries, 0) < 3
 		ORDER BY tried.failed_at NULLS FIRST, id LIMIT ?2`, "$."+source, limit) // #nosec G202 -- missing is one of genresMissing's constants
 }

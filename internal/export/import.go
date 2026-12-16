@@ -91,6 +91,7 @@ type importer struct {
 	// finds them, read once (nil until the first lookup).
 	works       map[catalogKey]int64
 	collections map[catalogKey]int64
+	genres      []string // Butaca's genre IDs (nil until the first custom work's)
 }
 
 // catalogKey finds a catalog work (kind its type) or a shared collection
@@ -376,6 +377,11 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 			}
 			return id, err
 		}
+		if g, ok := vals["custom_genres"]; ok {
+			if vals["custom_genres"], err = im.customGenres(g); err != nil {
+				return 0, err
+			}
+		}
 		if custom, _ := vals["is_custom"].(int64); custom == 1 {
 			vals["created_by"] = im.user
 			im.rep.CustomWorks++
@@ -418,6 +424,42 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 		im.works[work] = id
 	}
 	return id, err
+}
+
+// customGenres is an exported custom_genres as the edit form would save
+// it (store's customGenres): the genre IDs genre_names knows of a JSON list
+// of strings, sorted and once each; anything else is none.
+func (im *importer) customGenres(v any) (any, error) {
+	s, _ := v.(string)
+	var ids []string
+	if json.Unmarshal([]byte(s), &ids) != nil {
+		return nil, nil
+	}
+	if im.genres == nil {
+		rows, err := im.tx.QueryContext(im.ctx, `SELECT DISTINCT genre FROM genre_names`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		im.genres = []string{}
+		for rows.Next() {
+			var g string
+			if err := rows.Scan(&g); err != nil {
+				return nil, err
+			}
+			im.genres = append(im.genres, g)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(im.genres, id) })
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	slices.Sort(ids)
+	b, err := json.Marshal(slices.Compact(ids))
+	return string(b), err
 }
 
 // catalogWork returns the server's live work that an exported live

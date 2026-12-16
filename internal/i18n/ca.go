@@ -87,6 +87,7 @@ var ca = map[string]string{
 	"genre.indie":           "Independent",
 	"genre.stealth":         "Infiltració",
 	"genre.label":           "Gènere",
+	"genre.list":            "Gèneres",
 	"genre.more":            "%d més",
 	"genre.fewer":           "Menys",
 	"genre.action":          "Acció",
