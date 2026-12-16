@@ -27,7 +27,8 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   with optional fields to give as much detail as you care to
   (who you were with, who recommended it, a score, thoughts...).
 - **Searching**: of media, both in the local library and through free external providers.
-  The latter provide descriptions, cover art, runtimes, and other metadata.
+  The latter provide descriptions, cover art, runtimes, genres, and other metadata;
+  genres from every provider share one list, to filter the library by.
   The currently supported providers are:
   - AniList (anime and manga)
   - BoardGameGeek\* (board games)

@@ -14,15 +14,18 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
 	"github.com/mechie/butaca/internal/provider/registry"
 	"github.com/mechie/butaca/internal/provider/steam"
 	"github.com/mechie/butaca/internal/provider/tmdb"
@@ -96,6 +99,7 @@ func TestLiveProviders(t *testing.T) {
 					t.Errorf("fetched show %s has no seasons", c.ID)
 				}
 				liveLengths(t, src, typ, c.ID, w.Raw)
+				liveGenres(t, src, typ, c.ID, w.Raw)
 				if strings.TrimSpace(registry.Lookup(src.ID()).Describe(w.Raw)) == "" {
 					t.Errorf("fetched %s: its snapshot no longer describes it", c.ID)
 				}
@@ -131,6 +135,87 @@ func liveLengths(t *testing.T, src provider.Source, typ, id string, raw json.Raw
 		var se tmdb.SeasonEpisodes
 		if err := json.Unmarshal(body, &se); err != nil || len(se.Episodes) == 0 || se.Episodes[0].Runtime == nil || se.Episodes[0].AirDate == "" {
 			t.Errorf("season 1 of %s: %.200s (%v)", id, body, err)
+		}
+	}
+}
+
+// liveGenres checks that the snapshot holds genres where the provider has
+// them, in the shape the migration's views read (0035_genres.sql): a
+// work stored with it gets some of Butaca's. It logs the provider's
+// names that map to none.
+func liveGenres(t *testing.T, src provider.Source, typ, id string, raw json.RawMessage) {
+	t.Helper()
+	if src.ID() == "comicvine" {
+		return // none
+	}
+	d := dbtest.Migrated(t)
+	ctx := t.Context()
+	// The triggers set genres after the insert, so RETURNING can't see them.
+	res, err := d.ExecContext(ctx, `INSERT INTO works (type, title, external_ids, metadata) VALUES (?, 'Live', json_object(?, ?), ?)`,
+		typ, src.ID(), id, string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var genres sql.NullString
+	if err := d.QueryRowContext(ctx, `SELECT genres FROM works WHERE id = ?`, work).Scan(&genres); err != nil {
+		t.Fatal(err)
+	}
+	if !genres.Valid {
+		t.Errorf("%s: no genres from its snapshot", id)
+	}
+	rows, err := d.QueryContext(ctx, `SELECT vocabulary || ': ' || name FROM v_unmapped_genres ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var unmapped []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		unmapped = append(unmapped, n)
+	}
+	t.Logf("%s genres %s; unmapped %q", id, genres.String, unmapped)
+	switch src.ID() {
+	case "hardcover":
+		// cached_tags isn't in Hardcover's docs: its shape is checked here.
+		var snap struct {
+			Books []struct {
+				CachedTags map[string][]struct {
+					Tag   string
+					Count int
+				} `json:"cached_tags"`
+			}
+		}
+		if err := json.Unmarshal(raw, &snap); err != nil || len(snap.Books) == 0 {
+			t.Fatalf("%s: %v", id, err)
+		}
+		tags := snap.Books[0].CachedTags["Genre"]
+		if len(tags) == 0 || tags[0].Tag == "" || tags[0].Count == 0 {
+			t.Errorf("%s: cached_tags.Genre %+v", id, tags)
+		}
+		for i := 1; i < len(tags); i++ {
+			if tags[i].Count > tags[i-1].Count {
+				t.Errorf("%s: Genre tags not most used first: %+v", id, tags)
+				break
+			}
+		}
+	case "anilist":
+		if typ != "show" {
+			return
+		}
+		seed, _ := strconv.ParseInt(id, 10, 64)
+		ch, err := src.(*anilist.Source).Walk(ctx, seed)
+		if err != nil {
+			t.Fatalf("walk %s: %v", id, err)
+		}
+		if len(ch.Seasons) == 0 || len(ch.Seasons[0].Genres) == 0 {
+			t.Errorf("walk %s: no genres on its first season", id)
 		}
 	}
 }

@@ -767,18 +767,26 @@ filter.
 ### Genres (2026-12-16)
 - **One vocabulary for every provider**, Butaca's own (`genre_names`,
   migration 0035): each provider's genre, by its English name, maps to
-  none, one or several of ~40 genres (TMDB's "Sci-Fi & Fantasy" is both),
+  none, one or several of ~50 genres (TMDB's "Sci-Fi & Fantasy" is both),
   named in both catalogs (`genre.<id>`). Story genres are shared across
   types; a type's own kinds (a game's role-playing, a podcast's news)
-  sit in the same list and show only where they occur. A provider genre
-  with no mapping is dropped: Indie, Fiction, Classics say nothing a
-  filter could use. Rejected: providers' own names, which split one
-  genre three ways ("Sci-Fi", "Science Fiction", "Sci-Fi & Fantasy")
-  and stay English.
+  sit in the same list and show only where they occur. Rejected:
+  providers' own names, which split one genre three ways ("Sci-Fi",
+  "Science Fiction", "Sci-Fi & Fantasy") and stay English.
+- **What maps to none**: game mechanics (Open world, Sandbox), formats
+  (TV Movie, Talk), labels too broad to filter by (Fiction, Classics)
+  and adult tags. Indie, Arcade and Stealth are genres. Those names stay
+  in the snapshots, and `v_unmapped_genres` counts them across works, so
+  the list grows from what libraries actually hold: a new mapping is a
+  migration adding `genre_names` rows.
 - **Kept by triggers like lengths**: `works.genres`, a sorted JSON list
   of genre IDs, follows `metadata` (`v_metadata_genres`), so every write
   path, restore and migration agrees, and TMDB's age limit takes it
   along. A season carries its show's. Not audited, not exported.
+- **A custom work's are picked by hand** on its edit form
+  (`works.custom_genres`, audited and exported); a provider's work shows
+  what its provider says. Matched to a provider later, it takes the
+  provider's.
 - **What each provider gives**: TMDB `genres`, BoardGameGeek
   `boardgamecategory` links, Podcast Index `categories` and Open
   Library `subjects` were already in stored snapshots; AniList
@@ -787,14 +795,14 @@ filter.
   before. ComicVine has none. An AniList anime is also Animation.
 - **Backfill in the sweep's slices**: works fetched before their
   provider was asked for genres are refreshed a bounded number a day,
-  as lengths were (`internal/refresh/sweep.go`); anime chains are walked
-  again.
+  as lengths were (`store.WorksWithoutGenres`, `internal/refresh/sweep.go`);
+  anime chains are walked again.
 - **Shown on the entry and filtered in Library**: the entry's About card
-  lists its genres, each a link to Library filtered by it; Library's
-  filters list the genres in the library, most common first, any of
-  those picked. Stats builds on `works.genres`.
-- **No genres by hand yet**: a custom work has none, and a provider
-  work shows what its provider says.
+  lists its genres, each a link to Library filtered by it. Library's
+  filter peeks out: the genres picked and the six most common in the
+  library, a dashed chip opening the rest (a checkbox and `:has()`, so
+  no JavaScript; without `:has()` all show). Any of those picked. Stats
+  builds on `works.genres`.
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only
