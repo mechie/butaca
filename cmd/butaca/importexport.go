@@ -46,7 +46,7 @@ func importExportCmd(ctx context.Context, cfg config, args []string, stdout, std
 	if err != nil {
 		return err
 	}
-	d, err := openForImport(ctx, cfg, *dry, stdout)
+	d, err := openForImport(ctx, cfg, !*dry, stdout)
 	if err != nil {
 		return err
 	}

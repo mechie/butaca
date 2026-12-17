@@ -16,6 +16,7 @@ import (
 
 	"github.com/mechie/butaca/internal/antennapod"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/export"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -34,13 +35,13 @@ in the 90 days before the backup's newest timestamp; in progress
 it; paused otherwise. Dates are local to TZ. Podcasts never listened to
 are skipped and listed.
 
-A podcast already in the library (by feed URL or title) is reused, and an
-entry with passes of its own only gets the years. Rows carry where they
-came from, so importing a newer backup adds new podcasts and years
-without duplicating anything. It never changes a value already stored
-(a podcast finished since the last import stays as it was: mark it done
-by hand); it only fills empty dates. One transaction, after a snapshot;
--dry-run reports without writing.
+A podcast already in the library (by an earlier import's rows, feed URL
+or title) is reused, and an entry with passes of its own only gets the
+years. Rows carry where they came from, so importing a newer backup adds
+new podcasts and years without duplicating anything. It never changes a
+value already stored (a podcast finished since the last import stays as
+it was: mark it done by hand); it only fills empty dates. One
+transaction, after a snapshot; -dry-run reports without writing.
 
 -plan: prints what the import would make of the backup as JSON, without
 opening the database.
@@ -98,17 +99,12 @@ func antennapodCmd(ctx context.Context, cfg config, args []string, stdout, stder
 			len(p.Podcasts), len(p.Unheard), len(p.NotWeb), p.AsOf.In(time.Local).Format(time.DateOnly))
 		return nil
 	}
-	d, err := openForImport(ctx, cfg, *dry, stdout)
+	d, err := openForImport(ctx, cfg, !*dry, stdout)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	st := &store.Store{DB: d}
-	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, *login, "")
-	if err != nil {
-		return err
-	}
-	rep, err := st.ImportAntennaPod(ctx, u.ID, p, *dry)
+	rep, err := (&store.Shared{DB: d}).ImportAntennaPodLogin(ctx, *login, p, *dry)
 	if err != nil {
 		return err
 	}
@@ -152,21 +148,26 @@ func antennapodRollback(ctx context.Context, cfg config, login string, stdout io
 		return err
 	}
 	defer d.Close()
-	st := &store.Store{DB: d}
-	u, err := (&store.Shared{DB: d}).EnsureUser(ctx, login, "")
+	id, err := export.UserID(ctx, d, login)
+	if err == nil {
+		err = snapshotOpen(ctx, cfg, d, stdout)
+	}
 	if err != nil {
 		return err
 	}
-	entries, rows, err := st.RollbackAntennaPod(ctx, u.ID)
+	entries, rows, kept, err := (&store.Store{DB: d}).RollbackAntennaPod(ctx, id)
 	if err == nil {
-		fmt.Fprintf(stdout, "moved %d imported entries, and %d passes and activity rows added to other entries, to the Trash\n", entries, rows)
+		fmt.Fprintf(stdout, "moved %d imported entries to the Trash, and %d passes and activity rows the import added to entries that stay\n", entries, rows)
+		if kept > 0 {
+			fmt.Fprintf(stdout, "kept %d imported entries with passes or activity of your own\n", kept)
+		}
 	}
 	return err
 }
 
 // openForImport opens the database for an import, refusing one that
-// needs migrating, and snapshots it first unless dry.
-func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) (*sql.DB, error) {
+// needs migrating, and snapshots it when asked.
+func openForImport(ctx context.Context, cfg config, snapshot bool, stdout io.Writer) (*sql.DB, error) {
 	d, err := openExisting(ctx, cfg.dbPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no database (run butaca migrate first): %w", err)
@@ -178,15 +179,21 @@ func openForImport(ctx context.Context, cfg config, dry bool, stdout io.Writer) 
 	if err == nil && len(pending) > 0 {
 		err = errors.New("the database needs migrating: run butaca migrate first")
 	}
-	if err == nil && !dry {
-		var path string
-		if path, err = db.Snapshot(ctx, d, cfg.BackupDir, time.Now()); err == nil {
-			fmt.Fprintln(stdout, "snapshot", path)
-		}
+	if err == nil && snapshot {
+		err = snapshotOpen(ctx, cfg, d, stdout)
 	}
 	if err != nil {
 		d.Close()
 		return nil, err
 	}
 	return d, nil
+}
+
+// snapshotOpen snapshots the open database before the command writes.
+func snapshotOpen(ctx context.Context, cfg config, d *sql.DB, stdout io.Writer) error {
+	path, err := db.Snapshot(ctx, d, cfg.BackupDir, time.Now())
+	if err == nil {
+		fmt.Fprintln(stdout, "snapshot", path)
+	}
+	return err
 }

@@ -221,34 +221,43 @@ type User struct {
 // EnsureUser returns the user with this login, creating it on first
 // sight, and keeps the display name in step with Tailscale's.
 func (s *Shared) EnsureUser(ctx context.Context, login, name string) (User, error) {
+	var u User
+	err := s.tx(ctx, func(tx *sql.Tx) (err error) {
+		u, err = userFor(ctx, tx, login, name, true)
+		return err
+	})
+	return u, err
+}
+
+// userFor returns the user with this login, creating it named name (or
+// after the login, for "") on first sight. rename keeps an existing
+// user's display name in step with name.
+func userFor(ctx context.Context, tx *sql.Tx, login, name string, rename bool) (User, error) {
 	if name == "" {
 		name, _, _ = strings.Cut(login, "@")
 	}
 	var u User
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var locale, theme sql.NullString
-		err := tx.QueryRowContext(ctx,
-			`SELECT id, display_name, auth_subject, locale, theme FROM users WHERE auth_subject = ?`, login).
-			Scan(&u.ID, &u.DisplayName, &u.Login, &locale, &theme)
-		u.Locale, u.Theme = locale.String, theme.String
-		if errors.Is(err, sql.ErrNoRows) {
-			res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, auth_subject) VALUES (?, ?)`, name, login)
-			if err != nil {
-				return err
-			}
-			u = User{DisplayName: name, Login: login}
-			u.ID, err = res.LastInsertId()
-			return err
-		}
+	var locale, theme sql.NullString
+	err := tx.QueryRowContext(ctx,
+		`SELECT id, display_name, auth_subject, locale, theme FROM users WHERE auth_subject = ?`, login).
+		Scan(&u.ID, &u.DisplayName, &u.Login, &locale, &theme)
+	u.Locale, u.Theme = locale.String, theme.String
+	if errors.Is(err, sql.ErrNoRows) {
+		res, err := tx.ExecContext(ctx, `INSERT INTO users (display_name, auth_subject) VALUES (?, ?)`, name, login)
 		if err != nil {
-			return err
+			return User{}, err
 		}
-		if u.DisplayName != name {
-			u.DisplayName = name
-			_, err = tx.ExecContext(ctx, `UPDATE users SET display_name = ?, updated_at = `+nowSQL+` WHERE id = ?`, name, u.ID)
-		}
-		return err
-	})
+		u = User{DisplayName: name, Login: login}
+		u.ID, err = res.LastInsertId()
+		return u, err
+	}
+	if err != nil {
+		return User{}, err
+	}
+	if rename && u.DisplayName != name {
+		u.DisplayName = name
+		_, err = tx.ExecContext(ctx, `UPDATE users SET display_name = ?, updated_at = `+nowSQL+` WHERE id = ?`, name, u.ID)
+	}
 	return u, err
 }
 
