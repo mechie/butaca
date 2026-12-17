@@ -282,9 +282,10 @@ func TestAnimeShowsToWalk(t *testing.T) {
 	if got := must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
 		t.Errorf("after a snapshot: %+v", got)
 	}
-	// Walked before walks fetched descriptions, durations or genres: due again.
+	// Walked before walks fetched descriptions, durations or genres (or
+	// accepted from a proposal walked before): due again.
 	for _, old := range []string{`{"Seasons":[{"id":50,"duration":24,"genres":[]}]}`, `{"Seasons":[{"id":50,"description":"","genres":[]}]}`,
-		`{"Seasons":[{"id":50,"description":"","duration":24}]}`} {
+		`{"Seasons":[{"id":50,"description":"","duration":24}]}`, `{"Seasons":[{"id":50,"description":"","duration":24,"genres":null}]}`} {
 		check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(old), false))
 		if got := ids(must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
 			t.Errorf("walked as %s: %v", old, got)

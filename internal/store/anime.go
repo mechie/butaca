@@ -363,7 +363,7 @@ func (s *Shared) AnimeShowsToWalk(ctx context.Context, openCutoff, allCutoff tim
 			OR metadata_at < ?2
 			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'description')
 			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'duration')
-			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'genres'))
+			OR NOT EXISTS (SELECT 1 FROM json_tree(metadata, '$.anilist_chain') WHERE key = 'genres' AND type <> 'null'))
 		ORDER BY metadata ->> '$.anilist_chain' IS NOT NULL, metadata_at, id`,
 		openCutoff.UTC().Format(tsLayout), allCutoff.UTC().Format(tsLayout))
 }
