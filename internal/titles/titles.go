@@ -6,15 +6,18 @@ package titles
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Fold is Plain, then reads roman numerals as numbers and drops a
 // leading article, elided ("L'Hivern") or not, unless it is the whole
 // title: two titles that fold alike are the same title.
 func Fold(s string) string {
-	s = strings.ToLower(s)
+	s = lower(s)
 	for _, p := range []string{"l'", "l’"} {
-		if rest, ok := strings.CutPrefix(s, p); ok && strings.TrimSpace(rest) != "" {
+		if rest, ok := strings.CutPrefix(s, p); ok && strings.TrimSpace(fold(rest, false)) != "" {
 			s = rest
 			break
 		}
@@ -36,14 +39,14 @@ func Fold(s string) string {
 // Catalan "·" vanish: "Ocean's" is "oceans", "Cel·la" is "cella"). It
 // keeps every word, as someone typing the title would.
 func Plain(s string) string {
-	return strings.Join(strings.Fields(fold(strings.ToLower(s), false)), " ")
+	return strings.Join(strings.Fields(fold(lower(s), false)), " ")
 }
 
 // Names folds a list of people's names ("Ana Ruiz, Kim and Lee Ortega")
 // and splits it into one name each.
 func Names(s string) []string {
 	var out []string
-	for _, part := range strings.Split(fold(strings.ToLower(s), true), ",") {
+	for _, part := range strings.Split(fold(lower(s), true), ",") {
 		for name := range strings.SplitSeq(" "+strings.Join(strings.Fields(part), " ")+" ", " and ") {
 			if name = strings.TrimSpace(name); name != "" {
 				out = append(out, name)
@@ -55,14 +58,22 @@ func Names(s string) []string {
 
 func fold(s string, commas bool) string {
 	var b strings.Builder
+	var prev rune
 	for _, r := range s {
+		// "·" and "`" join a word only after a Latin letter ("cel·la"):
+		// Greek's ano teleia and varia are the same characters once
+		// normalized, and part words.
+		join := (r != '·' && r != '`') || !unicode.IsLetter(prev) || unicode.Is(unicode.Latin, prev)
+		if !unicode.IsMark(r) {
+			prev = r
+		}
 		switch {
-		case r == '\'' || r == '’' || r == '`' || r == '‘' || r == '·':
+		case join && (r == '\'' || r == '’' || r == '`' || r == '‘' || r == '·'):
 		case r == '&':
 			b.WriteString(" and ")
 		case r == ',' && commas:
 			b.WriteRune(',')
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r):
 			if f, ok := folds[r]; ok {
 				b.WriteString(f)
 			} else {
@@ -73,6 +84,37 @@ func fold(s string, commas bool) string {
 		}
 	}
 	return b.String()
+}
+
+// lower lowercases s and takes the accents off its Latin letters, however
+// they were written: as one letter ("é") or as a letter and a mark after
+// it (Unicode's decomposed form, as some sources send titles). Marks on
+// other scripts' letters stay, as part of the word, composed as one
+// letter where Unicode has one: there a mark can be what tells two words
+// apart ("мой", "мои").
+func lower(s string) string {
+	s = strings.ToLower(s)
+	ascii := true
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf { //nomutant:conditionals-boundary after ToLower the first non-ASCII byte starts a rune: 0xC2 or above, never 0x80
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	var b strings.Builder
+	var base rune
+	for _, r := range norm.NFD.String(s) {
+		if !unicode.Is(unicode.Mn, r) {
+			base = r
+		} else if unicode.Is(unicode.Latin, base) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return norm.NFC.String(b.String())
 }
 
 var separators = []string{":", " - ", " – ", " — "}
@@ -122,18 +164,9 @@ var roman = map[string]string{
 	"xviii": "18", "xix": "19", "xx": "20",
 }
 
-// folds maps accented Latin letters to plain ones (the standard library
-// has no Unicode normalization; these cover the languages the lists use).
-var folds = func() map[rune]string {
-	m := map[rune]string{'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'þ': "th"}
-	for plain, accented := range map[string]string{
-		"a": "àáâãäåāăą", "c": "çćĉċč", "e": "èéêëēĕėęě", "i": "ìíîïĩīĭįı", "n": "ñńņňŉ",
-		"o": "òóôõöōŏő", "u": "ùúûüũūŭůűų", "y": "ýÿŷ", "s": "śŝşšș", "z": "źżž", "g": "ĝğġģ",
-		"d": "ď", "l": "ĺļľŀ", "r": "ŕŗř", "t": "ţťț", "h": "ĥħ", "j": "ĵ", "k": "ķ", "w": "ŵ",
-	} {
-		for _, r := range accented {
-			m[r] = plain
-		}
-	}
-	return m
-}()
+// folds maps the Latin letters that Unicode doesn't write as a letter and
+// an accent to plain ones (lower takes the accents off the others).
+var folds = map[rune]string{
+	'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'þ': "th",
+	'ı': "i", 'ŉ': "n", 'ŀ': "l", 'ħ': "h",
+}

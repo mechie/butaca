@@ -94,13 +94,15 @@ var creatorTyped = map[string]bool{"book": true, "comic": true, "podcast": true,
 // creatorMatches reports whether a surname of the creator (as the Keep
 // line gave it, maybe several joined by "and" or commas) is in the hint.
 func creatorMatches(creator, hint string) bool {
-	var in []string
+	in := map[string]bool{}
 	for _, name := range titles.Names(hint) {
-		in = append(in, strings.Fields(name)...)
+		for _, w := range strings.Fields(name) {
+			in[w] = true
+		}
 	}
 	for _, name := range titles.Names(creator) {
 		ts := strings.Fields(name)
-		if slices.Contains(in, ts[len(ts)-1]) {
+		if in[ts[len(ts)-1]] {
 			return true
 		}
 	}
@@ -180,14 +182,38 @@ func dedupSorted(s []string) []string {
 	return slices.Compact(sortedCopy(s))
 }
 
+// compared is how many runes of two strings ratio puts through the edit
+// distance, which takes time in the product of their lengths. No real
+// title is this long, but a podcast's comes from its feed, whoever
+// writes it.
+const compared = 1000
+
 // ratio is 1 minus the edit distance over the longer length, in runes.
+// Past compared runes, the rest of each adds what changed between them
+// (changed), so only equal strings make 1.
 func ratio(a, b string) float64 {
 	ra, rb := []rune(a), []rune(b)
 	n := max(len(ra), len(rb))
 	if n == 0 {
 		return 1
 	}
-	return 1 - float64(levenshtein(ra, rb))/float64(n)
+	ha, hb := ra[:min(len(ra), compared)], rb[:min(len(rb), compared)]
+	d := levenshtein(ha, hb)
+	d += changed(ra[len(ha):], rb[len(hb):])
+	return 1 - float64(min(d, n))/float64(n)
+}
+
+// changed is how many runes differ between a and b, in linear time: the
+// longer of what is left once their common start and end are set aside.
+// It is never less than the edit distance, and equals it for one edit.
+func changed(a, b []rune) int {
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
+	}
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
+	return max(len(a), len(b))
 }
 
 func levenshtein(a, b []rune) int {

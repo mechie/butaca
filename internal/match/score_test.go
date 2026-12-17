@@ -1,8 +1,11 @@
 package match
 
 import (
+	"math"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
@@ -34,6 +37,66 @@ func TestTitleSimilarity(t *testing.T) {
 		if back := TitleSimilarity(c.b, c.a); back != got {
 			t.Errorf("not symmetric: %q/%q %.3f vs %.3f", c.a, c.b, got, back)
 		}
+	}
+}
+
+// slow is longer than the tests below take, even under the race
+// detector on a busy CI runner, and far shorter than they took comparing
+// in quadratic time (minutes).
+const slow = 30 * time.Second
+
+// A podcast's title comes from its feed, so two can be any length; they
+// compare in moments, and only the same title is wholly like itself,
+// however far into it the difference is.
+func TestLongTitles(t *testing.T) {
+	t.Parallel()
+	word := strings.Repeat("x", 100_000)
+	words := strings.Repeat("night signals ", 10_000)
+	start := time.Now()
+	got := []float64{
+		TitleSimilarity(word, word), TitleSimilarity(word, word+"y"), TitleSimilarity("a"+word, "b"+word),
+		TitleSimilarity(words, "harbor "+words), TitleSimilarity(words, "zebra "+words),
+	}
+	if d := time.Since(start); d > slow {
+		t.Errorf("took %v", d)
+	}
+	if got[0] != 1 {
+		t.Errorf("the same title: %.6f", got[0])
+	}
+	for i, sim := range got[1:] {
+		if sim >= 1 || sim < 0.5 {
+			t.Errorf("pair %d: %.6f", i+1, sim)
+		}
+	}
+	// Past the first thousand runes, a rewritten rest counts in full.
+	head := strings.Repeat("x", 1000)
+	if sim := TitleSimilarity(head+strings.Repeat("a", 500), head+strings.Repeat("b", 500)); sim >= AutoAccept {
+		t.Errorf("a different rest: %.3f", sim)
+	}
+	// A rest on one side only is all changed: 500 of 1500 runes.
+	for _, pair := range [][2]string{{head + strings.Repeat("a", 500), head}, {head, head + strings.Repeat("a", 500)}} {
+		if sim := TitleSimilarity(pair[0], pair[1]); math.Abs(sim-2.0/3) > 1e-9 {
+			t.Errorf("a rest on one side: %.6f", sim)
+		}
+	}
+}
+
+// A creator's names are looked up in the hint's at once, however many
+// either has: a podcast's author comes from its feed.
+func TestManyCreators(t *testing.T) {
+	t.Parallel()
+	var authors, hosts []string
+	for i := range 100_000 {
+		authors = append(authors, "Ana Ruiz"+strings.Repeat("a", i%50))
+		hosts = append(hosts, "Lee Vidal"+strings.Repeat("a", i%50))
+	}
+	creator, hint := strings.Join(authors, ", "), strings.Join(hosts, " and ")
+	start := time.Now()
+	if !creatorMatches(creator+", Lee Ortega", hint+", Kim Ortega") || creatorMatches(creator, "Kim Ortega") {
+		t.Error("wrong match")
+	}
+	if d := time.Since(start); d > slow {
+		t.Errorf("took %v", d)
 	}
 }
 
