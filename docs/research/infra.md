@@ -71,13 +71,14 @@ How the app uses them: [security.md](../security.md).
   collection. `serve` runs `PRAGMA
   optimize=0x10002` at startup and daily (`db.Optimize`), as SQLite
   advises for long-lived processes.
-- **The year views are worked out whole.** A filter on `year` or an
-  entry doesn't reach inside `v_entry_years` (recursive) or
-  `v_year_score` (grouped), so each statement using them pays for every
-  pass. Rewrites that let a filter in (a join on a table of years, an
-  unmaterialized `v_year_score`) were no faster; what helps is fewer
-  statements using them per page, and picking rows on cheap columns
-  before filling in `v_library`'s costly ones.
+- **Filters reach into views, but not through a GROUP BY.** SQLite
+  pushes a filter into a view's UNION ALL arms, so `v_entry_years`
+  filtered by `user_id` and `year` reads only that user's rows; filter
+  it by parameters, since a column of the outer query (`r.user_id`) isn't
+  pushed. A filter on a grouped view such as `v_year_score` stops at its
+  HAVING, so it's worked out for every user each time; what helps there
+  is fewer statements using it per page, and picking rows on cheap
+  columns before filling in `v_library`'s costly ones.
 
 ## Remote MCP
 

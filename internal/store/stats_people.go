@@ -31,8 +31,8 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 	passYear, playYear := "", ""
 	args := []any{userID}
 	if year != 0 {
-		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)`
-		args = append(args, year)
+		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.user_id = ? AND y.pass_id = p.id AND y.year = ?)`
+		args = append(args, userID, year)
 	}
 	args = append(args, userID)
 	if year != 0 {
@@ -53,11 +53,11 @@ func (s *Store) Companions(ctx context.Context, userID int64, typ string, year, 
 		WHERE p.user_id = ?`+passYear+`
 		UNION ALL
 		SELECT ppl.person_id, w.type
-		FROM plays pl
-		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
+		FROM library_entries e
+		CROSS JOIN plays pl ON pl.entry_id = e.id
 		JOIN works w ON w.id = e.work_id
 		JOIN play_players ppl ON ppl.play_id = pl.id AND ppl.is_self = 0
-		WHERE e.user_id = ? AND pl.deleted_at IS NULL
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND pl.deleted_at IS NULL
 		  AND EXISTS (SELECT 1 FROM play_players me WHERE me.play_id = pl.id AND me.is_self = 1)`+playYear+`
 	)
 	SELECT pe.id, pe.name, t.type, count(*)
@@ -165,18 +165,20 @@ func (s *Store) NewPeople(ctx context.Context, userID int64, year int) ([]Person
 		return p, r.Scan(&p.ID, &p.Name)
 	}, `WITH f AS (
 		SELECT pp.person_id, y.year FROM pass_people pp JOIN v_entry_years y ON y.pass_id = pp.pass_id
+		WHERE y.user_id = ?1
 		UNION ALL
-		SELECT ppl.person_id, pl.year FROM play_players ppl
-		JOIN plays pl ON pl.id = ppl.play_id AND pl.deleted_at IS NULL
-		JOIN library_entries e ON e.id = pl.entry_id AND e.deleted_at IS NULL
-		WHERE ppl.person_id IS NOT NULL
+		SELECT ppl.person_id, pl.year FROM library_entries e
+		CROSS JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
+		JOIN play_players ppl ON ppl.play_id = pl.id
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND ppl.person_id IS NOT NULL
 		UNION ALL
-		SELECT r.person_id, CAST(substr(r.date, 1, 4) AS INTEGER) FROM recommendations r
-		JOIN library_entries e ON e.id = r.entry_id AND e.deleted_at IS NULL
-		WHERE r.deleted_at IS NULL AND r.person_id IS NOT NULL AND r.date IS NOT NULL
+		SELECT r.person_id, CAST(substr(r.date, 1, 4) AS INTEGER) FROM library_entries e
+		CROSS JOIN recommendations r ON r.entry_id = e.id
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL
+		  AND r.deleted_at IS NULL AND r.person_id IS NOT NULL AND r.date IS NOT NULL
 	)
 	SELECT pe.id, pe.name FROM people pe JOIN f ON f.person_id = pe.id
-	WHERE pe.user_id = ? AND pe.deleted_at IS NULL AND f.year IS NOT NULL
-	GROUP BY pe.id HAVING min(f.year) = ?
+	WHERE pe.user_id = ?1 AND pe.deleted_at IS NULL AND f.year IS NOT NULL
+	GROUP BY pe.id HAVING min(f.year) = ?2
 	ORDER BY pe.name COLLATE NOCASE, pe.id`, userID, year)
 }

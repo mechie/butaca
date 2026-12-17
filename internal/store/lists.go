@@ -275,8 +275,8 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 		if f.YearFrom != 0 || f.YearTo != 0 {
 			// With a year range, the pass with them must fall in it.
 			add(`EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
-				WHERE y.entry_id = l.entry_id AND pp.person_id = ? AND y.year BETWEEN ? AND ?)`,
-				f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
+				WHERE y.user_id = ? AND y.entry_id = l.entry_id AND pp.person_id = ? AND y.year BETWEEN ? AND ?)`,
+				userID, f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 		} else {
 			add("EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE p.entry_id = l.entry_id AND pp.person_id = ?)", f.Companion)
 		}

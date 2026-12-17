@@ -117,7 +117,7 @@ func (s *Store) Volume(ctx context.Context, userID int64) (Volume, error) {
 		JOIN library_entries e ON e.id = y.entry_id
 		JOIN works w ON w.id = e.work_id
 		LEFT JOIN passes p ON p.id = y.pass_id AND p.deleted_at IS NULL
-		WHERE e.user_id = ? AND y.year IS NOT NULL`, userID)
+		WHERE y.user_id = ? AND y.year IS NOT NULL`, userID)
 	if err != nil {
 		return Volume{}, err
 	}
@@ -207,8 +207,8 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	passYear, gameYear := "", ""
 	args := []any{userID}
 	if year != 0 {
-		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)`
-		args = append(args, year)
+		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.user_id = ? AND y.pass_id = p.id AND y.year = ?)`
+		args = append(args, userID, year)
 	}
 	args = append(args, userID)
 	if year != 0 {

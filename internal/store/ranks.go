@@ -17,8 +17,8 @@ import (
 const rankedSQL = `SELECT r.entry_id, w.type, r.rank FROM year_ranks r
 	JOIN library_entries e ON e.id = r.entry_id AND e.user_id = r.user_id AND e.deleted_at IS NULL
 	JOIN works w ON w.id = e.work_id
-	WHERE r.user_id = ? AND r.year = ?
-	  AND r.entry_id IN (SELECT entry_id FROM v_entry_years WHERE user_id = r.user_id AND year = r.year)`
+	WHERE r.user_id = ?1 AND r.year = ?2
+	  AND r.entry_id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ?1 AND year = ?2)`
 
 func rankedOf(ctx context.Context, q querier, userID int64, year int, typ string) ([]ordered, error) {
 	return queryList(ctx, q, scanOrdered, rankedSQL+` AND w.type = ? ORDER BY r.rank, r.entry_id`, userID, year, typ)

@@ -377,7 +377,7 @@ const scanBudget = 500
 // knownScans are statements that read other users' rows, which
 // TestPagesStayIndexed allows: a part of the statement's text, and why.
 var knownScans = []struct{ sql, why string }{
-	{"v_entry_years", "the view's activity and plays parts reach a user only through the entry, so they read every user's rows; the stats are built on it throughout"},
+	{"v_year_score", "the view groups, and SQLite takes a filter on a grouped subquery no further than its HAVING, so it's worked out for every user; the year's rankings and best are built on it"},
 }
 
 // TestPagesStayIndexed runs every page as robin, whose library is the

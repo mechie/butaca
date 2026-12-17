@@ -123,7 +123,7 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p person,
 		  SELECT y.entry_id, group_concat(y.year, ', ') AS years, max(y.year) AS last
 		  FROM (SELECT DISTINCT y.entry_id, y.year FROM v_entry_years y
 		        JOIN pass_people pp ON pp.pass_id = y.pass_id
-		        WHERE pp.person_id = ?3 ORDER BY y.entry_id, y.year) y
+		        WHERE y.user_id = ?1 AND pp.person_id = ?3 ORDER BY y.entry_id, y.year) y
 		  GROUP BY y.entry_id)
 		SELECT l.entry_id, `+l.title()+` AS title, l.type, l.score, yrs.years
 		FROM v_library l LEFT JOIN yrs ON yrs.entry_id = l.entry_id
@@ -131,7 +131,7 @@ func (l *Library) writePerson(ctx context.Context, b *strings.Builder, p person,
 		  AND EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id
 		              WHERE p.entry_id = l.entry_id AND pp.person_id = ?3)
 		  AND (?4 = 0 OR EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
-		              WHERE y.entry_id = l.entry_id AND pp.person_id = ?3 AND y.year = ?4))
+		              WHERE y.user_id = ?1 AND y.entry_id = l.entry_id AND pp.person_id = ?3 AND y.year = ?4))
 		ORDER BY yrs.last DESC NULLS LAST, `+l.title()+` COLLATE NOCASE, l.entry_id`, l.User.ID, typ, id, year)
 	if err != nil {
 		return err
