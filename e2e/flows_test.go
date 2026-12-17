@@ -95,10 +95,11 @@ func TestHomeAndTabs(t *testing.T) {
 	// (An inline script would be refused by Trusted Types first.)
 	step(s, "inject inline style", chromedp.Evaluate[bool](
 		`document.body.setAttribute("style", "outline: 1px solid"), true`))
-	s.eventually("the CSP violation to be reported", func(context.Context) bool {
+	s.eventually("the CSP violation to be reported, by the log and the binding", func(context.Context) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return slices.ContainsFunc(s.problems, func(p string) bool { return strings.Contains(p, "Content Security Policy") })
+		return slices.ContainsFunc(s.problems, func(p string) bool { return strings.Contains(p, "Content Security Policy") }) &&
+			slices.ContainsFunc(s.problems, func(p string) bool { return strings.HasPrefix(p, "CSP violation:") })
 	})
 	s.takeProblems()
 }
