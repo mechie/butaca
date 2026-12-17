@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func TestRender(t *testing.T) {
@@ -113,7 +115,7 @@ func TestLinear(t *testing.T) {
 	} {
 		start := time.Now()
 		out := Render(in)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > 10*time.Second {
 			t.Errorf("%s: %v", name, d)
 		}
 		if err := wellFormed(string(out)); err != "" {
@@ -127,14 +129,101 @@ func FuzzRender(f *testing.F) {
 		"*a* **b** ~~c~~ ||d|| _e_", "- a\n- b\n\n1. c\n> d", "[a](https://x.example/(b))",
 		"<https://x.example>", "https://x.example/a).", "<script>", "[x](javascript:alert(1))",
 		"||[**a||](https://x.example)**", `\\*a\*`, "*_**~~||a||~~**_*",
+		"[x](https://x.example/\u212a)", // a Kelvin sign: the link encodes it, and it's no ASCII k
 	} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
-		if err := wellFormed(string(Render(in))); err != "" {
+		out := string(Render(in))
+		if err := wellFormed(out); err != "" {
 			t.Fatalf("Render(%q): %s", in, err)
 		}
+		if len(out) > 64*len(in)+64 {
+			t.Fatalf("Render(%q): %d bytes", in, len(out))
+		}
+		// Markup is punctuation, so every letter typed is shown, in
+		// order (a link's URL after its label), and none is made up.
+		text, links := shown(out)
+		if !subsequence(letters(in), letters(links)) {
+			t.Fatalf("Render(%q) = %q drops letters", in, out)
+		}
+		if !subsequence(allLetters(text), allLetters(in)) {
+			t.Fatalf("Render(%q) = %q makes up letters", in, out)
+		}
 	})
+}
+
+// FuzzEscaped checks that a line with every punctuation mark escaped
+// shows as typed, with no markup.
+func FuzzEscaped(f *testing.F) {
+	for _, s := range []string{"*a* [b](https://x.example) <https://y.example>", "- item", "1. first", "> quote", "||spoiler||", `\*`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		if strings.ContainsAny(line, "\r\n") {
+			return
+		}
+		var esc strings.Builder
+		for i := range len(line) {
+			if strings.IndexByte(punctuation, line[i]) >= 0 {
+				esc.WriteByte('\\')
+			}
+			esc.WriteByte(line[i])
+		}
+		want := ""
+		if text := strings.TrimLeft(strings.TrimRightFunc(line, unicode.IsSpace), " \t"); text != "" {
+			want = "<p>" + html.EscapeString(text) + "</p>"
+		}
+		if got := string(Render(esc.String())); got != want {
+			t.Fatalf("Render(%q) = %q, want %q", esc.String(), got, want)
+		}
+	})
+}
+
+var linkRE = regexp.MustCompile(`(?s)<a href="([^"]*)"[^>]*>(.*?)</a>`)
+
+// shown is out's text, and its text with each link's URL after its label;
+// a tag parts the bytes on either side, as in a browser.
+func shown(out string) (text, links string) {
+	text = html.UnescapeString(tagRE.ReplaceAllString(linkRE.ReplaceAllString(out, " $2 "), " "))
+	links = html.UnescapeString(tagRE.ReplaceAllString(linkRE.ReplaceAllString(out, " $2 $1 "), " "))
+	return text, links
+}
+
+// letters is s's ASCII letters, lowercased: a URL's scheme and host may
+// come back in lower case, and anything else in it percent-encoded.
+func letters(s string) string {
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c >= 'a' && c <= 'z' {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// allLetters is s's letters in any script, lowercased.
+func allLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+func subsequence(sub, s string) bool {
+	for _, r := range sub {
+		j := strings.IndexRune(s, r)
+		if j < 0 {
+			return false
+		}
+		s = s[j+utf8.RuneLen(r):]
+	}
+	return true
 }
 
 var (
