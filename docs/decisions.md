@@ -161,7 +161,12 @@ write path can forget it, a stock `sqlite3` shell included.
   `notUndone` with why.
 - **A rematch's moves are undone together** (the toast) or not at all:
   alone, one would leave the rest behind. A pass's season picked within
-  the same show is the exception.
+  the same show is the exception. An undo is refused if it would leave
+  the entry merged away, on a work gone since or one the user holds
+  again, or a pass off its work's live seasons.
+- **Back from the Trash** (restored or undone), a pass whose season has
+  gone since is a whole-show pass; a recommender the entry lists again
+  since is refused, as adding them again is.
 - **Merges have no Undo**: a rematch onto a work the user already has
   merges two entries, and a person merge spans people, so neither fits
   one entry's history.
@@ -220,6 +225,8 @@ rather than `people.aliases JSON`.
   book's Hardcover series and a film's TMDB collection. Refreshed by the
   sweep while a work of the series is in a library; this is also how an
   announced book's date arrives (books aren't refreshed otherwise).
+  A member sent without a title is left out, not the whole series; a
+  series sent without a name waits for its next sync.
   - **Hardcover's listing needs filtering**: a series holds every
     edition-level book. Kept: the most-read book at each position, less
     fractional ones titled like the whole-numbered book (split editions).
@@ -420,9 +427,10 @@ anime imports are slow.
   keyed by the root; a user's second entry gets `merged_into` and stays
   out of the Trash (restoring it would bring back an empty entry).
   Seasons the chain doesn't name stay: passes may point at them.
-- **Imported anime is matched on AniList only**, in batched searches;
-  seasons map by name, else by number, else not at all (the season
-  stays, after the chain).
+- **Imported anime is matched on AniList only**, in batched searches (a
+  batch AniList turns down is searched one title at a time); seasons map
+  by name, else by number, else not at all (the season stays, after the
+  chain).
 - **Auto-accept needs a sure mapping** of every season with passes, since
   a wrong one would move passes to the wrong season; otherwise review.
   Accepting keeps season works' IDs, so passes stay. User data is never
@@ -447,17 +455,29 @@ Imported custom works are matched afterwards (`internal/match`).
   the user's picks.
 - **Anime go to AniList** (see "Anime comes from AniList"); other shows
   always go to review, in case the import didn't mark an anime show.
-- **Scoring** (standard library only): a word-set ratio that doesn't
-  treat a subset as a match ("Dune" vs "Dune Messiah"), adjusted by year
-  and the imported creator; released over a year after the user first
-  consumed it counts against.
+- **Scoring** (standard library, and `golang.org/x/text` for Unicode
+  normalization): a word-set ratio that doesn't treat a subset as a
+  match ("Dune" vs "Dune Messiah"), adjusted by year and the imported
+  creator; released over a year after the user first consumed it counts
+  against.
+- **Accents fold however they're written**: titles are decomposed with
+  `x/text/unicode/norm`, so "é" and "e" with a separate acute both fold
+  to "e", Vietnamese and pinyin included; marks on other scripts are
+  kept. It was already in `go.sum`, and adds about 150 KB to the server.
+  Rejected: a hand-made table of accented letters, which missed every
+  letter it didn't list.
 - **Auto-accept at 0.9 with a 0.1 lead** over the next candidate from the
   same provider, so an identical title is accepted unless another work
   shares it (a remake), and a subtitle match needs the year or author. A
-  match marked `uncertain` (a hedged import line, or a title an email
-  was taken out of) always goes to review.
+  match marked `uncertain` (a hedged import line, a title or other title
+  an email was taken out of, or a podcast named for its feed's host)
+  always goes to review. Provider titles are trimmed as they come in; a
+  work without one is never stored, and a season without one is named
+  by its number, as TMDB names them ("Season 2").
 - **Accepting** merges into an existing provider work or converts the
-  custom work in place. User data is never changed.
+  custom work in place. User data is never changed. A custom season
+  keeps its number where the provider's show has none, and becomes the
+  provider's season once the provider sends that number.
 - **The review queue shows no candidate covers**: covers are only
   downloaded for works added.
 
@@ -467,9 +487,17 @@ another work.
 - **Only the user's entry moves.** Provider works are shared, so the old
   one stays as it is, and nothing is merged into it: it was a different
   record.
-- **Seasons by number**; a pass on a season the new work lacks refuses
-  the move. Onto a work the user already has, the entries merge (no
-  Undo: see "Undo goes through the change log").
+- **Seasons by number**; a live pass on a season the new work lacks
+  refuses the move (one in the Trash stays, see "Back from the Trash").
+  Onto a work the user already has, the entries merge (no Undo: see
+  "Undo goes through the change log"): everything moves, year ranks
+  included (the rank shown wins, else the kept entry's), each
+  recommender is kept once, and notes are joined; the entry's form asks
+  to shorten notes over the limit.
+- **The pick decides the user's match** for the old work, open or
+  accepted. Matches and collections aren't in the change log, so the
+  toast's Undo leaves them on the new work. It settles nothing for other
+  users still on the work.
 - **A work entered by hand becomes the one picked**, as accepting a
   match does: converted in place, or merged into the catalog's copy, its
   entry into the user's there. Its open match, if imported, is accepted
@@ -499,7 +527,15 @@ listened (`docs/research/antennapod.md` has the format).
 - **Never-heard feeds are skipped**, not put on the backlog.
 - **Re-runs add, never overwrite**: a podcast finished later is marked
   done by the user. An entry with its own passes only gets activity rows,
-  so it isn't consumed twice.
+  so it isn't consumed twice. A podcast is found by the refs its earlier
+  imports left (under any spelling of its feed's URL, so one renamed
+  since is still found), then by feed URL, then by title. Rows in the
+  Trash aren't looked at: a re-import after a rollback imports afresh.
+- **A rollback keeps the user's own work**: an entry the import made
+  that has since had a pass or activity logged by hand stays, and only
+  the import's rows go.
+- **A podcast named for its feed's host isn't searched for**: the host
+  is part of the feed URL. It goes to review with no search offered.
 - **Feed URLs are never sent to a provider.** Private feeds carry their
   token in no fixed place, and a short token looks like a public feed's
   ID, so no check of a URL can tell them apart. Matching searches by
@@ -871,8 +907,8 @@ filter.
   covers a message missing at run time; the tests keep any from
   shipping.
 - **The message catalog is in-house** (`internal/i18n`): English and
-  Catalan both use "one" only for 1, so `golang.org/x/text` adds nothing
-  yet. Dates as CLDR has them ("4 de març 2026", "12 d'oct. 2026").
+  Catalan both use "one" only for 1, so `golang.org/x/text/message` adds
+  nothing yet. Dates as CLDR has them ("4 de març 2026", "12 d'oct. 2026").
 - **Wording**: imperative and "tu". A pass is a "vegada", the backlog
   "Pendents"; status labels are masculine, agreeing with "element". The
   terms and typography are listed at the top of `ca.go`; new messages
