@@ -696,6 +696,41 @@ func TestAnimeAltTitle(t *testing.T) {
 	}
 }
 
+// Anime titles go to AniList with email addresses taken out, as other
+// searches' do, and a title that held one goes to review.
+func TestAnimeEmailTitle(t *testing.T) {
+	t.Parallel()
+	private := animeWork("movie", "paper-sky", "Paper Sky (private feed for someone@example.com)", nil, pass(0, "done", "2021"))
+	alt := animeWork("movie", "alt", "someone@example.com", nil, pass(0, "done", "2021"))
+	alt.Hints.AltTitles = []string{"Kami no Sora"}
+	s := newAnimeSetup(t, private, alt, animeWork("movie", "only", "someone@example.com", nil, pass(0, "done", "2021")))
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	var sent []string
+	for _, b := range s.al.Batches {
+		for _, q := range b {
+			sent = append(sent, q.Text)
+		}
+	}
+	if slices.Sort(sent); !slices.Equal(sent, []string{"Kami no Sora", "Paper Sky"}) {
+		t.Errorf("searched for %q", sent)
+	}
+	ms := s.byTitle(t)
+	for _, key := range []string{"movie:paper-sky", "movie:alt", "movie:only"} {
+		if m := ms[key]; m.Status != store.MatchReview {
+			t.Errorf("%s: %+v", key, m)
+		}
+	}
+	if m := ms["movie:only"]; len(m.Candidates) != 0 {
+		t.Errorf("an address alone found %+v", m.Candidates)
+	}
+	if m := ms["movie:paper-sky"]; len(m.Candidates) == 0 || m.Candidates[0].ID != "9401" {
+		t.Errorf("Paper Sky's candidates: %+v", m.Candidates)
+	}
+}
+
 // A match whose entry went to the Trash before it ran fails, saying so,
 // and AniList isn't asked.
 func TestAnimeEntryTrashed(t *testing.T) {
@@ -808,6 +843,56 @@ func TestAnimePickNoSeasons(t *testing.T) {
 	m, _ := s.store.Match(ctx, s.user, sg.ID)
 	if m.Status != store.MatchReview || m.Proposal == nil || m.Proposal.Error != NoSeasons {
 		t.Errorf("films-only pick %+v, proposal %+v", m, m.Proposal)
+	}
+}
+
+// A chain whose first season AniList sends with no title at all proposes
+// nothing, and a film sent so is left out of the chain: the match is
+// decided, never left waiting.
+func TestAnimePickNoTitle(t *testing.T) {
+	t.Parallel()
+	w := animeWork("show", "umi", "Umi 2", nil, pass(1, "done", "2020"))
+	s := newAnimeSetup(t, w)
+	s.al = al.New(
+		al.Entry(9501, "TV", " ", "", "2019-04-01", al.Sequel(9502)),
+		al.Entry(9502, "TV", "Umi 2", "", "2020-10-01", al.Prequel(9501), al.Sequel(9503)),
+		al.Entry(9503, "MOVIE", "", " ", "2021-05-01", al.Prequel(9502)),
+	)
+	s.m.Sources = []provider.Source{s.tmdb, s.al}
+	ctx := t.Context()
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	umi := s.byTitle(t)["show:umi"]
+	if umi.Status != store.MatchReview || umi.Proposal == nil || umi.Proposal.Error != NoTitle {
+		t.Errorf("untitled first season %+v, proposal %+v", umi, umi.Proposal)
+	}
+	// The same chain saved without the note (before there was one) can't
+	// be accepted either: the show would have no title.
+	old := *umi.Proposal
+	old.Error = ""
+	if _, err := s.store.SetAnimeWalk(ctx, s.user, umi.ID, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, umi.ID, old.Seed, nil); !errors.Is(err, ErrStale) {
+		t.Errorf("accepting an untitled chain: %v", err)
+	}
+	// Named now, the film still not: the chain is applied without it.
+	s.al.Entries[9501].English = "Umi"
+	if err := s.m.PickAnimeShow(ctx, s.user, umi.ID, "9502", 0.5); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if m, _ := s.store.Match(ctx, s.user, umi.ID); m.Status == store.MatchPending || m.Proposal == nil || m.Proposal.Error != "" {
+		t.Errorf("named first season %+v, proposal %+v", m, m.Proposal)
+	}
+	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, umi.ID, 9502, nil); err != nil {
+		t.Fatal(err)
+	}
+	var films int
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM works WHERE type = 'movie'`).Scan(&films); err != nil || films != 0 {
+		t.Errorf("%d films, %v", films, err)
 	}
 }
 
@@ -1075,5 +1160,51 @@ func TestRunWalkLeavesStaleJobs(t *testing.T) {
 		if len(s.al.Walks) != c.walks {
 			t.Errorf("%s: %d walks, want %d", c.name, len(s.al.Walks), c.walks)
 		}
+	}
+}
+
+// picky is an AniList that turns down a search for a title with "!" in
+// it, and answers every other with an untitled entry as well.
+type picky struct{ *al.Fake }
+
+func (p picky) SearchBatch(ctx context.Context, qs []anilist.Query) ([][]provider.Candidate, error) {
+	for _, q := range qs {
+		if strings.Contains(q.Text, "!") {
+			p.Fake.Batches = append(p.Fake.Batches, slices.Clone(qs))
+			return nil, &provider.StatusError{Provider: "anilist", Status: 400}
+		}
+	}
+	out, err := p.Fake.SearchBatch(ctx, qs)
+	for i := range out {
+		out[i] = append(out[i], provider.Candidate{Source: "anilist", ID: "9999", Type: qs[i].Type, Title: " "})
+	}
+	return out, err
+}
+
+// A search AniList turns down finds nothing for that title alone, and an
+// untitled result is never kept: every match is decided.
+func TestMatchAnimeRejectedAndUntitled(t *testing.T) {
+	t.Parallel()
+	s := newAnimeSetup(t, animeWork("movie", "sky", "Paper Sky", nil, pass(0, "done", "2017")),
+		animeWork("movie", "bang", "Paper Sky!", nil, pass(0, "done", "2017")),
+		animeWork("movie", "none", "Glass Harbor", nil, pass(0, "done", "2017")))
+	s.m.Sources = []provider.Source{s.tmdb, picky{s.al}}
+	if _, err := s.m.QueueAll(t.Context(), s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	ms := s.byTitle(t)
+	sky, bang := ms["movie:sky"], ms["movie:bang"]
+	if sky.Status != store.MatchAccepted || sky.SourceID != "9401" {
+		t.Errorf("Paper Sky %+v", sky)
+	}
+	if bang.Status != store.MatchReview || len(bang.Candidates) != 0 {
+		t.Errorf("Paper Sky! %+v", bang)
+	}
+	if none := ms["movie:none"]; none.Status != store.MatchReview || len(none.Candidates) != 0 {
+		t.Errorf("Glass Harbor %+v", none)
+	}
+	if n := len(s.al.Batches); n != 4 {
+		t.Errorf("%d searches, want the batch and each title alone: %v", n, s.al.Batches)
 	}
 }

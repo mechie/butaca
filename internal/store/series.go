@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -41,17 +43,22 @@ type SeriesApplied struct {
 func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provider.Series) (SeriesApplied, error) {
 	var res SeriesApplied
 	key, ok := seriesKeys[source]
-	if !ok || id == "" || sr.Name == "" {
-		return res, fmt.Errorf("series %s:%s: no name or not a series source", source, id)
+	if !ok || id == "" {
+		return res, fmt.Errorf("series %s:%s: not a series source", source, id)
 	}
+	name := strings.TrimSpace(sr.Name)
+	if name == "" {
+		return res, fmt.Errorf("%w: series %s:%s with no name", ErrIncomplete, source, id)
+	}
+	// A member the provider sent without a title or ID is left out, not
+	// the whole series.
+	members := slices.DeleteFunc(slices.Clone(sr.Members), func(m provider.SeriesMember) bool {
+		return memberWork(source, m).complete() != nil
+	})
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		works := make([]int64, len(sr.Members))
-		for i, m := range sr.Members {
-			cw := CatalogWork{Type: m.Type, Title: m.Title, OriginalTitle: m.OriginalTitle, ReleaseDate: m.ReleaseDate,
-				Source: source, ExternalIDs: map[string]any{source: idValue(m.ID)}}
-			if err := cw.complete(); err != nil {
-				return err
-			}
+		works := make([]int64, len(members))
+		for i, m := range members {
+			cw := memberWork(source, m)
 			w, created, err := catalogWork(ctx, tx, cw)
 			if err != nil {
 				return err
@@ -84,7 +91,7 @@ func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provide
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			r, err := tx.ExecContext(ctx, `INSERT INTO collections (user_id, name, kind, external_ids, synced_at)
-				VALUES (NULL, ?, 'series', ?, `+nowSQL+`)`, sr.Name, string(idsJSON))
+				VALUES (NULL, ?, 'series', ?, `+nowSQL+`)`, name, string(idsJSON))
 			if err != nil {
 				return err
 			}
@@ -96,7 +103,7 @@ func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provide
 		default:
 			if _, err := tx.ExecContext(ctx, `UPDATE collections SET name = ?, external_ids = json_patch(external_ids, ?),
 				synced_at = `+nowSQL+`, updated_at = CASE WHEN name IS NOT ? THEN `+nowSQL+` ELSE updated_at END WHERE id = ?`,
-				sr.Name, string(idsJSON), sr.Name, res.CollectionID); err != nil {
+				name, string(idsJSON), name, res.CollectionID); err != nil {
 				return err
 			}
 		}
@@ -104,7 +111,7 @@ func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provide
 			if _, err := tx.ExecContext(ctx, `INSERT INTO collection_works (collection_id, work_id, position, number) VALUES (?, ?, ?, ?)
 				ON CONFLICT (collection_id, work_id) DO UPDATE SET position = excluded.position, number = excluded.number
 				WHERE position IS NOT excluded.position OR number IS NOT excluded.number`,
-				res.CollectionID, w, i+1, nullString(sr.Members[i].Number)); err != nil {
+				res.CollectionID, w, i+1, nullString(members[i].Number)); err != nil {
 				return err
 			}
 		}
@@ -166,4 +173,11 @@ func (s *Shared) UnsyncedSeries(ctx context.Context, workID int64, source string
 		return "", nil
 	}
 	return id, err
+}
+
+// memberWork is a series member as a catalog work, its titles trimmed
+// as CatalogFrom's are.
+func memberWork(source string, m provider.SeriesMember) CatalogWork {
+	return CatalogWork{Type: m.Type, Title: strings.TrimSpace(m.Title), OriginalTitle: strings.TrimSpace(m.OriginalTitle), ReleaseDate: m.ReleaseDate,
+		Source: source, ExternalIDs: map[string]any{source: idValue(m.ID)}}
 }

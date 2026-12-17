@@ -501,21 +501,24 @@ func TestAltTitleSearchedOnlyWhenNeeded(t *testing.T) {
 func TestSearchable(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name string
-		mt   store.Match
-		want []string
+		name   string
+		mt     store.Match
+		want   []string
+		unsure bool // an address was taken out
 	}{
 		{"title and other title", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{"Quiet Harbor", "Third"}}},
-			[]string{"Silent Port", "Quiet Harbor"}},
+			[]string{"Silent Port", "Quiet Harbor"}, false},
 		{"other title with only an address", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{"someone@example.com"}}},
-			[]string{"Silent Port"}},
-		{"empty other title", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{""}}}, []string{"Silent Port"}},
+			[]string{"Silent Port"}, true},
+		{"other title with an address", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{"Quiet Harbor (someone@example.com)"}}},
+			[]string{"Silent Port", "Quiet Harbor"}, true},
+		{"empty other title", store.Match{Title: "Silent Port", Hints: store.ImportHints{AltTitles: []string{""}}}, []string{"Silent Port"}, false},
 		{"title with only an address", store.Match{Title: "someone@example.com", Hints: store.ImportHints{AltTitles: []string{"Quiet Harbor"}}},
-			[]string{"Quiet Harbor"}},
+			[]string{"Quiet Harbor"}, true},
 	}
 	for _, c := range cases {
-		if got := searchable(&c.mt); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		if got := searchable(&c.mt); !slices.Equal(got, c.want) || c.mt.Hints.Uncertain != c.unsure {
+			t.Errorf("%s: %q, unsure %v, want %q, %v", c.name, got, c.mt.Hints.Uncertain, c.want, c.unsure)
 		}
 	}
 }
@@ -657,4 +660,87 @@ func TestAccept(t *testing.T) {
 			t.Errorf("a work that was there already got a cover or a series queued again: %+v", res)
 		}
 	})
+}
+
+// untitled is a fake whose works lose their title when fetched.
+type untitled struct{ *fake }
+
+func (f untitled) Fetch(ctx context.Context, typ, id string) (*provider.Work, error) {
+	w, err := f.fake.Fetch(ctx, typ, id)
+	if w != nil {
+		w.Title = ""
+	}
+	return w, err
+}
+
+// A provider work that comes without a title can't be accepted: the
+// match goes to review, rather than being tried again and again.
+func TestMatchUntitledWork(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	ctx := t.Context()
+	s.m.Sources = []provider.Source{untitled{s.tmdb}, s.hc, s.ol, s.bgg}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if nb := s.byTitle(t)["movie:northbound"]; nb.Status != store.MatchReview || len(nb.Candidates) == 0 {
+		t.Errorf("Northbound %+v", nb)
+	}
+}
+
+// A podcast named for its feed's host isn't searched for: the host is
+// part of the feed URL, which never goes to a provider. It goes to
+// review, even when an older import left it without the uncertain hint.
+func TestMatchFeedHostNotSearched(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	ctx := t.Context()
+	pi := &fake{id: "podcastindex", types: []string{"podcast"}, works: []provider.Work{
+		work("podcastindex", "1", "podcast", "private.example.com", "2020", ""),
+	}}
+	s.m.Sources = []provider.Source{everything{pi}}
+	if _, err := storetest.Add(ctx, s.store, s.user, storetest.ImportedWork{
+		NewEntry: store.NewEntry{Type: "podcast", Title: "private.example.com"},
+		Hints:    store.ImportHints{Key: "podcast:private", FeedURL: "https://private.example.com/rss?auth=1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
+		t.Fatal(err)
+	}
+	s.runAll(t)
+	if len(pi.searches) != 0 {
+		t.Errorf("searched for %q", pi.searches)
+	}
+	if mt := s.byTitle(t)["podcast:private"]; mt.Status != store.MatchReview || len(mt.Candidates) != 0 {
+		t.Errorf("%+v", mt)
+	}
+}
+
+func TestFeedHost(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		title, feed string
+		want        bool
+	}{
+		{"private.example.com", "https://private.example.com/rss?auth=1", true},
+		{" Private.Example.com ", "https://private.example.com/rss", true},
+		{"private.example.com:8443", "https://private.example.com:8443/rss", true},
+		{"private.example.com:8443", "https://private.example.com.:8443/rss", true},
+		{"www.example.com.:8443", "https://www.example.com.:8443/rss", true}, // the title an untitled feed gets
+		{"private.example.com:443", "https://private.example.com:8443/rss", false},
+		{"private.example.com", "https://private.example.com:8443/rss", true},
+		{"example.com", "https://www.example.com./rss", true},
+		{"www.example.com.", "https://example.com/rss", true},
+		{"Harbor Talk", "https://private.example.com/rss", false},
+		{"example.com", "https://feeds.example.com/rss", false},
+		{"example.com", "", false},
+		{"", "antennapod_local:content://folder", false},
+		{"folder", "antennapod_local:content://folder", false},
+	} {
+		if got := feedHost(store.Match{Title: tc.title, Hints: store.ImportHints{FeedURL: tc.feed}}); got != tc.want {
+			t.Errorf("feedHost(%q, %q) = %v", tc.title, tc.feed, got)
+		}
+	}
 }

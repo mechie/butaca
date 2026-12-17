@@ -113,7 +113,7 @@ func (r *Refresher) walk(ctx context.Context, payload json.RawMessage) error {
 	}
 	ac, err := store.AnimeChainFrom(ch)
 	if err != nil {
-		return err
+		return jobs.Permanent(err) // walked again at its next refresh
 	}
 	res, err := r.Shared.ApplyAnimeChain(ctx, w.ID, ac)
 	if err != nil {

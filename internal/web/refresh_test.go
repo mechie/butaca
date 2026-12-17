@@ -76,7 +76,12 @@ func TestRefresh(t *testing.T) {
 	refresh("toast.refresh_gone")
 	src.err = errors.New("timeout")
 	refresh("toast.refresh_failed")
-	contains(t, "after failures", alex.get(entry), "A ferry crew heads north.")
+	src.err = nil
+	blank := fakeWorks["101"]
+	blank.Title = " "
+	src.works["101"] = blank
+	refresh("toast.refresh_failed")
+	contains(t, "after failures", alex.get(entry), "A ferry crew heads north.", "Northbound (Director&#39;s Cut)")
 
 	// Fix match on the same work refreshes it.
 	src.err = nil

@@ -57,7 +57,47 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 	if len(changes) == 0 || !changes[0].Undoable {
 		return ErrNotFound
 	}
-	return s.tx(ctx, func(tx *sql.Tx) error { return undoChange(ctx, tx, changes[0]) })
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return undoLeavingEntryWhole(ctx, tx, entryID, func() error { return undoChange(ctx, tx, changes[0]) })
+	})
+}
+
+// undoLeavingEntryWhole runs an undo of the entry's changes, refusing
+// it on an entry merged away since (a stale toast or history page: its
+// rows belong to the other entry now), and one that leaves the entry on
+// a work that's gone or more of its live passes off its work's live
+// seasons than before (a Fix match undone after a pass was logged on the
+// new work's season, or back onto a work merged away since).
+func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo func() error) error {
+	type state struct {
+		merged, gone bool
+		off          int
+	}
+	check := func() (st state, err error) {
+		err = tx.QueryRowContext(ctx, `SELECT e.merged_into IS NOT NULL, w.deleted_at IS NOT NULL,
+			(SELECT count(*) FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL AND p.season_work_id IS NOT NULL
+				AND NOT EXISTS (SELECT 1 FROM works sw WHERE sw.id = p.season_work_id AND sw.parent_id = e.work_id AND sw.deleted_at IS NULL))
+			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.off)
+		return st, err
+	}
+	before, err := check()
+	if err != nil {
+		return err
+	}
+	if before.merged {
+		return invalid("undo", "error.undo_changed")
+	}
+	if err := undo(); err != nil {
+		return err
+	}
+	after, err := check()
+	if err != nil {
+		return err
+	}
+	if after.gone && !before.gone || after.off > before.off {
+		return invalid("undo", "error.undo_changed")
+	}
+	return nil
 }
 
 func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
@@ -116,6 +156,10 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		}
 		args = append(args, rowID)
 		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET `+strings.Join(sets, ", ")+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
+		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+			// Back onto a work the user has another entry on since.
+			return invalid("undo", "error.undo_held_again")
+		}
 		return err
 	case soft && (c.Op == "insert" || c.Op == "restore"):
 		ok, err := matches(after.String, []string{"deleted_at"})
@@ -143,7 +187,10 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 			return changed
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
-		return err
+		if err != nil {
+			return err
+		}
+		return backFromTrash(ctx, tx, c.Table, rowID, changed)
 	case c.Op == "insert":
 		// A link added: remove it, if it's still there.
 		keys := linkKeys(after.String, cols)
@@ -269,12 +316,14 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 			changes = append(changes, others...)
 			slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		}
-		for _, c := range changes {
-			if err := undoChange(ctx, tx, c); err != nil {
-				return err
+		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {
+			for _, c := range changes {
+				if err := undoChange(ctx, tx, c); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
+			return nil
+		})
 	})
 }
 

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
@@ -27,15 +29,22 @@ type CatalogWork struct {
 	Titles map[string]string
 }
 
-// CatalogFrom is the work a source fetched, ready to store as typ.
+// CatalogFrom is the work a source fetched, ready to store as typ. Its
+// titles are trimmed here, so a title of spaces alone is none.
 func CatalogFrom(typ, source string, w *provider.Work) CatalogWork {
 	cw := CatalogWork{
-		Type: typ, Title: w.Title, OriginalTitle: w.OriginalTitle, ReleaseDate: w.ReleaseDate,
-		Source: source, ExternalIDs: w.ExternalIDs, Metadata: w.Raw, Titles: w.Titles,
+		Type: typ, Title: strings.TrimSpace(w.Title), OriginalTitle: strings.TrimSpace(w.OriginalTitle), ReleaseDate: w.ReleaseDate,
+		Source: source, ExternalIDs: w.ExternalIDs, Metadata: w.Raw,
+	}
+	if w.Titles != nil {
+		cw.Titles = make(map[string]string, len(w.Titles))
+		for loc, t := range w.Titles {
+			cw.Titles[loc] = strings.TrimSpace(t)
+		}
 	}
 	for _, se := range w.Seasons {
 		cw.Seasons = append(cw.Seasons, CatalogSeason{
-			Number: se.Number, Title: se.Title, ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs,
+			Number: se.Number, Title: strings.TrimSpace(se.Title), ReleaseDate: se.ReleaseDate, ExternalIDs: se.ExternalIDs,
 		})
 	}
 	return cw
@@ -161,9 +170,13 @@ func ensureEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, backlog 
 	return id, false, err
 }
 
+// ErrIncomplete is a provider work that lacks what a work needs: its
+// type, title or ID.
+var ErrIncomplete = errors.New("catalog work incomplete")
+
 func (w CatalogWork) complete() error {
 	if !slices.Contains(WorkTypes, w.Type) {
-		return fmt.Errorf("catalog work incomplete: %+v", w)
+		return fmt.Errorf("%w: %+v", ErrIncomplete, w)
 	}
 	return w.identified()
 }
@@ -172,7 +185,7 @@ func (w CatalogWork) complete() error {
 // at its source. Its type may be left to the work it updates.
 func (w CatalogWork) identified() error {
 	if w.Title == "" || w.Source == "" || w.ExternalIDs[w.Source] == nil {
-		return fmt.Errorf("catalog work incomplete: %+v", w)
+		return fmt.Errorf("%w: %+v", ErrIncomplete, w)
 	}
 	return nil
 }
@@ -236,26 +249,51 @@ func providerWork(ctx context.Context, tx *sql.Tx, typ, source, srcID string) (i
 	return id, err
 }
 
-// ensureSeason returns the show's season with this number, creating it.
+// ensureSeason returns the show's season with this number (the
+// provider's, where an older database also has a custom one), creating
+// it.
 func ensureSeason(ctx context.Context, tx *sql.Tx, showID int64, se CatalogSeason) (int64, error) {
-	var id int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL ORDER BY id LIMIT 1`,
-		showID, se.Number).Scan(&id)
-	if err == nil || !errors.Is(err, sql.ErrNoRows) {
-		return id, err
-	}
 	ids := []byte("{}")
 	if se.ExternalIDs != nil {
+		var err error
 		if ids, err = json.Marshal(se.ExternalIDs); err != nil {
 			return 0, err
 		}
 	}
+	var id int64
+	var custom bool
+	err := tx.QueryRowContext(ctx, `SELECT id, is_custom FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL ORDER BY is_custom, id LIMIT 1`,
+		showID, se.Number).Scan(&id, &custom)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return 0, err
+	case !custom:
+		return id, nil
+	default:
+		// A season added by hand (or with an import) before the
+		// provider had it: it becomes the provider's, as accepting does.
+		_, err = tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, release_date = ?,
+			external_ids = json_patch(external_ids, ?), updated_at = `+nowSQL+` WHERE id = ?`,
+			se.title(), se.ReleaseDate.Null(), string(ids), id)
+		return id, err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO works (type, title, parent_id, sort_index, release_date, external_ids, is_custom)
-		VALUES ('show', ?, ?, ?, ?, ?, 0)`, se.Title, showID, se.Number, se.ReleaseDate.Null(), string(ids))
+		VALUES ('show', ?, ?, ?, ?, ?, 0)`, se.title(), showID, se.Number, se.ReleaseDate.Null(), string(ids))
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// title is the season's name, or, sent without one, its number as TMDB
+// names seasons by default ("Season 2"): every path that writes a
+// provider season's title takes it from here.
+func (se CatalogSeason) title() string {
+	if se.Title == "" {
+		return "Season " + strconv.Itoa(se.Number)
+	}
+	return se.Title
 }
 
 func nullJSON(b json.RawMessage) any {

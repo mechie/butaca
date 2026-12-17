@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"math"
 )
 
 // Catalog works merge in two places: an anime show whose season walk
@@ -50,6 +52,8 @@ func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
 		`UPDATE library_entries SET work_id = :into, updated_at = ` + nowSQL + ` WHERE work_id = :from AND deleted_at IS NOT NULL AND merged_into IS NULL`,
 		`INSERT OR IGNORE INTO collection_works (collection_id, work_id, position) SELECT collection_id, :into, position FROM collection_works WHERE work_id = :from`,
 		`DELETE FROM collection_works WHERE work_id = :from`,
+		// Matches accepted onto from were accepted onto into.
+		`UPDATE matches SET into_work_id = :into, updated_at = ` + nowSQL + ` WHERE into_work_id = :from`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, sql.Named("into", into), sql.Named("from", from)); err != nil {
 			return err
@@ -60,14 +64,43 @@ func mergeWorks(ctx context.Context, tx *sql.Tx, into, from int64) error {
 
 // mergeEntry moves everything hanging off entry from (one user's) into
 // entry into, the way a person merge does: passes, activity,
-// recommendations, plays and tags move; into keeps its own notes, score
+// recommendations (each recommender once), plays, tags and year ranks
+// move (into keeps its own rank in a year both are ranked in, unless
+// its own is hidden there and from's shown); both notes join (past the
+// limit, the entry's form asks to shorten them); into keeps its own score
 // and backlog place, taking from's where it has none; from is
 // soft-deleted with merged_into set.
 func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 	for _, q := range []string{
+		// Ranks first, while each entry's years are its own: into's
+		// rank hidden (into isn't in that year) gives way to from's
+		// shown one.
+		`DELETE FROM year_ranks WHERE entry_id = :into
+			AND year IN (SELECT r.year FROM year_ranks r WHERE r.entry_id = :from
+				AND r.year IN (SELECT year FROM v_entry_years WHERE entry_id = :from))
+			AND year NOT IN (SELECT year FROM v_entry_years WHERE entry_id = :into)`,
+		`UPDATE OR IGNORE year_ranks SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
+		`DELETE FROM year_ranks WHERE entry_id = :from`,
 		`UPDATE passes SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`UPDATE activity SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
-		`UPDATE recommendations SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
+		// A recommender both entries name is kept once, with the earliest
+		// date and every note (as MergePeople does), however many times
+		// from names them; from's rows stay behind with it, out of sight.
+		`WITH same AS (SELECT i.id, f.id AS f, f.date, f.note FROM recommendations i JOIN recommendations f
+				ON f.entry_id = :from AND f.deleted_at IS NULL
+				AND (f.person_id = i.person_id OR nullif(f.free_text, '') = i.free_text COLLATE NOCASE)
+			WHERE i.entry_id = :into AND i.deleted_at IS NULL
+			UNION ALL SELECT id, 0, date, note FROM recommendations WHERE entry_id = :into AND deleted_at IS NULL),
+		notes AS (SELECT id, note, min(f) AS first FROM same WHERE coalesce(note, '') <> '' GROUP BY id, note),
+		merged AS (SELECT s.id, min(s.date) AS date,
+				(SELECT group_concat(n.note, char(10) ORDER BY n.first) FROM notes n WHERE n.id = s.id) AS note
+			FROM same s GROUP BY s.id HAVING count(*) > 1)
+		UPDATE recommendations SET date = m.date, note = m.note, updated_at = ` + nowSQL + `
+			FROM merged m WHERE recommendations.id = m.id
+			AND (coalesce(m.date, '') <> coalesce(recommendations.date, '') OR coalesce(m.note, '') <> coalesce(recommendations.note, ''))`,
+		`UPDATE recommendations SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from
+			AND NOT (deleted_at IS NULL AND EXISTS (SELECT 1 FROM recommendations i WHERE i.entry_id = :into AND i.deleted_at IS NULL
+				AND (i.person_id = recommendations.person_id OR nullif(i.free_text, '') = recommendations.free_text COLLATE NOCASE)))`,
 		`UPDATE plays SET entry_id = :into, updated_at = ` + nowSQL + ` WHERE entry_id = :from`,
 		`INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) SELECT :into, tag_id FROM entry_tags WHERE entry_id = :from`,
 		`DELETE FROM entry_tags WHERE entry_id = :from`,
@@ -91,8 +124,10 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 
 // mergeSeasonsByNumber moves custom show from's seasons into show into,
 // matching them by number (sort_index): a season into already has takes
-// the passes of from's and from's is merged into it; the others move over,
-// numbered after into's last season, in their order.
+// the passes of from's and from's is merged into it; the others move over
+// in their order, keeping their number where into has none (so the
+// provider's season of that number, once sent, is theirs); an unnumbered
+// one, or one whose number another took, is numbered after the last.
 func mergeSeasonsByNumber(ctx context.Context, tx *sql.Tx, into, from int64) error {
 	type season struct {
 		id      int64
@@ -106,15 +141,20 @@ func mergeSeasonsByNumber(ctx context.Context, tx *sql.Tx, into, from int64) err
 		x.counter = counter.Int64
 		return x, err
 	}, `SELECT f.id, coalesce(f.sort_index, 0), (SELECT i.id FROM works i WHERE i.parent_id = ?1 AND i.deleted_at IS NULL
-			AND i.sort_index = f.sort_index ORDER BY i.id LIMIT 1)
-		FROM works f WHERE f.parent_id = ?2 AND f.deleted_at IS NULL ORDER BY f.sort_index, f.id`, into, from)
+			AND i.sort_index = f.sort_index ORDER BY i.is_custom, i.id LIMIT 1)
+		FROM works f WHERE f.parent_id = ?2 AND f.deleted_at IS NULL ORDER BY f.sort_index IS NULL, f.sort_index, f.id`, into, from)
 	if err != nil {
 		return err
 	}
-	var last int
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(sort_index), 0) FROM works WHERE parent_id = ? AND deleted_at IS NULL`,
-		into).Scan(&last); err != nil {
+	held, err := queryList(ctx, tx, scanOne[int],
+		`SELECT coalesce(sort_index, 0) FROM works WHERE parent_id = ? AND deleted_at IS NULL`, into)
+	if err != nil {
 		return err
+	}
+	used := map[int]bool{}
+	last := 0
+	for _, n := range held {
+		used[n], last = true, max(last, n)
 	}
 	for _, x := range seasons {
 		if x.counter != 0 {
@@ -127,9 +167,16 @@ func mergeSeasonsByNumber(ctx context.Context, tx *sql.Tx, into, from int64) err
 			}
 			continue
 		}
-		last++
+		n := x.n
+		if n <= 0 || used[n] {
+			if last == math.MaxInt {
+				return errors.New("no season number left")
+			}
+			n = last + 1
+		}
+		used[n], last = true, max(last, n)
 		if _, err := tx.ExecContext(ctx, `UPDATE works SET parent_id = ?, sort_index = ?, updated_at = `+nowSQL+` WHERE id = ?`,
-			into, last, x.id); err != nil {
+			into, n, x.id); err != nil {
 			return err
 		}
 	}

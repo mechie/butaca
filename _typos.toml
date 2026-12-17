@@ -3,6 +3,7 @@
 extend-exclude = [
   "internal/i18n/ca.go", # Catalan
   "e2e/testdata/axe/",   # vendored
+  "**/testdata/fuzz/",   # fuzz corpora: hashed names, arbitrary bytes
 ]
 
 [default]

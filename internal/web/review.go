@@ -206,7 +206,11 @@ func (s *server) renderReviewItem(w http.ResponseWriter, r *http.Request, code i
 		data.Note = anime.Error
 	}
 	if data.Query == "" {
-		data.Query = m.Title
+		// A title that held an email address keeps it out of the search
+		// it offers, and one made from a feed's host offers none
+		// (decisions "Emails in titles aren't sent or stored", "Feed URLs
+		// are never sent to a provider").
+		data.Query = match.SearchTitle(m)
 	}
 	if query != "" && len(sources) > 0 {
 		res := s.searchIn(r, sources, m.Type, query, q["src"])
@@ -362,6 +366,9 @@ func (s *server) animeReview(ctx context.Context, userID int64, m store.Match) (
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
 		return nil, err
+	}
+	if a.Error = match.ChainNote(ch); a.Error != "" {
+		return a, nil // a proposal saved before the walk noted it
 	}
 	for i, e := range ch.Seasons {
 		a.Chain = append(a.Chain, chainSeason{ID: e.ID, Number: i + 1, Title: ch.SeasonTitle(i), Year: e.Start.Year()})

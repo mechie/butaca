@@ -97,8 +97,13 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 				SELECT collection_id, :to, position FROM collection_works
 				WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
 			`DELETE FROM collection_works WHERE work_id = :from AND collection_id IN (SELECT id FROM collections WHERE user_id = :user)`,
-			`UPDATE matches SET source = :source, source_id = :source_id, decided_by = 'user', into_work_id = :to, updated_at = ` + nowSQL + `
-				WHERE user_id = :user AND status = 'accepted' AND coalesce(into_work_id, work_id) = :from`,
+			// The user's pick decides their match for the old work: one
+			// accepted follows the entry, and one still open (an anime
+			// on its way off TMDB) is accepted onto the pick rather
+			// than failing as if the entry were trashed.
+			`UPDATE matches SET status = 'accepted', source = :source, source_id = :source_id, decided_by = 'user', into_work_id = :to,
+				error = NULL, updated_at = ` + nowSQL + `
+				WHERE user_id = :user AND status <> 'kept_custom' AND coalesce(into_work_id, work_id) = :from`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, sql.Named("to", res.WorkID), sql.Named("from", old), sql.Named("user", userID),
 				sql.Named("source", w.Source), sql.Named("source_id", w.sourceID())); err != nil {
@@ -170,27 +175,25 @@ func needsCover(ctx context.Context, tx *sql.Tx, workID int64, needs *bool) erro
 	return err
 }
 
-// moveSeasonPasses points the entry's passes on seasons of show from at
-// the seasons of show to with the same numbers.
+// moveSeasonPasses points the entry's passes on live seasons of show
+// from at the seasons of show to with the same numbers (the provider's
+// before a custom one): ErrSeasonMissing if a live pass is left on from.
+// A trashed pass whose season doesn't map stays where it is, to be a
+// whole-show pass if restored (offGoneSeason).
 func moveSeasonPasses(ctx context.Context, tx *sql.Tx, entryID, from, to int64) error {
-	type move struct{ from, to sql.NullInt64 }
-	moves, err := queryList(ctx, tx, func(r scanner) (move, error) {
-		var m move
-		return m, r.Scan(&m.from, &m.to)
-	}, `SELECT DISTINCT p.season_work_id, (SELECT n.id FROM works n WHERE n.parent_id = ?3 AND n.sort_index = s.sort_index AND n.deleted_at IS NULL ORDER BY n.id LIMIT 1)
-		FROM passes p JOIN works s ON s.id = p.season_work_id AND s.parent_id = ?2
-		WHERE p.entry_id = ?1`, entryID, from, to)
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = m.to_id, updated_at = `+nowSQL+`
+		FROM (SELECT s.id AS from_id, (SELECT n.id FROM works n WHERE n.parent_id = ?3 AND n.sort_index = s.sort_index AND n.deleted_at IS NULL
+			ORDER BY n.is_custom, n.id LIMIT 1) AS to_id FROM works s WHERE s.parent_id = ?2 AND s.deleted_at IS NULL) AS m
+		WHERE passes.entry_id = ?1 AND passes.season_work_id = m.from_id AND m.to_id IS NOT NULL`, entryID, from, to); err != nil {
 		return err
 	}
-	for _, m := range moves {
-		if !m.to.Valid {
-			return ErrSeasonMissing
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, updated_at = `+nowSQL+` WHERE entry_id = ? AND season_work_id = ?`,
-			m.to.Int64, entryID, m.from.Int64); err != nil {
-			return err
-		}
+	var left bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM passes p JOIN works s ON s.id = p.season_work_id
+		WHERE p.entry_id = ? AND p.deleted_at IS NULL AND s.parent_id = ?)`, entryID, from).Scan(&left); err != nil {
+		return err
+	}
+	if left {
+		return ErrSeasonMissing
 	}
 	return nil
 }

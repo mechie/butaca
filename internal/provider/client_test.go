@@ -390,6 +390,8 @@ func TestScrubEmail(t *testing.T) {
 		"Harbor Tales - private feed for someone@example.com": "Harbor Tales",
 		"Harbor Tales: someone.else+tag@mail.example.org":     "Harbor Tales",
 		"someone@example.com":                                 "",
+		"Harbor Tales someone@example.com@relay.example.net":  "Harbor Tales",
+		"someone@example.com: Harbor Tales":                   "Harbor Tales",
 	} {
 		if got, scrubbed := ScrubEmail(in); got != want || !scrubbed {
 			t.Errorf("%q: %q, %v", in, got, scrubbed)

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 )
@@ -129,12 +130,18 @@ func Date(s string) fuzzy.Date {
 	return d
 }
 
-const emailPattern = `[^\s@()\[\]{}<>,;:"']+@[^\s@()\[\]{}<>,;:"']+\.[^\s@()\[\]{}<>,;:"']+`
+// emailPattern is an email address. Its end runs on over any further
+// "@", so that "a@b.c@d.e" goes whole rather than leaving "a@b.c".
+const emailPattern = `[^\s@()\[\]{}<>,;:"']+@[^\s@()\[\]{}<>,;:"']+\.[^\s()\[\]{}<>,;:"']+`
 
 var (
+	email          = regexp.MustCompile(emailPattern)
 	bracketedEmail = regexp.MustCompile(`\s*[(\[{<][^)\]}>]*` + emailPattern + `[^)\]}>]*[)\]}>]`)
 	bareEmail      = regexp.MustCompile(`(?i)\s*[-–—:|·,]?\s*(?:private\s+feed\s+)?(?:for\s+)?` + emailPattern)
 )
+
+// HasEmail reports whether s holds an email address.
+func HasEmail(s string) bool { return email.MatchString(s) }
 
 // ScrubEmail takes email addresses out of text bound for a provider,
 // along with the "(private feed for ...)" around them, and reports
@@ -144,5 +151,6 @@ func ScrubEmail(s string) (string, bool) {
 	if out == s {
 		return s, false
 	}
-	return strings.TrimSpace(out), true
+	// What separated the address from the title goes with it.
+	return strings.TrimFunc(out, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("-–—:|·,", r) }), true
 }

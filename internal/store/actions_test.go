@@ -360,6 +360,22 @@ func TestUndoRefusedOverLaterChanges(t *testing.T) {
 	if err := s.UndoAction(ctx, u, removed, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
 		t.Errorf("undoing a companion's removal the user redid: %v", err)
 	}
+
+	// An entry it changed, merged into another since: the page offers no
+	// Undo, as UndoAction refuses it.
+	moved := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Reef Lights", Backlog: true}))
+	kept := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Reef Lights (old)"}))
+	unlisted := must[int64](t)(s.Record(ctx, u, g, "take_off_backlog", func(ctx context.Context) (string, error) {
+		return "Reef Lights", s.SetBacklog(ctx, u, moved, false)
+	}))
+	check(t, s.tx(ctx, func(tx *sql.Tx) error { return mergeEntry(ctx, tx, kept, moved) }))
+	a := must[Action](t)(s.Action(ctx, u, unlisted))
+	if refused := must[bool](t)(s.UndoRefused(ctx, u, a, must[[]ActionEntry](t)(s.ActionEntries(ctx, u, a)))); !refused {
+		t.Error("Undo offered for an entry merged into another since")
+	}
+	if err := s.UndoAction(ctx, u, unlisted, UndoneByUser); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+		t.Errorf("undoing a change to an entry merged since: %v", err)
+	}
 }
 
 func TestUndoActionAcrossEntries(t *testing.T) {

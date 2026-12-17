@@ -26,6 +26,7 @@ type fakeTMDB struct {
 	fresh   bool
 	cover   string // the CoverURL it sends
 	err     error  // fails every fetch, if set
+	blank   bool   // sends a title of spaces alone
 }
 
 func (f *fakeTMDB) ID() string      { return "tmdb" }
@@ -52,8 +53,12 @@ func (f *fakeTMDB) Fetch(ctx context.Context, typ, id string) (*provider.Work, e
 	if f.gone {
 		return nil, provider.ErrNotFound
 	}
+	title := "Paper Moons (renamed)"
+	if f.blank {
+		title = "  "
+	}
 	return &provider.Work{
-		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: "Paper Moons (renamed)", ReleaseDate: "2022-04-01", CoverURL: f.cover},
+		Candidate:   provider.Candidate{Source: "tmdb", ID: id, Type: typ, Title: title, ReleaseDate: "2022-04-01", CoverURL: f.cover},
 		ExternalIDs: map[string]any{"tmdb": 201, "imdb": "tt0000201"},
 		Seasons: []provider.Season{
 			{Number: 1, Title: "Season 1", ExternalIDs: map[string]any{"tmdb": 3001}},
@@ -286,5 +291,28 @@ func TestProviderDeletedWork(t *testing.T) {
 	d.QueryRow(`SELECT metadata FROM works WHERE id = ?`, a.WorkID).Scan(&meta)
 	if meta.Valid {
 		t.Error("data kept for a work TMDB deleted")
+	}
+}
+
+// A work sent without a title keeps its own, and isn't fetched again
+// until its next refresh.
+func TestRefreshUntitled(t *testing.T) {
+	t.Parallel()
+	src := &fakeTMDB{blank: true}
+	r, st, d, now := setup(t, src)
+	a := addShow(t, st, d, 201, 170)
+	if err := r.Schedule(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Hour)
+	runJobs(t, r)
+	*now = now.Add(24 * time.Hour)
+	runJobs(t, r)
+	var title string
+	if err := d.QueryRow(`SELECT title FROM works WHERE id = ?`, a.WorkID).Scan(&title); err != nil || title != "Paper Moons" {
+		t.Errorf("title %q, %v", title, err)
+	}
+	if src.fetches != 1 {
+		t.Errorf("%d fetches, want 1", src.fetches)
 	}
 }

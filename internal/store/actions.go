@@ -261,8 +261,8 @@ func (s *Store) UndoRefused(ctx context.Context, userID int64, a Action, entries
 // with it), or a row linked to it (a companion on a pass it added); a
 // pass's companions it changed changed again since; a field it changed
 // changed again since, even back to what it was (the
-// user's latest call stands); an entry it added merged into another
-// (its data lives on there) or, still live, edited since (laterEdits);
+// user's latest call stands); an entry of it merged into another since
+// (its data lives on there); an entry it added, still live, edited since (laterEdits);
 // or an entry it trashed, restored and trashed again since.
 func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entries []ActionEntry) (bool, error) {
 	var later int
@@ -281,13 +281,18 @@ func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entrie
 		return later > 0, err
 	}
 	for _, e := range entries {
+		var merged bool
+		if err := tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, e.EntryID).Scan(&merged); err != nil {
+			return false, err
+		}
+		if merged {
+			return true, nil
+		}
 		var refused bool
 		var err error
 		switch {
-		case e.Added:
-			if err = tx.QueryRowContext(ctx, `SELECT merged_into IS NOT NULL FROM library_entries WHERE id = ?`, e.EntryID).Scan(&refused); err == nil && !refused && e.Live {
-				refused, err = laterEdits(ctx, tx, userID, e.EntryID, a.Last)
-			}
+		case e.Added && e.Live:
+			refused, err = laterEdits(ctx, tx, userID, e.EntryID, a.Last)
 		case e.Trashed && !e.Live:
 			err = tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM change_log WHERE id > ? AND table_name = 'library_entries'
 				AND row_id = ? AND op IN ('delete', 'restore')`, a.Last, e.EntryID).Scan(&refused)

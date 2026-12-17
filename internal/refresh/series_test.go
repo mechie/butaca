@@ -28,6 +28,9 @@ func (f *fakeSeries) Fetch(context.Context, string, string) (*provider.Work, err
 
 func (f *fakeSeries) Series(_ context.Context, id string) (*provider.Series, error) {
 	f.reads++
+	if id == "79" {
+		return &provider.Series{Name: " "}, nil
+	}
 	if id != "77" {
 		return nil, provider.ErrNotFound
 	}
@@ -108,5 +111,22 @@ func TestSeriesSync(t *testing.T) {
 	payload, _ = json.Marshal(seriesJob{"hardcover", "78"})
 	if err := r.syncSeries(ctx, payload); err == nil {
 		t.Error("a missing series succeeded")
+	}
+}
+
+// A series sent with no name isn't read again until its next sync.
+func TestSeriesSyncUnnamed(t *testing.T) {
+	t.Parallel()
+	r, _, _, now := setup(t, nil)
+	src := &fakeSeries{}
+	r.Sources = []provider.Source{src}
+	if err := r.Queue.Enqueue(t.Context(), KindSeries, seriesKey("hardcover", "79"), seriesJob{"hardcover", "79"}, *now); err != nil {
+		t.Fatal(err)
+	}
+	runJobs(t, r)
+	*now = now.Add(24 * time.Hour)
+	runJobs(t, r)
+	if src.reads != 1 {
+		t.Errorf("%d reads, want 1", src.reads)
 	}
 }

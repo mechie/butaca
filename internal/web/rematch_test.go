@@ -13,11 +13,13 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
+	"github.com/mechie/butaca/internal/provider"
 )
 
 func TestRematch(t *testing.T) {
 	t.Parallel()
-	alex, robin, d := newCatalogClient(t, &fakeSource{})
+	src := &fakeSource{}
+	alex, robin, d := newCatalogClient(t, src)
 	entry := alex.post("/add/catalog", form("source", "tmdb", "id", "101", "type", "movie", "then", "none"))
 	alex.post(entry+"/log", form("status", "done", "finished_y", "2024", "score", "7"))
 	contains(t, "menu", alex.get(entry), `href="`+entry+`/match"`)
@@ -50,6 +52,16 @@ func TestRematch(t *testing.T) {
 			t.Errorf("pick %v: %d", f, w.Code)
 		}
 	}
+
+	// A work the provider sends without a title is refused as its
+	// failure, the entry left where it is.
+	src.works = map[string]provider.Work{"109": {Candidate: provider.Candidate{Source: "tmdb", ID: "109", Type: "movie", Title: " \t"},
+		ExternalIDs: map[string]any{"tmdb": 109}}}
+	if w := alex.req(http.MethodPost, entry+"/match", form("source", "tmdb", "work", "109")); w.Code != http.StatusBadGateway {
+		t.Errorf("untitled work: %d", w.Code)
+	}
+	src.works = nil
+	contains(t, "after untitled", alex.get(entry), "Northbound Ferry")
 
 	// A pasted link does the same.
 	if loc := alex.post(entry+"/match", form("link", "https://www.themoviedb.org/movie/101")); loc != entry {

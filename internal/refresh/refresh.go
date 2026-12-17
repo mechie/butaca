@@ -206,7 +206,9 @@ func (r *Refresher) refresh(ctx context.Context, payload json.RawMessage) error 
 	if err != nil {
 		return err
 	}
-	if err := r.Shared.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); err != nil {
+	if err := r.Shared.RefreshWork(ctx, w.ID, store.CatalogFrom(w.Type, j.Source, fetched)); errors.Is(err, store.ErrIncomplete) {
+		return jobs.Permanent(err) // sent without a title: tried again at its next refresh
+	} else if err != nil {
 		return err
 	}
 	if j.Source == "tmdb" && w.Type == "show" {

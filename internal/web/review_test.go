@@ -228,3 +228,37 @@ func TestReviewSourceMissing(t *testing.T) {
 	contains(t, "item", item, "Iron Garden", "TMDB isn&#39;t set up on this server.")
 	lacks(t, "item", item, `action="`+path+`/pick"`)
 }
+
+// The search a match offers leaves out an email address in its title,
+// so one press doesn't send it to every provider.
+func TestReviewQueryLeavesOutEmail(t *testing.T) {
+	t.Parallel()
+	alexC, _, st, alexID := reviewSetup(t)
+	if _, err := storetest.Add(t.Context(), st, alexID, storetest.ImportedWork{
+		NewEntry: store.NewEntry{Type: "movie", Title: "Harbor Tales (private feed for someone@example.com)"},
+		Hints:    store.ImportHints{Key: "movie:harbor-tales"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	alexC.post("/review/match", form())
+	item := alexC.get("/review/" + alexC.id(matchID(t, st, alexID, "movie:harbor-tales")))
+	contains(t, "item", item, `name="q" value="Harbor Tales"`)
+	lacks(t, "item", item, `value="Harbor Tales (private`)
+}
+
+// A podcast named for its feed's host offers no search: the host is part
+// of the feed URL, which never goes to a provider.
+func TestReviewQueryLeavesOutFeedHost(t *testing.T) {
+	t.Parallel()
+	alexC, _, st, alexID := reviewSetup(t)
+	if _, err := storetest.Add(t.Context(), st, alexID, storetest.ImportedWork{
+		// A movie, as the test's provider has none of the podcasts.
+		NewEntry: store.NewEntry{Type: "movie", Title: "private.example.com"},
+		Hints:    store.ImportHints{Key: "movie:private", FeedURL: "https://private.example.com/rss?auth=1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	alexC.post("/review/match", form())
+	item := alexC.get("/review/" + alexC.id(matchID(t, st, alexID, "movie:private")))
+	contains(t, "item", item, `name="q" value=""`)
+}

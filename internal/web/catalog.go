@@ -322,18 +322,21 @@ func (s *server) addCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), searchTimeout)
 	defer cancel()
+	var added store.Added
 	work, err := src.Fetch(ctx, typ, id)
+	if err == nil {
+		added, err = s.addFetched(r, src, typ, work, then == afterBacklog)
+		if err != nil && !errors.Is(err, store.ErrIncomplete) {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	if err != nil {
 		s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
 		form := url.Values{"type": {typ}, "title": {f.Get("q")}}
 		s.renderPage(w, r, http.StatusBadGateway, "add", &page{Nav: "add", Title: "add.title", Form: form,
 			Error: reqCtx(r.Context()).printer.T(providerProblem(err)),
 			Data:  &addData{Types: store.WorkTypes, Sources: s.sourcesFor(typ), Choices: s.searchChoices(typ, nil), Genres: customGenres(r, nil)}})
-		return
-	}
-	added, err := s.addFetched(r, src, typ, work, then == afterBacklog)
-	if err != nil {
-		s.fail(w, r, err)
 		return
 	}
 	s.afterAdd(w, r, added, then)

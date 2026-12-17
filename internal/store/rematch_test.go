@@ -4,8 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 func TestRematchEntry(t *testing.T) {
@@ -301,5 +305,174 @@ func TestAcceptMatchDropsCover(t *testing.T) {
 	must[Added](t)(s.AddFromCatalog(ctx, robin, film, false))
 	if ok := must[bool](t)(s.CoverVisible(ctx, robin, "upload.jpg")); ok {
 		t.Error("robin sees the cover alex uploaded")
+	}
+}
+
+// Fixed onto a work the user has, an entry's place in a year's ranking
+// goes with it, unless the entry it merges into has its own.
+func TestRematchMergeRanks(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	film := func(id int) CatalogWork {
+		return CatalogWork{Type: "movie", Title: "Low Tide", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": id}}
+	}
+	// The kept entry's rank is: none, shown, or hidden (it ranked first,
+	// then left the year): only a rank shown wins over the merged one's.
+	for i, had := range []string{"none", "shown", "hidden"} {
+		year, base := 2004+i, 400+100*i
+		pass := func(e int64, y int) int64 {
+			return must[int64](t)(s.AddPass(ctx, alex, e, PassInput{Status: "done", Finished: fuzzy.Date(fmt.Sprint(y))}))
+		}
+		other := must[Added](t)(s.AddFromCatalog(ctx, alex, film(base), false))
+		wrong := must[Added](t)(s.AddFromCatalog(ctx, alex, film(base+1), false))
+		kept := must[Added](t)(s.AddFromCatalog(ctx, alex, film(base+2), false))
+		left := pass(kept.EntryID, year)
+		pass(other.EntryID, year)
+		pass(wrong.EntryID, year)
+		if had != "none" {
+			check(t, s.AddToRanking(ctx, alex, year, "movie", kept.EntryID))
+		}
+		check(t, s.AddToRanking(ctx, alex, year, "movie", other.EntryID))
+		if had == "hidden" {
+			check(t, s.TrashPass(ctx, alex, left))
+			pass(kept.EntryID, year+10)
+		}
+		check(t, s.AddToRanking(ctx, alex, year, "movie", wrong.EntryID))
+		must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, film(base+2)))
+		ranks := must[map[int64]int](t)(s.YearRanks(ctx, alex, year))
+		want := map[int64]int{other.EntryID: 1, kept.EntryID: 2}
+		if had == "shown" {
+			want = map[int64]int{kept.EntryID: 1, other.EntryID: 2}
+		}
+		if !maps.Equal(ranks, want) {
+			t.Errorf("kept entry's rank %s: ranks %v, want %v", had, ranks, want)
+		}
+		var rows int
+		check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM year_ranks WHERE entry_id = ?`, wrong.EntryID).Scan(&rows))
+		if rows != 0 {
+			t.Errorf("kept entry's rank %s: %d ranks left on the merged entry", had, rows)
+		}
+	}
+}
+
+// An anime film on its way off TMDB is moved by hand before its match
+// runs: the user's pick decides it, so the match neither fails as if
+// the entry were trashed nor waits in review for a work the entry left.
+func TestRematchDecidesOpenMatch(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	film := func(id int, anime bool) CatalogWork {
+		meta := `{"genres": [{"id": 18}]}`
+		if anime {
+			meta = `{"genres": [{"id": 16}], "original_language": "ja"}`
+		}
+		return CatalogWork{Type: "movie", Title: "Paper Sky", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": id},
+			Metadata: []byte(meta)}
+	}
+	mine := must[Added](t)(s.AddFromCatalog(ctx, alex, film(7001, true), false))
+	must[Added](t)(s.AddFromCatalog(ctx, robin, film(7001, true), false))
+	moves := must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10))
+	if len(moves) != 1 || len(moves[0].Matches) != 2 {
+		t.Fatalf("moves %+v", moves)
+	}
+	ids := map[int64]int64{}
+	for _, um := range moves[0].Matches {
+		ids[um.UserID] = um.MatchID
+	}
+	res := must[Rematched](t)(s.RematchEntry(ctx, alex, mine.EntryID, film(7002, false)))
+	m := must[Match](t)(s.Match(ctx, alex, ids[alex]))
+	if m.Status != MatchAccepted || m.DecidedBy != "user" || m.IntoWorkID != res.WorkID || m.EntryID != mine.EntryID {
+		t.Errorf("alex's match %+v", m)
+	}
+	if m := must[Match](t)(s.Match(ctx, robin, ids[robin])); m.Status != MatchPending {
+		t.Errorf("robin's match %s", m.Status)
+	}
+
+	// Undone, the entry is back on the anime, which is moved again.
+	alone := must[Added](t)(s.AddFromCatalog(ctx, alex, film(7101, true), false))
+	moves = must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10))
+	if len(moves) != 1 || moves[0].WorkID != alone.WorkID {
+		t.Fatalf("moves %+v", moves)
+	}
+	before := must[int64](t)(s.LastChange(ctx, alex, alone.EntryID))
+	must[Rematched](t)(s.RematchEntry(ctx, alex, alone.EntryID, film(7102, false)))
+	check(t, s.UndoChanges(ctx, alex, alone.EntryID, before+1, must[int64](t)(s.LastChange(ctx, alex, alone.EntryID))))
+	moves = must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10))
+	if len(moves) != 1 || moves[0].WorkID != alone.WorkID || len(moves[0].Matches) != 1 {
+		t.Fatalf("after Undo, moves %+v", moves)
+	}
+	if m := must[Match](t)(s.Match(ctx, alex, moves[0].Matches[0].MatchID)); m.Status != MatchPending || m.IntoWorkID != 0 || m.EntryID != alone.EntryID {
+		t.Errorf("after Undo, match %+v", m)
+	}
+	if moves := must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10)); len(moves) != 0 {
+		t.Errorf("queued again: %+v", moves)
+	}
+
+	// Another user's pick settles nothing for those still on the work,
+	// nor for one who adds it later.
+	gone := must[Added](t)(s.AddFromCatalog(ctx, robin, film(7201, true), false))
+	carol := user(t, s, "carol@example.com")
+	moves = must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10))
+	if len(moves) != 1 || moves[0].WorkID != gone.WorkID {
+		t.Fatalf("moves %+v", moves)
+	}
+	must[Rematched](t)(s.RematchEntry(ctx, robin, gone.EntryID, film(7202, false)))
+	later := must[Added](t)(s.AddFromCatalog(ctx, carol, film(7201, true), false))
+	moves = must[[]AnimeMove](t)((&Shared{DB: s.DB}).QueueAnimeMoves(ctx, 10))
+	if len(moves) != 1 || moves[0].WorkID != later.WorkID || len(moves[0].Matches) != 1 || moves[0].Matches[0].UserID != carol {
+		t.Errorf("after robin left, moves %+v", moves)
+	}
+	var status string
+	check(t, s.DB.QueryRowContext(ctx, `SELECT status FROM matches WHERE user_id = ? AND work_id = ?`, robin, gone.WorkID).Scan(&status))
+	if status != MatchAccepted {
+		t.Errorf("robin's match %s", status)
+	}
+}
+
+// Passes in the Trash on a season the new show lacks, or on one removed
+// since, neither block a Fix match nor follow it onto a season of that
+// number: the fix can be undone and made again, and restored, they're
+// passes on the whole show.
+func TestRematchTrashedSeasonPasses(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	show := func(id int, numbers ...int) CatalogWork {
+		w := CatalogWork{Type: "show", Title: "Paper Moons", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": id}}
+		for _, n := range numbers {
+			w.Seasons = append(w.Seasons, CatalogSeason{Number: n, Title: "Season", ExternalIDs: map[string]any{"tmdb": 10*id + n}})
+		}
+		return w
+	}
+	old := must[Added](t)(s.AddFromCatalog(ctx, alex, show(1, 1, 2), false))
+	check(t, s.AddSeason(ctx, alex, old.EntryID))
+	var s3 int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM works WHERE parent_id = ? AND sort_index = 3`, old.WorkID).Scan(&s3))
+	must[int64](t)(s.AddPass(ctx, alex, old.EntryID, PassInput{SeasonID: old.Seasons[0], Status: "done"}))
+	var trashed []int64
+	for _, season := range []int64{old.Seasons[1], s3} {
+		p := must[int64](t)(s.AddPass(ctx, alex, old.EntryID, PassInput{SeasonID: season, Status: "dropped"}))
+		check(t, s.TrashPass(ctx, alex, p))
+		trashed = append(trashed, p)
+	}
+	check(t, s.RemoveSeason(ctx, alex, old.EntryID, s3))
+	before := passRows(t, s, old.EntryID)
+	from := must[int64](t)(s.LastChange(ctx, alex, old.EntryID))
+	must[Rematched](t)(s.RematchEntry(ctx, alex, old.EntryID, show(2, 1, 3)))
+	check(t, s.UndoChanges(ctx, alex, old.EntryID, from+1, must[int64](t)(s.LastChange(ctx, alex, old.EntryID))))
+	if got := passRows(t, s, old.EntryID); !slices.Equal(got, before) {
+		t.Fatalf("after Undo, passes %v, were %v", got, before)
+	}
+	must[Rematched](t)(s.RematchEntry(ctx, alex, old.EntryID, show(2, 1, 3)))
+	for _, p := range trashed {
+		check(t, s.Restore(ctx, alex, "pass", p))
+		if got := must[Pass](t)(s.Pass(ctx, alex, p)); got.SeasonID != 0 {
+			t.Errorf("pass %d back on season %d", p, got.SeasonID)
+		}
 	}
 }

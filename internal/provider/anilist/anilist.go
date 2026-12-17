@@ -128,9 +128,9 @@ func (m media) date() fuzzy.Date {
 // candidate titles a work in English when AniList has an English title,
 // else in romaji, keeping the other as the original title.
 func (m media) candidate() provider.Candidate {
-	title, original := m.Title.English, m.Title.Romaji
+	title, original := strings.TrimSpace(m.Title.English), strings.TrimSpace(m.Title.Romaji)
 	if title == "" {
-		title, original = m.Title.Romaji, m.Title.Native
+		title, original = original, strings.TrimSpace(m.Title.Native)
 	}
 	if original == title {
 		original = ""
