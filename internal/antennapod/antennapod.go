@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -39,7 +40,11 @@ type Feed struct {
 	Title string `json:"title"`    // the user's custom title, else the feed's
 	// TitleScrubbed: the title held an email address, now removed. It came
 	// from a private feed, so the match goes to review.
-	TitleScrubbed bool   `json:"title_scrubbed,omitempty"`
+	TitleScrubbed bool `json:"title_scrubbed,omitempty"`
+	// TitleFromHost: the feed had no title (or only an email address), so
+	// the feed URL's host stands in. Other feeds on that host get the same
+	// one, so it is no way to tell podcasts apart.
+	TitleFromHost bool   `json:"title_from_host,omitempty"`
 	Author        string `json:"author,omitempty"`
 	Link          string `json:"link,omitempty"` // the podcast's website
 	State         int    `json:"state"`
@@ -78,7 +83,7 @@ func Read(ctx context.Context, path string) ([]Feed, error) {
 		"FeedMedia": {"feeditem", "duration", "played_duration", "last_played_time", "playback_completion_date"},
 	} {
 		for _, c := range need {
-			if !cols[t][c] {
+			if !cols[t][strings.ToLower(c)] {
 				return nil, fmt.Errorf("not an AntennaPod backup (or an unknown version): %s has no %s column", t, c)
 			}
 		}
@@ -90,22 +95,25 @@ func Read(ctx context.Context, path string) ([]Feed, error) {
 		return fallback
 	}
 	// #nosec G202 -- only fixed SQL fragments are joined
-	q := `SELECT f.id, coalesce(` + opt("Feeds", "custom_title", "nullif(trim(f.custom_title), ''), ", "") + `f.title, ''),
-			coalesce(f.download_url, ''), ` + opt("Feeds", "author", "coalesce(f.author, '')", "''") + `,
-			` + opt("Feeds", "link", "coalesce(f.link, '')", "''") + `, ` + opt("Feeds", "state", "coalesce(f.state, 0)", "0") + `,
-			(SELECT count(*) FROM FeedItems i WHERE i.feed = f.id),
-			(SELECT count(*) FROM FeedItems i WHERE i.feed = f.id AND i.read = 1),
-			(SELECT coalesce(max(i.pubDate), 0) FROM FeedItems i WHERE i.feed = f.id)
-		FROM Feeds f ORDER BY f.id`
-	feeds, byID, err := readFeeds(ctx, d, q)
+	feeds, byID, err := readFeeds(ctx, d, `SELECT id, `+opt("Feeds", "custom_title", "coalesce(custom_title, '')", "''")+`, coalesce(title, ''),
+			coalesce(download_url, ''), `+opt("Feeds", "author", "coalesce(author, '')", "''")+`,
+			`+opt("Feeds", "link", "coalesce(link, '')", "''")+`, `+opt("Feeds", "state", integer("state", "0"), "0")+`
+		FROM Feeds WHERE typeof(id) = 'integer' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.QueryContext(ctx, `SELECT i.feed, coalesce(m.last_played_time, 0), coalesce(m.playback_completion_date, 0)
-		FROM FeedMedia m JOIN FeedItems i ON i.id = m.feeditem
-		WHERE (m.last_played_time > 0 OR m.playback_completion_date > 0)
-			AND (m.played_duration >= ? OR (m.duration > 0 AND 2 * m.played_duration >= m.duration AND m.played_duration > 0))
-		ORDER BY i.feed, i.id`, minListen.Milliseconds())
+	if err := countEpisodes(ctx, d, feeds, byID); err != nil {
+		return nil, err
+	}
+	// #nosec G202 -- only fixed SQL fragments are joined
+	rows, err := d.QueryContext(ctx, `SELECT feed, last, history FROM (
+			SELECT i.feed, i.id, `+integer("m.last_played_time", "0")+` AS last, `+integer("m.playback_completion_date", "0")+` AS history,
+				`+integer("m.played_duration", "0")+` AS played, `+integer("m.duration", "0")+` AS duration
+			FROM FeedMedia m JOIN (SELECT id, min(feed) AS feed FROM FeedItems
+				WHERE typeof(id) = 'integer' AND typeof(feed) = 'integer' GROUP BY id) i ON i.id = m.feeditem
+			WHERE typeof(m.feeditem) = 'integer')
+		WHERE (last > 0 OR history > 0) AND (played >= ? OR (duration > 0 AND 2 * played >= duration AND played > 0))
+		ORDER BY feed, id`, minListen.Milliseconds())
 	if err != nil {
 		return nil, err
 	}
@@ -140,32 +148,86 @@ func readFeeds(ctx context.Context, d *sql.DB, q string) ([]Feed, map[int64]int,
 	byID := map[int64]int{}
 	for rows.Next() {
 		var f Feed
-		var id, newest int64
-		if err := rows.Scan(&id, &f.Title, &f.URL, &f.Author, &f.Link, &f.State, &f.Episodes, &f.Played, &newest); err != nil {
+		var id int64
+		var custom string
+		if err := rows.Scan(&id, &custom, &f.Title, &f.URL, &f.Author, &f.Link, &f.State); err != nil {
 			return nil, nil, err
 		}
-		f.Title, f.URL, f.Author, f.Link = clean(f.Title), strings.TrimSpace(f.URL), clean(f.Author), strings.TrimSpace(f.Link)
-		if t, ok := millis(newest); ok {
-			f.Newest = t
+		if _, ok := byID[id]; ok {
+			continue // a forged file can repeat an ID
 		}
+		if custom = clean(custom); custom != "" {
+			f.Title = custom
+		}
+		f.Title, f.URL, f.Author, f.Link = clean(f.Title), valid(strings.TrimSpace(f.URL)), clean(f.Author), valid(strings.TrimSpace(f.Link))
 		byID[id] = len(feeds)
 		feeds = append(feeds, f)
 	}
 	return feeds, byID, rows.Err()
 }
 
+// countEpisodes counts each feed's episodes in one pass: FeedItems may
+// have no index on feed.
+func countEpisodes(ctx context.Context, d *sql.DB, feeds []Feed, byID map[int64]int) error {
+	// #nosec G202 -- only fixed SQL fragments are joined
+	rows, err := d.QueryContext(ctx, `SELECT feed, count(*), sum(read = 1), coalesce(max(iif(pub >= ? AND pub < ?, pub, NULL)), 0)
+		FROM (SELECT feed, `+integer("read", "0")+` AS read, `+integer("pubDate", "0")+` AS pub FROM FeedItems WHERE typeof(feed) = 'integer')
+		GROUP BY feed`, firstMilli, endMilli)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var feed, newest int64
+		var episodes, played int
+		if err := rows.Scan(&feed, &episodes, &played, &newest); err != nil {
+			return err
+		}
+		if i, ok := byID[feed]; ok {
+			feeds[i].Episodes, feeds[i].Played = episodes, played
+			if t, ok := millis(newest); ok {
+				feeds[i].Newest = t
+			}
+		}
+	}
+	return rows.Err()
+}
+
+// integer is col's value when it holds an integer, else def: SQLite keeps
+// any value in any column, and AntennaPod writes only integers in these.
+func integer(col, def string) string {
+	return `iif(typeof(` + col + `) = 'integer', ` + col + `, ` + def + `)`
+}
+
+// columns lists a table's columns, in lower case. The name must be an
+// ordinary table: a view (or a virtual table) can run any query, a
+// recursive one without end, when it is read. Its type comes from
+// sqlite_schema, which a table in the file can't shadow as one named
+// pragma_table_list would. Generated columns, whose
+// expressions run when read, are left out (table_info hides them), so a
+// required one reads as missing.
 func columns(ctx context.Context, d *sql.DB, table string) (map[string]bool, error) {
-	rows, err := d.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	var typ string
+	err := d.QueryRowContext(ctx, `SELECT iif(type = 'table' AND sql LIKE 'CREATE VIRTUAL%', 'virtual table', type)
+		FROM sqlite_schema WHERE type IN ('table', 'view') AND name = ? COLLATE NOCASE`, table).Scan(&typ)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("not an AntennaPod backup: no %s table", table)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("not an AntennaPod backup: %w", err)
+	}
+	if typ != "table" {
+		return nil, fmt.Errorf("not an AntennaPod backup: %s is a %s, not a table", table, typ)
+	}
+	rows, err := d.QueryContext(ctx, `SELECT lower(name) FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return nil, fmt.Errorf("not an AntennaPod backup: %w", err)
 	}
 	defer rows.Close()
 	out := map[string]bool{}
 	for rows.Next() {
-		var cid, notNull, pk int
-		var name, typ string
-		var dflt any
-		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
 		out[name] = true
@@ -179,15 +241,26 @@ func columns(ctx context.Context, d *sql.DB, table string) (map[string]bool, err
 	return out, nil
 }
 
+// AntennaPod's Unix milliseconds are taken from 2000 to the end of 2998
+// in UTC: a fuzzy date's year is 1000–2999, and the last hours of 2999
+// are already 3000 east of UTC.
+var (
+	firstMilli = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	endMilli   = time.Date(2999, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+)
+
 // millis converts AntennaPod's Unix milliseconds, refusing zero and
-// anything outside 2000–2999 (a fuzzy date needs a four-digit year).
+// anything outside firstMilli to endMilli.
 func millis(ms int64) (time.Time, bool) {
-	t := time.UnixMilli(ms).UTC()
-	return t, ms > 0 && t.Year() >= 2000 && t.Year() <= 2999
+	return time.UnixMilli(ms).UTC(), ms >= firstMilli && ms < endMilli
 }
 
 // clean collapses runs of white space (feed titles carry newlines).
-func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
+func clean(s string) string { return strings.Join(strings.Fields(valid(s)), " ") }
+
+// valid replaces what isn't UTF-8: a text column can hold a blob of any
+// bytes.
+func valid(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
 
 // How long without a new episode a feed counts as ended, and how recent
 // a listen keeps a podcast in progress, both measured back from the
@@ -261,7 +334,7 @@ func Assemble(feeds []Feed, loc *time.Location) Plan {
 		}
 		if f.Title == "" {
 			u, _ := url.Parse(f.URL)
-			f.Title = u.Host
+			f.Title, f.TitleFromHost = u.Host, true
 		}
 		first, last := slices.MinFunc(f.Listens, time.Time.Compare), slices.MaxFunc(f.Listens, time.Time.Compare)
 		pc := Podcast{Feed: f, Started: day(first, loc), Last: day(last, loc)}

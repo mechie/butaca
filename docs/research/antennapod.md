@@ -16,6 +16,11 @@ as is (rollback journal, not WAL, so it opens read-only without side
 files). `android_metadata` holds the device locale. No Butaca-relevant
 data lives anywhere else (the OPML export has subscriptions only).
 
+The file is untrusted: the reader refuses views where its tables belong,
+assumes no index, reads a number column holding anything but an integer
+as absent (skipping a feed whose ID isn't one), and replaces bytes that
+aren't UTF-8.
+
 ## Tables
 
 | Table | One row per | What matters |

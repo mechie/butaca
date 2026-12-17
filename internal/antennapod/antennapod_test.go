@@ -1,9 +1,12 @@
 package antennapod
 
 import (
+	"context"
 	"crypto/sha256"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +43,7 @@ type fd struct {
 	eps                []ep
 }
 
-func ms(t *testing.T, s string) int64 {
+func ms(t testing.TB, s string) int64 {
 	t.Helper()
 	if s == "" {
 		return 0
@@ -52,10 +55,16 @@ func ms(t *testing.T, s string) int64 {
 	return v.UnixMilli()
 }
 
+// fileURL is path as a SQLite URI: test folders are named after their
+// test, and a fuzz seed's ("seed#0") holds a "#".
+func fileURL(path string) string {
+	return (&url.URL{Scheme: "file", OmitHost: true, Path: path}).String()
+}
+
 // writeBackup builds an AntennaPod-shaped database at path.
-func writeBackup(t *testing.T, path string, feeds []fd) {
+func writeBackup(t testing.TB, path string, feeds []fd) {
 	t.Helper()
-	d, err := driver.Open("file:" + path)
+	d, err := driver.Open(fileURL(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +260,38 @@ func TestNotABackup(t *testing.T) {
 	if _, err := Read(t.Context(), other); err == nil || !strings.Contains(err.Error(), "AntennaPod") {
 		t.Errorf("another database: %v", err)
 	}
+	// A view where a table should be is refused before it is read: a
+	// recursive one would never end.
+	view := filepath.Join(dir, "view.db")
+	d, err = driver.Open(fileURL(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(schema + `ALTER TABLE Feeds RENAME TO RealFeeds;
+		CREATE VIEW Feeds AS WITH RECURSIVE r(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM r)
+			SELECT id, 't' AS title, 'https://feeds.example.com/' || id AS download_url FROM r`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := Read(ctx, view); err == nil || !strings.Contains(err.Error(), "Feeds is a view") {
+		t.Errorf("a view as Feeds: %v", err)
+	}
+	// Nor can a table named for the pragma that lists tables vouch for it.
+	d, err = driver.Open(fileURL(view))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`CREATE TABLE pragma_table_list (schema, name, type, ncol, wr, strict);
+		INSERT INTO pragma_table_list VALUES ('main', 'Feeds', 'table', 3, 0, 0), ('main', 'FeedItems', 'table', 4, 0, 0),
+			('main', 'FeedMedia', 'table', 5, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if _, err := Read(ctx, view); err == nil || !strings.Contains(err.Error(), "Feeds is a view") {
+		t.Errorf("a view as Feeds, with a forged table list: %v", err)
+	}
 	if _, err := Read(t.Context(), filepath.Join(dir, "missing.db")); err == nil {
 		t.Error("read a missing file")
 	}
@@ -267,7 +308,10 @@ func TestMillis(t *testing.T) {
 		{"negative", -1, false},
 		{"before 2000", time.Date(1999, 12, 31, 23, 59, 59, 999e6, time.UTC).UnixMilli(), false},
 		{"start of 2000", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), true},
-		{"end of 2999", time.Date(2999, 12, 31, 23, 59, 59, 999e6, time.UTC).UnixMilli(), true},
+		{"end of 2998", time.Date(2998, 12, 31, 23, 59, 59, 999e6, time.UTC).UnixMilli(), true},
+		// Already 3000 east of UTC, which no fuzzy date holds.
+		{"start of 2999", time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), false},
+		{"end of 2999", time.Date(2999, 12, 31, 23, 0, 0, 0, time.UTC).UnixMilli(), false},
 		{"start of 3000", time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), false},
 		{"recent", time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC).UnixMilli(), true},
 	} {
@@ -330,5 +374,111 @@ func TestAssembleThresholds(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", c.feed.Title, got, c.want)
 		}
+	}
+}
+
+// openSQL writes a database at path from SQL.
+func openSQL(t *testing.T, path, q string) {
+	t.Helper()
+	d, err := driver.Open(fileURL(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Exec(q); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A backup is untrusted, and SQLite keeps any value in any column. What
+// AntennaPod never writes reads as absent: a number column holding
+// anything but an integer, a feed whose ID isn't an integer or repeats
+// one. Names match in any case, as SQLite's do.
+func TestOddBackups(t *testing.T) {
+	const tables = `
+		CREATE TABLE FEEDS (ID, Title, Custom_Title, DOWNLOAD_URL, State);
+		CREATE TABLE feeditems (id, feed, read, pubdate);
+		CREATE TABLE FeedMedia (feeditem, duration, played_duration, last_played_time, playback_completion_date);`
+	jan := func(day, hour int) time.Time { return time.Date(2025, time.January, day, hour, 0, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		name, rows string
+		want       []Feed
+	}{
+		{"text and blobs as numbers", `
+			INSERT INTO Feeds VALUES (1, 'Odd Feed', x'4f6464ff', 'https://feeds.example.com/odd.rss', 'archived');
+			INSERT INTO FeedItems VALUES (1, 1, 1, 1735718400000), (2, 1, '1', 1736323200000), (3, 1, 1, '1736928000000');
+			INSERT INTO FeedMedia VALUES (1, 3600000, 3600000, 1735812000000, 0), (2, 3600000, 'all of it', 1736416800000, 0),
+				(3, '3600000', 3600000, 'yesterday', x'00ff')`,
+			[]Feed{{URL: "https://feeds.example.com/odd.rss", Title: "Odd\uFFFD", State: Subscribed, Episodes: 3, Played: 2,
+				Newest: jan(8, 8), Listens: []time.Time{jan(2, 10)}}},
+		},
+		{"IDs that aren't integers", `
+			INSERT INTO Feeds VALUES (1, 'Kept', char(9, 10, 160), 'https://feeds.example.com/kept', 0),
+				(1, 'Same ID', NULL, 'https://feeds.example.com/same', 0), ('2', 'Text ID', NULL, 'https://feeds.example.com/text', 0),
+				(3.0, 'Real ID', NULL, 'https://feeds.example.com/real', 0), (NULL, 'No ID', NULL, 'https://feeds.example.com/none', 0);
+			INSERT INTO FeedItems VALUES (1, 1, 1, 1735718400000), (2, '1', 1, 1735718400000), ('3', 1, 1, 1735718400000);
+			INSERT INTO FeedMedia VALUES (1, 3600000, 3600000, 1735722000000, 0), ('1', 3600000, 3600000, 1735725600000, 0),
+				(3, 3600000, 3600000, 1735725600000, 0)`,
+			[]Feed{{URL: "https://feeds.example.com/kept", Title: "Kept", Episodes: 2, Played: 2,
+				Newest: jan(1, 8), Listens: []time.Time{jan(1, 9)}}},
+		},
+		{"an episode ID held twice", `
+			INSERT INTO Feeds VALUES (1, 'Twice', NULL, 'https://feeds.example.com/twice', 0);
+			INSERT INTO FeedItems VALUES (1, 1, 1, 1735718400000), (1, 1, 1, 1735718400000), (1, 1, 1, 1735718400000);
+			INSERT INTO FeedMedia VALUES (1, 3600000, 3600000, 1735722000000, 0), (1, 3600000, 3600000, 1735725600000, 0)`,
+			[]Feed{{URL: "https://feeds.example.com/twice", Title: "Twice", Episodes: 3, Played: 3,
+				Newest: jan(1, 8), Listens: []time.Time{jan(1, 9), jan(1, 10)}}},
+		},
+		{"a publication date out of range", `
+			INSERT INTO Feeds VALUES (1, 'Later', NULL, 'https://feeds.example.com/later', 0);
+			INSERT INTO FeedItems VALUES (1, 1, 0, 1735718400000), (2, 1, 0, 32503680000000)`,
+			[]Feed{{URL: "https://feeds.example.com/later", Title: "Later", Episodes: 2, Newest: jan(1, 8)}},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "AntennaPodBackup.db")
+			openSQL(t, path, tables+c.rows)
+			feeds, err := Read(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(feeds, c.want) {
+				t.Errorf("read\n%+v\nnot\n%+v", feeds, c.want)
+			}
+		})
+	}
+}
+
+// Thousands of feeds and their episodes, in tables with no index and
+// differing column types, are read in moments: each feed's episodes are
+// counted in one pass, and episodes join their media through an index
+// SQLite builds on the way.
+func TestUnindexed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "AntennaPodBackup.db")
+	openSQL(t, path, `
+		CREATE TABLE Feeds (id, title TEXT, download_url TEXT);
+		CREATE TABLE FeedItems (id, feed, read INTEGER, pubDate INTEGER);
+		CREATE TABLE FeedMedia (feeditem INTEGER, duration INTEGER, played_duration INTEGER,
+			last_played_time INTEGER, playback_completion_date INTEGER);
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+		INSERT INTO Feeds SELECT i, 'Feed ' || i, 'https://feeds.example.com/' || i FROM n;
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+		INSERT INTO FeedItems SELECT i, i % 4000 + 1, 1, 1735725600000 FROM n;
+		INSERT INTO FeedMedia SELECT id, 3600000, 3600000, 1735729200000, 0 FROM FeedItems`)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	feeds, err := Read(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feeds) != 4000 || feeds[0].Title != "Feed 1" || feeds[0].Episodes != 5 || feeds[0].Played != 5 {
+		t.Fatalf("%d feeds, the first %+v", len(feeds), feeds[0])
+	}
+	heard := 0
+	for _, f := range feeds {
+		heard += len(f.Listens)
+	}
+	if heard != 20000 {
+		t.Errorf("%d listens", heard)
 	}
 }
