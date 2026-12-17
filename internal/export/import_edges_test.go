@@ -491,3 +491,36 @@ func TestImportCustomGenres(t *testing.T) {
 		})
 	}
 }
+
+// A provider work is shared: custom genres on one neither go out nor come in.
+func TestCustomGenresOnlyOnCustomWorks(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE works SET custom_genres = '["drama"]' WHERE is_custom = 0`); err != nil {
+		t.Fatal(err)
+	}
+	provider := 0
+	file := editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+		for _, r := range tablesOf(d)["works"].([]any) {
+			if r := r.(map[string]any); r["is_custom"] == float64(0) {
+				provider++
+				if r["custom_genres"] != nil {
+					t.Errorf("work %v went out with custom genres %v", r["id"], r["custom_genres"])
+				}
+				r["custom_genres"] = `["war"]`
+			}
+		}
+	})
+	if provider == 0 {
+		t.Fatal("no provider works went out")
+	}
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), file, ids)
+	var kept int
+	if err := dst.QueryRowContext(t.Context(), `SELECT count(*) FROM works WHERE is_custom = 0 AND custom_genres IS NOT NULL`).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 0 {
+		t.Errorf("%d provider works came in with custom genres", kept)
+	}
+}

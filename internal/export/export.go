@@ -131,13 +131,14 @@ var internal = map[string]bool{
 // kept); only the hints an import stored there go out: the Keep
 // import's (under "keep", from the user's own lists) and the AntennaPod
 // import's ("antennapod", from the user's podcast app). metadata_at dates
-// the snapshot.
+// the snapshot. custom_genres go out only on custom works.
 var columnExprs = map[string]map[string]string{
 	"works": {
 		"metadata": `CASE WHEN json_type(t.metadata, '$.keep') IS NOT NULL
 				THEN json_object('keep', json(t.metadata -> '$.keep'))
 			WHEN json_type(t.metadata, '$.antennapod') IS NOT NULL
 				THEN json_object('antennapod', json(t.metadata -> '$.antennapod')) END`,
+		"custom_genres": `CASE WHEN t.is_custom THEN t.custom_genres END`,
 	},
 }
 

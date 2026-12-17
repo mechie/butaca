@@ -377,14 +377,14 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 			}
 			return id, err
 		}
-		if g, ok := vals["custom_genres"]; ok {
-			if vals["custom_genres"], err = im.customGenres(g); err != nil {
-				return 0, err
-			}
-		}
 		if custom, _ := vals["is_custom"].(int64); custom == 1 {
 			vals["created_by"] = im.user
 			im.rep.CustomWorks++
+			if vals["custom_genres"], err = im.customGenres(vals["custom_genres"]); err != nil {
+				return 0, err
+			}
+		} else {
+			vals["custom_genres"] = nil
 		}
 	case "collections":
 		id, err := im.sharedCollection(vals)
