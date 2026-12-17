@@ -256,7 +256,7 @@ func TestSweepBackfillsGenres(t *testing.T) {
 	if got, _ := queryJobs(d, KindRefresh); len(got) != 2 || got[workKey(a.WorkID)] != now.UTC().Format("2006-01-02T15:04:05Z") {
 		t.Fatalf("queued %v, want works %d now and %d", got, a.WorkID, gone.WorkID)
 	}
-	if _, err := d.Exec(`UPDATE jobs SET run_after = created_at`); err != nil { // the second one is due later in the day
+	if _, err := d.Exec(`UPDATE jobs SET run_after = ?`, now.UTC().Format("2006-01-02T15:04:05Z")); err != nil { // the second one is due later in the day
 		t.Fatal(err)
 	}
 	runJobs(t, r)

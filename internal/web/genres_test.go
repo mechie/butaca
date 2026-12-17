@@ -92,3 +92,15 @@ func TestGenreChoice(t *testing.T) {
 		t.Errorf("peek 0 left %d to open", all.Rest)
 	}
 }
+
+// Each genre picked is a filter of its own to remove; an unknown one isn't.
+func TestLibraryGenreFilters(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	c.post("/add", form("type", "movie", "title", "Harbour Lights", "genre", "war", "genre", "drama"))
+	page := c.get("/library?genre=war&genre=drama&genre=a_new_one")
+	contains(t, "both genres", page, "Harbour Lights",
+		`<a class="chip removable" href="/library?genre=drama&amp;genre=a_new_one" aria-label="Remove filter: War">`,
+		`<a class="chip removable" href="/library?genre=war&amp;genre=a_new_one" aria-label="Remove filter: Drama">`)
+	lacks(t, "unknown genre", page, "Remove filter: a_new_one", "[genre.a_new_one]")
+}
