@@ -123,9 +123,10 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	if gone {
 		shown = d.Gone
 	}
-	if shown[show] == 0 {
+	if shown[show] == 0 && g.From == 0 {
 		// Nothing left in that check (its last one fixed or dismissed):
-		// all checks, as they are.
+		// all checks, as they are. A batch app.js asks for stays in the
+		// check, empty.
 		show, d.Show = "", ""
 	}
 	if show != "" {

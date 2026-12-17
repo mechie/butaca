@@ -9,7 +9,7 @@
 {{end}}
 {{if $d.Dismissed}}<p class="muted list-count">{{t "health.dismissed.note"}}</p>
 {{else if and $d.Total (not $d.Show)}}<p class="muted list-count">{{tn "health.count" $d.Total}}</p>{{end}}
-{{if or (and $d.Dismissed $d.GoneTotal) (and (not $d.Dismissed) $d.Total)}}
+{{if or $d.Show (and $d.Dismissed $d.GoneTotal) (and (not $d.Dismissed) $d.Total)}}
 {{with $d.Show}}{{template "health_head" dict "Check" . "Data" $d}}{{end}}
 <div id="health-rows">
 {{with $d.Dates}}

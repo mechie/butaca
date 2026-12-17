@@ -185,6 +185,11 @@ func TestHealth(t *testing.T) {
 	}
 	contains(t, "a check with none left", c.get("/health?show=dates"), `aria-current="page" href="/health"`, `things to look at`, "Book One")
 	contains(t, "dismissed, a check with none", c.get("/health?show=covers&dismissed=1"), `aria-current="page" href="/health?dismissed=1"`, "Northbound")
+	// A batch asked for after the last went (from another tab): the check's rows, empty.
+	batch := c.get("/health?show=dates&n=60&from=1")
+	if _, rows, ok := strings.Cut(batch, `id="health-rows"`); !ok || strings.Contains(rows, "Book One") || strings.Contains(rows, "<li") {
+		t.Errorf("a batch of a check with none left: %v, %q", ok, rows)
+	}
 	c.post("/health/restore", form("check", "dates", "a", c.id(early)))
 
 	contains(t, "menu", c.get("/"), `href="/health"`)
