@@ -427,10 +427,8 @@ func becomeProviderWork(ctx context.Context, tx *sql.Tx, workID int64, typ strin
 		return 0, false, err
 	default:
 		merged = true
-		if titles != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE works SET titles = ? WHERE id = ? AND titles IS NULL`, titles, target); err != nil {
-				return 0, false, err
-			}
+		if err := fillGaps(ctx, tx, target, w, titles); err != nil {
+			return 0, false, err
 		}
 		for _, se := range w.Seasons {
 			if _, err := ensureSeason(ctx, tx, target, se); err != nil {

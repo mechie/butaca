@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -244,12 +245,28 @@ func TestRematchCustom(t *testing.T) {
 		t.Errorf("the custom work merged into %v, %v", merged, err)
 	}
 
-	// In the catalog, someone else's: the entry moves onto it.
+	// In the catalog, someone else's, never fetched: the entry moves onto
+	// it, and it keeps the details fetched for the pick.
 	theirs := must[Added](t)(s.AddFromCatalog(ctx, robin, book("901"), false))
 	other := custom("Orbit, the sequel")
-	res = must[Rematched](t)(s.RematchEntry(ctx, alex, other, book("901")))
+	fetched := book("901")
+	fetched.Metadata = json.RawMessage(`{"description":"A second orbit."}`)
+	res = must[Rematched](t)(s.RematchEntry(ctx, alex, other, fetched))
 	if res.Merged || res.Created || res.EntryID != other || res.WorkID != theirs.WorkID {
 		t.Errorf("moved %+v", res)
+	}
+	var meta, metaAt sql.NullString
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> 'description', metadata_at FROM works WHERE id = ?`, theirs.WorkID).Scan(&meta, &metaAt))
+	if meta.String != "A second orbit." || !metaAt.Valid {
+		t.Errorf("metadata %v at %v", meta, metaAt)
+	}
+	// A snapshot it has stays.
+	fetched.Metadata = json.RawMessage(`{"description":"Newer."}`)
+	again := custom("Orbit 2")
+	must[Rematched](t)(s.RematchEntry(ctx, alex, again, fetched))
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> 'description' FROM works WHERE id = ?`, theirs.WorkID).Scan(&meta))
+	if meta.String != "A second orbit." {
+		t.Errorf("metadata replaced: %v", meta)
 	}
 	if w := workOf(alex, other); w.ID != theirs.WorkID {
 		t.Errorf("work %d, want %d", w.ID, theirs.WorkID)

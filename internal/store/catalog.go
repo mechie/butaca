@@ -212,13 +212,18 @@ func catalogWork(ctx context.Context, tx *sql.Tx, w CatalogWork) (id int64, crea
 	case err != nil:
 		return 0, false, err
 	}
-	// Already in the catalog: fill what it never had (a series entry
-	// added before anyone fetched it has no snapshot).
-	_, err = tx.ExecContext(ctx, `UPDATE works SET titles = coalesce(titles, ?),
+	return id, false, fillGaps(ctx, tx, id, w, titles)
+}
+
+// fillGaps gives catalog work id what it never had from w, its titles
+// (as JSON) and metadata: a series entry added before anyone fetched it
+// has no snapshot.
+func fillGaps(ctx context.Context, tx *sql.Tx, id int64, w CatalogWork, titles any) error {
+	_, err := tx.ExecContext(ctx, `UPDATE works SET titles = coalesce(titles, ?),
 		metadata = coalesce(metadata, ?), metadata_at = CASE WHEN metadata IS NULL AND ? IS NOT NULL THEN `+nowSQL+` ELSE metadata_at END
 		WHERE id = ? AND (titles IS NULL AND ? IS NOT NULL OR metadata IS NULL AND ? IS NOT NULL)`,
 		titles, nullJSON(w.Metadata), nullJSON(w.Metadata), id, titles, nullJSON(w.Metadata))
-	return id, false, err
+	return err
 }
 
 // providerWork returns the live top-level provider work of type typ with
