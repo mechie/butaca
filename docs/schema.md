@@ -407,7 +407,9 @@ the complete export). Built in `internal/export`.
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty
   field is NULL in a nullable column, so an empty text there comes back
-  NULL (JSON keeps it); JSON columns hold JSON text.
+  NULL, and a line break in a text comes back as `\n` where it was
+  `\r\n` (as browsers send a note's): CSV readers drop the `\r`. JSON
+  keeps both. JSON columns hold JSON text.
 - `version` changes only when a reader would misread the old shape.
 
 ## Import
@@ -428,7 +430,8 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   import code. A reference to the exporting user is L. A self-reference
   (`merged_into`) is set once its row is in. A missing reference in a
   nullable column becomes NULL; in a NOT NULL one the import is refused.
-- **Shared rows are reused**: a live provider work (no parent) is the
+- **Shared rows are reused**, never changed: a live provider work (no
+  parent, no `merged_into` or `deleted_at` in the export) is the
   server's live work of the same type with the same ID at the first of
   `registry.Sources` its `external_ids` has; its seasons are that work's
   of the same `sort_index`. A shared collection is the server's live one
@@ -452,6 +455,7 @@ read an export (JSON or the CSV zip, up to 64 MB) back into L's library. Built i
   columns; in CSV, text parsed by type, empty is NULL in a nullable
   column. A wrong type, an unknown table or column, a repeated ID or a
   row the schema refuses aborts the import, naming the table and row.
+  A CSV file has at most 256 columns.
 - **Versions**: `format` must be `butaca-export` and `version` 1; a
   `schema_version` newer than the server's is refused, an older one read
   by column name (every upgrade fixture's export imports,

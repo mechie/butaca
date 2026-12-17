@@ -36,7 +36,7 @@ INSERT INTO series_follows (user_id, collection_id, muted_at) VALUES (1, 93, '20
 UPDATE works SET custom_genres = '["drama","mystery"]' WHERE is_custom = 1 AND parent_id IS NULL;
 `
 
-func importSource(t *testing.T) (*sql.DB, *pid.Codec) {
+func importSource(t testing.TB) (*sql.DB, *pid.Codec) {
 	t.Helper()
 	d, _ := testDB(t)
 	if _, err := d.ExecContext(t.Context(), importSeed); err != nil {
