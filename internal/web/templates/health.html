@@ -10,9 +10,10 @@
 {{if $d.Dismissed}}<p class="muted list-count">{{t "health.dismissed.note"}}</p>
 {{else if and $d.Total (not $d.Show)}}<p class="muted list-count">{{tn "health.count" $d.Total}}</p>{{end}}
 {{if or (and $d.Dismissed $d.GoneTotal) (and (not $d.Dismissed) $d.Total)}}
+{{with $d.Show}}{{template "health_head" dict "Check" . "Data" $d}}{{end}}
 <div id="health-rows">
 {{with $d.Dates}}
-{{template "health_head" dict "Check" "dates" "Data" $d}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "dates" "Data" $d}}{{end}}
 <ul class="rows health">
   {{range .}}{{$id := printf "health-dates-%s" (pid .PassID)}}
   <li class="row">
@@ -32,7 +33,7 @@
 </ul>
 {{end}}
 {{with $d.People}}
-{{template "health_head" dict "Check" "people" "Data" $d}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "people" "Data" $d}}{{end}}
 <ul class="rows health">
   {{range .}}{{$id := printf "health-people-%s-%s" (pid .Into.ID) (pid .From.ID)}}{{$names := t "list.and" .Into.Name .From.Name}}
   <li class="row">
@@ -50,7 +51,7 @@
 </ul>
 {{end}}
 {{with $d.Twice}}
-{{template "health_head" dict "Check" "twice" "Data" $d}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "twice" "Data" $d}}{{end}}
 <ul class="rows health">
   {{range .}}{{$id := printf "health-twice-%s-%s" (pid .A.ID) (pid .B.ID)}}
   <li class="row">
@@ -68,7 +69,7 @@
 </ul>
 {{end}}
 {{with $d.Covers}}
-{{template "health_head" dict "Check" "covers" "Data" $d}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "covers" "Data" $d}}{{end}}
 <ul class="rows health">
   {{range .}}{{$id := printf "health-covers-%s" (pid .ID)}}
   <li class="row">

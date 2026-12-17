@@ -91,7 +91,13 @@ func TestHealth(t *testing.T) {
 	covers := c.get("/health?show=covers&n=2")
 	contains(t, "covers", covers, `aria-current="page" href="/health?show=covers"`, "Book One", "Book Three", `data-hook="grow"`)
 	lacks(t, "covers", covers, "Zoë", "Book Two", "things to look at", "See all")
-	contains(t, "covers, more", c.get("/health?show=covers&n=4&from=2"), "Book Two", `href="/entries/`+c.id(ferryHand)+`/edit"`)
+	more := c.get("/health?show=covers&n=4&from=2")
+	contains(t, "covers, more", more, "Book Two", `href="/entries/`+c.id(ferryHand)+`/edit"`)
+	// The rows the next batch joins hold its list only, not the heading again.
+	if _, rows, _ := strings.Cut(more, `id="health-rows"`); strings.Contains(rows, "<h2>") {
+		t.Error("the next batch's rows repeat the check's heading")
+	}
+	contains(t, "covers, more", more, "<h2>No cover</h2>")
 	contains(t, "people", c.get("/health?show=people"), "Zoë and Zoe")
 	lacks(t, "people", c.get("/health?show=people"), "Northbound")
 	contains(t, "unknown check", c.get("/health?show=nonsense"), `list-count">8 things to look at`)
@@ -172,6 +178,14 @@ func TestHealth(t *testing.T) {
 	}
 	c.post("/health/restore", form("check", "people", "a", c.id(zoe), "b", c.id(zoe2)))
 	contains(t, "none dismissed", c.get("/health?dismissed=1"), "Nothing dismissed.")
+
+	// The last of a check dismissed from its own list: all checks, as they are.
+	if loc := c.req(http.MethodPost, "/health/dismiss", form("check", "dates", "a", c.id(early), "show", "dates")).Header().Get("Location"); loc != "/health?show=dates" {
+		t.Errorf("dismissing the last date: %s", loc)
+	}
+	contains(t, "a check with none left", c.get("/health?show=dates"), `aria-current="page" href="/health"`, `things to look at`, "Book One")
+	contains(t, "dismissed, a check with none", c.get("/health?show=covers&dismissed=1"), `aria-current="page" href="/health?dismissed=1"`, "Northbound")
+	c.post("/health/restore", form("check", "dates", "a", c.id(early)))
 
 	contains(t, "menu", c.get("/"), `href="/health"`)
 	c.checkCatalan("/health")

@@ -83,7 +83,7 @@ func oddSQL(ctx context.Context, where string) string {
 		JOIN works w ON w.id = e.work_id
 		JOIN passes p ON p.entry_id = e.id AND p.deleted_at IS NULL
 		LEFT JOIN works sw ON sw.id = p.season_work_id
-		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND ` + where + `),
+		WHERE e.user_id = ?1 AND e.deleted_at IS NULL AND NOT ` + openMatch + ` AND ` + where + `),
 	found AS (SELECT *, CASE WHEN future THEN json_array('future', started, finished)
 			ELSE json_array(substr(` + first + `, 1, 4), substr(released, 1, 4)) END AS fingerprint
 		FROM dated WHERE future OR released <> '' AND substr(` + first + `, 1, 4) < substr(released, 1, 4)),

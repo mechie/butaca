@@ -103,6 +103,23 @@ func TestOddPasses(t *testing.T) {
 	if err != nil || n.Open != 6 || len(page) != 2 || page[0].PassID != byDay || page[1].PassID != byMonth {
 		t.Errorf("window: %v, %d, %v", page, n, err)
 	}
+	// An import waiting in the review queue is left to it, until it's decided.
+	waiting := add(u, "Waiting", "2020")
+	pass(u, waiting, PassInput{Started: "2019"})
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id) SELECT user_id, work_id FROM library_entries WHERE id = ?`, waiting); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10}); err != nil || n.Open != 6 {
+		t.Errorf("with a pending match: %+v, %v", n, err)
+	}
+	check(t, exec(s, `UPDATE matches SET status = 'review'`))
+	if _, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10}); err != nil || n.Open != 6 {
+		t.Errorf("with a match in review: %+v, %v", n, err)
+	}
+	check(t, exec(s, `UPDATE matches SET status = 'kept_custom'`))
+	if _, n, err := s.OddPasses(ctx, u, today, false, Window{Limit: 10}); err != nil || n.Open != 7 {
+		t.Errorf("once decided: %+v, %v", n, err)
+	}
 	// None: no list.
 	none, n, err := s.OddPasses(ctx, user(t, s, "none@example.com"), today, false, Window{Limit: 10})
 	if err != nil || n != (HealthCount{}) || none != nil {

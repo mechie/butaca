@@ -119,6 +119,15 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		d.Total += d.Counts[c]
 		d.GoneTotal += d.Gone[c]
 	}
+	shown := d.Counts
+	if gone {
+		shown = d.Gone
+	}
+	if shown[show] == 0 {
+		// Nothing left in that check (its last one fixed or dismissed):
+		// all checks, as they are.
+		show, d.Show = "", ""
+	}
 	if show != "" {
 		// One check, whole: the others' items go.
 		if show != store.HealthDates {
@@ -132,10 +141,6 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		}
 		if show != store.HealthCovers {
 			d.Covers = nil
-		}
-		shown := d.Counts
-		if gone {
-			shown = d.Gone
 		}
 		d.Grow = s.grown(g, shown[show], "/health", healthQuery(show, gone))
 	}
