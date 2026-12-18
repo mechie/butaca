@@ -324,6 +324,7 @@ func TestWrappedCardLimits(t *testing.T) {
 	f.streak = store.Streak{Weeks: 2, From: day(t, "2025-01-13"), Last: day(t, "2025-01-20"), Logged: logged}
 	f.Streak = streakView{Weeks: 2, FromM: 1, FromD: 13, ToM: 1, ToD: 26}
 	streak, _ := card(f, "streak")
+	streak.HideChart = false // the plain strip, as with no drawing of it
 	sc := s.storyCard(p, 2025, streak)
 	if sc.Strip == nil || !slices.Equal(sc.Strip.Weeks, logged) || sc.Strip.From != 2 || sc.Strip.To != 3 || len(sc.Strip.Months) != 12 {
 		t.Errorf("strip %+v", sc.Strip)

@@ -1657,6 +1657,23 @@ html:has(.wrapped) { scroll-snap-type: y proximity; }
 .story-words { grid-area: 1 / 1; display: grid; align-content: start; gap: var(--s-2); padding: 10.2% 7.4% var(--s-3); }
 .story-words > * { margin: 0; }
 .story-card h2 { font-size: 0.8125rem; line-height: 1.3; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; overflow-wrap: anywhere; }
+/* A card's background (wrapped_bg.go): a ground of its own colour under
+   the paper's grain, its words in the one colour the ground keeps
+   contrast with. Wrapped ignores the theme: these are the drawing's
+   colours, not tokens. */
+.story-card.ground-night { --story-bg: #191c38; }
+.story-card.ground-pink { --story-bg: #f498a7; }
+.story-card.ground-sky { --story-bg: #8ec5ff; }
+.story-card.ground-yellow { --story-bg: #f6c945; }
+.story-card.ground-mint { --story-bg: #7fd6a8; }
+.story-card:is(.ground-night, .ground-pink, .ground-sky, .ground-yellow, .ground-mint) {
+  background-image: url(/static/wrapped-grain.png); background-size: 22.2222% auto; /* 240px of 1080 */
+}
+.story-card:has(> .story-bg) > :not(.story-bg) { position: relative; }
+.story-card.ink-dark { color: #1d1a17; }
+.story-card.ink-light { color: #f6f1e9; }
+.story-card:is(.ink-dark, .ink-light) :is(.story-figure, .story-details, .story-people a, .story-people .meta, .cover-kicker, .cover-type, .story-facts dt) { color: inherit; }
+.story-card:is(.ink-dark, .ink-light) .panel { color: var(--fg); }
 .story-card h2:focus { outline: none; }
 .story-figure { font-size: clamp(3.25rem, 17vw, 5.5rem); line-height: 1; font-weight: 800; letter-spacing: -0.03em; color: var(--accent); overflow-wrap: anywhere; }
 .story-figure a { color: inherit; text-decoration: none; }
@@ -1728,9 +1745,12 @@ html.story-open { overflow: hidden; scroll-snap-type: none; }
 }
 .stats .wrapped-offer { margin: 0; }
 /* Wrapped looks the same in either theme, as its share images do; a
-   card's background (.story-bg, generated SVG) sits under its text. */
+   card's art (.story-bg, generated SVG) sits in its band, 960 to 1716
+   of 1920 as in the share image (wrapbg.ArtTop, ArtBottom), measured
+   from the top, as a card only grows at its foot. A margin in % is of
+   the card's width: 960 of 1080. */
 .wrapped .story { color-scheme: dark; color: var(--fg); }
 .wrapped .story-card { position: relative; isolation: isolate; }
 .wrapped .story-card:has(.story-share[open]) { z-index: 6; }
-.story-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.story-bg { position: absolute; top: 0; left: 0; margin-top: 88.8889%; width: 100%; aspect-ratio: 1080 / 756; z-index: -1; pointer-events: none; }
 .story-bg svg { display: block; width: 100%; height: 100%; }

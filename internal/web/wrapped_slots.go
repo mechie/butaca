@@ -17,10 +17,9 @@ import (
 // on the image's words, and a page can carry no style of its own (the
 // CSP), so the year's page links a stylesheet made for it.
 
-// slotted are the cards placed by their image's slots: the ones whose
-// background is drawn around their photos or covers, and the recap,
-// whose bare covers keep to their picture's one row.
-var slotted = map[string]bool{"people": true, "bookends": true, "end": true}
+// slotted are the cards placed by their image's slots: the ones with
+// photos or covers among their art (TestSlottedCards).
+var slotted = map[string]bool{"people": true, "bookends": true, "best": true, "end": true}
 
 // wrappedCSS is /stats/{year}/wrapped.css: the year's slotted cards'
 // photos and covers placed as in their share images.

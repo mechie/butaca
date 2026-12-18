@@ -28,7 +28,8 @@ func TestWrappedSlots(t *testing.T) {
 	contains(t, "people", css, "#people .story-people > li { flex: 0 0 30.4348%; }", "#people::before { content: \"\"; grid-area: 1 / 1; padding-top: 115.4630%; }")
 	contains(t, "bookends", css, "#bookends .story-covers { grid-template-columns: repeat(2, 43.4783%); column-gap: 3.0435%; }")
 	contains(t, "recap", css, "#end .story-covers { grid-template-columns: repeat(2, 43.4783%); column-gap: 3.0435%; }")
-	lacks(t, "other cards", css, "#year", "#best", "#streak")
+	contains(t, "best", css, "#best .story-band { justify-content: start; }")
+	lacks(t, "other cards", css, "#year", "#mix", "#streak")
 	if w := c.req(http.MethodGet, "/stats/1999/wrapped.css", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a year with nothing: %d", w.Code)
 	}
@@ -45,6 +46,29 @@ func TestWrappedEndSlots(t *testing.T) {
 	end.Facts = []wrappedFact{{Label: "Titles", Value: "40"}, {Label: "Hours watched", Value: "35"}}
 	got := slotRules("end", storycard.ImageSlots(storyLayout(i18n.For("en"), 2026, end)))
 	contains(t, "recap", got, "#end .story-covers { grid-template-columns: repeat(5, 17.5000%); column-gap: 3.0435%; }")
+}
+
+// TestSlottedCards: every card on the page with covers or photos has
+// them where its picture does, as the art drawn for it is around them.
+func TestSlottedCards(t *testing.T) {
+	t.Parallel()
+	page := wrappedClient(t).get("/stats/2026/wrapped")
+	sections := strings.Split(page, `<section class="story-card`)[1:]
+	pictured := 0
+	for _, s := range sections {
+		_, rest, _ := strings.Cut(s, ` id="`)
+		key, _, _ := strings.Cut(rest, `"`)
+		if s, _, _ = strings.Cut(s, "</section>"); !strings.Contains(s, `class="covers story-covers`) && !strings.Contains(s, `class="story-people"`) {
+			continue
+		}
+		pictured++
+		if !slotted[key] {
+			t.Errorf("the %s card has covers or photos and isn't placed as in its picture", key)
+		}
+	}
+	if pictured < 3 {
+		t.Errorf("only %d cards with covers or photos in %d", pictured, len(sections))
+	}
 }
 
 func TestSlotRules(t *testing.T) {

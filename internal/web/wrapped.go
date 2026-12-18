@@ -121,22 +121,24 @@ type wrappedCard struct {
 	// draws it.
 	BgSVG     template.HTML
 	HideChart bool
+	Ink       string // the words' colour on a background: "dark" or "light"
+	Ground    string // the background's ground, for its class: "night", "pink", …
 	bg        cardBackground
 }
 
 // cardBackground draws a card's background from the year's facts: as
 // SVG on the page and as a picture under its share image, the same
-// drawing for both and for either theme. ShowsChart says it draws the
-// card's chart, which the card then leaves out.
+// drawing for both and for either theme (s.wrappedBackground,
+// wrapped_bg.go). ShowsChart says it draws the card's chart, which the
+// card then leaves out; Ink is the colour its words take.
 type cardBackground interface {
 	SVG() template.HTML
 	Image(w, h int) image.Image
 	ShowsChart() bool
+	Ink() color.RGBA
+	Ground() string
+	Labels() []storycard.Label
 }
-
-// wrappedBackground gives a card its background, nil for the plain
-// card colour. It's where generated backgrounds plug in.
-var wrappedBackground = func(f wrappedFacts, c wrappedCard) cardBackground { return nil }
 
 // wrappedData is the Wrapped page: the year's cards, and whether any
 // names a person (so hiding names is offered).
@@ -151,6 +153,7 @@ type wrappedFacts struct {
 	statsYearData
 	Bookends store.Bookends
 	Photos   map[int64]string // people's photos, by person
+	User     int64            // whose year: it seeds the backgrounds
 }
 
 // wrappedFacts gathers a year's facts, or reports it has nothing in it
@@ -164,7 +167,7 @@ func (s *server) wrappedFacts(r *http.Request, year int) (wrappedFacts, bool, er
 		return wrappedFacts{}, false, err
 	}
 	ctx, u := r.Context(), userID(r)
-	f := wrappedFacts{statsYearData: d}
+	f := wrappedFacts{statsYearData: d, User: u}
 	if f.Bookends, err = s.store.Bookends(ctx, u, year); err != nil {
 		return f, false, err
 	}
@@ -228,7 +231,7 @@ func (s *server) wrappedImage(w http.ResponseWriter, r *http.Request) {
 	if !rendering(r) {
 		return
 	}
-	b, err := storycard.JPEG(s.storyCard(p, f.Year, cards[i]))
+	b, err := s.wrappedJPEG(p, f, cards[i])
 	rendered()
 	if err != nil {
 		s.fail(w, r, err)
@@ -237,7 +240,7 @@ func (s *server) wrappedImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+wrappedFile(f.Year, i, key)+`"`)
 	w.Header().Set("Cache-Control", "private, no-cache")
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- a JPEG drawn here, served as image/jpeg
 }
 
 // wrappedZip is /stats/{year}/wrapped.zip: every card's picture.
@@ -271,7 +274,7 @@ func (s *server) wrappedArchive(ctx context.Context, p *i18n.Printer, f wrappedF
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		b, err := storycard.JPEG(s.storyCard(p, f.Year, c))
+		b, err := s.wrappedJPEG(p, f, c)
 		if err != nil {
 			return nil, err
 		}
@@ -565,8 +568,12 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, hide bool) []wrap
 	cards = append(cards, end)
 
 	for i, c := range cards {
-		if bg := wrappedBackground(f, c); bg != nil {
-			cards[i].bg, cards[i].BgSVG, cards[i].HideChart = bg, bg.SVG(), bg.ShowsChart()
+		if bg := s.wrappedBackground(p, f, c, i); bg != nil {
+			cards[i].bg, cards[i].BgSVG, cards[i].HideChart, cards[i].Ground = bg, bg.SVG(), bg.ShowsChart(), bg.Ground()
+			cards[i].Ink = "light"
+			if ink := bg.Ink(); int(ink.R)+int(ink.G)+int(ink.B) < 3*128 { //nomutant:conditionals-boundary the inks are ink and cream, far from it
+				cards[i].Ink = "dark"
+			}
 		}
 	}
 	return cards
@@ -693,7 +700,7 @@ var typeColors = map[string]color.RGBA{
 func (s *server) storyCard(p *i18n.Printer, year int, c wrappedCard) storycard.Card {
 	sc := storyLayout(p, year, c)
 	if c.bg != nil {
-		sc.Background = c.bg.Image(storycard.Width, storycard.Height)
+		sc.Background, sc.Ink, sc.Labels = c.bg.Image(storycard.Width, storycard.Height), c.bg.Ink(), c.bg.Labels()
 	}
 	for i, cv := range c.Covers {
 		sc.Covers[i].Image = s.coverImage(cv.CoverPath)

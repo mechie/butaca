@@ -17,7 +17,7 @@
   <p class="sr" aria-live="polite" data-story-live></p>
 </div>
 {{- range $i, $c := $d.Cards}}
-<section class="story-card card-{{.Key}}" id="{{.Key}}" aria-labelledby="{{.Key}}-title" data-key="{{.Key}}">
+<section class="story-card card-{{.Key}}{{with .Ink}} ink-{{.}}{{end}}{{with .Ground}} ground-{{.}}{{end}}" id="{{.Key}}" aria-labelledby="{{.Key}}-title" data-key="{{.Key}}">
   {{- with .BgSVG}}<div class="story-bg" aria-hidden="true">{{.}}</div>{{end}}
   <p class="story-of sr">{{t "wrapped.of" (add $i 1) $n}}</p>
   <div class="story-words">

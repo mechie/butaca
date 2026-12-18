@@ -823,8 +823,54 @@ filter.
   (`internal/storycard`, Figtree under the OFL), the same from every
   phone and with no canvas code; names are hidden as initials by default.
   The page is a tap-through story with JavaScript and stacked cards
-  without; cards keep the dark scheme in either theme so the page matches
-  the pictures (`docs/specs/wrapped.md`).
+  without; cards look the same in either theme so the page matches the
+  pictures (`docs/specs/wrapped.md`).
+
+### Wrapped card backgrounds (2026-12-16)
+Each Wrapped card draws its own numbers as cut paper (`internal/wrapbg`)
+in the band under its words: the year's titles as a spiral of marks by
+type, the mix as a bar per type, hours as tally marks, the months and
+the scores as columns, the weeks as a strip with the streak bracketed,
+rings round each person's photo, the first and latest finishes on a
+line through the year, a band per best pick in its cover's tint.
+- **Three bands, page and picture alike**: words above 960 of 1920, art
+  from 960 to 1716, then the share image's footer. Art never runs under
+  words, so its colours are free to be the type colours (Best of's bands
+  do, under its captions, and are darkened to keep 5:1); only the
+  ground keeps 5:1 against the text, and 4.5:1 through the grain, which
+  the page's tile holds at the picture's strength.
+- **Shapes keep 3:1 against the ground**: the type colours and white
+  paper don't on the light grounds, so tiles and rings there have an
+  edge in a deeper shade of their own colour (of the ground's, for
+  white). Rejected: a dark outline, which looks like a comic; deeper
+  fills, which lose the white paper; a darker shadow, which leaves the
+  tops without an edge.
+- **Drawn by the server, once**: the same shapes are inline SVG on the
+  page and are rasterized into the share image, so pages without
+  JavaScript and the pictures match. The SVG uses presentation
+  attributes only; the ground and the grain are the card's class
+  (`app.css`), as the CSP asks. Words in the art (month initials, the
+  streak's dates, the mix's counts) come translated, are SVG text on the
+  page, and storycard writes them in its own font in the picture, none
+  smaller than 41 of the card's 1080 (12px on a 320px phone). Covers and
+  photos are Wrapped's: the rings and stems meet them where
+  `storycard.ImageSlots` puts them, on the page as in the picture, as
+  the page lays its cards out in the image's bands.
+- **Seeded by user, year and card**, so each Wrapped, and each card in
+  it, looks its own, and the drawing is pinned by tests
+  (`testdata/*.svg`). Share images are cached in memory by what they
+  show, so a deploy that changes a drawing starts the cache empty.
+- **Ignores the theme**: the year and Best of are on navy; the other
+  cards take four grounds in turn, from a place seeded by user and
+  year, so no two in a row match.
+- **The art replaces a chart showing the same data** (the mix's chips,
+  the months' and scores' columns, the streak's strip), which the page
+  keeps for screen readers alone.
+- **Share images are JPEG** (quality 80): the grain makes a PNG about
+  four times the size. Rejected: risograph halftones and linocut
+  textures, which drifted between the browser's SVG and Go's drawing;
+  art under the words, which forced every colour dull enough to read
+  text over.
 
 ### Runtimes and episode counts (2026-12-12)
 - **Columns kept by triggers**: `works.minutes`, `episodes` and

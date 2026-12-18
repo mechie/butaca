@@ -37,27 +37,32 @@ with nothing to say for the year is skipped (rule: skip a step that has
 nothing to decide). Counts come first ("12 movies", "12 pel·lícules").
 
 1. **Your year**: the total, "titles logged" (or "so far this year"),
-   and the change from the year before as a badge.
+   and the change from the year before as a badge, over a spiral of
+   marks, one per title, by type.
 2. **The mix**: the leading type, "12 of your 40 titles, then 10
-   movies", and every type as a count-first chip in its colour.
+   movies", over a bar per type in its colour, labelled count first.
 3. **Time**: hours watched when known, the other amounts on one line
    (episodes, pages, audiobook hours, board game plays); else the first
-   amount known.
-4. **Month by month**: the busiest month over the columns; when the
-   months after it match it, "opened your busiest run … through June".
+   amount known. Over the hours as tally marks.
+4. **Month by month**: the busiest month, marked over a column per
+   month in the types' colours; when the months after it match it,
+   "opened your busiest run … through June".
 5. **Longest streak**: weeks in a row, how many of the year's weeks had
    something, over a strip of every week of the year (this year's up to
-   this week) with the run in the accent colour.
+   this week) with the run in navy under its dates.
 6. **How you score** (from 3 scores on): the average, how many 9s and
    10s, the type you were kindest to and toughest on (from 3 scored
-   each), over the 1-10 histogram.
+   each), over the 1-10 histogram, the 9s and 10s in navy.
 7. **Your people**: who you shared most with, how often, what you
-   shared and who was new, the three with their photos (or initials).
-   With names hidden, the images lead with "6 times" and the initials.
+   shared and who was new, the three with their photos (or initials)
+   in rings, one per time together where there's room. With names
+   hidden, the images lead with "6 times" and the initials.
 8. **First and latest**: the two covers with their dates, and "From 19
-   February to 16 December" when they differ.
+   February to 16 December" when they differ, over a line through the
+   year with both marked.
 9. **Best of the year**: each type's top title (the ranking's #1, else
-   the top score), up to six, the same on the page and the image.
+   the top score), up to six, the same on the page and the image, over a
+   band per pick in its cover's tint.
 10. **That was {year}**: the best covers and six numbers (titles, hours
     watched, mostly, busiest month, streak, most with), with links to
     the year in review and the year in Library.
@@ -90,8 +95,6 @@ a card leaves as a picture, the way people send these.
 
 ## Looks
 
-- **One look in either theme**: the cards are always the dark scheme,
-  as their pictures are, so what's shared matches what's on screen.
 - **Words on top, art below**: on the page and the image, the text keeps
   to the top half and the chart, covers or people to the bottom half,
   never under words; images keep a footer band for "butaca"
@@ -100,30 +103,33 @@ a card leaves as a picture, the way people send these.
   rows (960, 756 and the rest of 1920, the share button in the last)
   and the image's margins, so a background drawn for the image lines up
   on the page; a band only grows past its share when what's in it can't
-  fit (a narrow phone, a long recap). The people's photos, the first
-  and latest covers and the recap's covers (all five in one row) sit
-  where the image has them, as a share of the
-  card: the page links `/stats/{year}/wrapped.css`, rules made from
-  `ImageSlots` (`wrapped_slots.go`), as the CSP lets a page carry no
-  style of its own. They start lower only when the page's words run
+  fit (a narrow phone, a long recap). The people's photos and the
+  covers (first and latest, Best of, the recap's five in one row) sit
+  where the image has them, as a share of the card, and a big figure is
+  no bigger than the image's, so a long one keeps to a line: the page
+  links `/stats/{year}/wrapped.css`, rules made from the image's layout
+  (`wrapped_slots.go`), as the CSP lets a page carry no style of its
+  own. Photos and covers start lower only when the page's words run
   longer than the image's.
-- **Colours** come with the backgrounds: Your year and Best of dark
-  navy, the others taking turns per user and year, no two neighbours
-  alike. Until then every card is the dark scheme's page colour (`--bg`),
-  on the page and its picture.
-- **A background per card** comes from one hook (`wrappedBackground` in
-  `internal/web/wrapped.go`): the same drawing as inline SVG behind the
-  card on the page and under its picture. A background that draws the
-  card's chart (the months, the mix) replaces it. With none, a card is
-  that plain colour. The backgrounds themselves are being designed
-  separately.
+- **A drawing per card, one look in either theme**: each card is its
+  own cut-paper drawing (decision "Wrapped card backgrounds",
+  `internal/wrapbg`), wired in by `s.wrappedBackground`
+  (`internal/web/wrapped_bg.go`): a ground of the card's colour, its
+  words in the one colour, ink or cream, the ground keeps contrast with,
+  its shapes edged in a deeper shade where they'd fade into it,
+  and its art in the band under them, the same on the page (inline SVG,
+  anchored to the card's top) as in its picture. Your year and Best of
+  are dark navy; the others take turns per user and year, no two
+  neighbours alike. Art that draws the card's chart (the mix, months,
+  streak, scores) replaces it, and rings and joins the covers and
+  photos where `ImageSlots` puts them.
 
 ## Rules
 
 - **Same numbers as Stats**: every figure comes from the store calls
   the year in review uses, so the page, the images and the year in
   review never disagree.
-- **Words first**: the charts (mix chips, months, streak strip, score
+- **Words first**: the charts (mix bars, months, streak strip, score
   histogram) only illustrate the sentence above them; each figure is in
   text for screen readers (a chart a background draws is listed in
   words, as the background is hidden from them), and the page has one
