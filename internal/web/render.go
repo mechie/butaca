@@ -81,6 +81,7 @@ var pageData = map[string]reflect.Type{
 	"share":          reflect.TypeFor[shareData](),
 	"stats_all":      reflect.TypeFor[statsAllData](),
 	"stats_year":     reflect.TypeFor[statsYearData](),
+	"wrapped":        reflect.TypeFor[wrappedData](),
 	"trash":          reflect.TypeFor[trashData](),
 	"view_save":      reflect.TypeFor[viewSaveData](),
 }

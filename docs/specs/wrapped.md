@@ -1,57 +1,137 @@
 # Butaca Wrapped
 
-A year in review told as a short sequence of cards: the year's stats
-from `better-stats.md`, put as statements about the user rather than as
-charts to read. The year in review stays the place to look things up;
-Wrapped is the one to scroll through in December.
+A year in review told as a short story of cards: the year's stats from
+`better-stats.md`, put as statements about the user rather than as
+charts to read, each card easy to send to someone as an image. The year
+in review stays the place to look things up; Wrapped is the one to tap
+through in December and share.
 
 ## Where it lives
 
 - **`/stats/{year}/wrapped`**, for any year with something in it.
 - **Offered from the year in review** ("Your 2026, wrapped") for a past
-  year, and for this year from December 1. On Home, a card from December
-  1 to January 15 offers the year just ending.
-- **One page, cards stacked**, each a screen tall on a phone and
-  snapping into place as it's scrolled (`scroll-snap`, no script), a
-  column of cards from 60rem. Works without JavaScript and without
-  motion; with motion allowed, a card's figure fades in as it arrives.
+  year, and for this year from December 1. A Home card from December 1
+  to January 15 offering the year just ending is left for later.
+
+## The story
+
+- **Without JavaScript** the page is the cards stacked, each a screen
+  tall on a phone, snapping into place as it's scrolled
+  (`scroll-snap`), a column of cards from 60rem.
+- **With JavaScript** the same page plays as a story: one card at a
+  time, full screen, progress marks at the top and "6 of 10" for screen
+  readers. Tapping the right two thirds goes on, the left third goes
+  back; swiping sideways does the same, arrow keys too. Swiping down,
+  Escape or ✕ closes it onto the scrolling page at that card. No timer:
+  a card stays until it's tapped, so there's time to read it and share
+  it. The URL's fragment (`#people`) follows the card, so Back and a
+  reload land where they were.
+- **Motion**: with motion allowed a card's figure fades in as it
+  arrives; with reduced motion, cards just swap.
 
 ## The cards
 
-Each card is a big figure, one sentence about it, and at most one
-detail. A card with nothing to say for the year is skipped (rule: skip a
-step that has nothing to decide).
+Each card is a kicker, a big figure, one sentence about it and a detail
+or two, words in the top half and its picture in the bottom half. A card
+with nothing to say for the year is skipped (rule: skip a step that has
+nothing to decide). Counts come first ("12 movies", "12 pel·lícules").
 
-1. **The year**: the total ("143 things in 2026"), the change from the
-   year before, the year's fanned tickets art.
-2. **The mix**: the leading type in words ("Mostly films: 45") and every
-   type as a chip in its colour.
-3. **Time**: hours watched, episodes, pages read, board game plays:
-   whichever are known.
-4. **Your months**: the busiest month and its count, over the month by
-   month columns.
-5. **Your streak**: the longest run of weeks in a row, with its weeks.
-6. **People**: who you shared most with ("Alex, 12 times") with what
-   you shared most, the next two, and how many people were new.
-7. **How you score**: the average, how many 9s and 10s, the type you
-   were kindest to and toughest on (from 3 scored each), and the top
-   scored item.
-8. **Best of the year**: each type's top cover (the ranking's #1, else
-   the top score), as on the year in review.
-9. **Firsts and lasts**: the first thing finished in the year and the
-   latest.
-10. **The end**: links to the year in review and the year in Library.
+1. **Your year**: the total, "titles logged" (or "so far this year"),
+   and the change from the year before as a badge.
+2. **The mix**: the leading type, "12 of your 40 titles, then 10
+   movies", and every type as a count-first chip in its colour.
+3. **Time**: hours watched when known, the other amounts on one line
+   (episodes, pages, audiobook hours, board game plays); else the first
+   amount known.
+4. **Month by month**: the busiest month over the columns; when the
+   months after it match it, "opened your busiest run … through June".
+5. **Longest streak**: weeks in a row, how many of the year's weeks had
+   something, over a strip of every week of the year (this year's up to
+   this week) with the run in the accent colour.
+6. **How you score** (from 3 scores on): the average, how many 9s and
+   10s, the type you were kindest to and toughest on (from 3 scored
+   each), over the 1-10 histogram.
+7. **Your people**: who you shared most with, how often, what you
+   shared and who was new, the three with their photos (or initials).
+   With names hidden, the images lead with "6 times" and the initials.
+8. **First and latest**: the two covers with their dates, and "From 19
+   February to 16 December" when they differ.
+9. **Best of the year**: each type's top title (the ranking's #1, else
+   the top score), up to six, the same on the page and the image.
+10. **That was {year}**: the best covers and six numbers (titles, hours
+    watched, mostly, busiest month, streak, most with), with links to
+    the year in review and the year in Library.
+
+## Sharing
+
+Butaca is reachable on a tailnet only, so nothing is shared as a link:
+a card leaves as a picture, the way people send these.
+
+- **Each card is a JPEG**, 1080×1920, drawn by the server
+  (`/stats/{year}/wrapped/{card}.jpg`) in the card's colours with Figtree
+  and a small "butaca" footer, so it looks the same from every phone and
+  needs no canvas code. Covers and people's photos come from the local
+  cache. JPEG, not PNG: photos, covers and drawn backgrounds are a
+  fraction of the size.
+- **"Share this card"** on each card opens a sheet with the image's
+  preview. With the Web Share API and file sharing, "Share image" hands
+  the picture to the phone's share menu; otherwise it's a download link (and
+  that link is what the page has without JavaScript).
+- **"Share all"** sends every card at once where the share menu takes
+  several files, else downloads them as one zip
+  (`/stats/{year}/wrapped.zip`).
+- **Hide names**, a switch in the sheet, on by default: people on the
+  images become their initials ("A. R."), and their photos become
+  initial avatars. It changes the images only; the page keeps names and
+  links. The switch is remembered on the device.
+- **Text the font can't draw** (a title in Japanese, say) is drawn in
+  the fallback font where it has the glyphs, and otherwise the card
+  shows the cover without the title.
+
+## Looks
+
+- **One look in either theme**: the cards are always the dark scheme,
+  as their pictures are, so what's shared matches what's on screen.
+- **Words on top, art below**: on the page and the image, the text keeps
+  to the top half and the chart, covers or people to the bottom half,
+  never under words; images keep a footer band for "butaca"
+  (`storycard.WordsEnd`, `ArtEnd`, and `ImageSlots` for where covers
+  and photos sit). A card on the page is 9:16 with the same bands as
+  rows (960, 756 and the rest of 1920, the share button in the last)
+  and the image's margins, so a background drawn for the image lines up
+  on the page; a band only grows past its share when what's in it can't
+  fit (a narrow phone, a long recap). The people's photos, the first
+  and latest covers and the recap's covers (all five in one row) sit
+  where the image has them, as a share of the
+  card: the page links `/stats/{year}/wrapped.css`, rules made from
+  `ImageSlots` (`wrapped_slots.go`), as the CSP lets a page carry no
+  style of its own. They start lower only when the page's words run
+  longer than the image's.
+- **Colours** come with the backgrounds: Your year and Best of dark
+  navy, the others taking turns per user and year, no two neighbours
+  alike. Until then every card is the dark scheme's page colour (`--bg`),
+  on the page and its picture.
+- **A background per card** comes from one hook (`wrappedBackground` in
+  `internal/web/wrapped.go`): the same drawing as inline SVG behind the
+  card on the page and under its picture. A background that draws the
+  card's chart (the months, the mix) replaces it. With none, a card is
+  that plain colour. The backgrounds themselves are being designed
+  separately.
 
 ## Rules
 
 - **Same numbers as Stats**: every figure comes from the store calls
-  the year in review uses, so the two pages never disagree.
-- **Words, not charts**, except the months' columns; each figure is in
-  text for screen readers, and the page has one `h1` and an `h2` per
-  card.
+  the year in review uses, so the page, the images and the year in
+  review never disagree.
+- **Words first**: the charts (mix chips, months, streak strip, score
+  histogram) only illustrate the sentence above them; each figure is in
+  text for screen readers (a chart a background draws is listed in
+  words, as the background is hidden from them), and the page has one
+  `h1` and an `h2` per card.
 - **People and titles link** as on the year in review (Library filtered
-  to the person and year; the entry).
-- **No sharing out**: Butaca is reachable on a tailnet only, so there's
-  no public link or image export; a card is sized to screenshot well.
-- **Both languages**, every sentence in `en.go` and `ca.go`.
+  to the person and year; the entry), on the page only.
+- **Images carry no IDs**: no row IDs, URLs or anything from the
+  library but what the card shows.
+- **Both languages**, every sentence in `en.go` and `ca.go`, the images
+  in the user's language.
 - **The demo library** has a year with every card.

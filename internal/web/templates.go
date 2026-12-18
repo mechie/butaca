@@ -104,6 +104,7 @@ func funcsFor(p *i18n.Printer, ids *pid.Codec, cs *covers.Store, photo func(int6
 		"date":      p.Date,
 		"passDates": p.PassDates,
 		"num":       p.Number,
+		"int":       p.Int,
 		"runtime": func(minutes any) string {
 			if m, ok := minutes.(int64); ok {
 				return runtime(p, int(m))

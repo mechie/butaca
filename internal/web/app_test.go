@@ -59,6 +59,11 @@ func withSources(sources ...provider.Source) func(*Config) {
 	return func(c *Config) { c.Sources = sources }
 }
 
+// at sets the app's clock to now.
+func at(now time.Time) func(*Config) {
+	return func(c *Config) { c.Now = func() time.Time { return now } }
+}
+
 func withCovers(dir string) func(*Config) {
 	return func(c *Config) { c.Covers = covers.New(dir, "", slog.New(slog.DiscardHandler)) }
 }

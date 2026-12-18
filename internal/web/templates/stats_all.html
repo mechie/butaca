@@ -4,15 +4,15 @@
 {{template "stats_switch" $d.Switch}}
 
 <ul class="tiles">
-  {{template "stat_tile" (dict "Value" $d.Volume.Total "Label" (t "stats.tile.items") "URL" "/library")}}
-  {{template "stat_tile" (dict "Value" $d.Volume.Finished "Label" (t "stats.tile.finished"))}}
-  {{template "stat_tile" (dict "Value" $d.Volume.Plays "Label" (t "stats.tile.plays"))}}
+  {{template "stat_tile" (dict "Value" (int $d.Volume.Total) "Label" (t "stats.tile.items") "URL" "/library")}}
+  {{template "stat_tile" (dict "Value" (int $d.Volume.Finished) "Label" (t "stats.tile.finished"))}}
+  {{template "stat_tile" (dict "Value" (int $d.Volume.Plays) "Label" (t "stats.tile.plays"))}}
   {{- with $d.Watched.Minutes}}
   {{template "stat_tile" (dict "Value" (hours .) "Label" (t "stats.tile.watched"))}}
   {{- end}}
   {{- with $d.Pages}}{{if .Pages}}
   {{- $from := ""}}{{if lt .Counted .Books}}{{$from = t "stats.pages_from" .Counted .Books}}{{end}}
-  {{template "stat_tile" (dict "Value" .Pages "Label" (t "stats.tile.pages") "Meta" $from)}}
+  {{template "stat_tile" (dict "Value" (int .Pages) "Label" (t "stats.tile.pages") "Meta" $from)}}
   {{- end}}
   {{- if .Listened}}
   {{- $from := ""}}{{if lt .Timed .Audiobooks}}{{$from = t "stats.listened_from" .Timed .Audiobooks}}{{end}}

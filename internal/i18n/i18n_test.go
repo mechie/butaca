@@ -3,6 +3,7 @@ package i18n
 import (
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -74,6 +75,25 @@ func TestFallback(t *testing.T) {
 	defer func() { ca["nav.home"] = saved }()
 	if got := For("ca").T("nav.home"); got != en["nav.home"] {
 		t.Errorf("fallback %q", got)
+	}
+}
+
+func TestInt(t *testing.T) {
+	for _, c := range []struct {
+		lang string
+		n    int
+		want string
+	}{
+		{"en", 0, "0"}, {"en", 999, "999"}, {"en", 1000, "1,000"}, {"en", 1234567, "1,234,567"}, {"en", -12345, "-12,345"},
+		{"ca", 999, "999"}, {"ca", 1234, "1234"}, {"ca", 12345, "12.345"}, {"ca", 1234567, "1.234.567"}, {"ca", -1234, "-1234"},
+	} {
+		if got := For(c.lang).Int(c.n); got != c.want {
+			t.Errorf("%s Int(%d) = %q, want %q", c.lang, c.n, got, c.want)
+		}
+	}
+	want := map[int]string{32: "-2,147,483,648", 64: "-9,223,372,036,854,775,808"}[strconv.IntSize]
+	if got := For("en").Int(math.MinInt); got != want {
+		t.Errorf("Int(MinInt) = %q, want %q", got, want)
 	}
 }
 

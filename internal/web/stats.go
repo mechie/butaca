@@ -91,6 +91,7 @@ type monthColumn struct {
 
 type monthSegment struct {
 	Type         string
+	Count        int
 	Y, H, Bottom float64
 }
 
@@ -105,7 +106,7 @@ func monthColumns(m store.MonthCounts) []monthColumn {
 				break
 			}
 			h := 80 * float64(t.Count) / float64(most)
-			c.Segments = append(c.Segments, monthSegment{Type: t.Type, Y: c.Y - h, H: h, Bottom: c.Y})
+			c.Segments = append(c.Segments, monthSegment{Type: t.Type, Count: t.Count, Y: c.Y - h, H: h, Bottom: c.Y})
 			c.Y -= h
 		}
 		out[i] = c
@@ -131,10 +132,8 @@ func newStreakView(st store.Streak, today time.Time) streakView {
 	v := streakView{Weeks: st.Weeks}
 	v.FromM, v.FromD = int(st.From.Month()), st.From.Day()
 	v.ToM, v.ToD = int(st.To.Month()), st.To.Day()
-	y, m, d := today.Date()
-	monday := time.Date(y, m, d-(int(today.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
 	// Not a run of weeks still to come (dates logged ahead).
-	since := monday.Sub(st.Last)
+	since := weekOf(today).Sub(st.Last)
 	v.Going = st.To.Year() == today.Year() && since >= 0 && since <= 7*24*time.Hour
 	return v
 }
@@ -300,6 +299,7 @@ type statsYearData struct {
 	Switch                      statsSwitch
 	Year                        int
 	SoFar                       bool // the year isn't over
+	Wrapped                     bool // offer Wrapped: a past year, or this one from December
 	Total, TotalDelta, DeltaAbs int
 	ChangeYear                  int // the year TotalDelta is from; 0 for none
 	ByType                      []store.TypeCount
@@ -323,14 +323,34 @@ type statsYearData struct {
 	Streak                      streakView
 	TypeScores                  []typeScore
 	Pages                       store.Pages
+	scores                      store.Scores // the spread and averages Spread and TypeScores show
+	streak                      store.Streak // the run Streak shows, and the year's weeks up to today
+}
+
+// weekOf is the Monday of t's week, as a date.
+func weekOf(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d-(int(t.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
+}
+
+// weeksSoFar cuts year's weeks at today's while the year is going, or
+// at the longest run's last week when it's dated later.
+func weeksSoFar(st store.Streak, year int, now time.Time) store.Streak {
+	if year != now.Year() {
+		return st
+	}
+	first := weekOf(time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC))
+	n := int(weekOf(now).Sub(first).Hours())/(7*24) + 1
+	if st.Weeks > 0 {
+		n = max(n, int(weekOf(st.Last).Sub(first).Hours())/(7*24)+1)
+	}
+	st.Logged = st.Logged[:min(n, len(st.Logged))]
+	return st
 }
 
 // statsYear is a year in review: /stats is this year's.
 func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), userID(r)
-	now := s.today(r)
-	today := now.Year()
-	year := today
+	year := s.today(r).Year()
 	if r.PathValue("year") != "" {
 		y, ok := pathYear(r)
 		if !ok {
@@ -339,10 +359,28 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		}
 		year = y
 	}
-	vol, err := s.store.Volume(ctx, u)
+	d, err := s.yearReview(r, year)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", d)
+}
+
+// offersWrapped is whether the year in review offers Wrapped: for a
+// past year, and for this one from December 1.
+func offersWrapped(year int, now time.Time) bool {
+	return year < now.Year() || year == now.Year() && now.Month() == time.December
+}
+
+// yearReview gathers a year in review, for its page and for Wrapped.
+func (s *server) yearReview(r *http.Request, year int) (statsYearData, error) {
+	ctx, u := r.Context(), userID(r)
+	now := s.today(r)
+	today := now.Year()
+	vol, err := s.store.Volume(ctx, u)
+	if err != nil {
+		return statsYearData{}, err
 	}
 	this, before := vol.Year(year), vol.Year(year-1)
 	byType := slices.Clone(this.Types)
@@ -353,63 +391,51 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.store.YearBest(ctx, u, year, topPerType)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	ranks, err := s.store.YearRanks(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	companions, err := s.store.Companions(ctx, u, "", year, statsListLimit)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	newPeople, err := s.store.NewPeople(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	share, err := s.store.RepeatShare(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	games, err := s.store.BoardGames(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	watched, err := s.store.Watched(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	coverage, err := s.store.ScoreCoverage(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	scores, err := s.store.Scores(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	months, err := s.store.Months(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	streak, err := s.store.Streak(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	pages, err := s.store.Pages(ctx, u, year)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return statsYearData{}, err
 	}
 	var finished, scored int
 	for _, c := range coverage {
@@ -430,9 +456,10 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 	if before.Total > 0 {
 		changeYear = year - 1
 	}
-	s.render(w, r, http.StatusOK, "stats_year", "stats", "stats.title", statsYearData{
+	return statsYearData{
 		Switch: newStatsSwitch(vol, year, today), Year: year, SoFar: year == today,
-		Total: this.Total, TotalDelta: delta, DeltaAbs: max(delta, -delta), ChangeYear: changeYear,
+		Wrapped: offersWrapped(year, now),
+		Total:   this.Total, TotalDelta: delta, DeltaAbs: max(delta, -delta), ChangeYear: changeYear,
 		ByType: byType, MaxType: maxType, Top: top, HasTop: hasTop, Ranks: ranks,
 		Companions: companions.People, NewPeople: newPeople,
 		Share: share,
@@ -443,5 +470,6 @@ func (s *server) statsYear(w http.ResponseWriter, r *http.Request) {
 		Watched: watched,
 		Months:  monthColumns(months), MonthCounts: months, Busiest: months.Busiest(),
 		Streak: newStreakView(streak, now), TypeScores: typeScores(scores.Types), Pages: pages,
-	})
+		scores: scores, streak: weeksSoFar(streak, year, now),
+	}, nil
 }

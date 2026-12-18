@@ -78,8 +78,8 @@ func TestStats(t *testing.T) {
 		t.Error("a companion doesn't lead to the titles with them that year")
 	}
 	review26 := c.get("/stats/2026")
-	contains(t, "2026 review", review26, "2 fewer than 2025", "Revisited", "Northbound, Score 9")
-	contains(t, "this year's review", c.get("/stats"), "<strong>1</strong> title so far", "2 fewer than 2025")
+	contains(t, "2026 review", review26, "</span> 2 fewer than 2025", "Revisited", "Northbound, Score 9")
+	contains(t, "this year's review", c.get("/stats"), "<strong>1</strong> title so far", "</span> 2 fewer than 2025")
 
 	// Ranking a book makes it the year's best, in ranking order.
 	c.post("/year/2025/rank/book/"+strings.TrimPrefix(book, "/entries/")+"/add", form())
@@ -208,7 +208,7 @@ func TestMonthColumns(t *testing.T) {
 	}
 	jan := cols[0]
 	want := monthColumn{Month: 1, Total: 4, X: 2.5, X2: 22.5, Y: 20, Segments: []monthSegment{
-		{Type: "movie", Y: 40, H: 60, Bottom: 100}, {Type: "book", Y: 20, H: 20, Bottom: 40}}}
+		{Type: "movie", Count: 3, Y: 40, H: 60, Bottom: 100}, {Type: "book", Count: 1, Y: 20, H: 20, Bottom: 40}}}
 	if !reflect.DeepEqual(jan, want) {
 		t.Errorf("January: got %+v, want %+v", jan, want)
 	}

@@ -43,7 +43,7 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   can be imported into a brand-new library (on this server or another).
 - **Stats**: a review of each year (what you finished by type and by month, the best of it,
   who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
-  and of all time.
+  and of all time, and each year's Wrapped: a story of cards to tap through and share as pictures.
 - **Tidying**: a library health page lists what looks wrong (impossible dates,
   people or titles entered twice, titles without a cover), each with a link to fix it, or to say it isn't a problem.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),

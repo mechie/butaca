@@ -818,6 +818,13 @@ filter.
   from 3 scored items, as recommenders' averages do. Pages read are
   Hardcover's counts only, so their coverage is shown when partial,
   unlike runtimes.
+- **Wrapped is shared as pictures** (2026-12-16): Butaca is tailnet-only,
+  so a card leaves as a 1080×1920 JPEG the server draws
+  (`internal/storycard`, Figtree under the OFL), the same from every
+  phone and with no canvas code; names are hidden as initials by default.
+  The page is a tap-through story with JavaScript and stacked cards
+  without; cards keep the dark scheme in either theme so the page matches
+  the pictures (`docs/specs/wrapped.md`).
 
 ### Runtimes and episode counts (2026-12-12)
 - **Columns kept by triggers**: `works.minutes`, `episodes` and
