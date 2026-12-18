@@ -41,6 +41,12 @@ func (s *session) addByHand(typ, title, then, release string) {
 		s.tap(addForm + ` label:has(input[value=` + typ + `]) span`)
 	}
 	s.typeIn(addForm+` input[name=title]`, title)
+	// With JavaScript, the library is looked up for similar titles as one
+	// is typed, and what it finds goes above the buttons: wait for it, or
+	// the tap can land where the button was.
+	if !s.c.noJS {
+		step(s, "wait for the similar titles", chromedp.WaitReady(chromedp.CSS(`#similar.redrawn`)))
+	}
 	if release != "" {
 		s.typeIn(addForm+` input[name=release_y]`, release)
 	}
