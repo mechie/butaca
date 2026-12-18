@@ -595,7 +595,9 @@ looks:
 - **Whole-show passes are split into seasons by hand**: no bulk guess at
   which seasons an old watch covered.
 - **No edit mode, no duplicate confirm**: Add shows similar titles as you
-  type and never blocks.
+  type and never blocks. They take one line kept for them under the
+  title, the rest in a popover, so the buttons below never move as they
+  arrive and a tap lands where it was aimed.
 - **The UI calls works "titles"**, and screens don't caption their own
   behaviour.
 

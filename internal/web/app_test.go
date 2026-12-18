@@ -320,7 +320,7 @@ func TestSimilarInLibrary(t *testing.T) {
 	c := newClient(t)
 	tide := c.post("/add", form("type", "game", "title", "Tidebreaker", "then", "backlog"))
 	// Adding it by hand shows what's like it, and doesn't stand in the way.
-	contains(t, "add page", c.get("/add?type=game&q=tidebreaker"), "Similar in your library", `href="`+tide+`">Tidebreaker</a>`)
+	contains(t, "add page", c.get("/add?type=game&q=tidebreaker"), `data-hook="similar"`, `href="`+tide+`">Tidebreaker</a>`)
 	contains(t, "as it's typed", c.get("/add/local?type=game&q=tide"), "In your library", `href="`+tide+`">Tidebreaker</a>`)
 	lacks(t, "another type", c.get("/add/local?type=book&q=tide"), "Tidebreaker")
 	c.post("/add", form("type", "game", "title", "tidebreaker", "then", "backlog"))
