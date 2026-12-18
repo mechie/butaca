@@ -22,7 +22,8 @@ import (
 var slotted = map[string]bool{"people": true, "bookends": true, "best": true, "end": true}
 
 // wrappedCSS is /stats/{year}/wrapped.css: the year's slotted cards'
-// photos and covers placed as in their share images.
+// photos and covers placed as in their share images, and each card's
+// figure no bigger than its image's, so a long one keeps to a line.
 func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 	f, ok := s.wrappedYear(w, r)
 	if !ok {
@@ -31,8 +32,12 @@ func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 	p := reqCtx(r.Context()).printer
 	var b strings.Builder
 	for _, c := range s.wrappedCards(p, f, false) {
+		sc := storyLayout(p, f.Year, c)
+		if sc.Figure != "" {
+			fmt.Fprintf(&b, "#%s { --figure: %.4fcqi; }\n", c.Key, 100*storycard.FigureWidth(sc))
+		}
 		if slotted[c.Key] {
-			b.WriteString(slotRules(c.Key, storycard.ImageSlots(storyLayout(p, f.Year, c))))
+			b.WriteString(slotRules(c.Key, storycard.ImageSlots(sc)))
 		}
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -44,9 +49,10 @@ func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 // first row of its picture's: an empty box beside its words as tall as
 // the first slot is from the card's top, so they start there unless the
 // words run longer, and each as wide, and as far from the next, as in
-// the picture. The foot keeps its share under the art. Padding in % is of the card's width, as the rows of a
-// card that grows at its foot keep their place from the top; widths and
-// gaps are of the band inside its margins.
+// the picture. The foot keeps its share under the art. Padding in % is of
+// the card's width, as the rows of a card that grows at its foot keep
+// their place from the top; widths and gaps are of the band inside its
+// margins.
 func slotRules(key string, slots []image.Rectangle) string {
 	if len(slots) == 0 {
 		return ""

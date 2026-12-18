@@ -266,3 +266,13 @@ func TestChipRows(t *testing.T) {
 		t.Errorf("a pixel short: %v", got)
 	}
 }
+
+func TestFigureWidth(t *testing.T) {
+	t.Parallel()
+	if got := FigureWidth(Card{Figure: "24"}); got != 240.0/920 {
+		t.Errorf("a short figure: %v", got)
+	}
+	if got := FigureWidth(Card{Figure: "September 2026, all of it"}); got != 110.0/920 {
+		t.Errorf("the longest: %v", got)
+	}
+}

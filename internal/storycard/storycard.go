@@ -387,6 +387,10 @@ func (p *pen) whole(s string, w weight, size float64, lines int) bool {
 		strings.Join(ls, " ") == strings.Join(strings.Fields(s), " ")
 }
 
+// FigureWidth is the size of c's big figure, as a share of the width
+// inside the margins that it fits.
+func FigureWidth(c Card) float64 { return figureSize(c.Figure, inner) / inner }
+
 // figureSize is the big figure's size, to fit it on one line of width,
 // smaller as it gets longer; past the smallest it wraps to two.
 func figureSize(s string, width int) float64 {

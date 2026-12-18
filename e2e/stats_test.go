@@ -222,11 +222,29 @@ func TestStats(t *testing.T) {
 func TestWrappedWithoutJavaScript(t *testing.T) {
 	s := start(t, withoutJS)
 	s.addByHand("movie", "Amber Coast", "done", "")
-	s.setDate("main", "finished", "2025", "6", "")
+	s.setDate("main", "finished", "2025", "11", "")
 	s.typeIn(`input[name=companions]`, "Sam")
 	s.tapToLoad(saveForm)
 
 	s.open("/stats/2025/wrapped")
+	// A long word as a card's figure ("November") keeps to its line.
+	if lines := s.numbers(`[...document.querySelectorAll(".story-figure")].map(f => f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight))`); len(lines) < 2 || slices.ContainsFunc(lines, func(n float64) bool { return n > 1.5 }) {
+		t.Errorf("the figures' lines: %v", lines)
+	}
+	// Focus shows on every ground a dark-inked card can have.
+	if same := s.numbers(`(() => {
+		const c = document.querySelector(".story-card.ink-dark"), b = c.querySelector("[data-hook=share] > summary"), was = c.className;
+		b.focus({focusVisible: true});
+		const same = ["pink", "sky", "yellow", "mint"].map(g => {
+			c.className = was.replace(/ground-\w+/, "ground-" + g);
+			return getComputedStyle(b).outlineColor === getComputedStyle(c).backgroundColor ? 1 : 0;
+		});
+		c.className = was;
+		b.blur();
+		return same;
+	})()`); len(same) != 4 || slices.Contains(same, 1) {
+		t.Errorf("grounds the focus ring is the colour of (pink, sky, yellow, mint): %v", same)
+	}
 	if s.count(`.wrapped.playing`) != 0 || s.count(`.story-card.current`) != 0 {
 		t.Error("the story plays without JavaScript")
 	}

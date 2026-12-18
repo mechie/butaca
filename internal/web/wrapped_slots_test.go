@@ -29,7 +29,12 @@ func TestWrappedSlots(t *testing.T) {
 	contains(t, "bookends", css, "#bookends .story-covers { grid-template-columns: repeat(2, 43.4783%); column-gap: 3.0435%; }")
 	contains(t, "recap", css, "#end .story-covers { grid-template-columns: repeat(2, 43.4783%); column-gap: 3.0435%; }")
 	contains(t, "best", css, "#best .story-band { justify-content: start; }")
-	lacks(t, "other cards", css, "#year", "#mix", "#streak")
+	lacks(t, "other cards", css, "#year .", "#mix .", "#streak .")
+	// Each figure is at most its picture's size: a short one at the
+	// biggest, 240 of 920, a long one smaller.
+	contains(t, "a short figure", css, "#year { --figure: 26.0870cqi; }")
+	contains(t, "a long figure", css, "#people { --figure: 18.4783cqi; }")
+	lacks(t, "cards with no figure", css, "#end { --figure", "#best { --figure")
 	if w := c.req(http.MethodGet, "/stats/1999/wrapped.css", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a year with nothing: %d", w.Code)
 	}
