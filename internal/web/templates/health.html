@@ -1,0 +1,126 @@
+{{define "content"}}
+{{$d := .Data}}
+{{if or $d.Total $d.GoneTotal}}
+<nav class="strip" aria-label="{{t "health.filter"}}">
+  {{template "tab" dict "URL" "/health" "Label" (t "inbox.filter.all") "Current" (not (or $d.Show $d.Dismissed))}}
+  {{range $c := $d.Checks}}{{with index $d.Counts $c}}{{template "tab" dict "URL" (printf "/health?show=%s" $c) "Label" (t (printf "health.tab.%s" $c)) "Current" (and (eq $c $d.Show) (not $d.Dismissed)) "N" . "Counted" true}}{{end}}{{end}}
+  {{with $d.GoneTotal}}{{template "tab" dict "URL" "/health?dismissed=1" "Label" (t "health.tab.dismissed") "Current" $d.Dismissed "N" . "Counted" true}}{{end}}
+</nav>
+{{end}}
+{{if $d.Dismissed}}<p class="muted list-count">{{t "health.dismissed.note"}}</p>
+{{else if and $d.Total (not $d.Show)}}<p class="muted list-count">{{tn "health.count" $d.Total}}</p>{{end}}
+{{if or $d.Show (and $d.Dismissed $d.GoneTotal) (and (not $d.Dismissed) $d.Total)}}
+{{with $d.Show}}{{template "health_head" dict "Check" . "Data" $d}}{{end}}
+<div id="health-rows">
+{{with $d.Dates}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "dates" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-dates-%s" (pid .PassID)}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .Cover "Type" .Type "Title" .Title}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+      <span class="meta">{{with .Season}}{{t "seasons.short" .}} · {{end}}
+        {{- with .Started}}{{t "pass.started_on" (date .)}}{{end}}{{if and .Started .Finished}} · {{end}}{{with .Finished}}{{t "health.finished" (date .)}}{{end}}</span>
+      <span class="meta">{{if .Future}}{{t "health.dates.future"}}{{else}}{{t "health.dates.before" (date .Release)}}{{end}}</span>
+    </span>
+    <span class="trail">
+      <a class="button small" href="/passes/{{pid .PassID}}/edit" aria-describedby="{{$id}}">{{t "action.edit"}}</a>
+      {{template "health_menu" dict "Check" "dates" "A" .PassID "Title" .Title "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.People}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "people" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-people-%s-%s" (pid .Into.ID) (pid .From.ID)}}{{$names := t "list.and" .Into.Name .From.Name}}
+  <li class="row">
+    {{template "avatar" dict "ID" .Into.ID "Name" .Into.Name}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/people/{{pid .Into.ID}}">{{$names}}</a>
+      <span class="meta">{{if .Alias}}{{t "health.people.alias" .Alias .AliasOf}}{{else}}{{t "health.people.name"}}{{end}}</span>
+    </span>
+    <span class="trail">
+      <a class="button small" href="/people/{{pid .Into.ID}}/merge?from={{pid .From.ID}}" aria-describedby="{{$id}}">{{t "people.merge_button"}}</a>
+      {{template "health_menu" dict "Check" "people" "A" .Into.ID "B" .From.ID "Title" $names "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.Twice}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "twice" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-twice-%s-%s" (pid .A.ID) (pid .B.ID)}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .A.Work.CoverPath "Type" .A.Work.Type "Title" .A.Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .A.ID}}">{{.A.Work.Shown}}</a>
+      <span class="meta">{{template "health_origin" .A}} · <a href="/entries/{{pid .B.ID}}">{{t "health.twice.also"}} {{template "health_origin" .B}}</a></span>
+    </span>
+    <span class="trail">
+      {{with .Fix}}<a class="button small" href="{{.}}" aria-describedby="{{$id}}">{{t "health.twice.fix"}}</a>{{end}}
+      {{template "health_menu" dict "Check" "twice" "A" .A.ID "B" .B.ID "Title" .A.Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{with $d.Covers}}
+{{if not $d.Show}}{{template "health_head" dict "Check" "covers" "Data" $d}}{{end}}
+<ul class="rows health">
+  {{range .}}{{$id := printf "health-covers-%s" (pid .ID)}}
+  <li class="row">
+    {{template "thumb" dict "Cover" .Work.CoverPath "Type" .Work.Type "Title" .Work.Shown}}
+    <span class="row-main">
+      <a class="title" data-hook="title" id="{{$id}}" href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>
+      <span class="meta">{{typ .Work.Type}}{{with .Work.ReleaseDate.Year}} · {{.}}{{end}}</span>
+    </span>
+    <span class="trail">
+      <a class="button small" href="/entries/{{pid .ID}}/edit" aria-describedby="{{$id}}">{{t "health.add_cover"}}</a>
+      {{template "health_menu" dict "Check" "covers" "A" .ID "Title" .Work.Shown "Data" $d}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{if $d.Show}}{{template "grow" $d.Grow}}{{end}}
+</div>
+{{else if $d.Dismissed}}{{template "empty" dict "Text" (t "health.dismissed.empty")}}
+{{else}}{{template "empty" dict "Icon" "check" "Text" (t "health.empty")}}
+{{end}}
+{{end}}
+
+{{/* A check's heading, with "See all" when it shows only its first few,
+and what it looks for. dict: Check, Data (the page's) */}}
+{{define "health_head"}}{{$d := .Data}}
+<div class="section-head"><h2>{{t (printf "health.check.%s" .Check)}}</h2>
+  {{- $n := index (or (and $d.Dismissed $d.Gone) $d.Counts) .Check}}{{if and (not $d.Show) (gt $n $d.Shown)}}<a href="/health?show={{.Check}}{{if $d.Dismissed}}&amp;dismissed=1{{end}}">{{t "home.see_all" $n}}</a>{{end}}</div>
+<p class="muted">{{t (printf "health.note.%s" .Check)}}</p>
+{{end}}
+
+{{/* A row's ⋯: say its problem isn't one, or, listing those, show it
+again. dict: Check, A and B (its subject: the one, or the pair's two),
+Title, Data (the page's) */}}
+{{define "health_menu"}}{{$d := .Data}}
+<details class="row-menu" data-hook="row-menu">
+  <summary aria-label="{{t "backlog.actions" .Title}}">{{icon "more"}}</summary>
+  <div class="pop">
+    <form method="post" action="/health/{{if $d.Dismissed}}restore{{else}}dismiss{{end}}">
+      <input type="hidden" name="check" value="{{.Check}}">
+      <input type="hidden" name="a" value="{{pid .A}}">
+      {{- with .B}}<input type="hidden" name="b" value="{{pid .}}">{{end}}
+      {{- with $d.Show}}<input type="hidden" name="show" value="{{.}}">{{end}}
+      {{- if $d.Dismissed}}<input type="hidden" name="dismissed" value="1">{{end}}
+      {{- if $d.Show}}<input type="hidden" name="n" value="{{$d.Grow.Shown}}">{{end}}
+      <button>{{if $d.Dismissed}}{{t "health.restore"}}{{else}}{{t "health.dismiss"}}{{end}}</button>
+    </form>
+  </div>
+</details>
+{{end}}
+
+{{/* Where an entry's work comes from, for two that look alike: entered
+by hand, or its provider, with its year. */}}
+{{define "health_origin"}}{{with .Source}}{{t (print "provider." .)}}{{else}}{{t "health.own"}}{{end}}{{with .Work.ReleaseDate.Year}}, {{.}}{{end}}{{end}}

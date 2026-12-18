@@ -306,6 +306,7 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 		return res, err
 	}
 	m.Log.Info("match accepted", "match", matchID, "source", src.ID(), "by", by, "merged", res.Merged)
+	m.removeCover(res)
 	if !res.Merged && m.Refresh != nil {
 		if err := m.Refresh.AfterAdd(ctx, src.ID(), mt.Type, res.WorkID); err != nil {
 			m.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
@@ -317,4 +318,15 @@ func (m *Matcher) Accept(ctx context.Context, userID, matchID int64, sourceID, i
 		}
 	}
 	return res, nil
+}
+
+// removeCover deletes the cover file uploaded for an accepted custom
+// work, which the provider work doesn't keep.
+func (m *Matcher) removeCover(res store.AcceptResult) {
+	if res.DroppedCover == "" || m.Refresh == nil || m.Refresh.Covers == nil {
+		return
+	}
+	if err := m.Refresh.Covers.Remove(res.DroppedCover); err != nil {
+		m.Log.Error("removing the custom work's cover", "work", res.WorkID, "err", err)
+	}
 }

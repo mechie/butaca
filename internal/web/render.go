@@ -61,6 +61,7 @@ var pageData = map[string]reflect.Type{
 	"entry_form":     reflect.TypeFor[entryFormData](),
 	"error":          reflect.TypeFor[errorPage](),
 	"finish":         reflect.TypeFor[*finishData](),
+	"health":         reflect.TypeFor[healthData](),
 	"history":        reflect.TypeFor[historyData](),
 	"home":           reflect.TypeFor[homeData](),
 	"inbox":          reflect.TypeFor[inboxData](),

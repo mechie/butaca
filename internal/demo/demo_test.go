@@ -314,6 +314,17 @@ var features = []struct{ name, query string }{
 	{"an entry in the Trash", `SELECT count(*) FROM library_entries WHERE deleted_at IS NOT NULL AND merged_into IS NULL`},
 	{"a pass in the Trash", `SELECT count(*) FROM passes WHERE deleted_at IS NOT NULL`},
 	{"a play in the Trash", `SELECT count(*) FROM plays WHERE deleted_at IS NOT NULL`},
+	// Library health (store/health.go).
+	{"a pass started before its title came out", `SELECT count(*) FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
+		WHERE p.deleted_at IS NULL AND w.release_date IS NOT NULL AND substr(p.started, 1, 4) < substr(w.release_date, 1, 4)`},
+	{"two people with one name, but for an accent", `SELECT count(*) FROM people a JOIN people b ON b.user_id = a.user_id AND b.id > a.id
+		AND replace(a.name, 'ë', 'e') = replace(b.name, 'ë', 'e') WHERE a.deleted_at IS NULL AND b.deleted_at IS NULL`},
+	{"a person named like another's alias", `SELECT count(*) FROM person_aliases a JOIN people p ON p.user_id = a.user_id
+		AND p.name = a.alias AND p.id <> a.person_id AND p.deleted_at IS NULL`},
+	{"a title in the library twice, from TMDB and by hand", `SELECT count(*) FROM v_library a JOIN works aw ON aw.id = a.work_id
+		JOIN v_library b ON b.title = a.title AND b.type = a.type JOIN works bw ON bw.id = b.work_id AND bw.is_custom AND NOT aw.is_custom
+		WHERE aw.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a problem the user said isn't one", `SELECT count(*) FROM health_dismissals WHERE deleted_at IS NULL`},
 	// Imports, matching, Steam.
 	{"history from the Keep import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'keep:work:%'`},
 	{"an AntennaPod import", `SELECT count(*) FROM library_entries WHERE source_ref LIKE 'antennapod:%'`},

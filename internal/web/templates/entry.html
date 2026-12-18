@@ -5,7 +5,7 @@
   <summary aria-label="{{t "entry.menu"}}">{{icon "more"}}</summary>
   <div class="pop">
     <a href="{{$here}}/edit">{{t "entry.edit"}}</a>
-    {{if not $e.Work.IsCustom}}<a href="{{$here}}/match">{{t "entry.fix_match"}}</a>{{end}}
+    {{if .Data.Rematch}}<a href="{{$here}}/match">{{t "entry.fix_match"}}</a>{{end}}
     {{with .Data.RefreshFrom}}<form method="post" action="{{$here}}/refresh">
       <button class="two-line">{{t "entry.refresh" (t (print "provider." .))}}{{with $.Data.Fetched}}<small>{{t "entry.fetched" (date .)}}</small>{{end}}</button>
     </form>{{end}}

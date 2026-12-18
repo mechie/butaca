@@ -57,6 +57,7 @@ type entryData struct {
 	// RefreshFrom is the provider a refresh asks, which last answered
 	// on Fetched.
 	RefreshFrom     string
+	Rematch         bool // Fix match can move the entry (canRematch)
 	Fetched         fuzzy.Date
 	Description     string
 	LongDescription bool
@@ -163,7 +164,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	}
 	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	return &entryData{
-		RefreshFrom: refreshFrom, Fetched: fetched,
+		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,

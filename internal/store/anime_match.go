@@ -200,6 +200,8 @@ func (s *Store) AcceptAnimeMatch(ctx context.Context, userID, matchID int64, ch 
 			if err := offTMDB(ctx, tx, workID); err != nil {
 				return err
 			}
+		} else if res.DroppedCover, err = dropCover(ctx, tx, workID); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, custom_genres = NULL, external_ids = json_patch(external_ids, ?),
 			updated_at = `+nowSQL+` WHERE id = ?`, ch.Root.ids(), workID); err != nil {

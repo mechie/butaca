@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,11 +293,29 @@ func TestAnimeShowToReview(t *testing.T) {
 	if _, err := s.m.AcceptAnimeSeasons(ctx, s.user, lr.ID, 9301, map[int64]int64{p[2].WorkID: 9201}); err != ErrStale {
 		t.Errorf("a season of another chain: %v", err)
 	}
+	// A cover alex uploaded for the show is theirs alone: the accepted
+	// show drops it and its file goes.
+	upload := strings.Repeat("a", 26) + ".jpg"
+	for _, f := range []string{upload, covers.Thumb(upload)} {
+		if err := os.WriteFile(filepath.Join(s.m.Refresh.Covers.Dir, f), []byte("\xff\xd8\xff"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.store.DB.ExecContext(ctx, `UPDATE works SET cover_path = ? WHERE id = ?`, upload, lr.WorkID); err != nil {
+		t.Fatal(err)
+	}
 	// The user maps the epilogue to the Kaigan Arc too: the two seasons
 	// become one, with both passes.
 	res, err := s.m.AcceptAnimeSeasons(ctx, s.user, lr.ID, 9301, seasons)
-	if err != nil || res.Merged {
+	if err != nil || res.Merged || res.DroppedCover != upload {
 		t.Fatalf("accept: %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.m.Refresh.Covers.Dir, upload)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("uploaded cover still there: %v", err)
+	}
+	var cover sql.NullString
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT cover_path FROM works WHERE id = ?`, lr.WorkID).Scan(&cover); err != nil || cover.Valid {
+		t.Errorf("show's cover %v, %v", cover, err)
 	}
 	got, passes := s.seasonsOf(t, lr.WorkID)
 	if len(got) != 2 || got[1] != 9301 || got[2] != 9302 {

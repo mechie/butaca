@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -80,12 +82,6 @@ func TestRematchEntry(t *testing.T) {
 	}
 	if _, err := s.Entry(ctx, alex, wrong.EntryID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("merged entry still live: %v", err)
-	}
-
-	// A custom work has nothing to rematch.
-	own := must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "book", Title: "Notes"}))
-	if _, err := s.RematchEntry(ctx, alex, own, book("902")); !errors.Is(err, ErrNotFound) {
-		t.Errorf("custom work: %v", err)
 	}
 }
 
@@ -174,5 +170,136 @@ func TestRematchMergeScores(t *testing.T) {
 				t.Errorf("rematched %+v, want kept %d dropped %d", res, c.wantKept, c.wantDropped)
 			}
 		})
+	}
+}
+
+func TestRematchCustom(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	book := func(id string) CatalogWork {
+		return CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover", ExternalIDs: map[string]any{"hardcover": id}}
+	}
+	custom := func(title string) int64 {
+		t.Helper()
+		return must[int64](t)(s.AddEntry(ctx, alex, NewEntry{Type: "book", Title: title}))
+	}
+	workOf := func(userID, entryID int64) Work {
+		t.Helper()
+		return must[Entry](t)(s.Entry(ctx, userID, entryID)).Work
+	}
+
+	// Not in the catalog yet: the work entered by hand becomes it, and an
+	// import's match records the pick.
+	mine := custom("long orbit")
+	own := workOf(alex, mine).ID
+	// A cover uploaded for it is alex's alone: the shared work drops it.
+	must[string](t)(s.SetCustomCover(ctx, alex, mine, "upload.jpg"))
+	must[int64](t)(s.AddPass(ctx, alex, mine, PassInput{Status: "done", Score: 8}))
+	check(t, s.AddTag(ctx, alex, mine, "space"))
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id, status) VALUES (?, ?, 'review')`, alex, own); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RematchEntry(ctx, robin, mine, book("900")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's entry: %v", err)
+	}
+	res := must[Rematched](t)(s.RematchEntry(ctx, alex, mine, book("900")))
+	if !res.Created || res.Merged || res.Same || res.EntryID != mine || res.WorkID != own || !res.NeedsCover {
+		t.Fatalf("rematched %+v", res)
+	}
+	if w := workOf(alex, mine); w.IsCustom || w.Title != "The Long Orbit" || w.ExternalIDs["hardcover"] != "900" || w.CoverPath != "" {
+		t.Errorf("work %+v", w)
+	}
+	if res.DroppedCover != "upload.jpg" {
+		t.Errorf("dropped cover %q", res.DroppedCover)
+	}
+	must[Added](t)(s.AddFromCatalog(ctx, robin, book("900"), false))
+	if ok := must[bool](t)(s.CoverVisible(ctx, robin, "upload.jpg")); ok {
+		t.Error("robin sees the cover alex uploaded")
+	}
+	if got := entryPasses(t, s, mine); len(got) != 1 {
+		t.Errorf("passes %v", got)
+	}
+	var status, by string
+	var into int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT status, decided_by, into_work_id FROM matches WHERE work_id = ?`, own).Scan(&status, &by, &into); err != nil ||
+		status != MatchAccepted || by != "user" || into != own {
+		t.Errorf("match %s by %s into %d, %v", status, by, into, err)
+	}
+
+	// In the catalog, and the user has it: the entries merge.
+	copyID := custom("Orbit (my copy)")
+	copyWork := workOf(alex, copyID).ID
+	must[string](t)(s.SetCustomCover(ctx, alex, copyID, "copy.jpg"))
+	must[int64](t)(s.AddPass(ctx, alex, copyID, PassInput{Status: "done"}))
+	res = must[Rematched](t)(s.RematchEntry(ctx, alex, copyID, book("900")))
+	if !res.Merged || res.Created || res.EntryID != mine || res.WorkID != own || res.Moved != 1 || res.DroppedCover != "copy.jpg" {
+		t.Errorf("merged %+v", res)
+	}
+	if got := entryPasses(t, s, mine); len(got) != 2 {
+		t.Errorf("merged passes %v", got)
+	}
+	var merged sql.NullInt64
+	if err := s.DB.QueryRowContext(ctx, `SELECT merged_into FROM works WHERE id = ? AND deleted_at IS NOT NULL`, copyWork).Scan(&merged); err != nil || merged.Int64 != own {
+		t.Errorf("the custom work merged into %v, %v", merged, err)
+	}
+
+	// In the catalog, someone else's, never fetched: the entry moves onto
+	// it, and it keeps the details fetched for the pick.
+	theirs := must[Added](t)(s.AddFromCatalog(ctx, robin, book("901"), false))
+	other := custom("Orbit, the sequel")
+	fetched := book("901")
+	fetched.Metadata = json.RawMessage(`{"description":"A second orbit."}`)
+	res = must[Rematched](t)(s.RematchEntry(ctx, alex, other, fetched))
+	if res.Merged || res.Created || res.EntryID != other || res.WorkID != theirs.WorkID {
+		t.Errorf("moved %+v", res)
+	}
+	var meta, metaAt sql.NullString
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> 'description', metadata_at FROM works WHERE id = ?`, theirs.WorkID).Scan(&meta, &metaAt))
+	if meta.String != "A second orbit." || !metaAt.Valid {
+		t.Errorf("metadata %v at %v", meta, metaAt)
+	}
+	// A snapshot it has stays.
+	fetched.Metadata = json.RawMessage(`{"description":"Newer."}`)
+	again := custom("Orbit 2")
+	must[Rematched](t)(s.RematchEntry(ctx, alex, again, fetched))
+	check(t, s.DB.QueryRowContext(ctx, `SELECT metadata ->> 'description' FROM works WHERE id = ?`, theirs.WorkID).Scan(&meta))
+	if meta.String != "A second orbit." {
+		t.Errorf("metadata replaced: %v", meta)
+	}
+	if w := workOf(alex, other); w.ID != theirs.WorkID {
+		t.Errorf("work %d, want %d", w.ID, theirs.WorkID)
+	}
+
+	// Only the user who entered it can.
+	notMine := custom("Not Mine")
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET created_by = ? WHERE id = ?`, robin, workOf(alex, notMine).ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RematchEntry(ctx, alex, notMine, book("902")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a work someone else entered: %v", err)
+	}
+}
+
+func TestAcceptMatchDropsCover(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex, robin := user(t, s, "alex@example.com"), user(t, s, "robin@example.com")
+	id := must[int64](t)(s.AddToMatch(ctx, alex, NewEntry{Type: "movie", Title: "Saltmarsh"}, ImportHints{}))
+	must[string](t)(s.SetCustomCover(ctx, alex, id, "upload.jpg"))
+	var matchID int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT id FROM matches WHERE user_id = ?`, alex).Scan(&matchID); err != nil {
+		t.Fatal(err)
+	}
+	film := CatalogWork{Type: "movie", Title: "Saltmarsh", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 7}}
+	res := must[AcceptResult](t)(s.AcceptMatch(ctx, alex, matchID, film, "user", 1))
+	if res.DroppedCover != "upload.jpg" || !res.NeedsCover {
+		t.Errorf("accepted %+v", res)
+	}
+	must[Added](t)(s.AddFromCatalog(ctx, robin, film, false))
+	if ok := must[bool](t)(s.CoverVisible(ctx, robin, "upload.jpg")); ok {
+		t.Error("robin sees the cover alex uploaded")
 	}
 }

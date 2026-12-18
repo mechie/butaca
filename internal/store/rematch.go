@@ -23,10 +23,14 @@ type Rematched struct {
 	KeptScore, DroppedScore int
 	Same                    bool // the entry was already on that work: nothing changed
 	NeedsCover              bool // the work has no cover yet
+	// DroppedCover is the cover file uploaded for a work entered by hand,
+	// which the provider work doesn't keep: the caller deletes it.
+	DroppedCover string
 }
 
 // RematchEntry moves the user's entry off the provider work it was
-// matched to and onto w, for a match that was wrong. Only the user's own
+// matched to and onto w, for a match that was wrong; a work the user
+// entered by hand becomes w instead (rematchCustom). Only the user's own
 // data moves: the old work stays in the catalog as it is (others may
 // have it), and so do shared collections. A show's passes go to the new
 // work's seasons by number. An entry the user already has for w takes
@@ -40,14 +44,18 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var old int64
 		var typ string
-		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type FROM library_entries e
-			JOIN works w ON w.id = e.work_id AND w.is_custom = 0 AND w.parent_id IS NULL
-			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&old, &typ)
+		var custom bool
+		err := tx.QueryRowContext(ctx, `SELECT w.id, w.type, w.is_custom FROM library_entries e
+			JOIN works w ON w.id = e.work_id AND w.parent_id IS NULL AND (w.is_custom = 0 OR w.created_by = e.user_id)
+			WHERE e.id = ? AND e.user_id = ? AND e.deleted_at IS NULL`, entryID, userID).Scan(&old, &typ, &custom)
 		if err != nil {
 			return notFound(err)
 		}
 		if w.Type != typ {
 			return fmt.Errorf("entry %d: a %s can't become a %s", entryID, typ, w.Type)
+		}
+		if custom {
+			return rematchCustom(ctx, tx, userID, entryID, old, w, &res)
 		}
 		if res.WorkID, res.Created, err = catalogWork(ctx, tx, w); err != nil {
 			return err
@@ -69,15 +77,8 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		other, err := liveEntry(ctx, tx, userID, res.WorkID)
 		switch {
 		case err == nil:
-			var kept, dropped sql.NullInt64
-			if err := tx.QueryRowContext(ctx, `SELECT
-				(SELECT count(*) FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL) + (SELECT count(*) FROM plays WHERE entry_id = ?1 AND deleted_at IS NULL),
-				(SELECT score FROM library_entries WHERE id = ?2), (SELECT score FROM library_entries WHERE id = ?1)`,
-				entryID, other).Scan(&res.Moved, &kept, &dropped); err != nil {
+			if err := mergeCounts(ctx, tx, entryID, other, &res); err != nil {
 				return err
-			}
-			if kept.Valid && dropped.Valid && kept.Int64 != dropped.Int64 {
-				res.KeptScore, res.DroppedScore = int(kept.Int64), int(dropped.Int64)
 			}
 			if err := mergeEntry(ctx, tx, other, entryID); err != nil {
 				return err
@@ -107,6 +108,59 @@ func (s *Store) RematchEntry(ctx context.Context, userID, entryID int64, w Catal
 		return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
 	})
 	return res, err
+}
+
+// rematchCustom makes the user's custom work old, the work of their
+// entry, the provider work w, as accepting a match does (becomeProvider):
+// it is converted in place, keeping the entry, or merged into w when the
+// catalog has it, the entry with it into the user's entry there if they
+// have one. Its match, if it was imported, records the pick as the user's.
+func rematchCustom(ctx context.Context, tx *sql.Tx, userID, entryID, old int64, w CatalogWork, res *Rematched) error {
+	res.EntryID = entryID
+	target, err := providerWork(ctx, tx, w.Type, w.Source, w.sourceID())
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if target != 0 {
+		other, err := liveEntry(ctx, tx, userID, target)
+		switch {
+		case err == nil:
+			if err := mergeCounts(ctx, tx, entryID, other, res); err != nil {
+				return err
+			}
+			res.EntryID, res.Merged = other, true
+		case !errors.Is(err, ErrNotFound):
+			return err
+		}
+	}
+	var merged bool
+	if res.WorkID, merged, res.DroppedCover, err = becomeProvider(ctx, tx, old, w.Type, w); err != nil {
+		return err
+	}
+	res.Created = !merged
+	if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = 'accepted', source = ?, source_id = ?, decided_by = 'user',
+		into_work_id = ?, error = NULL, updated_at = `+nowSQL+` WHERE user_id = ? AND work_id = ?`,
+		w.Source, w.sourceID(), res.WorkID, userID, old); err != nil {
+		return err
+	}
+	return needsCover(ctx, tx, res.WorkID, &res.NeedsCover)
+}
+
+// mergeCounts fills in what merging entry from into entry into will do:
+// the passes and plays that move, and the scores, when both have one
+// and they differ.
+func mergeCounts(ctx context.Context, tx *sql.Tx, from, into int64, res *Rematched) error {
+	var kept, dropped sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM passes WHERE entry_id = ?1 AND deleted_at IS NULL) + (SELECT count(*) FROM plays WHERE entry_id = ?1 AND deleted_at IS NULL),
+		(SELECT score FROM library_entries WHERE id = ?2), (SELECT score FROM library_entries WHERE id = ?1)`,
+		from, into).Scan(&res.Moved, &kept, &dropped); err != nil {
+		return err
+	}
+	if kept.Valid && dropped.Valid && kept.Int64 != dropped.Int64 {
+		res.KeptScore, res.DroppedScore = int(kept.Int64), int(dropped.Int64)
+	}
+	return nil
 }
 
 func needsCover(ctx context.Context, tx *sql.Tx, workID int64, needs *bool) error {

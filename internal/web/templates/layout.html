@@ -80,6 +80,7 @@
       <a href="/inbox"{{if eq $.URL.Path "/inbox"}} aria-current="page"{{end}}{{if .Waiting.Any}} class="split"{{end}}>{{icon "inbox"}}<span>{{t "inbox.title"}}</span></a>{{end}}
       <a href="/people"{{if eq $.URL.Path "/people"}} aria-current="page"{{end}}{{if and .Waiting.Any .Waiting.Inbox}} class="split"{{end}}>{{icon "people"}}<span>{{t "people.title"}}</span></a>
       <a href="/collections"{{if eq $.URL.Path "/collections"}} aria-current="page"{{end}}>{{icon "collections"}}<span>{{t "collections.title"}}</span></a>
+      <a href="/health"{{if eq $.URL.Path "/health"}} aria-current="page"{{end}}>{{icon "health"}}<span>{{t "health.title"}}</span></a>
       <a href="/trash"{{if eq $.URL.Path "/trash"}} aria-current="page"{{end}} class="split">{{icon "trash"}}<span>{{t "trash.title"}}</span></a>
       <a href="/settings"{{if eq $.URL.Path "/settings"}} aria-current="page"{{end}}>{{icon "settings"}}<span>{{t "settings.title"}}</span></a>
 {{- end}}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
@@ -16,6 +17,8 @@ import (
 // Fix match: an entry on the wrong provider work (a duplicate record, a
 // namesake) is moved onto the right one, picked from a search or named
 // by a pasted link. Only this user's entry moves (store.RematchEntry).
+// A work entered by hand becomes the work picked, as a match from the
+// review queue does.
 
 func (s *server) rematchForm(w http.ResponseWriter, r *http.Request) {
 	s.renderRematch(w, r, http.StatusOK, "")
@@ -32,7 +35,8 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 		s.fail(w, r, err)
 		return
 	}
-	if e.Work.IsCustom || e.Work.ParentID != 0 {
+	sources := s.rematchSources(e.Work)
+	if !s.canRematch(e.Work) {
 		s.notFound(w, r)
 		return
 	}
@@ -46,7 +50,6 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 	if query == "" {
 		data.Query = e.Work.Title
 	}
-	sources := s.sourcesFor(typ)
 	data.Sources = sources
 	if query != "" && len(sources) > 0 {
 		res := s.search(r, typ, query, q["src"])
@@ -63,6 +66,23 @@ func (s *server) renderRematch(w http.ResponseWriter, r *http.Request, code int,
 		data.Picked = map[string]bool{s.matchedSource(e.Work, sources): true}
 	}
 	s.render(w, r, code, "rematch", "", "rematch.title", data)
+}
+
+// canRematch says whether Fix match can move an entry on work: a
+// provider work, or one entered by hand that a source can look up.
+func (s *server) canRematch(w store.Work) bool {
+	return w.ParentID == 0 && (!w.IsCustom || len(s.rematchSources(w)) > 0)
+}
+
+// rematchSources are the sources Fix match can pick work's match from:
+// its type's, but AniList for a show entered by hand, whose seasons are
+// mapped onto AniList's in the review queue (match.AnimeShow).
+func (s *server) rematchSources(w store.Work) []provider.Source {
+	sources := s.sourcesFor(w.Type)
+	if w.IsCustom {
+		sources = slices.DeleteFunc(sources, func(src provider.Source) bool { return match.AnimeShow(w.Type, src.ID()) })
+	}
+	return sources
 }
 
 // rematchData is the page that matches an entry to another work: by a
@@ -105,7 +125,7 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if e.Work.IsCustom {
+	if !s.canRematch(e.Work) {
 		s.notFound(w, r)
 		return
 	}
@@ -113,16 +133,17 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	f := r.PostForm
+	sources := s.rematchSources(e.Work)
 	src, workID := s.source(f.Get("source")), f.Get("work")
 	if link := strings.TrimSpace(f.Get("link")); link != "" {
 		var linkType string
 		src, linkType, workID = s.resolveLink(ctx, sharelink.Parse(sharelink.Find(link, "")))
-		if src == nil || linkType != typ {
+		if src == nil || linkType != typ || !slices.Contains(sources, src) {
 			s.renderRematch(w, r, http.StatusUnprocessableEntity, "rematch.link_unknown")
 			return
 		}
 	}
-	if src == nil || workID == "" || !slices.Contains(src.Types(), typ) {
+	if workID == "" || !slices.Contains(sources, src) { // an unknown source is nil, which isn't one
 		s.notFound(w, r)
 		return
 	}
@@ -156,6 +177,11 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 			s.Log.Error("queueing work's follow-up", "work", res.WorkID, "err", err)
 		}
 	}
+	if res.DroppedCover != "" && s.Covers != nil {
+		if err := s.Covers.Remove(res.DroppedCover); err != nil {
+			s.Log.Error("removing the custom work's cover", "work", res.WorkID, "err", err)
+		}
+	}
 	if res.NeedsCover {
 		s.fetchCovers(ctx, store.Added{WorkID: res.WorkID}, work)
 	}
@@ -186,7 +212,9 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t := toast{Msg: "toast.rematched", Title: work.Title}
-		if after > before {
+		// A work entered by hand is gone into the one picked: the entry
+		// can't go back to it.
+		if after > before && !e.Work.IsCustom {
 			t.Entry, t.From, t.To = id, before+1, after
 		}
 		s.setToast(w, t)

@@ -875,11 +875,15 @@ main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta 
 .trail { display: flex; align-items: center; gap: var(--s-1); }
 .row-main { display: flex; flex-direction: column; justify-content: center; }
 /* On narrow phones a backlog row's Start and menu go under its title,
-   which would otherwise get a letter or two. */
+   which would otherwise get a letter or two; a health row's fix too,
+   whose ⋯ (after a short button) then opens from the row's end. */
 @media (max-width: 380px) {
-  ol.backlog .row > .row-main { grid-column: 4 / 6; }
-  ol.backlog .row > .thumb { grid-row: 1 / span 2; align-self: start; }
-  ol.backlog .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
+  :is(ol.backlog, ul.health) .row > .row-main { grid-column: 4 / 6; }
+  :is(ol.backlog, ul.health) .row > .thumb { grid-row: 1 / span 2; align-self: start; }
+  :is(ol.backlog, ul.health) .row > .trail { grid-column: 4 / 6; grid-row: 2; margin: var(--s-1) 0 0; }
+  ul.health .row { position: relative; }
+  ul.health .trail > .row-menu { position: static; }
+  ul.health .trail > .row-menu .pop { right: var(--s-3); top: calc(100% - 6px); }
 }
 .row-main > .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 ol.backlog .row-main > .title { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: break-word; }
