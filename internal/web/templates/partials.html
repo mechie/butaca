@@ -432,13 +432,17 @@ Winner, Score. */}}
 {{end}}
 
 {{/* The by-hand form's caution: titles in the library like the one
-   typed. A list of entries. */}}
+   typed (a list of entries), the best on one line and the others in a
+   popover, so the form below never moves. */}}
 {{define "add_similar"}}
 <div id="similar">
 {{with .}}
-<div class="warning similar">
-  <p class="warn-title">{{icon "info"}}{{t "add.similar"}}</p>
-  <ul>{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</li>{{end}}</ul>
+<div class="similar" data-hook="similar">{{icon "info"}}<span class="what">{{t "add.similar"}}</span>
+  {{with index . 0}}<a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}}<span class="muted">{{.Year}}</span>{{end}}{{end}}
+  {{with slice . 1}}<details class="info">
+    <summary>{{t "add.similar_more" (len .)}}</summary>
+    <ul class="pop">{{range .}}<li><a href="/entries/{{pid .ID}}">{{.Work.Shown}}</a>{{with .Work.ReleaseDate}} <span class="muted">{{.Year}}</span>{{end}}</li>{{end}}</ul>
+  </details>{{end}}
 </div>
 {{end}}
 </div>

@@ -257,7 +257,8 @@ var en = map[string]string{
 	"add.on_source":           "On %s",
 	"add.range":               "%d–%d of %d",
 	"add.in_library_pill":     "In library",
-	"add.similar":             "Similar in your library",
+	"add.similar":             "In your library:",
+	"add.similar_more":        "+%d more",
 
 	"provider.tmdb":           "TMDB",
 	"provider.hardcover":      "Hardcover",

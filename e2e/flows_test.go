@@ -41,12 +41,6 @@ func (s *session) addByHand(typ, title, then, release string) {
 		s.tap(addForm + ` label:has(input[value=` + typ + `]) span`)
 	}
 	s.typeIn(addForm+` input[name=title]`, title)
-	// With JavaScript, the library is looked up for similar titles as one
-	// is typed, and what it finds goes above the buttons: wait for it, or
-	// the tap can land where the button was.
-	if !s.c.noJS {
-		step(s, "wait for the similar titles", chromedp.WaitReady(chromedp.CSS(`#similar.redrawn`)))
-	}
 	if release != "" {
 		s.typeIn(addForm+` input[name=release_y]`, release)
 	}
@@ -108,6 +102,31 @@ func TestHomeAndTabs(t *testing.T) {
 			slices.ContainsFunc(s.problems, func(p string) bool { return strings.HasPrefix(p, "CSP violation:") })
 	})
 	s.takeProblems()
+}
+
+// TestSimilarKeepsButtons: titles like the one typed by hand show as
+// they're found, without moving the buttons a thumb is reaching for.
+func TestSimilarKeepsButtons(t *testing.T) {
+	s := start(t, seeded)
+	s.open("/add?type=movie")
+	s.tap(`details:has(> ` + addForm + `) > summary`)
+	const start = addForm + ` button[name=then][value=start]`
+	top := func() []float64 {
+		return s.numbers(`[document.querySelector(` + "`" + start + "`" + `).getBoundingClientRect().top + scrollY]`)
+	}
+	before := top()
+	s.typeIn(addForm+` input[name=title]`, "Glass Orchard")
+	step(s, "wait for the similar titles", chromedp.WaitVisible(chromedp.CSS(`[data-hook=similar]`)))
+	s.settle()
+	if after := top(); after[0] != before[0] {
+		t.Errorf("Start it moved from %v to %v", before[0], after[0])
+	}
+	more := s.text(`[data-hook=similar] details > summary`)
+	s.tap(`[data-hook=similar] details > summary`)
+	step(s, "the other titles", chromedp.WaitVisible(chromedp.CSS(`[data-hook=similar] details li a[href^="/entries/"]`)))
+	if n := s.count(`[data-hook=similar] details li a[href^="/entries/"]`); more != fmt.Sprintf("+%d more", n) || n == 0 {
+		t.Errorf("%q opens %d other titles", more, n)
+	}
 }
 
 func TestAddByHandAndLogFinished(t *testing.T) {

@@ -281,7 +281,8 @@ var ca = map[string]string{
 	"add.on_source":           "A %s",
 	"add.range":               "%d–%d de %d",
 	"add.in_library_pill":     "Ja el tens",
-	"add.similar":             "Semblants que ja tens",
+	"add.similar":             "A la biblioteca:",
+	"add.similar_more":        "+%d més",
 
 	"provider.tmdb":           "TMDB",
 	"provider.hardcover":      "Hardcover",
