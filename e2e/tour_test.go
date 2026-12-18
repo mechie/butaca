@@ -33,9 +33,12 @@ const minTarget = 44
 // tourSkip are GET routes the crawl doesn't look for: files rather than
 // pages, OAuth's consent, which needs a registered client (the tour opens
 // it as a hosted assistant connects; see connectAssistant), and a token
-// just made, which only its form leads to (makeToken).
+// just made, which only its form leads to (makeToken). Wrapped's
+// pictures are files too, reached through its share forms, and so is
+// its stylesheet, which its page links.
 var tourSkip = []string{
 	"/manifest.webmanifest", "/sw.js", "/covers/{name}", "/photos/{name}", "/export/{format}",
+	"/stats/{year}/wrapped/{card}", "/stats/{year}/wrapped.zip", "/stats/{year}/wrapped.css",
 	"/oauth/authorize", "/add/thumb", "/settings/tokens/{id}",
 }
 
@@ -55,6 +58,7 @@ var tourExtra = []string{
 	"/offline",                       // the service worker's fallback
 	"/add/local?type=movie&q=night",  // app.js asks it as a title is typed
 	"/import",                        // only Home's notice in a brand-new library links it: here, why not
+	"/stats/2025/wrapped#people",     // Wrapped plays from its first card: the people card, with photos
 }
 
 // tourEvery are routes the tour visits at every URL it finds, not only
@@ -606,6 +610,9 @@ var tourScript = `(root => {
 		// Kept from assistive technology and the keyboard: a mouse's
 		// convenience (a strip's arrows), not a tap target.
 		if (el.matches('[aria-hidden=true][tabindex="-1"]')) continue;
+		// Its opposite: clipped out of sight until the keyboard focuses it
+		// (a story's back and next buttons), so no tap lands on it.
+		if (getComputedStyle(target).clipPath === "inset(50%)") continue;
 		if (!visible(target)) continue;
 		const r = hitArea(target);
 		if (r.width < min - 0.5 || r.height < min - 0.5) small.add(target.tagName.toLowerCase() + ' "' + name(target) + '" ' + Math.round(r.width) + "x" + Math.round(r.height));
