@@ -123,6 +123,7 @@ func TestSimilarKeepsButtons(t *testing.T) {
 	}
 	more := s.text(`[data-hook=similar] details > summary`)
 	s.tap(`[data-hook=similar] details > summary`)
+	step(s, "the other titles", chromedp.WaitVisible(chromedp.CSS(`[data-hook=similar] details li a[href^="/entries/"]`)))
 	if n := s.count(`[data-hook=similar] details li a[href^="/entries/"]`); more != fmt.Sprintf("+%d more", n) || n == 0 {
 		t.Errorf("%q opens %d other titles", more, n)
 	}
