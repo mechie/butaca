@@ -68,7 +68,7 @@ fuzz:
 # reports; internal/web is left out, as each change reruns its tests.
 # Two skip their subpackages' files: covers its jpeg16, a fork of the
 # standard library's decoder, and provider each provider's own client.
-MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/markdown internal/match internal/mcp internal/oauth internal/pid internal/provider internal/rank internal/refresh internal/remote internal/sharelink internal/store internal/titles
+MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/markdown internal/match internal/mcp internal/oauth internal/pid internal/provider internal/rank internal/refresh internal/remote internal/sharelink internal/store internal/titles internal/wrapbg
 mutate-targets:
 	@for pkg in $(MUTATE); do echo $$pkg; done
 

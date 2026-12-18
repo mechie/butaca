@@ -301,5 +301,6 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/export` | one user's data as JSON or CSV |
 | `internal/mcp` | the MCP server |
 | `internal/oauth`, `internal/remote` | remote MCP's OAuth server and public listener |
+| `internal/wrapbg` | Wrapped's card art, as SVG and as a picture |
 | `internal/demo` | the sample library |
 | `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |
