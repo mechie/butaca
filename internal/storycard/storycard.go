@@ -39,18 +39,24 @@ type Card struct {
 	// Background, when there is one, is a Width×Height picture drawn
 	// before anything else, in place of the plain colour.
 	Background image.Image
-	Kicker     string
-	Title      string
-	Figure     string
-	Line       string
-	Details    []string
-	Chips      []Chip
-	Columns    []Column
-	Strip      *Strip
-	Covers     []Cover
-	Facts      []Fact
-	People     []Person
-	Footer     string
+	// Ink, when set, is the one colour of every word and rule over the
+	// Background, which keeps its contrast with it. A chip's label and an
+	// avatar's initial are on a colour of their own, and keep theirs.
+	Ink color.RGBA
+	// Labels are the Background's words, written over it in Ink.
+	Labels  []Label
+	Kicker  string
+	Title   string
+	Figure  string
+	Line    string
+	Details []string
+	Chips   []Chip
+	Columns []Column
+	Strip   *Strip
+	Covers  []Cover
+	Facts   []Fact
+	People  []Person
+	Footer  string
 }
 
 // Strip is a year's weeks, each logged or not, with a run from week
@@ -250,12 +256,14 @@ func Render(c Card) *image.RGBA {
 	if c.Background != nil {
 		draw.Draw(img, img.Bounds(), c.Background, c.Background.Bounds().Min, draw.Over)
 	}
+	in := inkOf(c)
+	labels(img, c.Labels, in.fg)
 	lay(c, img)
 	if c.Footer != "" {
-		fill(img, image.Rect(margin, ruleY, Width-margin, ruleY+3), line)
+		fill(img, image.Rect(margin, ruleY, Width-margin, ruleY+3), in.line)
 		f := face(extraBold, 44)
 		defer f.Close()
-		drawString(img, f, muted, margin, footerY, c.Footer)
+		drawString(img, f, in.muted, margin, footerY, c.Footer)
 	}
 	return img
 }
@@ -269,28 +277,28 @@ func ImageSlots(c Card) []image.Rectangle {
 
 // lay lays c out, drawing it on img unless img is nil.
 func lay(c Card, img *image.RGBA) *pen {
-	p := &pen{img: img, y: topY}
+	p := &pen{img: img, y: topY, ink: inkOf(c)}
 	if c.Kicker != "" {
-		p.text(c.Kicker, bold, 34, muted, 1)
+		p.text(c.Kicker, bold, 34, p.ink.muted, 1)
 		p.y += 22
 	}
 	if c.Title != "" {
-		p.text(strings.ToUpper(c.Title), extraBold, 42, fg, 2)
+		p.text(strings.ToUpper(c.Title), extraBold, 42, p.ink.fg, 2)
 		p.y += 14
 	}
 	if c.Figure != "" {
-		p.text(c.Figure, extraBold, figureSize(c.Figure, inner), accent, 2)
+		p.text(c.Figure, extraBold, figureSize(c.Figure, inner), p.ink.accent, 2)
 		p.y += 32
 	}
 	if c.Line != "" {
-		p.text(c.Line, regular, 54, fg, 4)
+		p.text(c.Line, regular, 54, p.ink.fg, 4)
 		p.y += 24
 	}
 	for _, d := range c.Details {
 		if !p.whole(d, regular, 42, 3) {
 			break
 		}
-		p.text(d, regular, 42, muted, 3)
+		p.text(d, regular, 42, p.ink.muted, 3)
 		p.y += 12
 	}
 	top := min(WordsEnd, p.y+artGap)
@@ -326,8 +334,9 @@ func JPEG(c Card) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-// jpegQuality keeps text edges clean on a phone's screen.
-const jpegQuality = 88
+// jpegQuality keeps text edges clean on a phone's screen, at about a
+// third of a megabyte for a card in grain.
+const jpegQuality = 80
 
 // pen writes down the picture, y being the top of what comes next. With
 // no img it only lays out, noting where pictures go in slots.
@@ -335,6 +344,19 @@ type pen struct {
 	img   *image.RGBA
 	y     int
 	slots []image.Rectangle
+	ink   ink
+}
+
+// ink is what words and rules are drawn in: the text, the quieter text,
+// the figure, and rules.
+type ink struct{ fg, muted, accent, line color.RGBA }
+
+// inkOf is c's ink: its Ink for everything when set.
+func inkOf(c Card) ink {
+	if c.Ink.A != 0 {
+		return ink{c.Ink, c.Ink, c.Ink, c.Ink}
+	}
+	return ink{fg, muted, accent, line}
 }
 
 func lineHeight(size float64) int { return int(size * 1.22) }
@@ -556,12 +578,12 @@ func (p *pen) columns(cols []Column) {
 		}
 		if n := total(c); n > 0 {
 			label := itoa(n)
-			drawString(p.img, small, fg, x+(bar-font.MeasureString(small, label).Ceil())/2, y-14, label)
+			drawString(p.img, small, p.ink.fg, x+(bar-font.MeasureString(small, label).Ceil())/2, y-14, label)
 		}
 		lw := font.MeasureString(small, c.Label).Ceil()
-		drawString(p.img, small, muted, x+(bar-lw)/2, base+52, c.Label)
+		drawString(p.img, small, p.ink.muted, x+(bar-lw)/2, base+52, c.Label)
 	}
-	fill(p.img, image.Rect(margin, base, Width-margin, base+3), line)
+	fill(p.img, image.Rect(margin, base, Width-margin, base+3), p.ink.line)
 	p.y += columnsHeight //nomutant:invert-assignments,remove-self-assignments nothing is drawn after the picture but the footer, at its own place
 }
 
@@ -648,13 +670,13 @@ func (p *pen) covers(covers []Cover, bottom int) {
 		y += h
 		if c.Kicker != "" {
 			y += 16
-			drawString(p.img, kf, muted, x, y+kf.Metrics().Ascent.Round(), cut(kf, c.Kicker, w))
+			drawString(p.img, kf, p.ink.muted, x, y+kf.Metrics().Ascent.Round(), cut(kf, c.Kicker, w))
 			y += lineHeight(kickerSize)
 		}
 		if c.Caption != "" {
 			y += 16
 			for _, l := range wrap(cf, c.Caption, w, captionLines) {
-				drawString(p.img, cf, fg, x, y+cf.Metrics().Ascent.Round(), l)
+				drawString(p.img, cf, p.ink.fg, x, y+cf.Metrics().Ascent.Round(), l)
 				y += lineHeight(captionSize)
 			}
 		}
@@ -734,11 +756,11 @@ func (p *pen) people(people []Person) {
 		}
 		y := p.y + w + 24
 		for _, l := range wrap(f, c.Caption, w, captionLines) {
-			drawString(p.img, f, fg, x, y+ascent, l)
+			drawString(p.img, f, p.ink.fg, x, y+ascent, l)
 			y += lineHeight(captionSize)
 		}
 		if c.Note != "" {
-			drawString(p.img, nf, muted, x, y+nf.Metrics().Ascent.Round(), cut(nf, c.Note, w))
+			drawString(p.img, nf, p.ink.muted, x, y+nf.Metrics().Ascent.Round(), cut(nf, c.Note, w))
 		}
 		x += w + personGap
 	}
@@ -766,12 +788,12 @@ func (p *pen) strip(s Strip) {
 	bar := max(2, int(pitch*0.6))
 	at := func(i int) int { return margin + int(float64(i)*pitch) }
 	for i, logged := range s.Weeks {
-		h, col := stripEmpty, line
+		h, col := stripEmpty, p.ink.line
 		switch {
 		case i >= s.From && i <= s.To:
-			h, col = stripRun, accent
+			h, col = stripRun, p.ink.accent
 		case logged:
-			h, col = stripLogged, fg
+			h, col = stripLogged, p.ink.fg
 		}
 		fill(p.img, image.Rect(at(i), base-h, at(i)+bar, base), col)
 	}
@@ -779,13 +801,13 @@ func (p *pen) strip(s Strip) {
 	defer small.Close()
 	for _, m := range s.Months {
 		lw := font.MeasureString(small, m.Label).Ceil()
-		drawString(p.img, small, muted, at(m.Week)+(bar-lw)/2, base+52, m.Label)
+		drawString(p.img, small, p.ink.muted, at(m.Week)+(bar-lw)/2, base+52, m.Label)
 	}
 	if s.Label != "" && s.From <= s.To {
 		lw := font.MeasureString(small, s.Label).Ceil()
 		mid := (at(s.From) + at(s.To) + bar) / 2
 		x := min(max(margin, mid-lw/2), Width-margin-lw)
-		drawString(p.img, small, fg, x, base-stripRun-24, s.Label)
+		drawString(p.img, small, p.ink.fg, x, base-stripRun-24, s.Label)
 	}
 	p.y += stripHeight
 }
@@ -809,8 +831,8 @@ func (p *pen) facts(facts []Fact) {
 	for i, f := range facts {
 		x := margin + i%2*(half+coverGap)
 		y := p.y + i/2*factRow
-		drawString(p.img, lf, muted, x, y+lf.Metrics().Ascent.Round(), cut(lf, strings.ToUpper(f.Label), half))
-		drawString(p.img, vf, fg, x, y+40+vf.Metrics().Ascent.Round(), cut(vf, f.Value, half))
+		drawString(p.img, lf, p.ink.muted, x, y+lf.Metrics().Ascent.Round(), cut(lf, strings.ToUpper(f.Label), half))
+		drawString(p.img, vf, p.ink.fg, x, y+40+vf.Metrics().Ascent.Round(), cut(vf, f.Value, half))
 	}
 	p.y += factsHeight(facts)
 }

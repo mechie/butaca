@@ -66,3 +66,30 @@ func TestColumnsTiny(t *testing.T) {
 		t.Error("a segment of 0 is drawn")
 	}
 }
+
+// With Ink, every word is in it: a background with its own colours
+// keeps its contrast with that one colour.
+func TestInk(t *testing.T) {
+	green := color.RGBA{0, 0xff, 0, 0xff}
+	counts := func(c Card) (inked, light int) {
+		img := Render(c)
+		for i := 0; i < len(img.Pix); i += 4 {
+			switch px := (color.RGBA{img.Pix[i], img.Pix[i+1], img.Pix[i+2], 0xff}); px {
+			case green:
+				inked++
+			case fg, muted, accent:
+				light++
+			}
+		}
+		return
+	}
+	c := Card{Kicker: "Wrapped 2026", Title: "The year", Figure: "143", Line: "titles finished", Details: []string{"20 more than 2025"},
+		Columns: []Column{{Label: "J", Segments: []Segment{{3, movie}}}}, Footer: "butaca"}
+	if inked, light := counts(c); inked != 0 || light == 0 {
+		t.Errorf("without ink: %d inked, %d light pixels", inked, light)
+	}
+	c.Ink = green
+	if inked, light := counts(c); inked == 0 || light != 0 {
+		t.Errorf("with ink: %d inked, %d light pixels", inked, light)
+	}
+}
