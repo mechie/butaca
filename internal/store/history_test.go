@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -152,5 +153,37 @@ func TestHistorySuperseded(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A recommendation put in the Trash, its recommender named again since:
+// undoing the trash would list them twice, so the history page offers no
+// Undo on it and an undo is refused.
+func TestUndoRecommendationNamedAgain(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	entry := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Harbor Lights"}))
+	check(t, s.AddRecommendation(ctx, u, entry, "Sam", "", "", ""))
+	var rec int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM recommendations`).Scan(&rec))
+	check(t, s.TrashRecommendation(ctx, u, rec))
+	check(t, s.AddRecommendation(ctx, u, entry, "Sam", "", "", ""))
+	// A pass trashed, its ID the recommendation's: only recommenders are named again.
+	pass := must[int64](t)(s.AddPass(ctx, u, entry, PassInput{Status: "done", Started: "2025"}))
+	check(t, s.TrashPass(ctx, u, pass))
+	for _, c := range must[[]Change](t)(s.History(ctx, u, entry)) {
+		if c.Table == "passes" && c.Op == "delete" && (pass != rec || c.Superseded) {
+			t.Errorf("pass %d, recommendation %d: superseded %v", pass, rec, c.Superseded)
+		}
+		if c.Table != "recommendations" || c.Op != "delete" {
+			continue
+		}
+		err := s.UndoChange(ctx, u, entry, c.ID)
+		var verr *ValidationError
+		if !c.Superseded || !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+			t.Errorf("superseded %v, undo %v", c.Superseded, err)
+		}
 	}
 }

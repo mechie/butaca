@@ -13,8 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/jobs"
@@ -170,6 +173,7 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 			if err != nil && !errors.Is(err, provider.ErrNotFound) && !provider.Rejected(err) {
 				return fmt.Errorf("%s search: %w", src.ID(), err)
 			}
+			found = titled(found)
 			if i := slices.IndexFunc(found, func(c provider.Candidate) bool { return sameFeed(c, mt.Hints.FeedURL) }); i >= 0 {
 				mc := candidate(found[i])
 				mc.Score = 1
@@ -194,23 +198,69 @@ func (m *Matcher) run(ctx context.Context, payload json.RawMessage) error {
 	return m.decide(ctx, j.UserID, mt, cands)
 }
 
+// titled drops search results with no title: they can't be accepted,
+// nor told apart in review.
+func titled(found []provider.Candidate) []provider.Candidate {
+	return slices.DeleteFunc(found, func(c provider.Candidate) bool { return strings.TrimSpace(c.Title) == "" })
+}
+
 // searchable returns the titles to search a match by, with any email
 // address taken out of them and of the match. A title that held one goes
-// to review, since all that's left may not name the work.
+// to review, since all that's left may not name the work; so does a
+// podcast named for its feed's host, which isn't searched for at all.
 func searchable(mt *store.Match) []string {
 	title, scrubbed := provider.ScrubEmail(mt.Title)
 	mt.Title = title
 	mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
+	if feedHost(*mt) {
+		mt.Hints.Uncertain = true
+		return nil
+	}
 	var queries []string
 	if title != "" {
 		queries = append(queries, title)
 	}
 	if len(mt.Hints.AltTitles) > 0 {
-		if alt, _ := provider.ScrubEmail(mt.Hints.AltTitles[0]); alt != "" {
+		alt, scrubbed := provider.ScrubEmail(mt.Hints.AltTitles[0])
+		mt.Hints.Uncertain = mt.Hints.Uncertain || scrubbed
+		if strings.TrimSpace(alt) != "" {
 			queries = append(queries, alt)
 		}
 	}
 	return queries
+}
+
+// SearchTitle is what to offer to search a match by: its title, with
+// no email address in it, and none when the title is its feed's host
+// (an AntennaPod feed with no title of its own), since feed URLs are
+// never sent to a provider.
+func SearchTitle(mt store.Match) string {
+	title, _ := provider.ScrubEmail(mt.Title)
+	mt.Title = title
+	if feedHost(mt) {
+		return ""
+	}
+	return title
+}
+
+// feedHost reports whether the match's title is its feed URL's host,
+// with or without its port, "www." or a trailing dot (an edited title
+// can drop them).
+func feedHost(mt store.Match) bool {
+	u, err := url.Parse(mt.Hints.FeedURL)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	var bare func(string) string
+	bare = func(h string) string {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if host, port, err := net.SplitHostPort(h); err == nil {
+			return net.JoinHostPort(bare(host), port)
+		}
+		return strings.TrimPrefix(strings.TrimSuffix(h, "."), "www.")
+	}
+	title := bare(mt.Title)
+	return title == bare(u.Host) || title == bare(u.Hostname())
 }
 
 // sameFeed reports whether a search result is the feed itself, which
@@ -228,11 +278,11 @@ func (m *Matcher) decide(ctx context.Context, userID int64, mt store.Match, cand
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // dealt with meanwhile
 		}
-		if !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, store.ErrWouldMerge) {
+		if !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, store.ErrWouldMerge) && !errors.Is(err, store.ErrIncomplete) {
 			return err
 		}
-		// The provider lost it between search and fetch, or it would
-		// merge an import kept apart: review.
+		// The provider lost it between search and fetch, sent it without
+		// a title, or it would merge an import kept apart: review.
 	}
 	if len(cands) > keepCandidates {
 		cands = cands[:keepCandidates]

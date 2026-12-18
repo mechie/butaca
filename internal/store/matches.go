@@ -465,7 +465,7 @@ func openStatuses(by string) (string, error) {
 // insertSeason does: their titles came from the custom show's, which
 // other users mustn't see.
 func retitleCustomSeasons(ctx context.Context, tx *sql.Tx, showID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE works SET title = (SELECT title FROM works WHERE id = ?1) || ' S' || sort_index,
+	_, err := tx.ExecContext(ctx, `UPDATE works SET title = (SELECT title FROM works WHERE id = ?1) || coalesce(' S' || sort_index, ''),
 		updated_at = `+nowSQL+` WHERE parent_id = ?1 AND is_custom = 1 AND deleted_at IS NULL`, showID)
 	return err
 }
@@ -495,8 +495,8 @@ func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork,
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, release_date = ?,
 			external_ids = json_patch(external_ids, ?), updated_at = `+nowSQL+`
-			WHERE id = (SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL ORDER BY id LIMIT 1)`,
-			se.Title, se.ReleaseDate.Null(), string(seIDs), workID, se.Number)
+			WHERE id = (SELECT id FROM works WHERE parent_id = ? AND sort_index = ? AND deleted_at IS NULL ORDER BY is_custom, id LIMIT 1)`,
+			se.title(), se.ReleaseDate.Null(), string(seIDs), workID, se.Number)
 		if err != nil {
 			return err
 		}

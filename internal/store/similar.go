@@ -26,6 +26,7 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 	type hit struct {
 		e    Entry
 		rank int
+		key  string // the shown title, folded once for the sort
 	}
 	var hits []hit
 	for _, e := range entries {
@@ -36,14 +37,14 @@ func (s *Store) Similar(ctx context.Context, userID int64, typ, title string, li
 			}
 		}
 		if best == 0 || best > 0 && !short {
-			hits = append(hits, hit{e, best})
+			hits = append(hits, hit{e, best, titles.Fold(e.Work.Shown())})
 		}
 	}
 	slices.SortStableFunc(hits, func(a, b hit) int {
 		if a.rank != b.rank {
 			return a.rank - b.rank
 		}
-		return strings.Compare(titles.Fold(a.e.Work.Shown()), titles.Fold(b.e.Work.Shown()))
+		return strings.Compare(a.key, b.key)
 	})
 	var out []Entry
 	for _, h := range hits[:min(len(hits), limit)] {

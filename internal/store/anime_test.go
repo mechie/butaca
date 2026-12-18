@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -445,5 +446,23 @@ func TestApplyAnimeChainFoldsDuplicatesAndKeepsTheRest(t *testing.T) {
 	}
 	if byID[dupPass].SeasonID != keeper || byID[handPass].SeasonID != hand {
 		t.Errorf("passes %+v", byID)
+	}
+}
+
+// An anime chain merging two of one user's entries keeps both notes,
+// even past the limit.
+func TestApplyAnimeChainLongNotes(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	show := anime(t, s, alex, 10)
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, show.WorkID, chain([]int64{10, 11})))
+	prov := anime(t, s, alex, 12)
+	setNotes(t, s, show.EntryID, strings.Repeat("a", MaxNotes*2/3))
+	setNotes(t, s, prov.EntryID, strings.Repeat("b", MaxNotes*2/3))
+	must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, prov.WorkID, chain([]int64{10, 11, 12})))
+	if e := must[Entry](t)(s.Entry(ctx, alex, show.EntryID)); len(e.Notes) != 2*(MaxNotes*2/3)+2 {
+		t.Errorf("%d characters of notes", len(e.Notes))
 	}
 }

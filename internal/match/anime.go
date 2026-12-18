@@ -53,7 +53,21 @@ const (
 const (
 	NotFound  = "not_found"  // AniList no longer has the picked entry
 	NoSeasons = "no_seasons" // the entry's chain has no seasons (films only)
+	NoTitle   = "no_title"   // the chain's first season has no title at all
 )
+
+// ChainNote is why a walked chain can't become a show
+// (store.AnimeChainFrom refuses it): NoSeasons or NoTitle, or "" when it
+// can. Proposals saved before a note existed are checked again with it.
+func ChainNote(ch anilist.Chain) string {
+	switch _, err := store.AnimeChainFrom(&ch); {
+	case !errors.Is(err, store.ErrIncomplete):
+		return ""
+	case len(ch.Seasons) == 0:
+		return NoSeasons
+	}
+	return NoTitle
+}
 
 // AniList is what anime matching needs of the AniList source beyond
 // searching and fetching one work.
@@ -171,18 +185,43 @@ func (m *Matcher) matchAnime(ctx context.Context, userID int64, ms []store.Match
 	for i := range ms {
 		seen[i] = map[string]bool{}
 	}
-	search := func(which []int, query func(store.Match) string) error {
+	// Titles go out with email addresses taken out, as other searches'
+	// do (searchable); a title that held one goes to review.
+	queries := make([][]string, len(ms))
+	for i := range ms {
+		queries[i] = searchable(&ms[i])
+	}
+	var search func(which []int, nth int) error
+	search = func(which []int, nth int) error {
+		if len(which) == 0 {
+			return nil
+		}
 		qs := make([]anilist.Query, len(which))
 		for k, i := range which {
-			qs[k] = anilist.Query{Type: ms[i].Type, Text: query(ms[i])}
+			qs[k] = anilist.Query{Type: ms[i].Type, Text: queries[i][nth]}
 		}
 		found, err := a.SearchBatch(ctx, qs)
+		if provider.Rejected(err) {
+			// AniList turned the request down for what it asked: one
+			// title at a time finds the one it won't take, which, as in
+			// other searches, finds nothing.
+			m.Log.Warn("anilist search rejected", "titles", len(which), "err", err)
+			if len(which) == 1 {
+				return nil
+			}
+			for _, i := range which {
+				if err := search([]int{i}, nth); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("anilist search: %w", err)
 		}
 		for k, i := range which {
 			subject := SubjectOf(ms[i])
-			for _, c := range found[k] {
+			for _, c := range titled(found[k]) {
 				if seen[i][c.ID] {
 					continue
 				}
@@ -195,23 +234,22 @@ func (m *Matcher) matchAnime(ctx context.Context, userID int64, ms []store.Match
 		}
 		return nil
 	}
-	all := make([]int, len(ms))
+	var first, again []int
 	for i := range ms {
-		all[i] = i
+		if len(queries[i]) > 0 {
+			first = append(first, i)
+		}
 	}
-	if err := search(all, func(mt store.Match) string { return mt.Title }); err != nil {
+	if err := search(first, 0); err != nil {
 		return err
 	}
-	var again []int
-	for i, mt := range ms {
-		if !Decisive(cands[i]) && len(mt.Hints.AltTitles) > 0 {
+	for i := range ms {
+		if !Decisive(cands[i]) && len(queries[i]) > 1 {
 			again = append(again, i)
 		}
 	}
-	if len(again) > 0 {
-		if err := search(again, func(mt store.Match) string { return mt.Hints.AltTitles[0] }); err != nil {
-			return err
-		}
+	if err := search(again, 1); err != nil {
+		return err
 	}
 	for i, mt := range ms {
 		var err error
@@ -328,8 +366,7 @@ func (m *Matcher) runWalk(ctx context.Context, payload json.RawMessage) error {
 	if w.Chain, err = json.Marshal(ch); err != nil {
 		return err
 	}
-	if len(ch.Seasons) == 0 {
-		w.Error = NoSeasons
+	if w.Error = ChainNote(*ch); w.Error != "" {
 		return m.proposed(ctx, j.UserID, mt, w)
 	}
 	seasons, err := m.Store.KeepSeasons(ctx, j.UserID, mt.ID)
@@ -362,6 +399,7 @@ func (m *Matcher) proposed(ctx context.Context, userID int64, mt store.Match, w 
 		if errors.Is(err, store.ErrNotFound) {
 			return nil // picked again meanwhile
 		}
+		// An accept that would merge an import kept apart: review.
 		if !errors.Is(err, store.ErrWouldMerge) {
 			return err
 		}
@@ -389,6 +427,9 @@ func (m *Matcher) AcceptAnimeSeasons(ctx context.Context, userID, matchID, seed 
 	var ch anilist.Chain
 	if err := json.Unmarshal(p.Chain, &ch); err != nil {
 		return store.AcceptResult{}, err
+	}
+	if ChainNote(ch) != "" {
+		return store.AcceptResult{}, ErrStale
 	}
 	known := map[int64]bool{}
 	for i, sm := range p.Seasons {

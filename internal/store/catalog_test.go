@@ -1,6 +1,14 @@
 package store
 
-import "testing"
+import (
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
+)
 
 func TestCatalogWorkIdentified(t *testing.T) {
 	t.Parallel()
@@ -54,5 +62,89 @@ func TestAddFromCatalogTwice(t *testing.T) {
 	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM works WHERE parent_id = ?`, first.WorkID).Scan(&n))
 	if n != 2 {
 		t.Errorf("%d season works, want 2", n)
+	}
+}
+
+// A season the source sends without a name is named by its number, on
+// adding the show and on a refresh that brings it.
+func TestUnnamedSeasons(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	w := CatalogWork{Type: "show", Title: "Harbour Lights", Source: "tmdb", ExternalIDs: map[string]any{"tmdb": 5}, Seasons: []CatalogSeason{
+		{Number: 1, Title: "", ExternalIDs: map[string]any{"tmdb": 51}},
+		{Number: 2, Title: "The Storm", ExternalIDs: map[string]any{"tmdb": 52}},
+	}}
+	a := must[Added](t)(s.AddFromCatalog(ctx, user(t, s, "alex@example.com"), w, false))
+	w.Seasons = append(w.Seasons, CatalogSeason{Number: 3, ExternalIDs: map[string]any{"tmdb": 53}})
+	check(t, shared(s).RefreshWork(ctx, a.WorkID, w))
+	if titles := seasonTitles(t, s, a.WorkID); !slices.Equal(titles, []string{"Season 1", "The Storm", "Season 3"}) {
+		t.Errorf("seasons %q", titles)
+	}
+
+	// An imported show accepted onto it: its own seasons take the names.
+	sam := user(t, s, "sam@example.com")
+	must[int64](t)(s.AddToMatch(ctx, sam, NewEntry{Type: "show", Title: "Harbour Lights", Seasons: 2}, ImportHints{Key: "show:harbour"}))
+	q := must[[]QueuedMatch](t)(s.PendingMatches(ctx, sam))
+	other := w
+	other.ExternalIDs = map[string]any{"tmdb": 6}
+	res := must[AcceptResult](t)(s.AcceptMatch(ctx, sam, q[0].ID, other, "user", 1))
+	if titles := seasonTitles(t, s, res.WorkID); !slices.Equal(titles, []string{"Season 1", "The Storm", "Season 3"}) {
+		t.Errorf("accepted seasons %q", titles)
+	}
+}
+
+func seasonTitles(t *testing.T, s *Store, showID int64) []string {
+	t.Helper()
+	rows, err := s.DB.QueryContext(t.Context(), `SELECT title FROM works WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_index`, showID)
+	check(t, err)
+	defer rows.Close()
+	var titles []string
+	for rows.Next() {
+		var title string
+		check(t, rows.Scan(&title))
+		titles = append(titles, title)
+	}
+	check(t, rows.Err())
+	return titles
+}
+
+// A provider's titles are trimmed on their way into the store: one of
+// spaces alone is none.
+func TestBlankTitles(t *testing.T) {
+	t.Parallel()
+	ids := map[string]any{"tmdb": 7}
+	for name, c := range map[string]struct {
+		got, want CatalogWork
+	}{
+		"work": {
+			CatalogFrom("show", "tmdb", &provider.Work{
+				Candidate:   provider.Candidate{Title: " Low Tide\t", OriginalTitle: "\u3000"},
+				ExternalIDs: ids, Titles: map[string]string{"ca": " ", "es": " Marea baja "},
+				Seasons: []provider.Season{{Number: 1, Title: " "}, {Number: 2, Title: " The Storm"}},
+			}),
+			CatalogWork{Type: "show", Title: "Low Tide", Source: "tmdb", ExternalIDs: ids,
+				Titles:  map[string]string{"ca": "", "es": "Marea baja"},
+				Seasons: []CatalogSeason{{Number: 1}, {Number: 2, Title: "The Storm"}}},
+		},
+		"series member": {
+			memberWork("hardcover", provider.SeriesMember{Candidate: provider.Candidate{Type: "book", ID: "7", Title: " \t", OriginalTitle: " Umi "}}),
+			CatalogWork{Type: "book", OriginalTitle: "Umi", Source: "hardcover", ExternalIDs: map[string]any{"hardcover": int64(7)}},
+		},
+	} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s: %+v, want %+v", name, c.got, c.want)
+		}
+	}
+
+	ac, err := AnimeChainFrom(&anilist.Chain{
+		Seasons: []anilist.Entry{{ID: 1, English: " ", Romaji: " Umi"}, {ID: 2, English: " "}},
+		Films:   []anilist.Entry{{ID: 3, English: " "}, {ID: 4, Romaji: "Umi: The Movie"}},
+	})
+	if err != nil || ac.Root.Title != "Umi" || ac.Seasons[1].Title != "Season 2" || len(ac.Films) != 1 || ac.Films[0].AniList != 4 {
+		t.Errorf("chain %+v, %v", ac, err)
+	}
+	if _, err := AnimeChainFrom(&anilist.Chain{Seasons: []anilist.Entry{{ID: 1, English: " ", Native: "海"}}}); !errors.Is(err, ErrIncomplete) {
+		t.Errorf("a chain whose root has no title: %v", err)
 	}
 }

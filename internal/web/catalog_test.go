@@ -140,6 +140,14 @@ func TestSearchAndAdd(t *testing.T) {
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "isn&#39;t answering") {
 		t.Errorf("fetch failure: %d", w.Code)
 	}
+	// A work fetched without a title isn't added.
+	src.err = nil
+	src.works = map[string]provider.Work{"109": {Candidate: provider.Candidate{Source: "tmdb", ID: "109", Type: "movie", Title: "  "},
+		ExternalIDs: map[string]any{"tmdb": 109}}}
+	w = alexC.req(http.MethodPost, "/add/catalog", form("source", "tmdb", "id", "109", "type", "movie", "then", "start"))
+	if w.Code != http.StatusBadGateway {
+		t.Errorf("untitled work: %d", w.Code)
+	}
 	// Unknown sources and mismatched types are refused.
 	for _, f := range [][]string{
 		{"source", "nope", "id", "101", "type", "movie"},

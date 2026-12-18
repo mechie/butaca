@@ -77,7 +77,7 @@ func (s *Shared) Work(ctx context.Context, id int64, source string) (WorkRef, er
 // while the fetch was out) is ErrNotFound.
 func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) error {
 	if w.Title == "" {
-		return fmt.Errorf("refresh of work %d: no title", workID)
+		return fmt.Errorf("%w: refresh of work %d with no title", ErrIncomplete, workID)
 	}
 	ids, err := json.Marshal(w.ExternalIDs)
 	if err != nil {

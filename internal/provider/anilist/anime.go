@@ -94,10 +94,10 @@ func (a anime) candidate(typ string) provider.Candidate {
 // with neither is "Season N", as TMDB names an untitled season, which
 // pages show in the viewer's language.
 func seasonTitle(n int, english, romaji string) string {
-	if english != "" {
+	if english = strings.TrimSpace(english); english != "" {
 		return english
 	}
-	if romaji != "" {
+	if romaji = strings.TrimSpace(romaji); romaji != "" {
 		return romaji
 	}
 	return fmt.Sprintf("Season %d", n)

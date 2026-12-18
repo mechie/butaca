@@ -51,6 +51,9 @@ func (sd *seeder) keepHistory() {
 				pass(1, store.PassInput{Status: "done", Started: y(5), Finished: y(5)}),
 				pass(2, store.PassInput{Status: "dropped", Started: y(4), Notes: "Lost track."}),
 			}},
+		{NewEntry: store.NewEntry{Type: "show", Title: "Paper Comet", Seasons: 1},
+			Hints:  store.ImportHints{Key: "show:paper-comet", Anime: true},
+			Passes: []storetest.ImportedPass{pass(1, store.PassInput{Status: "done", Started: y(3), Finished: y(3)})}},
 		{NewEntry: entry("movie", "Velvet Tide"), Hints: store.ImportHints{Key: "movie:velvet-tide"}, Passes: done(6)},
 		{NewEntry: entry("movie", "Lighthouse Keeper"),
 			Hints: store.ImportHints{Key: "movie:the-lighthouse-keeper", AltTitles: []string{"The Lighthouse Keeper"}}, Passes: done(6, "Alex")},
@@ -179,6 +182,7 @@ func (sd *seeder) matches() {
 				ReleaseDate: "1943-04-15", Score: 0.9}, "movie"),
 	)
 	sd.animeReview(match("Clockwork Moon"))
+	sd.animeGone(match("Paper Comet"))
 
 	// A TMDB film that is anime, found by the daily job: review offers
 	// AniList's entry, or keeping it on TMDB.
@@ -254,6 +258,26 @@ func (sd *seeder) animeReview(matchID int64) {
 				{WorkID: seasons[0].WorkID, AniList: 962001, How: "number", Sure: true},
 				{WorkID: seasons[1].WorkID, AniList: 962002, How: "title", Score: 0.84},
 			}})
+		return err
+	})
+}
+
+// animeGone puts an imported anime show in review on an AniList entry
+// whose walk found it gone: the review shows the walk's note.
+func (sd *seeder) animeGone(matchID int64) {
+	ctx, s, u := sd.ctx, sd.s, sd.u
+	comet := aniListMedia{ID: 964001, Mal: 864001, Format: "TV", Status: "FINISHED", English: "Paper Comet", Romaji: "Kami no Suisei",
+		Start: [3]int{sd.yearsAgo(4), 1, 8}, Episodes: 12, Studio: "Studio Example"}
+	sd.do("reviewing Paper Comet", func() error {
+		return s.SetMatchReview(ctx, u, matchID, []store.MatchCandidate{
+			comet.described(store.MatchCandidate{Source: "anilist", ID: "964001", Title: "Paper Comet",
+				OriginalTitle: "Kami no Suisei", ReleaseDate: sd.released(4), Score: 0.89}, "show"),
+		}, "")
+	})
+	sd.do("picking a gone anime entry", func() error { return s.PickAnime(ctx, u, matchID, 964001, 0.89, "auto") })
+	sd.do("noting the entry gone", func() error {
+		// "not_found" is match.NotFound, as the walk job saves it.
+		_, err := s.SetAnimeWalk(ctx, u, matchID, store.AnimeProposal{Seed: 964001, Error: "not_found"})
 		return err
 	})
 }

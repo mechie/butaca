@@ -92,8 +92,9 @@ func (m *Matcher) wikidataSeed(ctx context.Context, mv store.AnimeMove) string {
 // moveBySeed starts moving a user's TMDB work to the AniList entry
 // Wikidata named: a show's chain is walked (the walk job accepts or
 // reviews it), a film accepted. done is false if AniList no longer has
-// the film, or accepting it would merge an import kept apart: it is
-// searched for instead, and the search's own matching reviews it.
+// the film, sent it without a title, or accepting it would merge an
+// import kept apart: it is searched for instead, and the search's own
+// matching reviews it.
 func (m *Matcher) moveBySeed(ctx context.Context, um store.UserMatch, typ, seed string) (done bool, err error) {
 	if typ == "show" {
 		return true, m.propose(ctx, um.UserID, um.MatchID, seed, 1, "auto")
@@ -102,7 +103,7 @@ func (m *Matcher) moveBySeed(ctx context.Context, um store.UserMatch, typ, seed 
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return true, nil // dealt with meanwhile
-	case errors.Is(err, provider.ErrNotFound), errors.Is(err, store.ErrWouldMerge):
+	case errors.Is(err, provider.ErrNotFound), errors.Is(err, store.ErrWouldMerge), errors.Is(err, store.ErrIncomplete):
 		return false, nil
 	}
 	return true, err

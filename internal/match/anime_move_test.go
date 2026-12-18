@@ -13,6 +13,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
+	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
 	"github.com/mechie/butaca/internal/provider/wikidata"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -268,6 +269,16 @@ func TestMoveBySeed(t *testing.T) {
 		}
 		if mt, err := s.store.Match(ctx, um.UserID, um.MatchID); err != nil || mt.Status == store.MatchAccepted {
 			t.Errorf("match %+v, %v", mt, err)
+		}
+	})
+
+	t.Run("a film AniList sends without a title is left to the search", func(t *testing.T) {
+		e := al.Entry(9402, "MOVIE", "", "", "2016-08-01")
+		s.al.Entries[9402] = &e
+		um := matchOf["7002"]
+		done, err := s.m.moveBySeed(ctx, um, "movie", "9402")
+		if err != nil || done {
+			t.Errorf("done %v, %v; want false, nil", done, err)
 		}
 	})
 

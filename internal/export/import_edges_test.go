@@ -85,10 +85,17 @@ func TestReadSize(t *testing.T) {
 
 func TestReadRowNotObject(t *testing.T) {
 	t.Parallel()
-	_, err := Read([]byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": [{}, null]}}`))
-	var ie *Error
-	if !errors.As(err, &ie) || ie.Code != CodeNotExport || ie.Detail != "tags row 2 is not an object" {
-		t.Errorf("%v", err)
+	ie := refusal(t, []byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": [{"id": 1, "name": "cozy"}, null]}}`), nil)
+	if ie.Code != CodeNotExport || ie.Detail != "tags row 2 is not an object" {
+		t.Errorf("%+v", ie)
+	}
+	// A table is a list of rows; null is none.
+	ie = refusal(t, []byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": {"id": 1}}}`), nil)
+	if ie.Code != CodeNotExport || ie.Detail != "tags is not a list of rows" {
+		t.Errorf("an object: %+v", ie)
+	}
+	if _, err := Read([]byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": null}}`)); err != nil {
+		t.Errorf("null: %v", err)
 	}
 }
 
@@ -138,7 +145,9 @@ func TestReadZipBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(data.Tables["tags"][0]["name"].(string)); got != fill {
+	var got int
+	data.each("tags", func(_ int, r map[string]any) error { got = len(r["name"].(string)); return nil })
+	if got != fill {
 		t.Errorf("read %d bytes of %d", got, fill)
 	}
 	if code := readCode(zipOf(t, manifest, map[string]string{"tags.csv": "name\n" + strings.Repeat("x", fill+1)})); code != CodeTooLarge {
@@ -173,9 +182,10 @@ func TestReadZipFiles(t *testing.T) {
 		"a manifest not JSON":   {`{"format": `, map[string]string{"tags.csv": "name\ncozy\n"}},
 		"no header row":         {manifest, map[string]string{"tags.csv": ""}},
 		"an unterminated quote": {manifest, map[string]string{"tags.csv": "name\n\"cozy\n"}},
+		"too many columns":      {manifest, map[string]string{"tags.csv": strings.Repeat("c,", maxColumns) + "c\n"}},
 	} {
-		if code := readCode(zipOf(t, c.manifest, c.files)); code != CodeNotExport {
-			t.Errorf("%s: %q", name, code)
+		if ie := refusal(t, zipOf(t, c.manifest, c.files), nil); ie.Code != CodeNotExport {
+			t.Errorf("%s: %+v", name, ie)
 		}
 	}
 }
@@ -398,7 +408,7 @@ func TestImportSeriesFirstKey(t *testing.T) {
 // refuses, is named by its table and number.
 func TestDataEach(t *testing.T) {
 	t.Parallel()
-	d := &Data{raw: map[string][]json.RawMessage{"tags": {json.RawMessage(`{"id": 1}`), json.RawMessage(`{"id":`)}}}
+	d := &Data{json: map[string]json.RawMessage{"tags": json.RawMessage(`[{"id": 1}, {"id": }]`)}}
 	err := d.each("tags", func(int, map[string]any) error { return nil })
 	var ie *Error
 	if !errors.As(err, &ie) || ie.Code != CodeNotExport || !strings.HasPrefix(ie.Detail, "tags row 2: ") {
@@ -522,5 +532,71 @@ func TestCustomGenresOnlyOnCustomWorks(t *testing.T) {
 	}
 	if kept != 0 {
 		t.Errorf("%d provider works came in with custom genres", kept)
+	}
+}
+
+// A provider work merged into a later one but not trashed (a hand edit)
+// is no live work: it isn't the server's, and isn't taken for it.
+func TestImportMergedNotTrashed(t *testing.T) {
+	t.Parallel()
+	edit := func(d map[string]any) { rowWithID(d, "works", 8)["deleted_at"] = nil }
+	t.Run("another server", func(t *testing.T) {
+		t.Parallel()
+		src, ids := importSource(t)
+		dst := dbtest.Migrated(t)
+		rep := importBytes(t, dst, newUser(t, dst, "alex@example.com"), editExport(t, exportBytes(t, src, 1, false), edit), ids)
+		var live, self int
+		dst.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE title = 'Cover Movie' AND merged_into IS NULL),
+			count(*) FILTER (WHERE merged_into = id) FROM works`).Scan(&live, &self)
+		if rep.WorksReused != 0 || live != 1 || self != 0 {
+			t.Errorf("reused %d, Cover Movie live %d, merged into themselves %d", rep.WorksReused, live, self)
+		}
+	})
+	t.Run("the same server", func(t *testing.T) {
+		t.Parallel()
+		d, ids := importSource(t)
+		importBytes(t, d, newUser(t, d, "copy@example.com"), editExport(t, exportBytes(t, d, 1, false), edit), ids)
+		var merged sql.NullInt64
+		d.QueryRowContext(t.Context(), `SELECT merged_into FROM works WHERE id = 18`).Scan(&merged)
+		if merged.Valid {
+			t.Errorf("the server's Cover Movie merged into %d", merged.Int64)
+		}
+	})
+}
+
+// A CSV export's rows are read as they're imported: a row the server
+// refuses is named by its number, and a header may be as wide as
+// maxColumns.
+func TestImportCSVRows(t *testing.T) {
+	t.Parallel()
+	manifest := `{"format": "butaca-export", "version": 1, "schema_version": 1, "tables": [{"name": "tags", "file": "tags.csv"}]}`
+	_, ids := importSource(t)
+	ie := refusal(t, zipOf(t, manifest, map[string]string{"tags.csv": "id,user_id,name\n1,1,cozy\nx,1,rainy\n"}), ids)
+	if ie.Code != CodeInvalid || ie.Table != "tags" || ie.Row != 2 {
+		t.Errorf("%+v", ie)
+	}
+	wide := strings.TrimSuffix(strings.Repeat("c,", maxColumns), ",") + "\n"
+	if _, err := Read(zipOf(t, manifest, map[string]string{"tags.csv": wide})); err != nil {
+		t.Errorf("%d columns: %v", maxColumns, err)
+	}
+}
+
+// A recommendation's empty text comes in as none, as the app stores it,
+// so it names no recommender.
+func TestImportEmptyRecommender(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	file := editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+		rowWithID(d, "recommendations", 70)["free_text"] = ""
+	})
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), file, ids)
+	var empty, none int
+	if err := dst.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE free_text = ''), count(*) FILTER (WHERE free_text IS NULL)
+		FROM recommendations`).Scan(&empty, &none); err != nil {
+		t.Fatal(err)
+	}
+	if empty != 0 || none == 0 {
+		t.Errorf("%d recommendations with empty text, %d with none", empty, none)
 	}
 }

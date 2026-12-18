@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -65,9 +66,9 @@ type Edge struct {
 // Titles returns the entry's title (English, else romaji) and its
 // original title.
 func (e Entry) Titles() (title, original string) {
-	title, original = e.English, e.Romaji
+	title, original = strings.TrimSpace(e.English), strings.TrimSpace(e.Romaji)
 	if title == "" {
-		title, original = e.Romaji, e.Native
+		title, original = original, strings.TrimSpace(e.Native)
 	}
 	if original == title {
 		original = ""

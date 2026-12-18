@@ -58,7 +58,7 @@ INSERT INTO collection_works (collection_id, work_id, position) VALUES (90, 13, 
 INSERT INTO saved_views (id, user_id, name, query) VALUES (95, 1, 'Games', 'type=game'), (96, 2, 'Robin view', 'type=book');
 `
 
-func testDB(t *testing.T) (*sql.DB, string) {
+func testDB(t testing.TB) (*sql.DB, string) {
 	t.Helper()
 	d, path := dbtest.MigratedFile(t)
 	if _, err := d.ExecContext(t.Context(), seed); err != nil {
@@ -311,25 +311,37 @@ func TestReadOnly(t *testing.T) {
 func TestEveryTableDecided(t *testing.T) {
 	t.Parallel()
 	d, _ := testDB(t)
+	exported := map[string]bool{}
+	for _, tb := range tables {
+		exported[tb.name] = true
+	}
+	for _, name := range schemaTables(t, d) {
+		if exported[name] == internal[name] {
+			t.Errorf("table %s: list it in tables or internal", name)
+		}
+	}
+}
+
+// schemaTables are the database's tables, SQLite's own left out.
+func schemaTables(t *testing.T, d *sql.DB) []string {
+	t.Helper()
 	rows, err := d.QueryContext(t.Context(), `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	exported := map[string]bool{}
-	for _, tb := range tables {
-		exported[tb.name] = true
-	}
+	var names []string
 	for rows.Next() {
 		var name string
-		rows.Scan(&name)
-		if exported[name] == internal[name] {
-			t.Errorf("table %s: list it in tables or internal", name)
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
 		}
+		names = append(names, name)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	return names
 }
 
 func TestNeedsMigrating(t *testing.T) {

@@ -41,7 +41,8 @@ var genericSeason = regexp.MustCompile(`^(?i:season|series|part) [0-9]+$`)
 // anime and not moved yet (nor kept on TMDB, nor being moved), gives
 // each user with an entry for one a pending match row marked from_tmdb,
 // and returns them. A user's row from an import that was accepted onto
-// the TMDB work is reopened, keeping what the lists said.
+// the TMDB work is reopened, keeping what the lists said, and so is one
+// a Fix match decided whose entry is back on the work (its Undo).
 func (s *Shared) QueueAnimeMoves(ctx context.Context, limit int) ([]AnimeMove, error) {
 	var moves []AnimeMove
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -56,7 +57,11 @@ func (s *Shared) QueueAnimeMoves(ctx context.Context, limit int) ([]AnimeMove, e
 			WHERE w.type IN ('show', 'movie') AND w.parent_id IS NULL AND w.deleted_at IS NULL AND w.is_custom = 0
 			AND w.external_ids ->> '$.tmdb' IS NOT NULL AND `+tmdbAnimeSQL+`
 			AND EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = w.id AND e.deleted_at IS NULL)
-			AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.hints ->> '$.from_tmdb' = 1)
+			AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.hints ->> '$.from_tmdb' = 1
+				-- Not a row a Fix match decided onto another work: it settles
+				-- nothing for those still on this one (its user's entry back
+				-- after Undo is reopened).
+				AND NOT (m.status = 'accepted' AND coalesce(m.into_work_id, m.work_id) <> w.id))
 			ORDER BY w.id LIMIT ?`, limit)
 		if err != nil {
 			return err

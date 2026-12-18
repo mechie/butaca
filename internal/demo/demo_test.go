@@ -339,6 +339,7 @@ var features = []struct{ name, query string }{
 	{"review candidates the demo site can pick (real Open Library and AniList IDs)", `SELECT count(*) = 2 FROM matches m,
 		json_each(m.candidates) c WHERE m.status = 'review' AND c.value ->> '$.id' IN ('OL28570037W', '3990')`},
 	{"an anime match with its seasons proposed", `SELECT count(*) FROM matches WHERE proposal ->> '$.chain' IS NOT NULL`},
+	{"an anime match whose walk left a note", `SELECT count(*) FROM matches WHERE status = 'review' AND proposal ->> '$.error' IS NOT NULL`},
 	{"an anime TMDB work to move to AniList", `SELECT count(*) FROM matches WHERE status = 'review' AND hints ->> '$.from_tmdb' = 1`},
 	{"an entry merged into another", `SELECT count(*) FROM library_entries WHERE merged_into IS NOT NULL`},
 	{"a finished show with a new season out (the inbox)", `SELECT count(*) FROM v_library l JOIN works s ON s.parent_id = l.work_id

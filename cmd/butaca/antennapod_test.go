@@ -79,13 +79,22 @@ func TestImportAntennaPodCmd(t *testing.T) {
 		!strings.Contains(out, "never listened to (skipped): Quiet Feed") || strings.Contains(out, "snapshot") {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
+	// Neither the dry run nor a rollback for a login not seen yet makes
+	// its user.
+	if code, out, errOut := runCmd(t, "import", "antennapod", "-rollback", "-login", "robin@example.com"); code == 0 ||
+		!strings.Contains(errOut, "no user with that login") || strings.Contains(out, "snapshot") {
+		t.Errorf("rollback for an unknown login: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, _ := runCmd(t, "sql", "-json", "SELECT count(*) AS users FROM users"); code != 0 || !strings.Contains(out, `"users": 0}`) {
+		t.Fatalf("users after a dry run: %s", out)
+	}
 	code, out, errOut = runCmd(t, "import", "antennapod", "-login", "alex@example.com", backup)
-	if code != 0 || !strings.Contains(out, "snapshot") || !strings.Contains(out, "1 new entries, 1 new passes, 0 passes with empty dates filled, 2 new years") {
+	if code != 0 || !strings.Contains(out, "snapshot") || !strings.Contains(out, "1 new entries, 1 new passes, 0 passes with empty dates filled, 2 new years (marked +)") {
 		t.Fatalf("import: %d\n%s\n%s", code, out, errOut)
 	}
 	clearSnapshots()
 	code, out, errOut = runCmd(t, "import", "antennapod", "-login", "alex@example.com", backup)
-	if code != 0 || !strings.Contains(out, "0 new entries, 0 new passes, 0 passes with empty dates filled, 0 new years") || !strings.Contains(out, "imported") {
+	if code != 0 || !strings.Contains(out, "0 new entries, 0 new passes, 0 passes with empty dates filled, 0 new years (marked +)") || !strings.Contains(out, "imported") {
 		t.Fatalf("again: %d\n%s\n%s", code, out, errOut)
 	}
 	code, out, _ = runCmd(t, "sql", "SELECT started, status, ongoing FROM passes")
@@ -94,7 +103,7 @@ func TestImportAntennaPodCmd(t *testing.T) {
 	}
 	clearSnapshots()
 	code, out, _ = runCmd(t, "import", "antennapod", "-rollback", "-login", "alex@example.com")
-	if code != 0 || !strings.Contains(out, "moved 1 imported entries") {
+	if code != 0 || !strings.Contains(out, "moved 1 imported entries") || strings.Contains(out, "kept") {
 		t.Errorf("rollback: %d %s", code, out)
 	}
 	// The backup itself was only read.

@@ -104,12 +104,20 @@ func (s *Store) history(ctx context.Context, userID, entryID, from, to int64, li
 	if err != nil {
 		return nil, err
 	}
+	// Recommenders in the Trash named again since: undoing their
+	// removal is refused.
+	again, err := queryList(ctx, s.q(ctx), scanOne[int64],
+		`SELECT r.id FROM recommendations r WHERE r.entry_id = ? AND r.deleted_at IS NOT NULL AND `+namedAgain, entryID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Change, len(rows))
 	now := map[string]map[string]json.RawMessage{} // each row as its newest change left it
 	for i, l := range rows {
 		c := l.Change
 		c.inRange = c.Undoable
-		c.Superseded = superseded(now, l.Table, l.Op, l.row, l.before, l.after)
+		c.Superseded = superseded(now, l.Table, l.Op, l.row, l.before, l.after) ||
+			l.Table == "recommendations" && l.Op == "delete" && slices.Contains(again, l.row)
 		if c.Op == "update" {
 			moves, err := s.moves(ctx, userID, l.before, l.after)
 			if err != nil {

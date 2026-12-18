@@ -90,6 +90,9 @@ func (r *Refresher) syncSeries(ctx context.Context, payload json.RawMessage) err
 		return err
 	}
 	res, err := r.Shared.ApplySeries(ctx, j.Source, j.ID, sr)
+	if errors.Is(err, store.ErrIncomplete) {
+		return jobs.Permanent(err) // sent with no name: read again at its next sync
+	}
 	if err != nil {
 		return err
 	}

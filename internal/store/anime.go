@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -50,26 +51,31 @@ type AnimeChain struct {
 	Snapshot json.RawMessage // stored as the show's metadata
 }
 
-// AnimeChainFrom turns a walked chain with seasons into what the store
-// keeps: seasons titled and numbered in order, the root naming the show,
-// the films, and the walk itself as the show's snapshot.
+// AnimeChainFrom turns a walked chain into what the store keeps: seasons
+// titled and numbered in order, the root naming the show, the films with
+// a title, and the walk itself as the show's snapshot. A chain without
+// seasons, or whose root has no title, is ErrIncomplete.
 func AnimeChainFrom(ch *anilist.Chain) (AnimeChain, error) {
 	if len(ch.Seasons) == 0 {
-		return AnimeChain{}, errors.New("anime chain without seasons")
+		return AnimeChain{}, fmt.Errorf("%w: anime chain without seasons", ErrIncomplete)
 	}
-	snapshot, err := json.Marshal(ch)
-	if err != nil {
+	ac := AnimeChain{Open: ch.Open, Root: chainEntry(ch.Seasons[0])}
+	if ac.Root.Title == "" {
+		return AnimeChain{}, fmt.Errorf("%w: anime chain whose first season has no title", ErrIncomplete)
+	}
+	var err error
+	if ac.Snapshot, err = json.Marshal(ch); err != nil {
 		return AnimeChain{}, err
 	}
-	ac := AnimeChain{Open: ch.Open, Snapshot: snapshot}
 	for i, e := range ch.Seasons {
 		ce := chainEntry(e)
 		ce.Title = ch.SeasonTitle(i)
 		ac.Seasons = append(ac.Seasons, ce)
 	}
-	ac.Root = chainEntry(ch.Seasons[0])
 	for _, e := range ch.Films {
-		ac.Films = append(ac.Films, chainEntry(e))
+		if f := chainEntry(e); f.Title != "" {
+			ac.Films = append(ac.Films, f)
+		}
 	}
 	return ac, nil
 }

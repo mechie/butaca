@@ -14,6 +14,7 @@ import (
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
 	"github.com/mechie/butaca/internal/provider"
+	"github.com/mechie/butaca/internal/provider/anilist"
 	al "github.com/mechie/butaca/internal/provider/anilist/anilisttest"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/store/storetest"
@@ -107,6 +108,29 @@ func TestReviewAnimeShow(t *testing.T) {
 		t.Errorf("stale seasons: %d", w.Code)
 	} else {
 		contains(t, "stale", w.Body.String(), "changed meanwhile")
+	}
+	// A proposal saved before the walk noted an untitled first season
+	// shows the note, and its seasons can't be accepted.
+	var ch anilist.Chain
+	if err := json.Unmarshal(mt.Proposal.Chain, &ch); err != nil {
+		t.Fatal(err)
+	}
+	ch.Seasons[0].English, ch.Seasons[0].Romaji, ch.Seasons[0].Native = " ", "", ""
+	untitled := *mt.Proposal
+	if untitled.Chain, err = json.Marshal(ch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetAnimeWalk(ctx, u.ID, lr, untitled); err != nil {
+		t.Fatal(err)
+	}
+	page = alexC.get(lrPath)
+	contains(t, "untitled", page, "AniList has no title for the picked entry")
+	lacks(t, "untitled", page, `action="`+lrPath+`/seasons"`)
+	if w := alexC.req(http.MethodPost, lrPath+"/seasons", accept); w.Code != http.StatusConflict {
+		t.Errorf("untitled seasons: %d", w.Code)
+	}
+	if _, err := st.SetAnimeWalk(ctx, u.ID, lr, *mt.Proposal); err != nil {
+		t.Fatal(err)
 	}
 
 	// Sky Garden has no seasons to map: the pick moves on, and the walk

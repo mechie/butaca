@@ -88,7 +88,7 @@ const (
 	reviewAnime = `SELECT id, json_extract(proposal, '$.seed') AS seed,
 		json_extract(proposal, '$.seasons[0].work_id') AS s1, json_extract(proposal, '$.seasons[0].anilist') AS anilist1,
 		json_extract(proposal, '$.seasons[1].work_id') AS s2, json_extract(proposal, '$.seasons[1].anilist') AS anilist2
-		FROM matches WHERE user_id = ?1 AND status = 'review' AND proposal IS NOT NULL ORDER BY id LIMIT 1`
+		FROM matches WHERE user_id = ?1 AND status = 'review' AND proposal ->> '$.chain' IS NOT NULL ORDER BY id LIMIT 1`
 	grant        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NOT NULL ORDER BY id LIMIT 1`
 	token        = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND client_id IS NULL ORDER BY id LIMIT 1`
 	writeGrant   = `SELECT id FROM oauth_grants WHERE user_id = ?1 AND scope LIKE '%library:write%' ORDER BY id LIMIT 1`

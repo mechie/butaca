@@ -1,9 +1,11 @@
 package store
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/mechie/butaca/internal/antennapod"
 )
@@ -166,7 +168,7 @@ func TestImportAntennaPod(t *testing.T) {
 
 	// Rollback: the new entries go to the Trash; the rows added to the
 	// user's own entries are trashed; their own pass stays.
-	entries, rows, err := s.RollbackAntennaPod(ctx, u)
+	entries, rows, _, err := s.RollbackAntennaPod(ctx, u)
 	check(t, err)
 	if entries != 4 || rows != 6 { // Harbor Talk's pass and 3 years, Night Signals' 2 years
 		t.Errorf("rolled back %d entries, %d rows", entries, rows)
@@ -214,6 +216,18 @@ func TestNormFeedURL(t *testing.T) {
 		"https://":                             "",
 		"":                                     "",
 		"http://[::1":                          "",
+		"https://Feeds.Example.com.:443/a%2fb": "feeds.example.com/a%2Fb",
+		"http://example.com:80/feed?x=%c3%a9":  "example.com/feed?x=%C3%A9",
+		"https://u:p@example.com/feed":         "example.com/feed",
+		"https://example.com:8443/feed":        "example.com:8443/feed",
+		"https://example.com:80/feed":          "example.com:80/feed",
+		"http://example.com:443/feed":          "example.com:443/feed",
+		"https://Example.com.:8443/feed":       "example.com:8443/feed",
+		"https://example.com:/feed":            "example.com/feed",
+		"https://[2001:DB8::1]:443/feed":       "[2001:db8::1]/feed",
+		"https://[2001:db8::1]:8443/feed":      "[2001:db8::1]:8443/feed",
+		"https://:443/feed":                    "",
+		"http://./feed":                        "",
 	} {
 		if got := normFeedURL(in); got != want {
 			t.Errorf("normFeedURL(%q) = %q, want %q", in, got, want)
@@ -256,5 +270,375 @@ func TestImportAntennaPodFinds(t *testing.T) {
 		"Another Name": "feed URL", "Other Name": "feed URL", "original  NAME": "title", "Unrelated": "new",
 	}; !maps.Equal(found, want) {
 		t.Errorf("found %v, want %v", found, want)
+	}
+}
+
+// A backup can hold thousands of feeds (every one ever previewed):
+// imported twice, the second run finds each one and adds nothing.
+func TestImportAntennaPodMany(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	var feeds []antennapod.Feed
+	for i := range 500 {
+		f := antennapod.Feed{URL: fmt.Sprintf("https://feeds.example.com/%d.rss", i), Title: fmt.Sprintf("Show %d", i), Episodes: 10, Played: 3}
+		for y := range 5 {
+			f.Listens = append(f.Listens, time.Date(2020+y, 3, 1, 0, 0, 0, 0, time.UTC))
+		}
+		feeds = append(feeds, f)
+	}
+	plan := antennapod.Assemble(feeds, time.UTC)
+	first := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	again := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if first.NewEntries != 500 || first.NewYears != 2500 || again.NewEntries+again.NewPasses+again.NewYears != 0 ||
+		again.Podcasts[0].Found != "imported" {
+		t.Errorf("first %d entries, %d years; again %+v", first.NewEntries, first.NewYears, again.Podcasts[0])
+	}
+}
+
+// An earlier import's activity rows are found by the podcast's own ref,
+// not by its start: a feed URL with a "#" in it began another's, and
+// that other podcast went onto the first one's entry.
+func TestImportAntennaPodFragment(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	byHand := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Harbor Talk"}))
+	must[int64](t)(s.AddPass(ctx, u, byHand, PassInput{Status: "paused", Started: "2023"}))
+	first := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a?p#b", "paused", false, "2024-01-01", "", 2024)}}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, first, false)); rep.Podcasts[0].Found != "title" {
+		t.Fatalf("first %+v", rep.Podcasts[0])
+	}
+	other := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Other Show", "https://feeds.example.com/a?p", "paused", false, "2024-01-01", "", 2024)}}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, other, false)); rep.Podcasts[0].Found != "new" {
+		t.Errorf("other %+v", rep.Podcasts[0])
+	}
+}
+
+// A podcast found by its title is found however its accents are
+// written: one feed writes "é" as an "e" and a mark.
+func TestImportAntennaPodComposedTitle(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Café Talk"}))
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("CAFE\u0301 talk", "https://feeds.example.com/cafe.rss", "paused", false, "2024-01-01", "", 2024)}}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false)); rep.Podcasts[0].Found != "title" || rep.NewEntries != 0 {
+		t.Errorf("%+v", rep)
+	}
+}
+
+// The command line imports for a login: a dry run leaves no user behind
+// for a login not seen yet, and an import keeps the name a user chose.
+func TestImportAntennaPodLogin(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	plan := antennapod.Assemble([]antennapod.Feed{{URL: "https://feeds.example.com/a.rss", Title: "Harbor Talk", Episodes: 2, Played: 1,
+		Listens: []time.Time{time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)}}}, time.UTC)
+	sh := shared(s)
+	rep := must[AntennaPodReport](t)(sh.ImportAntennaPodLogin(ctx, "robin@example.com", plan, true))
+	if rep.NewEntries != 1 {
+		t.Errorf("dry run: %+v", rep)
+	}
+	var users, works int
+	if err := s.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM works)`).Scan(&users, &works); err != nil ||
+		users != 0 || works != 0 {
+		t.Fatalf("after a dry run: %d users, %d works, %v", users, works, err)
+	}
+
+	u := must[User](t)(sh.EnsureUser(ctx, "alex@example.com", "Alex Doe"))
+	if rep = must[AntennaPodReport](t)(sh.ImportAntennaPodLogin(ctx, "alex@example.com", plan, true)); rep.NewEntries != 1 {
+		t.Errorf("dry run for a known login: %+v", rep)
+	}
+	rep = must[AntennaPodReport](t)(sh.ImportAntennaPodLogin(ctx, "alex@example.com", plan, false))
+	var kept string
+	if err := s.DB.QueryRowContext(ctx, `SELECT display_name FROM users WHERE id = ?`, u.ID).Scan(&kept); err != nil ||
+		kept != "Alex Doe" || rep.NewEntries != 1 {
+		t.Errorf("import: %+v; name %q %v", rep, kept, err)
+	}
+	rep = must[AntennaPodReport](t)(sh.ImportAntennaPodLogin(ctx, "sam@example.com", plan, false))
+	var name string
+	if err := s.DB.QueryRowContext(ctx, `SELECT display_name FROM users WHERE auth_subject = 'sam@example.com'`).Scan(&name); err != nil ||
+		name != "sam" || rep.NewEntries != 1 {
+		t.Errorf("new login: %q %v %+v", name, err, rep)
+	}
+}
+
+// A feed with no title, or only an email address, is named for its
+// host, and another private feed on that host gets the same name: they
+// are two podcasts all the same.
+func TestImportAntennaPodHostTitles(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	listens := []time.Time{time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)}
+	plan := antennapod.Assemble([]antennapod.Feed{
+		{URL: "https://private.example.com/rss/1?auth=a", Title: "alex@example.com", Listens: listens},
+		{URL: "https://private.example.com/rss/2?auth=b", Title: "", Listens: listens},
+	}, time.UTC)
+	if !plan.Podcasts[0].TitleFromHost || !plan.Podcasts[1].TitleFromHost {
+		t.Fatalf("%+v", plan.Podcasts)
+	}
+	// One the user added by hand is named like the host too.
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "private.example.com"}))
+	// One import, then another: the first one's entry is named for the
+	// host by then.
+	first := antennapod.Plan{Podcasts: plan.Podcasts[:1]}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, first, false)); rep.NewEntries != 1 {
+		t.Fatalf("first %+v", rep)
+	}
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if rep.NewEntries != 1 || rep.Podcasts[0].Found != "imported" || rep.Podcasts[1].Found != "new" {
+		t.Errorf("%+v", rep)
+	}
+	// A title made up from the host is a poor one to search by: the
+	// match goes to review.
+	var sure int
+	check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM works WHERE created_by = ? AND metadata ->> '$.antennapod' IS NOT NULL
+		AND coalesce(metadata ->> '$.antennapod.uncertain', 0) = 0`, u).Scan(&sure))
+	if sure != 0 {
+		t.Errorf("%d host-named works sure of their title", sure)
+	}
+}
+
+// A feed found by its URL under another spelling of it (http, "www.")
+// adds no second row for a year the earlier import already counted.
+func TestImportAntennaPodMovedFeed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	first := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "http://www.feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024)}}
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, first, false))
+	moved := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024, 2025)}}
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, moved, false))
+	if r := rep.Podcasts[0]; r.Found != "imported" || r.Pass != "same" || !slices.Equal(r.NewYears, []int{2025}) || rep.NewEntries != 0 {
+		t.Errorf("%+v", rep)
+	}
+}
+
+// A rollback keeps an entry the import made once the user has logged a
+// pass of their own on it: only the import's rows go.
+func TestRollbackAntennaPodKeepsOwn(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024),
+		podcast("Night Signals", "https://feeds.example.com/b.rss", "paused", false, "2024-01-01", "", 2024)}}
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	rows := must[[]Row](t)(s.Library(ctx, u, Filter{Sort: "title"}))
+	if len(rows) != 2 {
+		t.Fatalf("%v", rowTitles(rows))
+	}
+	harbor := rows[0].EntryID
+	must[int64](t)(s.AddPass(ctx, u, harbor, PassInput{Status: "done", Started: "2026"}))
+	entries, n, kept, err := s.RollbackAntennaPod(ctx, u)
+	check(t, err)
+	if entries != 1 || n != 2 || kept != 1 { // Night Signals; Harbor Talk's imported pass and year
+		t.Errorf("rolled back %d entries, %d rows; kept %d", entries, n, kept)
+	}
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); !slices.Equal(got, []string{"Harbor Talk"}) {
+		t.Errorf("after rollback %v", got)
+	}
+	if ps := must[[]Pass](t)(s.Passes(ctx, u, harbor)); len(ps) != 1 || ps[0].Started != "2026" {
+		t.Errorf("passes after rollback %+v", ps)
+	}
+}
+
+// A feed found by its title, then imported under another spelling of
+// its URL and a new title, is found by its earlier import's ref: no
+// second entry, its year not counted twice.
+func TestImportAntennaPodRespelledRenamed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	plan := func(url, title string, years ...int) antennapod.Plan {
+		return antennapod.Plan{Podcasts: []antennapod.Podcast{podcast(title, url, "paused", false, "2024-01-01", "", years...)}}
+	}
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Harbor Talk"}))
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan("https://feeds.example.com/a.rss", "Harbor Talk", 2024), false)); rep.Podcasts[0].Found != "title" {
+		t.Fatalf("first %+v", rep)
+	}
+	later := plan("http://www.feeds.example.com/a.rss", "Harbor Talk: Season Two", 2024, 2025)
+	for _, want := range []int{1, 0} {
+		rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, later, false))
+		if r := rep.Podcasts[0]; rep.NewEntries != 0 || r.Found != "imported" || rep.NewYears != want {
+			t.Errorf("want %d new years: %+v", want, rep)
+		}
+	}
+}
+
+// A feed told apart from another only by its fragment is another
+// podcast to the earlier import's refs, however its URL is spelled.
+func TestImportAntennaPodRespelledFragment(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Harbor Talk"}))
+	first := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a#one", "paused", false, "2024-01-01", "", 2024)}}
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, first, false))
+	for _, c := range []struct{ url, found string }{{"http://www.feeds.example.com/a#one", "imported"}, {"http://www.feeds.example.com/a#two", "new"},
+		{"http://www.feeds.example.com/b#one", "new"}, {"https://feeds.example.com/a", "new"}} {
+		p := antennapod.Plan{Podcasts: []antennapod.Podcast{podcast("Other Show", c.url, "paused", false, "2024-01-01", "", 2024)}}
+		if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, p, true)); rep.Podcasts[0].Found != c.found {
+			t.Errorf("%s: %+v", c.url, rep.Podcasts[0])
+		}
+	}
+}
+
+// Feeds with no host to their URL (a local file), even with one
+// fragment, aren't one feed to the refs: each is its own podcast.
+func TestImportAntennaPodHostlessFeeds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Harbor Talk"}))
+	first := antennapod.Plan{Podcasts: []antennapod.Podcast{podcast("Harbor Talk", "file:///feeds/a.xml#one", "paused", false, "2024-01-01", "", 2024)}}
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, first, false))
+	other := antennapod.Plan{Podcasts: []antennapod.Podcast{podcast("Other Show", "file:///feeds/b.xml#one", "paused", false, "2024-01-01", "", 2024)}}
+	if rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, other, true)); rep.Podcasts[0].Found != "new" {
+		t.Errorf("%+v", rep.Podcasts[0])
+	}
+}
+
+// Two spellings of one feed in one backup: the second is found by the
+// first's entry and takes its pass as it is, with dates of its own left
+// out, this run and the next.
+func TestImportAntennaPodTwoSpellingsOneBackup(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "http://feeds.example.com/a", "paused", false, "2022-01-01", "", 2022),
+		podcast("Harbor Talk", "https://feeds.example.com/a", "done", false, "2023-01-01", "2024-06-01", 2024)}}
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if r := rep.Podcasts[1]; rep.NewEntries != 1 || rep.Filled != 0 || r.Pass != "same" {
+		t.Errorf("%+v", rep)
+	}
+	// Nor on the next run, with the pass marked done meanwhile.
+	var pass int64
+	check(t, s.DB.QueryRowContext(ctx, `SELECT id FROM passes`).Scan(&pass))
+	check(t, s.UpdatePass(ctx, u, pass, PassInput{Status: "done", Started: "2022-01-01"}))
+	rep = must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	var finished string
+	check(t, s.DB.QueryRowContext(ctx, `SELECT coalesce(finished, '') FROM passes WHERE id = ?`, pass).Scan(&finished))
+	if r := rep.Podcasts[1]; rep.Filled != 0 || r.Pass != "same" || finished != "" {
+		t.Errorf("again: %+v, finished %q", rep, finished)
+	}
+}
+
+// Two spellings of one feed in one backup, under two titles, one found by
+// title on an entry without a feed URL: the other spelling is found by
+// the first's ref, as it would be on a later run, not made a second entry.
+func TestImportAntennaPodTwoSpellingsByTitle(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "podcast", Title: "Harbor Talk"}))
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "http://feeds.example.com/a", "paused", false, "2022-01-01", "", 2022),
+		podcast("Harbor Talk Extra", "https://feeds.example.com/a", "paused", false, "2022-01-01", "", 2022)}}
+	for _, want := range []int{1, 0} {
+		rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+		var live int
+		check(t, s.DB.QueryRowContext(ctx, `SELECT count(*) FROM library_entries WHERE deleted_at IS NULL`).Scan(&live))
+		if rep.NewEntries != 0 || rep.NewYears != want || live != 1 {
+			t.Errorf("want %d new years: %+v, %d entries live", want, rep, live)
+		}
+	}
+}
+
+// A podcast new to the library on a provider work is found, for the
+// rest of the run, by the provider's title as the next run finds it, not
+// by the backup's: another feed of the backup's title, adding nothing
+// there, isn't put on it only to be made a second entry next time.
+func TestImportAntennaPodCatalogTitle(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO works (type, title, external_ids) VALUES ('podcast', 'Harbor Talk (Official)',
+		'{"podcastindex": 5001, "feed_url": "https://feeds.example.com/a.rss"}')`)
+	check(t, err)
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024),
+		podcast("Harbor Talk", "https://feeds.example.com/b.rss", "paused", false, "2024-01-01", "", 2024)}}
+	first := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	again := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if first.NewEntries != 2 || again.NewEntries+again.NewPasses+again.NewYears != 0 {
+		t.Errorf("first %+v; again %+v", first, again)
+	}
+}
+
+// A podcast new to the library on a provider work is found, for the rest
+// of the run, by the work's original title too, as the next run finds
+// it.
+func TestImportAntennaPodCatalogOriginalTitle(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO works (type, title, original_title, external_ids) VALUES ('podcast', 'Harbor Talk (Official)',
+		'Harbor Talk', '{"podcastindex": 5001, "feed_url": "https://feeds.example.com/a.rss"}')`)
+	check(t, err)
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024),
+		podcast("Harbor Talk", "https://feeds.example.com/b.rss", "paused", false, "2024-01-01", "", 2024)}}
+	first := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	again := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if first.NewEntries != 1 || again.NewEntries+again.NewPasses+again.NewYears != 0 {
+		t.Errorf("first %+v; again %+v", first, again)
+	}
+}
+
+// Two provider works with one feed URL: the import takes the older.
+func TestImportAntennaPodCatalogFirst(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO works (type, title, external_ids) VALUES
+		('podcast', 'Harbor Talk', '{"podcastindex": 5001, "feed_url": "https://feeds.example.com/a.rss"}'),
+		('podcast', 'Harbor Talk (Mirror)', '{"podcastindex": 5002, "feed_url": "http://www.feeds.example.com/a.rss"}')`)
+	check(t, err)
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024)}}
+	must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if got := rowTitles(must[[]Row](t)(s.Library(ctx, u, Filter{}))); !slices.Equal(got, []string{"Harbor Talk"}) {
+		t.Errorf("library %v", got)
+	}
+}
+
+// Another feed's pass on the entry found by title isn't this feed's: the
+// entry keeps it as a pass of its own.
+func TestImportAntennaPodOtherFeedsPass(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	plan := antennapod.Plan{Podcasts: []antennapod.Podcast{
+		podcast("Harbor Talk", "https://feeds.example.com/a.rss", "paused", false, "2024-01-01", "", 2024),
+		podcast("Harbor Talk", "https://feeds.example.com/b.rss", "paused", false, "2024-01-01", "", 2025)}}
+	rep := must[AntennaPodReport](t)(s.ImportAntennaPod(ctx, u, plan, false))
+	if r := rep.Podcasts[1]; r.Found != "title" || r.Pass != "kept" || rep.NewEntries != 1 {
+		t.Errorf("%+v", rep)
 	}
 }

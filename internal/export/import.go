@@ -88,7 +88,7 @@ type importer struct {
 	idMap  map[string]map[int64]int64 // old ID → new, by table
 	reused map[string]map[int64]bool  // old IDs that became the server's own rows
 	// The server's live catalog works and shared collections by what
-	// finds them, read once (nil until the first lookup).
+	// finds them, read before any row goes in.
 	works       map[catalogKey]int64
 	collections map[catalogKey]int64
 	genres      []string // Butaca's genre IDs (nil until the first custom work's)
@@ -175,6 +175,12 @@ func importInto(ctx context.Context, d *sql.DB, userID int64, login string, data
 	}
 	im := &importer{ctx: ctx, tx: tx, user: userID, ids: ids, data: data, rep: &rep,
 		idMap: map[string]map[int64]int64{}, reused: map[string]map[int64]bool{}}
+	if err := im.loadWorks(); err != nil {
+		return rep, err
+	}
+	if err := im.loadCollections(); err != nil {
+		return rep, err
+	}
 	for _, t := range tables {
 		if err := im.table(t.name); err != nil {
 			return Report{Rows: map[string]int{}}, err
@@ -237,23 +243,33 @@ func (im *importer) table(t string) error {
 	if len(cols) == 0 {
 		return fmt.Errorf("no table %s", t)
 	}
-	var rows []row
-	exported := map[int64]bool{}
-	err = im.data.each(t, func(n int, raw map[string]any) error {
+	read := func(n int, raw map[string]any) (row, error) {
 		r := row{n: n, vals: map[string]any{}}
 		for name, v := range raw {
 			c, ok := cols[name]
 			if !ok {
-				return im.invalid(t, r.n, fmt.Errorf("no column %s on this server", name))
+				return r, im.invalid(t, r.n, fmt.Errorf("no column %s on this server", name))
 			}
 			if importOmit[t][name] {
 				continue
 			}
 			cv, err := convert(v, c)
 			if err != nil {
-				return im.invalid(t, r.n, fmt.Errorf("%s: %w", name, err))
+				return r, im.invalid(t, r.n, fmt.Errorf("%s: %w", name, err))
 			}
 			r.vals[name] = cv
+		}
+		return r, nil
+	}
+	// A first pass checks every row and notes its ID, keeping none but the
+	// user's: an export's rows as maps take many times the file's size.
+	exported := map[int64]bool{}
+	seasons := map[int]bool{} // works naming a parent, by row number
+	var users []row
+	err = im.data.each(t, func(n int, raw map[string]any) error {
+		r, err := read(n, raw)
+		if err != nil {
+			return err
 		}
 		if hasID {
 			id := r.id()
@@ -262,20 +278,19 @@ func (im *importer) table(t string) error {
 			}
 			exported[id] = true
 		}
-		rows = append(rows, r)
+		switch {
+		case t == "users":
+			users = append(users, r)
+		case t == "works" && r.vals["parent_id"] != nil:
+			seasons[n] = true
+		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	if t == "users" {
-		return im.users(rows)
-	}
-	if t == "works" {
-		// Shows before their seasons, so a season finds its show's new ID.
-		slices.SortStableFunc(rows, func(a, b row) int {
-			return boolCmp(a.vals["parent_id"] != nil, b.vals["parent_id"] != nil)
-		})
+		return im.users(users)
 	}
 	im.idMap[t] = map[int64]int64{}
 	im.reused[t] = map[int64]bool{}
@@ -284,10 +299,10 @@ func (im *importer) table(t string) error {
 		id, ref int64 // the new row, and the old row it names
 	}
 	var deferred []later
-	for _, r := range rows {
+	add := func(r row) error {
 		if t == "collection_works" {
 			if c, _ := r.ref("collection_id"); im.reused["collections"][c] {
-				continue // the server's own series keeps its own works
+				return nil // the server's own series keeps its own works
 			}
 		}
 		vals := map[string]any{}
@@ -332,7 +347,7 @@ func (im *importer) table(t string) error {
 			}
 		}
 		if skip {
-			continue
+			return nil
 		}
 		if t == "saved_views" {
 			if q, ok := vals["query"].(string); ok {
@@ -346,9 +361,33 @@ func (im *importer) table(t string) error {
 		if hasID {
 			im.idMap[t][r.id()] = newID
 		}
+		if im.reused[t][r.id()] {
+			return nil // the server's own row stays as it is
+		}
 		for _, s := range self {
 			s.id = newID
 			deferred = append(deferred, s)
+		}
+
+		return nil
+	}
+	// Shows before their seasons, so a season finds its show's new ID.
+	for _, season := range []bool{false, true} {
+		err := im.data.each(t, func(n int, raw map[string]any) error {
+			if seasons[n] != season {
+				return nil
+			}
+			r, err := read(n, raw)
+			if err != nil {
+				return err
+			}
+			return add(r)
+		})
+		if err != nil {
+			return err
+		}
+		if len(seasons) == 0 {
+			break
 		}
 	}
 	for _, s := range deferred {
@@ -385,6 +424,10 @@ func (im *importer) insert(t string, r row, vals map[string]any, hasID bool) (in
 			}
 		} else {
 			vals["custom_genres"] = nil
+		}
+	case "recommendations":
+		if vals["free_text"] == "" {
+			vals["free_text"] = nil // a recommender is a person or some text, never empty text
 		}
 	case "collections":
 		id, err := im.sharedCollection(vals)
@@ -468,7 +511,9 @@ func (im *importer) customGenres(v any) (any, error) {
 // none. A provider work the server lacks comes with its key, under which
 // the work added for it is found.
 func (im *importer) catalogWork(r row, vals map[string]any) (int64, catalogKey, error) {
-	if vals["deleted_at"] != nil || vals["merged_into"] != nil {
+	// The export's own values: a merged_into naming a later row is
+	// still unset in vals.
+	if r.vals["deleted_at"] != nil || r.vals["merged_into"] != nil {
 		return 0, catalogKey{}, nil
 	}
 	if custom, _ := vals["is_custom"].(int64); custom != 0 {
@@ -485,11 +530,6 @@ func (im *importer) catalogWork(r row, vals map[string]any) (int64, catalogKey, 
 			return 0, catalogKey{}, nil
 		}
 		return id, catalogKey{}, err
-	}
-	if im.works == nil {
-		if err := im.loadWorks(); err != nil {
-			return 0, catalogKey{}, err
-		}
 	}
 	ext, _ := vals["external_ids"].(string)
 	ids := providerIDs(ext)
@@ -564,11 +604,6 @@ func providerIDs(ext string) map[string]string {
 func (im *importer) sharedCollection(vals map[string]any) (int64, error) {
 	if vals["user_id"] != nil || vals["deleted_at"] != nil {
 		return 0, nil
-	}
-	if im.collections == nil {
-		if err := im.loadCollections(); err != nil {
-			return 0, err
-		}
 	}
 	kind, _ := vals["kind"].(string)
 	ext, _ := vals["external_ids"].(string)

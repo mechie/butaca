@@ -220,6 +220,9 @@ func TestLikelySameEntries(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `INSERT INTO matches (user_id, work_id) SELECT user_id, work_id FROM library_entries WHERE id = ?`, waiting); err != nil {
 		t.Fatal(err)
 	}
+	// Accents fold however they're written.
+	amelie := custom(u, "movie", "Am\u00e9lie", "", "")
+	amelie2 := custom(u, "movie", "Ame\u0301lie", "", "")
 	// Alike by title and by original title: one pair.
 	crossing := custom(u, "book", "La travessia", "The Crossing", "")
 	crossing2 := custom(u, "book", "La travessia", "The Crossing", "")
@@ -238,13 +241,13 @@ func TestLikelySameEntries(t *testing.T) {
 	for _, p := range got {
 		have = append(have, [2]int64{p.A.ID, p.B.ID})
 	}
-	// By title, articles aside: Glass Orchard, Night Ferry (custom first), (La) travessia.
-	want := [][2]int64{{orchard, orchard2}, {ferryHand, ferry}, {ferryHand, ferry2001}, {crossing, crossing2}}
+	// By title, articles aside: Amélie, Glass Orchard, Night Ferry (custom first), (La) travessia.
+	want := [][2]int64{{amelie, amelie2}, {orchard, orchard2}, {ferryHand, ferry}, {ferryHand, ferry2001}, {crossing, crossing2}}
 	if !slices.Equal(have, want) {
 		t.Errorf("pairs %v, want %v", have, want)
 	}
-	if len(got) == 4 && (!got[1].A.Work.IsCustom || got[1].B.Work.IsCustom || got[1].B.Work.ExternalIDs["tmdb"] == nil) {
-		t.Errorf("ferry pair %+v", got[1])
+	if len(got) == 5 && (!got[2].A.Work.IsCustom || got[2].B.Work.IsCustom || got[2].B.Work.ExternalIDs["tmdb"] == nil) {
+		t.Errorf("ferry pair %+v", got[2])
 	}
 
 	// Once the queue has decided, it's the page's again.
@@ -252,7 +255,7 @@ func TestLikelySameEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, err = s.LikelySameEntries(ctx, u, false, Window{})
-	if err != nil || len(got) != 6 {
+	if err != nil || len(got) != 7 {
 		t.Errorf("after the queue: %d pairs, %v", len(got), err)
 	}
 	theirs, _, err := s.LikelySameEntries(ctx, other, false, Window{})

@@ -3,6 +3,10 @@ package titles
 import (
 	"slices"
 	"testing"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 func TestFold(t *testing.T) {
@@ -14,6 +18,7 @@ func TestFold(t *testing.T) {
 		"L'Hivern":                  "hivern",
 		"L’Ombra del Vent":          "ombra del vent",
 		"L'":                        "l",
+		"L'!":                       "l",
 		"  A  ":                     "a",
 		"Els Dies Grisos (Edició)":  "dies grisos edicio",
 		"Lighthouse—Keeper's Diary": "lighthouse keepers diary",
@@ -28,7 +33,17 @@ func TestFold(t *testing.T) {
 		"Ştiinţă și Ąźł":            "stiinta si azl",
 		"Straße Ærø Œuvre":          "strasse aero oeuvre",
 		"Chapter IV, Part VI":       "chapter 4 part 6",
+		"Poke\u0301mon Cafe\u0301":  "pokemon cafe", // decomposed accents
 		"I, V and X":                "i v and x",
+		"Hà Nội":                    "ha noi",
+		"Ha\u0300 No\u0323\u0302i":  "ha noi", // the same, decomposed
+		"Nǐ Hǎo":                    "ni hao",
+		"Ni\u030c Ha\u030co":        "ni hao",
+		"İstanbul":                  "istanbul",
+		"λόγος\u0387μῦθος":          "λόγος μῦθος",
+		"λόγος`μῦθος":               "λόγος μῦθος",
+		"Д’Артаньян":                "дартаньян",
+		"Ōé":                        "oe",
 	} {
 		if got := Fold(in); got != want {
 			t.Errorf("Fold(%q) = %q, want %q", in, got, want)
@@ -43,6 +58,8 @@ func TestPlain(t *testing.T) {
 		"Final Fantasy VII":     "final fantasy vii",
 		"L'Hivern & Cel·la!":    "lhivern and cella",
 		"Les Misérables (2012)": "les miserables 2012",
+		"Ce\u0301l·la":          "cella", // a decomposed accent before the dot
+		"का·ख":                  "का ख",  // the dot after a mark on a letter that isn't Latin
 	} {
 		if got := Plain(in); got != want {
 			t.Errorf("Plain(%q) = %q, want %q", in, got, want)
@@ -83,6 +100,74 @@ func TestMainAndSubtitle(t *testing.T) {
 		}
 		if got := Subtitle(c.in); got != c.sub {
 			t.Errorf("Subtitle(%q) = %q, want %q", c.in, got, c.sub)
+		}
+	}
+}
+
+// An accent can come as a mark after its letter (Unicode's decomposed
+// form): after a Latin letter, the mark changes nothing that compares
+// the title. After another script's letter it stays, since folds has no
+// plain form for that letter and the mark can tell two words apart.
+func FuzzMarks(f *testing.F) {
+	f.Add("Pokémon Café", 4, '\u0301')
+	f.Add("L'Hivern", 1, '\u0300')
+	f.Add("Final Fantasy XIV", 15, '\u0303')
+	f.Add("Kim, Lee and Ortega", 3, '\u0308')
+	f.Fuzz(func(t *testing.T, s string, at int, mark rune) {
+		mark = '\u0300' + rune(uint32(mark)%0x70)
+		rs := []rune(s)
+		if at < 1 || at > len(rs) || !unicode.Is(unicode.Latin, rs[at-1]) {
+			return
+		}
+		marked := string(rs[:at]) + string(mark) + string(rs[at:])
+		if a, b := Fold(s), Fold(marked); a != b {
+			t.Fatalf("Fold %q is %q, with a mark %q", s, a, b)
+		}
+		if a, b := Plain(s), Plain(marked); a != b {
+			t.Fatalf("Plain %q is %q, with a mark %q", s, a, b)
+		}
+		if a, b := Names(s), Names(marked); !slices.Equal(a, b) {
+			t.Fatalf("Names %q are %q, with a mark %q", s, a, b)
+		}
+	})
+}
+
+// A letter with an accent folds the same whichever way Unicode writes
+// it: as one letter, or as a letter and its marks.
+func FuzzComposed(f *testing.F) {
+	for _, s := range []string{"Pokémon Café", "Hà Nội", "чайка й"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if !utf8.ValidString(s) {
+			return
+		}
+		for _, form := range []norm.Form{norm.NFD, norm.NFC} {
+			other := form.String(s)
+			if a, b := Fold(s), Fold(other); a != b {
+				t.Fatalf("Fold %q is %q, as %q %q", s, a, other, b)
+			}
+			if a, b := Plain(s), Plain(other); a != b {
+				t.Fatalf("Plain %q is %q, as %q %q", s, a, other, b)
+			}
+			if a, b := Names(s), Names(other); !slices.Equal(a, b) {
+				t.Fatalf("Names %q are %q, as %q %q", s, a, other, b)
+			}
+		}
+	})
+}
+
+func TestOtherScriptsKeepMarks(t *testing.T) {
+	t.Parallel()
+	for _, p := range [][2]string{
+		{"\u0447\u0430\u0438\u0306\u043a\u0430", "\u0447\u0430\u0438\u043a\u0430"}, // Cyrillic short i, decomposed, against i
+		{"\u304b\u3099\u3063\u3053\u3046", "\u304b\u3063\u3053\u3046"},             // a voiced kana, decomposed, against unvoiced
+		{"\u0915\u0941\u0932", "\u0915\u0932"},                                     // Devanagari with a vowel sign, against without
+		{"\u043c\u043e\u0438\u0306", "\u043c\u043e\u0438"},                         // a mark at the end of a word
+		{"\u043c\u043e\u0439", "\u043c\u043e\u0438"},                               // the same word, precomposed
+	} {
+		if Fold(p[0]) == Fold(p[1]) {
+			t.Errorf("%q folds like %q", p[0], p[1])
 		}
 	}
 }

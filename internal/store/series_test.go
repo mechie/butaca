@@ -122,6 +122,7 @@ func TestApplySeriesRefusesUnnamedOrUnkeyed(t *testing.T) {
 		"no such source": {"anilist", "77", ok},
 		"no ID":          {"hardcover", "", ok},
 		"no name":        {"hardcover", "77", named("")},
+		"a blank name":   {"hardcover", "77", named(" \t")},
 	} {
 		if _, err := shared(s).ApplySeries(ctx, c.source, c.id, c.sr); err == nil {
 			t.Errorf("%s: applied", name)
@@ -139,5 +140,21 @@ func TestIdValue(t *testing.T) {
 	}
 	if got := idValue("the-long-orbit"); got != "the-long-orbit" {
 		t.Errorf("a slug: %#v", got)
+	}
+}
+
+// A member sent without a title is left out, not the series.
+func TestApplySeriesSkipsUntitledMember(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	sr := &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+		member("501", "1", "The Long Orbit", "2019-09-10"),
+		member("502", "2", "  ", "2021-03-02"),
+		member("503", "3", "Last Orbit", ""),
+	}}
+	res := must[SeriesApplied](t)(shared(s).ApplySeries(t.Context(), "hardcover", "77", sr))
+	links := seriesLinks(t, s, res.CollectionID)
+	if len(links) != 2 || links[0].Number != "1" || links[1].Number != "3" || links[1].Position != 2 {
+		t.Errorf("%+v", links)
 	}
 }

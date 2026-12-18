@@ -168,6 +168,9 @@ func (s *server) rematch(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrSeasonMissing):
 		s.renderRematch(w, r, http.StatusConflict, "rematch.season_missing")
 		return
+	case errors.Is(err, store.ErrIncomplete):
+		s.renderRematch(w, r, http.StatusBadGateway, providerProblem(err))
+		return
 	case err != nil:
 		s.fail(w, r, err)
 		return

@@ -287,10 +287,11 @@ func TestAcceptMatchMerges(t *testing.T) {
 		t.Errorf("result %+v (shared work %d, alex's entry %d)", res, theirs.WorkID, mine.EntryID)
 	}
 	// Alex has one entry, with every pass: the import's season 1 pass on
-	// the provider's season 1, and season 5's on a season 3 after the
-	// provider's.
+	// the provider's season 1, and season 5's on the season 5 moved in,
+	// which keeps its number (for the provider's season 5 to become).
 	e := must[store.Entry](t)(s.Entry(ctx, alex, mine.EntryID))
-	if len(e.Seasons) != 4 || e.Seasons[2].ID != s5 || e.Seasons[3].Title != "Paper Moons S4" || e.Notes != "from the add page" {
+	if len(e.Seasons) != 4 || e.Seasons[2].ID != s5 || e.Seasons[2].SortIndex != 5 || e.Seasons[3].Title != "Paper Moons S6" ||
+		e.Notes != "from the add page" {
 		t.Errorf("entry %+v", e)
 	}
 	passes := entryPasses(t, s, mine.EntryID)
@@ -315,7 +316,7 @@ func TestAcceptMatchMerges(t *testing.T) {
 	// Robin's entry and seasons are untouched, but for the moved season,
 	// named after the shared show; the hints are kept.
 	if r := must[store.Entry](t)(s.Entry(ctx, robin, theirs.EntryID)); len(r.Seasons) != 4 || len(entryPasses(t, s, r.ID)) != 0 ||
-		r.Seasons[2].Title != "Paper Moons S3" {
+		r.Seasons[2].Title != "Paper Moons S5" {
 		t.Errorf("robin's entry %+v", r)
 	}
 	if m := must[store.Match](t)(s.Match(ctx, alex, pm.ID)); m.Status != store.MatchAccepted || m.IntoWorkID != theirs.WorkID ||

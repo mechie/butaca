@@ -21,20 +21,25 @@ const MaxSize = 64 << 20
 // Import reads them by the target column's type.
 type Data struct {
 	Header Header
-	Tables map[string][]map[string]any // a CSV export's rows
-	// raw are a JSON export's rows, each a JSON object, decoded one at a
-	// time as they're imported: rows as maps take about ten times the
-	// file's size.
-	raw map[string][]json.RawMessage
+	Tables map[string][]map[string]any // rows given as maps (tests)
+	// json and csv are a JSON export's tables (each a JSON array) and a
+	// CSV export's files, read a row at a time as they're imported: rows
+	// as maps take many times the file's size, and more again for a file
+	// made to.
+	json map[string]json.RawMessage
+	csv  map[string][]byte
 }
 
 // tableNames are the tables the export has.
 func (d *Data) tableNames() []string {
-	names := make([]string, 0, len(d.Tables)+len(d.raw))
+	names := make([]string, 0, len(d.Tables)+len(d.json)+len(d.csv))
 	for name := range d.Tables {
 		names = append(names, name)
 	}
-	for name := range d.raw {
+	for name := range d.json {
+		names = append(names, name)
+	}
+	for name := range d.csv {
 		names = append(names, name)
 	}
 	return names
@@ -42,16 +47,23 @@ func (d *Data) tableNames() []string {
 
 // each calls f with each of table t's rows, numbered from 1.
 func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
-	for i, b := range d.raw[t] {
-		var cols map[string]json.RawMessage
-		if err := json.Unmarshal(b, &cols); err != nil {
-			return fileError(CodeNotExport, "%s row %d: %v", t, i+1, err)
+	if b, ok := d.json[t]; ok {
+		if err := jsonRows(t, b, func(n int, row json.RawMessage) error {
+			var cols map[string]json.RawMessage
+			if err := json.Unmarshal(row, &cols); err != nil {
+				return fileError(CodeNotExport, "%s row %d: %v", t, n, err)
+			}
+			r := make(map[string]any, len(cols))
+			for k, v := range cols {
+				r[k] = v
+			}
+			return f(n, r)
+		}); err != nil {
+			return err
 		}
-		r := make(map[string]any, len(cols))
-		for k, v := range cols {
-			r[k] = v
-		}
-		if err := f(i+1, r); err != nil {
+	}
+	if b, ok := d.csv[t]; ok {
+		if err := csvRows(t, b, f); err != nil {
 			return err
 		}
 	}
@@ -61,6 +73,68 @@ func (d *Data) each(t string, f func(n int, r map[string]any) error) error {
 		}
 	}
 	return nil
+}
+
+// jsonRows calls f with each element of the JSON array b, numbered from
+// 1, refusing one that isn't an object.
+func jsonRows(t string, b json.RawMessage, f func(n int, row json.RawMessage) error) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	switch tok, err := dec.Token(); {
+	case err == nil && tok == nil:
+		return nil // null: no rows
+	case err != nil || tok != json.Delim('['):
+		return fileError(CodeNotExport, "%s is not a list of rows", t)
+	}
+	for n := 1; dec.More(); n++ {
+		var row json.RawMessage
+		if err := dec.Decode(&row); err != nil {
+			return fileError(CodeNotExport, "%s row %d: %v", t, n, err)
+		}
+		if len(row) == 0 || row[0] != '{' {
+			return fileError(CodeNotExport, "%s row %d is not an object", t, n)
+		}
+		if err := f(n, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxColumns bounds a CSV file's header: the widest table has a few
+// dozen columns, and every field of every row becomes a value.
+const maxColumns = 256
+
+// csvRows calls f with each row of the CSV file b, numbered from 1, its
+// fields by the header's names (nil for an empty one).
+func csvRows(t string, b []byte, f func(n int, r map[string]any) error) error {
+	cr := csv.NewReader(bytes.NewReader(b))
+	head, err := cr.Read()
+	if err != nil {
+		return fileError(CodeNotExport, "%s: no header row: %v", t, err)
+	}
+	if len(head) > maxColumns {
+		return fileError(CodeNotExport, "%s: %d columns", t, len(head))
+	}
+	for n := 1; ; n++ {
+		rec, err := cr.Read()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fileError(CodeNotExport, "%s: %v", t, err)
+		}
+		row := make(map[string]any, len(head))
+		for i, col := range head {
+			if rec[i] == "" {
+				row[col] = nil
+			} else {
+				row[col] = rec[i]
+			}
+		}
+		if err := f(n, row); err != nil {
+			return err
+		}
+	}
 }
 
 // Read parses an export, JSON or a CSV zip (told apart by their first
@@ -79,7 +153,7 @@ func Read(b []byte) (*Data, error) {
 func readJSON(b []byte) (*Data, error) {
 	var doc struct {
 		Header
-		Tables map[string][]json.RawMessage `json:"tables"`
+		Tables map[string]json.RawMessage `json:"tables"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if err := dec.Decode(&doc); err != nil {
@@ -95,13 +169,11 @@ func readJSON(b []byte) (*Data, error) {
 		return nil, fileError(CodeNotExport, "no tables")
 	}
 	for name, rows := range doc.Tables {
-		for i, r := range rows {
-			if r = bytes.TrimSpace(r); len(r) == 0 || r[0] != '{' {
-				return nil, fileError(CodeNotExport, "%s row %d is not an object", name, i+1)
-			}
+		if err := jsonRows(name, rows, func(int, json.RawMessage) error { return nil }); err != nil {
+			return nil, err
 		}
 	}
-	return &Data{Header: doc.Header, raw: doc.Tables}, nil
+	return &Data{Header: doc.Header, json: doc.Tables}, nil
 }
 
 func readZip(b []byte) (*Data, error) {
@@ -144,9 +216,9 @@ func readZip(b []byte) (*Data, error) {
 	if err := m.Header.check(); err != nil {
 		return nil, err
 	}
-	d := &Data{Header: m.Header, Tables: map[string][]map[string]any{}}
+	d := &Data{Header: m.Header, csv: map[string][]byte{}}
 	for _, mt := range m.Tables {
-		if _, dup := d.Tables[mt.Name]; dup || mt.Name == "" {
+		if _, dup := d.csv[mt.Name]; dup || mt.Name == "" {
 			return nil, fileError(CodeNotExport, "manifest.json: table %q twice or unnamed", mt.Name)
 		}
 		if mt.File != path.Base(mt.File) {
@@ -156,32 +228,10 @@ func readZip(b []byte) (*Data, error) {
 		if err != nil {
 			return nil, err
 		}
-		cr := csv.NewReader(bytes.NewReader(raw))
-		cr.ReuseRecord = false
-		head, err := cr.Read()
-		if err != nil {
-			return nil, fileError(CodeNotExport, "%s: no header row: %v", mt.File, err)
+		if err := csvRows(mt.Name, raw, func(int, map[string]any) error { return nil }); err != nil {
+			return nil, err
 		}
-		rows := []map[string]any{}
-		for {
-			rec, err := cr.Read()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, fileError(CodeNotExport, "%s: %v", mt.File, err)
-			}
-			row := make(map[string]any, len(head))
-			for i, col := range head {
-				if rec[i] == "" {
-					row[col] = nil
-				} else {
-					row[col] = rec[i]
-				}
-			}
-			rows = append(rows, row)
-		}
-		d.Tables[mt.Name] = rows
+		d.csv[mt.Name] = raw
 	}
 	return d, nil
 }

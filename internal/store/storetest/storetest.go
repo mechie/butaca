@@ -66,7 +66,8 @@ func AddJSON(ctx context.Context, s *store.Store, userID int64, b []byte) (int, 
 // work at its place in it.
 func Add(ctx context.Context, s *store.Store, userID int64, w ImportedWork) (int64, error) {
 	if w.ReleaseDate == "" && w.Hints.Year > 0 {
-		w.ReleaseDate = fuzzy.Date(strconv.Itoa(w.Hints.Year))
+		// A year the schema can't hold stays only a hint.
+		w.ReleaseDate, _ = fuzzy.Parse(strconv.Itoa(w.Hints.Year))
 	}
 	entryID, workID, err := insert(ctx, s.DB, userID, w)
 	if err != nil {

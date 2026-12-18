@@ -33,7 +33,7 @@ var trashKinds = map[string]struct{ table, list string }{
 		coalesce(s.title, '') AS detail, coalesce(p.started, '') AS date_from, coalesce(p.finished, '') AS date_to,
 		e.id AS entry_id, p.deleted_at AS deleted_at
 		FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
-		LEFT JOIN works s ON s.id = p.season_work_id
+		LEFT JOIN works s ON s.id = p.season_work_id AND s.parent_id = e.work_id AND s.deleted_at IS NULL
 		WHERE e.user_id = ?1 AND p.deleted_at IS NOT NULL AND e.deleted_at IS NULL`},
 	"activity": {"activity", `SELECT 'activity' AS kind, a.id AS id, {title} AS label, '' AS detail, a.date AS date_from, a.date AS date_to, e.id AS entry_id, a.deleted_at AS deleted_at
 		FROM activity a JOIN library_entries e ON e.id = a.entry_id JOIN works w ON w.id = e.work_id
@@ -108,6 +108,50 @@ func (s *Store) Restore(ctx context.Context, userID int64, kind string, id int64
 		if err != nil && (kind == "tag" || kind == "view") && strings.Contains(err.Error(), "UNIQUE") {
 			return invalid("restore", "error.restore_duplicate")
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return backFromTrash(ctx, tx, k.table, id, invalid("restore", "error.restore_duplicate"))
 	})
+}
+
+// backFromTrash settles a row restored or undeleted: a pass whose season
+// has gone since becomes a whole-show pass, and a recommender the entry
+// lists again since (or took in a merge) is refused with refusal.
+func backFromTrash(ctx context.Context, tx *sql.Tx, table string, id int64, refusal error) error {
+	switch table {
+	case "passes":
+		return offGoneSeason(ctx, tx, id)
+	case "recommendations":
+		twice, err := recommendedTwice(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if twice {
+			return refusal
+		}
+	}
+	return nil
+}
+
+// namedAgain is SQL saying whether another live recommendation on
+// recommendation r's entry names r's recommender: bringing r back would
+// list them twice.
+const namedAgain = `EXISTS (SELECT 1 FROM recommendations o WHERE o.entry_id = r.entry_id AND o.id <> r.id AND o.deleted_at IS NULL
+	AND (o.person_id = r.person_id OR nullif(o.free_text, '') = r.free_text COLLATE NOCASE))`
+
+func recommendedTwice(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
+	var twice bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM recommendations r WHERE r.id = ? AND `+namedAgain+`)`, id).Scan(&twice)
+	return twice, err
+}
+
+// offGoneSeason makes a pass back from the Trash a whole-show pass if
+// its season has gone meanwhile (removed, or left behind by a merge or
+// a Fix match).
+func offGoneSeason(ctx context.Context, tx *sql.Tx, passID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = NULL, updated_at = `+nowSQL+`
+		WHERE id = ? AND season_work_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM works sw JOIN library_entries e ON e.work_id = sw.parent_id
+			WHERE sw.id = passes.season_work_id AND e.id = passes.entry_id AND sw.deleted_at IS NULL)`, passID)
+	return err
 }

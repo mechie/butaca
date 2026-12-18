@@ -502,3 +502,26 @@ func show(n *int) string {
 	}
 	return strconv.Itoa(*n)
 }
+
+// A title of spaces alone is none: the next one names the entry.
+func TestBlankTitles(t *testing.T) {
+	t.Parallel()
+	e := Entry{English: " ", Romaji: " Hoshi no Umi ", Native: "星の海"}
+	if title, original := e.Titles(); title != "Hoshi no Umi" || original != "星の海" {
+		t.Errorf("entry: %q, %q", title, original)
+	}
+	var m media
+	m.Title.English, m.Title.Romaji, m.Title.Native = "\t", "Hoshi no Umi", " "
+	if c := m.candidate(); c.Title != "Hoshi no Umi" || c.OriginalTitle != "" {
+		t.Errorf("candidate: %q, %q", c.Title, c.OriginalTitle)
+	}
+	for _, c := range []struct{ english, romaji, want string }{
+		{" ", "Umi 2", "Umi 2"},
+		{" Sea 2 ", "Umi 2", "Sea 2"},
+		{" ", " ", "Season 2"},
+	} {
+		if got := seasonTitle(2, c.english, c.romaji); got != c.want {
+			t.Errorf("season of %q, %q: %q", c.english, c.romaji, got)
+		}
+	}
+}
