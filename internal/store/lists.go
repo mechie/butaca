@@ -235,7 +235,7 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 		add("("+strings.Join(statuses, " OR ")+")", statusArgs...)
 	}
 	if f.YearFrom != 0 || f.YearTo != 0 {
-		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year BETWEEN ? AND ?)", yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
+		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year BETWEEN ? AND ?)", userID, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 	}
 	if f.FinishedFrom != 0 || f.FinishedTo != 0 {
 		add(hasPass("p.finished_year BETWEEN ? AND ?"),
@@ -275,8 +275,8 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 		if f.YearFrom != 0 || f.YearTo != 0 {
 			// With a year range, the pass with them must fall in it.
 			add(`EXISTS (SELECT 1 FROM v_entry_years y JOIN pass_people pp ON pp.pass_id = y.pass_id
-				WHERE y.entry_id = l.entry_id AND pp.person_id = ? AND y.year BETWEEN ? AND ?)`,
-				f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
+				WHERE y.user_id = ? AND y.entry_id = l.entry_id AND pp.person_id = ? AND y.year BETWEEN ? AND ?)`,
+				userID, f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 		} else {
 			add("EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE p.entry_id = l.entry_id AND pp.person_id = ?)", f.Companion)
 		}
@@ -386,20 +386,20 @@ func (s *Store) YearBest(ctx context.Context, userID int64, year, n int) ([]Row,
 		keys AS MATERIALIZED (SELECT l.entry_id, l.type, coalesce(ys.score, 0) AS score, rk.rank, `+shownTitle(ctx, "l")+` AS title
 			FROM v_library l LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?
 			LEFT JOIN ranked rk ON rk.entry_id = l.entry_id
-			WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)),
+			WHERE l.user_id = ? AND l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year = ?)),
 		best AS MATERIALIZED (SELECT entry_id, type, score, n FROM (
 			SELECT *, row_number() OVER (PARTITION BY type ORDER BY rank IS NULL, rank, score DESC, title COLLATE NOCASE, entry_id) AS n,
 				count(rank) OVER (PARTITION BY type) AS ranked
 			FROM keys)
 			WHERE n <= ? AND (rank IS NOT NULL OR ranked = 0 AND score <> 0))
 		SELECT `+scoredColumns(ctx, "best.score")+` FROM best JOIN v_library l ON l.entry_id = best.entry_id
-		ORDER BY best.type, best.n`, userID, year, year, userID, year, n)
+		ORDER BY best.type, best.n`, userID, year, year, userID, userID, year, n)
 }
 
 // Years returns the years that have anything in them, newest first.
 func (s *Store) Years(ctx context.Context, userID int64) ([]int, error) {
-	return queryList(ctx, s.q(ctx), scanOne[int], `SELECT DISTINCT y.year FROM v_entry_years y JOIN library_entries e ON e.id = y.entry_id
-		WHERE e.user_id = ? AND y.year IS NOT NULL ORDER BY y.year DESC`, userID)
+	return queryList(ctx, s.q(ctx), scanOne[int], `SELECT DISTINCT year FROM v_entry_years
+		WHERE user_id = ? AND year IS NOT NULL ORDER BY year DESC`, userID)
 }
 
 // RecentPass is a pass on the home screen's recent list.

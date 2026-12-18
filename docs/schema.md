@@ -49,6 +49,7 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `change_log` | change | See above. `user_id`: the changed row's owner (NULL for a provider work). `entry_id`: the library entry the row belonged to when it was logged (the entry itself; a pass's for its companions, a play's for its players), NULL for rows of no entry; an entry's history reads it (`SELECT * FROM change_log WHERE user_id = 1 AND entry_id = 5 ORDER BY id DESC`). |
 | `genre_names` | provider's genre × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`); `key`: TMDB's genre ID (`'18'`), IGDB's `genres/N` or `themes/N`, else the provider's name in lower case; `genre` (one of `store.GenreIDs`); `name`: the provider's name for an ID, to read by and for the live test to check, else NULL. A key may map to several genres or none. Written by migrations only: one that changes them reruns 0035's first fill (its last three `UPDATE works SET genres`), since the triggers only run when a work changes (`genre_counts` then follows). Not audited, not exported. |
 | `genre_counts` | user × work type × genre | `entries`: how many of the user's live entries whose work is of `type` have the genre, kept by triggers on `library_entries` and on `works.genres` and `type`; may be 0, which readers skip. Library's genre filter reads it. Not audited, not exported. |
+| `years` | a year a date can hold | `year`, 1000 to 2999 (the dates' CHECK constraints): what `v_entry_years` joins a pass's span on. Written by its migration. Not audited, not exported. |
 | `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data. Not audited, not exported. |
 | `app_secrets` | key the app made for itself | `pid`: the key of the opaque IDs in URLs, forms and remote MCP (`internal/pid`); made by its migration, so it travels with snapshots. Losing it only changes those URLs. Not audited, not exported. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). `theme`: `light` or `dark` (NULL: follow the device). |
@@ -70,14 +71,16 @@ rows and plays name the list line they came from, and a recommendation is
 ## Views
 
 - `v_passes`: live passes of live entries, plus `user_id` and `work_id`.
-- `v_entry_years(entry_id, year, via, pass_id)` (`via`: `started`, `finished`, `span`, `activity` or `play`): **year membership**, the
+- `v_entry_years(entry_id, year, via, pass_id, user_id)` (`via`: `started`, `finished`, `span`, `activity` or `play`): **year membership**, the
   single definition of "consumed in year Y". An entry counts in Y when a
   pass started or finished in Y; when a pass that isn't ongoing spans Y
   (an `in_progress` pass with no finish extends to the current year); when
   an activity row is dated in Y; or, for board games, when a play is.
   Ongoing passes count only through their start, finish and activity rows,
   so a serial paused for years doesn't claim them. Several rows can give
-  the same year: use `DISTINCT entry_id, year`.
+  the same year: use `DISTINCT entry_id, year`. A span is a join on
+  `years`; filter by `user_id` (the entry's owner) and `year` on the view
+  itself, so that they reach each of its parts.
 - `v_latest_pass(entry_id, pass_id, status, ongoing)`: the entry's latest
   pass (by finish date, else start date, then creation).
 - `v_item_score(entry_id, season_work_id, score)`: each item's score: an
@@ -180,7 +183,7 @@ FROM v_entry_years y
 JOIN pass_people pp ON pp.pass_id = y.pass_id
 JOIN people pe ON pe.id = pp.person_id AND pe.deleted_at IS NULL
 JOIN v_library l ON l.entry_id = y.entry_id
-WHERE l.user_id = 1 AND pe.name = 'Sam' AND y.year = 2024
+WHERE y.user_id = 1 AND y.year = 2024 AND pe.name = 'Sam'
   AND l.type IN ('movie', 'show')
 ORDER BY l.title
 ```
@@ -383,7 +386,7 @@ the complete export). Built in `internal/export`.
   (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
-  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names`, `genre_counts` and the `oauth_*` tables; generated columns
+  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names`, `genre_counts`, `years` and the `oauth_*` tables; generated columns
   (`*_year`); `works.created_by`, `works.metadata_at`, `works.titles` (provider titles in
   other languages), `works.genres` (read from the snapshot; a custom work's `custom_genres` is kept) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'

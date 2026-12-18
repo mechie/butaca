@@ -52,7 +52,7 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		add("l.status = ?", a.Status)
 	}
 	if a.Year != 0 {
-		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)", a.Year)
+		add("l.entry_id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year = ?)", l.User.ID, a.Year)
 	}
 	if a.MinScore != 0 {
 		add("l.score >= ?", a.MinScore)

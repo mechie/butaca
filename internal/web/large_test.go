@@ -377,10 +377,7 @@ const scanBudget = 500
 // knownScans are statements that read other users' rows, which
 // TestPagesStayIndexed allows: a part of the statement's text, and why.
 var knownScans = []struct{ sql, why string }{
-	{"v_entry_years", "the view's years come from a recursive CTE, which SQLite computes whole before filtering by user or year; the stats are built on it throughout"},
-	{"SELECT id FROM library_entries WHERE user_id = ?1", "the export's entries, deleted ones too, which no index covers by user (they all skip deleted rows); one request, rarely made"},
-	{"'entry' AS kind", "the Trash's deleted entries, which no index covers by user, as above"},
-	{"FROM play_players pp JOIN plays pl", "the person merge preview counts the plays a person was at, and no index has play_players by person; the tuning migration after genres adds one"},
+	{"v_year_score", "the view groups, and SQLite takes a filter on a grouped subquery no further than its HAVING, so it's worked out for every user; the year's rankings and best are built on it"},
 }
 
 // TestPagesStayIndexed runs every page as robin, whose library is the

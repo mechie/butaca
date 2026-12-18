@@ -117,7 +117,7 @@ func (s *Store) Volume(ctx context.Context, userID int64) (Volume, error) {
 		JOIN library_entries e ON e.id = y.entry_id
 		JOIN works w ON w.id = e.work_id
 		LEFT JOIN passes p ON p.id = y.pass_id AND p.deleted_at IS NULL
-		WHERE e.user_id = ? AND y.year IS NOT NULL`, userID)
+		WHERE y.user_id = ? AND y.year IS NOT NULL`, userID)
 	if err != nil {
 		return Volume{}, err
 	}
@@ -188,7 +188,7 @@ func (s *Store) RepeatShare(ctx context.Context, userID int64, year int) (Repeat
 	x := RepeatShare{Year: year}
 	err := s.q(ctx).QueryRowContext(ctx, `WITH `+repeatPasses+`
 		SELECT count(*), coalesce(sum(rep), 0) FROM rp
-		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
+		WHERE ?2 = 0 OR rp.id IN (SELECT pass_id FROM v_entry_years WHERE user_id = ?1 AND year = ?2)`, userID, year).Scan(&x.Passes, &x.Repeats)
 	return x, err
 }
 
@@ -207,13 +207,13 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 	passYear, gameYear := "", ""
 	args := []any{userID}
 	if year != 0 {
-		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?)`
-		args = append(args, year)
+		passYear = ` AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.user_id = ? AND y.pass_id = p.id AND y.year = ?)`
+		args = append(args, userID, year)
 	}
 	args = append(args, userID)
 	if year != 0 {
-		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?)`
-		args = append(args, year)
+		gameYear = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year = ?)`
+		args = append(args, userID, year)
 	}
 	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (Coverage, error) {
 		var c Coverage

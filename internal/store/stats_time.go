@@ -215,9 +215,9 @@ func (s *Store) itemScores(ctx context.Context, userID int64, year int) ([]itemS
 		args = append(args, year)
 		items = `SELECT w.type, avg(p.score) FROM v_passes p JOIN works w ON w.id = p.work_id AND w.type != 'board_game'
 		JOIN library_entries e ON e.id = p.entry_id AND e.score IS NULL
-		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.pass_id = p.id AND y.year = ?2)
+		WHERE p.user_id = ?1 AND p.score IS NOT NULL AND EXISTS (SELECT 1 FROM v_entry_years y WHERE y.user_id = ?1 AND y.pass_id = p.id AND y.year = ?2)
 		GROUP BY p.entry_id, p.season_work_id`
-		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE year = ?2)`
+		games = ` AND e.id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ?1 AND year = ?2)`
 	}
 	return queryList(ctx, s.q(ctx), func(r scanner) (itemScore, error) {
 		var i itemScore
