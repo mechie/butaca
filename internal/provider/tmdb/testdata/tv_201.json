@@ -1,4 +1,4 @@
-{"adult":false,"id":201,"name":"Paper Moons","original_name":"Lunas de Papel","overview":"Two sisters run a lighthouse.","poster_path":"/moons.jpg","first_air_date":"2022-04-01","number_of_seasons":3,
+{"adult":false,"id":201,"name":"Paper Moons","original_name":"Lunas de Papel","overview":"Two sisters run a lighthouse.","poster_path":"/moons.jpg","first_air_date":"2022-04-01","number_of_seasons":3,"genres":[{"id":18,"name":"Drama"},{"id":9648,"name":"Mystery"}],
  "seasons":[
   {"air_date":"2022-03-01","episode_count":3,"id":3000,"name":"Specials","season_number":0,"poster_path":null},
   {"air_date":"2022-04-01","episode_count":8,"id":3001,"name":"Season 1","season_number":1,"poster_path":"/s1.jpg"},

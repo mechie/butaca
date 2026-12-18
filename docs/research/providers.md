@@ -169,6 +169,10 @@ links, no API use. Beyond that:
   several apps may map to one IGDB game.
 - `games` can be filtered by `slug` (`where slug = "…"`), the last part of
   an igdb.com/games/ URL (the share target uses it).
+- Genres: `genres.name` (Role-playing (RPG), Indie, Simulator, …) and
+  `themes.name` (Fantasy, Science fiction, Open world, …), expanded in
+  the fetch's query; each comes as `{id, name}`, and Butaca maps the ID.
+  A game with none of either leaves the field out.
 - Catalan: none (`regions` and `game_localizations` cover Japan and Korea
   only; `alternative_names` are free text).
 - Images: `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/<image_id>.jpg` (528×704; `t_cover_big` is half that).
@@ -211,6 +215,12 @@ docs.hardcover.app itself blocks non-browser clients.
   is flagged a compilation). How Butaca filters it: decision "Series fill
   shared collections". A book's `book_series` marks the series it's
   `featured` in.
+- Genres: `cached_tags` on a book is a JSON object of reader tags by
+  category (`Genre`, `Mood`, `Content Warning`, …), each a list of
+  `{tag, tagSlug, category, count}`, most used first; only top-level
+  fields count against the budget, so asking for it is free. Butaca
+  reads the first five `Genre` tags. Shape not in Hardcover's docs:
+  checked against the live API (`make live`).
 - Terms: API is "heavily in flux"; don't use it to train public/commercial
   LLMs; no commercial use of user-owned data; images are user-uploaded (DMCA
   policy needed only for public sites). Send a descriptive User-Agent.
@@ -236,6 +246,9 @@ docs.hardcover.app itself blocks non-browser clients.
   string or a `{type, value}` object, often Markdown. Butaca's fetch is a
   `search.json` for `key:/works/<id>` (authors, first year) plus that
   record: two requests per book.
+- Genres: the work record's `subjects`, free-text library subjects
+  ("Science fiction", "Love stories", "Accessible book", places, people);
+  Butaca maps the common genre ones and ignores the rest.
 - Slowest provider (~1 s). The top hit can be the original-language work.
   Catalan is poor: don't rely on `lang=ca`.
 
@@ -264,6 +277,9 @@ docs.hardcover.app itself blocks non-browser clients.
   until announced. `episodes` is often null while a long show airs;
   `nextAiringEpisode { episode }` gives how many are out (it minus one).
   Both come with the walk's and the fetch's fields, no extra request.
+- **Genres**: `genres`, a list of AniList's fixed English names (Action,
+  Slice of Life, Mahou Shoujo, Ecchi, …; 19 in all), on the fetch and the
+  walk, no extra request. `tags` are user-voted and many; not used.
 - **How Butaca uses it for anime** (`internal/provider/anilist/walk.go`):
   a walk asks for the whole frontier at once (`media(id_in)`, up to 50,
   two levels of relations, each entry with its description), at most 10
@@ -302,6 +318,8 @@ docs.hardcover.app itself blocks non-browser clients.
 - Endpoints used: `/search/byterm` (results carry `url`, `originalUrl` and
   `itunesId`; the feed URLs are compared locally with an AntennaPod import's)
   and `/podcasts/byfeedid`. No rate-limit headers.
+- A feed's `categories` is an object of Apple's podcast categories by
+  Podcast Index's own ID (`{"55": "News", "59": "Politics"}`), or null.
 - Butaca doesn't call `/podcasts/byfeedurl`: feed URLs can hold a token
   (`docs/decisions.md`, "AntennaPod import"). It answers an unknown feed with
   HTTP 400, `"Feed url not found."` (checked 2026-11-06 with invented URLs).
@@ -339,6 +357,9 @@ boardgamegeek.com blocks non-browser fetches of its pages, not of the API.
   (`link type="boardgamedesigner"`, minus "(Uncredited)") and
   `description`, which is HTML-escaped inside the XML. An unknown ID
   comes back as an empty `<items>`; refusals as `<error><message>`.
+  Its genres are its `link type="boardgamecategory"` values (Economic,
+  Nautical, Napoleonic, …), kept in the snapshot's `links`; mechanics
+  (`boardgamemechanic`) aren't genres.
 
 ## Steam Web API
 

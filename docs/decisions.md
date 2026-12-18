@@ -732,9 +732,9 @@ filter.
   Rejected: a `style-src` nonce, more policy for no gain; a chart
   library, which breaks the no-JS rule, sets inline styles and adds a
   dependency.
-- **Page counts and genres**, when built, are read from `works.metadata`
-  at query time, showing coverage: copying TMDB's into columns wouldn't
-  escape its six-month limit. Runtimes went another way (below).
+- **Page counts**, when built, are read from `works.metadata` at query
+  time, showing coverage: copying TMDB's into columns wouldn't escape its
+  six-month limit. Runtimes and genres went another way (below).
 - **When in the year** (2026-12-16): months count done finishes that
   have a month, and say the undated ones in a line rather than spread
   them; a streak is a run of Monday-to-Sunday weeks with anything dated
@@ -763,6 +763,71 @@ filter.
   coverage line (it read as noise).
 - **Durations read "2h 12min"** in both languages, a no-break space
   between hours and minutes; from 10h, whole hours. Game playtime too.
+
+### Genres (2026-12-16)
+- **One vocabulary for every provider**, Butaca's own (`genre_names`,
+  migration 0035): each provider's genre maps to none, one or several
+  of ~50 genres (TMDB's "Sci-Fi & Fantasy" is both),
+  named in both catalogs (`genre.<id>`). Story genres are shared across
+  types; a type's own kinds (a game's role-playing, a podcast's news)
+  sit in the same list and show only where they occur. Rejected:
+  providers' own names, which split one genre three ways ("Sci-Fi",
+  "Science Fiction", "Sci-Fi & Fantasy") and stay English.
+- **Matched by ID where there is one**: TMDB's genre ID and IGDB's
+  genre or theme ID, so a renamed genre keeps its mapping; the live
+  test reports a name that changed. The others by name in lower case.
+- **What maps to none**: game mechanics (Open world, Sandbox), formats
+  (TV Movie, Talk), labels too broad to filter by (Fiction, Classics)
+  and adult tags. Indie, Arcade and Stealth are genres. Those names stay
+  in the snapshots, and `v_unmapped_genres` counts them across works, so
+  the list grows from what libraries actually hold: a new mapping is a
+  migration adding `genre_names` rows and rerunning 0035's first fill,
+  since the triggers only fire on a write.
+- **Kept by triggers like lengths**: `works.genres`, a sorted JSON list
+  of genre IDs, follows `metadata` (`v_metadata_genres`), so every write
+  path, restore and migration agrees, and TMDB's age limit takes it
+  along. A season carries its show's. Not audited, not exported.
+- **A custom work's are picked by hand** when it's added and on its
+  edit form (`works.custom_genres`, audited and exported; an import
+  keeps the known IDs of it, as the form would); a provider's work
+  shows what its provider says. Matched to a provider later, it
+  takes the provider's.
+- **What each provider gives**: TMDB `genres`, BoardGameGeek
+  `boardgamecategory` links, Podcast Index `categories` and Open
+  Library `subjects` were already in stored snapshots; AniList
+  `genres`, IGDB `genres` and `themes`, and Hardcover's top five "Genre"
+  reader tags (`cached_tags`) are asked for in the same requests as
+  before. ComicVine has none. An AniList anime is also Animation.
+- **Backfill in the sweep's slices**: works fetched before their
+  provider was asked for genres are refreshed a bounded number a day,
+  as lengths were (`store.WorksWithoutGenres`, `internal/refresh/sweep.go`);
+  anime chains are walked again. A work refreshed since then isn't
+  asked again (its refresh job is the record, pruned after a month); one
+  whose refresh failed is, after the works not yet tried, the oldest
+  failure first, so a provider that was down doesn't leave it without
+  genres and one that no longer has it doesn't hold up the rest; three
+  failures and it's left until those jobs are pruned.
+- **Shown on the entry and filtered in Library**: the entry's header
+  lists its genres A to Z under its type and date, each a plain link to
+  Library filtered by it and the entry's type. Rejected: chips at the
+  top of About, which read as the provider link chips below them. Library's filter lists only genres some entry of the
+  types picked has (of any type when none is), plus any picked;
+  it peeks out: the six most common (a tie by name) and the picked
+  ones, a dashed chip opening the rest, A to Z (a checkbox and `:has()`,
+  so no JavaScript; without `:has()` all show). An entry must have all
+  of those picked: a genre narrows, as "science fiction and comedy"
+  means. Rejected: any of them, which grows the list with each pick.
+  Names sort with case and accents set aside (`titles.Plain`), which
+  covers Catalan without a collation library. Stats builds on
+  `works.genres`.
+- **Counts kept by triggers**: `genre_counts` holds each user's entries
+  per type and genre, so the filter reads a few hundred rows at most
+  instead of every entry's genres (on 50,000 works, 0.6 ms against
+  63 ms; `BenchmarkGenres`).
+  `TestUpgrades` and the store tests check it against counting afresh,
+  and every upgrade rebuilds it (`db.Migrate`), so drift lasts one
+  release at most. Genres a newer mapping knows and this version doesn't
+  are left out wherever genres show (the filter, the entry, history).
 
 ### Catalan (2026-10-24, 2026-10-28)
 - **Fully translated, enforced by tests**. The English fallback only

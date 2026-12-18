@@ -33,7 +33,7 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 
 | Table | One row per | Notes |
 | --- | --- | --- |
-| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number; its `title` is its own (an AniList season's English, else romaji title), or `Season N` when it has none, which pages show in the viewer's language. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response; an imported custom work's holds what its import knew instead, under `keep` (its Keep line: `key`, `year`, `creator`, `alt_titles`, `series`, `uncertain`, `anime`, `season_titles`, …) or `antennapod`, which matching reads (`store.ImportHints`). `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. `created_by`: the user who entered a custom work (or its show), kept after a match brings it into the catalog; its `change_log` rows are that user's. NULL for provider works. Not exported. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. A season added by hand and taken back (the last one, with nothing logged) has `deleted_at` alone. `links`: the work's IDs at other sites, found through Wikidata, JSON lists by site (`{"wikidata": ["Q1"], "tmdb": [46195], "imdb": ["tt1"]}`; a show's `tmdb` are TMDB TV IDs), never its source; `links_at`: when Wikidata was last asked (AniList anime only so far). Not audited, not exported. `minutes`, `episodes`, `aired_episodes`: how long it is, kept from `metadata` by triggers (`v_metadata_lengths`), NULL when unknown: a film's runtime; a season's episodes listed, how many had aired when it was fetched, and the minutes of those (a TMDB season's `metadata` is its episodes' numbers, air dates and runtimes; an AniList season's are in its show's walk); a show's totals over its live seasons, its `episodes` NULL when any season's is. Gone with the data at TMDB's age limit. Not audited, not exported. |
+| `works` | movie, show, season, book, comic, game, podcast, live event, board game or other | The shared catalog. `type` is one of `movie show book comic game podcast live_event board_game other`. A show's seasons are `show` works with `parent_id` = the show and `sort_index` = season number; its `title` is its own (an AniList season's English, else romaji title), or `Season N` when it has none, which pages show in the viewer's language. `external_ids` is JSON (`{"tmdb": 438631}`); `metadata` is the raw provider response; an imported custom work's holds what its import knew instead, under `keep` (its Keep line: `key`, `year`, `creator`, `alt_titles`, `series`, `uncertain`, `anime`, `season_titles`, …) or `antennapod`, which matching reads (`store.ImportHints`). `titles`: the provider's titles in other languages, JSON by locale (`{"ca": "..."}`), only those that differ from `title`; NULL = never fetched, `{}` = none different (TMDB movies and shows only; seasons never). Not audited, not exported, dropped with `metadata`. `is_custom`: entered by hand. `created_by`: the user who entered a custom work (or its show), kept after a match brings it into the catalog; its `change_log` rows are that user's. NULL for provider works. Not exported. Anime shows come from AniList: the show is keyed by its first season's AniList ID (`external_ids.anilist`), each season by its own; a merged work has `merged_into` and `deleted_at`. A season added by hand and taken back (the last one, with nothing logged) has `deleted_at` alone. `links`: the work's IDs at other sites, found through Wikidata, JSON lists by site (`{"wikidata": ["Q1"], "tmdb": [46195], "imdb": ["tt1"]}`; a show's `tmdb` are TMDB TV IDs), never its source; `links_at`: when Wikidata was last asked (AniList anime only so far). Not audited, not exported. `minutes`, `episodes`, `aired_episodes`: how long it is, kept from `metadata` by triggers (`v_metadata_lengths`), NULL when unknown: a film's runtime; a season's episodes listed, how many had aired when it was fetched, and the minutes of those (a TMDB season's `metadata` is its episodes' numbers, air dates and runtimes; an AniList season's are in its show's walk); a show's totals over its live seasons, its `episodes` NULL when any season's is. Gone with the data at TMDB's age limit. Not audited, not exported. `genres`: its genres, a sorted JSON list of Butaca's genre IDs (`["drama","mystery"]`), NULL for none: kept by triggers from `metadata` through `genre_names` (`v_metadata_genres`), a season's from its show, a custom work's from `custom_genres`, the ones picked on its edit form (audited, exported). Gone with the data at TMDB's age limit. Not audited, not exported. |
 | `library_entries` | user × work | One live entry per user and work. `in_backlog` with `backlog_rank` (sort as text, ascending = top priority). `score` is used for board games only. An entry folded into another when their works merged has `merged_into` (and stays out of the Trash). `news_seen_at`: when the user last skipped the entry's news in the inbox (a show's new seasons); NULL: never. |
 | `passes` | time the user consumed an entry | `status`: `in_progress`, `paused`, `done`, `dropped` (shown as "Gave up"). `ongoing` = caught up with something still releasing. `started`/`finished` fuzzy dates, `score` 1–10, `notes`, `format` (print, ebook, audio, cinema, ...), `platform`, `completion` (`beaten`, `100%`, `endless`), `hours`, `progress`, `details` JSON (`city`, `venue`, `performers` for live events), `is_repeat` (a rewatch whose earlier pass isn't recorded). Shows: `season_work_id` is the season. |
 | `pass_people` | companion on a pass | → `people`. |
@@ -47,6 +47,8 @@ task-shaped tools to MCP clients (see [assistants.md](assistants.md)).
 | `series_follows` | user × shared series | The user's say in a series' news in the inbox (`store.NewInSeries`): `news_seen_at`, when they last skipped them; `muted_at`, when they stopped following it (cleared to follow again). No row: followed once they've finished one of its works. Never deleted. |
 | `year_ranks` | entry in a year's ranking ("my #1 book of 2024") | Per `user_id`, `year` and the entry's work type: sort by `rank` as text (ascending = #1). A row counts only while its entry is live and in that year (`v_entry_years`); others stay, hidden. A link table: removing an entry from a ranking deletes the row. |
 | `change_log` | change | See above. `user_id`: the changed row's owner (NULL for a provider work). `entry_id`: the library entry the row belonged to when it was logged (the entry itself; a pass's for its companions, a play's for its players), NULL for rows of no entry; an entry's history reads it (`SELECT * FROM change_log WHERE user_id = 1 AND entry_id = 5 ORDER BY id DESC`). |
+| `genre_names` | provider's genre × Butaca genre | `vocabulary` (`tmdb`, `anilist`, `igdb`, `books` for Hardcover and Open Library, `bgg`, `podcastindex`); `key`: TMDB's genre ID (`'18'`), IGDB's `genres/N` or `themes/N`, else the provider's name in lower case; `genre` (one of `store.GenreIDs`); `name`: the provider's name for an ID, to read by and for the live test to check, else NULL. A key may map to several genres or none. Written by migrations only: one that changes them reruns 0035's first fill (its last three `UPDATE works SET genres`), since the triggers only run when a work changes (`genre_counts` then follows). Not audited, not exported. |
+| `genre_counts` | user × work type × genre | `entries`: how many of the user's live entries whose work is of `type` have the genre, kept by triggers on `library_entries` and on `works.genres` and `type`; may be 0, which readers skip. Library's genre filter reads it. Not audited, not exported. |
 | `jobs`, `provider_cache`, `provider_state`, `schema_migrations` | background job; cached provider response; a provider's saved state; applied migration | The app's own bookkeeping, not user data. Not audited, not exported. |
 | `app_secrets` | key the app made for itself | `pid`: the key of the opaque IDs in URLs, forms and remote MCP (`internal/pid`); made by its migration, so it travels with snapshots. Losing it only changes those URLs. Not audited, not exported. |
 | `users` | user | `auth_subject` is the Tailscale login. `steam_id`: the SteamID64 set in Settings (NULL: no Steam sync). `theme`: `light` or `dark` (NULL: follow the device). |
@@ -90,6 +92,14 @@ rows and plays name the list line they came from, and a recommendation is
 - `v_metadata_lengths(work_id, minutes, episodes, aired_episodes)`: what
   films' and seasons' `works.minutes` and friends are computed from. Query
   the columns instead.
+- `v_metadata_genres(work_id, vocabulary, key, name)`: the genres in each
+  work's `metadata`, keyed as `genre_names` keys them, with the
+  provider's name. Filter it by `work_id`: each branch then reads one
+  work. `v_work_genres(work_id, genres)` maps them through `genre_names`
+  for the whole catalog at once (it reads every work, filtered or not);
+  the triggers keep `works.genres` one work at a time.
+- `v_unmapped_genres(vocabulary, key, name, works)`: provider genres with
+  no `genre_names` row, and how many works have each: what to map next.
 - `v_library`: one row per live entry with `entry_id`, `user_id`,
   `work_id`, `type`, `title`,
   `original_title`, `titles` (the work's other languages), `release_year`,
@@ -346,6 +356,19 @@ GROUP BY year
 ORDER BY year
 ```
 
+### 19. Genres finished in 2024, most first
+
+A work's genres are a JSON list: `json_each` gives one row each.
+
+```sql
+SELECT g.value AS genre, count(DISTINCT p.entry_id) AS entries
+FROM v_passes p
+JOIN works w ON w.id = p.work_id, json_each(w.genres) g
+WHERE p.user_id = 1 AND p.status = 'done' AND p.finished_year = 2024
+GROUP BY genre
+ORDER BY entries DESC, genre
+```
+
 ## Export
 
 `butaca export -login L [-format json|csv] [-o FILE]`, or the links in
@@ -360,9 +383,9 @@ the complete export). Built in `internal/export`.
   (`series_follows`). Trashed rows are included, with
   `deleted_at`. Never another user's rows.
 - **What's left out.** `change_log`, `jobs`, `provider_cache`,
-  `provider_state`, `schema_migrations`, `app_secrets` and the `oauth_*` tables; generated columns
+  `provider_state`, `schema_migrations`, `app_secrets`, `genre_names`, `genre_counts` and the `oauth_*` tables; generated columns
   (`*_year`); `works.created_by`, `works.metadata_at`, `works.titles` (provider titles in
-  other languages) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
+  other languages), `works.genres` (read from the snapshot; a custom work's `custom_genres` is kept) and `works.links`/`links_at` (IDs at other sites); `matches.candidates` and `matches.proposal` (provider search
   results and walked chains); and `works.metadata` except the imports'
   hints (`{"keep": {...}}` or `{"antennapod": {...}}`): provider snapshots can be fetched
   again from the external IDs, and TMDB's terms limit how long they may
@@ -375,7 +398,7 @@ the complete export). Built in `internal/export`.
   {"users": [{...}], "works": [...], ...}}`. Every exported table is
   present, in an order where each row's references come first. NULL is
   `null`; JSON columns (`external_ids`, `details`, `metadata`,
-  `hints`) are embedded as JSON; booleans stay `0`/`1`.
+  `custom_genres`, `hints`) are embedded as JSON; booleans stay `0`/`1`.
 - **CSV**: a zip of `<table>.csv` files (a header row of column names,
   then rows) and `manifest.json` (the same header fields, and per table
   its file, columns with `type` and `not_null`, and row count). An empty

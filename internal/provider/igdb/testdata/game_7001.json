@@ -1,4 +1,6 @@
 [{"id":7001,"url":"https://www.igdb.com/games/tidebreaker","name":"Tidebreaker","first_release_date":1600300800,"summary":"Sail against the storm.","cover":{"id":1,"image_id":"co1abc"},
   "platforms":[{"id":6,"name":"PC (Microsoft Windows)","abbreviation":"PC"}],
+  "genres":[{"id":12,"name":"Role-playing (RPG)"},{"id":31,"name":"Adventure"}],
+  "themes":[{"id":17,"name":"Fantasy"},{"id":38,"name":"Open world"}],
   "collections":[{"id":300,"name":"Tidebreaker"}],
   "external_games":[{"id":1,"uid":"tb-gog","external_game_source":5},{"id":2,"uid":"999001","external_game_source":1}]}]

@@ -62,7 +62,7 @@ func (s *server) addForm(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	data := addData{Types: store.WorkTypes, Sources: s.sourcesFor(typ), Choices: s.searchChoices(typ, found.picked()), Problem: found.Problem,
-		Failed: found.Failed, Pending: found.Pending, Again: searchAgainURL(r)}
+		Failed: found.Failed, Pending: found.Pending, Again: searchAgainURL(r), Genres: customGenres(r, nil)}
 	// A phone screen's worth of results at a time. Searches are cached,
 	// so another page costs no request.
 	pageNo := max(formInt(q, "page"), 1)
@@ -117,7 +117,8 @@ type addData struct {
 	Problem, Again  string
 	Failed, Pending []string
 	Results         []result
-	Previous, Next  string // the pages of results around this one
+	Previous, Next  string      // the pages of results around this one
+	Genres          genrePicker // the by-hand form's
 	Total, From, To int
 	Searched        string
 	Local, Similar  []store.Entry
@@ -141,7 +142,7 @@ const (
 func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	f := r.PostForm
-	data := &addData{Types: store.WorkTypes, Manual: true, Choices: s.searchChoices(f.Get("type"), nil)}
+	data := &addData{Types: store.WorkTypes, Manual: true, Choices: s.searchChoices(f.Get("type"), nil), Genres: customGenres(r, f["genre"])}
 	p := &page{Nav: "add", Title: "add.title", Data: data}
 	if f.Get("shared") != "" {
 		names, err := s.store.PeopleChoices(ctx, u)
@@ -159,7 +160,7 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 	then := f.Get("then")
 	n := store.NewEntry{
 		Type: f.Get("type"), Title: f.Get("title"), OriginalTitle: f.Get("original_title"),
-		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog,
+		ReleaseDate: release, Seasons: formInt(f, "seasons"), Backlog: then == afterBacklog, Genres: f["genre"],
 		ExternalIDs: sharedExternalIDs(f.Get("shared")),
 	}
 	id, err := s.store.AddEntry(ctx, u, n)

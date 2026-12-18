@@ -136,6 +136,15 @@ var features = []struct{ name, query string }{
 	{"a BoardGameGeek game", `SELECT count(*) FROM works WHERE external_ids ->> '$.bgg' IS NOT NULL AND metadata ->> '$.type' = 'boardgame'`},
 	{"a BoardGameGeek expansion", `SELECT count(*) FROM works WHERE metadata ->> '$.type' = 'boardgameexpansion'`},
 	{"a custom work", `SELECT count(*) FROM works WHERE is_custom AND parent_id IS NULL AND deleted_at IS NULL`},
+	// Genres: from each source's snapshot, and picked for a custom work;
+	// more than the library filter shows before it's opened.
+	{"genres from every source that has them", `SELECT count(DISTINCT v.vocabulary) = 6 FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key`},
+	{"a show's TV-only genre", `SELECT count(*) FROM v_metadata_genres v JOIN works w ON w.id = v.work_id WHERE v.vocabulary = 'tmdb' AND v.key IN ('10765', '10766') AND w.type = 'show'`},
+	{"an anime show's genres from its walk", `SELECT count(*) FROM works WHERE metadata ->> '$.anilist_chain' IS NOT NULL AND genres IS NOT NULL`},
+	{"a custom work with genres", `SELECT count(*) FROM works WHERE is_custom AND custom_genres IS NOT NULL AND deleted_at IS NULL`},
+	{"more genres than the filter peeks at", `SELECT count(DISTINCT g.value) > 12 FROM v_library l JOIN works w ON w.id = l.work_id, json_each(w.genres) g`},
+	{"a provider's genre not on Butaca's list", `SELECT count(*) FROM v_unmapped_genres`},
+	{"genres matched by ID, under the provider's names", `SELECT count(*) = 0 FROM v_metadata_genres v JOIN genre_names n ON n.vocabulary = v.vocabulary AND n.key = v.key WHERE n.name IS NOT NULL AND n.name <> v.name`},
 	{"a title that wraps three times", `SELECT count(*) FROM v_library WHERE length(title) > 100 AND status = 'in_progress'`},
 	{"a title of every type with no cover (the ticket placeholder with each glyph)", `SELECT count(DISTINCT l.type) = 9 FROM v_library l JOIN works w ON w.id = l.work_id WHERE w.cover_path IS NULL`},
 	{"a title of two letters, under way with no cover or year", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE length(l.title) <= 2 AND l.status = 'in_progress' AND w.cover_path IS NULL AND w.release_date IS NULL`},

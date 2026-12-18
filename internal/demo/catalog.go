@@ -73,6 +73,24 @@ type tmdbWork struct {
 	Seasons []tmdbSeason
 }
 
+// Genres, as TMDB names them, that the demo's works take turns at.
+var (
+	tmdbMovieGenres = [][]string{{"Drama"}, {"Comedy", "Romance"}, {"Science Fiction", "Adventure"}, {"Mystery", "Thriller"},
+		{"Drama", "History"}, {"Documentary"}, {"Fantasy", "Family"}, {"Crime", "Drama"}, {"Comedy"}, {"TV Movie", "Drama"}}
+	tmdbShowGenres = [][]string{{"Drama"}, {"Comedy"}, {"Mystery", "Drama"}, {"Sci-Fi & Fantasy", "Drama"},
+		{"Documentary"}, {"Crime", "Drama"}, {"Soap"}}
+	tmdbGenreIDs = map[string]int{"Action": 28, "Adventure": 12, "Animation": 16, "Comedy": 35, "Crime": 80,
+		"Documentary": 99, "Drama": 18, "Family": 10751, "Fantasy": 14, "History": 36, "Mystery": 9648, "Romance": 10749,
+		"Science Fiction": 878, "Thriller": 53, "TV Movie": 10770, "Sci-Fi & Fantasy": 10765, "Soap": 10766}
+	// IGDB's genre and theme IDs, which genre_names matches.
+	igdbGenreIDs = map[string]int{"genres/Simulator": 13, "genres/Indie": 32, "genres/Adventure": 31, "genres/Puzzle": 9,
+		"genres/Role-playing (RPG)": 12, "genres/Strategy": 15, "genres/Platform": 8, "themes/Fantasy": 17,
+		"themes/Open world": 38, "themes/Science fiction": 18, "themes/Comedy": 27}
+)
+
+// pick is the demo work id's turn of choices.
+func pick[T any](id int64, choices []T) T { return choices[id%int64(len(choices))] }
+
 // tmdbSeason is a show's season; its episodes air weekly from AirDate.
 type tmdbSeason struct {
 	ID       int64
@@ -120,11 +138,18 @@ func (t tmdbWork) work(typ string, now time.Time) catalogWork {
 		original = t.Title
 	}
 	poster := fmt.Sprintf("/demo%d.jpg", t.ID)
-	genres := []any{map[string]any{"id": 18, "name": "Drama"}}
+	names := pick(t.ID, tmdbMovieGenres)
+	if typ == "show" {
+		names = pick(t.ID, tmdbShowGenres)
+	}
 	country := "US"
 	if t.Anime {
-		genres = []any{map[string]any{"id": 16, "name": "Animation"}, map[string]any{"id": 14, "name": "Fantasy"}}
+		names = []string{"Animation", "Fantasy"}
 		country = "JP"
+	}
+	var genres []any
+	for _, n := range names {
+		genres = append(genres, map[string]any{"id": tmdbGenreIDs[n], "name": n})
 	}
 	raw := map[string]any{
 		"id": t.ID, "overview": t.Overview, "original_language": lang, "poster_path": poster, "genres": genres,
@@ -218,6 +243,13 @@ func (b hardcoverBook) work() catalogWork {
 	} else {
 		book["pages"] = nil
 	}
+	// Its readers' tags, the most used first; genres it shares with its
+	// first author's other books.
+	var tags []any
+	for i, g := range pick(int64(b.ID), hardcoverGenres) {
+		tags = append(tags, map[string]any{"tag": g, "tagSlug": strings.ToLower(strings.ReplaceAll(g, " ", "-")), "category": "Genre", "count": 40 - 9*i})
+	}
+	book["cached_tags"] = map[string]any{"Genre": tags, "Mood": []any{map[string]any{"tag": "reflective", "tagSlug": "reflective", "category": "Mood", "count": 12}}}
 	w := provider.Work{
 		Candidate: provider.Candidate{Source: "hardcover", ID: strconv.Itoa(b.ID), Type: "book", Title: b.Title,
 			ReleaseDate: provider.Date(b.Released), Overview: b.Description},
@@ -225,6 +257,10 @@ func (b hardcoverBook) work() catalogWork {
 	}
 	return catalog("book", "hardcover", w, map[string]any{"books": []any{book}}, b.Description)
 }
+
+// hardcoverGenres are Hardcover genre tags the demo's books take turns at.
+var hardcoverGenres = [][]string{{"Fiction", "Fantasy"}, {"Science Fiction", "Fiction", "Space Opera"}, {"Mystery", "Thriller"},
+	{"Nonfiction", "History"}, {"Fiction", "Romance"}, {"Young Adult", "Fantasy", "Adventure"}, {"Nonfiction", "Science"}}
 
 // hardcoverSeries is a Hardcover series, from its series(where: {id})
 // query: every edition-level book in it, translations and split editions
@@ -299,7 +335,8 @@ func (b openLibraryBook) work() catalogWork {
 	doc := map[string]any{"key": "/works/" + b.Key, "title": b.Title, "author_name": []string{b.Author},
 		"first_publish_year": b.Year, "cover_i": b.Cover, "edition_count": 3}
 	record := map[string]any{"key": "/works/" + b.Key, "title": b.Title, "covers": []int64{b.Cover},
-		"description": map[string]any{"type": "/type/text", "value": b.Description}}
+		"description": map[string]any{"type": "/type/text", "value": b.Description},
+		"subjects":    pick(int64(b.Cover), [][]string{{"Fiction", "Love stories"}, {"Boatbuilding", "Nonfiction"}, {"Fiction", "Historical fiction"}})}
 	w := provider.Work{
 		Candidate: provider.Candidate{Source: "openlibrary", ID: b.Key, Type: "book", Title: b.Title,
 			ReleaseDate: fuzzy.Date(strconv.Itoa(b.Year)), Hint: b.Author, Overview: b.Description},
@@ -349,6 +386,7 @@ func (m aniListMedia) raw(kind string) map[string]any {
 		"startDate":   map[string]any{"year": m.Start[0], "month": m.Start[1], "day": m.Start[2]},
 		"description": m.Description,
 		"coverImage":  map[string]any{"extraLarge": m.cover(kind)},
+		"genres":      m.genres(),
 	}
 	if kind == "MANGA" {
 		media["chapters"], media["volumes"] = nullIfZero(int64(m.Chapters)), nullIfZero(int64(m.Volumes))
@@ -367,6 +405,12 @@ func (m aniListMedia) raw(kind string) map[string]any {
 		media["studios"] = map[string]any{"nodes": studios}
 	}
 	return map[string]any{"Media": media}
+}
+
+// genres are the entry's AniList genres, in turn by its id.
+func (m aniListMedia) genres() []string {
+	return pick(m.ID, [][]string{{"Adventure", "Fantasy"}, {"Slice of Life", "Comedy"}, {"Drama", "Romance"},
+		{"Mystery", "Supernatural"}, {"Sports", "Drama"}, {"Sci-Fi", "Mecha"}, {"Comedy", "Ecchi"}})
 }
 
 // cover is the entry's cover image URL; kind is MANGA or ANIME.
@@ -432,7 +476,7 @@ func (m aniListMedia) described(c store.MatchCandidate, typ string) store.MatchC
 // entry is the media as a walk sees it, with its chain relations.
 func (m aniListMedia) entry(edges ...anilist.Edge) anilist.Entry {
 	e := anilist.Entry{ID: m.ID, MalID: m.Mal, Format: m.Format, Status: m.Status, English: m.English, Romaji: m.Romaji,
-		Native: m.Native, Start: provider.Date(m.date()), Description: m.Plain, Edges: edges}
+		Native: m.Native, Start: provider.Date(m.date()), Description: m.Plain, Genres: m.genres(), Edges: edges}
 	if m.Episodes > 0 {
 		n := m.Episodes
 		e.Episodes = &n
@@ -510,6 +554,18 @@ func (g igdbGame) work() catalogWork {
 		"cover": map[string]any{"image_id": igdbCoverID(g.ID)}, "platforms": plats,
 		"url": page,
 	}
+	// IGDB leaves out a field it has nothing for.
+	kinds := pick(g.ID, [][2][]string{{{"Simulator", "Indie"}, nil}, {{"Adventure", "Puzzle"}, {"Fantasy"}},
+		{{"Role-playing (RPG)"}, {"Fantasy", "Open world"}}, {{"Strategy"}, {"Science fiction"}}, {{"Platform", "Indie"}, {"Comedy"}}})
+	for i, field := range []string{"genres", "themes"} {
+		var named []any
+		for _, n := range kinds[i] {
+			named = append(named, map[string]any{"id": igdbGenreIDs[field+"/"+n], "name": n})
+		}
+		if named != nil {
+			game[field] = named
+		}
+	}
 	ids := map[string]any{"igdb": g.ID, "igdb_url": page}
 	if g.Steam != 0 {
 		// IGDB's uid is text; Fetch keeps it as it comes.
@@ -558,6 +614,9 @@ func (g bggGame) work() catalogWork {
 		"minplayers": strconv.Itoa(g.Players[0]), "maxplayers": strconv.Itoa(g.Players[1]),
 		"playingtime": strconv.Itoa(g.Minutes), "minage": "10",
 		"links": []any{map[string]any{"type": "boardgamedesigner", "id": g.ID + 1000, "value": g.Designer}},
+	}
+	for i, c := range pick(g.ID, [][]string{{"Economic", "Nautical"}, {"Adventure", "Exploration"}, {"Nautical", "Economic", "Expansion for Base-game"}}) {
+		item["links"] = append(item["links"].([]any), map[string]any{"type": "boardgamecategory", "id": g.ID + 2000 + int64(i), "value": c})
 	}
 	w := provider.Work{
 		Candidate: provider.Candidate{Source: "bgg", ID: strconv.FormatInt(g.ID, 10), Type: "board_game", Title: g.Name,
@@ -610,6 +669,7 @@ func (f podcastFeed) work() catalogWork {
 		"id": f.ID, "title": f.Title, "author": f.Author, "url": f.URL, "description": f.Description,
 		"image": "https://podcasts.example.com/art/" + strconv.FormatInt(f.ID, 10) + ".jpg", "artwork": "",
 		"itunesId": nullIfZero(f.ITunes), "language": "en", "dead": 0,
+		"categories": pick(f.ID, []map[string]string{{"9": "Business", "77": "Society", "78": "Culture"}, {"55": "News", "59": "Politics"}, {"67": "Science", "68": "Nature"}}),
 	}
 	ids := map[string]any{"podcastindex": f.ID, "feed_url": f.URL}
 	if f.ITunes != 0 {

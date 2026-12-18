@@ -80,6 +80,7 @@
     <label><span>{{t "work.original_title"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="original_title" value="{{.Form.Get "original_title"}}" autocomplete="off"></label>
     {{template "date_input" dict "Name" "release" "Label" "work.release_date" "Form" .Form "Page" .}}
+    {{template "genre_choice" $d.Genres}}
     {{with $shared}}<input type="hidden" name="shared" value="{{.}}">{{end}}
     <label{{if eq .Field "seasons"}} class="invalid"{{end}} data-types="show"{{if and $type (ne $type "show")}} hidden{{end}}><span>{{t "add.seasons"}} <span class="muted">{{t "form.optional"}}</span></span>
       <input name="seasons" type="number" min="0" max="100" value="{{.Form.Get "seasons"}}" inputmode="numeric" placeholder="{{t "add.seasons_placeholder"}}"></label>

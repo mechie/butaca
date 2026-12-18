@@ -69,6 +69,8 @@ var unaudited = map[string]bool{
 	"oauth_grants":      true,
 	"oauth_codes":       true,
 	"oauth_tokens":      true,
+	"genre_names":       true, // the genre vocabulary, written by migrations
+	"genre_counts":      true, // derived from entries and works by triggers
 	"agent_actions":     true, // a log of assistants' changes, which change_log holds already
 }
 
@@ -90,12 +92,15 @@ var auditSkipColumns = map[string]bool{
 	"minutes":        true,
 	"episodes":       true,
 	"aired_episodes": true,
+	// works: genres kept from metadata by triggers (0035_genres.sql)
+	"genres": true,
 }
 
 // jsonColumns hold JSON and are logged as JSON rather than as strings.
 var jsonColumns = map[string]bool{
-	"external_ids": true,
-	"details":      true,
+	"external_ids":  true,
+	"details":       true,
+	"custom_genres": true,
 }
 
 const auditPrefix = "audit_"

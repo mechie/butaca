@@ -48,6 +48,9 @@ type Entry struct {
 	// Description is plain text. Kept even when empty, so a chain walked
 	// before descriptions were fetched shows by its absence.
 	Description string `json:"description"`
+	// Genres are AniList's names. Kept even when there are none, so a
+	// chain walked before genres were fetched shows by their absence.
+	Genres []string `json:"genres"`
 	// Edges are its relations that matter to a walk: SEQUEL and PREQUEL
 	// (the chain), ALTERNATIVE and SUMMARY (recuts), to other anime.
 	Edges []Edge `json:"edges,omitempty"`
@@ -195,8 +198,9 @@ func (s *Source) cachedEntry(ctx context.Context, id int64) (*Entry, bool) {
 	var e Entry
 	var since struct {
 		Duration json.RawMessage `json:"duration"` // nil when cached before durations were fetched
+		Genres   json.RawMessage `json:"genres"`   // nil when cached before genres were fetched
 	}
-	if json.Unmarshal(body, &e) != nil || json.Unmarshal(body, &since) != nil || since.Duration == nil {
+	if json.Unmarshal(body, &e) != nil || json.Unmarshal(body, &since) != nil || since.Duration == nil || since.Genres == nil {
 		return nil, false
 	}
 	return &e, true
@@ -216,7 +220,7 @@ func (s *Source) cacheEntry(ctx context.Context, e *Entry) {
 	}
 }
 
-const walkFields = `id idMal type format status episodes duration nextAiringEpisode { episode }
+const walkFields = `id idMal type format status genres episodes duration nextAiringEpisode { episode }
   title { romaji english native }
   startDate { year month day }
   description(asHtml: false)
@@ -241,6 +245,10 @@ func (n walkNode) entry() *Entry {
 		ID: n.ID, Format: n.Format, Status: n.Status, Episodes: n.Episodes, Aired: n.aired(n.Status), Duration: n.Duration,
 		English: n.Title.English, Romaji: n.Title.Romaji, Native: n.Title.Native,
 		Start: n.date(), Cover: n.cover(), Description: stripTags(n.Description),
+		Genres: n.Genres,
+	}
+	if e.Genres == nil {
+		e.Genres = []string{}
 	}
 	if n.IDMal != nil {
 		e.MalID = *n.IDMal

@@ -43,6 +43,8 @@ func fake(t *testing.T, rateLimit string) (*Source, *[]time.Duration) {
 			file = "series_missing.json"
 		case strings.Contains(req.Query, "slug: {_eq: $slug}") && req.Variables["slug"] == "the-long-orbit":
 			file = "slug_501.json"
+		case strings.Contains(req.Query, "books(where: {id:") && !strings.Contains(req.Query, " cached_tags"):
+			t.Errorf("a fetch without cached_tags: %s", req.Query)
 		case strings.Contains(req.Query, "books(") && req.Variables["id"] == 501.0:
 			file = "book_501.json"
 		case strings.Contains(req.Query, "books("):

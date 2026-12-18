@@ -279,6 +279,17 @@ the same places. dict: Types, Input ("radio" or "checkbox"), Checked
 </fieldset>
 {{end}}
 
+{{/* Genres as checkboxes that peek out: the picked ones and the first
+few, with a chip at the end opening the rest (and shutting them again).
+Without :has() all of them show. A genrePicker. */}}
+{{define "genre_choice"}}
+<fieldset class="chips genres peek">
+  <legend class="label">{{t "genre.label"}}</legend>
+  {{- range .Chips}}<label class="chip{{if .Rest}} rest{{end}}"><input type="checkbox" name="genre" value="{{.ID}}"{{if .Picked}} checked{{end}}><span>{{.Name}}</span></label>{{end}}
+  {{- if .Rest}}<label class="chip toggle"><input type="checkbox" data-hook="more-genres"><span><span class="open">{{icon "plus"}}{{t .Toggle .Rest}}</span><span class="shut">{{t "genre.fewer"}}</span></span></label>{{end}}
+</fieldset>
+{{end}}
+
 {{/* The providers a search can ask, as checkboxes: one or more. Picked
    holds the IDs searched (or to search by default). */}}
 {{define "source_choice"}}{{$picked := .Picked}}

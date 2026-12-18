@@ -123,8 +123,9 @@ type Filter struct {
 	HoursMin     float64
 	Completion   string // games
 	TagID        int64
-	Recommender  int64 // person
-	Companion    int64 // person
+	Recommender  int64    // person
+	Companion    int64    // person
+	Genres       []string // all of them (GenreIDs)
 	HasNotes     bool
 	Repeated     bool
 	OpenSeasons  bool // shows with a season started and never finished
@@ -278,6 +279,13 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 				f.Companion, yearOr(f.YearFrom, 0), yearOr(f.YearTo, 9999))
 		} else {
 			add("EXISTS (SELECT 1 FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE p.entry_id = l.entry_id AND pp.person_id = ?)", f.Companion)
+		}
+	}
+	var genres []string
+	for _, g := range f.Genres {
+		if IsGenre(g) && !slices.Contains(genres, g) {
+			genres = append(genres, g)
+			add("EXISTS (SELECT 1 FROM works gw, json_each(gw.genres) g WHERE gw.id = l.work_id AND g.value = ?)", g)
 		}
 	}
 	if f.HasNotes {

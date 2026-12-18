@@ -471,6 +471,8 @@ header.item::after { content: ""; display: block; clear: both; }
 .hero header.item p { margin: 0; }
 .other-titles { color: var(--muted); font-size: 0.875rem; }
 .hero header.item .meta { font-size: 0.875rem; }
+.hero header.item .genres { font-size: 0.875rem; color: var(--muted); }
+.hero header.item .genres a { color: var(--fg); text-decoration-color: var(--line-strong); }
 .tags-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; background: light-dark(rgb(255 253 249 / 0.85), rgb(28 25 22 / 0.55)); font-size: 0.8125rem; font-weight: 600; }
 .pill.good { background: var(--done-soft); color: var(--done-soft-fg); }
@@ -819,9 +821,9 @@ svg.art { display: block; max-width: 100%; height: auto; }
 /* Links alone in a paragraph or list item ("Back", "View on …",
    Settings' lists), and an item's "Also on" links: the pad reaches past
    the text, not over other links. */
-main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a,
+main :is(p, li) > a:only-child, .rate-card h2 a, .results .meta a, .item .genres a,
 .bar-head a, .tag a, .lead a, button.small, .button.small { position: relative; }
-main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
+main :is(p, li) > a:only-child::before, .rate-card h2 a::before, .results .meta a::before, .item .genres a::before, .bar-head a::before, .tag a::before, .lead a::before, button.small::before, .button.small::before {
   content: ""; position: absolute;
   top: min(0px, calc((100% - var(--tap)) / 2)); bottom: min(0px, calc((100% - var(--tap)) / 2));
   left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2));
@@ -1155,6 +1157,20 @@ a.chip::before { content: ""; position: absolute; inset: -4px 0; }
 .chip input:checked + span, a.chip[aria-current="page"], .seg input:checked + span, .seg > a[aria-current], nav.strip a[aria-current="page"],
 .stats-switch > details > summary.on { font-weight: 700; }
 .chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Genres that peek out: the chip at the end opens the rest (a plain
+   checkbox, sent with nothing) and shuts them again, keeping those picked.
+   Without :has() every genre shows and the chip doesn't. */
+.peek .toggle { display: none; order: 1; }
+.peek .toggle > input + span { border-style: dashed; background: transparent; color: var(--muted); }
+.peek .toggle input:checked + span { border-color: var(--line); background: transparent; color: var(--muted); font-weight: 400; }
+.peek .toggle .open { display: inline-flex; align-items: center; gap: 4px; }
+.peek .toggle svg.icon { width: 16px; height: 16px; }
+.peek .toggle .shut, .peek .toggle input:checked + span .open { display: none; }
+.peek .toggle input:checked + span .shut { display: inline; }
+@supports selector(:has(a)) {
+  .peek .toggle { display: inline-flex; }
+  .peek:not(:has(> .toggle input:checked)) > .rest:not(:has(input:checked)) { display: none; }
+}
 /* Segmented: one of a few, on a track; the picked one inverts. */
 .seg { display: flex; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
 .seg > label, .seg > a { flex: 1; position: relative; display: flex; flex-direction: row; gap: 0; padding: 0; font-weight: 600; text-decoration: none; }

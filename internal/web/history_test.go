@@ -114,6 +114,12 @@ func TestDescribeChange(t *testing.T) {
 	if l.Text != "Started it" || strings.Join(l.Details, "|") != "Started: 26 Nov 2026" {
 		t.Errorf("new pass: %q %q", l.Text, l.Details)
 	}
+	l = describeChange(p, store.Change{Table: "works", Op: "update", Fields: []store.FieldChange{
+		{Field: "custom_genres", Before: `["drama"]`, After: `["science_fiction","comedy"]`}, {Field: "genres", After: `["comedy"]`},
+	}})
+	if strings.Join(l.Details, "|") != "Genres: Drama → Comedy, Science fiction" {
+		t.Errorf("custom genres: %q", l.Details)
+	}
 	if l := describeChange(p, store.Change{Table: "pass_people", Op: "insert", Label: "Alex"}); l.Text != "With Alex" {
 		t.Errorf("companion: %q", l.Text)
 	}

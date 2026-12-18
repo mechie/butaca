@@ -188,7 +188,7 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 		return nil, fmt.Errorf("igdb: bad %s id %q", typ, id)
 	}
 	var games []game
-	q := fmt.Sprintf("fields %s,collections.name,external_games.uid,external_games.external_game_source; where id = %d;", searchFields, n)
+	q := fmt.Sprintf("fields %s,genres.name,themes.name,collections.name,external_games.uid,external_games.external_game_source; where id = %d;", searchFields, n)
 	raw, err := s.query(ctx, "games", q, fetchTTL, &games)
 	if err != nil {
 		return nil, err

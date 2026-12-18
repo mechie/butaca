@@ -2,6 +2,7 @@ package match
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,6 +184,9 @@ func TestAnimeShowAutoAccepted(t *testing.T) {
 			pass(1, "done", "2016"), pass(2, "done", "2018"), pass(3, "dropped", "2020")),
 	)
 	ctx := t.Context()
+	if _, err := s.store.DB.ExecContext(ctx, `UPDATE works SET custom_genres = '["drama"]' WHERE is_custom = 1 AND parent_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.m.QueueAll(ctx, s.user); err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +210,10 @@ func TestAnimeShowAutoAccepted(t *testing.T) {
 	e, err := s.store.Entry(ctx, s.user, sg.EntryID)
 	if err != nil || e.Work.IsCustom || e.Work.Title != "Star Garden" || e.Work.ExternalIDs["anilist"] != 9101.0 {
 		t.Errorf("Star Garden entry %+v, %v", e.Work, err)
+	}
+	var custom sql.NullString
+	if err := s.store.DB.QueryRowContext(ctx, `SELECT custom_genres FROM works WHERE id = ?`, sg.WorkID).Scan(&custom); err != nil || custom.Valid {
+		t.Errorf("Star Garden's custom genres %v, %v", custom, err)
 	}
 	// The film between the seasons is a movie work now, in the show's
 	// collection; the show's cover and a fetch of the film are queued.

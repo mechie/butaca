@@ -122,6 +122,37 @@ func TestUpgrades(t *testing.T) {
 				}
 			}
 
+			// Counts kept by triggers match counting afresh, with every
+			// live entry in the trash and back again (the upgrade has just
+			// rebuilt them).
+			counts := func(when string) {
+				kept := column(t, d, `SELECT user_id || ' ' || type || ' ' || genre || ' ' || entries FROM genre_counts WHERE entries <> 0 ORDER BY 1`)
+				counted := column(t, d, `SELECT e.user_id || ' ' || w.type || ' ' || g.value || ' ' || count(*)
+					FROM library_entries e JOIN works w ON w.id = e.work_id, json_each(w.genres) g
+					WHERE e.deleted_at IS NULL GROUP BY e.user_id, w.type, g.value ORDER BY 1`)
+				if !slices.Equal(kept, counted) {
+					t.Errorf("%s: genre_counts %q, counted %q", when, kept, counted)
+				}
+			}
+			if _, err := d.Exec(`CREATE TEMP TABLE live AS SELECT id FROM library_entries WHERE deleted_at IS NULL;
+				UPDATE library_entries SET deleted_at = '2026-01-01T00:00:00Z' WHERE id IN (SELECT id FROM live)`); err != nil {
+				t.Fatal(err)
+			}
+			counts("trashed")
+			if _, err := d.Exec(`UPDATE library_entries SET deleted_at = NULL WHERE id IN (SELECT id FROM live); DROP TABLE live`); err != nil {
+				t.Fatal(err)
+			}
+			counts("restored")
+
+			// The first fill gave each work the genres its triggers would.
+			filled := column(t, d, `SELECT id || ' ' || coalesce(genres, '-') FROM works ORDER BY id`)
+			if _, err := d.Exec(`UPDATE works SET metadata = metadata`); err != nil {
+				t.Fatal(err)
+			}
+			if again := column(t, d, `SELECT id || ' ' || coalesce(genres, '-') FROM works ORDER BY id`); !slices.Equal(filled, again) {
+				t.Errorf("works' genres %q, by the triggers %q", filled, again)
+			}
+
 			// No table lost rows.
 			after := rowCounts(t, d)
 			for table, n := range before {

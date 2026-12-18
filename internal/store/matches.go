@@ -447,7 +447,7 @@ func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork,
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, title = ?, original_title = ?, release_date = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, custom_genres = NULL, title = ?, original_title = ?, release_date = ?,
 		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END,
 		titles = ?, updated_at = `+nowSQL+` WHERE id = ?`,
 		w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), ids, nullJSON(w.Metadata), nullJSON(w.Metadata), titles, workID); err != nil {

@@ -19,7 +19,8 @@ import (
 // themselves don't change enough to spend requests on. TMDB works with
 // no titles in other languages yet get an ordinary refresh too, a
 // bounded number a day (titlesBackfill), and so do works fetched before
-// their lengths were asked for (episodesBackfill, durationsBackfill).
+// their lengths were asked for (episodesBackfill, durationsBackfill), or
+// their genres (genresBackfill).
 //
 // Each source gets a small, steady slice of its budget: at most one job
 // per its interval, spread over the day, so background work never comes
@@ -46,7 +47,15 @@ var sweepEvery = map[string]time.Duration{
 	// TMDB shows' episodes (a request per season), AniList films.
 	episodesBackfill:  2 * time.Minute,  // ≤ 720 shows a day
 	durationsBackfill: 10 * time.Minute, // ≤ 144 films a day
+	// Works fetched before genres were asked for: a request each.
+	genresBackfill("anilist"):   10 * time.Minute, // ≤ 144 a day
+	genresBackfill("hardcover"): 10 * time.Minute, // ≤ 144 a day, of 5000
+	genresBackfill("igdb"):      2 * time.Minute,  // ≤ 720 a day
 }
+
+// genresBackfill is the slice of source's budget refreshing works
+// fetched before genres were asked for.
+func genresBackfill(source string) string { return source + "-genres" }
 
 // The backfills' slices of their source's budget.
 const (
@@ -111,6 +120,20 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		})
 		if err != nil {
 			return err
+		}
+	}
+	for _, id := range store.GenreSources {
+		if src := r.source(id); src != nil && r.available(src) {
+			works, err := r.Shared.WorksWithoutGenres(ctx, id, perDay(genresBackfill(id)))
+			if err != nil {
+				return err
+			}
+			err = spread(ctx, r, genresBackfill(id), works, func(w store.WorkRef) (string, string, any) {
+				return KindRefresh, workKey(w.ID), refreshJob{w.ID, id}
+			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return r.sweepSeries(ctx)

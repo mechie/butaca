@@ -371,6 +371,37 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 	}
 }
 
+// An upgrade rebuilds genre_counts, whatever drift it held.
+func TestMigrateRecountsGenres(t *testing.T) {
+	db, _ := openTest(t)
+	fsys := fstest.MapFS{
+		"0001_a.sql": {Data: []byte(`
+CREATE TABLE works (id INTEGER PRIMARY KEY, type TEXT, genres TEXT);
+CREATE TABLE library_entries (id INTEGER PRIMARY KEY, user_id INTEGER, work_id INTEGER, deleted_at TEXT);
+CREATE TABLE genre_counts (user_id INTEGER, type TEXT, genre TEXT, entries INTEGER, PRIMARY KEY (user_id, type, genre));
+INSERT INTO works VALUES (1, 'movie', '["drama","comedy"]'), (2, 'movie', '["drama"]'), (3, 'movie', NULL), (4, 'movie', '[null,3]'), (5, 'book', '["drama"]');
+INSERT INTO library_entries VALUES (1, 1, 1, NULL), (2, 1, 2, NULL), (3, 1, 2, '2025-01-01'), (4, 2, 1, NULL), (5, 1, 3, NULL), (6, 1, 4, NULL), (7, 1, 5, NULL);
+INSERT INTO genre_counts VALUES (1, 'movie', 'drama', 7), (1, 'movie', 'horror', 2);`)},
+	}
+	if _, err := Migrate(t.Context(), db, fsys); err != nil {
+		t.Fatal(err)
+	}
+	got := scalar[string](t, db, `SELECT group_concat(user_id || ' ' || type || ' ' || genre || ' ' || entries, ', ')
+		FROM (SELECT * FROM genre_counts ORDER BY user_id, type, genre)`)
+	if want := "1 book drama 1, 1 movie comedy 1, 1 movie drama 2, 2 movie comedy 1, 2 movie drama 1"; got != want {
+		t.Errorf("counts %q, want %q", got, want)
+	}
+	if _, err := db.Exec(`UPDATE genre_counts SET entries = 9`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(t.Context(), db, fsys); err != nil {
+		t.Fatal(err)
+	}
+	if n := scalar[int](t, db, `SELECT count(*) FROM genre_counts WHERE entries = 9`); n != 5 {
+		t.Errorf("a run that applied nothing recounted: %d left", n)
+	}
+}
+
 func TestMigrateNewerSchema(t *testing.T) {
 	db, _ := openTest(t)
 	two := fstest.MapFS{"0001_a.sql": {Data: []byte(`SELECT 1;`)}, "0002_b.sql": {Data: []byte(`SELECT 1;`)}}

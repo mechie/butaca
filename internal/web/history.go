@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -59,6 +60,7 @@ const (
 	fieldReorder // a position in a list: history.field.<table>.<col> when it moves within it
 	fieldStamp   // when something was last done: history.flag.<table>.<col>.on when done, .off when cleared
 	fieldMove    // a row moved to another (store's moves): the headline is history.<table>.<col>
+	fieldGenres  // a JSON list of genre IDs
 )
 
 // historyFields says how each column of the tables in an entry's history
@@ -80,7 +82,8 @@ var historyFields = map[string]map[string]fieldKind{
 		"sort_index": fieldHidden, "external_ids": fieldHidden, "metadata": fieldHidden, "metadata_at": fieldHidden,
 		"titles": fieldHidden, "links": fieldHidden, "links_at": fieldHidden, "deleted_at": fieldHidden,
 		"parent_id": fieldHidden, "merged_into": fieldHidden, "created_by": fieldHidden,
-		"minutes": fieldHidden, "episodes": fieldHidden, "aired_episodes": fieldHidden,
+		"minutes": fieldHidden, "episodes": fieldHidden, "aired_episodes": fieldHidden, "genres": fieldHidden,
+		"custom_genres": fieldGenres,
 	},
 	"passes": {
 		"status": fieldStatus, "ongoing": fieldFlag, "started": fieldDate, "finished": fieldDate,
@@ -196,7 +199,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 
 // fieldOrder is the order a change's details read in, as on its form;
 // the rest (flags, mostly) follow.
-var fieldOrder = []string{"season_work_id", "status", "type", "title", "original_title", "release_date", "started", "finished", "date",
+var fieldOrder = []string{"season_work_id", "status", "type", "title", "original_title", "release_date", "custom_genres", "started", "finished", "date",
 	"score", "format", "completion", "platform", "hours", "progress", "details", "outcome", "note", "notes"}
 
 func fieldRank(name string) int {
@@ -294,6 +297,15 @@ func fieldValue(p *i18n.Printer, kind fieldKind, v string) string {
 		return p.T("completion." + v)
 	case fieldOutcome:
 		return p.T("outcome." + v)
+	case fieldGenres:
+		var ids []string
+		if json.Unmarshal([]byte(v), &ids) == nil {
+			names := make([]string, 0, len(ids))
+			for _, g := range genreLinks(p, ids) {
+				names = append(names, g.Name)
+			}
+			return strings.Join(names, ", ")
+		}
 	case fieldText:
 		if r := []rune(v); len(r) > 80 {
 			return string(r[:79]) + "…"

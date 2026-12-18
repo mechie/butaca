@@ -169,6 +169,9 @@ func TestAcceptMatchInPlace(t *testing.T) {
 
 	nb := ms["Northbound"]
 	before := entryPasses(t, s, nb.EntryID)
+	if _, err := s.DB.ExecContext(ctx, `UPDATE works SET custom_genres = '["drama"]' WHERE id = ?`, nb.WorkID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.AcceptMatch(ctx, alex, nb.ID, store.CatalogWork{Type: "book", Title: "Northbound", Source: "hardcover",
 		ExternalIDs: map[string]any{"hardcover": 5}}, "auto", 1); err == nil || errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a movie accepted as a book: %v", err)
@@ -184,6 +187,11 @@ func TestAcceptMatchInPlace(t *testing.T) {
 	if e.Work.IsCustom || e.Work.Title != "Northbound" || e.Work.OriginalTitle != "Cap al Nord" || e.Work.ReleaseDate != "2024-03-08" ||
 		e.Work.ExternalIDs["imdb"] != "tt0000101" {
 		t.Errorf("work %+v", e.Work)
+	}
+	var custom sql.NullString
+	check(t, s.DB.QueryRowContext(ctx, `SELECT custom_genres FROM works WHERE id = ?`, nb.WorkID).Scan(&custom))
+	if custom.Valid {
+		t.Errorf("custom genres %s kept on a shared work", custom.String)
 	}
 	if after := entryPasses(t, s, nb.EntryID); !slices.Equal(before, after) {
 		t.Errorf("passes changed: %v → %v", before, after)

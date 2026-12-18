@@ -53,6 +53,7 @@ type entryData struct {
 	Players   []coPlayer
 	Source    *sourceLink
 	AlsoOn    []sourceLink
+	Genres    []genreLink
 	// RefreshFrom is the provider a refresh asks, which last answered
 	// on Fetched.
 	RefreshFrom     string
@@ -167,6 +168,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,
 		Seasons: seasons, SeasonsOut: seasonsOut(seasons), Whole: wholeShowOf(passes), Walking: walking, People: names, Row: row,
 		Plays: shown, PlayStats: statsOf(plays), Outcomes: store.Outcomes, Players: playersOf(plays), Source: source, AlsoOn: alsoOn(e.Work),
+		Genres:      genreLinks(reqCtx(r.Context()).printer, e.Work.Genres),
 		Description: description, LongDescription: longText(description), Active: active, ActiveCount: activeCount, Finished: finished,
 	}, nil
 }
@@ -264,6 +266,16 @@ type entryEditData struct {
 	Entry  store.Entry
 	Types  []string
 	Images bool
+	Genres genrePicker // a custom work's
+}
+
+// editData is an entry's edit form showing picked as its genres.
+func (s *server) editData(r *http.Request, e store.Entry, picked []string) entryEditData {
+	d := entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}
+	if e.Work.IsCustom {
+		d.Genres = customGenres(r, picked)
+	}
+	return d
 }
 
 func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +303,8 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		f.Set("score", strconv.Itoa(e.Score))
 	}
 	dateForm(f, "release", e.Work.ReleaseDate)
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}})
+	f["genre"] = e.Work.Genres
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: s.editData(r, e, e.Work.Genres)})
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +320,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: entryEditData{Entry: e, Types: store.WorkTypes, Images: s.Covers != nil}}
+	p := &page{Title: "entry.edit", Data: s.editData(r, e, f["genre"])}
 	release, err := formDate(f, "release")
 	if err != nil {
 		s.formError(w, r, err, "entry_edit", p)
@@ -327,7 +340,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	requeued, err := s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
 		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
-		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"),
+		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"), Genres: f["genre"],
 	})
 	if err != nil {
 		s.dropImage(cover)

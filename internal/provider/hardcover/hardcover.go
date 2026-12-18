@@ -185,7 +185,7 @@ func hint(authors, series []string) string {
 
 const bookQuery = `query ($id: Int!) {
   books(where: {id: {_eq: $id}}) {
-    id title subtitle release_date release_year pages slug description
+    id title subtitle release_date release_year pages slug description cached_tags
     image { url }
     contributions { author { name } contribution }
     book_series { featured series { id name } }

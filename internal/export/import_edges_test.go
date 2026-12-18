@@ -3,6 +3,7 @@ package export
 import (
 	"archive/zip"
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -430,5 +431,96 @@ func TestImportLoginFails(t *testing.T) {
 	d.Close()
 	if _, err := ImportLogin(t.Context(), d, "new@example.com", data, ids, true); err == nil {
 		t.Error("a closed database: no error")
+	}
+}
+
+// A custom work's genres come in as the edit form would save them: its
+// known genre IDs, sorted and once each, anything that isn't a list of
+// them as none.
+func TestImportCustomGenres(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	good := exportBytes(t, src, 1, false)
+	for _, c := range []struct {
+		name string
+		in   any
+		want sql.NullString
+	}{
+		{"known", `["mystery","drama","mystery"]`, sql.NullString{String: `["drama","mystery"]`, Valid: true}},
+		{"some unknown", `["a_new_one","drama"]`, sql.NullString{String: `["drama"]`, Valid: true}},
+		{"all unknown", `["a_new_one"]`, sql.NullString{}},
+		{"numbers", `[1]`, sql.NullString{}},
+		{"not a list", `5`, sql.NullString{}},
+		{"not text", 5, sql.NullString{}},
+		{"not JSON", `drama`, sql.NullString{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			file := editExport(t, good, func(d map[string]any) {
+				for _, r := range tablesOf(d)["works"].([]any) {
+					if r := r.(map[string]any); r["is_custom"] == float64(1) && r["parent_id"] == nil {
+						r["custom_genres"] = c.in
+					}
+				}
+			})
+			dst := dbtest.Migrated(t)
+			user := newUser(t, dst, "alex@example.com")
+			importBytes(t, dst, user, file, ids)
+			rows, err := dst.QueryContext(t.Context(), `SELECT custom_genres, genres FROM works WHERE created_by = ? AND parent_id IS NULL`, user)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			n := 0
+			for rows.Next() {
+				var custom, genres sql.NullString
+				if err := rows.Scan(&custom, &genres); err != nil {
+					t.Fatal(err)
+				}
+				if custom != c.want || genres != c.want {
+					t.Errorf("custom_genres %v, genres %v, want %v", custom, genres, c.want)
+				}
+				n++
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				t.Fatal("no custom works came in")
+			}
+		})
+	}
+}
+
+// A provider work is shared: custom genres on one neither go out nor come in.
+func TestCustomGenresOnlyOnCustomWorks(t *testing.T) {
+	t.Parallel()
+	src, ids := importSource(t)
+	if _, err := src.ExecContext(t.Context(), `UPDATE works SET custom_genres = '["drama"]' WHERE is_custom = 0`); err != nil {
+		t.Fatal(err)
+	}
+	provider := 0
+	file := editExport(t, exportBytes(t, src, 1, false), func(d map[string]any) {
+		for _, r := range tablesOf(d)["works"].([]any) {
+			if r := r.(map[string]any); r["is_custom"] == float64(0) {
+				provider++
+				if r["custom_genres"] != nil {
+					t.Errorf("work %v went out with custom genres %v", r["id"], r["custom_genres"])
+				}
+				r["custom_genres"] = `["war"]`
+			}
+		}
+	})
+	if provider == 0 {
+		t.Fatal("no provider works went out")
+	}
+	dst := dbtest.Migrated(t)
+	importBytes(t, dst, newUser(t, dst, "alex@example.com"), file, ids)
+	var kept int
+	if err := dst.QueryRowContext(t.Context(), `SELECT count(*) FROM works WHERE is_custom = 0 AND custom_genres IS NOT NULL`).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 0 {
+		t.Errorf("%d provider works came in with custom genres", kept)
 	}
 }

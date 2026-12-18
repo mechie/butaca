@@ -28,6 +28,9 @@ func fake(t *testing.T, remaining string) (*Source, *[]time.Duration) {
 		if strings.Contains(req.Query, "type: ANIME") {
 			file = "anime_search.json"
 		}
+		if strings.Contains(req.Query, "Media(id:") && !strings.Contains(req.Query, " genres") {
+			t.Errorf("a fetch without genres: %s", req.Query)
+		}
 		if strings.Contains(req.Query, "Media(id: $id, type: ANIME)") {
 			file = "media_missing.json"
 			switch req.Variables["id"] {

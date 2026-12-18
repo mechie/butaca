@@ -35,7 +35,7 @@ func chain(seasons []int64, films ...int64) AnimeChain {
 		c.Films = append(c.Films, e(id, 2011+i*2))
 	}
 	c.Root = c.Seasons[0]
-	c.Snapshot = json.RawMessage(`{"Seasons":[{"id":1,"description":"","duration":null}]}`)
+	c.Snapshot = json.RawMessage(`{"Seasons":[{"id":1,"description":"","duration":null,"genres":[]}]}`)
 	return c
 }
 
@@ -278,12 +278,14 @@ func TestAnimeShowsToWalk(t *testing.T) {
 		t.Errorf("none due: %v", got)
 	}
 	// A walk that changed nothing still counts as one.
-	check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Films":[{"id":50,"description":"About 50.","duration":95}]}`), false))
+	check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(`{"Films":[{"id":50,"description":"About 50.","duration":95,"genres":[]}]}`), false))
 	if got := must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier)); len(got) != 0 {
 		t.Errorf("after a snapshot: %+v", got)
 	}
-	// Walked before walks fetched descriptions, or durations: due again.
-	for _, old := range []string{`{"Seasons":[{"id":50,"duration":24}]}`, `{"Seasons":[{"id":50,"description":""}]}`} {
+	// Walked before walks fetched descriptions, durations or genres (or
+	// accepted from a proposal walked before): due again.
+	for _, old := range []string{`{"Seasons":[{"id":50,"duration":24,"genres":[]}]}`, `{"Seasons":[{"id":50,"description":"","genres":[]}]}`,
+		`{"Seasons":[{"id":50,"description":"","duration":24}]}`, `{"Seasons":[{"id":50,"description":"","duration":24,"genres":null}]}`} {
 		check(t, shared(s).SetAnimeChainSnapshot(ctx, fresh.WorkID, json.RawMessage(old), false))
 		if got := ids(must[[]WorkRef](t)(shared(s).AnimeShowsToWalk(ctx, earlier, earlier))); !slices.Equal(got, []int64{fresh.WorkID}) {
 			t.Errorf("walked as %s: %v", old, got)

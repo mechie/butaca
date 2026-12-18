@@ -57,7 +57,7 @@ func TestSweepQueuesEverySlice(t *testing.T) {
 	walked := func(id int64, open bool, age time.Duration) int64 {
 		t.Helper()
 		a, _ := addAnime(t, st, id, "Hoshi")
-		chain, _ := json.Marshal(map[string]any{"anilist_chain": map[string]any{"description": "d", "duration": 24}, "open": open})
+		chain, _ := json.Marshal(map[string]any{"anilist_chain": map[string]any{"description": "d", "duration": 24, "genres": []string{}}, "open": open})
 		if _, err := d.Exec(`UPDATE works SET metadata = ?, metadata_at = ? WHERE id = ?`, string(chain), now.Add(-age).Format(tsFormat), a.WorkID); err != nil {
 			t.Fatal(err)
 		}
