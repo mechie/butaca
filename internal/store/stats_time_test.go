@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -95,19 +96,36 @@ func TestStreak(t *testing.T) {
 	// Weeks with a day: Jan 5 (Tidebreaker), Mar 2, Mar 9, Mar 16 (an
 	// activity row), Mar 23 (Northbound, a play), Mar 30 (Salt and
 	// Static started Apr 1), May 25, Jun 15. Months and years don't count.
-	got := must[Streak](t)(s.Streak(t.Context(), 1, 2026))
-	want := Streak{Weeks: 5, From: day("2026-03-02"), To: day("2026-04-05"), Last: day("2026-03-30")}
+	full := must[Streak](t)(s.Streak(t.Context(), 1, 2026))
+	got := run(full)
+	want := span{Weeks: 5, From: day("2026-03-02"), To: day("2026-04-05"), Last: day("2026-03-30")}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
+	// 2026 runs from the week of Monday Dec 29 2025 to the week of
+	// Monday Dec 28 2026: 53 weeks, the second (Jan 5) logged.
+	var logged []int
+	for i, l := range full.Logged {
+		if l {
+			logged = append(logged, i)
+		}
+	}
+	if len(full.Logged) != 53 || !slices.Equal(logged, []int{1, 9, 10, 11, 12, 13, 21, 24}) {
+		t.Errorf("logged %d weeks: %v", len(full.Logged), logged)
+	}
 	// 2025's only day is a Tuesday whose week runs into 2026: cut at the
 	// year's end.
-	got = must[Streak](t)(s.Streak(t.Context(), 1, 2025))
-	if want := (Streak{Weeks: 1, From: day("2025-12-29"), To: day("2025-12-31"), Last: day("2025-12-29")}); got != want {
+	got = run(must[Streak](t)(s.Streak(t.Context(), 1, 2025)))
+	if want := (span{Weeks: 1, From: day("2025-12-29"), To: day("2025-12-31"), Last: day("2025-12-29")}); got != want {
 		t.Errorf("2025: got %+v, want %+v", got, want)
 	}
-	if got := must[Streak](t)(s.Streak(t.Context(), 1, 1999)); got != (Streak{}) {
+	// 1999 starts on a Friday and ends on a Friday: 53 Mondays.
+	if got := must[Streak](t)(s.Streak(t.Context(), 1, 1999)); run(got) != (span{}) || len(got.Logged) != 53 || slices.Contains(got.Logged, true) {
 		t.Errorf("empty year %+v", got)
+	}
+	// 2023 ends on a Sunday, the week before 2024's first Monday.
+	if got := must[Streak](t)(s.Streak(t.Context(), 1, 2023)); len(got.Logged) != 53 {
+		t.Errorf("2023 has %d weeks", len(got.Logged))
 	}
 	// User 2's two Wednesdays a week apart.
 	if got := must[Streak](t)(s.Streak(t.Context(), 2, 2026)); got.Weeks != 2 || !got.From.Equal(day("2026-06-29")) {
@@ -121,8 +139,8 @@ func TestStreakCutsAtNewYear(t *testing.T) {
 	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO activity (entry_id, date) VALUES (9, '2027-01-01'), (9, '2027-01-04')`)
 	check(t, err)
 	// Thursday Jan 1 2027 is in the week of Monday Dec 28 2026.
-	got := must[Streak](t)(s.Streak(t.Context(), 1, 2027))
-	if want := (Streak{Weeks: 2, From: day("2027-01-01"), To: day("2027-01-10"), Last: day("2027-01-04")}); got != want {
+	got := run(must[Streak](t)(s.Streak(t.Context(), 1, 2027)))
+	if want := (span{Weeks: 2, From: day("2027-01-01"), To: day("2027-01-10"), Last: day("2027-01-04")}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -217,6 +235,16 @@ func TestPages(t *testing.T) {
 	}
 }
 
+// span is a streak without its weeks, to compare.
+type span struct {
+	Weeks          int
+	From, To, Last time.Time
+}
+
+func run(s Streak) span {
+	return span{s.Weeks, s.From, s.To, s.Last}
+}
+
 // Two runs as long as each other: the later one is the year's.
 func TestStreakTie(t *testing.T) {
 	t.Parallel()
@@ -224,8 +252,8 @@ func TestStreakTie(t *testing.T) {
 	_, err := s.DB.ExecContext(t.Context(), `INSERT INTO activity (entry_id, date) VALUES
 		(9, '2028-02-01'), (9, '2028-02-08'), (9, '2028-05-02'), (9, '2028-05-09')`)
 	check(t, err)
-	got := must[Streak](t)(s.Streak(t.Context(), 1, 2028))
-	if want := (Streak{Weeks: 2, From: day("2028-05-01"), To: day("2028-05-14"), Last: day("2028-05-08")}); got != want {
+	got := run(must[Streak](t)(s.Streak(t.Context(), 1, 2028)))
+	if want := (span{Weeks: 2, From: day("2028-05-01"), To: day("2028-05-14"), Last: day("2028-05-08")}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -257,5 +285,53 @@ func TestBusiest(t *testing.T) {
 		if got := (MonthCounts{Totals: c.totals}).Busiest(); got != c.want {
 			t.Errorf("%v: got %d, want %d", c.totals, got, c.want)
 		}
+	}
+}
+
+// A year's average is over every type together, as Wrapped says it.
+func TestScoresAverage(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	for _, c := range []struct {
+		user    int64
+		year, n int
+		average float64
+	}{
+		{1, 2026, 7, 7},
+		{1, 2025, 2, 6.5},
+		{1, 1999, 0, 0},
+		{2, 2026, 1, 2},
+	} {
+		if got := must[Scores](t)(s.Scores(t.Context(), c.user, c.year)); got.Scored != c.n || got.Average != c.average {
+			t.Errorf("user %d, %d: got %d scored, average %v", c.user, c.year, got.Scored, got.Average)
+		}
+	}
+}
+
+func TestBookends(t *testing.T) {
+	t.Parallel()
+	s := timeStore(t)
+	// Dated to the day and done: Northbound (2 and 20 March), season 1
+	// (9 March), Salt and Static (30 May); June's has only a month, and
+	// Tidebreaker was dropped.
+	b := must[Bookends](t)(s.Bookends(t.Context(), 1, 2026))
+	if b.First.ID != 1 || b.First.Title != "Northbound" || b.First.Finished != "2026-03-02" || b.First.Type != "movie" || b.First.Score != 6 {
+		t.Errorf("first %+v", b.First)
+	}
+	if b.Last.ID != 6 || b.Last.Title != "Salt and Static" || b.Last.Finished != "2026-05-30" || b.Last.Status != "done" {
+		t.Errorf("last %+v", b.Last)
+	}
+	// Season 1's pass names its season.
+	if _, err := s.DB.ExecContext(t.Context(), `UPDATE passes SET finished = '2026-03-01' WHERE id = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if b := must[Bookends](t)(s.Bookends(t.Context(), 1, 2026)); b.First.ID != 4 || b.First.SeasonTitle != "Season 1" || b.First.Title != "Paper Moons" {
+		t.Errorf("first after the change %+v", b.First)
+	}
+	if b := must[Bookends](t)(s.Bookends(t.Context(), 1, 2025)); b.First.EntryID != 0 || b.Last.EntryID != 0 {
+		t.Errorf("2025 has only a year: %+v", b)
+	}
+	if b := must[Bookends](t)(s.Bookends(t.Context(), 2, 2026)); b.First.ID != 11 || b.Last.ID != 11 {
+		t.Errorf("other user %+v", b)
 	}
 }

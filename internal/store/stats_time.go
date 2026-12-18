@@ -3,10 +3,14 @@ package store
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // MonthCounts is what was finished in a year, month by month: done
@@ -99,10 +103,13 @@ func (s *Store) Months(ctx context.Context, userID int64, year int) (MonthCounts
 // something dated to the day in a year. From and To are its first and
 // last days within the year: its first week's Monday and its last
 // week's Sunday, cut at the year's ends. Last is its last week's
-// Monday. Weeks 0: nothing dated to the day.
+// Monday. Weeks 0: nothing dated to the day. Logged is every week of
+// the year, Monday to Sunday from the week of January 1 to the week of
+// December 31, true for those with something dated to the day.
 type Streak struct {
 	Weeks          int
 	From, To, Last time.Time
+	Logged         []bool
 }
 
 // Streak finds the longest run of weeks in year with something dated
@@ -139,6 +146,12 @@ func (s *Store) Streak(ctx context.Context, userID int64, year int) (Streak, err
 			}
 		}
 	}, func(a, b time.Time) int { return a.Compare(b) })
+	jan1 := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	first := monday(jan1)
+	logged := make([]bool, int(monday(jan1.AddDate(1, 0, -1)).Sub(first).Hours())/(7*24)+1)
+	for _, w := range weeks {
+		logged[int(w.Sub(first).Hours())/(7*24)] = true
+	}
 	var best, run Streak
 	for i, w := range weeks {
 		if i > 0 && w.Sub(weeks[i-1]) == 7*24*time.Hour {
@@ -151,8 +164,8 @@ func (s *Store) Streak(ctx context.Context, userID int64, year int) (Streak, err
 			best = run
 		}
 	}
+	best.Logged = logged
 	if best.Weeks > 0 {
-		jan1 := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
 		best.From = latest(best.From, jan1)
 		best.To = best.Last.AddDate(0, 0, 6)
 		if dec31 := jan1.AddDate(1, 0, -1); best.To.After(dec31) {
@@ -286,6 +299,39 @@ func (s *Store) Scores(ctx context.Context, userID int64, year int) (Scores, err
 }
 
 func oneDecimal(f float64) float64 { return math.Round(10*f) / 10 }
+
+// Bookends are the first and the latest things finished in a year, of
+// done passes dated to the day; EntryID 0 when there are none. With
+// one such finish, both are it.
+type Bookends struct {
+	First, Last RecentPass
+}
+
+// Bookends finds year's first and latest finishes dated to the day, the
+// earlier logged of a same-day tie first.
+func (s *Store) Bookends(ctx context.Context, userID int64, year int) (Bookends, error) {
+	one := func(order string) (RecentPass, error) {
+		var rp RecentPass
+		var started, finished string
+		err := s.q(ctx).QueryRowContext(ctx, `SELECT p.id, p.entry_id, coalesce(s.title, ''), coalesce(p.started, ''), p.finished,
+				coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
+			FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
+			WHERE p.user_id = ? AND p.status = 'done' AND p.finished_year = ? AND length(p.finished) = 10
+			ORDER BY p.finished `+order+`, p.created_at `+order+`, p.id `+order+` LIMIT 1`, userID, year).
+			Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &started, &finished, &rp.Score, &rp.Title, &rp.Type, &rp.CoverPath)
+		if errors.Is(err, sql.ErrNoRows) {
+			return rp, nil
+		}
+		rp.Status, rp.Started, rp.Finished = "done", fuzzy.Date(started), fuzzy.Date(finished)
+		return rp, err
+	}
+	first, err := one("ASC")
+	if err != nil {
+		return Bookends{}, err
+	}
+	last, err := one("DESC")
+	return Bookends{First: first, Last: last}, err
+}
 
 // Pages is what was read in books finished: their page counts summed
 // over done passes (a reread counts again), and how many of those
