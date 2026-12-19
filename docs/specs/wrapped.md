@@ -41,12 +41,14 @@ come first ("12 movies", "12 pel·lícules").
    title (past 3,000, one for several), by type.
 2. **The mix**: the leading type across the card, "12 of your 40
    titles", and a row per type, a tile per title, with its count.
-3. **Time**: hours watched when known, under a tally mark per hour, then
+3. **Time**: hours watched when known, under a tally mark per hour (past
+   2,500, one for several, as the card says), then
    the other amounts (episodes, pages, audiobook hours, board game
    plays); else the first amount known.
 4. **Month by month**: the busiest month and its count, with the months
    that match it, else the quietest or how many had nothing, over a
-   column per month, a tile per title.
+   column per month, a tile per title; tiles too small to see are one
+   solid piece as long as they'd be, as on the mix and the scores.
 5. **Longest streak**: weeks in a row and when, beside a bar per week of
    the year (this year's up to this week), the streak's the tallest.
 6. **How you score** (from 3 scores on): the average, how many 9s and
