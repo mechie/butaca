@@ -21,8 +21,9 @@ through in December and share.
   (`scroll-snap`), a column of cards from 60rem.
 - **With JavaScript** the same page plays as a story: one card at a
   time, full screen, progress marks at the top and "6 of 10" for screen
-  readers. On a phone taller than 9:16 the card is laid out to its
-  screen and fills it, the marks lying over the card's top in its ink
+  readers. On a phone with room for more than a 9:16 card between the
+  marks and its bottom safe area, the card is laid out to its screen
+  and fills it, the marks lying over the card's top in its ink
   (app.js tells the server the screen's size and safe areas, the
   "screen" cookie, on every page and as the phone turns); on any other,
   or before any page has set the cookie (Wrapped as a browser's first
@@ -108,7 +109,9 @@ Decision "Wrapped cards": each card is cut paper in a composition of its
 own, 9:16, the same on the page as in its picture and in either theme;
 on a taller phone whose screen cookie the request carries, the page's
 is the picture's with the room left over between the words at its top
-and its foot (`wrapbg.Frame`); without one it is the picture's.
+and its foot (`wrapbg.Frame`). Without one, or when the screen less the
+story bar and safe areas is no taller than 9:16 (a 412×740 screen:
+684px left, 732px needed), it is the picture's.
 `internal/wrapbg` lays it out and `internal/web/wrapped_bg.go` puts it on
 the page.
 

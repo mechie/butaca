@@ -859,7 +859,8 @@ like one.
   fills, which lose the white paper.
 - **Columns reach the card's foot**, their letters on discs of the ground
   over them. Rejected: a strip along the foot for the letters.
-- **On a phone taller than 9:16 the page's card fills the screen**: laid
+- **On a phone with room for more than 9:16 below the story's marks the
+  page's card fills the screen**: laid
   out at the screen's shape (the "screen" cookie app.js writes, read on
   the server), the picture's layout with the words that hang from its
   top under the story's marks and those that stand on its foot over the
