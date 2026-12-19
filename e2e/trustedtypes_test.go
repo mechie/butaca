@@ -24,11 +24,14 @@ func TestTrustedTypes(t *testing.T) {
 		t.Errorf("innerHTML and createPolicy: %v, want both refused", got)
 	}
 	var reported []string
+	logged := 0
 	s.eventually("both violations reported", func(context.Context) bool {
 		for _, p := range s.takeProblems() {
 			if !strings.HasPrefix(p, "CSP violation: ") {
-				// Chrome's own log line for each refusal.
+				// Chrome's own log line for each refusal, which can come
+				// after the reports: wait for both, or finish sees one.
 				if strings.Contains(p, "Trusted") || strings.Contains(p, "trusted-types") {
+					logged++
 					continue
 				}
 				t.Errorf("browser: %s", p)
@@ -36,7 +39,7 @@ func TestTrustedTypes(t *testing.T) {
 			}
 			reported = append(reported, p)
 		}
-		return len(reported) >= 2
+		return len(reported) >= 2 && logged >= 2
 	})
 	for i, want := range []string{`"directive":"require-trusted-types-for"`, `"directive":"trusted-types"`} {
 		if i >= len(reported) || !strings.Contains(reported[i], want) {
