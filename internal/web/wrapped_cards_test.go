@@ -146,11 +146,11 @@ func TestWrappedCards(t *testing.T) {
 		{"nothing finished", func(f *wrappedFacts) { f.Total = 0 }, "year", nil},
 		{"one type", func(f *wrappedFacts) { f.ByType = f.ByType[:1] }, "mix", nil},
 		{"undated", func(f *wrappedFacts) { f.MonthCounts.Undated = 1 }, "months", []string{"Plus 1 title finished in 2025 with no month."}},
-		{"a run", func(f *wrappedFacts) { f.MonthCounts.Totals[1], f.MonthCounts.Totals[2] = 4, 4 }, "months", []string{"The same every month through March"}},
+		{"a run", func(f *wrappedFacts) { f.MonthCounts.Totals[1], f.MonthCounts.Totals[2] = 4, 4 }, "months", []string{"The same every month from January to March"}},
 		{"a run to December", func(f *wrappedFacts) {
 			f.MonthCounts.Totals = [12]int{10: 2, 11: 2}
 			f.Busiest = 11
-		}, "months", []string{"November was your month", "The same every month through December"}},
+		}, "months", []string{"November was your month", "The same every month from November to December"}},
 		{"a quiet month", func(f *wrappedFacts) {
 			f.MonthCounts.Totals = [12]int{4, 3, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3}
 		}, "months", []string{"June was the quiet one: 1"}},
@@ -337,7 +337,7 @@ func TestWrappedCardsCatalan(t *testing.T) {
 	for key, want := range map[string]string{
 		"mix":      "3 dels teus 5 títols",
 		"bookends": "end Últim 11 d'agost: Film B",
-		"months":   "El gener va ser el teu mes",
+		"months":   "El gener va ser el teu mes", // Catalan; typos:ignore-line
 		"year":     "títols apuntats",
 	} {
 		if !slices.Contains(strings.Split(cards[key], "\n"), want) {

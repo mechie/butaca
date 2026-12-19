@@ -769,7 +769,7 @@ var en = map[string]string{
 	"wrapped.months.head":            "%s was\nyour month",
 	"wrapped.months.finished.one":    "title finished",
 	"wrapped.months.finished.other":  "titles finished",
-	"wrapped.months.same":            "The same every month through %s",
+	"wrapped.months.same":            "The same every month from %[1]s to %[2]s",
 	"wrapped.months.none.one":        "%d month had nothing",
 	"wrapped.months.none.other":      "%d months had nothing",
 	"wrapped.months.quiet":           "%[1]s was the quiet one: %[2]s",

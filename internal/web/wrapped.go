@@ -560,7 +560,7 @@ func monthNotes(p *i18n.Printer, f wrappedFacts) []string {
 		end++
 	}
 	if end > b {
-		out = append(out, p.T("wrapped.months.same", p.T(fmt.Sprintf("month.of_long.%d", end))))
+		out = append(out, p.T("wrapped.months.same", p.T(fmt.Sprintf("month.of_long.%d", b)), p.T(fmt.Sprintf("month.of_long.%d", end))))
 	}
 	for m := end + 1; m <= 12; m++ {
 		if totals[m-1] == n {

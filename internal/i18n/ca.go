@@ -1186,7 +1186,7 @@ var ca = map[string]string{
 	"wrapped.months.head":            "%s va ser\nel teu mes",
 	"wrapped.months.finished.one":    "títol acabat",
 	"wrapped.months.finished.other":  "títols acabats",
-	"wrapped.months.same":            "Igual cada mes fins al mes %s",
+	"wrapped.months.same":            "Igual cada mes, del mes %[1]s al mes %[2]s",
 	"wrapped.months.none.one":        "%d mes sense res",
 	"wrapped.months.none.other":      "%d mesos sense res",
 	"wrapped.months.quiet":           "%[1]s va ser el més tranquil: %[2]s",
