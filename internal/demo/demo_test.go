@@ -256,6 +256,11 @@ var features = []struct{ name, query string }{
 	{"days logged in weeks in a row this year (the longest streak)", `WITH d AS (SELECT DISTINCT date(x, '-6 days', 'weekday 1') AS wk FROM (
 		SELECT started AS x FROM v_passes UNION SELECT finished FROM v_passes UNION SELECT date FROM activity UNION SELECT date FROM plays)
 		WHERE length(x) = 10 AND x LIKE '2026-%') SELECT count(*) FROM d a JOIN d b ON b.wk = date(a.wk, '+7 days')`},
+	{"three people shared titles this year (Wrapped's people; TestSeedCovers checks one has a photo)", `SELECT count(*) >= 3 FROM (
+		SELECT DISTINCT pp.person_id FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id WHERE p.finished_year = 2026)`},
+	{"9s and 10s this year (Wrapped's score histogram)", `SELECT count(*) FROM v_passes WHERE finished_year = 2026 AND score >= 9`},
+	{"a first and a latest finish this year (Wrapped's first and latest)", `SELECT count(DISTINCT finished) >= 2 FROM v_passes
+		WHERE status = 'done' AND finished_year = 2026 AND length(finished) = 10`},
 	{"a cover download given up", `SELECT count(*) FROM jobs WHERE kind = 'cover' AND failed AND done_at IS NOT NULL`},
 	{"provider data months old (the menu offers a refresh)", `SELECT count(*) FROM works
 		WHERE external_ids ->> '$.tmdb' IS NOT NULL AND metadata_at < date('now', '-90 days')`},
@@ -452,7 +457,7 @@ func TestSeedCovers(t *testing.T) {
 	t.Parallel()
 	s, u := newStore(t)
 	dir := filepath.Join(t.TempDir(), "covers")
-	if err := Seed(t.Context(), s, u, time.Now(), dir); err != nil {
+	if err := Seed(t.Context(), s, u, time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC), dir); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.DB.QueryContext(t.Context(), `SELECT title, type, coalesce(cover_path, '') FROM works WHERE parent_id IS NULL AND deleted_at IS NULL`)
@@ -510,6 +515,18 @@ func TestSeedCovers(t *testing.T) {
 	}
 	if photos != len(demoPhotos) {
 		t.Errorf("%d people have photos, want %d", photos, len(demoPhotos))
+	}
+	// Wrapped's people card shows this year's three most frequent
+	// companions; one of them has a photo.
+	var top int
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM (
+		SELECT pe.photo_path FROM v_passes p JOIN pass_people pp ON pp.pass_id = p.id JOIN people pe ON pe.id = pp.person_id
+		WHERE p.finished_year = 2026 AND pe.deleted_at IS NULL
+		GROUP BY pe.id ORDER BY count(*) DESC LIMIT 3) WHERE photo_path IS NOT NULL`).Scan(&top); err != nil {
+		t.Fatal(err)
+	}
+	if top == 0 {
+		t.Error("none of this year's three most frequent companions has a photo")
 	}
 	var mixed int
 	if err := s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM collections c WHERE

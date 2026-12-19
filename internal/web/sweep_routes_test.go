@@ -29,7 +29,7 @@ type sweepRoute struct {
 }
 
 // rawCols are wildcards and fields that aren't row IDs.
-var rawCols = map[string]bool{"year": true, "type": true, "format": true, "app": true, "name": true, "seed": true, "anilist1": true, "anilist2": true}
+var rawCols = map[string]bool{"year": true, "type": true, "format": true, "app": true, "name": true, "seed": true, "anilist1": true, "anilist2": true, "card": true}
 
 // Queries for rows of the user's (?1) that sweepRoutes share.
 const (
@@ -179,6 +179,10 @@ var sweepRoutes = []sweepRoute{
 	{pattern: "GET /stats"},
 	{pattern: "GET /stats/all"},
 	{pattern: "GET /stats/{year}", ids: `SELECT 2025 AS year WHERE ?1`},
+	{pattern: "GET /stats/{year}/wrapped", ids: `SELECT 2025 AS year WHERE ?1`},
+	{pattern: "GET /stats/{year}/wrapped/{card}", ids: `SELECT 2025 AS year, 'people.jpg' AS card WHERE ?1`, form: "names=hide"},
+	{pattern: "GET /stats/{year}/wrapped.zip", ids: `SELECT 2025 AS year WHERE ?1`, form: "names=hide"},
+	{pattern: "GET /stats/{year}/wrapped.css", ids: `SELECT 2025 AS year WHERE ?1`},
 	{pattern: "GET /rate"},
 	{pattern: "POST /rate", form: "card=_p{pass}&score=7", invalid: "card=_p{pass}&score=11", ids: `SELECT p.id AS pass FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = ?1 AND p.score IS NULL AND p.status = 'done' AND p.deleted_at IS NULL ORDER BY p.id LIMIT 1`},
 

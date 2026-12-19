@@ -1633,3 +1633,104 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 .framer .zoom { display: flex; align-items: center; gap: var(--s-1); color: var(--muted); }
 .framer .zoom input { flex: 1; accent-color: var(--accent); }
 .framer .zoom button { width: var(--tap); padding: 0; border: 0; color: var(--muted); }
+/* Wrapped (wrapped.html, wrapped.js): the year as cards. Without
+   JavaScript they stack and snap as they scroll; with it, one fills the
+   screen at a time, the marks above it showing how far along it is.
+   A card's background is --story-bg, set per card to change its look;
+   plain, it's the dark --bg, as on its picture (the type colours keep
+   3:1 on it). */
+html:has(.wrapped) { scroll-snap-type: y proximity; }
+.wrapped .story { display: grid; gap: var(--s-4); }
+.story-card {
+  --story-bg: var(--bg);
+  position: relative; aspect-ratio: 9 / 16; border-radius: var(--r-sheet); background: var(--story-bg); box-shadow: var(--shadow-1);
+  scroll-snap-align: start; scroll-margin-top: var(--s-3); overflow: clip;
+  /* The share image's bands (storycard.WordsEnd, ArtEnd): words over the
+     top 960 of its 1920, the picture over the next 756, the foot under
+     them, so a background drawn for the image lines up on the page. A
+     band grows past its share only when what's in it can't fit. */
+  display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(min-content, 50%) minmax(min-content, 39.375%) minmax(min-content, 1fr);
+}
+.story-card > * { margin: 0; }
+/* Its margins are the image's too: 80 of 1080 at the sides, the words
+   starting 110 down. Padding in % is of the card's width. */
+.story-words { grid-area: 1 / 1; display: grid; align-content: start; gap: var(--s-2); padding: 10.2% 7.4% var(--s-3); }
+.story-words > * { margin: 0; }
+.story-card h2 { font-size: 0.8125rem; line-height: 1.3; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; overflow-wrap: anywhere; }
+.story-card h2:focus { outline: none; }
+.story-figure { font-size: clamp(3.25rem, 17vw, 5.5rem); line-height: 1; font-weight: 800; letter-spacing: -0.03em; color: var(--accent); overflow-wrap: anywhere; }
+.story-figure a { color: inherit; text-decoration: none; }
+.story-line { margin-top: var(--s-1); font-size: 1.25rem; line-height: 1.3; font-weight: 500; }
+.story-badge { justify-self: start; padding: var(--s-1) var(--s-3); border: 1px solid currentColor; border-radius: 999px; font-size: 0.875rem; font-weight: 600; }
+.story-details { list-style: none; padding: 0; display: grid; gap: var(--s-1); color: var(--muted); }
+.story-details a { color: inherit; }
+.story-band { grid-row: 2; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s-4); padding: 0 7.4% var(--s-2); }
+.story-foot { grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: var(--s-2); padding: var(--s-2) 7.4%; }
+.story-chips .swatch { width: 10px; height: 10px; margin-right: 6px; }
+.story-card svg.columns { max-width: none; }
+.story-card svg.columns .gap { stroke: var(--story-bg); }
+.story-card svg.strip rect { shape-rendering: crispEdges; }
+.story-card svg.strip .empty { fill: color-mix(in srgb, var(--fg) 30%, transparent); }
+.story-card svg.strip .logged { fill: var(--fg); }
+.story-card svg.strip .run { fill: var(--accent); }
+.story-covers { justify-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.story-covers:has(> li:only-child) { grid-template-columns: minmax(0, 11rem); }
+.story-covers:has(> li:last-child:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 9rem)); }
+.story-covers.bare { grid-template-columns: repeat(auto-fit, minmax(0, 4.5rem)); }
+.story-covers .cover-kicker { display: block; margin-top: var(--s-1); font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.story-covers .cover-type { display: block; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.story-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-4); margin: 0; }
+.story-facts dt { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.story-facts dd { margin: 0; font-size: 1.5rem; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+/* The photos are the share image's, three of 920 at 274 and 48 apart;
+   the year's wrapped.css places them as its picture does
+   (wrapped_slots.go). */
+.story-people { list-style: none; margin: 0; padding: 0; display: flex; align-items: start; gap: 5.2174%; }
+.story-people li { min-width: 0; flex: 0 0 29.7826%; display: grid; gap: var(--s-1); }
+.story-people a { display: grid; gap: var(--s-2); color: var(--fg); text-decoration: none; font-weight: 600; }
+.story-people a > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-people .meta { margin: 0; }
+.story-people .avatar { width: 100%; height: auto; aspect-ratio: 1; font-size: 2.25rem; }
+.story-links { display: contents; }
+.story-preview { display: block; width: auto; height: min(52dvh, 28rem); max-width: 100%; margin: 0 auto var(--s-4); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-1); }
+.story-share .button.primary { width: 100%; margin-top: var(--s-3); }
+.story-all { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-5); }
+/* Playing: one card over everything, the marks and close above it. */
+html.story-open { overflow: hidden; scroll-snap-type: none; }
+.wrapped.playing .story { position: fixed; inset: 0; z-index: 10; display: block; background: var(--bg); }
+.wrapped.playing .story-card { display: none; }
+/* It keeps its shape, as wide as fits under the marks. */
+.wrapped.playing .story-card.current {
+  --top: calc(env(safe-area-inset-top) + 56px); --room: calc(100dvh - var(--top) - env(safe-area-inset-bottom));
+  display: grid; position: absolute; top: var(--top); left: 0; right: 0; margin: 0 auto;
+  width: min(100%, calc(var(--room) * 9 / 16)); max-height: var(--room); box-shadow: none; overflow-y: auto;
+  user-select: none; -webkit-user-select: none;
+}
+.story-bar { position: absolute; z-index: 1; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) 0 var(--s-4); }
+.story-bar[hidden] { display: none; }
+.story-marks { flex: 1; display: flex; list-style: none; margin: 0; padding: 0; }
+/* The gap before each mark is a transparent border (device pixels). */
+.story-marks li { flex: 1; height: 7px; border-left: 4px solid transparent; border-top: 2px solid transparent; border-bottom: 2px solid transparent; background: color-mix(in srgb, var(--fg) 28%, transparent); background-clip: padding-box; }
+.story-marks li:first-child { border-left: 0; }
+.story-marks li.seen { background-color: var(--fg); }
+/* Previous and next, for the keyboard: out of sight until focused. */
+.story-step:not(:focus-visible) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.story-close { display: grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: var(--fg); }
+.story-play { margin: 0 0 var(--s-4); }
+@media (prefers-reduced-motion: no-preference) {
+  .wrapped.playing .story-card.current { animation: story-in 0.22s ease-out; }
+}
+@keyframes story-in { from { opacity: 0; transform: translateX(12px); } }
+@media (min-width: 60rem) {
+  .wrapped .story { grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+  .wrapped.playing .story-card.current { --room: calc(100dvh - var(--top) - var(--s-4)); }
+  .wrapped.playing .story-bar { left: 0; right: 0; margin: 0 auto; width: min(100%, calc((100dvh - 56px - var(--s-4)) * 9 / 16)); }
+}
+.stats .wrapped-offer { margin: 0; }
+/* Wrapped looks the same in either theme, as its share images do; a
+   card's background (.story-bg, generated SVG) sits under its text. */
+.wrapped .story { color-scheme: dark; color: var(--fg); }
+.wrapped .story-card { position: relative; isolation: isolate; }
+.wrapped .story-card:has(.story-share[open]) { z-index: 6; }
+.story-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.story-bg svg { display: block; width: 100%; height: 100%; }

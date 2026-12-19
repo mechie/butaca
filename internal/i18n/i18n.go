@@ -209,6 +209,19 @@ func (p *Printer) Number(f float64) string {
 	return strings.Replace(s, ".", p.T("number.decimal"), 1)
 }
 
+// Int renders n with the locale's thousands separator: 12,345 in
+// English, 12.345 in Catalan, which leaves four digits ungrouped (1234).
+func (p *Printer) Int(n int) string {
+	s := strconv.Itoa(n)
+	sign, s := s[:len(s)-len(strings.TrimPrefix(s, "-"))], strings.TrimPrefix(s, "-")
+	if p.Lang != "ca" || len(s) > 4 {
+		for i := len(s) - 3; i > 0; i -= 3 {
+			s = s[:i] + p.T("number.group") + s[i:]
+		}
+	}
+	return sign + s
+}
+
 // ParseNumber reads a number typed with either decimal separator.
 func ParseNumber(s string) (float64, error) {
 	return strconv.ParseFloat(strings.Replace(strings.TrimSpace(s), ",", ".", 1), 64)

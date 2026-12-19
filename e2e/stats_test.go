@@ -1,8 +1,19 @@
 package e2e
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 // Stats: the tab opens this year's review; All time and the year picker
@@ -85,9 +96,160 @@ func TestStats(t *testing.T) {
 	if s.count(row(movie)) != 0 {
 		t.Error("the 2025 movie shows in 2024")
 	}
+	// Wrapped, offered for a past year, opens as a story: a tap moves on
+	// a card, the close button leaves it on the page, and each card
+	// shares its picture, people's names hidden by default.
+	s.open("/stats/2025")
+	s.tapToLoad(`[data-hook=wrapped]`)
+	if s.path() != "/stats/2025/wrapped" || s.count(`.wrapped.playing #year.current`) != 1 {
+		t.Fatalf("Wrapped didn't open as a story on its first card (%s)", s.path())
+	}
+	s.tap(`#year.current h2`)
+	if s.count(`#year.current`) != 0 || s.count(`.story-card.current`) != 1 {
+		t.Error("a tap didn't move to the next card")
+	}
+	// Escape shuts a card's open share sheet, and only that, however
+	// often it's pressed while the sheet slides shut.
+	s.tap(`.story-card.current [data-hook=share] > summary`)
+	if s.count(`.story-card.current [data-hook=share][open]`) != 1 {
+		t.Fatal("the share sheet didn't open")
+	}
+	step(s, "press Escape twice", chromedp.KeyEvent(kb.Escape+kb.Escape))
+	s.eventually("Escape to shut the share sheet", func(ctx context.Context) bool {
+		open, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!document.querySelector(".story-card.current [data-hook=share][open]")`))
+		return err == nil && !open
+	})
+	if s.count(`.wrapped.playing`) != 1 {
+		t.Error("Escape on the share sheet closed the story too")
+	}
+	s.tap(`[data-story-close]`)
+	if s.count(`.wrapped.playing`) != 0 {
+		t.Error("the story didn't close")
+	}
+	s.tap(`#people [data-hook=share] > summary`)
+	if a := s.attr(`#people form[data-share]`, "action"); a != "/stats/2025/wrapped/people.jpg" {
+		t.Errorf("the people card shares %q", a)
+	}
+	if s.count(`#people input[name=names][value=hide]:checked`) != 1 {
+		t.Error("names aren't hidden by default")
+	}
+	// This browser's share menu takes no files, so the picture is saved,
+	// its button busy until it has arrived.
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(s.ctx, stepTimeout)
+	defer cancel()
+	saves := chromedp.Events(ctx, browser.DownloadWillBegin)
+	done := chromedp.Events(ctx, browser.DownloadProgress)
+	step(s, "allow downloads", chromedp.Func(func(ctx context.Context, _ *chromedp.Target) error {
+		_, err := chromedp.Call(ctx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
+			Behavior:         browser.SetDownloadBehaviorBehaviorAllowAndName,
+			BrowserContextID: chromedp.FromContext(s.ctx).BrowserContextID,
+			DownloadPath:     dir,
+			EventsEnabled:    new(true),
+		})
+		return err
+	}))
+	// The download's own request, not the preview's image.
+	names := make(chan string, 1)
+	release := s.hold(func(r *http.Request) bool {
+		if r.URL.Path != "/stats/2025/wrapped/people.jpg" || r.Header.Get("Sec-Fetch-Dest") != "empty" {
+			return false
+		}
+		select {
+		case names <- r.URL.Query().Get("names"):
+		default:
+		}
+		return true
+	})
+	s.tap(`#people form[data-share] button`)
+	select {
+	case n := <-names:
+		if n != "hide" {
+			t.Errorf("the picture was downloaded with names=%q, not hidden", n)
+		}
+	case <-time.After(stepTimeout):
+		t.Fatal("the picture's download request never came")
+	}
+	if s.count(`#people form[data-share] button.busy`) != 1 {
+		t.Error("the button isn't busy while its picture is on the way")
+	}
+	release()
+	for ev, err := range saves {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(ev.SuggestedFilename, "butaca-2025-") || !strings.HasSuffix(ev.SuggestedFilename, "-people.jpg") {
+			t.Errorf("the people card saved as %q", ev.SuggestedFilename)
+		}
+		break
+	}
+	for ev, err := range done {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.State == browser.DownloadProgressStateInProgress {
+			continue
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, ev.GUID)); ev.State != browser.DownloadProgressStateCompleted || !bytes.HasPrefix(b, []byte("\xff\xd8")) {
+			t.Errorf("the people card's picture: %s, %d bytes", ev.State, len(b))
+		}
+		break
+	}
+	if s.count(`#people form[data-share] button.busy`) != 0 {
+		t.Error("the button is still busy after its picture was saved")
+	}
+	// A sheet left open on the stacked page doesn't hold up the story
+	// played again from the keyboard (the sheet covers Play to a tap).
+	if s.count(`#people [data-hook=share][open]`) != 1 {
+		t.Fatal("the people card's share sheet shut")
+	}
+	step(s, "play from the keyboard", chromedp.Evaluate[bool](`document.querySelector("[data-story-play]").click(); true`))
+	s.tap(`#mix.current h2`)
+	if s.count(`#mix.current`) != 0 || s.count(`.story-card.current`) != 1 {
+		t.Error("a sheet open on another card held up the story")
+	}
+
 	s.open("/stats/2025")
 	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
 		t.Errorf("2025's movies on %s", s.path())
+	}
+}
+
+// Wrapped without JavaScript: the cards stack on the page, each with its
+// picture's download form, the zip of them all below, and the box that
+// hides names only on the card that shows them.
+func TestWrappedWithoutJavaScript(t *testing.T) {
+	s := start(t, withoutJS)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+
+	s.open("/stats/2025/wrapped")
+	if s.count(`.wrapped.playing`) != 0 || s.count(`.story-card.current`) != 0 {
+		t.Error("the story plays without JavaScript")
+	}
+	heights := s.numbers(`[...document.querySelectorAll(".story-card")].map(c => c.getBoundingClientRect().height)`)
+	if len(heights) < 2 || slices.Contains(heights, 0) {
+		t.Errorf("the cards' heights: %v", heights)
+	}
+	if n := s.numbers(`[...document.querySelectorAll("[data-story-bar], .story-play")].map(e => e.getBoundingClientRect().height)`); slices.ContainsFunc(n, func(h float64) bool { return h != 0 }) {
+		t.Errorf("the story's controls show: %v", n)
+	}
+	s.tap(`#people [data-hook=share] > summary`)
+	if a := s.attr(`#people form[data-share]`, "action"); a != "/stats/2025/wrapped/people.jpg" {
+		t.Errorf("the people card downloads %q", a)
+	}
+	if s.count(`#people form[data-share] button`) != 1 {
+		t.Error("the people card has no download button")
+	}
+	if s.attr(`form[data-share-all]`, "action") != "/stats/2025/wrapped.zip" || s.count(`form[data-share-all] button`) != 1 {
+		t.Error("no zip of every card")
+	}
+	// The people card and the recap, which names who you shared the most
+	// with, can hide names; no other card names anyone.
+	if got := s.count(`.story-card input[name=names]`); got != 2 || s.count(`:is(#people, #end) input[name=names][value=hide]:checked`) != 2 {
+		t.Errorf("%d cards have the box that hides names, want the people card and the recap", got)
 	}
 }

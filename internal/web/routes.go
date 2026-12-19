@@ -81,6 +81,10 @@ func (s *server) routes(mux router) {
 	mux.HandleFunc("GET /stats", s.statsYear)
 	mux.HandleFunc("GET /stats/all", s.statsAll)
 	mux.HandleFunc("GET /stats/{year}", s.statsYear)
+	mux.HandleFunc("GET /stats/{year}/wrapped", s.wrapped)
+	mux.HandleFunc("GET /stats/{year}/wrapped/{card}", s.wrappedImage)
+	mux.HandleFunc("GET /stats/{year}/wrapped.zip", s.wrappedZip)
+	mux.HandleFunc("GET /stats/{year}/wrapped.css", s.wrappedCSS)
 	mux.HandleFunc("GET /rate", s.rate)
 	mux.HandleFunc("POST /rate", s.rateSave)
 

@@ -21,7 +21,7 @@ func runtime(p *i18n.Printer, minutes int) string {
 
 // hours is minutes in whole hours, rounded: "212h".
 func hours(p *i18n.Printer, minutes int) string {
-	return p.T("length.h", (minutes+30)/60)
+	return p.T("length.h", p.Int((minutes+30)/60))
 }
 
 // episodes is a season's or show's episode count, short: "10 ep", "6 of

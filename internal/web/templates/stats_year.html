@@ -6,6 +6,7 @@
 {{if or $d.Total $d.Games.Plays}}
 {{- $label := tn "stats.headline" $d.Total}}{{if $d.SoFar}}{{$label = tn "stats.year_so_far" $d.Total}}{{end}}
 {{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear "Art" true)}}
+{{if $d.Wrapped}}<p class="wrapped-offer"><a class="button" href="/stats/{{$y}}/wrapped" data-hook="wrapped">{{t "wrapped.offer" $y}}</a></p>{{end}}
 
 <section id="by-type">
   <div class="section-head">
@@ -108,11 +109,11 @@
     {{template "stat_tile" (dict "Value" (hours $w.Minutes) "Label" (t "stats.tile.watched"))}}
     {{- end}}
     {{- with $w.Episodes}}
-    {{template "stat_tile" (dict "Value" . "Label" (t "stats.tile.episodes"))}}
+    {{template "stat_tile" (dict "Value" (int .) "Label" (t "stats.tile.episodes"))}}
     {{- end}}
     {{- if $pg.Pages}}
     {{- $from := ""}}{{if lt $pg.Counted $pg.Books}}{{$from = t "stats.pages_from" $pg.Counted $pg.Books}}{{end}}
-    {{template "stat_tile" (dict "Value" $pg.Pages "Label" (t "stats.tile.pages") "Meta" $from)}}
+    {{template "stat_tile" (dict "Value" (int $pg.Pages) "Label" (t "stats.tile.pages") "Meta" $from)}}
     {{- end}}
     {{- if $pg.Listened}}
     {{- $from := ""}}{{if lt $pg.Timed $pg.Audiobooks}}{{$from = t "stats.listened_from" $pg.Timed $pg.Audiobooks}}{{end}}
@@ -124,13 +125,13 @@
     {{template "stat_tile" (dict "Value" (tn "stats.weeks" .Weeks) "Label" (t "stats.tile.streak") "Meta" $span "Class" "words")}}
     {{- end}}{{end}}
     {{- if $d.Games.Plays}}
-    {{template "stat_tile" (dict "Value" $d.Games.Plays "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}
+    {{template "stat_tile" (dict "Value" (int $d.Games.Plays) "Label" (t "stats.tile.plays") "URL" (printf "/library?type=board_game&year_from=%d&year_to=%d" $y $y))}}
     {{- if $d.Decided}}
     {{template "stat_tile" (dict "Value" (t "stats.pct" (pct $d.Won $d.Decided)) "Label" (t "stats.won_of" $d.Won $d.Decided))}}
     {{- end}}
     {{- end}}
     {{- if $d.Share.Repeats}}
-    {{template "stat_tile" (dict "Value" $d.Share.Repeats "Label" (t "stats.tile.revisited"))}}
+    {{template "stat_tile" (dict "Value" (int $d.Share.Repeats) "Label" (t "stats.tile.revisited"))}}
     {{- end}}
   </ul>
   {{- if and $w.Movies $w.Shows}}
@@ -183,44 +184,6 @@ URL, Value, Meta, and bar's N, Max, Track, Class */}}
   {{template "bar" .}}
   {{- with .Meta}}<p class="meta" data-hook="meta">{{.}}</p>{{end}}
 </li>
-{{end}}
-
-{{/* How scores spread over 1–10, in one neutral colour; each column
-leads to the titles with that score, its label read as its texts are:
-score, then count. dict: Columns, Label, Year (0 = ever) */}}
-{{define "stat_spread"}}{{$y := .Year}}
-<svg class="columns spread" viewBox="0 0 300 120" role="group" aria-label="{{.Label}}">
-  {{- range .Columns}}
-  {{- if .N}}
-  <a href="/library?score_min={{.Score}}&score_max={{.Score}}{{if $y}}&year_from={{$y}}&year_to={{$y}}{{end}}" aria-label="{{.Score}}: {{.N}}">
-    <rect class="hit" x="{{fixed .X}}" y="0" width="24" height="120"/>
-    <rect class="fill" x="{{fixed .X}}" y="{{fixed .Y}}" width="24" height="{{fixed .H}}"/>
-    <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle">{{.Score}}</text>
-    <text class="value" x="{{fixed .X}}" dx="12" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.N}}</text>
-  </a>
-  {{- else}}
-  <text class="axis" x="{{fixed .X}}" dx="12" y="116" text-anchor="middle" aria-label="{{.Score}}: 0">{{.Score}}</text>
-  {{- end}}
-  {{- end}}
-  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
-</svg>
-{{end}}
-
-{{/* What was finished each month, a column per month stacked by type
-from the baseline up, with its total over it; read out as month and
-count. dict: Columns (monthColumn), Label */}}
-{{define "stat_months"}}
-<svg class="columns months" viewBox="0 0 300 120" role="img" aria-label="{{.Label}}: {{range $i, $c := .Columns}}{{if $i}}, {{end}}{{t (printf "month.long.%d" .Month)}} {{.Total}}{{end}}">
-  {{- range .Columns}}{{$c := .}}
-  {{- range $i, $s := .Segments}}
-  <rect class="t-{{.Type}}" x="{{fixed $c.X}}" y="{{fixed .Y}}" width="20" height="{{fixed .H}}"/>
-  {{- if $i}}<line class="gap" x1="{{fixed $c.X}}" x2="{{fixed $c.X2}}" y1="{{fixed .Bottom}}" y2="{{fixed .Bottom}}"/>{{end}}
-  {{- end}}
-  {{- if .Total}}<text class="value" x="{{fixed .X}}" dx="10" y="{{fixed .Y}}" dy="-4" text-anchor="middle">{{.Total}}</text>{{end}}
-  <text class="axis" x="{{fixed .X}}" dx="10" y="116" text-anchor="middle">{{t (printf "month.initial.%d" .Month)}}</text>
-  {{- end}}
-  <line class="baseline" x1="0" x2="300" y1="100.5" y2="100.5"/>
-</svg>
 {{end}}
 
 {{/* A row of covers with the score in a corner badge, and a trophy by
