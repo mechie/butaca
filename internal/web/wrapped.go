@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -65,7 +66,7 @@ type wrappedCard struct {
 	Names bool
 
 	paper wrapbg.Card
-	drawn wrapbg.Drawing
+	drawn func() wrapbg.Drawing // laid out when first asked for
 }
 
 // wrappedData is the Wrapped page: the year's cards, and whether any
@@ -74,6 +75,7 @@ type wrappedData struct {
 	Year  int
 	Cards []wrappedCard
 	Names bool
+	CSS   string // its stylesheet
 }
 
 // wrappedFacts is what Wrapped adds to the year in review.
@@ -134,7 +136,7 @@ func (s *server) wrapped(w http.ResponseWriter, r *http.Request) {
 	p := reqCtx(r.Context()).printer
 	cards := s.wrappedCards(p, f, false, false)
 	names := slices.ContainsFunc(cards, func(c wrappedCard) bool { return c.Names })
-	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names})
+	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names, CSS: keepWrappedCSS(f, cards)})
 }
 
 // wrappedImage is /stats/{year}/wrapped/{card}.jpg: a card as a picture
@@ -482,7 +484,8 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		if picture {
 			c.paper.Brand = p.T("wrapped.title", y)
 		}
-		c.drawn = wrapbg.Draw(f.User, y, c.paper)
+		paper := c.paper
+		c.drawn = sync.OnceValue(func() wrapbg.Drawing { return wrapbg.Draw(f.User, y, paper) })
 	}
 	return cards
 }
@@ -711,8 +714,9 @@ var typeColors = map[string]color.RGBA{
 // be read.
 func (s *server) storyCard(c wrappedCard) (sc storycard.Card, whole bool) {
 	whole = true
-	sc = storycard.Card{Background: c.drawn.Image(), Texts: c.drawn.Texts(), Tags: c.drawn.Tags}
-	for i, b := range c.drawn.Pics {
+	drawn := c.drawn()
+	sc = storycard.Card{Background: drawn.Image(), Texts: drawn.Texts(), Tags: drawn.Tags}
+	for i, b := range drawn.Pics {
 		var file string
 		pic := storycard.Pic{X: b.X, Y: b.Y, W: b.W, H: b.H, Deg: b.Deg, Round: b.Round}
 		if b.Round {

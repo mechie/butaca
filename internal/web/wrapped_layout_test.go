@@ -168,10 +168,10 @@ func TestWrappedLayout(t *testing.T) {
 						x0, y0, x1, y1 := x.Box()
 						boxes = append(boxes, box{x.S, x0, y0, x1, y1})
 					}
-					for _, x := range c.drawn.Texts() {
+					for _, x := range c.drawn().Texts() {
 						add(x)
 					}
-					for i, p := range c.drawn.Pics {
+					for i, p := range c.drawn().Pics {
 						if p.Deg == 0 {
 							boxes = append(boxes, box{fmt.Sprintf("picture %d", i), p.X, p.Y, p.X + p.W, p.Y + p.H})
 						}

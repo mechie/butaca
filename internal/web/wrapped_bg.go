@@ -1,9 +1,11 @@
 package web
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,15 +19,15 @@ import (
 // The page shows a card as its picture is laid out (wrapbg.Drawing): the
 // art as inline SVG, and over it the words as text, and the covers and
 // photos, each with an id. A page can carry no style of its own (the
-// CSP), so where each goes is in a stylesheet made for the year,
-// wrapped.css, in shares of the card's width.
+// CSP), so where each goes is in a stylesheet made with it, wrapped.css,
+// in shares of the card's width.
 
 // SVG is the card's art, Ground its ground's class (ground-night, …) and
 // Ink its words' ("dark" or "light").
-func (c wrappedCard) SVG() template.HTML { return c.drawn.SVG() }
-func (c wrappedCard) Ground() string     { return c.drawn.Name }
+func (c wrappedCard) SVG() template.HTML { return c.drawn().SVG() }
+func (c wrappedCard) Ground() string     { return c.drawn().Name }
 func (c wrappedCard) Ink() string {
-	if c.drawn.Ink.R > 128 { //nomutant:conditionals-boundary the inks are ink and cream, far from it
+	if c.drawn().Ink.R > 128 { //nomutant:conditionals-boundary the inks are ink and cream, far from it
 		return "light"
 	}
 	return "dark"
@@ -63,7 +65,7 @@ func (c wrappedCard) Words() []wrappedWords {
 
 func (c wrappedCard) allWords() []wrappedWords {
 	var out []wrappedWords
-	for i, b := range c.drawn.Words {
+	for i, b := range c.drawn().Words {
 		w := wrappedWords{ID: fmt.Sprintf("%s-w%d", c.Key, i), Role: b.Role, URL: c.URLs[b.Role]}
 		for j, t := range b.Lines {
 			w.Lines = append(w.Lines, wrappedText{fmt.Sprintf("%s-%d", w.ID, j), t.S})
@@ -76,26 +78,53 @@ func (c wrappedCard) allWords() []wrappedWords {
 // Scores are the tags on the covers.
 func (c wrappedCard) Scores() []wrappedText {
 	var out []wrappedText
-	for i, t := range c.drawn.Tags {
+	for i, t := range c.drawn().Tags {
 		out = append(out, wrappedText{fmt.Sprintf("%s-t%d", c.Key, i), t.Text.S})
 	}
 	return out
 }
 
-// wrappedCSS is /stats/{year}/wrapped.css: where the year's cards have
-// their words and pictures.
-func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.wrappedYear(w, r)
-	if !ok {
-		return
-	}
-	var b strings.Builder
-	for _, c := range s.wrappedCards(reqCtx(r.Context()).printer, f, false, false) {
+// wrappedSheets keeps the stylesheets of pages served, so each page gets
+// its own even when the library changes before the browser asks for it.
+var wrappedSheets = wrapbg.NewCache(4 << 20)
+
+func sheetKey(user int64, version string) string {
+	return strconv.FormatInt(user, 10) + "/" + version
+}
+
+func wrappedRules(cards []wrappedCard) []byte {
+	var b bytes.Buffer
+	for _, c := range cards {
 		b.WriteString(c.rules())
+	}
+	return b.Bytes()
+}
+
+// keepWrappedCSS keeps the cards' stylesheet and returns its URL.
+func keepWrappedCSS(f wrappedFacts, cards []wrappedCard) string {
+	css := wrappedRules(cards)
+	version := fmt.Sprintf("%x", sha256.Sum256(css))[:16]
+	_, _ = wrappedSheets.Get(sheetKey(f.User, version), func() ([]byte, bool, error) { return css, true, nil })
+	return fmt.Sprintf("/stats/%d/wrapped.css?v=%s", f.Year, version)
+}
+
+var errNotKept = errors.New("stylesheet not kept")
+
+// wrappedCSS is /stats/{year}/wrapped.css: where the year's cards have
+// their words and pictures, on the page that asks (?v=) while it's kept,
+// else as the year is now.
+func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
+	css, err := wrappedSheets.Get(sheetKey(userID(r), r.URL.Query().Get("v")), func() ([]byte, bool, error) { return nil, false, errNotKept })
+	if err != nil {
+		f, ok := s.wrappedYear(w, r)
+		if !ok {
+			return
+		}
+		css = wrappedRules(s.wrappedCards(reqCtx(r.Context()).printer, f, false, false))
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-cache")
-	_, _ = io.WriteString(w, b.String())
+	_, _ = w.Write(css) // #nosec G705 -- lengths and ids made here, served as text/css
 }
 
 // share is a length in the layout as one of the card's width.
@@ -108,13 +137,13 @@ const figtreeRise = 0.85
 func (c wrappedCard) rules() string {
 	var b strings.Builder
 	for i, w := range c.allWords() {
-		for j, t := range c.drawn.Words[i].Lines {
+		for j, t := range c.drawn().Words[i].Lines {
 			fmt.Fprintf(&b, "#%s { top: %s; ", w.Lines[j].ID, share(t.Y-figtreeRise*t.Size))
 			b.WriteString(textRules(t))
 			b.WriteString("}\n")
 		}
 	}
-	for i, p := range c.drawn.Pics {
+	for i, p := range c.drawn().Pics {
 		fmt.Fprintf(&b, "#%s-p%d { left: %s; top: %s; width: %s; height: %s; ", c.Key, i, share(p.X), share(p.Y), share(p.W), share(p.H))
 		if p.Deg != 0 {
 			fmt.Fprintf(&b, "transform: rotate(%.2fdeg); ", p.Deg)
@@ -124,7 +153,7 @@ func (c wrappedCard) rules() string {
 		}
 		b.WriteString("}\n")
 	}
-	for i, t := range c.drawn.Tags {
+	for i, t := range c.drawn().Tags {
 		fmt.Fprintf(&b, "#%s-t%d { left: %s; top: %s; width: %s; height: %s; border-radius: %s; font-size: %s; }\n",
 			c.Key, i, share(t.X), share(t.Y), share(t.W), share(t.H), share(t.R), share(t.Text.Size))
 	}

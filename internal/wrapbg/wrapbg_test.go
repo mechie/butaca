@@ -752,6 +752,7 @@ func TestSpread(t *testing.T) {
 		{[]TypeCount{{Type: "movie", N: 50}, {Type: "show", N: 45}, {Type: "book", N: 3}, {Type: "game", N: 2}}, 10, map[int]int{0: 4, 1: 4, 2: 1, 3: 1}}, // the overshoot off the least left over
 		{[]TypeCount{{Type: "movie", N: 40}, {Type: "show", N: 40}, {Type: "book", N: 10}, {Type: "game", N: 5}, {Type: "comic", N: 5}}, 10, map[int]int{0: 3, 1: 4, 2: 1, 3: 1, 4: 1}},
 		{[]TypeCount{{Type: "movie", N: 3}, {Type: "show", N: 3}, {Type: "book", N: 3}, {Type: "game", N: 3}}, 6, map[int]int{0: 2, 1: 2, 2: 1, 3: 1}}, // one more mark each, not two for one
+		{[]TypeCount{{Type: "movie", N: 5}, {Type: "show", N: 5}, {Type: "book", N: 1}, {Type: "game", N: 1}}, 5, map[int]int{0: 1, 1: 2, 2: 1, 3: 1}}, // no more taken back than overshot
 	} {
 		got := map[int]int{}
 		for _, m := range spread(c.types, c.most) {

@@ -550,7 +550,7 @@ func TestCoverImage(t *testing.T) {
 			c := wrappedCard{
 				Covers: []wrappedCover{{Type: "movie", CoverPath: file}},
 				People: []wrappedPerson{{ID: 1, Name: "Alex", Photo: file}},
-				drawn:  wrapbg.Drawing{Pics: []wrapbg.Box{{W: 10, H: 10, Round: round}}},
+				drawn:  drawing(wrapbg.Drawing{Pics: []wrapbg.Box{{W: 10, H: 10, Round: round}}}),
 			}
 			if sc, whole := s.storyCard(c); whole != want || (sc.Pics[0].Image != nil) != (file == cover) {
 				t.Errorf("%q, round %v: whole = %v, want %v", file, round, whole, want)

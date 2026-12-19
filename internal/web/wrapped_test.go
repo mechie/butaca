@@ -326,8 +326,11 @@ func TestWrappedPage(t *testing.T) {
 		t.Errorf("read the grounds of %d cards, of %d", len(grounds), cards)
 	}
 
-	contains(t, "the stylesheet", page, `<link rel="stylesheet" href="/stats/2026/wrapped.css">`)
-	w := c.req(http.MethodGet, "/stats/2026/wrapped.css", nil)
+	sheet := regexp.MustCompile(`<link rel="stylesheet" href="(/stats/2026/wrapped\.css\?v=\w+)">`).FindStringSubmatch(page)
+	if sheet == nil {
+		t.Fatal("the page has no stylesheet of its own")
+	}
+	w := c.req(http.MethodGet, sheet[1], nil)
 	if ct := w.Header().Get("Content-Type"); w.Code != http.StatusOK || ct != "text/css; charset=utf-8" {
 		t.Fatalf("wrapped.css: %d, %q", w.Code, ct)
 	}
@@ -346,8 +349,11 @@ func TestWrappedPage(t *testing.T) {
 	if w := c.req(http.MethodGet, "/stats/1999/wrapped.css", nil); w.Code != http.StatusNotFound {
 		t.Errorf("an empty year's stylesheet: %d", w.Code)
 	}
-	if w := c.as("robin@example.com").req(http.MethodGet, "/stats/2026/wrapped.css", nil); w.Code != http.StatusNotFound {
+	if w := c.as("robin@example.com").req(http.MethodGet, sheet[1], nil); w.Code != http.StatusNotFound {
 		t.Errorf("another user's stylesheet: %d", w.Code)
+	}
+	if now := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil); now.Body.String() != w.Body.String() {
+		t.Error("a stylesheet no longer kept isn't made again")
 	}
 
 	// what the drawings count is read out
@@ -417,12 +423,12 @@ func TestWrappedPage(t *testing.T) {
 // Where a line, a cover, a photo and a tag go, in the stylesheet.
 func TestWrappedRules(t *testing.T) {
 	t.Parallel()
-	c := wrappedCard{Key: "k", drawn: wrapbg.Drawing{
+	c := wrappedCard{Key: "k", drawn: drawing(wrapbg.Drawing{
 		Words: []wrapbg.Block{{Role: "title", Lines: []storycard.Text{{X: 108, Y: 193, Size: 100, S: "A", Weight: storycard.ExtraBold, Track: -0.03}}},
 			{Role: "line", Lines: []storycard.Text{{X: 540, Y: 85, Size: 100, S: "B", Weight: storycard.Bold, Align: storycard.Center}, {X: 972, Y: 85, Size: 54, S: "C", Align: storycard.Right, Weight: storycard.Regular}}}},
 		Pics: []wrapbg.Box{{X: 108, Y: 216, W: 324, H: 432, Deg: -7}, {X: 0, Y: 0, W: 108, H: 108, Round: true}},
 		Tags: []storycard.Tag{{X: 108, Y: 216, W: 54, H: 54, R: 27, Text: storycard.Text{Size: 54, S: "9"}}},
-	}}
+	})}
 	want := `#k-w0-0 { top: 10.000cqi; left: 10.000cqi; font-size: 9.259cqi; font-weight: 800; letter-spacing: -0.030em; }
 #k-w1-0 { top: 0.000cqi; left: 50.000cqi; transform: translateX(-50%); font-size: 9.259cqi; font-weight: 700; }
 #k-w1-1 { top: 3.620cqi; right: 10.000cqi; font-size: 5.000cqi; font-weight: 400; }
@@ -456,5 +462,27 @@ func TestYearPart(t *testing.T) {
 	}
 	if got := yearPart(2024, "2024-12-31"); got != 1 {
 		t.Errorf("a leap year's last day: %v", got)
+	}
+}
+
+func drawing(d wrapbg.Drawing) func() wrapbg.Drawing { return func() wrapbg.Drawing { return d } }
+
+// A page's stylesheet is the one it was laid out with, though the
+// library changes before the browser asks for it.
+func TestWrappedPageKeepsItsStylesheet(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := wrappedOn(t, d)
+	link := regexp.MustCompile(`href="(/stats/2026/wrapped\.css\?v=\w+)"`)
+	url := link.FindStringSubmatch(c.get("/stats/2026/wrapped"))[1]
+	before := c.get(url)
+	if _, err := d.Exec(`UPDATE passes SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if now := link.FindStringSubmatch(c.get("/stats/2026/wrapped"))[1]; now == url {
+		t.Fatal("the change left the cards as they were: the test checks nothing")
+	}
+	if c.get(url) != before {
+		t.Error("the open page's stylesheet changed with the library")
 	}
 }

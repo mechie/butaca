@@ -29,7 +29,7 @@ func spread(types []TypeCount, most int) []int {
 	}
 	// the one mark every type keeps can overshoot: take back from the
 	// types rounded up the most
-	for used > n { //nomutant:conditionals-boundary at n, a mark taken is given back to the same type (its rest is 2)
+	for used > n {
 		cut := -1
 		for i := range types {
 			if counts[i] > 1 && (cut < 0 || rest[i] < rest[cut]) {
