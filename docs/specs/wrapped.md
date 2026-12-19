@@ -56,7 +56,7 @@ come first ("12 movies", "12 pel·lícules").
    each), over a column per score, the 9s and 10s in navy.
 7. **Your people**: who you shared most with, how often, what you
    shared, the next two and who was new, under rings, one per time
-   together.
+   together, as many as show.
 8. **First and latest**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
 9. **Best of the year**: each type's top title (the ranking's #1, else
