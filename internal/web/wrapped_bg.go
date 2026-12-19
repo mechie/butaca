@@ -100,10 +100,12 @@ func wrappedRules(cards []wrappedCard) []byte {
 	return b.Bytes()
 }
 
+func sheetVersion(css []byte) string { return fmt.Sprintf("%x", sha256.Sum256(css))[:16] }
+
 // keepWrappedCSS keeps the cards' stylesheet and returns its URL.
 func keepWrappedCSS(f wrappedFacts, cards []wrappedCard) string {
 	css := wrappedRules(cards)
-	version := fmt.Sprintf("%x", sha256.Sum256(css))[:16]
+	version := sheetVersion(css)
 	_, _ = wrappedSheets.Get(sheetKey(f.User, version), func() ([]byte, bool, error) { return css, true, nil })
 	return fmt.Sprintf("/stats/%d/wrapped.css?v=%s", f.Year, version)
 }
@@ -112,9 +114,11 @@ var errNotKept = errors.New("stylesheet not kept")
 
 // wrappedCSS is /stats/{year}/wrapped.css: where the year's cards have
 // their words and pictures, on the page that asks (?v=) while it's kept,
-// else as the year is now.
+// else as the year is now. A page's own is the browser's to keep, so
+// going back to the page doesn't ask again.
 func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
-	css, err := wrappedSheets.Get(sheetKey(userID(r), r.URL.Query().Get("v")), func() ([]byte, bool, error) { return nil, false, errNotKept })
+	version := r.URL.Query().Get("v")
+	css, err := wrappedSheets.Get(sheetKey(userID(r), version), func() ([]byte, bool, error) { return nil, false, errNotKept })
 	if err != nil {
 		f, ok := s.wrappedYear(w, r)
 		if !ok {
@@ -123,7 +127,11 @@ func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 		css = wrappedRules(s.wrappedCards(reqCtx(r.Context()).printer, f, false, false))
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	w.Header().Set("Cache-Control", "private, no-cache")
+	if version == sheetVersion(css) {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
 	_, _ = w.Write(css) // #nosec G705 -- lengths and ids made here, served as text/css
 }
 

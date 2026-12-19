@@ -353,6 +353,13 @@ func TestWrappedPage(t *testing.T) {
 	if w := c.as("robin@example.com").req(http.MethodGet, sheet[1], nil); w.Code != http.StatusNotFound {
 		t.Errorf("another user's stylesheet: %d", w.Code)
 	}
+	// a page's own is the browser's to keep, another page's isn't
+	if cc := w.Header().Get("Cache-Control"); cc != "private, max-age=31536000, immutable" {
+		t.Errorf("the page's stylesheet: Cache-Control %q", cc)
+	}
+	if cc := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil).Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("a stylesheet no longer kept: Cache-Control %q", cc)
+	}
 	if now := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil); now.Body.String() != w.Body.String() {
 		t.Error("a stylesheet no longer kept isn't made again")
 	}
