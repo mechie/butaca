@@ -447,6 +447,9 @@ func TestWrappedRules(t *testing.T) {
 	if got := c.rules(); got != want {
 		t.Errorf("rules:\n%s\nwant:\n%s", got, want)
 	}
+	if got := wrappedRules(nil); len(got) != 0 {
+		t.Errorf("no cards' rules: %q", got)
+	}
 	if h := c.Heading(); len(h.Lines) != 1 || h.Lines[0] != (wrappedText{"k-w0-0", "A"}) {
 		t.Errorf("heading %+v", h)
 	}
@@ -572,6 +575,7 @@ func TestScreenFrame(t *testing.T) {
 		"390x844x0x-1":      {},
 		"-390x844x0x0":      {},
 		"390x0x0x0":         {},
+		"0x844x0x0":         {},
 		"390x844x0":         {},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)

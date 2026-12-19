@@ -140,7 +140,7 @@ func (s *server) wrapped(w http.ResponseWriter, r *http.Request) {
 	f.Frame = screenFrame(r)
 	cards := s.wrappedCards(p, f, false, false)
 	names := slices.ContainsFunc(cards, func(c wrappedCard) bool { return c.Names })
-	fill := len(cards) > 0 && cards[0].drawn().H != storycard.Height
+	fill := cards[0].drawn().H != storycard.Height // there is always the recap
 	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names,
 		CSS: keepWrappedCSS(f, cards), Fill: fill})
 }

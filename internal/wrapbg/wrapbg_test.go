@@ -1243,3 +1243,93 @@ func TestFrame(t *testing.T) {
 		}
 	}
 }
+
+// highest is how high the topmost shape in one of fills reaches.
+func highest(d Drawing, fills ...rgb) float64 {
+	top := math.Inf(1)
+	for _, g := range d.groups {
+		at := g.at
+		if len(at) == 0 {
+			at = []pt{{}}
+		}
+		for _, s := range g.shapes {
+			if slices.Contains(fills, s.fill) {
+				for _, q := range at {
+					_, y0, _, _ := bounds(s.d.by(q))
+					top = math.Min(top, y0)
+				}
+			}
+		}
+	}
+	return top
+}
+
+// paletteOf is a drawing's palette, by its ground's name.
+func paletteOf(t *testing.T, d Drawing) palette {
+	t.Helper()
+	for _, p := range append([]palette{night}, grounds...) {
+		if p.name == d.Name {
+			return p
+		}
+	}
+	t.Fatalf("no palette %q", d.Name)
+	return palette{}
+}
+
+// On a card as tall as a screen the art grows into the room left over:
+// the columns and the streak reach as far up under the words as on the
+// picture, the other weeks' bars stand as tall over the phone's bar, and
+// the rings grow with the room.
+func TestFrameArt(t *testing.T) {
+	f := Frame{H: 2340, Top: 150, Foot: 90}
+	e := f.H - f.Top - f.Foot - H
+	types := []rgb{}
+	for _, typ := range typeOrder {
+		types = append(types, TypeColor(typ))
+	}
+	for _, c := range busy("") {
+		pic := Draw(3, 2026, c)
+		c.Frame = f
+		d := Draw(3, 2026, c)
+		rose := func(what string, want float64, fills ...rgb) {
+			t.Helper()
+			if got := highest(d, fills...) - highest(pic, fills...); math.Abs(got-want) > 1e-6 {
+				t.Errorf("%s: %s moved %.1f, want %.1f", c.Kind, what, got, want)
+			}
+		}
+		switch c.Kind {
+		case Months:
+			rose("the tallest column", f.Top, types...)
+		case Scores:
+			rose("the tallest column", f.Top, scoreRamp[:]...)
+		case Streak:
+			p := paletteOf(t, d)
+			rose("the streak", f.Top, marked)
+			rose("the other weeks", f.Top+e, paper)
+			rose("the empty weeks", f.Top+e, tone(p.ground, -0.08, p.text))
+		case People:
+			shade := (&art{p: paletteOf(t, d)}).shade()
+			widths := func(d Drawing) []float64 {
+				var out []float64
+				for _, g := range d.groups {
+					for _, s := range g.shapes {
+						if s.fill == shade {
+							x0, _, x1, _ := bounds(s.d)
+							out = append(out, x1-x0)
+						}
+					}
+				}
+				return out
+			}
+			a, b := widths(pic), widths(d)
+			if len(a) != len(c.People) || len(b) != len(a) {
+				t.Fatalf("people: %d and %d rings' shadows for %d people", len(a), len(b), len(c.People))
+			}
+			for i := range a {
+				if want := a[i] * (1 + e/1500); math.Abs(b[i]-want) > 1e-6 {
+					t.Errorf("people: ring %d %.1f wide, want %.1f", i, b[i], want)
+				}
+			}
+		}
+	}
+}
