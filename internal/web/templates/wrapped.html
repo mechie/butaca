@@ -1,5 +1,5 @@
 {{define "head"}}
-<link rel="stylesheet" href="/stats/{{.Data.Year}}/wrapped.css">
+<link rel="stylesheet" href="{{.Data.CSS}}">
 {{- end}}
 
 {{define "content"}}
@@ -17,56 +17,30 @@
   <p class="sr" aria-live="polite" data-story-live></p>
 </div>
 {{- range $i, $c := $d.Cards}}
-<section class="story-card card-{{.Key}}" id="{{.Key}}" aria-labelledby="{{.Key}}-title" data-key="{{.Key}}">
-  {{- with .BgSVG}}<div class="story-bg" aria-hidden="true">{{.}}</div>{{end}}
+<section class="story-card card-{{.Key}} ink-{{.Ink}} ground-{{.Ground}}" id="{{.Key}}" aria-labelledby="{{.Key}}-title" data-key="{{.Key}}">
   <p class="story-of sr">{{t "wrapped.of" (add $i 1) $n}}</p>
-  <div class="story-words">
-  <h2 id="{{.Key}}-title" tabindex="-1">{{.Title}}</h2>
-  {{- with .Figure}}<p class="story-figure" data-hook="figure">{{if $c.FigureURL}}<a href="{{$c.FigureURL}}">{{.}}</a>{{else}}{{.}}{{end}}</p>{{end}}
-  {{- with .Line}}<p class="story-line">{{.}}</p>{{end}}
-  {{- with .Badge}}<p class="story-badge">{{.}}</p>{{end}}
-  {{- with .Details}}
-  <ul class="story-details">
-    {{- range .}}<li>{{if .URL}}<a href="{{.URL}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}
-  </ul>
+  <div class="story-face">
+  {{.SVG}}
+  <h2 id="{{.Key}}-title" tabindex="-1">{{template "wrapped_lines" .Heading}}</h2>
+  {{- range .Words}}
+  <p class="story-{{.Role}}">{{if .URL}}<a href="{{.URL}}">{{template "wrapped_lines" .}}</a>{{else}}{{template "wrapped_lines" .}}{{end}}</p>
   {{- end}}
-  </div>
-  {{- if or .Chips .Months .Strip .Spread .Covers .Facts .People}}
-  <div class="story-band">
-  {{- if not .HideChart}}{{with .Chips}}
-  <p class="tags story-chips">{{range .}}<span class="chip"><svg class="swatch" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><rect class="t-{{.Type}}" width="10" height="10" rx="5"/></svg>{{.Label}}</span>{{end}}</p>
+  {{- with .Chart}}<ul class="sr">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{- range $j, $v := .Covers}}
+  <a class="story-pic" id="{{$c.Key}}-p{{$j}}" href="/entries/{{pid .EntryID}}">{{template "poster" .}}<span class="sr">{{.Label}}</span></a>
   {{- end}}
-  {{- with .Months}}{{template "stat_months" (dict "Columns" . "Label" $c.Title)}}{{end}}
-  {{- with .Spread}}{{template "stat_spread" (dict "Columns" . "Label" $c.Title "Year" $y)}}{{end}}
-  {{- with .Strip}}{{template "wrapped_strip" (dict "Strip" . "Label" $c.Title)}}{{end}}
-  {{- else}}{{template "wrapped_chart_text" .}}{{end}}
-  {{- with .Covers}}
-  <ul class="covers story-covers{{if not (index . 0).Caption}} bare{{end}}">
-    {{- range .}}
-    <li><a href="/entries/{{pid .EntryID}}">{{template "poster" .}}<span class="sr">{{.Title}}</span></a>{{with .Kicker}}<span class="cover-kicker">{{.}}</span>{{end}}{{with .Caption}}<span class="cover-type" aria-hidden="true">{{.}}</span>{{end}}</li>
-    {{- end}}
-  </ul>
+  {{- range $j, $v := .People}}
+  <a class="story-pic" id="{{$c.Key}}-p{{$j}}" href="/people/{{pid .ID}}"{{if $j}} tabindex="-1" aria-hidden="true"{{end}}>{{template "avatar" (dict "ID" .ID "Name" .Name "Class" "story-avatar")}}<span class="sr">{{.Name}}</span></a>
   {{- end}}
-  {{- with .Facts}}
-  <dl class="story-facts">
-    {{- range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}
-  </dl>
+  {{- range .Scores}}
+  <span class="story-score" id="{{.ID}}">{{.Text}}</span>
   {{- end}}
-  {{- with .People}}
-  <ul class="story-people">
-    {{- range .}}
-    <li><a href="/people/{{pid .ID}}">{{template "avatar" (dict "ID" .ID "Name" .Name "Class" "story-avatar")}}<span>{{.Name}}</span></a>{{with .Note}}<span class="meta">{{.}}</span>{{end}}</li>
-    {{- end}}
-  </ul>
-  {{- end}}
-  </div>
-  {{- end}}
-  <div class="story-foot">
   {{- if .End}}
-  <p class="story-links"><a class="button soft" href="/stats/{{$y}}">{{t "wrapped.end.review" $y}}</a> <a class="button soft" href="/library?year_from={{$y}}&year_to={{$y}}">{{t "stats.see_year" $y}}</a></p>
+  <p class="story-links"><a href="/stats/{{$y}}">{{t "wrapped.end.review" $y}}</a> <a href="/library?year_from={{$y}}&year_to={{$y}}">{{t "stats.see_year" $y}}</a></p>
   {{- end}}
+  </div>
   <details class="sheet-menu story-share" data-hook="share">
-    <summary class="button soft">{{t "wrapped.share"}}</summary>
+    <summary aria-label="{{t "wrapped.share"}}">{{icon "share"}}</summary>
     <div class="panel">
       <span class="grab" aria-hidden="true"></span>
       <h2 class="panel-title">{{t "wrapped.share_card" .Title}}</h2>
@@ -80,7 +54,6 @@
       </form>
     </div>
   </details>
-  </div>
 </section>
 {{- end}}
 </div>
@@ -94,29 +67,6 @@
 </div>
 {{end}}
 
-{{/* A card's chart in words, for screen readers when its background
-draws the chart (the background is hidden from them). The streak's
-weeks are already counted in its details, so its run is enough. */}}
-{{define "wrapped_chart_text"}}
-  {{- with .Chips}}<ul class="sr">{{range .}}<li>{{.Label}}</li>{{end}}</ul>{{end}}
-  {{- with .Months}}<ul class="sr">{{range .}}<li>{{t (printf "month.long.%d" .Month)}}: {{.Total}}</li>{{end}}</ul>{{end}}
-  {{- with .Spread}}<ul class="sr">{{range .}}<li>{{.Score}}: {{.N}}</li>{{end}}</ul>{{end}}
-  {{- with .Strip}}<p class="sr">{{.Label}}</p>{{end}}
-{{- end}}
-
-{{/* The year's weeks, a bar each on a baseline: short for nothing
-logged, taller for something, tallest for the longest run, which its
-label sits over; month letters under the weeks they start in. Read out
-as its label. dict: Strip (wrappedStrip), Label */}}
-{{define "wrapped_strip"}}{{$s := .Strip}}
-<svg class="columns strip" viewBox="0 0 {{$s.Width}} 120" role="img" aria-label="{{.Label}}: {{t "wrapped.streak.weeks" $s.Logged $s.N}}; {{$s.Label}}">
-  {{- range $s.Weeks}}
-  <rect class="{{.Class}}" x="{{fixed .X}}" y="{{fixed .Y}}" width="4" height="{{fixed .H}}"/>
-  {{- end}}
-  <text class="value" x="{{fixed $s.LabelX}}" y="22" text-anchor="{{$s.Anchor}}">{{$s.Label}}</text>
-  {{- range $s.Months}}
-  <text class="axis" x="{{fixed .X}}" y="116" text-anchor="middle">{{.Letter}}</text>
-  {{- end}}
-  <line class="baseline" x1="0" x2="{{$s.Width}}" y1="100.5" y2="100.5"/>
-</svg>
-{{end}}
+{{/* A block of a card's words, a line at a time, each placed by its id
+(wrapped.css). wrappedWords */}}
+{{define "wrapped_lines"}}{{range $i, $l := .Lines}}{{if $i}} {{end}}<span id="{{.ID}}">{{.Text}}</span>{{end}}{{end}}

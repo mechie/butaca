@@ -104,7 +104,7 @@ func TestStats(t *testing.T) {
 	if s.path() != "/stats/2025/wrapped" || s.count(`.wrapped.playing #year.current`) != 1 {
 		t.Fatalf("Wrapped didn't open as a story on its first card (%s)", s.path())
 	}
-	s.tap(`#year.current h2`)
+	s.tap(`#year.current h2 span`)
 	if s.count(`#year.current`) != 0 || s.count(`.story-card.current`) != 1 {
 		t.Error("a tap didn't move to the next card")
 	}
@@ -204,7 +204,7 @@ func TestStats(t *testing.T) {
 		t.Fatal("the people card's share sheet shut")
 	}
 	step(s, "play from the keyboard", chromedp.Evaluate[bool](`document.querySelector("[data-story-play]").click(); true`))
-	s.tap(`#mix.current h2`)
+	s.tap(`#mix.current h2 span`)
 	if s.count(`#mix.current`) != 0 || s.count(`.story-card.current`) != 1 {
 		t.Error("a sheet open on another card held up the story")
 	}
@@ -222,11 +222,43 @@ func TestStats(t *testing.T) {
 func TestWrappedWithoutJavaScript(t *testing.T) {
 	s := start(t, withoutJS)
 	s.addByHand("movie", "Amber Coast", "done", "")
-	s.setDate("main", "finished", "2025", "6", "")
+	s.setDate("main", "finished", "2025", "11", "")
 	s.typeIn(`input[name=companions]`, "Sam")
 	s.tapToLoad(saveForm)
 
 	s.open("/stats/2025/wrapped")
+	// A card is as its picture: 9 by 16, every line of its words on it
+	// and placed by the year's stylesheet.
+	if off := s.numbers(`[...document.querySelectorAll(".story-face :is(h2, p) > span, .story-face :is(h2, p) > a > span, .story-pic")].filter(e => {
+		const r = e.getBoundingClientRect(), c = e.closest(".story-card").getBoundingClientRect();
+		return r.width === 0 || r.left < c.left || r.right > c.right || r.top <= c.top || r.bottom > c.bottom;
+	}).map(() => 1)`); len(off) != 0 {
+		t.Errorf("%d lines or pictures off their cards", len(off))
+	}
+	if shapes := s.numbers(`[...document.querySelectorAll(".story-card")].map(c => c.getBoundingClientRect()).map(r => r.height / r.width)`); slices.ContainsFunc(shapes, func(r float64) bool { return r < 1.77 || r > 1.785 }) {
+		t.Errorf("the cards' height to their width: %v", shapes)
+	}
+	// Focus shows on every ground a dark-inked card can have.
+	if same := s.numbers(`(() => {
+		const c = document.querySelector(".story-card.ink-dark"), b = c.querySelector("[data-hook=share] > summary"), was = c.className;
+		b.focus({focusVisible: true});
+		const same = ["pink", "sky", "yellow", "mint"].map(g => {
+			c.className = was.replace(/ground-\w+/, "ground-" + g);
+			return getComputedStyle(b).outlineColor === getComputedStyle(c).backgroundColor ? 1 : 0;
+		});
+		c.className = was;
+		b.blur();
+		return same;
+	})()`); len(same) != 4 || slices.Contains(same, 1) {
+		t.Errorf("grounds the focus ring is the colour of (pink, sky, yellow, mint): %v", same)
+	}
+	// So does it on the words that are links.
+	if bare := s.numbers(`[...document.querySelectorAll(".story-face :is(h2, p) > a")].filter(a => {
+		a.focus({focusVisible: true});
+		return [...a.querySelectorAll("span")].some(l => l.getBoundingClientRect().width === 0 || getComputedStyle(l).outlineStyle === "none");
+	}).map(() => 1)`); len(bare) != 0 || s.count(`.story-face :is(h2, p) > a`) == 0 {
+		t.Errorf("%d links over a card's words don't show the focus", len(bare))
+	}
 	if s.count(`.wrapped.playing`) != 0 || s.count(`.story-card.current`) != 0 {
 		t.Error("the story plays without JavaScript")
 	}

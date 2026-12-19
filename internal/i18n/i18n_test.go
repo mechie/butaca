@@ -244,7 +244,7 @@ func TestCatalanElision(t *testing.T) {
 		{elide("el %-[2]d, el %d", []any{11, 2, 1}), "el %-[2]d, l'%d"},
 		{elide("el %3d", []any{1}), "el %3d"},
 		{elide("el %s, el %s, el %s", []any{"1r", "1.000", "1,5"}), "el %s, el %s, l'%s"},
-		{ca.N("stats.more_than", 1, 11), "1 més que l'11"},
+		{ca.N("stats.more_than", 1, 11, "1"), "1 més que l'11"},
 		{en.T("entry.fetched", en.Date("2026-03-01")), "Fetched 1 Mar 2026"},
 	} {
 		if c.got != c.want {

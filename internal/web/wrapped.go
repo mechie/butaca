@@ -5,138 +5,69 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"html/template"
 	"image"
 	"image/color"
 	_ "image/jpeg" // covers are JPEG
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/mechie/butaca/internal/covers"
-	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storycard"
+	"github.com/mechie/butaca/internal/wrapbg"
 )
 
 // Wrapped is a year in review told as a story of cards, each one a
 // picture to share (docs/specs/wrapped.md). Its numbers are the year
-// in review's (yearReview), put as sentences.
+// in review's (yearReview), put as sentences, and laid out and drawn as
+// cut paper by internal/wrapbg.
 
-// wrappedCover is a cover on a card: an item, with a kicker (its kind,
-// or when) and a caption (its title) under it.
+// wrappedCover is a cover on a card, and what it is of, for a screen
+// reader.
 type wrappedCover struct {
 	EntryID   int64
 	Title     string
 	Type      string
 	CoverPath string
-	Kicker    string
-	Caption   string
+	Label     string
 }
 
-// wrappedLine is a detail line, linked on the page when URL is set.
-type wrappedLine struct {
-	Text, URL string
-}
-
-// wrappedChip is a type and its count, in the type's colour.
-type wrappedChip struct {
-	Type, Label string
-}
-
-// wrappedPerson is someone on a card: their photo, or their initial
-// on their colour (the avatar's), with their name under it and a note
-// (how often) under that.
+// wrappedPerson is someone on a card: their photo, or their initial on
+// their colour (the avatar's).
 type wrappedPerson struct {
 	ID    int64
 	Name  string
 	Photo string
-	Note  string
 }
 
-// wrappedFact is one of the recap's headline numbers.
-type wrappedFact struct {
-	Label, Value string
-}
-
-// wrappedStrip is the year's weeks, a bar each: short for a week with
-// nothing logged, taller with something, tallest for the longest run.
-// Its viewBox is 6 wide per week and 120 high, the bars standing on a
-// baseline at y = 100 and month letters under the weeks they start in.
-type wrappedStrip struct {
-	Weeks     []stripWeek
-	Months    []stripMonth
-	Width     int
-	From, To  int // the run's first and last weeks
-	Label     string
-	LabelX    float64
-	Anchor    string // the label's text-anchor, to keep it in the box
-	Logged, N int
-}
-
-type stripWeek struct {
-	X, Y, H float64
-	Class   string // "run", "logged" or "empty"
-}
-
-type stripMonth struct {
-	Week   int
-	X      float64
-	Month  int
-	Letter string
-}
-
-// wrappedCard is one card: Key names it in URLs (#key, key.jpg).
-// Title is its kicker, Figure its big figure, Line the sentence about
-// it, Badge a note beside that (the change on last year), then detail
-// lines and its picture: Chips, Months, Strip, Spread, Covers with
-// Facts, or People.
+// wrappedCard is one card: Key names it in URLs (#key, key.jpg). Its
+// words and art are laid out together (wrapbg.Draw, from paper); the
+// page places the words, and the covers or people's photos, where the
+// layout has them.
 type wrappedCard struct {
-	Key       string
-	Title     string
-	Figure    string
-	FigureURL string
-	Line      string
-	Badge     string
-	Details   []wrappedLine
-	Chips     []wrappedChip
-	Months    []monthColumn
-	Strip     *wrappedStrip
-	Spread    []column
-	Covers    []wrappedCover
-	Facts     []wrappedFact
-	People    []wrappedPerson
-	End       bool
+	Key    string
+	Title  string
+	Covers []wrappedCover
+	People []wrappedPerson
+	URLs   map[string]string // where the page's words link, by block
+	Chart  []string          // the chart the art draws, in words for a screen reader
+	End    bool
 	// Names says the card names people, so its picture can hide them.
 	Names bool
-	// BgSVG is the card's background as inline SVG; HideChart leaves out
-	// the card's chart (Chips, Months, Strip, Spread) when the background
-	// draws it.
-	BgSVG     template.HTML
-	HideChart bool
-	bg        cardBackground
-}
 
-// cardBackground draws a card's background from the year's facts: as
-// SVG on the page and as a picture under its share image, the same
-// drawing for both and for either theme. ShowsChart says it draws the
-// card's chart, which the card then leaves out.
-type cardBackground interface {
-	SVG() template.HTML
-	Image(w, h int) image.Image
-	ShowsChart() bool
+	paper wrapbg.Card
+	drawn func() wrapbg.Drawing // laid out when first asked for
 }
-
-// wrappedBackground gives a card its background, nil for the plain
-// card colour. It's where generated backgrounds plug in.
-var wrappedBackground = func(f wrappedFacts, c wrappedCard) cardBackground { return nil }
 
 // wrappedData is the Wrapped page: the year's cards, and whether any
 // names a person (so hiding names is offered).
@@ -144,6 +75,7 @@ type wrappedData struct {
 	Year  int
 	Cards []wrappedCard
 	Names bool
+	CSS   string // its stylesheet
 }
 
 // wrappedFacts is what Wrapped adds to the year in review.
@@ -151,6 +83,7 @@ type wrappedFacts struct {
 	statsYearData
 	Bookends store.Bookends
 	Photos   map[int64]string // people's photos, by person
+	User     int64            // whose year: it seeds the backgrounds
 }
 
 // wrappedFacts gathers a year's facts, or reports it has nothing in it
@@ -164,7 +97,7 @@ func (s *server) wrappedFacts(r *http.Request, year int) (wrappedFacts, bool, er
 		return wrappedFacts{}, false, err
 	}
 	ctx, u := r.Context(), userID(r)
-	f := wrappedFacts{statsYearData: d}
+	f := wrappedFacts{statsYearData: d, User: u}
 	if f.Bookends, err = s.store.Bookends(ctx, u, year); err != nil {
 		return f, false, err
 	}
@@ -201,9 +134,9 @@ func (s *server) wrapped(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := reqCtx(r.Context()).printer
-	cards := s.wrappedCards(p, f, false)
+	cards := s.wrappedCards(p, f, false, false)
 	names := slices.ContainsFunc(cards, func(c wrappedCard) bool { return c.Names })
-	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names})
+	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names, CSS: keepWrappedCSS(f, cards)})
 }
 
 // wrappedImage is /stats/{year}/wrapped/{card}.jpg: a card as a picture
@@ -219,7 +152,7 @@ func (s *server) wrappedImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := reqCtx(r.Context()).printer
-	cards := s.wrappedCards(p, f, r.URL.Query().Get("names") == "hide")
+	cards := s.wrappedCards(p, f, true, r.URL.Query().Get("names") == "hide")
 	i := slices.IndexFunc(cards, func(c wrappedCard) bool { return c.Key == key })
 	if i < 0 {
 		s.notFound(w, r)
@@ -228,7 +161,7 @@ func (s *server) wrappedImage(w http.ResponseWriter, r *http.Request) {
 	if !rendering(r) {
 		return
 	}
-	b, err := storycard.JPEG(s.storyCard(p, f.Year, cards[i]))
+	b, err := s.wrappedJPEG(f, cards[i])
 	rendered()
 	if err != nil {
 		s.fail(w, r, err)
@@ -237,7 +170,7 @@ func (s *server) wrappedImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+wrappedFile(f.Year, i, key)+`"`)
 	w.Header().Set("Cache-Control", "private, no-cache")
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- a JPEG drawn here, served as image/jpeg
 }
 
 // wrappedZip is /stats/{year}/wrapped.zip: every card's picture.
@@ -267,11 +200,11 @@ func (s *server) wrappedZip(w http.ResponseWriter, r *http.Request) {
 func (s *server) wrappedArchive(ctx context.Context, p *i18n.Printer, f wrappedFacts, hide bool) ([]byte, error) {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	for i, c := range s.wrappedCards(p, f, hide) {
+	for i, c := range s.wrappedCards(p, f, true, hide) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		b, err := storycard.JPEG(s.storyCard(p, f.Year, c))
+		b, err := s.wrappedJPEG(f, c)
 		if err != nil {
 			return nil, err
 		}
@@ -319,67 +252,263 @@ func wrappedFile(year, i int, key string) string {
 }
 
 // wrappedCards are a year's cards, in order, leaving out those with
-// nothing to say. hide writes people as their initials (for pictures).
-func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, hide bool) []wrappedCard {
+// nothing to say: as the page shows them, or for pictures, which carry
+// Wrapped's name, can draw only what their font has, and, with hide,
+// write people as their initials.
+func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide bool) []wrappedCard {
 	y := f.Year
 	name := func(n string) string {
-		if hide {
+		switch {
+		case hide:
 			return initials(n)
+		case picture && !storycard.Drawable(n):
+			return "?"
 		}
 		return n
 	}
-	typ := func(t string) string { return p.T("stats.type." + t) }
+	// title is a work's, or its type's name where a picture can't draw it.
+	title := func(t, typ string) string {
+		if picture && !storycard.Drawable(t) {
+			return p.T("type." + typ)
+		}
+		return t
+	}
+	typ := func(t string) string {
+		if id := "wrapped.mix.lead." + t; p.Has(id) {
+			return p.T(id)
+		}
+		return p.T("stats.type." + t)
+	}
 	count := func(t string, n int) string { return p.N("wrapped.count."+t, n, p.Int(n)) }
+	lines := func(s string) []string { return strings.Split(s, "\n") }
+	month := func(m int) string { return capitalize(p.T(fmt.Sprintf("month.long.%d", m))) }
+	var letters [12]string
+	for m := range letters {
+		letters[m] = p.T(fmt.Sprintf("month.initial.%d", m+1))
+	}
+	var types []wrapbg.TypeCount
+	for _, t := range f.ByType {
+		types = append(types, wrapbg.TypeCount{Type: t.Type, N: t.Count, Num: p.Int(t.Count),
+			Name: strings.TrimSpace(p.N("wrapped.count."+t.Type, t.Count, ""))})
+	}
 	var cards []wrappedCard
 
 	// The year: how many titles, and the change from the year before.
-	year := wrappedCard{Key: "year", Title: p.T("wrapped.year.title", y), Figure: p.Int(f.Total),
-		Line: p.N("wrapped.year.line", f.Total)}
-	if f.SoFar {
-		year.Line = p.N("wrapped.year.so_far", f.Total)
-	}
-	if f.ChangeYear != 0 {
-		switch {
-		case f.TotalDelta > 0:
-			year.Badge = "↑ " + p.N("stats.more_than", f.DeltaAbs, f.ChangeYear)
-		case f.TotalDelta < 0:
-			year.Badge = "↓ " + p.N("stats.fewer_than", f.DeltaAbs, f.ChangeYear)
-		default:
-			year.Badge = p.T("stats.same_as", f.ChangeYear)
-		}
-	}
 	if f.Total > 0 {
-		cards = append(cards, year)
+		paper := wrapbg.Card{Kind: wrapbg.Opening, Head: lines(p.T("wrapped.year.head", y)), Figure: p.Int(f.Total),
+			Line: p.N("wrapped.year.line", f.Total), Types: types}
+		if f.SoFar {
+			paper.Line = p.N("wrapped.year.so_far", f.Total)
+		}
+		if f.ChangeYear != 0 {
+			switch {
+			case f.TotalDelta > 0:
+				paper.Badge = "↑ " + p.N("stats.more_than", f.DeltaAbs, f.ChangeYear, p.Int(f.DeltaAbs))
+			case f.TotalDelta < 0:
+				paper.Badge = "↓ " + p.N("stats.fewer_than", f.DeltaAbs, f.ChangeYear, p.Int(f.DeltaAbs))
+			default:
+				paper.Badge = p.T("stats.same_as", f.ChangeYear)
+			}
+		}
+		cards = append(cards, wrappedCard{Key: "year", Title: p.T("wrapped.year.title", y), paper: paper})
 	}
 
-	// The mix: the leading type, the next, and every type as a chip.
+	// The mix: the leading type, and every type in a row.
 	if len(f.ByType) > 1 {
-		lead, next := f.ByType[0], f.ByType[1]
-		mix := wrappedCard{Key: "mix", Title: p.T("wrapped.mix.title"), Figure: typ(lead.Type),
-			FigureURL: fmt.Sprintf("/library?type=%s&year_from=%d&year_to=%d", lead.Type, y, y),
-			Line: p.T("wrapped.mix.then", p.N("wrapped.mix.line", f.Total, p.Int(lead.Count), p.Int(f.Total)),
-				count(next.Type, next.Count))}
+		lead := f.ByType[0]
+		mix := wrappedCard{Key: "mix", Title: p.T("wrapped.mix.title"),
+			URLs: map[string]string{"figure": fmt.Sprintf("/library?type=%s&year_from=%d&year_to=%d", lead.Type, y, y)},
+			paper: wrapbg.Card{Kind: wrapbg.Mix, Figure: typ(lead.Type),
+				Line: p.N("wrapped.mix.line", f.Total, p.Int(lead.Count), p.Int(f.Total)), Types: types}}
 		for _, t := range f.ByType {
-			mix.Chips = append(mix.Chips, wrappedChip{Type: t.Type, Label: count(t.Type, t.Count)})
+			mix.Chart = append(mix.Chart, count(t.Type, t.Count))
 		}
 		cards = append(cards, mix)
 	}
 
-	// Time: hours watched as the figure, then episodes, pages, audiobook
-	// time and board game plays on one line. Pages and audiobook time say
-	// how many books they come from when not all of them, as their tiles
-	// do. With nothing watched, the first of the others is the figure.
-	type amount struct{ figure, label, text, from string }
+	if time, ok := timeCard(p, f); ok {
+		cards = append(cards, time)
+	}
+
+	// The months: the busiest, over the columns.
+	if b, totals := f.Busiest, f.MonthCounts.Totals; b > 0 && b <= len(totals) {
+		n := totals[b-1] // #nosec G602 -- b is checked to be 1..len(totals) above
+		months := wrappedCard{Key: "months", Title: p.T("stats.months"), paper: wrapbg.Card{Kind: wrapbg.Months, Letters: letters,
+			Head:   lines(p.T("wrapped.months.head", p.T(fmt.Sprintf("wrapped.month.%d", b)))),
+			Figure: p.Int(n), Unit: p.N("wrapped.months.finished", n), Notes: monthNotes(p, f)}}
+		for _, m := range f.Months {
+			if m.Month < 1 || m.Month > 12 {
+				continue
+			}
+			for _, seg := range m.Segments {
+				months.paper.Months[m.Month-1] = append(months.paper.Months[m.Month-1], wrapbg.TypeCount{Type: seg.Type, N: seg.Count})
+			}
+			months.Chart = append(months.Chart, month(m.Month)+": "+p.Int(m.Total))
+		}
+		cards = append(cards, months)
+	}
+
+	// The streak, over the year's weeks.
+	weeks := newWrappedWeeks(f.streak, y)
+	if st := f.Streak; st.Weeks > 0 {
+		from := p.T(fmt.Sprintf("month.of.%d", st.FromM))
+		span := p.T("stats.streak_span", from, st.FromD, p.T(fmt.Sprintf("month.of.%d", st.ToM)), st.ToD)
+		if st.Going {
+			span = p.T("stats.streak_going", from, st.FromD)
+		}
+		cards = append(cards, wrappedCard{Key: "streak", Title: p.T("stats.tile.streak"),
+			paper: wrapbg.Card{Kind: wrapbg.Streak, Figure: p.Int(st.Weeks), Unit: p.N("wrapped.streak.unit", st.Weeks),
+				Line: p.N("wrapped.streak.line", st.Weeks), Notes: []string{capitalize(span)},
+				Logged: weeks.logged, From: weeks.from, Len: weeks.to - weeks.from + 1, Letters: letters},
+			Chart: []string{p.T("wrapped.streak.weeks", weeks.count, len(weeks.logged))}})
+	}
+
+	// Scores: the average over how they spread, the 9s and 10s, and the
+	// types kindest and toughest.
+	if f.scores.Scored >= minRecommendScored {
+		scores := wrappedCard{Key: "scores", Title: p.T("wrapped.scores.title"), paper: wrapbg.Card{Kind: wrapbg.Scores,
+			Figure: p.Number(f.scores.Average), Line: p.N("wrapped.scores.line", f.scores.Scored, p.Int(f.scores.Scored)), Scores: f.scores.Spread}}
+		if high := f.scores.Spread[8] + f.scores.Spread[9]; high > 0 {
+			scores.paper.Notes = append(scores.paper.Notes, p.N("wrapped.scores.high", high, p.Int(high)))
+		}
+		if ts := f.TypeScores; len(ts) > 1 { //nomutant:conditionals-boundary one type is both kindest and toughest, which the next test drops
+			hi, lo := ts[0], ts[len(ts)-1]
+			if hi.Average > lo.Average {
+				scores.paper.Notes = append(scores.paper.Notes, p.T("wrapped.scores.kinds",
+					lower(p.T("stats.type."+hi.Type)), p.Number(hi.Average), lower(p.T("stats.type."+lo.Type)), p.Number(lo.Average)))
+			}
+		}
+		for _, c := range f.Spread {
+			scores.Chart = append(scores.Chart, strconv.Itoa(c.Score)+": "+p.Int(c.N))
+		}
+		cards = append(cards, scores)
+	}
+
+	// People: who the year was shared with most, what that was, the next
+	// two, and how many were new.
+	if len(f.Companions) > 0 {
+		top := f.Companions[0]
+		people := wrappedCard{Key: "people", Title: p.T("wrapped.people.title"), Names: true, paper: wrapbg.Card{Kind: wrapbg.People},
+			URLs: map[string]string{"figure": s.companionURL(top.PersonID, y)}}
+		var kinds []string
+		for _, t := range top.ByType {
+			kinds = append(kinds, count(t.Type, t.Count))
+		}
+		people.paper.Line = andList(p, kinds)
+		if n := len(f.NewPeople); n > 0 {
+			people.paper.Notes = []string{p.N("wrapped.people.new", n)}
+		}
+		for i, c := range f.Companions[:min(3, len(f.Companions))] {
+			who := wrappedPerson{ID: c.PersonID, Name: name(c.Name)}
+			if !hide {
+				who.Photo = f.Photos[c.PersonID]
+			}
+			people.People = append(people.People, who)
+			on := wrapbg.Person{Name: who.Name, Times: p.N("stats.times", c.Times), N: c.Times}
+			if i == 0 && !strings.HasSuffix(on.Name, ".") {
+				on.Name += ","
+			}
+			people.URLs[fmt.Sprintf("person%d", i)] = "/people/" + s.IDs.Encode(c.PersonID)
+			people.paper.People = append(people.paper.People, on)
+		}
+		cards = append(cards, people)
+	}
+
+	// The first and the latest things finished.
+	if b := f.Bookends; b.First.EntryID != 0 {
+		ends := wrappedCard{Key: "bookends", Title: p.T("wrapped.bookends.title"), paper: wrapbg.Card{Kind: wrapbg.Bookends, Letters: letters}}
+		pass := func(id string, rp store.RecentPass) {
+			what := passTitle(rp)
+			ends.Covers = append(ends.Covers, wrappedCover{EntryID: rp.EntryID, Title: rp.Title, Type: rp.Type, CoverPath: rp.CoverPath, Label: what})
+			ends.paper.Ends = append(ends.paper.Ends, wrapbg.Finish{When: p.T(id), Day: strconv.Itoa(rp.Finished.Day()),
+				Month: p.T(fmt.Sprintf("month.of_long.%d", rp.Finished.Month())), Title: title(what, rp.Type), At: yearPart(y, rp.Finished)})
+		}
+		pass("wrapped.first", b.First)
+		if b.Last.ID != b.First.ID {
+			pass("wrapped.latest", b.Last)
+		}
+		cards = append(cards, ends)
+	}
+
+	// The best of the year: each type's top title.
+	best := wrappedCard{Key: "best", Title: p.T("stats.best_of", y), paper: wrapbg.Card{Kind: wrapbg.Best}}
+	for _, t := range f.Top {
+		if len(t.Rows) > 0 && len(best.Covers) < 6 {
+			r := t.Rows[0]
+			kind := p.T("type." + t.Type)
+			best.Covers = append(best.Covers, wrappedCover{EntryID: r.EntryID, Title: r.Title, Type: r.Type, CoverPath: r.CoverPath, Label: kind + ": " + r.Title})
+			tint := s.Covers.Tint(r.CoverPath)
+			if c := typeColors[r.Type]; tint == "" {
+				tint = fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+			}
+			best.paper.Picks = append(best.paper.Picks, wrapbg.Pick{Tint: tint, Score: int(math.Round(r.Score)), Type: kind, Title: title(r.Title, r.Type)})
+		}
+	}
+	if n := len(best.Covers); n > 0 {
+		best.paper.Head = []string{p.T(fmt.Sprintf("wrapped.best.head.%d", n))}
+		cards = append(cards, best)
+	}
+
+	// The recap: the best covers, and the headline numbers.
+	recap := wrappedCard{Key: "end", Title: p.T("wrapped.end.title", y), End: true, Covers: best.Covers[:min(5, len(best.Covers))]}
+	recap.paper = wrapbg.Card{Kind: wrapbg.End, Head: lines(p.T("wrapped.end.head", y)), Covers: len(recap.Covers), Types: types}
+	fact := func(id, value string) {
+		recap.paper.Facts = append(recap.paper.Facts, wrapbg.Fact{Label: p.T(id), Value: value})
+	}
+	if f.Total > 0 {
+		fact("wrapped.fact.titles", p.Int(f.Total))
+	}
+	if n := watchedHours(f); n > 0 {
+		fact("wrapped.fact.hours", p.Int(n))
+	}
+	if len(f.ByType) > 0 {
+		fact("wrapped.fact.mostly", typ(f.ByType[0].Type))
+	}
+	if f.Busiest > 0 {
+		fact("wrapped.fact.busiest", month(f.Busiest))
+	}
+	if f.Streak.Weeks > 0 {
+		fact("wrapped.fact.streak", p.N("stats.weeks", f.Streak.Weeks))
+	}
+	if len(f.Companions) > 0 {
+		fact("wrapped.fact.with", name(f.Companions[0].Name))
+		recap.Names = true
+	}
+	cards = append(cards, recap)
+
+	for i := range cards {
+		c := &cards[i]
+		c.paper.Key, c.paper.Place, c.paper.Kicker = c.Key, i, c.Title
+		if picture {
+			c.paper.Brand = p.T("wrapped.title", y)
+		}
+		paper := c.paper
+		c.drawn = sync.OnceValue(func() wrapbg.Drawing { return wrapbg.Draw(f.User, y, paper) })
+	}
+	return cards
+}
+
+// watchedHours is the year's time watching, to the hour.
+func watchedHours(f wrappedFacts) int { return (f.Watched.Minutes() + 30) / 60 }
+
+// timeCard is the hours watched, a tally mark each, then episodes,
+// pages, audiobook time and board game plays. Pages and audiobook time
+// say how many books they come from when not all of them, as their tiles
+// do. With nothing watched, the first of the others is what's counted.
+func timeCard(p *i18n.Printer, f wrappedFacts) (wrappedCard, bool) {
+	type amount struct {
+		n                         int
+		figure, label, text, from string
+	}
 	var amounts []amount
-	watched := (f.Watched.Minutes() + 30) / 60
-	if watched > 0 {
-		amounts = append(amounts, amount{figure: p.N("wrapped.hours", watched, p.Int(watched)), label: p.T("wrapped.time.watched")})
+	if n := watchedHours(f); n > 0 {
+		amounts = append(amounts, amount{n: n, figure: p.Int(n), label: p.N("wrapped.time.hours", n)})
 	}
 	if n := f.Watched.Episodes; n > 0 {
-		amounts = append(amounts, amount{figure: p.Int(n), label: p.T("stats.tile.episodes"), text: p.N("wrapped.episodes", n, p.Int(n))})
+		amounts = append(amounts, amount{n: n, figure: p.Int(n), label: p.T("stats.tile.episodes"), text: p.N("wrapped.episodes", n, p.Int(n))})
 	}
 	if pg := f.Pages; pg.Pages > 0 {
-		a := amount{figure: p.Int(pg.Pages), label: p.T("stats.tile.pages"), text: p.N("wrapped.pages", pg.Pages, p.Int(pg.Pages))}
+		a := amount{n: pg.Pages, figure: p.Int(pg.Pages), label: p.T("stats.tile.pages"), text: p.N("wrapped.pages", pg.Pages, p.Int(pg.Pages))}
 		if pg.Counted < pg.Books {
 			a.from = p.T("stats.pages_from", pg.Counted, pg.Books)
 		}
@@ -387,9 +516,9 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, hide bool) []wrap
 	}
 	if pg := f.Pages; pg.Listened > 0 {
 		h := (pg.Listened + 30) / 60
-		a := amount{figure: hours(p, pg.Listened), label: p.T("stats.tile.listened"), text: p.N("wrapped.listened", h, p.Int(h))}
+		a := amount{n: h, figure: hours(p, pg.Listened), label: p.T("stats.tile.listened"), text: p.N("wrapped.listened", h, p.Int(h))}
 		if h == 0 {
-			a.figure, a.text = p.T("length.m", p.Int(pg.Listened)), p.N("wrapped.listened.minutes", pg.Listened, p.Int(pg.Listened))
+			a.n, a.figure, a.text = pg.Listened, p.T("length.m", p.Int(pg.Listened)), p.N("wrapped.listened.minutes", pg.Listened, p.Int(pg.Listened))
 		}
 		if pg.Timed < pg.Audiobooks {
 			a.from = p.T("stats.listened_from", pg.Timed, pg.Audiobooks)
@@ -397,7 +526,10 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, hide bool) []wrap
 		amounts = append(amounts, a)
 	}
 	if n := f.Games.Plays; n > 0 {
-		amounts = append(amounts, amount{figure: p.Int(n), label: p.T("stats.tile.plays"), text: p.N("wrapped.plays", n, p.Int(n))})
+		amounts = append(amounts, amount{n: n, figure: p.Int(n), label: p.T("stats.tile.plays"), text: p.N("wrapped.plays", n, p.Int(n))})
+	}
+	if len(amounts) == 0 {
+		return wrappedCard{}, false
 	}
 	from := func(text, from string) string {
 		if from == "" {
@@ -405,209 +537,95 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, hide bool) []wrap
 		}
 		return p.T("wrapped.from", text, from)
 	}
-	if len(amounts) > 0 {
-		time := wrappedCard{Key: "time", Title: p.T("wrapped.time.title"), Figure: amounts[0].figure, Line: from(amounts[0].label, amounts[0].from)}
-		var rest []string
-		for _, a := range amounts[1:] {
-			rest = append(rest, from(a.text, a.from))
-		}
-		if len(rest) > 0 {
-			time.Details = []wrappedLine{{Text: strings.Join(rest, " · ")}}
-		}
-		cards = append(cards, time)
+	a := amounts[0]
+	c := wrappedCard{Key: "time", Title: p.T("wrapped.time.title"), paper: wrapbg.Card{Kind: wrapbg.Time, Figure: a.figure, Line: from(lower(a.label), a.from), Count: a.n}}
+	if per := wrapbg.TallyScale(a.n); per > 1 {
+		c.paper.Notes = append(c.paper.Notes, p.T("wrapped.time.scale", p.Int(per)))
 	}
-
-	// The months: the busiest, over the columns. When the months after it
-	// match it, it opened a run of them.
-	if b, totals := f.Busiest, f.MonthCounts.Totals; b > 0 && b <= len(totals) {
-		n := totals[b-1] // #nosec G602 -- b is checked to be 1..len(totals) above
-		months := wrappedCard{Key: "months", Title: p.T("stats.months"), Figure: capitalize(p.T(fmt.Sprintf("month.long.%d", b))),
-			Line: p.N("wrapped.months.line", n), Months: f.Months}
-		end := b
-		for end < 12 && totals[end] == n {
-			end++
-		}
-		if end > b {
-			months.Line = p.N("wrapped.months.run", n, p.T(fmt.Sprintf("month.of_long.%d", end)))
-		}
-		var tied []string
-		for m := end + 1; m <= 12; m++ {
-			if totals[m-1] == n {
-				tied = append(tied, p.T(fmt.Sprintf("month.of_long.%d", m)))
-			}
-		}
-		if len(tied) > 0 {
-			months.Details = append(months.Details, wrappedLine{Text: p.N("wrapped.months.tied", len(tied), andList(p, tied))})
-		}
-		if u := f.MonthCounts.Undated; u > 0 {
-			months.Details = append(months.Details, wrappedLine{Text: p.N("stats.undated", u, y)})
-		}
-		cards = append(cards, months)
+	for _, a := range amounts[1:] {
+		c.paper.Notes = append(c.paper.Notes, from(a.text, a.from))
 	}
-
-	// The streak, over the year's weeks.
-	if st := f.Streak; st.Weeks > 0 {
-		from := p.T(fmt.Sprintf("month.of.%d", st.FromM))
-		span := p.T("stats.streak_span", from, st.FromD, p.T(fmt.Sprintf("month.of.%d", st.ToM)), st.ToD)
-		if st.Going {
-			span = p.T("stats.streak_going", from, st.FromD)
-		}
-		strip := newWrappedStrip(p, f.streak, y, capitalize(span))
-		cards = append(cards, wrappedCard{Key: "streak", Title: p.T("stats.tile.streak"), Figure: p.N("stats.weeks", st.Weeks),
-			Line: p.T("wrapped.streak.line"), Details: []wrappedLine{{Text: p.T("wrapped.streak.weeks", strip.Logged, strip.N)}},
-			Strip: &strip})
-	}
-
-	// Scores: the average over how they spread, the 9s and 10s, and the
-	// types kindest and toughest.
-	if f.scores.Scored >= minRecommendScored {
-		scores := wrappedCard{Key: "scores", Title: p.T("wrapped.scores.title"), Figure: p.Number(f.scores.Average),
-			Line: p.N("wrapped.scores.line", f.scores.Scored), Spread: f.Spread}
-		if high := f.scores.Spread[8] + f.scores.Spread[9]; high > 0 {
-			scores.Details = append(scores.Details, wrappedLine{Text: p.N("wrapped.scores.high", high)})
-		}
-		if ts := f.TypeScores; len(ts) > 1 { //nomutant:conditionals-boundary one type is both kindest and toughest, which the next test drops
-			hi, lo := ts[0], ts[len(ts)-1]
-			if hi.Average > lo.Average {
-				scores.Details = append(scores.Details, wrappedLine{Text: p.T("wrapped.scores.kinds",
-					lower(typ(hi.Type)), p.Number(hi.Average), lower(typ(lo.Type)), p.Number(lo.Average))})
-			}
-		}
-		cards = append(cards, scores)
-	}
-
-	// People: who the year was shared with most, with the next two by
-	// them, and how many were new.
-	if len(f.Companions) > 0 {
-		top := f.Companions[0]
-		people := wrappedCard{Key: "people", Title: p.T("wrapped.people.title"), Figure: top.Name, Names: true,
-			FigureURL: s.companionURL(top.PersonID, y), Line: p.N("wrapped.people.line", top.Times)}
-		if hide {
-			people.Figure, people.Line = p.N("stats.times", top.Times), p.T("wrapped.people.hidden", initials(top.Name))
-		}
-		var kinds []string
-		for _, t := range top.ByType {
-			kinds = append(kinds, count(t.Type, t.Count))
-		}
-		if len(kinds) > 1 && !hide {
-			people.Line = p.N("wrapped.people.with", top.Times, andList(p, kinds))
-		}
-		if n := len(f.NewPeople); n > 0 {
-			people.Details = append(people.Details, wrappedLine{Text: p.N("wrapped.people.new", n)})
-		}
-		for _, c := range f.Companions[:min(3, len(f.Companions))] {
-			who := wrappedPerson{ID: c.PersonID, Name: name(c.Name), Note: p.N("stats.times", c.Times)}
-			if !hide {
-				who.Photo = f.Photos[c.PersonID]
-			}
-			people.People = append(people.People, who)
-		}
-		cards = append(cards, people)
-	}
-
-	// The first and the latest things finished, and the days between.
-	if b := f.Bookends; b.First.EntryID != 0 {
-		ends := wrappedCard{Key: "bookends", Title: p.T("wrapped.bookends.title")}
-		pass := func(id string, rp store.RecentPass) {
-			ends.Covers = append(ends.Covers, wrappedCover{EntryID: rp.EntryID, Title: rp.Title, Type: rp.Type, CoverPath: rp.CoverPath,
-				Kicker: p.T("wrapped.on", p.T(id), rp.Finished.Day(), p.T(fmt.Sprintf("month.of.%d", rp.Finished.Month()))), Caption: passTitle(rp)})
-		}
-		pass("wrapped.first", b.First)
-		if b.Last.ID != b.First.ID {
-			pass("wrapped.latest", b.Last)
-		}
-		if b.Last.Finished != b.First.Finished {
-			month := func(d fuzzy.Date) string { return p.T(fmt.Sprintf("month.of_long.%d", d.Month())) }
-			ends.Line = p.T("wrapped.bookends.line", b.First.Finished.Day(), month(b.First.Finished), b.Last.Finished.Day(), month(b.Last.Finished))
-		}
-		cards = append(cards, ends)
-	}
-
-	// The best of the year: each type's top title.
-	var best []wrappedCover
-	for _, t := range f.Top {
-		if len(t.Rows) > 0 && len(best) < 6 {
-			r := t.Rows[0]
-			best = append(best, wrappedCover{EntryID: r.EntryID, Title: r.Title, Type: r.Type, CoverPath: r.CoverPath,
-				Kicker: p.T("type." + t.Type), Caption: r.Title})
-		}
-	}
-	if len(best) > 0 {
-		cards = append(cards, wrappedCard{Key: "best", Title: p.T("stats.best_of", y), Line: p.T("wrapped.best.line"), Covers: best})
-	}
-
-	// The recap: the best covers bare, and the headline numbers.
-	end := wrappedCard{Key: "end", Title: p.T("wrapped.end.title", y), Line: p.T("wrapped.end.line"), End: true}
-	for _, c := range best[:min(5, len(best))] {
-		c.Kicker, c.Caption = "", ""
-		end.Covers = append(end.Covers, c)
-	}
-	fact := func(id, value string) { end.Facts = append(end.Facts, wrappedFact{Label: p.T(id), Value: value}) }
-	if f.Total > 0 {
-		fact("wrapped.fact.titles", p.Int(f.Total))
-	}
-	if watched > 0 {
-		fact("wrapped.fact.hours", p.Int(watched))
-	}
-	if len(f.ByType) > 0 {
-		fact("wrapped.fact.mostly", typ(f.ByType[0].Type))
-	}
-	if f.Busiest > 0 {
-		fact("wrapped.fact.busiest", capitalize(p.T(fmt.Sprintf("month.long.%d", f.Busiest))))
-	}
-	if f.Streak.Weeks > 0 {
-		fact("wrapped.fact.streak", p.N("stats.weeks", f.Streak.Weeks))
-	}
-	if len(f.Companions) > 0 {
-		fact("wrapped.fact.with", name(f.Companions[0].Name))
-		end.Names = true
-	}
-	cards = append(cards, end)
-
-	for i, c := range cards {
-		if bg := wrappedBackground(f, c); bg != nil {
-			cards[i].bg, cards[i].BgSVG, cards[i].HideChart = bg, bg.SVG(), bg.ShowsChart()
-		}
-	}
-	return cards
+	return c, true
 }
 
-// newWrappedStrip lays out a year's weeks (st.Logged, cut at today
-// for this year) with st's run marked and labelled.
-func newWrappedStrip(p *i18n.Printer, st store.Streak, year int, label string) wrappedStrip {
+// monthNotes is what else there is to say of the months: the ones that
+// match the busiest, else the quietest, and what has no month.
+func monthNotes(p *i18n.Printer, f wrappedFacts) []string {
+	totals := f.MonthCounts.Totals
+	b := f.Busiest
+	n := totals[b-1] // #nosec G602 -- the caller checks b
+	var out, tied []string
+	end := b
+	for end < 12 && totals[end] == n {
+		end++
+	}
+	if end > b {
+		out = append(out, p.T("wrapped.months.same", p.T(fmt.Sprintf("month.of_long.%d", b)), p.T(fmt.Sprintf("month.of_long.%d", end))))
+	}
+	for m := end + 1; m <= 12; m++ {
+		if totals[m-1] == n {
+			tied = append(tied, p.T(fmt.Sprintf("month.of_long.%d", m)))
+		}
+	}
+	if len(tied) > 0 {
+		out = append(out, p.N("wrapped.months.tied", len(tied), andList(p, tied)))
+	}
+	if u := f.MonthCounts.Undated; u > 0 {
+		out = append(out, p.N("stats.undated", u, f.Year))
+	}
+	if len(out) > 0 {
+		return out
+	}
+	// the months there have been: this year's stop at today
+	seen := totals[:]
+	if started := len(newWrappedWeeks(f.streak, f.Year).starts); started > 0 {
+		seen = seen[:started]
+	}
+	if none := howMany(seen, 0); none > 0 {
+		return []string{p.N("wrapped.months.none", none)}
+	}
+	if low := slices.Min(seen); low < n && howMany(seen, low) == 1 {
+		return []string{p.T("wrapped.months.quiet", p.T(fmt.Sprintf("wrapped.month.%d", slices.Index(seen, low)+1)), p.Int(low))}
+	}
+	return nil
+}
+
+// howMany is how many of ns are n.
+func howMany(ns []int, n int) int {
+	c := 0
+	for _, v := range ns {
+		if v == n {
+			c++
+		}
+	}
+	return c
+}
+
+// wrappedWeeks is a year's weeks, each with something logged or not (cut
+// at today for this year): how many have, the longest run's first and
+// last, and the week each month starts in, January on.
+type wrappedWeeks struct {
+	logged   []bool
+	count    int
+	from, to int
+	starts   []int
+}
+
+func newWrappedWeeks(st store.Streak, year int) wrappedWeeks {
 	first := weekOf(time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC))
 	week := func(t time.Time) int { return int(weekOf(t).Sub(first).Hours()) / (7 * 24) }
-	n := len(st.Logged)
-	ws := wrappedStrip{Width: 6 * max(n, 1), From: week(st.From), To: week(st.Last), Label: label, N: n}
-	for i, l := range st.Logged {
-		w := stripWeek{X: float64(6*i) + 1, H: 3, Class: "empty"}
-		switch {
-		case i >= ws.From && i <= ws.To:
-			w.H, w.Class = 70, "run"
-		case l:
-			w.H, w.Class = 36, "logged"
-		}
+	w := wrappedWeeks{logged: st.Logged, from: week(st.From), to: week(st.Last)}
+	for _, l := range st.Logged {
 		if l {
-			ws.Logged++
-		}
-		w.Y = 100 - w.H
-		ws.Weeks = append(ws.Weeks, w)
-	}
-	for m := 1; m <= 12; m++ {
-		i := week(time.Date(year, time.Month(m), 1, 0, 0, 0, 0, time.UTC))
-		if i < n {
-			ws.Months = append(ws.Months, stripMonth{Week: i, X: float64(6*i) + 3, Month: m, Letter: p.T(fmt.Sprintf("month.initial.%d", m))})
+			w.count++
 		}
 	}
-	mid := float64(3 * (ws.From + ws.To + 1))
-	ws.LabelX, ws.Anchor = mid, "middle"
-	switch {
-	case mid < float64(ws.Width)/5:
-		ws.LabelX, ws.Anchor = float64(6*ws.From), "start"
-	case mid > float64(ws.Width)*4/5:
-		ws.LabelX, ws.Anchor = float64(6*ws.To+6), "end"
+	for m := time.January; m <= time.December; m++ {
+		if i := week(time.Date(year, m, 1, 0, 0, 0, 0, time.UTC)); i < len(st.Logged) {
+			w.starts = append(w.starts, i)
+		}
 	}
-	return ws
+	return w
 }
 
 // companionURL is Library filtered to a person and a year.
@@ -688,103 +706,40 @@ var typeColors = map[string]color.RGBA{
 	"other":      {0x8f, 0x87, 0x7f, 0xff},
 }
 
-// storyCard is a card as storycard draws it: words with no links, and
-// covers read from the cover store, over its background.
-func (s *server) storyCard(p *i18n.Printer, year int, c wrappedCard) storycard.Card {
-	sc := storyLayout(p, year, c)
-	if c.bg != nil {
-		sc.Background = c.bg.Image(storycard.Width, storycard.Height)
+// storyCard is a card as its picture: the drawing, its words, and
+// covers and photos read from the cover store; whole unless one couldn't
+// be read.
+func (s *server) storyCard(c wrappedCard) (sc storycard.Card, whole bool) {
+	whole = true
+	drawn := c.drawn()
+	sc = storycard.Card{Background: drawn.Image(), Texts: drawn.Texts(), Tags: drawn.Tags}
+	for i, b := range drawn.Pics {
+		var file string
+		pic := storycard.Pic{X: b.X, Y: b.Y, W: b.W, H: b.H, Deg: b.Deg, Round: b.Round}
+		if b.Round {
+			who := c.People[i]
+			file, pic.Fill, pic.Dot = who.Photo, avatarColors[who.ID%int64(len(avatarColors))], lightText
+			if pic.Initial = firstLetter(who.Name); !storycard.Drawable(pic.Initial) {
+				pic.Initial = "?"
+			}
+		} else {
+			cv := c.Covers[i]
+			file, pic.Fill, pic.Dot = cv.CoverPath, blankCover, typeColors[cv.Type]
+		}
+		if pic.Image = s.coverImage(file); pic.Image == nil && file != "" {
+			whole = false
+		}
+		sc.Pics = append(sc.Pics, pic)
 	}
-	for i, cv := range c.Covers {
-		sc.Covers[i].Image = s.coverImage(cv.CoverPath)
-	}
-	for i, who := range c.People {
-		sc.People[i].Image = s.coverImage(who.Photo)
-	}
-	return sc
+	return sc, whole
 }
 
-// storyLayout is a card's picture without its images or background: all
-// that decides where things sit (storycard.ImageSlots). The badge is a
-// detail line.
-func storyLayout(p *i18n.Printer, year int, c wrappedCard) storycard.Card {
-	sc := storycard.Card{Kicker: p.T("wrapped.title", year), Title: c.Title, Footer: "butaca"}
-	if storycard.Drawable(c.Figure) {
-		sc.Figure = c.Figure
-	}
-	if storycard.Drawable(c.Line) {
-		sc.Line = c.Line
-	}
-	details := c.Details
-	if c.Badge != "" {
-		details = append([]wrappedLine{{Text: c.Badge}}, details...)
-	}
-	for _, d := range details {
-		if storycard.Drawable(d.Text) {
-			sc.Details = append(sc.Details, d.Text)
-		}
-	}
-	if !c.HideChart {
-		for _, ch := range c.Chips {
-			sc.Chips = append(sc.Chips, storycard.Chip{Label: ch.Label, Color: typeColors[ch.Type]})
-		}
-		for _, m := range c.Months {
-			col := storycard.Column{Label: p.T(fmt.Sprintf("month.initial.%d", m.Month))}
-			for _, seg := range m.Segments {
-				col.Segments = append(col.Segments, storycard.Segment{Value: seg.Count, Color: typeColors[seg.Type]})
-			}
-			sc.Columns = append(sc.Columns, col)
-		}
-		for _, col := range c.Spread {
-			sc.Columns = append(sc.Columns, storycard.Column{Label: strconv.Itoa(col.Score),
-				Segments: []storycard.Segment{{Value: col.N, Color: spreadColor(col.Score)}}})
-		}
-		if st := c.Strip; st != nil {
-			strip := &storycard.Strip{From: st.From, To: st.To, Label: st.Label}
-			for _, w := range st.Weeks {
-				strip.Weeks = append(strip.Weeks, w.Class != "empty")
-			}
-			for _, m := range st.Months {
-				strip.Months = append(strip.Months, storycard.StripMonth{Week: m.Week, Label: m.Letter})
-			}
-			sc.Strip = strip
-		}
-	}
-	for _, cv := range c.Covers {
-		caption := cv.Caption
-		if !storycard.Drawable(caption) {
-			caption = p.T("type." + cv.Type)
-		}
-		sc.Covers = append(sc.Covers, storycard.Cover{Kicker: cv.Kicker, Caption: caption, Color: typeColors[cv.Type]})
-	}
-	for _, f := range c.Facts {
-		if storycard.Drawable(f.Value) {
-			sc.Facts = append(sc.Facts, storycard.Fact{Label: f.Label, Value: f.Value})
-		}
-	}
-	for _, who := range c.People {
-		caption := who.Name
-		if !storycard.Drawable(caption) {
-			caption = ""
-		}
-		initial := firstLetter(who.Name)
-		if !storycard.Drawable(initial) {
-			initial = "?"
-		}
-		sc.People = append(sc.People, storycard.Person{Initial: initial,
-			Color: avatarColors[who.ID%int64(len(avatarColors))], Caption: caption, Note: who.Note})
-	}
-	return sc
-}
-
-// spreadColor is a score's column on a picture: the accent for the 9s
-// and 10s, which the card counts, a quiet colour for the rest.
-func spreadColor(score int) color.RGBA {
-	if score >= 9 {
-		return color.RGBA{0xf4, 0x98, 0xa7, 0xff}
-	}
-	return color.RGBA{0xc9, 0xbf, 0xb5, 0xff}
-}
+// A picture's blank cover, and what an avatar's initial is written in:
+// the dark theme's --card and --fg.
+var (
+	blankCover = color.RGBA{0x47, 0x42, 0x3c, 0xff}
+	lightText  = color.RGBA{0xf3, 0xee, 0xe8, 0xff}
+)
 
 // avatarColors are the avatars' backgrounds (app.css .av-0 to .av-7),
 // picked by person ID as the hue template function does.

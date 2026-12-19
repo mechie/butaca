@@ -32,8 +32,9 @@ detector, bar the packages the `Makefile` names and says why.
 
 Once a change to Go code passes its tests, mutation-test what it
 changed: `go tool -modfile=$PWD/tools/go.mod gremlins unleash
---test-selection --diff main`, and write a test for each mutant that
-LIVED. The `gremlins` skill (`.claude/skills/gremlins/SKILL.md`) walks
+--test-selection --workers 2 --test-memory-limit 1G --diff main`, and
+write a test for each mutant that LIVED. Keep the memory limit: a mutant
+that never leaves a loop can take all the machine has. The `gremlins` skill (`.claude/skills/gremlins/SKILL.md`) walks
 an agent through it.
 
 ## What CI checks
@@ -301,5 +302,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/export` | one user's data as JSON or CSV |
 | `internal/mcp` | the MCP server |
 | `internal/oauth`, `internal/remote` | remote MCP's OAuth server and public listener |
+| `internal/wrapbg` | Wrapped's cards: their layout and cut-paper art |
+| `internal/storycard` | draws a Wrapped card as a picture, and measures its words |
 | `internal/demo` | the sample library |
 | `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |

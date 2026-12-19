@@ -6,11 +6,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"html/template"
-	"image"
 	"image/color"
 	"image/jpeg"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +21,11 @@ import (
 
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/demo"
+	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storycard"
+	"github.com/mechie/butaca/internal/wrapbg"
 )
 
 // december is a day this year's Wrapped is offered.
@@ -59,7 +62,7 @@ func TestWrapped(t *testing.T) {
 	for _, key := range []string{"year", "mix", "months", "streak", "people", "scores", "best", "bookends", "end"} {
 		contains(t, key, page, `id="`+key+`"`, `action="/stats/2026/wrapped/`+key+`.jpg"`)
 	}
-	contains(t, "people", page, "Alex Rivera", `class="avatar story-avatar`, `data-i="A"`, "Sam")
+	contains(t, "people", page, "Alex Rivera", `class="avatar story-avatar`, `data-i="A"`, "Sam", `<p class="story-person1"><a href="/people/`)
 	contains(t, "sharing", page, `data-hook="share-image"`, `action="/stats/2026/wrapped.zip"`, `name="names" value="hide" checked`,
 		`/stats/2026/wrapped/people.jpg?names=hide`)
 	contains(t, "the end", page, `href="/stats/2026"`)
@@ -256,54 +259,6 @@ func TestWrappedColors(t *testing.T) {
 	}
 }
 
-// stubBackground is a background that draws a card's chart.
-type stubBackground struct{}
-
-func (stubBackground) SVG() template.HTML { return `<svg class="stub-bg"></svg>` }
-func (stubBackground) Image(w, h int) image.Image {
-	return image.NewUniform(color.RGBA{0x10, 0x80, 0x40, 0xff})
-}
-func (stubBackground) ShowsChart() bool { return true }
-
-// A card's background goes behind it on the page and under its picture,
-// and takes the place of the chart it draws. Not parallel: it swaps the
-// package's hook for the length of the test.
-func TestWrappedBackground(t *testing.T) { //nolint:paralleltest // swaps wrappedBackground
-	c := wrappedClient(t)
-	plain := c.req(http.MethodGet, "/stats/2026/wrapped/months.jpg", nil).Body.Bytes()
-	wrappedBackground = func(_ wrappedFacts, card wrappedCard) cardBackground {
-		if strings.Contains("mix months streak scores", card.Key) {
-			return stubBackground{}
-		}
-		return nil
-	}
-	t.Cleanup(func() { wrappedBackground = func(wrappedFacts, wrappedCard) cardBackground { return nil } })
-	page := c.get("/stats/2026/wrapped")
-	months := page[strings.Index(page, `id="months"`):]
-	months = months[:strings.Index(months, "</section>")]
-	contains(t, "background", months, `<div class="story-bg" aria-hidden="true"><svg class="stub-bg"></svg></div>`)
-	lacks(t, "chart", months, `class="columns months"`)
-	contains(t, "other cards' charts", page, `class="covers story-covers`)
-	// Hidden under the background, each chart is read out in words.
-	for key, want := range map[string]string{"mix": `<ul class="sr"><li>`, "months": `<ul class="sr"><li>January: `,
-		"scores": `<ul class="sr"><li>1: `, "streak": `<p class="sr">`} {
-		card := page[strings.Index(page, `id="`+key+`"`):]
-		card = card[:strings.Index(card, "</section>")]
-		contains(t, key+" in words", card, want)
-		lacks(t, key+" chart", card, `<svg class="columns`)
-	}
-	img, err := jpeg.Decode(bytes.NewReader(c.req(http.MethodGet, "/stats/2026/wrapped/months.jpg", nil).Body.Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, g, b, _ := img.At(5, 5).RGBA(); r>>8 > 0x20 || g>>8 < 0x70 || b>>8 < 0x30 {
-		t.Errorf("corner %d %d %d, want the background's green", r>>8, g>>8, b>>8)
-	}
-	if before, err := jpeg.Decode(bytes.NewReader(plain)); err != nil || before.At(5, 5) == img.At(5, 5) {
-		t.Errorf("the plain card's corner is the background's too (%v)", err)
-	}
-}
-
 // The demo library tells this year with every card.
 func TestWrappedDemo(t *testing.T) {
 	t.Parallel()
@@ -340,5 +295,228 @@ func TestRenderingCancelled(t *testing.T) {
 	}
 	if n := len(renders); n != 0 {
 		t.Fatalf("%d turns held", n)
+	}
+}
+
+// The page shows each card as its picture is drawn: the art inline, its
+// ground and ink as classes, and its words and pictures placed over it,
+// every one of them, by the year's stylesheet.
+func TestWrappedPage(t *testing.T) {
+	t.Parallel()
+	c := wrappedClient(t)
+	page := c.get("/stats/2026/wrapped")
+	cards := strings.Count(page, `<section class="story-card`)
+	if n := strings.Count(page, `<svg class="wrapbg" viewBox="0 0 1080 1920"`); n != cards || cards == 0 {
+		t.Errorf("%d drawings for %d cards", n, cards)
+	}
+	lacks(t, "the brand, on the page", page, ">butaca</text>")
+	grounds := map[string]string{}
+	prev := ""
+	for _, m := range regexp.MustCompile(`<section class="story-card card-(\w+) ink-(dark|light) ground-(\w+)"`).FindAllStringSubmatch(page, -1) {
+		key, ink, ground := m[1], m[2], m[3]
+		grounds[key] = ground
+		if want := map[bool]string{true: "light", false: "dark"}[ground == "night"]; ink != want {
+			t.Errorf("%s: ink-%s on %s", key, ink, ground)
+		}
+		if ground == prev {
+			t.Errorf("%s: the card before it has the same ground, %s", key, ground)
+		}
+		prev = ground
+	}
+	if len(grounds) != cards {
+		t.Errorf("read the grounds of %d cards, of %d", len(grounds), cards)
+	}
+
+	sheet := regexp.MustCompile(`<link rel="stylesheet" href="(/stats/2026/wrapped\.css\?v=\w+)">`).FindStringSubmatch(page)
+	if sheet == nil {
+		t.Fatal("the page has no stylesheet of its own")
+	}
+	w := c.req(http.MethodGet, sheet[1], nil)
+	if ct := w.Header().Get("Content-Type"); w.Code != http.StatusOK || ct != "text/css; charset=utf-8" {
+		t.Fatalf("wrapped.css: %d, %q", w.Code, ct)
+	}
+	var placed, shown []string
+	for _, m := range regexp.MustCompile(`(?m)^#(\S+) \{ .*; \}$`).FindAllStringSubmatch(w.Body.String(), -1) {
+		placed = append(placed, m[1])
+	}
+	for _, m := range regexp.MustCompile(`id="(\w+-(?:w\d+-\d+|p\d+|t\d+))"`).FindAllStringSubmatch(page, -1) {
+		shown = append(shown, m[1])
+	}
+	slices.Sort(placed)
+	slices.Sort(shown)
+	if !slices.Equal(placed, shown) || len(shown) < 40 {
+		t.Errorf("the page shows %q\nand the stylesheet places %q", shown, placed)
+	}
+	if w := c.req(http.MethodGet, "/stats/1999/wrapped.css", nil); w.Code != http.StatusNotFound {
+		t.Errorf("an empty year's stylesheet: %d", w.Code)
+	}
+	if w := c.as("robin@example.com").req(http.MethodGet, sheet[1], nil); w.Code != http.StatusNotFound {
+		t.Errorf("another user's stylesheet: %d", w.Code)
+	}
+	// a page's own is the browser's to keep, another page's isn't
+	if cc := w.Header().Get("Cache-Control"); cc != "private, max-age=31536000, immutable" {
+		t.Errorf("the page's stylesheet: Cache-Control %q", cc)
+	}
+	if cc := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil).Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("a stylesheet no longer kept: Cache-Control %q", cc)
+	}
+	if now := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil); now.Body.String() != w.Body.String() {
+		t.Error("a stylesheet no longer kept isn't made again")
+	}
+
+	// what the drawings count is read out
+	for key, want := range map[string]string{"mix": `<ul class="sr"><li>`, "months": `<ul class="sr"><li>January: `, "scores": `<ul class="sr"><li>1: `, "streak": `<ul class="sr"><li>`} {
+		card := page[strings.Index(page, `id="`+key+`"`):]
+		contains(t, key+" in words", card[:strings.Index(card, "</section>")], want)
+	}
+	if w := c.req(http.MethodGet, "/static/wrapped-grain.png", nil); w.Code != http.StatusOK {
+		t.Errorf("grain: %d", w.Code)
+	}
+
+	// The inks and grounds are the drawing's colours, in app.css.
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hexes := map[string]string{}
+	for place := range 4 {
+		for _, k := range []wrapbg.Kind{wrapbg.Opening, wrapbg.Mix} {
+			b := wrapbg.Draw(1, 2026, wrapbg.Card{Kind: k, Place: place})
+			name := map[bool]string{true: "light", false: "dark"}[b.Ink.R > 0x80]
+			hexes[b.Name] = fmt.Sprintf("%02x%02x%02x", b.Ground.R, b.Ground.G, b.Ground.B)
+			for _, want := range []string{
+				fmt.Sprintf(".story-card.ink-%s { --ink: #%02x%02x%02x; }", name, b.Ink.R, b.Ink.G, b.Ink.B),
+				fmt.Sprintf(".story-card.ground-%s { --ground: #%s; }", b.Name, hexes[b.Name]),
+			} {
+				if !strings.Contains(string(css), want) {
+					t.Errorf("app.css lacks %q", want)
+				}
+			}
+		}
+	}
+	if len(hexes) != 5 {
+		t.Errorf("%d grounds: %v", len(hexes), hexes)
+	}
+	contains(t, "grain", string(css), "url(/static/wrapped-grain.png)")
+	for typ, col := range typeColors {
+		if got := wrapbg.TypeColor(typ); got.R != col.R || got.G != col.G || got.B != col.B {
+			t.Errorf("%s: wrapbg draws %v, the cards %v", typ, got, col)
+		}
+	}
+
+	// The share image is drawn once, then kept.
+	first := c.req(http.MethodGet, "/stats/2026/wrapped/months.jpg", nil).Body.Bytes()
+	again := c.req(http.MethodGet, "/stats/2026/wrapped/months.jpg", nil).Body.Bytes()
+	if len(first) == 0 || !bytes.Equal(first, again) {
+		t.Error("the share image changed between two downloads")
+	}
+	img, err := jpeg.Decode(bytes.NewReader(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the months card's ground, under its grain
+	var want [3]uint32
+	if _, err := fmt.Sscanf(hexes[grounds["months"]], "%02x%02x%02x", &want[0], &want[1], &want[2]); err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := img.At(40, 200).RGBA()
+	for k, got := range []uint32{r >> 8, g >> 8, b >> 8} {
+		if d := int(got) - int(want[k]); d < -24 || d > 24 {
+			t.Errorf("share image at 40,200: %d %d %d, want the background's %s", r>>8, g>>8, b>>8, grounds["months"])
+			break
+		}
+	}
+}
+
+// Where a line, a cover, a photo and a tag go, in the stylesheet.
+func TestWrappedRules(t *testing.T) {
+	t.Parallel()
+	c := wrappedCard{Key: "k", drawn: drawing(wrapbg.Drawing{
+		Words: []wrapbg.Block{{Role: "title", Lines: []storycard.Text{{X: 108, Y: 193, Size: 100, S: "A", Weight: storycard.ExtraBold, Track: -0.03}}},
+			{Role: "line", Lines: []storycard.Text{{X: 540, Y: 85, Size: 100, S: "B", Weight: storycard.Bold, Align: storycard.Center}, {X: 972, Y: 85, Size: 54, S: "C", Align: storycard.Right, Weight: storycard.Regular}}}},
+		Pics: []wrapbg.Box{{X: 108, Y: 216, W: 324, H: 432, Deg: -7}, {X: 0, Y: 0, W: 108, H: 108, Round: true}},
+		Tags: []storycard.Tag{{X: 108, Y: 216, W: 54, H: 54, R: 27, Text: storycard.Text{Size: 54, S: "9"}}},
+	})}
+	want := `#k-w0-0 { top: 10.000cqi; left: 10.000cqi; font-size: 9.259cqi; font-weight: 800; letter-spacing: -0.030em; }
+#k-w1-0 { top: 0.000cqi; left: 50.000cqi; transform: translateX(-50%); font-size: 9.259cqi; font-weight: 700; }
+#k-w1-1 { top: 3.620cqi; right: 10.000cqi; font-size: 5.000cqi; font-weight: 400; }
+#k-p0 { left: 10.000cqi; top: 20.000cqi; width: 30.000cqi; height: 40.000cqi; transform: rotate(-7.00deg); }
+#k-p1 { left: 0.000cqi; top: 0.000cqi; width: 10.000cqi; height: 10.000cqi; font-size: 4.200cqi; }
+#k-t0 { left: 10.000cqi; top: 20.000cqi; width: 5.000cqi; height: 5.000cqi; border-radius: 2.500cqi; font-size: 5.000cqi; }
+`
+	if got := c.rules(); got != want {
+		t.Errorf("rules:\n%s\nwant:\n%s", got, want)
+	}
+	if h := c.Heading(); len(h.Lines) != 1 || h.Lines[0] != (wrappedText{"k-w0-0", "A"}) {
+		t.Errorf("heading %+v", h)
+	}
+	if w := c.Words(); len(w) != 1 || w[0].ID != "k-w1" || w[0].Role != "line" {
+		t.Errorf("words %+v", w)
+	}
+}
+
+func TestYearPart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		date fuzzy.Date
+		want float64
+	}{
+		{"2026-01-01", 0}, {"2026-12-31", 1}, {"2026-07-02", 182.0 / 364}, {"2026-02", 45.0 / 364},
+		{"2026", 0.5}, {"2025-12-31", 0.5}, {"", 0.5},
+	} {
+		if got := yearPart(2026, c.date); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("yearPart(%q) = %v, want %v", c.date, got, c.want)
+		}
+	}
+	if got := yearPart(2024, "2024-12-31"); got != 1 {
+		t.Errorf("a leap year's last day: %v", got)
+	}
+}
+
+func drawing(d wrapbg.Drawing) func() wrapbg.Drawing { return func() wrapbg.Drawing { return d } }
+
+// A page's stylesheet is the one it was laid out with, though the
+// library changes before the browser asks for it.
+func TestWrappedPageKeepsItsStylesheet(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Migrated(t)
+	c := wrappedOn(t, d)
+	link := regexp.MustCompile(`href="(/stats/2026/wrapped\.css\?v=\w+)"`)
+	url := link.FindStringSubmatch(c.get("/stats/2026/wrapped"))[1]
+	before := c.get(url)
+	if _, err := d.Exec(`UPDATE passes SET deleted_at = '2026-12-01T00:00:00Z' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if now := link.FindStringSubmatch(c.get("/stats/2026/wrapped"))[1]; now == url {
+		t.Fatal("the change left the cards as they were: the test checks nothing")
+	}
+	if c.get(url) != before {
+		t.Error("the open page's stylesheet changed with the library")
+	}
+}
+
+// The quiet month is said when it's alone, of the months there have been.
+func TestMonthNotesQuiet(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		totals [12]int
+		weeks  int // logged so far
+		want   []string
+	}{
+		{[12]int{9, 4, 3, 2, 5, 5, 5, 5, 5, 5, 5, 5}, 53, []string{"April was the quiet one: 2"}},
+		{[12]int{9, 4, 3, 2, 2, 5, 5, 5, 5, 5, 5, 5}, 53, nil},
+		{[12]int{9, 4, 3, 2, 5, 5, 5, 5, 5, 5, 5, 2}, 53, nil},
+		{[12]int{9, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5}, 53, nil},
+		{[12]int{9, 4, 0, 2, 0, 5, 5, 5, 5, 5, 5, 5}, 53, []string{"2 months had nothing"}},
+		{[12]int{9, 4, 7}, 10, []string{"February was the quiet one: 4"}},
+		{[12]int{9}, 3, nil},
+		{[12]int{9, 4, 7}, 0, []string{"9 months had nothing"}},
+	} {
+		var f wrappedFacts
+		f.Year, f.Busiest, f.MonthCounts.Totals = 2025, 1, c.totals
+		f.streak.Logged = make([]bool, c.weeks)
+		if got := monthNotes(i18n.For(i18n.Default), f); !slices.Equal(got, c.want) {
+			t.Errorf("%v, %d weeks in: %q, want %q", c.totals, c.weeks, got, c.want)
+		}
 	}
 }

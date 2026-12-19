@@ -823,8 +823,50 @@ filter.
   (`internal/storycard`, Figtree under the OFL), the same from every
   phone and with no canvas code; names are hidden as initials by default.
   The page is a tap-through story with JavaScript and stacked cards
-  without; cards keep the dark scheme in either theme so the page matches
-  the pictures (`docs/specs/wrapped.md`).
+  without; cards look the same in either theme so the page matches the
+  pictures (`docs/specs/wrapped.md`).
+
+### Wrapped cards (2026-12-18)
+Each Wrapped card is cut paper: its own numbers as shapes over the whole
+card, with its words among them, every card composed its own way
+(`internal/wrapbg`). Rejected: one layout for all, the words in a block
+at the top and the art in a band under them, which made ten cards look
+like one.
+- **One shape is one thing**: a mark per title, a tally mark per hour, a
+  tile per title, a ring per time together, so anyone can count them.
+  Past what can be seen, tiles become solid pieces as long as their
+  counts; past 2,500 tally marks the card says what each stands for, and
+  past 3,000 titles a mark is several.
+- **Laid out once, by the server** (`wrapbg.Draw`), at the picture's
+  1080×1920, measured in the cards' font. The page shows that layout: the
+  shapes as inline SVG, the words as text and the covers and photos over
+  it, each placed by its id in `/stats/{year}/wrapped.css`, in shares of
+  the card's width, as the CSP lets a page carry no style of its own.
+  Words shrink, wrap and then end in "…" to fit their room, and the art
+  keeps clear of them; the first card's marks follow the letters' outline
+  (`hug.go`), as a box round the words shows in a full year. Tests lay
+  out a nearly empty year and an overfull one in both languages
+  (`TestWrappedLayout`).
+- **Words keep 4.5:1, shapes 3:1**, through the grain. Words go on the
+  ground, or on a halo or a patch of it where they cross art; type
+  colours and white paper that would fade into a light ground have an
+  edge in a deeper shade of their own colour (of the ground's, for
+  white). The streak's stubs for weeks with nothing are faint on
+  purpose: they count nothing. Rejected: a dark outline, which looks like a comic; deeper
+  fills, which lose the white paper.
+- **Columns reach the card's foot**, their letters on discs of the ground
+  over them. Rejected: a strip along the foot for the letters.
+- **The brand is on pictures only**, the year's name over the armchair
+  and "butaca" at the top right, in one shade of the ground and of one
+  width; on the page, where anyone knows the app, that corner has the
+  share button.
+- **Seeded by user, year and card**, so each Wrapped looks its own, and
+  pinned by tests (`testdata/*.svg`). It ignores the theme: the year and
+  Best of are on navy, the others take four grounds in turn, no two in a
+  row alike.
+- **Pictures are JPEG** (quality 80): the grain makes a PNG about four
+  times the size. They're cached in memory by what they show,
+  except one whose cover or photo couldn't be read.
 
 ### Runtimes and episode counts (2026-12-12)
 - **Columns kept by triggers**: `works.minutes`, `episodes` and

@@ -31,36 +31,40 @@ through in December and share.
 
 ## The cards
 
-Each card is a kicker, a big figure, one sentence about it and a detail
-or two, words in the top half and its picture in the bottom half. A card
-with nothing to say for the year is skipped (rule: skip a step that has
-nothing to decide). Counts come first ("12 movies", "12 pel·lícules").
+Each card says one thing in large type, with a detail or two, among
+shapes that count the same thing. A card with nothing to say for the
+year is skipped (rule: skip a step that has nothing to decide). Counts
+come first ("12 movies", "12 pel·lícules").
 
 1. **Your year**: the total, "titles logged" (or "so far this year"),
-   and the change from the year before as a badge.
-2. **The mix**: the leading type, "12 of your 40 titles, then 10
-   movies", and every type as a count-first chip in its colour.
-3. **Time**: hours watched when known, the other amounts on one line
-   (episodes, pages, audiobook hours, board game plays); else the first
-   amount known.
-4. **Month by month**: the busiest month over the columns; when the
-   months after it match it, "opened your busiest run … through June".
-5. **Longest streak**: weeks in a row, how many of the year's weeks had
-   something, over a strip of every week of the year (this year's up to
-   this week) with the run in the accent colour.
+   and the change from the year before as a badge, under a mark per
+   title (past 3,000, one for several), by type.
+2. **The mix**: the leading type across the card, "12 of your 40
+   titles", and a row per type, a tile per title, with its count.
+3. **Time**: hours watched when known, under a tally mark per hour (past
+   2,500, one for several, as the card says), then
+   the other amounts (episodes, pages, audiobook hours, board game
+   plays); else the first amount known.
+4. **Month by month**: the busiest month and its count, with the months
+   that match it, else the quietest or how many had nothing, over a
+   column per month, a tile per title; tiles too small to see are one
+   solid piece as long as they'd be, as on the mix and the scores.
+5. **Longest streak**: weeks in a row and when, beside a bar per week of
+   the year (this year's up to this week), the streak's the tallest.
 6. **How you score** (from 3 scores on): the average, how many 9s and
    10s, the type you were kindest to and toughest on (from 3 scored
-   each), over the 1-10 histogram.
+   each), over a column per score, the 9s and 10s in navy.
 7. **Your people**: who you shared most with, how often, what you
-   shared and who was new, the three with their photos (or initials).
-   With names hidden, the images lead with "6 times" and the initials.
-8. **First and latest**: the two covers with their dates, and "From 19
-   February to 16 December" when they differ.
+   shared, the next two and who was new, under rings, one per time
+   together, as many as show.
+8. **First and latest**: the two covers with their dates, over a
+   calendar of the year with the days between them in navy.
 9. **Best of the year**: each type's top title (the ranking's #1, else
-   the top score), up to six, the same on the page and the image.
-10. **That was {year}**: the best covers and six numbers (titles, hours
-    watched, mostly, busiest month, streak, most with), with links to
-    the year in review and the year in Library.
+   the top score), up to six, over a band per pick in its cover's tint,
+   striped once per point.
+10. **That was {year}**: the best covers in a fan and six numbers
+    (titles, hours watched, mostly, busiest month, streak, most with),
+    with links to the year in review and the year in Library.
 
 ## Sharing
 
@@ -68,10 +72,10 @@ Butaca is reachable on a tailnet only, so nothing is shared as a link:
 a card leaves as a picture, the way people send these.
 
 - **Each card is a JPEG**, 1080×1920, drawn by the server
-  (`/stats/{year}/wrapped/{card}.jpg`) in the card's colours with Figtree
-  and a small "butaca" footer, so it looks the same from every phone and
-  needs no canvas code. Covers and people's photos come from the local
-  cache. JPEG, not PNG: photos, covers and drawn backgrounds are a
+  (`/stats/{year}/wrapped/{card}.jpg`) as the page shows the card, with
+  "Wrapped {year}" and "butaca" in the corner the page has its share
+  button in. It looks the same from every phone and needs no canvas
+  code. Covers and people's photos come from the local cache. JPEG, not PNG: photos, covers and drawn backgrounds are a
   fraction of the size.
 - **"Share this card"** on each card opens a sheet with the image's
   preview. With the Web Share API and file sharing, "Share image" hands
@@ -85,48 +89,24 @@ a card leaves as a picture, the way people send these.
   initial avatars. It changes the images only; the page keeps names and
   links. The switch is remembered on the device.
 - **Text the font can't draw** (a title in Japanese, say) is drawn in
-  the fallback font where it has the glyphs, and otherwise the card
-  shows the cover without the title.
+  the fallback font where it has the glyphs; otherwise the picture
+  says the work's type, and "?" for a name.
 
 ## Looks
 
-- **One look in either theme**: the cards are always the dark scheme,
-  as their pictures are, so what's shared matches what's on screen.
-- **Words on top, art below**: on the page and the image, the text keeps
-  to the top half and the chart, covers or people to the bottom half,
-  never under words; images keep a footer band for "butaca"
-  (`storycard.WordsEnd`, `ArtEnd`, and `ImageSlots` for where covers
-  and photos sit). A card on the page is 9:16 with the same bands as
-  rows (960, 756 and the rest of 1920, the share button in the last)
-  and the image's margins, so a background drawn for the image lines up
-  on the page; a band only grows past its share when what's in it can't
-  fit (a narrow phone, a long recap). The people's photos, the first
-  and latest covers and the recap's covers (all five in one row) sit
-  where the image has them, as a share of the
-  card: the page links `/stats/{year}/wrapped.css`, rules made from
-  `ImageSlots` (`wrapped_slots.go`), as the CSP lets a page carry no
-  style of its own. They start lower only when the page's words run
-  longer than the image's.
-- **Colours** come with the backgrounds: Your year and Best of dark
-  navy, the others taking turns per user and year, no two neighbours
-  alike. Until then every card is the dark scheme's page colour (`--bg`),
-  on the page and its picture.
-- **A background per card** comes from one hook (`wrappedBackground` in
-  `internal/web/wrapped.go`): the same drawing as inline SVG behind the
-  card on the page and under its picture. A background that draws the
-  card's chart (the months, the mix) replaces it. With none, a card is
-  that plain colour. The backgrounds themselves are being designed
-  separately.
+Decision "Wrapped cards": each card is cut paper in a composition of its
+own, 9:16, the same on the page as in its picture and in either theme.
+`internal/wrapbg` lays it out and `internal/web/wrapped_bg.go` puts it on
+the page.
 
 ## Rules
 
 - **Same numbers as Stats**: every figure comes from the store calls
   the year in review uses, so the page, the images and the year in
   review never disagree.
-- **Words first**: the charts (mix chips, months, streak strip, score
-  histogram) only illustrate the sentence above them; each figure is in
-  text for screen readers (a chart a background draws is listed in
-  words, as the background is hidden from them), and the page has one
+- **Words first**: the shapes only illustrate the card's words; what they
+  count is listed in text for screen readers, as the drawing is hidden
+  from them, and the page has one
   `h1` and an `h2` per card.
 - **People and titles link** as on the year in review (Library filtered
   to the person and year; the entry), on the page only.

@@ -21,10 +21,21 @@ run).
 Gremlins is pinned in `tools/go.mod`; from the repo root:
 
 ```sh
-G="go tool -modfile=$PWD/tools/go.mod gremlins"
+cap="systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p CPUQuota=300% nice"
+G="$cap go tool -modfile=$PWD/tools/go.mod gremlins"
+limits="--workers 2 --test-memory-limit 1G"
 dir=$(mktemp -d "${TMPDIR:-/tmp}/gremlins.XXXXXX")
-$G unleash --silent --test-selection --diff main -o "$dir/report.json"
+$G unleash $limits --silent --test-selection --diff main -o "$dir/report.json"
 ```
+
+**Never run it without both caps.** A mutant that breaks a loop's end
+(`i += n` to `i = n`) can append forever, over 1 GB in seconds, and a few
+at once hang the machine. `--test-memory-limit` ends that mutant's test;
+`MemoryMax` holds the whole run if it doesn't. Where `systemd-run` is
+missing or can't reach a user manager, keep `$limits` and leave `$cap` empty. If a cap is too
+small (an unmutated test goes over it, or the kernel kills the run),
+raise it, leaving the machine 2 GB (`free -m`); don't drop it. Run one
+Gremlins at a time.
 
 `--diff main` runs the mutants on the lines changed since the merge base
 with `main`, uncommitted and untracked files included; use another base
@@ -56,7 +67,7 @@ status needs it `reason` and `reason_detail`.
 | `LIVED` | Write a test. |
 | `NOT COVERED` | Write a test that reaches it, unless `coverage_reason` says only a code change would; then report it. |
 | `TIMED OUT`, `RUN TIMED OUT` | Rerun it alone with `--mutant` before believing it. |
-| `ERRORED` | Resources, not tests (`reason` says which). Report it. |
+| `ERRORED` | Resources, not tests (`reason` says which). Over the memory limit in a loop the mutant made endless is as good as killed: say so. Report any other. |
 | `FLAKY` | Report the test as flaky. |
 | `KILLED`, `NOT VIABLE`, `SKIPPED` | Nothing. |
 
@@ -75,7 +86,7 @@ them, in the package's style.
 ## Prove it
 
 ```sh
-$G unleash --silent --test-selection --mutant <id> -o "$dir/mutant.json"
+$G unleash $limits --silent --test-selection --mutant <id> -o "$dir/mutant.json"
 ```
 
 Exit 0 is KILLED, and `killed_by` should name your test. Mutant IDs

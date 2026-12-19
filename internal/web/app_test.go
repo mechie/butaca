@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
@@ -162,6 +163,9 @@ var missingMessage = regexp.MustCompile(`\[[a-z_]+\.[a-z0-9_.%]*\]`)
 
 func checkMessages(t *testing.T, path, body string) {
 	t.Helper()
+	if !utf8.ValidString(body) {
+		return // a picture or a zip, whose bytes can look like one
+	}
 	if m := missingMessage.FindString(body); m != "" {
 		t.Errorf("%s: missing message %s", path, m)
 	}
