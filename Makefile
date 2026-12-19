@@ -37,7 +37,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets mutate mutate-targets live dist
+.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -179,6 +179,14 @@ cover: chrome
 	go tool cover -html=$(COVER)/profile.txt -o $(COVER)/index.html
 	@awk -f e2e/coverpkgs.awk $(COVER)/profile.txt | sort -n
 	@go tool cover -func=$(COVER)/profile.txt | tail -1
+
+# Which lines of the app's scripts the browser tests run: writes
+# COVER/js/index.html (open it), js.lcov (per test) and summary.txt,
+# printed at the end.
+jscover: chrome
+	rm -rf $(COVER)/js && mkdir -p $(COVER)/js
+	cd e2e && BUTACA_E2E_JSCOVER=$(COVER)/js go test -count=1 ./... > $(COVER)/js/e2e.log 2>&1 || { cat $(COVER)/js/e2e.log; exit 1; }
+	@cat $(COVER)/js/summary.txt
 
 # Visual review: the e2e tour (e2e/tour_test.go) on the demo library,
 # saving screenshots of every page in each setup, and report.txt (small

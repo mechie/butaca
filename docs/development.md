@@ -20,6 +20,7 @@ make check   # no tracked file over 1 MB, gofmt, go mod tidy, vet, staticcheck, 
 make e2e     # the same for e2e/, then the browser tests
 make qa      # screenshots of every page, in five setups, into qa-shots/
 make cover   # coverage of the unit and browser tests together, into coverage/; CI sends it to Codecov
+make jscover # the lines of internal/web/static/*.js the browser tests run, and which tests, into coverage/js/
 make fuzz    # each fuzz target for FUZZTIME (default 1m), or the one FUZZ=<folder>/<name> names
 make mutate  # mutation testing: the changes to each MUTATE package's code its tests don't notice
 make live    # the real providers' APIs, with their keys in the environment or .env
@@ -119,6 +120,16 @@ the page's HTML under `$BUTACA_E2E_ARTIFACTS` (default: the temp dir's
 `butaca-e2e-artifacts`); CI uploads them. No test reaches a real
 provider: the keyless ones (Open Library, AniList) point at a closed
 local port unless a test starts a fake.
+
+`make jscover` runs them with V8's block coverage on (`e2e/jscover_test.go`):
+`coverage/js/index.html` colours each line of the app's scripts, naming the
+tests that ran it, and `js.lcov` has a record per test. A page's counts go
+when the tab leaves it, and Chrome answers nothing while a navigation is
+under way, so each tab pauses on the Navigation API's `navigate` event and
+takes them then; Back and Forward fire it too late, so taps take them
+first, and what runs between a tap and going Back is missed. It takes
+about twice as long as the plain run. The service worker and `site/`
+aren't measured.
 
 ## The demo library
 
