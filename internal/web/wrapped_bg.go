@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -94,6 +95,15 @@ func sheetKey(user int64, version string) string {
 
 func wrappedRules(cards []wrappedCard) []byte {
 	var b bytes.Buffer
+	if len(cards) > 0 {
+		if d := cards[0].drawn(); d.H != storycard.Height {
+			// as tall as the screen: the share button under the marks
+			// (shareY less its radius, from the top), the recap's links
+			// over the phone's bar
+			fmt.Fprintf(&b, ".wrapped.fill { --card-h: %.4f; --share-top: %.3f%%; --foot: %s; }\n",
+				float64(d.H)/storycard.Width, 100*(d.Top+56)/float64(d.H), share(d.Foot))
+		}
+	}
 	for _, c := range cards {
 		b.WriteString(c.rules())
 	}
@@ -124,6 +134,7 @@ func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		f.Frame = screenFrame(r)
 		css = wrappedRules(s.wrappedCards(reqCtx(r.Context()).printer, f, false, false))
 	}
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -133,6 +144,30 @@ func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 	_, _ = w.Write(css) // #nosec G705 -- lengths and ids made here, served as text/css
+}
+
+// screenCookie holds the screen's size and its safe areas at the top
+// and the bottom, in CSS pixels ("390x844x47x34"), written by app.js.
+const screenCookie = "screen"
+
+// storyBar is how tall the story's marks are, under the safe area
+// (app.css, .wrapped.playing .story-card.current's --top).
+const storyBar = 56
+
+// screenFrame is the frame the page's cards fill the screen in; none
+// for no cookie, and the picture's for a screen no taller than a card
+// (wrapbg's Frame.fit).
+func screenFrame(r *http.Request) wrapbg.Frame {
+	c, err := r.Cookie(screenCookie)
+	if err != nil {
+		return wrapbg.Frame{}
+	}
+	var w, h, top, foot int
+	if n, _ := fmt.Sscanf(c.Value, "%dx%dx%dx%d", &w, &h, &top, &foot); n != 4 || w <= 0 || w > 4000 || h <= 0 || h > 8000 || top < 0 || top > 400 || foot < 0 || foot > 400 {
+		return wrapbg.Frame{}
+	}
+	k := float64(storycard.Width) / float64(w)
+	return wrapbg.Frame{H: math.Round(float64(h) * k), Top: math.Round(float64(top+storyBar) * k), Foot: math.Round(float64(foot) * k)}
 }
 
 // share is a length in the layout as one of the card's width.

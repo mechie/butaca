@@ -76,6 +76,8 @@ type wrappedData struct {
 	Cards []wrappedCard
 	Names bool
 	CSS   string // its stylesheet
+	// Fill says the cards are laid out as tall as the screen.
+	Fill bool
 }
 
 // wrappedFacts is what Wrapped adds to the year in review.
@@ -84,6 +86,7 @@ type wrappedFacts struct {
 	Bookends store.Bookends
 	Photos   map[int64]string // people's photos, by person
 	User     int64            // whose year: it seeds the backgrounds
+	Frame    wrapbg.Frame     // the page's cards', for the screen it's on
 }
 
 // wrappedFacts gathers a year's facts, or reports it has nothing in it
@@ -134,9 +137,12 @@ func (s *server) wrapped(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := reqCtx(r.Context()).printer
+	f.Frame = screenFrame(r)
 	cards := s.wrappedCards(p, f, false, false)
 	names := slices.ContainsFunc(cards, func(c wrappedCard) bool { return c.Names })
-	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names, CSS: keepWrappedCSS(f, cards)})
+	fill := cards[0].drawn().H != storycard.Height // there is always the recap
+	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names,
+		CSS: keepWrappedCSS(f, cards), Fill: fill})
 }
 
 // wrappedImage is /stats/{year}/wrapped/{card}.jpg: a card as a picture
@@ -481,6 +487,8 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		c.paper.Key, c.paper.Place, c.paper.Kicker = c.Key, i, c.Title
 		if picture {
 			c.paper.Brand = p.T("wrapped.title", y)
+		} else {
+			c.paper.Frame = f.Frame
 		}
 		paper := c.paper
 		c.drawn = sync.OnceValue(func() wrapbg.Drawing { return wrapbg.Draw(f.User, y, paper) })

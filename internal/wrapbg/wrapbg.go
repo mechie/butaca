@@ -14,6 +14,7 @@ package wrapbg
 import (
 	"hash/fnv"
 	"image/color"
+	"math"
 	"strconv"
 
 	"github.com/mechie/butaca/internal/storycard"
@@ -87,6 +88,9 @@ type Card struct {
 	// On the page, with none, that corner is left for the share button,
 	// and the recap's foot for its links.
 	Brand string
+	// Frame is the page's card when it fills a screen of another shape;
+	// none is the picture's 1080×1920.
+	Frame Frame
 
 	Kicker string
 	Head   []string // Opening, Months, End: a headline's lines; Best: one
@@ -109,6 +113,22 @@ type Card struct {
 	Picks   []Pick          // Best: best first, up to six
 	Covers  int             // End: how many covers its fan has, up to five
 	Facts   []Fact          // End
+}
+
+// Frame is a card as tall as a screen, in the card's units (1080 wide):
+// H in all, Top of it under the story's marks at the top and Foot under
+// the phone's own bar at the bottom, which only the art goes under. The
+// layout is the picture's, with the room left over between its words at
+// the top and at the foot.
+type Frame struct{ H, Top, Foot float64 }
+
+// fit is the frame a card is laid out in: f, or the picture's when f has
+// no room for it.
+func (f Frame) fit() Frame {
+	if f.Top < 0 || f.Foot < 0 || f.H-f.Top-f.Foot < H || f.H > 2*H { //nomutant:conditionals-boundary exactly the picture's room lays out as it does
+		return Frame{H: H}
+	}
+	return f
 }
 
 // Block is some of the card's words that belong together, a line or
@@ -134,6 +154,9 @@ type Drawing struct {
 	Words  []Block
 	Pics   []Box
 	Tags   []storycard.Tag // the scores on Best's covers
+	H      int             // how tall: the picture's H, or its frame's
+	Top    float64         // how much of its top is under the story's marks
+	Foot   float64         // and of its bottom under the phone's bar
 
 	key    string
 	groups []group
@@ -207,7 +230,9 @@ func Draw(user int64, year int, c Card) Drawing {
 	if c.Kind == Opening || c.Kind == Best {
 		p = night
 	}
-	a := &art{p: p, r: newRNG(u, y, string(c.Kind), c.Key), page: c.Brand == ""}
+	f := c.Frame.fit()
+	a := &art{p: p, r: newRNG(u, y, string(c.Kind), c.Key), page: c.Brand == "",
+		h: f.H, lead: f.Top, foot: f.Foot, e: f.H - f.Top - f.Foot - H}
 	switch c.Kind {
 	case Opening:
 		a.opening(c)
@@ -231,7 +256,7 @@ func Draw(user int64, year int, c Card) Drawing {
 		a.end(c)
 	}
 	a.corner(c)
-	return Drawing{Ground: p.ground, Ink: p.text, Name: p.name, Words: a.words, Pics: a.pics, Tags: a.tags,
+	return Drawing{Ground: p.ground, Ink: p.text, Name: p.name, Words: a.words, Pics: a.pics, Tags: a.tags, H: int(math.Round(f.H)), Top: f.Top, Foot: f.Foot,
 		key: c.Key, groups: a.groups, labels: a.labels}
 }
 

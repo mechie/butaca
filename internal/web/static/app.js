@@ -1,7 +1,8 @@
 "use strict";
 // Butaca works without JavaScript. This script installs the service
 // worker, tells the server the device's time zone (the "tz" cookie, so
-// "today" is where the user is), shows that a form is working and sends
+// "today" is where the user is) and the screen's shape (the "screen"
+// cookie, for Wrapped's cards), shows that a form is working and sends
 // it once, floats toasts with their Undo, fades covers in, slides
 // <details> open and shut, and centres scrolling strips on their current
 // tab, with arrows for a mouse; app.css crossfades from page to page.
@@ -18,6 +19,8 @@
 //                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
 //   data-back          an item's back link: the last list this tab showed  entry
+//   data-back="also"   … on a page that is a list too: its own items link    person,
+//                      back to it, and it keeps its back link as they do  collection
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
 //                      form redraws only those regions
@@ -85,6 +88,23 @@
     }
   }
   var root = document.documentElement;
+  // The screen's size and its safe areas, so Wrapped's cards can be laid
+  // out to fill it (the "screen" cookie: wrapped_bg.go), again when the
+  // phone turns.
+  var measure = function () {
+    try {
+      var cs = getComputedStyle(root);
+      var screen = [innerWidth, innerHeight, parseFloat(cs.getPropertyValue("--safe-top")) || 0,
+        parseFloat(cs.getPropertyValue("--safe-bottom")) || 0].map(Math.round).join("x");
+      var had = document.cookie.match(/(?:^|; )screen=([^;]*)/);
+      if (!had || had[1] !== screen) {
+        document.cookie = "screen=" + screen + "; Path=/; Max-Age=31536000; SameSite=Strict" +
+          (location.protocol === "https:" ? "; Secure" : "");
+      }
+    } catch (e) {}
+  };
+  measure();
+  window.addEventListener("resize", measure);
   // Line icons drawn here; the paths are icons.go's.
   var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
   // The scripts build what they add to a page from elements, never from
@@ -450,6 +470,17 @@
     var link = document.querySelector("a[data-back]");
     if (link) {
       var from = JSON.parse(sessionStorage.getItem("back") || "null");
+      // A page that is a list too (a person's) is what its items link
+      // back to, so coming back from one finds itself, or its own edit
+      // form: it keeps the back link it first had.
+      if (link.dataset.back === "also") {
+        var key = "back " + location.pathname, path = from && from.url.split(/[?#]/)[0];
+        if (path === location.pathname || (path && path.indexOf(location.pathname + "/") === 0)) {
+          from = JSON.parse(sessionStorage.getItem(key) || "null");
+        } else if (from) {
+          sessionStorage.setItem(key, JSON.stringify(from));
+        }
+      }
       // Only a path on this site: "//host" would leave it.
       if (from && /^\/(?![\/\\])/.test(from.url)) {
         link.href = from.url;
@@ -682,13 +713,18 @@
   }
 
   // remember keeps this page as the one its items link back to, as its
-  // address is now (a search typed, a list grown).
+  // address is now (a search typed, a list grown, a fragment a script
+  // moved, as Wrapped's card: so again as the page is left).
+  addEventListener("pagehide", remember);
+  addEventListener("pageshow", function (ev) {
+    if (ev.persisted) remember();
+  });
   function remember() {
     try {
-      if (document.querySelector("a[data-back]") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
+      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
       var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
-        url: location.pathname + location.search,
+        url: location.pathname + location.search + location.hash,
         label: (h1 ? h1.textContent : document.title).trim(),
       }));
     } catch (e) {}
