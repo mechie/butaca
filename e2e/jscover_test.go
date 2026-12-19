@@ -94,11 +94,12 @@ const leaveHook = "jscoverLeaving"
 
 // leaveScript pauses once, on the page's first navigation to another
 // document: a second one starts while the first is under way, when the
-// pause could never be lifted.
+// pause could never be lifted. A replaceState (a search's redraw) fires
+// navigate too, but within the document.
 const leaveScript = `if (window.navigation) {
 	let leaving = false;
 	navigation.addEventListener("navigate", function ` + leaveHook + `(e) {
-		if (leaving || e.navigationType === "traverse" || e.hashChange || e.downloadRequest !== null) return;
+		if (leaving || e.navigationType === "traverse" || e.destination.sameDocument || e.downloadRequest !== null) return;
 		leaving = true;
 		debugger;
 	});
@@ -165,6 +166,13 @@ func (s *session) takeJSCoverage() {
 	s.mu.Unlock()
 	jsCover.mu.Lock()
 	defer jsCover.mu.Unlock()
+	// A test with tabs of its own (s.as) has one record, of them all.
+	for i, rec := range jsCover.records {
+		if rec.test == s.t.Name() {
+			jsCover.records[i].scripts = append(rec.scripts, kept...)
+			return
+		}
+	}
 	jsCover.records = append(jsCover.records, coverRecord{test: s.t.Name(), scripts: kept})
 }
 

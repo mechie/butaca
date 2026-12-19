@@ -79,6 +79,10 @@ func run(m *testing.M) int {
 			fmt.Fprintln(os.Stderr, "e2e:", skipReason, "(CI is set, so this fails)")
 			return 1
 		}
+		if os.Getenv("BUTACA_E2E_JSCOVER") != "" {
+			fmt.Fprintln(os.Stderr, "e2e:", skipReason, "(js coverage needs it)")
+			return 1
+		}
 		return m.Run()
 	}
 

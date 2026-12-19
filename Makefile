@@ -183,10 +183,11 @@ cover: chrome
 # Which lines of the app's scripts the browser tests run: writes
 # COVER/js/index.html (open it), js.lcov (per test) and summary.txt,
 # printed at the end.
+JSCOVER = $(abspath $(COVER))/js
 jscover: chrome
-	rm -rf $(COVER)/js && mkdir -p $(COVER)/js
-	cd e2e && BUTACA_E2E_JSCOVER=$(COVER)/js go test -count=1 ./... > $(COVER)/js/e2e.log 2>&1 || { cat $(COVER)/js/e2e.log; exit 1; }
-	@cat $(COVER)/js/summary.txt
+	rm -rf "$(JSCOVER)" && mkdir -p "$(JSCOVER)"
+	cd e2e && BUTACA_E2E_JSCOVER="$(JSCOVER)" go test -count=1 ./... > "$(JSCOVER)/e2e.log" 2>&1 || { cat "$(JSCOVER)/e2e.log"; exit 1; }
+	@cat "$(JSCOVER)/summary.txt"
 
 # Visual review: the e2e tour (e2e/tour_test.go) on the demo library,
 # saving screenshots of every page in each setup, and report.txt (small
