@@ -2,10 +2,11 @@
 <link rel="stylesheet" href="{{.Data.CSS}}">
 {{- end}}
 
+{{define "heading"}}{{template "named_heading" dict "URL" (printf "/stats/%d" .Data.Year) "Label" (t "stats.title") "Name" (t "wrapped.title" .Data.Year)}}{{end}}
+
 {{define "content"}}
 {{$d := .Data}}{{$y := $d.Year}}{{$n := len $d.Cards}}
-<div class="wrapped" data-story data-share-label="{{t "wrapped.share_image"}}" data-share-all-label="{{t "wrapped.share_all" $n}}">
-{{template "named_heading" dict "URL" (printf "/stats/%d" $y) "Label" (t "stats.title") "Name" (t "wrapped.title" $y)}}
+<div class="wrapped{{if $d.Fill}} fill{{end}}" data-story data-share-label="{{t "wrapped.share_image"}}" data-share-all-label="{{t "wrapped.share_all" $n}}">
 <p class="story-play" hidden><button type="button" class="button soft" data-story-play>{{t "wrapped.play"}}</button></p>
 
 <div class="story" data-story-deck>

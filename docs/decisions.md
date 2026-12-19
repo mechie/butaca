@@ -675,7 +675,10 @@ reloads if something was saved since.
 An item's page starts with "‹ <list>", not an X, which reads as
 dismissing an overlay and doesn't say where it goes. app.js remembers the
 last list per tab, so no parameter is threaded through every form;
-without JavaScript the link goes Home.
+without JavaScript the link goes Home. A person or a collection is both:
+it links back to the list it was opened from, and its own entries link
+back to it (`data-back="also"`); without JavaScript it goes to People or
+Collections.
 
 ### People fields are chips (2026-11-27)
 With JavaScript a people field shows chips, but the form still sends the
@@ -856,6 +859,14 @@ like one.
   fills, which lose the white paper.
 - **Columns reach the card's foot**, their letters on discs of the ground
   over them. Rejected: a strip along the foot for the letters.
+- **On a phone taller than 9:16 the page's card fills the screen**: laid
+  out at the screen's shape (the "screen" cookie app.js writes, read on
+  the server), the picture's layout with the words that hang from its
+  top under the story's marks and those that stand on its foot over the
+  phone's bar, and the art grown into the room between them. Pictures
+  stay 1080×1920, what stories take. Rejected: the 9:16 card under the
+  marks with a band of page left below it, which looked like the wrong
+  size; and scaling the art, which stretches its shapes.
 - **The brand is on pictures only**, the year's name over the armchair
   and "butaca" at the top right, in one shade of the ground and of one
   width; on the page, where anyone knows the app, that corner has the

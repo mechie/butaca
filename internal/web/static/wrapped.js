@@ -69,8 +69,17 @@
     if (!quiet || was !== at) live.textContent = (of ? of.textContent + ": " : "") + (title ? title.textContent : "");
     if (title && !bar.contains(document.activeElement)) title.focus({ preventScroll: true });
   };
+  // While the story plays the other cards are out of sight, so their lazy
+  // covers and photos would wait for their card and then blink in: they
+  // all load as it starts. (Not the share previews: drawn on demand.)
+  var eager = function () {
+    [].forEach.call(deck.querySelectorAll(".story-pic img"), function (img) {
+      img.loading = "eager";
+    });
+  };
   var open = function (n) {
     on = true;
+    eager();
     page.classList.add("playing");
     root.classList.add("story-open");
     bar.hidden = false;

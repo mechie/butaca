@@ -3,6 +3,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 )
@@ -213,6 +217,88 @@ func TestStats(t *testing.T) {
 	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
 		t.Errorf("2025's movies on %s", s.path())
+	}
+}
+
+// Wrapped's covers all load as it starts playing, and an entry opened
+// from a card links back to that card, playing.
+func TestWrappedBackToCard(t *testing.T) {
+	s := start(t)
+	for _, w := range []struct{ title, m, d string }{{"Amber Coast", "3", "4"}, {"Paper Moons", "9", "10"}} {
+		s.addByHand("movie", w.title, "done", "")
+		s.setDate("main", "finished", "2025", w.m, w.d)
+		s.tapToLoad(saveForm)
+	}
+	s.open("/stats/2025/wrapped")
+	if n := s.count(`.story-pic img[loading=lazy]`); n != 0 {
+		t.Errorf("%d covers wait for their card to load", n)
+	}
+	card := s.attr(`.story-card:has(a.story-pic[href^="/entries/"])`, "id")
+	s.open("/stats/2025")
+	s.open("/stats/2025/wrapped#" + card)
+	s.tapToLoad(`#` + card + ` a.story-pic[href^="/entries/"]`)
+	back := `a[data-back][href="/stats/2025/wrapped#` + card + `"]`
+	s.wantText(back, "Wrapped 2025")
+	s.tapToLoad(back)
+	if s.count(`.wrapped.playing #`+card+`.current`) != 1 {
+		t.Errorf("back from the entry, Wrapped isn't on the %s card (%s)", card, s.path())
+	}
+}
+
+// On a phone taller than a card, Wrapped's card is the whole screen, the
+// marks over its top; on one no taller, it keeps its shape under them.
+func TestWrappedFillsThePhone(t *testing.T) {
+	for _, c := range []struct {
+		h    int64
+		fill bool
+	}{{915, true}, {700, false}} {
+		t.Run(fmt.Sprint(c.h), func(t *testing.T) {
+			s := start(t, withViewport(412, c.h))
+			s.addByHand("movie", "Amber Coast", "done", "")
+			s.setDate("main", "finished", "2025", "3", "4")
+			s.tapToLoad(saveForm)
+			s.open("/stats/2025")
+			s.open("/stats/2025/wrapped")
+			if got := s.count(`.wrapped.fill`) == 1; got != c.fill {
+				t.Errorf("laid out to fill the screen: %v, want %v", got, c.fill)
+			}
+			// the card's top and height, the bar's bottom, the screen's height
+			got := s.numbers(`(() => {
+				const r = document.querySelector('.story-card.current').getBoundingClientRect();
+				const b = document.querySelector('.story-bar').getBoundingClientRect();
+				return [r.top, r.height, b.bottom, innerHeight];
+			})()`)
+			if fills := got[0] == 0 && math.Abs(got[1]-got[3]) <= 1; fills != c.fill {
+				t.Errorf("the card at %vpx, %vpx tall, on a screen %vpx tall: fills it %v, want %v", got[0], got[1], got[3], fills, c.fill)
+			}
+			if !c.fill && got[0] < got[2] {
+				t.Errorf("the card at %vpx, under the marks ending at %vpx", got[0], got[2])
+			}
+		})
+	}
+}
+
+// A phone turned upright on Stats opens Wrapped laid out to its upright
+// screen: the screen cookie follows the turn.
+func TestWrappedAfterTurning(t *testing.T) {
+	s := start(t, withViewport(915, 412))
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "3", "4")
+	s.tapToLoad(saveForm)
+	s.open("/stats/2025")
+	step(s, "turn the phone upright", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width: 412, Height: 915, DeviceScaleFactor: 2.625, Mobile: true,
+			ScreenOrientation: &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypePortraitPrimary},
+		})
+		return err
+	}))
+	s.eventually("the screen cookie to follow", func(context.Context) bool {
+		return s.numbers(`[+document.cookie.includes("screen=412x915x")]`)[0] == 1
+	})
+	s.tapToLoad(`[data-hook=wrapped]`)
+	if s.count(`.wrapped.fill`) != 1 {
+		t.Error("Wrapped after turning upright isn't laid out to fill the screen")
 	}
 }
 

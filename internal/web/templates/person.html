@@ -1,7 +1,7 @@
 {{define "heading"}}{{$p := .Data.Person}}
 {{if .Data.Editing}}{{template "named_heading" dict "URL" (printf "/people/%s" (pid $p.ID)) "Label" $p.Name "Name" (t "action.edit")}}
 {{else}}<div class="heading">
-  <a class="back" href="/people">{{icon "back"}}<span>{{t "people.title"}}</span></a>
+  <a class="back" href="/people" data-back="also">{{icon "back"}}<span>{{t "people.title"}}</span></a>
   <div class="named">
     {{template "avatar" dict "ID" $p.ID "Name" $p.Name "Class" "big"}}
     <div><h1>{{$p.Name}}</h1><p class="meta" data-hook="meta">{{with $p.Aliases}}{{t "people.also"}} {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}} · {{end}}{{tn "people.together" (len .Data.Together)}} · {{tn "people.recommended" (len .Data.Recommended)}}</p></div>

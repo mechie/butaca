@@ -26,7 +26,18 @@ type art struct {
 	words  []Block
 	pics   []Box
 	tags   []storycard.Tag
+
+	// h is how tall the card is, lead how much of its top is under the
+	// story's marks and foot of its bottom under the phone's bar; e is
+	// the room left over from the picture's layout.
+	h, lead, foot, e float64
 }
+
+// top is a height in the picture's layout, on the card, for what hangs
+// from the top; low for what stands on the foot; mid, between them.
+func (a *art) top(y float64) float64 { return y + a.lead }
+func (a *art) low(y float64) float64 { return y + a.lead + a.e }
+func (a *art) mid(y float64) float64 { return y + a.lead + a.e/2 }
 
 // The layout's margins, and the corner at the top right that is left for
 // the share button or the picture's brand.
@@ -164,7 +175,7 @@ func wide(s string, size float64, w storycard.Weight) float64 {
 func (a *art) kicker(s string, halo bool) {
 	s = strings.ToUpper(s)
 	const track = 0.08
-	t := storycard.Text{X: left, Y: 128, S: s, Weight: storycard.ExtraBold, Track: track, Color: rgba(a.p.text),
+	t := storycard.Text{X: left, Y: a.top(128), S: s, Weight: storycard.ExtraBold, Track: track, Color: rgba(a.p.text),
 		Size: storycard.Fit(s, storycard.ExtraBold, 42, track, corner-left-60)}
 	if halo {
 		t.Halo = rgba(a.p.ground)
