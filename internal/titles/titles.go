@@ -107,9 +107,9 @@ func lower(s string) string {
 	var b strings.Builder
 	var base rune
 	for _, r := range norm.NFD.String(s) {
-		if !unicode.Is(unicode.Mn, r) {
+		if !unicode.IsMark(r) {
 			base = r
-		} else if unicode.Is(unicode.Latin, base) {
+		} else if unicode.Is(unicode.Mn, r) && unicode.Is(unicode.Latin, base) {
 			continue
 		}
 		b.WriteRune(r)

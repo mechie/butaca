@@ -290,7 +290,7 @@ func ensureSeason(ctx context.Context, tx *sql.Tx, showID int64, se CatalogSeaso
 // names seasons by default ("Season 2"): every path that writes a
 // provider season's title takes it from here.
 func (se CatalogSeason) title() string {
-	if se.Title == "" {
+	if strings.TrimSpace(se.Title) == "" {
 		return "Season " + strconv.Itoa(se.Number)
 	}
 	return se.Title
