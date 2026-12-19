@@ -9,6 +9,7 @@ extend-exclude = [
 [default]
 extend-ignore-re = [
   "(?Rm)^.*//.*typos:ignore-line.*$", # a line misspelt on purpose
+  "\\w+…",                             # a word cut short
   "U\\+[0-9A-F]+(-[0-9A-F]+)?",       # unicode-range
 ]
 
