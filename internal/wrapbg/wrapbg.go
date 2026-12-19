@@ -100,10 +100,9 @@ type Card struct {
 	Months  [12][]TypeCount // Months: each month's finishes by type
 	Letters [12]string      // Months, Streak, Bookends: the months' initials
 	Count   int             // Time: what the tally counts
-	Logged  []bool          // Streak: a flag per week of the year, Monday-led, 1 Jan's week first
+	Logged  []bool          // Streak: a flag per week of the year so far, Monday-led, 1 Jan's week first
 	From    int             // Streak: the longest streak's first week, from 0
 	Len     int             // Streak: its length in weeks
-	Starts  []int           // Streak: the week each month starts in, January first, for the months the year reaches
 	Scores  [10]int         // Scores: titles scored 1 to 10
 	People  []Person        // People: most often first, up to three
 	Ends    []Finish        // Bookends: one or two

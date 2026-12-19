@@ -1676,8 +1676,9 @@ html:has(.wrapped) { scroll-snap-type: y proximity; }
 .story-card h2:focus { outline: none; }
 .story-links { position: absolute; left: 7.4074cqi; right: 7.4074cqi; bottom: 5.5cqi; display: flex; gap: 1.8519cqi; }
 .story-links a { flex: 1; display: grid; place-items: center; min-height: max(var(--tap), 11.1cqi); padding: 0 2cqi; border-radius: 999px; background: color-mix(in srgb, var(--ground) 45%, #fff); color: var(--ink); font-size: max(0.75rem, 3.7cqi); font-weight: 700; line-height: 1.15; text-align: center; text-decoration: none; }
-/* Share, in the corner its picture has Wrapped's name in. */
-.story-share { position: absolute; top: 2.9167%; right: 7.4074%; width: 12.2222%; }
+/* Share, in the corner its picture has Wrapped's name in: 56 of the
+   1080 from either edge. */
+.story-share { position: absolute; top: 2.9167%; right: 5.1852%; width: 12.2222%; }
 .story-share > summary { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: var(--ink); color: var(--ground); box-shadow: 0 0 0 2px var(--ground); cursor: pointer; list-style: none; }
 .story-share > summary::after { content: ""; position: absolute; inset: min(0px, (100% - var(--tap)) / 2); }
 .story-share > summary::-webkit-details-marker { display: none; }

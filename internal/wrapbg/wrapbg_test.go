@@ -67,7 +67,7 @@ func year(n []int, hours, from, to int, scores [10]int, together []int, brand st
 		{Kind: Time, Key: "time", Kicker: "Time spent", Figure: fmt.Sprint(hours), Line: "hours watching films and shows", Notes: []string{"318 episodes", "3,816 pages read"}, Count: hours},
 		{Kind: Months, Key: "months", Kicker: "Month by month", Head: []string{"May was", "your month"}, Figure: "20", Unit: "titles finished", Notes: []string{"July was the quiet one: 3"}, Months: months, Letters: letters},
 		{Kind: Streak, Key: "streak", Kicker: "Longest streak", Figure: fmt.Sprint(to - from + 1), Unit: "weeks", Line: "in a row with something logged", Notes: []string{"18 May to 19 Jul"},
-			Logged: logged, From: from, Len: to - from + 1, Starts: []int{0, 4, 8, 13, 17, 22, 26, 30, 35, 39, 43, 48}, Letters: letters},
+			Logged: logged, From: from, Len: to - from + 1, Letters: letters},
 		{Kind: Scores, Key: "scores", Kicker: "How you score", Figure: "7.4", Line: "your average, over 72 scored titles", Notes: []string{"17 got a 9 or a 10"}, Scores: scores},
 		{Kind: People, Key: "people", Kicker: "Your people", Line: "12 movies and 11 shows", Notes: []string{"3 people new this year"}, People: people},
 		{Kind: Bookends, Key: "bookends", Kicker: "First and latest", Ends: ends, Letters: letters},
@@ -476,27 +476,64 @@ func TestMarksHugWords(t *testing.T) {
 	}
 }
 
-// Each month's initial is under the week it starts in, also where the
-// year stops early (this year's, at today); a month the year doesn't
-// reach has none.
-func TestStreakLetters(t *testing.T) {
+// The months' initials are evenly apart, and a year still going keeps
+// the weeks to come blank, so a week is always under its month.
+func TestStreakWeeks(t *testing.T) {
 	c := cardOf(Streak)
-	c.Logged, c.From, c.Len = c.Logged[:31], 2, 3
-	c.Starts = slices.Clone(c.Starts[:9])
-	c.Starts[8] = 31 // past the last week
-	labels := Draw(7, 2026, c).labels
-	if len(labels) != 8 {
-		t.Fatalf("%d letters", len(labels))
-	}
-	step := W / 31.0
-	for m, l := range labels {
-		if want := min(max(float64(c.Starts[m])*step+step/2, 36), W-36); math.Abs(l.X-want) > 1e-9 || l.S != c.Letters[m] {
-			t.Errorf("%s at %.1f, want %s at %.1f", l.S, l.X, c.Letters[m], want)
+	bar := func(d Drawing) float64 {
+		for _, g := range d.groups {
+			if g.shapes[0].fill == marked {
+				x0, _, _, _ := bounds(g.shapes[0].d)
+				return x0
+			}
 		}
+		return -1
+	}
+	whole := Draw(7, 2026, c)
+	c.Logged = c.Logged[:31]
+	part := Draw(7, 2026, c)
+	for _, d := range []Drawing{whole, part} {
+		if len(d.labels) != 12 {
+			t.Fatalf("%d letters", len(d.labels))
+		}
+		for m, l := range d.labels {
+			if l.X != float64(m)*90+45 || l.S != c.Letters[m] {
+				t.Errorf("%s at %.1f", l.S, l.X)
+			}
+		}
+	}
+	if a, b := bar(whole), bar(part); a != b || math.Abs(a-20*W/53.0) > 1 {
+		t.Errorf("week 20 at %v of a whole year, %v of one still going", a, b)
 	}
 	c.Logged = nil
 	if d := Draw(7, 2026, c); len(d.groups) != 0 {
 		t.Error("no weeks, and something drawn")
+	}
+}
+
+// A row of the mix is one even run of tiles, its name beside its number
+// where there's room and under it where not.
+func TestMixRows(t *testing.T) {
+	c := cardOf(Mix)
+	for _, g := range Draw(3, 2026, c).groups {
+		if g.shapes[len(g.shapes)-1].fill != TypeColor("movie") {
+			continue
+		}
+		step := g.at[3].x - g.at[0].x
+		for i, q := range g.at {
+			if math.Abs(q.x-g.at[0].x-float64(i/3)*step) > 1e-9 {
+				t.Errorf("tile %d at %v, %v apart", i, q.x, step)
+			}
+		}
+	}
+	c.Types = slices.Clone(c.Types)
+	c.Types[1].Name = "seasons of every show there has ever been"
+	ls := Draw(3, 2026, c).labels
+	if ls[0].Y != ls[1].Y || ls[1].X <= ls[0].X+50 {
+		t.Errorf("a short name isn't beside its number: %+v, %+v", ls[0], ls[1])
+	}
+	if ls[3].Y <= ls[2].Y {
+		t.Errorf("a long name isn't under its number: %+v, %+v", ls[2], ls[3])
 	}
 }
 

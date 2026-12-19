@@ -37,7 +37,7 @@ const (
 	corner = 710.0 // the corner's left
 	under  = 200.0 // and its bottom
 
-	shareX, shareY, shareR = 934.0, 122.0, 66.0 // the button (app.css, .story-share)
+	shareX, shareY, shareR = W - shareY, 122.0, 66.0 // the button (app.css, .story-share)
 )
 
 var (

@@ -357,7 +357,7 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		cards = append(cards, wrappedCard{Key: "streak", Title: p.T("stats.tile.streak"),
 			paper: wrapbg.Card{Kind: wrapbg.Streak, Figure: p.Int(st.Weeks), Unit: p.N("wrapped.streak.unit", st.Weeks),
 				Line: p.N("wrapped.streak.line", st.Weeks), Notes: []string{capitalize(span)},
-				Logged: weeks.logged, From: weeks.from, Len: weeks.to - weeks.from + 1, Starts: weeks.starts, Letters: letters},
+				Logged: weeks.logged, From: weeks.from, Len: weeks.to - weeks.from + 1, Letters: letters},
 			Chart: []string{p.T("wrapped.streak.weeks", weeks.count, len(weeks.logged))}})
 	}
 

@@ -316,7 +316,7 @@ func TestWrappedCardLimits(t *testing.T) {
 	logged[2], logged[3], logged[9] = true, true, true
 	f.streak = store.Streak{Weeks: 2, From: day(t, "2025-01-13"), Last: day(t, "2025-01-20"), Logged: logged}
 	f.Streak = streakView{Weeks: 2, FromM: 1, FromD: 13, ToM: 1, ToD: 26}
-	if c, _ := card(f, "streak"); !slices.Equal(c.paper.Logged, logged) || c.paper.From != 2 || c.paper.Len != 2 || len(c.paper.Starts) != 12 {
+	if c, _ := card(f, "streak"); !slices.Equal(c.paper.Logged, logged) || c.paper.From != 2 || c.paper.Len != 2 {
 		t.Errorf("streak %+v", c.paper)
 	}
 	f.Streak.Going = true

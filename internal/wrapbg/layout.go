@@ -150,7 +150,6 @@ func (a *art) mix(c Card) {
 		num, name storycard.Text
 		room, gap float64
 		fill      color.NRGBA
-		aside     bool // the name beside the number, not under it
 	}
 	var rows []row
 	for _, t := range c.Types {
@@ -173,7 +172,7 @@ func (a *art) mix(c Card) {
 	for i := range rows {
 		r := &rows[i]
 		numSize, nameSize := 66.0, 46.0
-		r.h, r.aside = rest, i > 1
+		r.h = rest
 		switch i {
 		case 0:
 			numSize, nameSize = 132, 50
@@ -187,7 +186,7 @@ func (a *art) mix(c Card) {
 		r.name = a.text(0, 0, nameSize, r.name.S, bold, start)
 		r.gap = wide(r.num.S, numSize, extraBold) + 14
 		r.room = r.gap + wide(r.name.S, nameSize, bold)
-		if !r.aside {
+		if i < 2 { // big enough for the name to go under the number, when it has to
 			r.room = math.Max(r.gap, wide(r.name.S, nameSize, bold))
 		}
 		r.top = y
@@ -212,20 +211,18 @@ func (a *art) mix(c Card) {
 		scale = math.Min(scale, free(r)/r.n)
 	}
 	for _, r := range rows {
-		x := 0.0
+		x := r.n * scale
 		if unit >= smallest {
+			x = math.Ceil(r.n/deep) * unit
 			gap := math.Min(10, unit*0.14)
 			t := tile{w: unit - gap, h: unit - gap, r: unit * 0.2, edge: math.Min(edgeWidth, unit*0.08), drop: gap}
-			y0 := r.top + (r.h-deep*unit)/2
+			y0 := r.top + (r.h-math.Min(r.n, deep)*unit)/2
 			var at []pt
 			var fills []color.NRGBA
 			for i := range int(r.n) {
 				col, line := float64(i/int(deep)), float64(i%int(deep))
-				q := pt{col * unit, y0 + line*unit}
-				if col == 0 {
-					q.x -= 8 // off the card's edge, as cut by it
-				}
-				if unit > 60 { // few and big enough to see they're laid by hand
+				q := pt{col*unit - 8, y0 + line*unit} // a little off the card's edge, as cut by it
+				if unit > 60 {                        // few and big enough to see they're laid by hand
 					t.deg = a.r.between(-3, 3)
 					a.tile(t, q.x, q.y, r.fill)
 					continue
@@ -233,14 +230,13 @@ func (a *art) mix(c Card) {
 				at, fills = append(at, q), append(fills, r.fill)
 			}
 			a.tiles(t, at, fills)
-			x = math.Ceil(r.n/deep) * unit
 		} else {
-			x = r.n * scale
 			a.tile(tile{w: x + 40, h: thin, r: 14, edge: edgeWidth, drop: 10}, -40, r.top+(r.h-thin)/2, r.fill)
 		}
 		x += 24
+		aside := x+r.gap+wide(r.name.S, r.name.Size, bold) <= right+30
 		mid := r.top + r.h/2
-		if r.aside {
+		if aside {
 			r.num.X, r.num.Y = x, mid+r.num.Size*0.35
 			r.name.X, r.name.Y = x+r.gap, r.num.Y
 		} else {
@@ -469,7 +465,7 @@ func (a *art) streak(c Card) {
 	if weeks == 0 {
 		return
 	}
-	step := W / float64(weeks)
+	step := W / float64(max(weeks, 53)) // the whole year's, also while it's going
 	from, to := float64(c.From)*step, float64(min(c.From+c.Len, weeks))*step
 	x, room := to+44, W-to-84
 	if from > W-to {
@@ -495,10 +491,8 @@ func (a *art) streak(c Card) {
 			a.flat(rrect(bx+w*0.15, H-none, w*0.7, none+20, 6), quiet)
 		}
 	}
-	for m, s := range c.Starts[:min(len(c.Starts), 12)] {
-		if s >= 0 && s < weeks {
-			a.letter(math.Min(math.Max(float64(s)*step+step/2, 36), W-36), 1883, c.Letters[m])
-		}
+	for m, l := range c.Letters {
+		a.letter(float64(m)*90+45, 1883, l)
 	}
 	if !beside {
 		size := fit(c.Figure, 430, 560, extraBold)

@@ -177,7 +177,7 @@ func TestWrappedLayout(t *testing.T) {
 						}
 					}
 					if !picture {
-						boxes = append(boxes, box{"share", 868, 56, 1000, 188})
+						boxes = append(boxes, box{"share", 892, 56, 1024, 188})
 						if c.End {
 							boxes = append(boxes, box{"links", 80, 1740, 1000, 1860})
 						}
