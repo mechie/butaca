@@ -1156,3 +1156,11 @@ func TestHug(t *testing.T) {
 		t.Errorf("from no words: %v", got)
 	}
 }
+
+func TestScoreFill(t *testing.T) {
+	for i, want := range map[int]color.NRGBA{-1: paper, 0: paper, 4: hex("#a9bfea"), 9: marked, 10: marked, 99: marked} {
+		if got := scoreFill(i); got != want {
+			t.Errorf("scoreFill(%d) = %v, want %v", i, got, want)
+		}
+	}
+}
