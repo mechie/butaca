@@ -104,7 +104,7 @@ func TestStats(t *testing.T) {
 	if s.path() != "/stats/2025/wrapped" || s.count(`.wrapped.playing #year.current`) != 1 {
 		t.Fatalf("Wrapped didn't open as a story on its first card (%s)", s.path())
 	}
-	s.tap(`#year.current h2`)
+	s.tap(`#year.current h2 span`)
 	if s.count(`#year.current`) != 0 || s.count(`.story-card.current`) != 1 {
 		t.Error("a tap didn't move to the next card")
 	}
@@ -204,7 +204,7 @@ func TestStats(t *testing.T) {
 		t.Fatal("the people card's share sheet shut")
 	}
 	step(s, "play from the keyboard", chromedp.Evaluate[bool](`document.querySelector("[data-story-play]").click(); true`))
-	s.tap(`#mix.current h2`)
+	s.tap(`#mix.current h2 span`)
 	if s.count(`#mix.current`) != 0 || s.count(`.story-card.current`) != 1 {
 		t.Error("a sheet open on another card held up the story")
 	}
@@ -227,9 +227,16 @@ func TestWrappedWithoutJavaScript(t *testing.T) {
 	s.tapToLoad(saveForm)
 
 	s.open("/stats/2025/wrapped")
-	// A long word as a card's figure ("November") keeps to its line.
-	if lines := s.numbers(`[...document.querySelectorAll(".story-figure")].map(f => f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight))`); len(lines) < 2 || slices.ContainsFunc(lines, func(n float64) bool { return n > 1.5 }) {
-		t.Errorf("the figures' lines: %v", lines)
+	// A card is as its picture: 9 by 16, every line of its words on it
+	// and placed by the year's stylesheet.
+	if off := s.numbers(`[...document.querySelectorAll(".story-face :is(h2, p) > span, .story-face :is(h2, p) > a > span, .story-pic")].filter(e => {
+		const r = e.getBoundingClientRect(), c = e.closest(".story-card").getBoundingClientRect();
+		return r.width === 0 || r.left < c.left || r.right > c.right || r.top <= c.top || r.bottom > c.bottom;
+	}).map(() => 1)`); len(off) != 0 {
+		t.Errorf("%d lines or pictures off their cards", len(off))
+	}
+	if shapes := s.numbers(`[...document.querySelectorAll(".story-card")].map(c => c.getBoundingClientRect()).map(r => r.height / r.width)`); slices.ContainsFunc(shapes, func(r float64) bool { return r < 1.77 || r > 1.785 }) {
+		t.Errorf("the cards' height to their width: %v", shapes)
 	}
 	// Focus shows on every ground a dark-inked card can have.
 	if same := s.numbers(`(() => {

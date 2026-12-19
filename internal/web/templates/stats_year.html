@@ -167,8 +167,8 @@ year's fanned tickets behind it) */}}
   <p><strong>{{.N}}</strong> {{.Label}}</p>
   {{- if .Year}}
   <span class="change{{if gt .Change 0}} more{{end}}">
-    {{- if gt .Change 0}}<span aria-hidden="true">↑</span> {{tn "stats.more_than" .Abs .Year}}
-    {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year}}
+    {{- if gt .Change 0}}<span aria-hidden="true">↑</span> {{tn "stats.more_than" .Abs .Year (int .Abs)}}
+    {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year (int .Abs)}}
     {{- else}}{{t "stats.same_as" .Year}}{{end -}}
   </span>
   {{- end}}

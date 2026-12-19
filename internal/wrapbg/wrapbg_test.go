@@ -2,7 +2,6 @@ package wrapbg
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,81 +11,96 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mechie/butaca/internal/storycard"
 )
 
 type rgb = color.NRGBA
 
 var update = flag.Bool("update", false, "rewrite the pinned drawings in testdata/")
 
-var (
-	yearTypes = []TypeCount{{"movie", 45}, {"show", 39}, {"game", 21}, {"podcast", 16}, {"book", 13}, {"comic", 5}, {"board_game", 4}, {"live_event", 2}, {"other", 1}}
-	yearPicks = []Pick{{"#2a5f9e", 10}, {"#a3471f", 9}, {"#14714f", 9}, {"#9c3a60", 8}, {"", 8}, {"#a33a39", 7}}
-)
-
-func yearMonths() [12][]TypeCount {
-	var ms [12][]TypeCount
-	for i, n := range []int{9, 11, 12, 4, 14, 10, 2, 7, 8, 5, 0, 6} {
-		ms[i] = []TypeCount{{"movie", n / 2}, {"show", n - n/2}}
+// year is a year's cards, one of each kind in the story's order: n titles
+// a type (of eight, each a little fewer), hours, a streak from one week
+// to another, and so on.
+func year(n []int, hours, from, to int, scores [10]int, together []int, brand string) []Card {
+	var types []TypeCount
+	total := 0
+	for i, k := range n {
+		types = append(types, TypeCount{Type: typeOrder[i], N: k, Num: fmt.Sprint(k), Name: strings.ReplaceAll(typeOrder[i], "_", " ") + "s"})
+		total += k
 	}
-	return ms
-}
-
-func yearLetters() [12]string {
-	var ls [12]string
+	var letters [12]string
 	for i, l := range strings.Split("JFMAMJJASOND", "") {
-		ls[i] = l
+		letters[i] = l
 	}
-	return ls
-}
-
-// yearStarts are the weeks 2026's months start in.
-func yearStarts() []int {
-	return []int{0, 4, 8, 13, 17, 22, 26, 30, 35, 39, 43, 48}
-}
-
-// A year of weeks: most logged, a run of nine from week 20.
-func yearWeeks() []bool {
-	w := make([]bool, 53)
-	for i := range w {
-		w[i] = i%3 != 0 && i != 19 && i != 29 || (i >= 20 && i < 29)
+	var months [12][]TypeCount
+	for i, t := range types {
+		for k := range t.N {
+			m := (k*k + 5*i) % 12
+			if j := slices.IndexFunc(months[m], func(c TypeCount) bool { return c.Type == t.Type }); j >= 0 {
+				months[m][j].N++
+			} else {
+				months[m] = append(months[m], TypeCount{Type: t.Type, N: 1})
+			}
+		}
 	}
-	return w
-}
-
-// sixtyThrees is 63 films every month.
-func sixtyThrees() [12][]TypeCount {
-	var ms [12][]TypeCount
-	for i := range ms {
-		ms[i] = []TypeCount{{"movie", 63}}
+	logged := make([]bool, 53)
+	for i := range logged {
+		logged[i] = i >= from && i <= to || i%3 == 0 && i != from-1 && i != to+1
 	}
-	return ms
-}
-
-// cards is one card of each kind, in the story's order, with a year's
-// worth of data.
-func cards() []Card {
+	var people []Person
+	for i, k := range together {
+		people = append(people, Person{Name: []string{"Alex", "Riley", "Sam"}[i], Times: fmt.Sprint(k, " times"), N: k})
+	}
+	var picks []Pick
+	for i := range types[:min(len(types), 6)] {
+		picks = append(picks, Pick{Tint: []string{"#2a5f9e", "#a3471f", "#14714f", "#9c3a60", "", "#f1e9d2"}[i], Score: 10 - i, Type: "Movie", Title: "A Field Guide to Fog"})
+	}
+	ends := []Finish{{When: "First", Day: "8", Month: "March", Title: "The Glass Orchard", At: 0.18}, {When: "Latest", Day: "23", Month: "December", Title: "Starlight Courier", At: 0.97}}
+	facts := []Fact{{"Titles", fmt.Sprint(total)}, {"Hours watched", fmt.Sprint(hours)}, {"Mostly", "Movies"}}
 	cs := []Card{
-		{Kind: Opening, Key: "year", Types: yearTypes},
-		{Kind: Mix, Key: "mix", Types: yearTypes[:4], Names: []string{"45 movies", "39 shows", "21 games", "16 podcasts"}},
-		{Kind: Time, Key: "time", Hours: 212},
-		{Kind: Months, Key: "months", Months: yearMonths(), Busiest: 5, Letters: yearLetters()},
-		{Kind: Streak, Key: "streak", Logged: yearWeeks(), From: 20, Len: 9, Span: "12 May to 13 Jul", Letters: yearLetters(), Starts: yearStarts()},
-		{Kind: Scores, Key: "scores", Scores: [10]int{0, 1, 2, 4, 9, 14, 22, 18, 9, 4}},
-		{Kind: People, Key: "people", People: []int{23, 11, 6}, Boxes: []Box{{140, 1180, 200, 200}, {440, 1180, 200, 200}, {740, 1180, 200, 200}}},
-		{Kind: Bookends, Key: "bookends", Boxes: []Box{{120, 1010, 180, 270}, {780, 1010, 180, 270}}, Marks: []float64{0.02, 0.96}, Letters: yearLetters()},
-		{Kind: Best, Key: "best", Picks: yearPicks},
-		{Kind: Plain, Key: "end"},
+		{Kind: Opening, Key: "year", Head: []string{"Your 2026,", "wrapped"}, Figure: fmt.Sprint(total), Line: "titles logged", Badge: "↑ 21 more than 2025", Types: types},
+		{Kind: Mix, Key: "mix", Kicker: "The mix", Figure: "Movies", Line: "45 of your titles", Types: types},
+		{Kind: Time, Key: "time", Kicker: "Time spent", Figure: fmt.Sprint(hours), Line: "hours watching films and shows", Notes: []string{"318 episodes", "3,816 pages read"}, Count: hours},
+		{Kind: Months, Key: "months", Kicker: "Month by month", Head: []string{"May was", "your month"}, Figure: "20", Unit: "titles finished", Notes: []string{"July was the quiet one: 3"}, Months: months, Letters: letters},
+		{Kind: Streak, Key: "streak", Kicker: "Longest streak", Figure: fmt.Sprint(to - from + 1), Unit: "weeks", Line: "in a row with something logged", Notes: []string{"18 May to 19 Jul"},
+			Logged: logged, From: from, Len: to - from + 1, Starts: []int{0, 4, 8, 13, 17, 22, 26, 30, 35, 39, 43, 48}, Letters: letters},
+		{Kind: Scores, Key: "scores", Kicker: "How you score", Figure: "7.4", Line: "your average, over 72 scored titles", Notes: []string{"17 got a 9 or a 10"}, Scores: scores},
+		{Kind: People, Key: "people", Kicker: "Your people", Line: "12 movies and 11 shows", Notes: []string{"3 people new this year"}, People: people},
+		{Kind: Bookends, Key: "bookends", Kicker: "First and latest", Ends: ends, Letters: letters},
+		{Kind: Best, Key: "best", Kicker: "Best of 2026", Head: []string{"Your top six"}, Picks: picks},
+		{Kind: End, Key: "end", Head: []string{"That was", "2026"}, Covers: len(picks), Facts: facts, Types: types},
 	}
 	for i := range cs {
-		cs[i].Place = i
+		cs[i].Place, cs[i].Brand = i, brand
 	}
 	return cs
 }
 
+// busy, sparse and dense are years with as much as most have, next to
+// nothing, and more than anyone's.
+func busy(brand string) []Card {
+	return year([]int{45, 39, 13, 21, 5, 16, 4, 2}, 212, 20, 28, [10]int{0, 1, 1, 2, 4, 9, 17, 21, 12, 5}, []int{23, 11, 6}, brand)
+}
+
+func sparse(brand string) []Card {
+	return year([]int{2, 1}, 4, 45, 45, [10]int{6: 1, 7: 1, 9: 1}, []int{1}, brand)
+}
+
+func dense(brand string) []Card {
+	return year([]int{512, 431, 127, 388, 96, 164, 41, 25}, 2316, 4, 46, [10]int{2, 5, 11, 24, 61, 140, 322, 398, 207, 64}, []int{164, 97, 88}, brand)
+}
+
+func allYears(brand string) map[string][]Card {
+	return map[string][]Card{"busy": busy(brand), "sparse": sparse(brand), "dense": dense(brand)}
+}
+
+// cardOf is the busy year's card of a kind, for the page.
 func cardOf(k Kind) Card {
-	for _, c := range cards() {
+	for _, c := range busy("") {
 		if c.Kind == k {
 			return c
 		}
@@ -94,71 +108,23 @@ func cardOf(k Kind) Card {
 	panic(k)
 }
 
-// extremes are cards with too little or too much data, or data that
-// would break a drawing that trusted it.
-func extremes() []Card {
-	var huge, empty, one [12][]TypeCount
-	for i := range huge {
-		huge[i] = []TypeCount{{"book", 400 + i}, {"game", 3}}
+// drawn counts the shapes in a colour, each place of a group's once.
+func drawn(d Drawing, fill rgb) int {
+	n := 0
+	for _, g := range d.groups {
+		for _, s := range g.shapes {
+			if s.fill == fill {
+				n += max(1, len(g.at))
+			}
+		}
 	}
-	one[3] = []TypeCount{{"movie", 1}}
-	all := make([]bool, 53)
-	for i := range all {
-		all[i] = true
-	}
-	return []Card{
-		{Kind: Opening},
-		{Kind: Opening, Types: []TypeCount{{"movie", 1}}},
-		{Kind: Opening, Types: []TypeCount{{"movie", 10000}, {"show", 1}, {"book", -4}}},
-		{Kind: Mix, Types: []TypeCount{{"other", 0}}},
-		{Kind: Mix, Types: []TypeCount{{"show", 5000}, {"comic", 1}}, Names: []string{"5000 shows"}},
-		{Kind: Mix, Types: yearTypes, Names: []string{"a"}},
-		{Kind: Time},
-		{Kind: Time, Hours: 1},
-		{Kind: Time, Hours: 9000},
-		{Kind: Months, Months: empty},
-		{Kind: Months, Months: one, Busiest: 4},
-		{Kind: Months, Months: huge, Busiest: 13},
-		{Kind: Months, Months: yearMonths(), Busiest: -1},
-		{Kind: Months, Months: yearMonths(), Busiest: 1},
-		{Kind: Months, Months: yearMonths(), Busiest: 12},
-		{Kind: Months, Months: sixtyThrees()}, // three titles to a tile, exactly
-		{Kind: Streak},
-		{Kind: Streak, Logged: all, From: 0, Len: 53, Span: "all year"},
-		{Kind: Streak, Logged: make([]bool, 200), From: 60, Len: 3},
-		{Kind: Streak, Logged: yearWeeks(), From: 50, Len: 9, Span: "Since 9 November, still going"},
-		{Kind: Streak, Logged: yearWeeks(), From: 0, Len: 2, Span: "From 1 January to 14 January"},
-		{Kind: Streak, Logged: yearWeeks(), From: 3, Len: 0, Span: "none"},
-		{Kind: Streak, Logged: yearWeeks(), From: 53, Len: 2, Span: "past the end"},
-		{Kind: Scores},
-		{Kind: Scores, Scores: [10]int{9: 1}},
-		{Kind: Scores, Scores: [10]int{5000, -3, 0, 0, 0, 0, 0, 0, 0, 1}},
-		{Kind: People},
-		{Kind: People, People: []int{1}},
-		{Kind: People, People: []int{1000, 1, 0, 5}, Boxes: []Box{{100, 1100, 150, 150}, {400, 1100, 150, 150}}},
-		{Kind: People, People: []int{0, 3}, Boxes: []Box{{100, 1100, 150, 150}, {400, 1100, 150, 150}}},
-		{Kind: People, People: []int{3}, Boxes: []Box{{100, 1100, 150, 150}, {400, 1100, 150, 150}}},
-		{Kind: People, People: []int{8}, Boxes: []Box{{880, 1200, 150, 150}}}, // by the right edge
-		{Kind: People, People: []int{8}, Boxes: []Box{{400, 1000, 150, 150}}}, // by the top
-		{Kind: People, People: []int{8}, Boxes: []Box{{400, 1520, 150, 150}}}, // by the bottom
-		{Kind: People, People: []int{8}, Boxes: []Box{{40, 1200, 150, 150}}},  // by the left edge
-		{Kind: Bookends},
-		{Kind: Bookends, Marks: []float64{0.5}},
-		{Kind: Bookends, Marks: []float64{1.4, -2}, Boxes: []Box{{100, 1000, 150, 900}}},
-		{Kind: Bookends, Marks: []float64{0.2}, Boxes: []Box{{100, 1400, 150, 222}}}, // the cover's foot on the line
-		{Kind: Best},
-		{Kind: Best, Picks: []Pick{{"#ffffff", 0}, {"#000000", 99}, {"not a colour", 5}, {"#191c38", 3}}},
-		{Kind: Best, Picks: append(append([]Pick{}, yearPicks...), yearPicks...)},
-		{Kind: "nothing we know"},
-	}
+	return n
 }
-
-func name(c Card, i int) string { return fmt.Sprintf("%s-%d", c.Kind, i) }
 
 // The drawings are pinned: a change to one shows up here as a diff to
 // look at (go test ./internal/wrapbg -update, then look at the cards).
 func TestDrawPinned(t *testing.T) {
-	for _, c := range cards() {
+	for _, c := range busy("Wrapped 2026") {
 		got := []byte(Draw(7, 2026, c).SVG())
 		path := filepath.Join("testdata", string(c.Kind)+".svg")
 		if *update {
@@ -178,18 +144,23 @@ func TestDrawPinned(t *testing.T) {
 }
 
 // What a card draws follows its data; where the data leaves room, the
-// user and year seed it, so two people's year cards differ.
+// user and year seed it, so two people's cards differ, and the card's
+// key, so two cards of a kind do.
 func TestDrawSeeded(t *testing.T) {
-	for _, c := range cards() {
+	for _, c := range busy("") {
+		c.Place = 0
 		a := Draw(7, 2026, c).SVG()
 		if b := Draw(7, 2026, c).SVG(); a != b {
 			t.Errorf("%s: two draws differ", c.Kind)
 		}
-		seeded := c.Kind == Opening || c.Kind == Mix || c.Kind == Time || c.Kind == Months
-		for _, o := range []Background{Draw(8, 2026, c), Draw(7, 2025, c)} {
-			if seeded && o.SVG() == a {
-				t.Errorf("%s: another user or year draws the same", c.Kind)
-			}
+	}
+	c := cardOf(Opening)
+	a := Draw(7, 2026, c).SVG()
+	other := c
+	other.Key = "other"
+	for what, b := range map[string]Drawing{"user": Draw(8, 2026, c), "year": Draw(7, 2025, c), "key": Draw(7, 2026, other)} {
+		if b.SVG() == a {
+			t.Errorf("another %s draws the same", what)
 		}
 	}
 }
@@ -201,15 +172,17 @@ func TestGrounds(t *testing.T) {
 	starts := map[rgb]bool{}
 	for user := range int64(20) {
 		var last rgb
-		for place, c := range cards() {
-			c.Place = place
+		for place, c := range busy("") {
 			b := Draw(user, 2026, c)
 			g := b.Ground
 			if place > 0 && g == last {
-				t.Errorf("user %d: cards %d and %d share %s", user, place-1, place, colorAttr(g))
+				t.Errorf("user %d: cards %d and %d share %s", user, place-1, place, b.Name)
 			}
 			if (g == night.ground) != (c.Kind == Opening || c.Kind == Best) {
-				t.Errorf("user %d: %s card on %s", user, c.Kind, colorAttr(g))
+				t.Errorf("user %d: %s card on %s", user, c.Kind, b.Name)
+			}
+			if want := map[bool]rgb{true: cream, false: ink}[g == night.ground]; b.Ink != want {
+				t.Errorf("user %d: %s in %s", user, b.Name, colorAttr(b.Ink))
 			}
 			if want := map[rgb]string{pink.ground: "pink", sky.ground: "sky", yellow.ground: "yellow", mint.ground: "mint", night.ground: "night"}[g]; b.Name != want {
 				t.Errorf("user %d: %s ground named %q", user, colorAttr(g), b.Name)
@@ -219,8 +192,8 @@ func TestGrounds(t *testing.T) {
 			}
 			last = g
 		}
-		if got := Draw(user, 2026, Card{Kind: Plain, Place: -3}).Ground; got != Draw(user, 2026, Card{Kind: Plain}).Ground {
-			t.Errorf("user %d: a place before the first takes %s", user, colorAttr(got))
+		if Draw(user, 2026, Card{Kind: Mix, Place: -3}).Ground != Draw(user, 2026, Card{Kind: Mix}).Ground {
+			t.Errorf("user %d: a place before the first isn't the first", user)
 		}
 	}
 	if len(starts) < 3 {
@@ -228,56 +201,138 @@ func TestGrounds(t *testing.T) {
 	}
 }
 
-// The card's key seeds its shapes: two cards of a kind in one Wrapped
-// differ.
-func TestKeySeeds(t *testing.T) {
-	c := cardOf(Opening)
-	a := Draw(7, 2026, c).SVG()
-	c.Key = "other"
-	if b := Draw(7, 2026, c).SVG(); a == b {
-		t.Error("two keys draw the same spiral")
+// Every word keeps WCAG's 4.5:1 on what's drawn behind it, seen through
+// the grain, or on its halo.
+func TestContrast(t *testing.T) {
+	for name, cards := range allYears("Wrapped 2026") {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, c := range cards {
+				d := Draw(3, 2026, c)
+				img := d.Image()
+				for _, x := range d.Texts() {
+					const need = 4.5
+					lt := luminance(color.NRGBA(x.Color))
+					if x.Halo.A > 0 {
+						if got := contrast(lt, luminance(color.NRGBA(x.Halo))); got < need {
+							t.Errorf("%s: %q on its halo, %.2f:1", c.Kind, x.S, got)
+						}
+						continue
+					}
+					if c.Kind == Opening { // its marks go in among the lines, clear of the letters (TestMarksHugWords)
+						if got := contrast(lt, luminance(d.Ground)); got < need && x.S != c.Badge {
+							t.Errorf("%s: %q at %.2f:1", c.Kind, x.S, got)
+						}
+						continue
+					}
+					x0, y0, x1, y1 := x.Box()
+					r := image.Rect(int(x0)-5, int(y0)-5, int(x1)+5, int(y1)+5).Intersect(img.Bounds())
+					if got := blurred(img.SubImage(r).(*image.RGBA), lt); got < need {
+						t.Errorf("%s: %q at %.2f:1", c.Kind, x.S, got)
+					}
+				}
+				for _, x := range d.Tags {
+					if got := contrast(luminance(color.NRGBA(x.Fill)), luminance(color.NRGBA(x.Text.Color))); got < minContrast {
+						t.Errorf("%s: score %s at %.2f:1", c.Kind, x.Text.S, got)
+					}
+				}
+			}
+		})
 	}
 }
 
-// No shape takes its card's ground colour, which would leave it seen only
-// by its shadow.
-func TestShapesUnlikeGround(t *testing.T) {
-	for _, c := range cards() {
-		for k := range grounds {
-			c.Place = k
-			b := Draw(7, 2026, c)
-			for _, s := range b.shapes {
-				if s.fill == b.Ground {
-					t.Errorf("%s on %s: a shape in the ground's colour", c.Kind, colorAttr(b.Ground))
+// One shape is one thing: a mark per title on the first card and the
+// last, a tile per title by type, month and score, a tally mark per hour,
+// a ring per time together.
+func TestOneShapeEach(t *testing.T) {
+	for name, cards := range map[string][]Card{"busy": busy(""), "sparse": sparse("")} {
+		for _, c := range cards {
+			d := Draw(3, 2026, c)
+			switch c.Kind {
+			case Opening, Mix, End:
+				for _, n := range c.Types {
+					if got := drawn(d, TypeColor(n.Type)); got != n.N {
+						t.Errorf("%s: %s: %d marks for %d %s", name, c.Kind, got, n.N, n.Type)
+					}
+				}
+			case Months:
+				want := map[string]int{}
+				for _, m := range c.Months {
+					for _, n := range m {
+						want[n.Type] += n.N
+					}
+				}
+				for typ, n := range want {
+					if got := drawn(d, TypeColor(typ)); got != n {
+						t.Errorf("%s: months: %d tiles for %d %s", name, got, n, typ)
+					}
+				}
+			case Time:
+				if got := drawn(d, paper) + drawn(d, hex("#d95926")); got != c.Count {
+					t.Errorf("%s: %d tally marks for %d hours", name, got, c.Count)
+				}
+			case Scores:
+				low, high := 0, c.Scores[8]+c.Scores[9]
+				for _, n := range c.Scores[:8] {
+					low += n
+				}
+				if a, b := drawn(d, paper), drawn(d, marked); a != low || b != high {
+					t.Errorf("%s: scores: %d white and %d navy tiles, want %d and %d", name, a, b, low, high)
+				}
+			case Streak:
+				others := 0
+				for i, l := range c.Logged {
+					if l && (i < c.From || i >= c.From+c.Len) {
+						others++
+					}
+				}
+				if a, b := drawn(d, marked), drawn(d, paper); a != c.Len || b != others {
+					t.Errorf("%s: streak: %d navy and %d white bars, want %d and %d", name, a, b, c.Len, others)
 				}
 			}
 		}
 	}
-	if got := unlike(yellow, "#f6c945", "#f498a7"); got != hex("#f498a7") {
-		t.Errorf("unlike(yellow, yellow) = %s", colorAttr(got))
-	}
-	if got := unlike(yellow, "#8ec5ff", "#f498a7"); got != hex("#8ec5ff") {
-		t.Errorf("unlike(yellow, sky) = %s", colorAttr(got))
-	}
-}
-
-// every card of cards() on every ground, and the extremes
-func allCards() []Card {
-	var all []Card
-	for _, c := range cards() {
-		for k := range grounds {
-			c.Place = k
-			all = append(all, c)
+	// where there are too many to see, the marks are still all there and
+	// the tiles become solid bars, as long as their counts
+	for _, c := range dense("") {
+		d := Draw(3, 2026, c)
+		switch c.Kind {
+		case Opening:
+			for _, n := range c.Types {
+				if got := drawn(d, TypeColor(n.Type)); got != n.N {
+					t.Errorf("dense: %d marks for %d %s", got, n.N, n.Type)
+				}
+			}
+		case Mix:
+			var k float64
+			for i, n := range c.Types {
+				if got := drawn(d, TypeColor(n.Type)); got != 1 {
+					t.Fatalf("dense: %d bars for %s", got, n.Type)
+				}
+				per := barLength(d, TypeColor(n.Type)) / float64(n.N)
+				if i == 0 {
+					k = per
+				}
+				if math.Abs(per-k) > 1e-6 {
+					t.Errorf("dense: a %s takes %v, a movie %v", n.Type, per, k)
+				}
+			}
 		}
 	}
-	for i, c := range extremes() {
-		c.Place = i
-		all = append(all, c)
-	}
-	return all
 }
 
-// bounds is a path's box, control points included.
+// barLength is how far right the bar in a colour reaches, with its edge.
+func barLength(d Drawing, fill rgb) float64 {
+	for _, g := range d.groups {
+		if g.shapes[len(g.shapes)-1].fill == fill {
+			_, _, x1, _ := bounds(g.shapes[0].d)
+			return x1
+		}
+	}
+	return 0
+}
+
+// bounds is the box of a path's points, which its curves keep within.
 func bounds(d path) (x0, y0, x1, y1 float64) {
 	x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, s := range d {
@@ -288,93 +343,310 @@ func bounds(d path) (x0, y0, x1, y1 float64) {
 	return
 }
 
-// labelBox is about where a label's letters land: a letter is at most
-// 0.62 of the size wide, and caps rise 0.75 of it over the baseline.
-func labelBox(l Label) (x0, y0, x1, y1 float64) {
-	w := 0.62 * l.Size * float64(len([]rune(l.Text)))
-	switch l.Anchor {
-	case Middle:
-		x0 = l.X - w/2
-	case End:
-		x0 = l.X - w
-	default:
-		x0 = l.X
+func TestTallyScale(t *testing.T) {
+	for n, want := range map[int]int{0: 1, 1: 1, 2500: 1, 2501: 2, 5000: 2, 5001: 3} {
+		if got := TallyScale(n); got != want {
+			t.Errorf("TallyScale(%d) = %d, want %d", n, got, want)
+		}
 	}
-	return x0, l.Y - 0.75*l.Size, x0 + w, l.Y + 0.2*l.Size
+	c := cardOf(Time)
+	c.Count = 5001 // a mark for every 3
+	d := Draw(3, 2026, c)
+	if got := drawn(d, paper) + drawn(d, hex("#d95926")); got != 1667 {
+		t.Errorf("%d marks for 5001", got)
+	}
 }
 
-// The art keeps to its band, where no words are, and its labels sit on
-// the bare ground: on no shape and inside the band.
-func TestArtInBand(t *testing.T) {
-	for i, c := range allCards() {
-		b := Draw(int64(i), 2026, c)
-		if c.Kind != Best { // Best's bands run past the band's edges, clipped
-			for _, s := range b.shapes {
-				x0, y0, x1, y1 := bounds(s.d)
-				if x0 < 0 || x1 > W || y0 < ArtTop || y1 > ArtBottom {
-					t.Errorf("%s: a shape at %.0f,%.0f to %.0f,%.0f", name(c, i), x0, y0, x1, y1)
-					break
-				}
+// A tile whose colour is near its ground has an edge that stands out
+// from it.
+func TestEdges(t *testing.T) {
+	fills := []rgb{paper, marked}
+	for _, typ := range typeOrder {
+		fills = append(fills, TypeColor(typ))
+	}
+	for _, p := range grounds {
+		a := &art{p: p}
+		for _, f := range fills {
+			out, in := circle(0, 0, 10), circle(0, 0, 5)
+			got := a.edged(out, in, f)
+			if c := contrast(luminance(got[0].fill), luminance(p.ground)); c < shapeContrast {
+				t.Errorf("%s on %s: %.2f:1", colorAttr(f), p.name, c)
+			}
+			if last := got[len(got)-1]; last.fill != f || got[0].d.svg() != out.svg() || len(got) == 2 && last.d.svg() != in.svg() {
+				t.Errorf("%s on %s: drawn as %+v", colorAttr(f), p.name, got)
+			}
+			if edged := contrast(luminance(f), luminance(p.ground)) < shapeContrast; edged != (len(got) == 2) {
+				t.Errorf("%s on %s: %d shapes", colorAttr(f), p.name, len(got))
 			}
 		}
-		for _, l := range b.labels {
-			lx0, ly0, lx1, ly1 := labelBox(l)
-			if lx0 < 0 || lx1 > W || ly0 < ArtTop || ly1 > ArtBottom {
-				t.Errorf("%s: label %q leaves the band", name(c, i), l.Text)
-			}
-			for _, s := range b.shapes {
-				if s.fill.A < 255 {
-					continue // a shadow, under its shape
-				}
-				x0, y0, x1, y1 := bounds(s.d)
-				if lx0 < x1 && x0 < lx1 && ly0 < y1 && y0 < ly1 {
-					t.Errorf("%s: label %q over a shape", name(c, i), l.Text)
-					break
-				}
-			}
+		if a.edge(paper) != a.edge(p.ground) {
+			t.Errorf("white paper's edge on %s isn't the ground's", p.name)
 		}
 	}
 }
 
-// The share image is the bare ground and grain outside the band, even
-// where a drawing runs past it.
-func TestImageClipsToBand(t *testing.T) {
-	for _, c := range cards() {
-		b := Draw(7, 2026, c)
-		got, bare := b.Image(), Background{Ground: b.Ground, Text: b.Text}.Image()
-		for y := range H {
-			if y >= ArtTop && y < ArtBottom {
-				continue
-			}
-			o := got.PixOffset(0, y)
-			if !bytes.Equal(got.Pix[o:o+4*W], bare.Pix[o:o+4*W]) {
-				t.Errorf("%s: row %d is drawn on", c.Kind, y)
-				break
-			}
-		}
+// Only a picture has the brand; the page leaves its corner, and the
+// recap's foot, for what it puts there.
+func TestBrand(t *testing.T) {
+	has := func(d Drawing) bool {
+		return slices.ContainsFunc(d.Texts(), func(x storycard.Text) bool { return x.S == "butaca" })
 	}
-}
-
-// The card's text keeps minContrast against its ground, and what the eye
-// sees through the grain (the card blurred over a few pixels) keeps
-// WCAG's 4.5:1 wherever words go: above the band and below it. In the
-// band labels sit on the ground (TestArtInBand).
-func TestContrast(t *testing.T) {
-	for i, c := range allCards() {
-		b := Draw(int64(i), 2026, c)
-		lt := luminance(b.Text)
-		if got := contrast(lt, luminance(b.Ground)); got < minContrast {
-			t.Errorf("%s: ground %.2f:1", name(c, i), got)
+	for i, c := range busy("Wrapped 2026") {
+		if !has(Draw(3, 2026, c)) {
+			t.Errorf("%s: a picture without the brand", c.Kind)
 		}
-		if i%len(grounds) != 0 { // the grain is the same on every card of a ground
+		page := Draw(3, 2026, busy("")[i])
+		if has(page) {
+			t.Errorf("%s: the brand on the page", c.Kind)
+		}
+		if c.Kind != End {
 			continue
 		}
-		img := b.Image()
-		for _, r := range []image.Rectangle{image.Rect(0, 0, W, ArtTop), image.Rect(0, ArtBottom, W, H)} {
-			if worst := blurred(img.SubImage(r).(*image.RGBA), lt); worst < 4.5 {
-				t.Errorf("%s: %.2f:1 through the grain", name(c, i), worst)
+		for _, g := range page.groups {
+			for _, q := range g.at {
+				if q.y > 1710 && q.y < 1870 && q.x > 40 && q.x < 1040 {
+					t.Errorf("a mark under the recap's links, at %v", q)
+				}
 			}
 		}
+	}
+	// one colour, one width
+	for _, year := range []string{"Wrapped 2026", "Resum del 2026"} {
+		a := &art{p: sky}
+		b := a.brand(Card{Brand: year})
+		x0, _, x1, _ := b.words[0].Box()
+		if chair := b.cx - b.size/2; math.Abs(x0-chair) > 1 || x1 != right || b.words[1].X != right || x0 < corner {
+			t.Errorf("%s from %.1f to %.1f, the armchair from %.1f", year, x0, x1, chair)
+		}
+		if b.words[0].Color != b.words[1].Color {
+			t.Errorf("%s in two colours", year)
+		}
+	}
+}
+
+// The first card's marks come close to its words, as close beside a short
+// line as a long one, and never onto them, into their holes, or under the
+// share button.
+func TestMarksHugWords(t *testing.T) {
+	for _, brand := range []string{"", "Wrapped 2026"} {
+		for name, cards := range allYears(brand) {
+			d := Draw(3, 2026, cards[0])
+			img := image.NewRGBA(image.Rect(0, 0, W, H))
+			var at []pt
+			for _, g := range d.groups {
+				if len(g.at) == 0 {
+					continue
+				}
+				for _, q := range g.at {
+					at = append(at, q)
+					for _, s := range g.shapes {
+						fill(img, shape{d: s.d.by(q), fill: s.fill})
+					}
+				}
+			}
+			words := storycard.Letters(d.Texts())
+			for y := range H {
+				for x := range W {
+					if words.RGBAAt(x, y).A == 0 {
+						continue
+					}
+					for _, q := range []image.Point{{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {6, 6}, {-6, 6}, {6, -6}, {-6, -6}} {
+						if img.RGBAAt(x+q.X, y+q.Y).A > 0 {
+							t.Fatalf("%s, brand %q: a mark within 8 of a word at %d,%d", name, brand, x, y)
+						}
+					}
+				}
+			}
+			if brand == "" {
+				for _, q := range at {
+					if math.Hypot(q.x-shareX, q.y-shareY) < shareR {
+						t.Errorf("%s: a mark under the share button, at %v", name, q)
+					}
+				}
+			}
+			if name != "dense" {
+				continue
+			}
+			// beside "wrapped", under the longer line over it
+			_, _, x1, y := d.Words[0].Lines[1].Box()
+			if !slices.ContainsFunc(at, func(q pt) bool { return q.y > y-95 && q.y < y && q.x > x1 && q.x < x1+80 }) {
+				t.Errorf("no mark within 80 of %q", d.Words[0].Lines[1].S)
+			}
+		}
+	}
+}
+
+// Each month's initial is under the week it starts in, also where the
+// year stops early (this year's, at today); a month the year doesn't
+// reach has none.
+func TestStreakLetters(t *testing.T) {
+	c := cardOf(Streak)
+	c.Logged, c.From, c.Len = c.Logged[:31], 2, 3
+	c.Starts = slices.Clone(c.Starts[:9])
+	c.Starts[8] = 31 // past the last week
+	labels := Draw(7, 2026, c).labels
+	if len(labels) != 8 {
+		t.Fatalf("%d letters", len(labels))
+	}
+	step := W / 31.0
+	for m, l := range labels {
+		if want := min(max(float64(c.Starts[m])*step+step/2, 36), W-36); math.Abs(l.X-want) > 1e-9 || l.S != c.Letters[m] {
+			t.Errorf("%s at %.1f, want %s at %.1f", l.S, l.X, c.Letters[m], want)
+		}
+	}
+	c.Logged = nil
+	if d := Draw(7, 2026, c); len(d.groups) != 0 {
+		t.Error("no weeks, and something drawn")
+	}
+}
+
+// The streak's words go on its wider side, and over it when neither has
+// room.
+func TestStreakSides(t *testing.T) {
+	for _, s := range []struct {
+		from, n     int
+		least, most float64
+	}{{4, 4, 8*W/53.0 + 30, W}, {45, 4, 0, 45 * W / 53.0}, {10, 35, 0, W}} {
+		c := cardOf(Streak)
+		c.From, c.Len, c.Figure = s.from, s.n, fmt.Sprint(s.n)
+		d := Draw(3, 2026, c)
+		for _, b := range d.Words[1:] {
+			for _, l := range b.Lines {
+				if x0, _, x1, y1 := l.Box(); x0 < s.least || x1 > s.most || s.n == 35 && y1 > H-1010 {
+					t.Errorf("weeks %d to %d: %q from %.0f to %.0f, at %.0f", s.from, s.from+s.n, l.S, x0, x1, y1)
+				}
+			}
+		}
+	}
+}
+
+// Every pick of Best of shows its band, six tens' included, striped once
+// a point.
+func TestBestBandsShow(t *testing.T) {
+	tens := make([]Pick, 6)
+	for i := range tens {
+		tens[i] = Pick{Tint: fmt.Sprintf("#%02x4060", 0x20+0x20*i), Score: 10}
+	}
+	for _, picks := range [][]Pick{cardOf(Best).Picks, tens, tens[:2]} {
+		a := &art{p: night}
+		a.bands(picks)
+		want := 0
+		for _, p := range picks {
+			want += 2 + p.Score/2
+		}
+		if len(a.groups) != want {
+			t.Errorf("%d shapes for %d picks, want %d", len(a.groups), len(picks), want)
+		}
+		last := 0.0
+		for _, g := range a.groups {
+			if x0, _, _, _ := bounds(g.shapes[0].d); g.shapes[0].fill == a.shade() {
+				last = math.Max(last, x0) // a band's shadow
+			}
+		}
+		if last > W-100 {
+			t.Errorf("the last of %d bands starts at %v, off the card", len(picks), last)
+		}
+	}
+}
+
+func TestPicks(t *testing.T) {
+	c := cardOf(Best)
+	c.Picks = append(slices.Clone(c.Picks), c.Picks...)
+	for n, w := range map[int]float64{1: 620, 2: 440, 3: 372, 4: 372, 5: 288, 6: 288, 7: 288} {
+		one := c
+		one.Picks = c.Picks[:n]
+		d := Draw(3, 2026, one)
+		if len(d.Pics) != min(n, 6) || len(d.Tags) != min(n, 6) || d.Pics[0].W != w || d.Pics[0].H != 1.5*w {
+			t.Errorf("%d picks: %d covers, the first %+v", n, len(d.Pics), d.Pics[0])
+		}
+	}
+	c.Picks = []Pick{{Type: "Movie", Title: "Fog"}}
+	if d := Draw(3, 2026, c); len(d.Tags) != 0 {
+		t.Errorf("a pick with no score has %+v", d.Tags)
+	}
+}
+
+// Rings are as many as times together, up to what shows at their size.
+func TestRings(t *testing.T) {
+	for n, want := range map[int]int{0: 1, 1: 1, 2: 2, 23: 23, 41: 40, 500: 40} {
+		a := &art{p: sky}
+		a.rings(500, 500, 390, n, a.others()[0])
+		if got := len(a.groups) - 1; got != want { // the shadow
+			t.Errorf("%d times: %d rings, want %d", n, got, want)
+		}
+	}
+}
+
+// The calendar is navy from the first finish to the latest, and a single
+// one is a day on it.
+func TestBookendsSpan(t *testing.T) {
+	c := cardOf(Bookends)
+	span := func() float64 {
+		for _, g := range Draw(3, 2026, c).groups {
+			if g.shapes[0].fill == marked {
+				x0, _, x1, _ := bounds(g.shapes[0].d)
+				return x1 - x0
+			}
+		}
+		return 0
+	}
+	if got := span(); math.Abs(got-0.79*W) > 1e-6 {
+		t.Errorf("from 0.18 to 0.97 is %v wide", got)
+	}
+	if d := Draw(3, 2026, c); len(d.Pics) != 2 {
+		t.Errorf("%d covers", len(d.Pics))
+	}
+	c.Ends = c.Ends[:1]
+	if got := span(); got != 10 {
+		t.Errorf("one day is %v wide", got)
+	}
+	if d := Draw(3, 2026, c); len(d.Pics) != 1 {
+		t.Errorf("%d covers for one finish", len(d.Pics))
+	}
+}
+
+// The page and the picture draw the same shapes: each is in the SVG, and
+// on the image, under the grain, where it is on top.
+func TestSVGAndImageAgree(t *testing.T) {
+	c := cardOf(Scores)
+	c.Scores = [10]int{0: 1, 9: 3}
+	d := Draw(7, 2026, c)
+	svg := string(d.SVG())
+	for _, want := range []string{
+		`viewBox="0 0 1080 1920"`, `aria-hidden="true"`, `focusable="false"`,
+		`<g id="scores-g`, `<use href="#scores-g`,
+		`<text x="1026" y="1883" font-size="42" font-weight="800" text-anchor="middle" fill="` + colorAttr(d.Ink) + `">10</text>`,
+		`fill="` + colorAttr(marked) + `"`,
+	} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("SVG lacks %s", want)
+		}
+	}
+	if strings.Contains(svg, "your average") {
+		t.Error("the page's words are in its drawing too")
+	}
+	img := d.Image()
+	if img.Bounds() != image.Rect(0, 0, W, H) {
+		t.Fatalf("bounds %v", img.Bounds())
+	}
+	// the tens' stack, three tiles high, the ones' single tile, and the
+	// ground over it
+	for _, p := range []struct {
+		x, y int
+		want rgb
+	}{{1026, 1300, marked}, {1026, 1000, marked}, {54, 1700, paper}, {54, 1500, d.Ground}, {500, 1700, d.Ground}} {
+		if got := average(img, p.x, p.y); distance(got, p.want) > 6 {
+			t.Errorf("at %d,%d got %v, want about %v", p.x, p.y, got, p.want)
+		}
+	}
+	c = cardOf(Mix)
+	c.Types = []TypeCount{{Type: "movie", N: 2, Num: "2", Name: `<films> & "more"`}}
+	if svg := string(Draw(7, 2026, c).SVG()); !strings.Contains(svg, `>&lt;films&gt; &amp; &#34;more&#34;</text>`) {
+		t.Errorf("a label's words aren't escaped: %s", svg)
+	}
+	// Best of's words have a halo in the drawing, under the page's own
+	if svg := string(Draw(7, 2026, cardOf(Best)).SVG()); !strings.Contains(svg, `stroke="#191c38" stroke-width="22" stroke-linejoin="round">BEST OF 2026</text>`) {
+		t.Error("Best of's title has no halo")
 	}
 }
 
@@ -407,74 +679,6 @@ func blurred(img *image.RGBA, text float64) float64 {
 	return worst
 }
 
-func TestImage(t *testing.T) {
-	b := Draw(7, 2026, Card{Kind: Streak})
-	img := b.Image()
-	if img.Bounds() != image.Rect(0, 0, W, H) {
-		t.Fatalf("bounds %v", img.Bounds())
-	}
-	// the bare ground has the grain's specks, lighter and darker
-	lighter, darker := 0, 0
-	for y := range 100 {
-		for x := range 100 {
-			c := img.RGBAAt(x, y)
-			switch {
-			case c.G > b.Ground.G:
-				lighter++
-			case c.G < b.Ground.G:
-				darker++
-			}
-		}
-	}
-	if lighter < 500 || darker < 500 {
-		t.Errorf("grain: %d lighter and %d darker pixels of 10000", lighter, darker)
-	}
-}
-
-// The page and the share image draw the same shapes: each shape's colour
-// is in the SVG, and the image has it under the grain where the shape is
-// on top. The labels are SVG text in the card's text colour, and the
-// share image gets them to draw.
-func TestSVGAndImageAgree(t *testing.T) {
-	b := Draw(7, 2026, Card{Kind: Scores, Scores: [10]int{9: 1}})
-	svg := string(b.SVG())
-	for _, want := range []string{
-		`viewBox="0 960 1080 756"`, `aria-hidden="true"`, `focusable="false"`,
-		`<text x="961.2" y="1686" font-size="41" text-anchor="middle" fill="` + colorAttr(b.Text) + `" font-weight="700">10</text>`,
-		`fill="` + colorAttr(marked) + `"`,
-	} {
-		if !strings.Contains(svg, want) {
-			t.Errorf("SVG lacks %s", want)
-		}
-	}
-	if n := strings.Count(svg, "<path "); n != len(b.shapes) || n != 2 {
-		t.Fatalf("%d paths for %d shapes", n, len(b.shapes))
-	}
-	if n := strings.Count(svg, "<text "); n != len(b.Labels()) || n != 10 {
-		t.Fatalf("%d texts for %d labels", n, len(b.Labels()))
-	}
-	if l := b.Labels()[0]; l != (Label{X: 72 + 93.6/2, Y: 1686, Size: 41, Text: "1", Anchor: Middle, Bold: true}) {
-		t.Errorf("first label %+v", l)
-	}
-	img := b.Image()
-	// the ten's tile, the ground beside it, and the shadow's edge under it
-	for _, p := range []struct {
-		x, y int
-		want rgb
-	}{{961, 1602, marked}, {500, 1602, b.Ground}, {961, 1627, b.shapes[0].fill}, {W - 3, H - 3, b.Ground}} {
-		if got := average(img, p.x, p.y); distance(got, p.want) > 6 {
-			t.Errorf("at %d,%d got %v, want about %v", p.x, p.y, got, p.want)
-		}
-	}
-	words := Draw(7, 2026, Card{Kind: Mix, Types: []TypeCount{{"movie", 2}}, Names: []string{`2 <films> & "more"`}}).SVG()
-	if !strings.Contains(string(words), `>2 &lt;films&gt; &amp; &#34;more&#34;</text>`) {
-		t.Errorf("a label's words aren't escaped: %s", words)
-	}
-	if strings.Contains(string(Draw(7, 2026, Card{Kind: Mix, Types: []TypeCount{{"movie", 2}}, Names: []string{""}}).SVG()), "<text") {
-		t.Error("an empty label is drawn")
-	}
-}
-
 // average is a 5×5 patch's mean colour: the grain averages out.
 func average(img *image.RGBA, x, y int) rgb {
 	var s [3]int
@@ -499,18 +703,18 @@ func TestSpread(t *testing.T) {
 		want  map[int]int // type index → marks
 	}{
 		{nil, 10, map[int]int{}},
-		{[]TypeCount{{"movie", 3}, {"book", 2}}, 10, map[int]int{0: 3, 2: 2}},
-		{[]TypeCount{{"movie", 90}, {"book", 9}, {"game", 1}}, 10, map[int]int{0: 8, 2: 1, 3: 1}},
-		{[]TypeCount{{"movie", 5}, {"show", 5}, {"comic", -2}}, 4, map[int]int{0: 2, 1: 2}},
-		{[]TypeCount{{"movie", 2}, {"show", 1}, {"book", 1}}, 3, map[int]int{0: 1, 1: 1, 2: 1}},
-		{[]TypeCount{{"movie", 2}, {"show", 1}, {"book", 1}}, 2, map[int]int{0: 1, 1: 1, 2: 1}}, // a mark per type, over most
-		{[]TypeCount{{"movie", 3}, {"book", 0}}, 10, map[int]int{0: 3}},
-		{[]TypeCount{{"movie", 95}, {"show", 4}, {"book", 1}}, 10, map[int]int{0: 8, 1: 1, 2: 1}},                     // the overshoot comes off the largest
-		{[]TypeCount{{"movie", 7}, {"show", 7}, {"book", 6}}, 10, map[int]int{0: 4, 1: 3, 2: 3}},                      // a tie in what's left goes to the first
-		{[]TypeCount{{"movie", 26}, {"show", 9}}, 7, map[int]int{0: 5, 1: 2}},                                         // the most left over, not the most marks
-		{[]TypeCount{{"movie", 50}, {"show", 45}, {"book", 3}, {"game", 2}}, 10, map[int]int{0: 4, 1: 4, 2: 1, 3: 1}}, // the overshoot off the least left over
-		{[]TypeCount{{"movie", 40}, {"show", 40}, {"book", 10}, {"game", 5}, {"comic", 5}}, 10, map[int]int{0: 3, 1: 4, 2: 1, 3: 1, 4: 1}},
-		{[]TypeCount{{"movie", 3}, {"show", 3}, {"book", 3}, {"game", 3}}, 6, map[int]int{0: 2, 1: 2, 2: 1, 3: 1}}, // one more mark each, not two for one
+		{[]TypeCount{{Type: "movie", N: 3}, {Type: "book", N: 2}}, 10, map[int]int{0: 3, 2: 2}},
+		{[]TypeCount{{Type: "movie", N: 90}, {Type: "book", N: 9}, {Type: "game", N: 1}}, 10, map[int]int{0: 8, 2: 1, 3: 1}},
+		{[]TypeCount{{Type: "movie", N: 5}, {Type: "show", N: 5}, {Type: "comic", N: -2}}, 4, map[int]int{0: 2, 1: 2}},
+		{[]TypeCount{{Type: "movie", N: 2}, {Type: "show", N: 1}, {Type: "book", N: 1}}, 3, map[int]int{0: 1, 1: 1, 2: 1}},
+		{[]TypeCount{{Type: "movie", N: 2}, {Type: "show", N: 1}, {Type: "book", N: 1}}, 2, map[int]int{0: 1, 1: 1, 2: 1}}, // a mark per type, over most
+		{[]TypeCount{{Type: "movie", N: 3}, {Type: "book", N: 0}}, 10, map[int]int{0: 3}},
+		{[]TypeCount{{Type: "movie", N: 95}, {Type: "show", N: 4}, {Type: "book", N: 1}}, 10, map[int]int{0: 8, 1: 1, 2: 1}},                              // the overshoot comes off the largest
+		{[]TypeCount{{Type: "movie", N: 7}, {Type: "show", N: 7}, {Type: "book", N: 6}}, 10, map[int]int{0: 4, 1: 3, 2: 3}},                               // a tie in what's left goes to the first
+		{[]TypeCount{{Type: "movie", N: 26}, {Type: "show", N: 9}}, 7, map[int]int{0: 5, 1: 2}},                                                           // the most left over, not the most marks
+		{[]TypeCount{{Type: "movie", N: 50}, {Type: "show", N: 45}, {Type: "book", N: 3}, {Type: "game", N: 2}}, 10, map[int]int{0: 4, 1: 4, 2: 1, 3: 1}}, // the overshoot off the least left over
+		{[]TypeCount{{Type: "movie", N: 40}, {Type: "show", N: 40}, {Type: "book", N: 10}, {Type: "game", N: 5}, {Type: "comic", N: 5}}, 10, map[int]int{0: 3, 1: 4, 2: 1, 3: 1, 4: 1}},
+		{[]TypeCount{{Type: "movie", N: 3}, {Type: "show", N: 3}, {Type: "book", N: 3}, {Type: "game", N: 3}}, 6, map[int]int{0: 2, 1: 2, 2: 1, 3: 1}}, // one more mark each, not two for one
 	} {
 		got := map[int]int{}
 		for _, m := range spread(c.types, c.most) {
@@ -583,33 +787,6 @@ func TestGrainPNG(t *testing.T) {
 	}
 	if !bytes.Equal(GrainPNG(), want) {
 		t.Error("internal/web/static/wrapped-grain.png is not GrainPNG(); rewrite it from GrainPNG")
-	}
-}
-
-// Each month's initial is under the week it starts in, also where the
-// strip stops early in the year (this year's, at today), and a month the
-// strip doesn't reach has none.
-func TestStreakLetters(t *testing.T) {
-	c := Card{Kind: Streak, Logged: yearWeeks()[:31], From: 2, Len: 3, Letters: yearLetters(), Starts: yearStarts()[:8]}
-	c.Starts[7] = 31 // past the strip's last week
-	var got []Label
-	for _, l := range Draw(7, 2026, c).Labels() {
-		if l.Y == bottom {
-			got = append(got, l)
-		}
-	}
-	step := (right - left) / 31
-	if len(got) != 7 {
-		t.Fatalf("%d letters: %+v", len(got), got)
-	}
-	for m, l := range got {
-		if want := left + float64(c.Starts[m])*step + step/2; math.Abs(l.X-want) > 1e-9 || l.Text != c.Letters[m] || l.Anchor != Middle {
-			t.Errorf("%s at %.1f %s, want %s at %.1f", l.Text, l.X, l.Anchor, c.Letters[m], want)
-		}
-	}
-	c.Starts = make([]int, 14)
-	if n := len(Draw(7, 2026, c).Labels()); n != 12 {
-		t.Errorf("%d labels for fourteen months", n)
 	}
 }
 
@@ -749,7 +926,7 @@ func TestCacheFull(t *testing.T) {
 // A shape's edge pixels are drawn, partly covered, though its box
 // rounds out to them.
 func TestFillEdges(t *testing.T) {
-	const y = ArtTop
+	const y = 900
 	img := image.NewRGBA(image.Rect(0, y, 40, y+40))
 	fill(img, shape{d: poly(pt{10.5, y + 10.5}, pt{20.5, y + 10.5}, pt{20.5, y + 20.5}, pt{10.5, y + 20.5}), fill: rgb{A: 255}})
 	for _, p := range []image.Point{{10, y + 15}, {20, y + 15}, {15, y + 10}, {15, y + 20}} {
@@ -763,147 +940,21 @@ func TestFillEdges(t *testing.T) {
 	if a := img.RGBAAt(21, y+15).A; a != 0 {
 		t.Errorf("outside: alpha %d", a)
 	}
-	// a shape across the band's top edge is drawn only inside the band
-	full := image.NewRGBA(image.Rect(0, y-20, 40, y+20))
-	fill(full, shape{d: poly(pt{0, y - 20}, pt{40, y - 20}, pt{40, y + 20}, pt{0, y + 20}), fill: rgb{A: 255}})
-	if a, b := full.RGBAAt(5, y-1).A, full.RGBAAt(5, y).A; a != 0 || b != 255 {
-		t.Errorf("across the band's edge: alpha %d above it, %d in it", a, b)
-	}
 }
 
-// The drawings of cards with too little or too much data are pinned
-// too, by hash (testdata/extremes.sum; rewritten by -update).
-func TestExtremesPinned(t *testing.T) {
-	var sum strings.Builder
-	for i, c := range extremes() {
-		h := sha256.Sum256([]byte(Draw(7, 2026, c).SVG()))
-		fmt.Fprintf(&sum, "%s %x\n", name(c, i), h[:8])
-	}
-	path := filepath.Join("testdata", "extremes.sum")
-	if *update {
-		if err := os.WriteFile(path, []byte(sum.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path) // #nosec G304 -- a fixed name under testdata
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.String() != string(want) {
-		t.Errorf("drawings changed; if on purpose, run with -update:\n%s", sum.String())
-	}
-}
-
-// Every pick of Best of shows its band, the top scores of six types
-// included, and a few picks keep the widest stripes.
-func TestBestBandsShow(t *testing.T) {
-	tens := make([]Pick, 6)
-	for i := range tens {
-		tens[i] = Pick{fmt.Sprintf("#%02x4060", 0x20+0x20*i), 10}
-	}
-	for _, picks := range [][]Pick{yearPicks, tens, append(append([]Pick{}, tens...), tens[:4]...)} {
-		var starts []float64
-		for _, s := range best(picks).shapes {
-			if !s.flat {
-				starts = append(starts, s.d[0].pts[0].x)
-			}
-		}
-		if len(starts) != len(picks) {
-			t.Fatalf("%d bands for %d picks", len(starts), len(picks))
-		}
-		if last := starts[len(starts)-1]; last > W-100 {
-			t.Errorf("the last of %d bands starts at %v, off the card", len(picks), last)
+func TestHug(t *testing.T) {
+	// a ring: its hole is too small for a disc of hugFill, and so closed
+	h := newHug(nil, ring(540, 960, 120, 60))
+	for _, c := range []struct{ x, y, want float64 }{{540, 960, 0}, {540, 840, 0}, {540, 740, 100}, {760, 960, 100}, {-4000, 0, math.Inf(1)}} {
+		if got := h.at(c.x, c.y); math.Abs(got-c.want) > 12 && got != c.want {
+			t.Errorf("at %v,%v: %v from it, want %v", c.x, c.y, got, c.want)
 		}
 	}
-	s := best([]Pick{{"#204060", 9}, {"#404060", 9}}).shapes
-	if w := s[0].d[1].pts[0].x - s[0].d[0].pts[0].x; w != 360 {
-		t.Errorf("two picks: a band of 9 is %v wide, want 360", w)
+	// a hole with room to spare is open
+	if got := newHug(nil, ring(540, 960, 400, 200)).at(540, 960); got < 150 {
+		t.Errorf("in a wide hole: %v", got)
 	}
-}
-
-// On every light ground, each tile's and ring's colour or its edge keeps
-// WCAG's 3:1 against the ground, also through the grain.
-func TestEdges(t *testing.T) {
-	fills := []color.NRGBA{paper, marked, hex("#f6c945"), hex("#f498a7")}
-	for _, typ := range typeOrder {
-		fills = append(fills, TypeColor(typ))
-	}
-	for _, p := range grounds {
-		for _, f := range fills {
-			out := path{{op: 'M', pts: []pt{{0, 0}}}}
-			in := path{{op: 'M', pts: []pt{{1, 1}}}}
-			got := cutPaper([]shape{{d: out, in: in, fill: f, flat: true}}, p)
-			outer := got[0]
-			if c := contrast(luminance(outer.fill), luminance(p.ground)); c < shapeContrast {
-				t.Errorf("%s on %s: %.2f:1", colorAttr(f), p.name, c)
-			}
-			last := got[len(got)-1]
-			switch edged := contrast(luminance(f), luminance(p.ground)) < shapeContrast; {
-			case last.fill != f || outer.d.svg() != out.svg():
-				t.Errorf("%s on %s: drawn as %+v", colorAttr(f), p.name, got)
-			case edged && (len(got) != 2 || last.d.svg() != in.svg()):
-				t.Errorf("%s on %s has no edge", colorAttr(f), p.name)
-			case !edged && len(got) != 1:
-				t.Errorf("%s on %s needs no edge", colorAttr(f), p.name)
-			}
-		}
-	}
-	if got := edge(paper, sky); got == edge(hex("#3987e5"), sky) || got != edge(sky.ground, sky) {
-		t.Errorf("white paper's edge on sky is %s", colorAttr(got))
-	}
-	// through the grain, on the share image: the edge of the one's tile
-	b := Draw(7, 2026, Card{Kind: Scores, Scores: [10]int{0: 1}})
-	img := b.Image()
-	var sum [3]int
-	n := 0
-	for y := 1590; y < 1612; y++ { // down the tile's left edge, clear of its corners
-		for x := 88; x < 91; x++ {
-			c := img.RGBAAt(x, y)
-			sum[0], sum[1], sum[2], n = sum[0]+int(c.R), sum[1]+int(c.G), sum[2]+int(c.B), n+1
-		}
-	}
-	seen := rgb{R: uint8(sum[0] / n), G: uint8(sum[1] / n), B: uint8(sum[2] / n), A: 255}
-	if c := contrast(luminance(seen), luminance(b.Ground)); c < 3 {
-		t.Errorf("a white tile's edge in the picture: %s, %.2f:1", colorAttr(seen), c)
-	}
-}
-
-// A tile's edge is as wide all round, however it's turned, and its
-// corners never round past half its short side.
-func TestTile(t *testing.T) {
-	var a art
-	a.tile(100, 1000, 40, 60, 99, 0, 5, paper)
-	s := a.shapes[0]
-	for name, c := range map[string][2]path{"outer": {s.d, pill(100, 1000, 40, 60)}, "inner": {s.in, pill(105, 1005, 30, 50)}} {
-		if c[0].svg() != c[1].svg() {
-			t.Errorf("%s: %s, want %s", name, c[0].svg(), c[1].svg())
-		}
-	}
-	a.tile(100, 1000, 40, 60, 3, 90, 5, paper)
-	s = a.shapes[1]
-	if got, want := s.d.svg(), rrect(100, 1000, 40, 60, 3).rot(pt{120, 1030}, 90).svg(); got != want {
-		t.Errorf("turned: %s, want %s", got, want)
-	}
-	if got, want := s.in.svg(), rrect(105, 1005, 30, 50, 0).rot(pt{120, 1030}, 90).svg(); got != want {
-		t.Errorf("turned, inner: %s, want %s", got, want)
-	}
-}
-
-// No tile's shadow falls on the tile under it, which would hide its edge.
-func TestStacksDrawnTopFirst(t *testing.T) {
-	for _, shapes := range [][]shape{
-		months(newRNG("x"), Card{Months: [12][]TypeCount{{{"movie", 3}}}}).shapes,
-		scores([10]int{3}).shapes,
-	} {
-		if len(shapes) != 3 {
-			t.Fatalf("%d tiles for 3 titles", len(shapes))
-		}
-		for i, s := range shapes[1:] {
-			_, above, _, _ := bounds(shapes[i].d)
-			if _, y, _, _ := bounds(s.d); y <= above {
-				t.Errorf("tile %d, at %.0f, is drawn after the one under it, at %.0f", i+1, y, above)
-			}
-		}
+	if got := (hug{}).at(540, 960); !math.IsInf(got, 1) {
+		t.Errorf("from no words: %v", got)
 	}
 }

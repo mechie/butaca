@@ -1,0 +1,100 @@
+package wrapbg
+
+import (
+	"image"
+	"math"
+
+	"github.com/mechie/butaca/internal/storycard"
+)
+
+// hug is how far every part of a card is from its words: from the
+// letters' own outline, with their holes and the gaps between them
+// filled in, so that marks follow the words' shape without getting among
+// them.
+type hug struct{ far []float64 }
+
+// hug works in cells, and on a margin round the card, for the words'
+// outline to be as open towards its edges as elsewhere.
+const (
+	cell      = 4
+	hugMargin = 40 // cells
+	hugW      = W/cell + 2*hugMargin
+	hugH      = H/cell + 2*hugMargin
+	// hugFill is the radius of the disc that has to fit in a gap for it
+	// to be open.
+	hugFill = 74.0
+)
+
+// newHug measures from words, and from shapes drawn under or beside them.
+func newHug(words []storycard.Text, shapes ...path) hug {
+	img := storycard.Letters(words)
+	for _, s := range shapes {
+		fill(img, shape{d: s, fill: ink})
+	}
+	from := make([]bool, hugW*hugH)
+	for y := range H {
+		for x := range W {
+			if img.Pix[img.PixOffset(x, y)+3] > 127 {
+				from[(y/cell+hugMargin)*hugW+x/cell+hugMargin] = true
+			}
+		}
+	}
+	far := distances(from)
+	// where a disc of hugFill clear of the words can be, and then what
+	// none of them covers
+	for i, d := range far {
+		from[i] = d > hugFill
+	}
+	open := distances(from)
+	for i, d := range open {
+		from[i] = d > hugFill
+	}
+	return hug{distances(from)}
+}
+
+// at is how far x, y is from the words; with none, far.
+func (h hug) at(x, y float64) float64 {
+	if h.far == nil {
+		return math.Inf(1)
+	}
+	p := image.Pt(int(x)/cell+hugMargin, int(y)/cell+hugMargin)
+	if !p.In(image.Rect(0, 0, hugW, hugH)) {
+		return math.Inf(1)
+	}
+	return h.far[p.Y*hugW+p.X]
+}
+
+// distances is how far each cell is from the nearest that from has, in
+// the card's pixels, to within a few percent: in steps to a cell's
+// neighbours, swept down and then up.
+func distances(from []bool) []float64 {
+	d := make([]float64, len(from))
+	for i, f := range from {
+		if !f {
+			d[i] = math.Inf(1)
+		}
+	}
+	near := func(x, y, dx, dy int, step float64) {
+		if nx, ny := x+dx, y+dy; nx >= 0 && nx < hugW && ny >= 0 && ny < hugH {
+			i := y*hugW + x
+			d[i] = math.Min(d[i], d[ny*hugW+nx]+step*cell)
+		}
+	}
+	sweep := func(x, y, s int) {
+		near(x, y, -s, 0, 1)
+		near(x, y, 0, -s, 1)
+		near(x, y, -s, -s, math.Sqrt2)
+		near(x, y, s, -s, math.Sqrt2)
+	}
+	for y := range hugH {
+		for x := range hugW {
+			sweep(x, y, 1)
+		}
+	}
+	for y := hugH - 1; y >= 0; y-- {
+		for x := hugW - 1; x >= 0; x-- {
+			sweep(x, y, -1)
+		}
+	}
+	return d
+}

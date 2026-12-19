@@ -1,158 +1,152 @@
 package web
 
 import (
-	"encoding/json"
 	"fmt"
 	"html/template"
-	"image"
-	"image/color"
-	"math"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
-	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storycard"
 	"github.com/mechie/butaca/internal/wrapbg"
 )
 
-// Wrapped's cards draw their own numbers as cut paper in the band under
-// their words (internal/wrapbg, decision "Wrapped card backgrounds"):
-// the same drawing inline on the page and in the share image.
+// The page shows a card as its picture is laid out (wrapbg.Drawing): the
+// art as inline SVG, and over it the words as text, and the covers and
+// photos, each with an id. A page can carry no style of its own (the
+// CSP), so where each goes is in a stylesheet made for the year,
+// wrapped.css, in shares of the card's width.
 
-// paperBackground is a card's wrapbg drawing as Wrapped's cards take it.
-type paperBackground struct {
-	card  wrapbg.Card
-	draw  wrapbg.Background
-	chart bool
-}
-
-func (b paperBackground) SVG() template.HTML { return b.draw.SVG() }
-
-func (b paperBackground) Image(w, h int) image.Image {
-	if w != wrapbg.W || h != wrapbg.H {
-		return nil // storycard's size is wrapbg's (TestWrappedBackgrounds)
+// SVG is the card's art, Ground its ground's class (ground-night, …) and
+// Ink its words' ("dark" or "light").
+func (c wrappedCard) SVG() template.HTML { return c.drawn.SVG() }
+func (c wrappedCard) Ground() string     { return c.drawn.Name }
+func (c wrappedCard) Ink() string {
+	if c.drawn.Ink.R > 128 { //nomutant:conditionals-boundary the inks are ink and cream, far from it
+		return "light"
 	}
-	return b.draw.Image()
+	return "dark"
 }
 
-func (b paperBackground) ShowsChart() bool { return b.chart }
-
-// Ground names the card's ground for its class (ground-night, …): the
-// page draws it, and the grain, under the art (app.css).
-func (b paperBackground) Ground() string { return b.draw.Name }
-
-// Ink is the colour the card's words take: the ground keeps its
-// contrast with it.
-func (b paperBackground) Ink() color.RGBA {
-	t := b.draw.Text
-	return color.RGBA{t.R, t.G, t.B, 255}
+// wrappedWords is some of the card's words on the page: lines, each
+// placed by its id, and where they link.
+type wrappedWords struct {
+	ID, Role, URL string
+	Lines         []wrappedText
 }
 
-// Labels are the art's words, for the share image to write in its own
-// font.
-func (b paperBackground) Labels() []storycard.Label {
-	var out []storycard.Label
-	for _, l := range b.draw.Labels() {
-		sl := storycard.Label{X: l.X, Y: l.Y, Size: l.Size, Text: l.Text, Bold: l.Bold}
-		switch l.Anchor {
-		case wrapbg.Middle:
-			sl.Align = storycard.Center
-		case wrapbg.End:
-			sl.Align = storycard.Right
+type wrappedText struct{ ID, Text string }
+
+// Heading is the card's title, or its headline when that says it.
+func (c wrappedCard) Heading() wrappedWords {
+	for _, w := range c.allWords() {
+		if w.Role == "title" {
+			return w
 		}
-		out = append(out, sl)
+	}
+	return wrappedWords{}
+}
+
+// Words are the rest, in reading order.
+func (c wrappedCard) Words() []wrappedWords {
+	var out []wrappedWords
+	for _, w := range c.allWords() {
+		if w.Role != "title" {
+			out = append(out, w)
+		}
 	}
 	return out
 }
 
-// paperCard is what a card's art draws from, and whether that is the
-// card's own chart. Words in it come translated.
-func (s *server) paperCard(p *i18n.Printer, f wrappedFacts, c wrappedCard) (wrapbg.Card, bool) {
-	types := func() []wrapbg.TypeCount {
-		var out []wrapbg.TypeCount
-		for _, t := range f.ByType {
-			out = append(out, wrapbg.TypeCount{Type: t.Type, N: t.Count})
+func (c wrappedCard) allWords() []wrappedWords {
+	var out []wrappedWords
+	for i, b := range c.drawn.Words {
+		w := wrappedWords{ID: fmt.Sprintf("%s-w%d", c.Key, i), Role: b.Role, URL: c.URLs[b.Role]}
+		for j, t := range b.Lines {
+			w.Lines = append(w.Lines, wrappedText{fmt.Sprintf("%s-%d", w.ID, j), t.S})
 		}
-		return out
-	}
-	var letters [12]string
-	for m := range letters {
-		letters[m] = p.T(fmt.Sprintf("month.initial.%d", m+1))
-	}
-	switch c.Key {
-	case "year":
-		return wrapbg.Card{Kind: wrapbg.Opening, Types: types()}, false
-	case "mix":
-		pc := wrapbg.Card{Kind: wrapbg.Mix, Types: types()}
-		for _, ch := range c.Chips { // a chip per type, as ByType
-			pc.Names = append(pc.Names, ch.Label)
-		}
-		return pc, true
-	case "time":
-		return wrapbg.Card{Kind: wrapbg.Time, Hours: (f.Watched.Minutes() + 30) / 60}, false
-	case "months":
-		pc := wrapbg.Card{Kind: wrapbg.Months, Busiest: f.Busiest, Letters: letters}
-		for _, m := range f.Months {
-			if m.Month < 1 || m.Month > 12 {
-				continue
-			}
-			for _, seg := range m.Segments {
-				pc.Months[m.Month-1] = append(pc.Months[m.Month-1], wrapbg.TypeCount{Type: seg.Type, N: seg.Count})
-			}
-		}
-		return pc, true
-	case "streak":
-		pc := wrapbg.Card{Kind: wrapbg.Streak, Letters: letters}
-		if st := c.Strip; st != nil {
-			pc.From, pc.Len, pc.Span = st.From, st.To-st.From+1, st.Label
-			for _, w := range st.Weeks {
-				pc.Logged = append(pc.Logged, w.Class != "empty")
-			}
-			for _, m := range st.Months { // January on, as far as the strip goes
-				pc.Starts = append(pc.Starts, m.Week)
-			}
-		}
-		return pc, true
-	case "scores":
-		return wrapbg.Card{Kind: wrapbg.Scores, Scores: f.scores.Spread}, true
-	case "people":
-		pc := wrapbg.Card{Kind: wrapbg.People, Boxes: boxes(p, f.Year, c)}
-		for _, p := range f.Companions[:min(3, len(f.Companions))] { // as the card's people
-			pc.People = append(pc.People, p.Times)
-		}
-		return pc, false
-	case "bookends":
-		pc := wrapbg.Card{Kind: wrapbg.Bookends, Letters: letters, Boxes: boxes(p, f.Year, c)}
-		ends := []store.RecentPass{f.Bookends.First}
-		if f.Bookends.Last.ID != f.Bookends.First.ID { // as the card's covers
-			ends = append(ends, f.Bookends.Last)
-		}
-		for _, rp := range ends {
-			pc.Marks = append(pc.Marks, yearPart(f.Year, rp.Finished))
-		}
-		return pc, false
-	case "best":
-		pc := wrapbg.Card{Kind: wrapbg.Best}
-		for _, t := range f.Top {
-			if len(t.Rows) > 0 && len(pc.Picks) < 6 { // as the card's covers
-				r := t.Rows[0]
-				pc.Picks = append(pc.Picks, wrapbg.Pick{Tint: s.Covers.Tint(r.CoverPath), Score: int(math.Round(r.Score))})
-			}
-		}
-		return pc, false
-	}
-	return wrapbg.Card{Kind: wrapbg.Plain}, false
-}
-
-// boxes are where the share image puts c's covers and photos, for the
-// art to meet them.
-func boxes(p *i18n.Printer, year int, c wrappedCard) []wrapbg.Box {
-	var out []wrapbg.Box
-	for _, r := range storycard.ImageSlots(storyLayout(p, year, c)) {
-		out = append(out, wrapbg.Box{X: float64(r.Min.X), Y: float64(r.Min.Y), W: float64(r.Dx()), H: float64(r.Dy())})
+		out = append(out, w)
 	}
 	return out
+}
+
+// Scores are the tags on the covers.
+func (c wrappedCard) Scores() []wrappedText {
+	var out []wrappedText
+	for i, t := range c.drawn.Tags {
+		out = append(out, wrappedText{fmt.Sprintf("%s-t%d", c.Key, i), t.Text.S})
+	}
+	return out
+}
+
+// wrappedCSS is /stats/{year}/wrapped.css: where the year's cards have
+// their words and pictures.
+func (s *server) wrappedCSS(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.wrappedYear(w, r)
+	if !ok {
+		return
+	}
+	var b strings.Builder
+	for _, c := range s.wrappedCards(reqCtx(r.Context()).printer, f, false, false) {
+		b.WriteString(c.rules())
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-cache")
+	_, _ = io.WriteString(w, b.String())
+}
+
+// share is a length in the layout as one of the card's width.
+func share(v float64) string { return strconv.FormatFloat(100*v/storycard.Width, 'f', 3, 64) + "cqi" }
+
+// figtreeRise is how far under the top of a line as tall as its size
+// Figtree's baseline is, as a share of that size.
+const figtreeRise = 0.85
+
+func (c wrappedCard) rules() string {
+	var b strings.Builder
+	for i, w := range c.allWords() {
+		for j, t := range c.drawn.Words[i].Lines {
+			fmt.Fprintf(&b, "#%s { top: %s; ", w.Lines[j].ID, share(t.Y-figtreeRise*t.Size))
+			b.WriteString(textRules(t))
+			b.WriteString("}\n")
+		}
+	}
+	for i, p := range c.drawn.Pics {
+		fmt.Fprintf(&b, "#%s-p%d { left: %s; top: %s; width: %s; height: %s; ", c.Key, i, share(p.X), share(p.Y), share(p.W), share(p.H))
+		if p.Deg != 0 {
+			fmt.Fprintf(&b, "transform: rotate(%.2fdeg); ", p.Deg)
+		}
+		if p.Round {
+			fmt.Fprintf(&b, "font-size: %s; ", share(0.42*p.W))
+		}
+		b.WriteString("}\n")
+	}
+	for i, t := range c.drawn.Tags {
+		fmt.Fprintf(&b, "#%s-t%d { left: %s; top: %s; width: %s; height: %s; border-radius: %s; font-size: %s; }\n",
+			c.Key, i, share(t.X), share(t.Y), share(t.W), share(t.H), share(t.R), share(t.Text.Size))
+	}
+	return b.String()
+}
+
+// textRules are a line's side, size and weight.
+func textRules(t storycard.Text) string {
+	var b strings.Builder
+	switch t.Align {
+	case storycard.Left:
+		fmt.Fprintf(&b, "left: %s; ", share(t.X))
+	case storycard.Center:
+		fmt.Fprintf(&b, "left: %s; transform: translateX(-50%%); ", share(t.X))
+	case storycard.Right:
+		fmt.Fprintf(&b, "right: %s; ", share(storycard.Width-t.X))
+	}
+	fmt.Fprintf(&b, "font-size: %s; font-weight: %d; ", share(t.Size), t.Weight)
+	if t.Track != 0 {
+		fmt.Fprintf(&b, "letter-spacing: %.3fem; ", t.Track)
+	}
+	return b.String()
 }
 
 // yearPart is how far through the year a fuzzy date is, 0 to 1: a
@@ -171,32 +165,21 @@ func yearPart(year int, d fuzzy.Date) float64 {
 	return float64(t.YearDay()-1) / float64(last-1)
 }
 
-// wrappedBackground draws the art of the card at place in the story,
-// seeded by the user, the year and the card so each Wrapped, and each
-// card in it, looks its own.
-func (s *server) wrappedBackground(p *i18n.Printer, f wrappedFacts, c wrappedCard, place int) cardBackground {
-	pc, chart := s.paperCard(p, f, c)
-	pc.Key, pc.Place = c.Key, place
-	return paperBackground{card: pc, draw: wrapbg.Draw(f.User, f.Year, pc), chart: chart}
-}
-
 // wrappedJPEGs keeps share images, which take a moment to draw, by all
 // they show: tapping through Share, then Download, then all of them
 // draws each once.
 var wrappedJPEGs = wrapbg.NewCache(32 << 20)
 
 // wrappedJPEG is a card's share image.
-func (s *server) wrappedJPEG(p *i18n.Printer, f wrappedFacts, c wrappedCard) ([]byte, error) {
-	words, err := json.Marshal(c) // everything the card shows; its bg is unexported
-	if err != nil {
-		return nil, err
+func (s *server) wrappedJPEG(f wrappedFacts, c wrappedCard) ([]byte, error) {
+	var shown []string // what the picture has besides its drawing
+	for _, cv := range c.Covers {
+		shown = append(shown, cv.Type, cv.CoverPath)
 	}
-	var pc wrapbg.Card
-	if b, ok := c.bg.(paperBackground); ok {
-		pc = b.card
+	for _, who := range c.People {
+		shown = append(shown, strconv.FormatInt(who.ID, 10), who.Name, who.Photo)
 	}
-	key := wrapbg.Key(f.User, f.Year, pc, string(words), p.T("wrapped.title", f.Year))
-	return wrappedJPEGs.Get(key, func() ([]byte, error) {
-		return storycard.JPEG(s.storyCard(p, f.Year, c))
+	return wrappedJPEGs.Get(wrapbg.Key(f.User, f.Year, c.paper, shown...), func() ([]byte, error) {
+		return storycard.JPEG(s.storyCard(c))
 	})
 }

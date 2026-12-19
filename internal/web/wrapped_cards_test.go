@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -16,8 +17,8 @@ import (
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/internal/storycard"
 )
 
 // cardsFor lays out f's cards by key, with every line of each as text.
@@ -29,34 +30,39 @@ func cardsFor(t *testing.T, f wrappedFacts, hide bool) map[string]string {
 // cardsIn is cardsFor in p's language.
 func cardsIn(t *testing.T, p *i18n.Printer, f wrappedFacts, hide bool) map[string]string {
 	t.Helper()
-	ids, err := pid.New(make([]byte, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &server{Config: Config{IDs: ids}}
 	out := map[string]string{}
-	for _, c := range s.wrappedCards(p, f, hide) {
-		lines := []string{c.Figure, c.Line}
-		if c.Badge != "" {
-			lines = append(lines, "badge "+c.Badge)
+	for _, c := range wrappedServer(t).wrappedCards(p, f, false, hide) {
+		w := c.paper
+		lines := []string{strings.Join(w.Head, " "), strings.TrimSpace(w.Figure + " " + w.Unit), w.Line}
+		lines = append(lines, w.Notes...)
+		if w.Badge != "" {
+			lines = append(lines, "badge "+w.Badge)
 		}
-		for _, d := range c.Details {
-			lines = append(lines, d.Text)
+		if c.Key == "mix" {
+			for _, n := range w.Types {
+				lines = append(lines, "row "+n.Num+" "+n.Name)
+			}
 		}
-		for _, ch := range c.Chips {
-			lines = append(lines, "chip "+ch.Label)
-		}
-		if c.Strip != nil {
-			lines = append(lines, "strip "+c.Strip.Label)
-		}
-		for _, cv := range c.Covers {
-			lines = append(lines, "cover "+cv.Kicker+"|"+cv.Caption)
-		}
-		for _, fc := range c.Facts {
-			lines = append(lines, "fact "+fc.Label+": "+fc.Value)
+		for _, who := range w.People {
+			lines = append(lines, "person "+who.Name+" "+who.Times)
 		}
 		for _, who := range c.People {
-			lines = append(lines, "person "+who.Name+" "+who.Photo+" "+who.Note)
+			lines = append(lines, "photo "+who.Name+" "+who.Photo)
+		}
+		for _, e := range w.Ends {
+			lines = append(lines, "end "+e.When+" "+e.Day+" "+e.Month+": "+e.Title)
+		}
+		for _, k := range w.Picks {
+			lines = append(lines, fmt.Sprintf("pick %s: %s %d %s", k.Type, k.Title, k.Score, k.Tint))
+		}
+		for _, cv := range c.Covers {
+			lines = append(lines, "cover "+cv.Label)
+		}
+		for _, fc := range w.Facts {
+			lines = append(lines, "fact "+fc.Label+": "+fc.Value)
+		}
+		for _, l := range c.Chart {
+			lines = append(lines, "read "+l)
 		}
 		out[c.Key] = strings.Join(lines, "\n")
 	}
@@ -109,18 +115,17 @@ func TestWrappedCards(t *testing.T) {
 		}
 	}
 	// The busiest month is January, with its own count, not February's.
-	has(t, base, "months", "January", "your busiest month, with 4 titles finished")
-	lacks(t, base, "months", "Plus ", "run")
-	has(t, base, "mix", "Movies", "3 of your 5 titles, then 2 books", "chip 3 movies", "chip 2 books")
-	// One kind of thing shared, no one new: no lines for either.
-	has(t, base, "people", "Alex Rivera", "3 times together", "person Alex Rivera alex.jpg 3 times")
-	lacks(t, base, "people", "3 movies", "new this year")
+	has(t, base, "months", "January was your month", "4 titles finished", "10 months had nothing")
+	lacks(t, base, "months", "Plus ", "Same", "Tied")
+	has(t, base, "mix", "Movies", "3 of your 5 titles", "row 3 movies", "row 2 books", "read 3 movies")
+	has(t, base, "people", "person Alex Rivera, 3 times", "photo Alex Rivera alex.jpg", "3 movies")
+	lacks(t, base, "people", "new this year")
 	has(t, base, "scores", "7", "your average, over 3 scored titles")
 	lacks(t, base, "scores", "9 or 10", "Kindest")
-	has(t, base, "year", "5", "titles logged")
+	has(t, base, "year", "Your 2025, wrapped", "5", "titles logged")
 	lacks(t, base, "year", "badge")
 	// The recap: what there is of the six numbers.
-	has(t, base, "end", "Thanks for logging it all.", "fact Titles: 5", "fact Mostly: Movies", "fact Busiest: January", "fact Most with: Alex Rivera")
+	has(t, base, "end", "That was 2025", "fact Titles: 5", "fact Mostly: Movies", "fact Busiest: January", "fact Most with: Alex Rivera")
 	lacks(t, base, "end", "Hours watched", "Streak", "cover")
 
 	march := func(d string) store.RecentPass {
@@ -136,17 +141,19 @@ func TestWrappedCards(t *testing.T) {
 		{"fewer", func(f *wrappedFacts) { f.ChangeYear, f.TotalDelta, f.DeltaAbs = 2024, -2, 2 }, "year", []string{"badge ↓ 2 fewer than 2024"}},
 		{"same", func(f *wrappedFacts) { f.ChangeYear = 2024 }, "year", []string{"badge Same as 2024"}},
 		{"so far", func(f *wrappedFacts) { f.SoFar = true }, "year", []string{"titles so far this year"}},
-		{"a big year", func(f *wrappedFacts) { f.Total, f.ByType[0].Count = 1234, 1232 }, "mix", []string{"1,232 of your 1,234 titles, then 2 books", "chip 1,232 movies"}},
+		{"a big year", func(f *wrappedFacts) { f.Total, f.ByType[0].Count = 1234, 1232 }, "mix", []string{"1,232 of your 1,234 titles", "row 1,232 movies"}},
 		{"nothing finished", func(f *wrappedFacts) { f.Total = 0 }, "year", nil},
 		{"one type", func(f *wrappedFacts) { f.ByType = f.ByType[:1] }, "mix", nil},
 		{"undated", func(f *wrappedFacts) { f.MonthCounts.Undated = 1 }, "months", []string{"Plus 1 title finished in 2025 with no month."}},
-		{"a busy run", func(f *wrappedFacts) { f.MonthCounts.Totals[1], f.MonthCounts.Totals[2] = 4, 4 }, "months",
-			[]string{"January", "opened your busiest run: 4 titles a month through March"}},
+		{"a run", func(f *wrappedFacts) { f.MonthCounts.Totals[1], f.MonthCounts.Totals[2] = 4, 4 }, "months", []string{"The same every month through March"}},
 		{"a run to December", func(f *wrappedFacts) {
 			f.MonthCounts.Totals = [12]int{10: 2, 11: 2}
 			f.Busiest = 11
-		}, "months", []string{"November", "opened your busiest run: 2 titles a month through December"}},
-		{"a tie apart", func(f *wrappedFacts) { f.MonthCounts.Totals[5] = 4 }, "months", []string{"January", "Tied with June"}},
+		}, "months", []string{"November was your month", "The same every month through December"}},
+		{"a quiet month", func(f *wrappedFacts) {
+			f.MonthCounts.Totals = [12]int{4, 3, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3}
+		}, "months", []string{"June was the quiet one: 1"}},
+		{"a tie apart", func(f *wrappedFacts) { f.MonthCounts.Totals[5] = 4 }, "months", []string{"January was your month", "Tied with June"}},
 		{"ties apart", func(f *wrappedFacts) { f.MonthCounts.Totals[5], f.MonthCounts.Totals[7] = 4, 4 }, "months", []string{"Tied with June and August"}},
 		{"a tie in December", func(f *wrappedFacts) { f.MonthCounts.Totals[11] = 4 }, "months", []string{"Tied with December"}},
 		{"no month", func(f *wrappedFacts) { f.Busiest = 0 }, "months", nil},
@@ -154,39 +161,39 @@ func TestWrappedCards(t *testing.T) {
 			f.Streak = streakView{Weeks: 2, FromM: 3, FromD: 3, ToM: 3, ToD: 16}
 			f.streak = store.Streak{Weeks: 2, From: day(t, "2025-03-03"), To: day(t, "2025-03-16"), Last: day(t, "2025-03-10"), Logged: make([]bool, 53)}
 			f.streak.Logged[9], f.streak.Logged[10], f.streak.Logged[20] = true, true, true
-		}, "streak", []string{"2 weeks", "in a row with something logged", "3 of 53 weeks had something logged", "strip 3 Mar to 16 Mar"}},
+		}, "streak", []string{"2 weeks", "in a row with something logged", "3 Mar to 16 Mar", "read 3 of 53 weeks had something logged"}},
 		{"watched", func(f *wrappedFacts) {
 			f.Watched = store.Watched{Movies: 100, Shows: 25, Episodes: 12}
 			f.Pages = store.Pages{Pages: 300, Counted: 2, Books: 2}
-		}, "time", []string{"2 hours", "watching films and shows", "12 episodes · 300 pages read"}},
-		{"an hour watched", func(f *wrappedFacts) { f.Watched = store.Watched{Movies: 89} }, "time", []string{"1 hour", "watching films and shows"}},
+		}, "time", []string{"2", "hours watching films and shows", "12 episodes", "300 pages read"}},
+		{"an hour watched", func(f *wrappedFacts) { f.Watched = store.Watched{Movies: 89} }, "time", []string{"1", "hour watching films and shows"}},
 		{"audiobooks alone", func(f *wrappedFacts) { f.Pages = store.Pages{Listened: 125, Timed: 1, Audiobooks: 2} }, "time",
-			[]string{"2h", "Audiobook time, from 1 of 2 audiobooks"}},
+			[]string{"2h", "audiobook time, from 1 of 2 audiobooks"}},
 		{"pages, then the rest", func(f *wrappedFacts) {
 			f.Pages = store.Pages{Pages: 12345, Counted: 3, Books: 4, Listened: 60, Timed: 1, Audiobooks: 1}
 			f.Games.Plays = 1200
-		}, "time", []string{"12,345", "Pages read, from 3 of 4 books", "1 hour of audiobooks · 1,200 board game plays"}},
+		}, "time", []string{"12,345", "pages read, from 3 of 4 books", "a mark for every 5", "1 hour of audiobooks", "1,200 board game plays"}},
 		{"the rest, from some", func(f *wrappedFacts) {
 			f.Watched = store.Watched{Movies: 60}
 			f.Pages = store.Pages{Pages: 1, Counted: 1, Books: 2, Listened: 150, Timed: 1, Audiobooks: 3}
 			f.Games.Plays = 1
-		}, "time", []string{"1 hour", "1 page read, from 1 of 2 books · 3 hours of audiobooks, from 1 of 3 audiobooks · 1 board game play"}},
+		}, "time", []string{"1", "1 page read, from 1 of 2 books", "3 hours of audiobooks, from 1 of 3 audiobooks", "1 board game play"}},
 		{"minutes watched", func(f *wrappedFacts) { f.Watched = store.Watched{Movies: 29} }, "time", nil},
 		{"minutes listened", func(f *wrappedFacts) { f.Pages = store.Pages{Listened: 25, Timed: 1, Audiobooks: 1} }, "time",
-			[]string{"25 min", "Audiobook time"}},
+			[]string{"25 min", "audiobook time"}},
 		{"minutes listened, after pages", func(f *wrappedFacts) {
 			f.Pages = store.Pages{Pages: 300, Counted: 2, Books: 2, Listened: 1, Timed: 1, Audiobooks: 1}
 		}, "time", []string{"300", "1 minute of audiobooks"}},
 		{"pages of every book", func(f *wrappedFacts) { f.Pages = store.Pages{Pages: 300, Counted: 2, Books: 2} }, "time",
-			[]string{"300", "Pages read"}},
+			[]string{"300", "pages read"}},
 		{"no one", func(f *wrappedFacts) { f.Companions = nil }, "people", nil},
 		{"kinds", func(f *wrappedFacts) {
 			f.Companions[0].ByType = append(f.Companions[0].ByType, store.TypeCount{Type: "book", Count: 1})
-		}, "people", []string{"3 times together, 3 movies and 1 book"}},
+		}, "people", []string{"3 movies and 1 book"}},
 		{"the next two", func(f *wrappedFacts) {
 			f.Companions = append(f.Companions, store.Companion{PersonID: 2, Name: "Sam", Times: 1}, store.Companion{PersonID: 3, Name: "Jordan", Times: 1},
 				store.Companion{PersonID: 4, Name: "Riley", Times: 1})
-		}, "people", []string{"person Sam  1 time", "person Jordan  1 time"}},
+		}, "people", []string{"person Sam 1 time", "person Jordan 1 time"}},
 		{"new people", func(f *wrappedFacts) { f.NewPeople = []store.PersonRef{{ID: 1}} }, "people", []string{"1 person new this year"}},
 		{"too few scores", func(f *wrappedFacts) { f.scores.Scored = 2 }, "scores", nil},
 		{"9s and 10s", func(f *wrappedFacts) { f.scores.Spread[8], f.scores.Spread[9] = 2, 1 }, "scores", []string{"3 got a 9 or a 10"}},
@@ -196,11 +203,11 @@ func TestWrappedCards(t *testing.T) {
 		{"best", func(f *wrappedFacts) {
 			f.HasTop = true
 			f.Top = []topItems{{Type: "movie"}, {Type: "show", Rows: []store.Row{{EntryID: 5, Title: "Show A", Type: "show"}}}}
-		}, "best", []string{"Your top title of each kind", "cover Show|Show A"}},
+		}, "best", []string{"Your top pick", "pick Show: Show A 0 #d95926", "cover Show: Show A"}},
 		{"the recap's covers", func(f *wrappedFacts) {
 			f.HasTop = true
 			f.Top = []topItems{{Type: "show", Rows: []store.Row{{EntryID: 5, Title: "Show A", Type: "show"}}}}
-		}, "end", []string{"cover |"}},
+		}, "end", []string{"cover Show: Show A"}},
 		{"the recap's numbers", func(f *wrappedFacts) {
 			f.Watched = store.Watched{Movies: 600}
 			f.Streak = streakView{Weeks: 3}
@@ -208,11 +215,11 @@ func TestWrappedCards(t *testing.T) {
 		{"one bookend", func(f *wrappedFacts) {
 			f.Bookends.First = march("2025-03-06")
 			f.Bookends.Last = f.Bookends.First
-		}, "bookends", []string{"cover First · 6 Mar|Film A"}},
+		}, "bookends", []string{"end First 6 March: Film A", "cover Film A"}},
 		{"two bookends", func(f *wrappedFacts) {
 			f.Bookends.First = march("2025-03-06")
 			f.Bookends.Last = store.RecentPass{Pass: store.Pass{ID: 2, EntryID: 5, Finished: "2025-12-21"}, Title: "Film B", Type: "movie"}
-		}, "bookends", []string{"From 6 March to 21 December", "cover First · 6 Mar|Film A", "cover Latest · 21 Dec|Film B"}},
+		}, "bookends", []string{"end First 6 March: Film A", "end Latest 21 December: Film B"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := wrappedYearFacts()
@@ -235,19 +242,15 @@ func TestWrappedCards(t *testing.T) {
 	f.Bookends.Last = f.Bookends.First
 	cards := cardsFor(t, f, false)
 	lacks(t, cards, "scores", "Kindest")
-	lacks(t, cards, "bookends", "Latest", "From ")
+	lacks(t, cards, "bookends", "Latest")
 	// One type scored names none.
 	f.TypeScores = f.TypeScores[:1]
 	f.TypeScores[0].Average = 9
 	lacks(t, cardsFor(t, f, false), "scores", "Kindest")
 
-	// Hidden, people are their initials, without photos, and the figure
-	// is how often.
+	// Hidden, people are their initials, without photos.
 	hidden := cardsFor(t, wrappedYearFacts(), true)
-	has(t, hidden, "people", "3 times", "with A. R., who you shared the most with", "person A. R.  3 times")
-	f = wrappedYearFacts()
-	f.Companions[0].ByType = append(f.Companions[0].ByType, store.TypeCount{Type: "book", Count: 1})
-	lacks(t, cardsFor(t, f, true), "people", "together", "1 book")
+	has(t, hidden, "people", "person A. R. 3 times", "photo A. R. ")
 	has(t, hidden, "end", "fact Most with: A. R.")
 }
 
@@ -255,38 +258,27 @@ func TestWrappedCards(t *testing.T) {
 // and facts are left out, and what the share image gets.
 func TestWrappedCardLimits(t *testing.T) {
 	t.Parallel()
-	ids, err := pid.New(make([]byte, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &server{Config: Config{IDs: ids}}
+	s := wrappedServer(t)
 	p := i18n.For(i18n.Default)
 	card := func(f wrappedFacts, key string) (wrappedCard, bool) {
-		for _, c := range s.wrappedCards(p, f, false) {
+		for _, c := range s.wrappedCards(p, f, true, false) {
 			if c.Key == key {
 				return c, true
 			}
 		}
 		return wrappedCard{}, false
 	}
-	facts := func(c wrappedCard) (labels []string) {
-		for _, f := range c.Facts {
-			labels = append(labels, f.Label)
-		}
-		return labels
-	}
-
 	// Watched time alone: no line of other amounts.
 	f := wrappedYearFacts()
 	f.Watched = store.Watched{Movies: 120}
-	if c, _ := card(f, "time"); len(c.Details) != 0 {
-		t.Errorf("watched alone: details %+v", c.Details)
+	if c, _ := card(f, "time"); len(c.paper.Notes) != 0 || c.paper.Count != 2 {
+		t.Errorf("watched alone: %+v", c.paper)
 	}
 	// December can be the busiest month.
 	f = wrappedYearFacts()
 	f.MonthCounts.Totals[11], f.Busiest = 9, 12
-	if c, ok := card(f, "months"); !ok || c.Figure != "December" {
-		t.Errorf("December: %+v", c)
+	if c, ok := card(f, "months"); !ok || c.paper.Figure != "9" || c.paper.Head[0] != "December was" {
+		t.Errorf("December: %+v", c.paper)
 	}
 	// Seven kinds with a best title: six on Best of, five on the recap.
 	f = wrappedYearFacts()
@@ -294,48 +286,42 @@ func TestWrappedCardLimits(t *testing.T) {
 	for i, typ := range []string{"movie", "show", "book", "game", "podcast", "comic", "board_game"} {
 		f.Top = append(f.Top, topItems{Type: typ, Rows: []store.Row{{EntryID: int64(i + 1), Title: typ, Type: typ}}})
 	}
-	if c, _ := card(f, "best"); len(c.Covers) != 6 {
-		t.Errorf("best: %d covers", len(c.Covers))
+	if c, _ := card(f, "best"); len(c.Covers) != 6 || len(c.paper.Picks) != 6 {
+		t.Errorf("best: %d covers, %d picks", len(c.Covers), len(c.paper.Picks))
 	}
-	if c, _ := card(f, "end"); len(c.Covers) != 5 || c.Covers[0].Kicker != "" || c.Covers[0].Caption != "" {
+	if c, _ := card(f, "end"); len(c.Covers) != 5 || c.paper.Covers != 5 {
 		t.Errorf("recap covers %+v", c.Covers)
 	}
 	// Nothing finished and no types: the recap has neither number.
 	f = wrappedYearFacts()
 	f.Total, f.ByType, f.Busiest, f.Companions = 0, nil, 0, nil
-	if c, _ := card(f, "end"); len(c.Facts) != 0 {
-		t.Errorf("an empty recap's facts %v", facts(c))
+	if c, _ := card(f, "end"); len(c.paper.Facts) != 0 {
+		t.Errorf("an empty recap's facts %v", c.paper.Facts)
 	}
 
-	// The share image: the badge first, the strip's weeks as logged or
-	// not, the 9s and 10s in the accent.
+	// The months' tiles and their counts, and where the streak's weeks
+	// are, for the drawing.
 	f = wrappedYearFacts()
-	f.ChangeYear, f.TotalDelta, f.DeltaAbs = 2024, 1, 1
-	f.MonthCounts.Undated = 1
-	year, _ := card(f, "year")
-	if sc := s.storyCard(p, 2025, year); len(sc.Details) != 1 || sc.Details[0] != "↑ 1 more than 2024" {
-		t.Errorf("year details %q", sc.Details)
+	f.Months = []monthColumn{
+		{Month: 0, Segments: []monthSegment{{Type: "book", Count: 1}}},
+		{Month: 1, Total: 2, Segments: []monthSegment{{Type: "movie", Count: 2}}},
+		{Month: 12, Total: 4, Segments: []monthSegment{{Type: "book", Count: 1}, {Type: "movie", Count: 3}}},
+		{Month: 13, Segments: []monthSegment{{Type: "book", Count: 1}}},
 	}
-	if months, _ := card(f, "months"); len(s.storyCard(p, 2025, months).Details) != 1 {
-		t.Error("a detail without a badge gains a line")
+	months, _ := card(f, "months")
+	if m := months.paper.Months; len(m[0]) != 1 || m[0][0].N != 2 || len(m[11]) != 2 || m[11][1].Type != "movie" || m[11][1].N != 3 || !slices.Equal(months.Chart, []string{"January: 2", "December: 4"}) {
+		t.Errorf("months %+v, %q", m, months.Chart)
 	}
 	logged := make([]bool, 53)
 	logged[2], logged[3], logged[9] = true, true, true
 	f.streak = store.Streak{Weeks: 2, From: day(t, "2025-01-13"), Last: day(t, "2025-01-20"), Logged: logged}
 	f.Streak = streakView{Weeks: 2, FromM: 1, FromD: 13, ToM: 1, ToD: 26}
-	streak, _ := card(f, "streak")
-	streak.HideChart = false // the plain strip, as with no drawing of it
-	sc := s.storyCard(p, 2025, streak)
-	if sc.Strip == nil || !slices.Equal(sc.Strip.Weeks, logged) || sc.Strip.From != 2 || sc.Strip.To != 3 || len(sc.Strip.Months) != 12 {
-		t.Errorf("strip %+v", sc.Strip)
+	if c, _ := card(f, "streak"); !slices.Equal(c.paper.Logged, logged) || c.paper.From != 2 || c.paper.Len != 2 || len(c.paper.Starts) != 12 {
+		t.Errorf("streak %+v", c.paper)
 	}
-	// A title the font can't draw gives way to what it is.
-	show := wrappedCard{Covers: []wrappedCover{{Title: "東京", Caption: "東京", Type: "show"}}}
-	if sc := s.storyCard(p, 2025, show); sc.Covers[0].Caption != "Show" {
-		t.Errorf("caption %q for a title that can't be drawn", sc.Covers[0].Caption)
-	}
-	if accent := (color.RGBA{0xf4, 0x98, 0xa7, 0xff}); spreadColor(8) == accent || spreadColor(9) != accent || spreadColor(10) != accent {
-		t.Error("the 9s and 10s aren't the ones picked out")
+	f.Streak.Going = true
+	if c, _ := card(f, "streak"); len(c.paper.Notes) != 1 || !strings.Contains(c.paper.Notes[0], "13 Jan") || strings.Contains(c.paper.Notes[0], "26") {
+		t.Errorf("a streak still going: %q", c.paper.Notes)
 	}
 }
 
@@ -348,9 +334,9 @@ func TestWrappedCardsCatalan(t *testing.T) {
 	f.MonthCounts.Totals[1] = 4
 	cards := cardsIn(t, i18n.For("ca"), f, false)
 	for key, want := range map[string]string{
-		"mix":      "3 dels teus 5 títols, i després 2 llibres",
-		"bookends": "De l'1 de març a l'11 d'agost",
-		"months":   "va començar el teu tram més intens: 4 títols al mes fins al mes de febrer",
+		"mix":      "3 dels teus 5 títols",
+		"bookends": "end Últim 11 d'agost: Film B",
+		"months":   "El gener va ser el teu mes",
 		"year":     "títols apuntats",
 	} {
 		if !slices.Contains(strings.Split(cards[key], "\n"), want) {
@@ -359,53 +345,25 @@ func TestWrappedCardsCatalan(t *testing.T) {
 	}
 }
 
-// The strip marks the run and the weeks with something, and keeps its
-// label inside the box at either end.
-func TestWrappedStrip(t *testing.T) {
+// A year's weeks start at 1 January's, and months in the weeks their
+// first days are in.
+func TestWrappedWeeks(t *testing.T) {
 	t.Parallel()
-	p := i18n.For(i18n.Default)
 	logged := make([]bool, 53)
 	logged[0], logged[1], logged[5] = true, true, true
 	st := store.Streak{Weeks: 2, From: day(t, "2025-01-01"), Last: day(t, "2025-01-06"), Logged: logged}
-	s := newWrappedStrip(p, st, 2025, "label")
-	if s.Width != 318 || s.N != 53 || s.Logged != 3 || s.From != 0 || s.To != 1 || s.Anchor != "start" || s.LabelX != 0 {
-		t.Errorf("strip %+v", s)
-	}
-	var classes []string
-	for _, w := range s.Weeks[:6] {
-		classes = append(classes, w.Class)
-	}
-	if !slices.Equal(classes, []string{"run", "run", "empty", "empty", "empty", "logged"}) || s.Weeks[5].Y != 64 || s.Weeks[0].H != 70 || s.Weeks[2].Y != 97 {
-		t.Errorf("weeks %v, %+v", classes, s.Weeks[:6])
-	}
-	// 2025's months start in weeks 0 (Dec 30), 5 (Feb 1 is a Saturday) ...
-	if len(s.Months) != 12 || s.Months[0].Week != 0 || s.Months[1].Week != 4 || s.Months[11].Week != 48 || s.Months[0].Letter != "J" || s.Months[1].X != 27 {
-		t.Errorf("months %+v", s.Months)
+	w := newWrappedWeeks(st, 2025)
+	if w.count != 3 || w.from != 0 || w.to != 1 || !slices.Equal(w.starts, []int{0, 4, 8, 13, 17, 21, 26, 30, 35, 39, 43, 48}) {
+		t.Errorf("weeks %+v", w)
 	}
 	st.From, st.Last = day(t, "2025-12-22"), day(t, "2025-12-29")
-	if s := newWrappedStrip(p, st, 2025, "label"); s.Anchor != "end" || s.LabelX != 318 || s.From != 51 || s.To != 52 {
-		t.Errorf("at the end %+v", s)
-	}
-	st.From, st.Last = day(t, "2025-06-30"), day(t, "2025-07-07")
-	if s := newWrappedStrip(p, st, 2025, "label"); s.Anchor != "middle" || s.LabelX != 162 {
-		t.Errorf("in the middle %+v", s)
-	}
-	if s.Weeks[5].X != 31 || s.Months[1].X != 27 {
-		t.Errorf("x: week %v, month %v", s.Weeks[5].X, s.Months[1].X)
-	}
-	// A label a fifth of the way in, or four fifths, is still in the middle.
-	st = store.Streak{From: day(t, "2025-01-06"), Last: day(t, "2025-01-13"), Logged: make([]bool, 10)}
-	if s := newWrappedStrip(p, st, 2025, "label"); s.Anchor != "middle" || s.LabelX != 12 {
-		t.Errorf("a fifth in %+v", s)
-	}
-	st.From, st.Last = day(t, "2025-02-17"), day(t, "2025-02-24")
-	if s := newWrappedStrip(p, st, 2025, "label"); s.Anchor != "middle" || s.LabelX != 48 {
-		t.Errorf("four fifths in %+v", s)
+	if w := newWrappedWeeks(st, 2025); w.from != 51 || w.to != 52 {
+		t.Errorf("at the end %d to %d", w.from, w.to)
 	}
 	// February starts in the fifth week: four weeks have only January.
 	st.Logged = make([]bool, 4)
-	if s := newWrappedStrip(p, st, 2025, "label"); len(s.Months) != 1 {
-		t.Errorf("four weeks' months %+v", s.Months)
+	if w := newWrappedWeeks(st, 2025); len(w.starts) != 1 {
+		t.Errorf("four weeks' months %v", w.starts)
 	}
 	for d, want := range map[string]string{"2025-01-01": "2024-12-30", "2025-01-05": "2024-12-30", "2025-01-06": "2025-01-06"} {
 		if got := weekOf(day(t, d)); !got.Equal(day(t, want)) {
@@ -413,7 +371,7 @@ func TestWrappedStrip(t *testing.T) {
 		}
 	}
 	// This year's weeks stop at today's.
-	st.Logged = make([]bool, 53)
+	st = store.Streak{Logged: make([]bool, 53)}
 	if got := weeksSoFar(st, 2025, day(t, "2025-01-08")); len(got.Logged) != 2 {
 		t.Errorf("so far: %d weeks", len(got.Logged))
 	}
@@ -443,8 +401,6 @@ func day(t *testing.T, s string) time.Time {
 	return d
 }
 
-// With names hidden, no card names anyone, on the page or in its
-// picture: not the top three, not their photos, not anyone new.
 // A year without a 9 or a 10 says nothing about them.
 func TestWrappedNoTopScores(t *testing.T) {
 	t.Parallel()
@@ -453,34 +409,61 @@ func TestWrappedNoTopScores(t *testing.T) {
 	}
 }
 
-// Two finishes on one day show both covers, and no span between them.
+// Two finishes on one day are both there.
 func TestWrappedBookendsOneDay(t *testing.T) {
 	t.Parallel()
 	f := wrappedYearFacts()
 	f.Bookends.First = store.RecentPass{Pass: store.Pass{ID: 1, EntryID: 4, Finished: "2025-03-06"}, Title: "Film A", Type: "movie"}
 	f.Bookends.Last = store.RecentPass{Pass: store.Pass{ID: 2, EntryID: 5, Finished: "2025-03-06"}, Title: "Film B", Type: "movie"}
-	want := "\n\ncover First · 6 Mar|Film A\ncover Latest · 6 Mar|Film B"
-	if got := cardsFor(t, f, false)["bookends"]; got != want {
+	want := "end First 6 March: Film A\nend Latest 6 March: Film B\ncover Film A\ncover Film B"
+	if got := strings.TrimSpace(cardsFor(t, f, false)["bookends"]); got != want {
 		t.Errorf("bookends = %q, want %q", got, want)
 	}
 }
 
-// A picture leaves out a figure or line its font can't draw, and keeps
-// what it can.
+// A picture writes what its font can draw: a name it can't is "?", and a
+// title its type. The page writes them as they are.
 func TestWrappedUndrawable(t *testing.T) {
 	t.Parallel()
-	p := i18n.For(i18n.Default)
-	for _, c := range []struct{ figure, line, wantFigure, wantLine string }{
-		{"山田 太郎", "3 times together", "", "3 times together"},
-		{"3 times", "with 山田", "3 times", ""},
-	} {
-		sc := storyLayout(p, 2025, wrappedCard{Key: "people", Figure: c.figure, Line: c.line})
-		if sc.Figure != c.wantFigure || sc.Line != c.wantLine {
-			t.Errorf("%q, %q drawn as %q, %q; want %q, %q", c.figure, c.line, sc.Figure, sc.Line, c.wantFigure, c.wantLine)
+	f := wrappedYearFacts()
+	f.Companions[0].Name = "山田 太郎"
+	f.Bookends.First = store.RecentPass{Pass: store.Pass{ID: 1, EntryID: 4, Finished: "2025-03-06"}, Title: "山の音", Type: "movie"}
+	f.Bookends.Last = f.Bookends.First
+	f.Top = []topItems{{Type: "book", Rows: []store.Row{{EntryID: 5, Title: "山", Type: "book"}}}}
+	s := wrappedServer(t)
+	for _, picture := range []bool{false, true} {
+		var got []string
+		for _, c := range s.wrappedCards(i18n.For(i18n.Default), f, picture, false) {
+			switch c.Key {
+			case "people":
+				got = append(got, c.paper.People[0].Name)
+			case "bookends":
+				got = append(got, c.paper.Ends[0].Title)
+			case "best":
+				got = append(got, c.paper.Picks[0].Title)
+			case "end":
+				got = append(got, c.paper.Facts[len(c.paper.Facts)-1].Value)
+			}
+			if picture {
+				for _, x := range s.storyCard(c).Texts {
+					if !storycard.Drawable(x.S) {
+						t.Errorf("%s: the picture writes %q", c.Key, x.S)
+					}
+				}
+			}
+		}
+		want := []string{"山田 太郎,", "山の音", "山", "山田 太郎"}
+		if picture {
+			want = []string{"?,", "Movie", "Book", "?"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("picture %t: %q, want %q", picture, got, want)
 		}
 	}
 }
 
+// With names hidden, no card names anyone, on the page or in its
+// picture: not the top three, not their photos, not anyone new.
 func TestWrappedHidesNames(t *testing.T) {
 	t.Parallel()
 	f := wrappedYearFacts()
@@ -495,40 +478,25 @@ func TestWrappedHidesNames(t *testing.T) {
 	f.Top = []topItems{{Type: "movie", Rows: []store.Row{{EntryID: 9, Title: "Film A", Type: "movie", Score: 9}}}}
 	f.HasTop = true
 	f.Bookends.First = store.RecentPass{Pass: store.Pass{ID: 1, EntryID: 9}, Title: "Film A", Type: "movie"}
-	ids, err := pid.New(make([]byte, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &server{Config: Config{IDs: ids}}
-	p := i18n.For(i18n.Default)
+	s := wrappedServer(t)
 	names := regexp.MustCompile(`\b(Alex|Rivera|Sam|Okafor|Jordan|Lee|Riley|Park)\b|\.jpg`)
 	for _, hide := range []bool{false, true} {
 		var text []string
-		for _, c := range s.wrappedCards(p, f, hide) {
-			text = append(text, c.Title, c.Figure, c.Line, c.Badge)
-			for _, fc := range c.Facts {
-				text = append(text, fc.Value)
-			}
-			for _, d := range c.Details {
-				text = append(text, d.Text)
-			}
+		for _, c := range s.wrappedCards(i18n.For(i18n.Default), f, true, hide) {
+			text = append(text, c.Title, string(c.SVG()), fmt.Sprintf("%+v", c.paper))
+			text = append(text, c.Chart...)
 			for _, cv := range c.Covers {
-				text = append(text, cv.Title, cv.Kicker, cv.Caption, cv.CoverPath)
+				text = append(text, cv.Title, cv.Label, cv.CoverPath)
 			}
 			for _, who := range c.People {
-				text = append(text, who.Name, who.Photo, who.Note)
+				text = append(text, who.Name, who.Photo)
 			}
-			sc := s.storyCard(p, f.Year, c)
-			text = append(text, sc.Kicker, sc.Title, sc.Figure, sc.Line, sc.Footer)
-			text = append(text, sc.Details...)
-			for _, cv := range sc.Covers {
-				text = append(text, cv.Kicker, cv.Caption)
+			sc := s.storyCard(c)
+			for _, x := range sc.Texts {
+				text = append(text, x.S)
 			}
-			for _, fc := range sc.Facts {
-				text = append(text, fc.Value)
-			}
-			for _, who := range sc.People {
-				text = append(text, who.Caption, who.Initial)
+			for _, x := range sc.Pics {
+				text = append(text, x.Initial)
 			}
 		}
 		found := names.FindAllString(strings.Join(text, "\n"), -1)

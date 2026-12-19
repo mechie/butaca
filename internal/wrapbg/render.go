@@ -9,10 +9,11 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
-	"strconv"
 	"strings"
 
 	"golang.org/x/image/vector"
+
+	"github.com/mechie/butaca/internal/storycard"
 )
 
 // The grain: one fixed tile of light and dark specks, laid over the whole
@@ -62,42 +63,73 @@ func colorAttr(c color.NRGBA) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
-// SVG is the art band for the page, its viewBox the band alone, so a box
-// of the band's shape (W by ArtBottom-ArtTop) shows it as the share image
-// does. The card under it takes the ground and the grain (GrainPNG); the
-// SVG draws nothing a screen reader reads.
-func (b Background) SVG() template.HTML {
+// SVG is the art for the page, over the card's ground and grain (its
+// CSS, with GrainPNG): shapes, and the art's own words. The page says
+// those elsewhere to a screen reader.
+func (d Drawing) SVG() template.HTML {
 	var s strings.Builder
-	fmt.Fprintf(&s, `<svg class="wrapbg" viewBox="0 %d %d %d" aria-hidden="true" focusable="false">`, ArtTop, W, ArtBottom-ArtTop)
-	for _, x := range b.shapes {
-		fmt.Fprintf(&s, `<path d="%s" fill="%s"`, x.d.svg(), colorAttr(x.fill))
-		if x.fill.A < 255 {
-			fmt.Fprintf(&s, ` fill-opacity="%s"`, strconv.FormatFloat(math.Round(float64(x.fill.A)/255*1000)/1000, 'f', -1, 64))
+	fmt.Fprintf(&s, `<svg class="wrapbg" viewBox="0 0 %d %d" aria-hidden="true" focusable="false">`, W, H)
+	for i, g := range d.groups {
+		if len(g.at) < 2 {
+			to := pt{}
+			if len(g.at) == 1 {
+				to = g.at[0]
+			}
+			for _, x := range g.shapes {
+				fmt.Fprintf(&s, `<path d="%s" fill="%s"/>`, x.d.by(to).svg(), colorAttr(x.fill))
+			}
+			continue
 		}
-		s.WriteString("/>")
+		id := fmt.Sprintf("%s-g%d", d.key, i)
+		fmt.Fprintf(&s, `<defs><g id="%s">`, id)
+		for _, x := range g.shapes {
+			fmt.Fprintf(&s, `<path d="%s" fill="%s"/>`, x.d.svg(), colorAttr(x.fill))
+		}
+		s.WriteString(`</g></defs>`)
+		for _, q := range g.at {
+			fmt.Fprintf(&s, `<use href="#%s" x="%s" y="%s"/>`, id, num(q.x), num(q.y))
+		}
 	}
-	for _, l := range b.labels {
-		fmt.Fprintf(&s, `<text x="%s" y="%s" font-size="%s" text-anchor="%s" fill="%s"`, num(l.X), num(l.Y), num(l.Size), l.Anchor, colorAttr(b.Text))
-		if l.Bold {
-			s.WriteString(` font-weight="700"`)
+	texts := append([]storycard.Text(nil), d.labels...)
+	for _, b := range d.Words { // their halos only: the page writes them itself
+		for _, t := range b.Lines {
+			if t.Halo.A > 0 {
+				halo := max(storycard.HaloLeast, t.Size*storycard.HaloWidth)
+				svgText(&s, t, fmt.Sprintf(` fill="%[1]s" stroke="%[1]s" stroke-width="%[2]s" stroke-linejoin="round"`, colorAttr(color.NRGBA(t.Halo)), num(2*halo)))
+			}
 		}
-		fmt.Fprintf(&s, `>%s</text>`, template.HTMLEscapeString(l.Text))
+	}
+	for _, t := range texts {
+		svgText(&s, t, fmt.Sprintf(` fill="%s"`, colorAttr(color.NRGBA(t.Color))))
 	}
 	s.WriteString(`</svg>`)
 	return template.HTML(s.String()) // #nosec G203 -- built here from numbers, and escaped words
 }
 
-// artBand is the band the art keeps to, in the share image as on the page.
-var artBand = image.Rect(0, ArtTop, W, ArtBottom)
+func svgText(s *strings.Builder, t storycard.Text, paint string) {
+	anchor := map[storycard.Align]string{storycard.Left: "start", storycard.Center: "middle", storycard.Right: "end"}[t.Align]
+	fmt.Fprintf(s, `<text x="%s" y="%s" font-size="%s" font-weight="%d" text-anchor="%s"`, num(t.X), num(t.Y), num(t.Size), t.Weight, anchor)
+	if t.Track != 0 {
+		fmt.Fprintf(s, ` letter-spacing="%.2f"`, t.Track*t.Size)
+	}
+	fmt.Fprintf(s, `%s>%s</text>`, paint, template.HTMLEscapeString(t.S))
+}
 
-// Image draws the background at the share image's size, 1080×1920: the
-// ground, the art's shapes and the grain; the share image draws the
-// labels with its own font.
-func (b Background) Image() *image.RGBA {
+// Image draws the art at the share image's size, 1080×1920: the ground,
+// the shapes and the grain. The share image writes the words over it.
+func (d Drawing) Image() *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, W, H))
-	draw.Draw(img, img.Bounds(), image.NewUniform(b.Ground), image.Point{}, draw.Src)
-	for _, s := range b.shapes {
-		fill(img, s)
+	draw.Draw(img, img.Bounds(), image.NewUniform(d.Ground), image.Point{}, draw.Src)
+	for _, g := range d.groups {
+		at := g.at
+		if len(at) == 0 {
+			at = []pt{{}}
+		}
+		for _, q := range at {
+			for _, s := range g.shapes {
+				fill(img, shape{d: s.d.by(q), fill: s.fill})
+			}
+		}
 	}
 	grain(img)
 	return img
@@ -116,7 +148,7 @@ func fill(img *image.RGBA, s shape) {
 	if math.IsInf(minx, 0) {
 		return
 	}
-	box := image.Rect(int(math.Floor(minx)), int(math.Floor(miny)), int(math.Ceil(maxx))+1, int(math.Ceil(maxy))+1).Intersect(artBand).Intersect(img.Bounds())
+	box := image.Rect(int(math.Floor(minx)), int(math.Floor(miny)), int(math.Ceil(maxx))+1, int(math.Ceil(maxy))+1).Intersect(img.Bounds())
 	if box.Empty() {
 		return
 	}

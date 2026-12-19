@@ -22,12 +22,10 @@ func (p *path) lineTo(x, y float64) { *p = append(*p, seg{'L', []pt{{x, y}}}) }
 func (p *path) cubeTo(a, b, c pt)   { *p = append(*p, seg{'C', []pt{a, b, c}}) }
 func (p *path) close()              { *p = append(*p, seg{'Z', nil}) }
 
-// shape is a path filled with one colour (A below 255 is see-through).
+// shape is a path filled with one opaque colour.
 type shape struct {
 	d    path
 	fill color.NRGBA
-	flat bool // drawn on its own piece of paper: no shadow of its own
-	in   path // d less an edge, for a shape that may need one (cutPaper)
 }
 
 // kappa places a cubic's controls so four of them draw a circle.
@@ -126,10 +124,12 @@ func (p path) rot(c pt, deg float64) path {
 	})
 }
 
-// down is p moved down by dy.
-func (p path) down(dy float64) path {
-	return p.mapPts(func(q pt) pt { return pt{q.x, q.y + dy} })
+// by is p moved by d.
+func (p path) by(d pt) path {
+	return p.mapPts(func(q pt) pt { return pt{q.x + d.x, q.y + d.y} })
 }
+
+func (p path) down(dy float64) path { return p.by(pt{0, dy}) }
 
 func (p path) mapPts(f func(pt) pt) path {
 	out := make(path, len(p))
