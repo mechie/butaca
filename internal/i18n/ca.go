@@ -1171,7 +1171,7 @@ var ca = map[string]string{
 	"wrapped.scores.kinds":           "Puntuacions més altes per a %[1]s (%[2]s), més baixes per a %[3]s (%[4]s)",
 	"wrapped.people.title":           "La teva gent",
 	"wrapped.first":                  "Primer",
-	"wrapped.latest":                 "Últim",
+	"wrapped.last":                   "Últim",
 	"wrapped.fact.titles":            "Títols",
 	"wrapped.fact.hours":             "Hores de visionat",
 	"wrapped.fact.mostly":            "Sobretot",

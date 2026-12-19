@@ -37,9 +37,9 @@ const (
 	Streak   Kind = "streak"   // a bar per week, the streak's the tallest
 	Scores   Kind = "scores"   // a column per score, 1 to 10, a tile per title
 	People   Kind = "people"   // rings per person, one per time together
-	Bookends Kind = "bookends" // the year as a calendar, the first and latest on it
+	Bookends Kind = "bookends" // the year as a calendar, the first and last on it
 	Best     Kind = "best"     // a band per pick in its cover's tint, behind the covers
-	End      Kind = "end"      // the covers in a fan, the year's numbers, its marks
+	End      Kind = "end"      // the covers in a row, the year's numbers, its marks
 )
 
 // TypeCount is how many titles of one type (store types: "movie",
@@ -111,7 +111,7 @@ type Card struct {
 	People  []Person        // People: most often first, up to three
 	Ends    []Finish        // Bookends: one or two
 	Picks   []Pick          // Best: best first, up to six
-	Covers  int             // End: how many covers its fan has, up to five
+	Covers  int             // End: how many covers its row has, up to five
 	Facts   []Fact          // End
 }
 

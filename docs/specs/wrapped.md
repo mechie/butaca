@@ -67,15 +67,17 @@ come first ("12 movies", "12 pel·lícules").
 7. **Your people**: who you shared most with, how often, what you
    shared, the next two and who was new, under rings, one per time
    together, as many as show.
-8. **First and latest**: the two covers with their dates, over a
+8. **First and last**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
 9. **Best of the year**: each type's top title (the ranking's #1, else
    the top score), up to six, each a ticket (the cover, and under it the
    type and two lines of title) on a soft shadow, over a band per pick
-   in its cover's tint, striped once per point.
-10. **That was {year}**: the best covers in a fan and six numbers
-    (titles, hours watched, mostly, busiest month, streak, most with),
-    with links to the year in review and the year in Library.
+   in its cover's tint, striped once per point, together covering the
+   card.
+10. **That was {year}**: the best covers, each whole, in a staggered
+    row, and six numbers (titles, hours watched, mostly, busiest month,
+    streak, most with), with links to the year in review and the year in
+    Library.
 
 ## Sharing
 

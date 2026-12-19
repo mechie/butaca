@@ -172,9 +172,10 @@ func TestWrappedLayout(t *testing.T) {
 						add(x)
 					}
 					for i, p := range c.drawn().Pics {
-						if p.Deg == 0 {
-							boxes = append(boxes, box{fmt.Sprintf("picture %d", i), p.X, p.Y, p.X + p.W, p.Y + p.H})
-						}
+						s, co := math.Sincos(math.Abs(p.Deg) * math.Pi / 180)
+						w, h := p.W*co+p.H*s, p.H*co+p.W*s // turned
+						x, y := p.X+p.W/2, p.Y+p.H/2
+						boxes = append(boxes, box{fmt.Sprintf("picture %d", i), x - w/2, y - h/2, x + w/2, y + h/2})
 					}
 					if !picture {
 						boxes = append(boxes, box{"share", 892, 56, 1024, 188})
