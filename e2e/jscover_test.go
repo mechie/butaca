@@ -111,15 +111,16 @@ func (s *session) watchJSCoverage() {
 	if jsCover == nil {
 		return
 	}
-	updates := chromedp.Events(s.ctx, profiler.PreciseCoverageDeltaUpdate)
-	go func() {
-		for ev, err := range updates {
-			if err != nil {
-				return
-			}
-			s.keepJSCoverage(ev.Result)
+	// Listen, not Events: an update Chrome sends before answering a
+	// take is kept before the take returns, so the test's last take
+	// misses none.
+	if err := chromedp.Listen(s.ctx, func(ev any) {
+		if u, ok := ev.(*profiler.EventPreciseCoverageDeltaUpdate); ok {
+			s.keepJSCoverage(u.Result)
 		}
-	}()
+	}); err != nil {
+		s.t.Logf("js coverage: %v", err)
+	}
 	pauses := chromedp.Events(s.ctx, debugger.Paused)
 	go func() {
 		for ev, err := range pauses {
@@ -476,6 +477,8 @@ var jsCanaries = []jsCanary{
 	// Chrome's updates as if they listed every function once credited it
 	// with nearly all of app.js (a third is right).
 	{file: "app.js", test: "TestTimeZoneFollowsDevice", most: 0.5, why: "TestTimeZoneFollowsDevice only opens the home page"},
+	// ... and a share that low still needs its counts: it reloads here.
+	{file: "app.js", text: "drawn !== tz &&", test: "TestTimeZoneFollowsDevice", ran: true, why: "TestTimeZoneFollowsDevice reloads for the device's zone"},
 	{file: "app.js", text: "navigator.clipboard.writeText(", why: "no test taps a copy button"},
 }
 
