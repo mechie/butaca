@@ -137,6 +137,31 @@ func TestStats(t *testing.T) {
 	if s.count(`#people input[name=names][value=hide]:checked`) != 1 {
 		t.Error("names aren't hidden by default")
 	}
+	// Showing or hiding names redraws the preview, dimmed while the new
+	// picture is on the way.
+	const preview = `#people .story-preview`
+	shows := func(names string) {
+		t.Helper()
+		s.eventually("the preview with names="+names, func(ctx context.Context) bool {
+			ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+				const i = document.querySelector("`+preview+`");
+				return i.complete && i.naturalWidth > 0 && !i.classList.contains("stale") && (new URL(i.currentSrc).searchParams.get("names") || "") === "`+names+`";
+			})()`))
+			return err == nil && ok
+		})
+	}
+	shows("hide")
+	redraw := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg" && r.Header.Get("Sec-Fetch-Dest") == "image"
+	})
+	s.tap(`#people input[name=names]`)
+	if s.count(preview+`.stale`) != 1 {
+		t.Error("the old preview isn't dimmed while the new one is drawn")
+	}
+	redraw()
+	shows("")
+	s.tap(`#people input[name=names]`)
+	shows("hide")
 	// This browser's share menu takes no files, so the picture is saved,
 	// its button busy until it has arrived.
 	dir := t.TempDir()

@@ -165,11 +165,18 @@
     var q = new URLSearchParams(new FormData(form)).toString();
     return form.action + (q ? "?" + q : "");
   };
+  // The open sheet's picture loads at once, dimmed until it's the one
+  // asked for; the others' wait for their sheet.
+  var preview = function (form) {
+    var img = form.querySelector("img");
+    var url = withNames(form);
+    img.loading = form.closest("details").open ? "eager" : "lazy";
+    if (img.src === url) return;
+    img.classList.add("stale");
+    img.src = url;
+  };
   var previews = function () {
-    each(page.querySelectorAll("form[data-share]"), function (form) {
-      var img = form.querySelector("img");
-      if (img) img.src = withNames(form);
-    });
+    each(page.querySelectorAll("form[data-share]"), preview);
   };
   var each = function (list, f) {
     [].forEach.call(list, f);
@@ -180,6 +187,16 @@
       b.checked = kept === "1";
     });
   } catch (e) {}
+  each(page.querySelectorAll("form[data-share] img"), function (img) {
+    var done = function () {
+      img.classList.remove("stale");
+    };
+    img.addEventListener("load", function () {
+      done();
+      if (shareOne && img.closest("details").open) fetchFile(withNames(img.closest("form"))).catch(function () {});
+    });
+    img.addEventListener("error", done);
+  });
   previews();
   boxes.forEach(function (b) {
     b.addEventListener("change", function () {
@@ -189,13 +206,13 @@
       try {
         localStorage.setItem("butaca.wrapped.hideNames", b.checked ? "1" : "0");
       } catch (e) {}
-      files = {};
       previews();
     });
   });
 
-  // Sharing: a picture is fetched when its sheet opens, so the share menu
-  // opens straight from the tap (it needs the tap to be recent).
+  // Sharing: a picture is fetched once its preview shows, so the share
+  // menu opens straight from the tap (it needs the tap to be recent) and
+  // the server draws it once.
   var files = {};
   var name = function (r, url) {
     var m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
@@ -236,8 +253,7 @@
   });
   each(deck.querySelectorAll("details"), function (d) {
     d.addEventListener("toggle", function () {
-      var form = d.open && d.querySelector("form[data-share]");
-      if (form && shareOne) fetchFile(withNames(form)).catch(function () {});
+      preview(d.querySelector("form[data-share]"));
     });
   });
   var save = function (f) {

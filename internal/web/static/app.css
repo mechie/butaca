@@ -1706,6 +1706,7 @@ html:has(.wrapped) { scroll-snap-type: y proximity; }
 .story-share > summary svg.icon { width: 58%; height: auto; }
 .story-share .panel { color: var(--fg); }
 .story-preview { display: block; width: auto; height: min(52dvh, 28rem); max-width: 100%; margin: 0 auto var(--s-4); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-1); }
+.story-preview.stale { opacity: 0.35; }
 .story-share .button.primary { width: 100%; margin-top: var(--s-3); }
 .story-all { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-5); }
 /* Playing: one card over everything, the marks and close above it. */
