@@ -229,12 +229,27 @@ func isCode(l string) bool {
 
 // charCounts paints V8's ranges over the source, inner ranges over the
 // ones holding them: how often each character ran.
-func (sc *script) charCounts(cov *profiler.ScriptCoverage) []int64 {
+//
+// An update Chrome sends after a reset can leave out a function that
+// didn't run since, even inside one that did, whose count would then
+// paint it. But a function that ran is never left out, so each function
+// known from any update (known: their spans) that this one leaves out
+// counts 0 in it.
+func (sc *script) charCounts(cov *profiler.ScriptCoverage, known map[span]bool) []int64 {
 	n := sc.starts[len(sc.starts)-1]
 	counts := make([]int64, n)
 	var ranges []*profiler.CoverageRange
+	listed := map[span]bool{}
 	for _, f := range cov.Functions {
 		ranges = append(ranges, f.Ranges...)
+		if len(f.Ranges) > 0 {
+			listed[spanOf(f)] = true
+		}
+	}
+	for sp := range known {
+		if !listed[sp] {
+			ranges = append(ranges, &profiler.CoverageRange{StartOffset: sp[0], EndOffset: sp[1]})
+		}
 	}
 	slices.SortStableFunc(ranges, func(a, b *profiler.CoverageRange) int {
 		return cmp.Or(cmp.Compare(a.StartOffset, b.StartOffset), cmp.Compare(b.EndOffset, a.EndOffset))
@@ -245,6 +260,13 @@ func (sc *script) charCounts(cov *profiler.ScriptCoverage) []int64 {
 		}
 	}
 	return counts
+}
+
+// span is a function's extent in the source, in UTF-16 offsets.
+type span [2]int64
+
+func spanOf(f *profiler.FunctionCoverage) span {
+	return span{f.Ranges[0].StartOffset, f.Ranges[0].EndOffset}
 }
 
 // lineCounts gives each code line the least count among its characters
@@ -299,6 +321,20 @@ func writeJSCoverage() error {
 		return nil
 	}
 	files := coverFiles{}
+	known := map[string]map[span]bool{} // each script's functions
+	for _, rec := range jsCover.records {
+		for _, cov := range rec.scripts {
+			name := staticScript(cov.URL)
+			if known[name] == nil {
+				known[name] = map[span]bool{}
+			}
+			for _, f := range cov.Functions {
+				if len(f.Ranges) > 0 {
+					known[name][spanOf(f)] = true
+				}
+			}
+		}
+	}
 	var lcov strings.Builder
 	slices.SortFunc(jsCover.records, func(a, b coverRecord) int { return cmp.Compare(a.test, b.test) })
 	for _, rec := range jsCover.records {
@@ -315,7 +351,7 @@ func writeJSCoverage() error {
 			if sum == nil {
 				sum = make([]int64, len(fc.counts))
 			}
-			for i, c := range fc.charCounts(cov) {
+			for i, c := range fc.charCounts(cov, known[name]) {
 				sum[i] += c
 			}
 			perTest[name] = sum
@@ -397,7 +433,106 @@ func writeJSCoverage() error {
 		return err
 	}
 	defer f.Close()
-	return coverPage.Execute(f, page)
+	if err := coverPage.Execute(f, page); err != nil {
+		return err
+	}
+	ran := map[string]bool{}
+	for _, rec := range jsCover.records {
+		ran[rec.test] = true
+	}
+	if problems := checkJSCoverage(files, ran, jsCanaries); len(problems) > 0 {
+		return fmt.Errorf("the report looks wrong (a Chrome update may have changed what recordJSCoverage relies on):\n\t%s", strings.Join(problems, "\n\t"))
+	}
+	return nil
+}
+
+// jsCanary is a line whose coverage the tests settle: a report that gets
+// it wrong is wrong elsewhere too, and Chrome's part in it can change
+// with a new version without anything failing. The line is found by its
+// text, so it may move.
+type jsCanary struct {
+	file, text string
+	test       string // the test that runs it all, or doesn't; "" for all of them
+	ran        bool
+	// With no text: at most this share of the file's lines is the
+	// test's.
+	most float64
+	why  string
+}
+
+var jsCanaries = []jsCanary{
+	// Typed after the page loaded, sent as it leaves: the pause on
+	// navigate keeps it.
+	{file: "people.js", text: "ev.formData.set(", test: "TestPeople", ran: true, why: "TestPeople saves people it typed in"},
+	// The test opens one page, which reloads from its own script: reading
+	// Chrome's updates as if they listed every function once credited it
+	// with nearly all of app.js (a third is right).
+	{file: "app.js", test: "TestTimeZoneFollowsDevice", most: 0.5, why: "TestTimeZoneFollowsDevice only opens the home page"},
+	{file: "app.js", text: "navigator.clipboard.writeText(", why: "no test taps a copy button"},
+}
+
+// checkJSCoverage says which canaries the report gets wrong. One whose
+// test didn't run (go test -run) is skipped.
+func checkJSCoverage(files coverFiles, ran map[string]bool, canaries []jsCanary) []string {
+	var problems []string
+	for _, c := range canaries {
+		if c.test != "" && !ran[c.test] {
+			continue
+		}
+		fc := files[c.file]
+		if fc == nil {
+			problems = append(problems, fmt.Sprintf("%s: not in the report", c.file))
+			continue
+		}
+		if c.text == "" {
+			code, its := 0, 0
+			for i := range fc.lines {
+				if fc.code[i] {
+					code++
+					if slices.Contains(fc.tests[i], c.test) {
+						its++
+					}
+				}
+			}
+			if share := float64(its) / float64(max(code, 1)); share > c.most {
+				problems = append(problems, fmt.Sprintf("%s: %s ran %.0f%% of it, want at most %.0f%%, as %s", c.file, c.test, 100*share, 100*c.most, c.why))
+			}
+			continue
+		}
+		line := -1
+		for i, l := range fc.lines {
+			if strings.Contains(l, c.text) {
+				if line >= 0 {
+					line = -2
+					break
+				}
+				line = i
+			}
+		}
+		if line < 0 {
+			problems = append(problems, fmt.Sprintf("%s: no one line holds %q (update jsCanaries)", c.file, c.text))
+			continue
+		}
+		var got bool
+		if c.test == "" {
+			_, most := fc.lineCounts(fc.counts)
+			got = most[line] > 0
+		} else {
+			got = slices.Contains(fc.tests[line], c.test)
+		}
+		if got != c.ran {
+			who := c.test
+			if who == "" {
+				who = "a test"
+			}
+			verb := "ran"
+			if !c.ran {
+				verb = "didn't run"
+			}
+			problems = append(problems, fmt.Sprintf("%s:%d (%q): want %s %s it, as %s", c.file, line+1, c.text, who, verb, c.why))
+		}
+	}
+	return problems
 }
 
 func pct(a, b int) float64 {

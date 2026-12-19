@@ -131,6 +131,12 @@ first, and what runs between a tap and going Back is missed. It takes
 about twice as long as the plain run. The service worker and `site/`
 aren't measured.
 
+The report rests on how Chrome sends coverage, which a new Chrome can
+change without anything failing, so the run checks a few lines whose
+coverage the tests settle (`jsCanaries`) and fails when the report gets
+one wrong. After a Chrome bump, that's the sign to look at
+`recordJSCoverage`; a canary whose text moved names itself.
+
 ## The demo library
 
 `internal/demo` seeds an invented library that exercises every feature
