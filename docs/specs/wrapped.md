@@ -38,7 +38,7 @@ come first ("12 movies", "12 pel·lícules").
 
 1. **Your year**: the total, "titles logged" (or "so far this year"),
    and the change from the year before as a badge, under a mark per
-   title, by type.
+   title (past 3,000, one for several), by type.
 2. **The mix**: the leading type across the card, "12 of your 40
    titles", and a row per type, a tile per title, with its count.
 3. **Time**: hours watched when known, under a tally mark per hour, then
@@ -72,8 +72,8 @@ a card leaves as a picture, the way people send these.
 - **Each card is a JPEG**, 1080×1920, drawn by the server
   (`/stats/{year}/wrapped/{card}.jpg`) as the page shows the card, with
   "Wrapped {year}" and "butaca" in the corner the page has its share
-  button in. It looks the same from every phone and needs no canvas code. Covers and people's photos come from the local
-  cache. JPEG, not PNG: photos, covers and drawn backgrounds are a
+  button in. It looks the same from every phone and needs no canvas
+  code. Covers and people's photos come from the local cache. JPEG, not PNG: photos, covers and drawn backgrounds are a
   fraction of the size.
 - **"Share this card"** on each card opens a sheet with the image's
   preview. With the Web Share API and file sharing, "Share image" hands

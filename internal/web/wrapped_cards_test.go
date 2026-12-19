@@ -19,6 +19,7 @@ import (
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storycard"
+	"github.com/mechie/butaca/internal/wrapbg"
 )
 
 // cardsFor lays out f's cards by key, with every line of each as text.
@@ -445,7 +446,8 @@ func TestWrappedUndrawable(t *testing.T) {
 				got = append(got, c.paper.Facts[len(c.paper.Facts)-1].Value)
 			}
 			if picture {
-				for _, x := range s.storyCard(c).Texts {
+				sc, _ := s.storyCard(c)
+				for _, x := range sc.Texts {
 					if !storycard.Drawable(x.S) {
 						t.Errorf("%s: the picture writes %q", c.Key, x.S)
 					}
@@ -491,7 +493,7 @@ func TestWrappedHidesNames(t *testing.T) {
 			for _, who := range c.People {
 				text = append(text, who.Name, who.Photo)
 			}
-			sc := s.storyCard(c)
+			sc, _ := s.storyCard(c)
 			for _, x := range sc.Texts {
 				text = append(text, x.S)
 			}
@@ -541,5 +543,18 @@ func TestCoverImage(t *testing.T) {
 	}
 	if got := (&server{}).coverImage(cover); got != nil {
 		t.Errorf("no cover store: %v", got.Bounds())
+	}
+
+	for file, want := range map[string]bool{cover: true, "": true, junk: false} {
+		for _, round := range []bool{true, false} {
+			c := wrappedCard{
+				Covers: []wrappedCover{{Type: "movie", CoverPath: file}},
+				People: []wrappedPerson{{ID: 1, Name: "Alex", Photo: file}},
+				drawn:  wrapbg.Drawing{Pics: []wrapbg.Box{{W: 10, H: 10, Round: round}}},
+			}
+			if sc, whole := s.storyCard(c); whole != want || (sc.Pics[0].Image != nil) != (file == cover) {
+				t.Errorf("%q, round %v: whole = %v, want %v", file, round, whole, want)
+			}
+		}
 	}
 }

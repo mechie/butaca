@@ -707,24 +707,30 @@ var typeColors = map[string]color.RGBA{
 }
 
 // storyCard is a card as its picture: the drawing, its words, and
-// covers and photos read from the cover store.
-func (s *server) storyCard(c wrappedCard) storycard.Card {
-	sc := storycard.Card{Background: c.drawn.Image(), Texts: c.drawn.Texts(), Tags: c.drawn.Tags}
+// covers and photos read from the cover store; whole unless one couldn't
+// be read.
+func (s *server) storyCard(c wrappedCard) (sc storycard.Card, whole bool) {
+	whole = true
+	sc = storycard.Card{Background: c.drawn.Image(), Texts: c.drawn.Texts(), Tags: c.drawn.Tags}
 	for i, b := range c.drawn.Pics {
+		var file string
 		pic := storycard.Pic{X: b.X, Y: b.Y, W: b.W, H: b.H, Deg: b.Deg, Round: b.Round}
 		if b.Round {
 			who := c.People[i]
-			pic.Image, pic.Fill, pic.Dot = s.coverImage(who.Photo), avatarColors[who.ID%int64(len(avatarColors))], lightText
+			file, pic.Fill, pic.Dot = who.Photo, avatarColors[who.ID%int64(len(avatarColors))], lightText
 			if pic.Initial = firstLetter(who.Name); !storycard.Drawable(pic.Initial) {
 				pic.Initial = "?"
 			}
 		} else {
 			cv := c.Covers[i]
-			pic.Image, pic.Fill, pic.Dot = s.coverImage(cv.CoverPath), blankCover, typeColors[cv.Type]
+			file, pic.Fill, pic.Dot = cv.CoverPath, blankCover, typeColors[cv.Type]
+		}
+		if pic.Image = s.coverImage(file); pic.Image == nil && file != "" {
+			whole = false
 		}
 		sc.Pics = append(sc.Pics, pic)
 	}
-	return sc
+	return sc, whole
 }
 
 // A picture's blank cover, and what an avatar's initial is written in:

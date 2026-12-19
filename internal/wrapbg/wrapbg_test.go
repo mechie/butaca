@@ -872,7 +872,7 @@ func TestKey(t *testing.T) {
 	k := Key(7, 2026, c, "names")
 	for _, o := range []string{
 		Key(8, 2026, c, "names"), Key(7, 2025, c, "names"), Key(7, 2026, c),
-		Key(7, 2026, c, "nam", "es"), Key(7, 2026, cardOf(Mix), "names"),
+		Key(7, 2026, c, "name", "s"), Key(7, 2026, cardOf(Mix), "names"),
 	} {
 		if o == k {
 			t.Error("two different images share a key")
@@ -891,9 +891,9 @@ func TestCache(t *testing.T) {
 	c := NewCache(10)
 	builds := 0
 	get := func(key string, size int) []byte {
-		data, err := c.Get(key, func() ([]byte, error) {
+		data, err := c.Get(key, func() ([]byte, bool, error) {
 			builds++
-			return bytes.Repeat([]byte(key), size), nil
+			return bytes.Repeat([]byte(key), size), true, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -928,11 +928,15 @@ func TestCache(t *testing.T) {
 		t.Errorf("cache holds %d bytes", c.size)
 	}
 	fail := errors.New("no")
-	if _, err := c.Get("x", func() ([]byte, error) { return nil, fail }); !errors.Is(err, fail) {
+	if _, err := c.Get("x", func() ([]byte, bool, error) { return nil, true, fail }); !errors.Is(err, fail) {
 		t.Errorf("err = %v", err)
 	}
+	data, err := c.Get("x", func() ([]byte, bool, error) { return []byte("part"), false, nil })
+	if string(data) != "part" || err != nil {
+		t.Errorf("a part image: %q, %v", data, err)
+	}
 	if _, ok := c.items["x"]; ok {
-		t.Error("a failed build was kept")
+		t.Error("a failed build or a part image was kept")
 	}
 }
 
@@ -942,7 +946,7 @@ func TestCacheFull(t *testing.T) {
 	c := NewCache(8)
 	builds := 0
 	get := func(key string, size int) {
-		if _, err := c.Get(key, func() ([]byte, error) { builds++; return make([]byte, size), nil }); err != nil {
+		if _, err := c.Get(key, func() ([]byte, bool, error) { builds++; return make([]byte, size), true, nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -179,7 +179,9 @@ func (s *server) wrappedJPEG(f wrappedFacts, c wrappedCard) ([]byte, error) {
 	for _, who := range c.People {
 		shown = append(shown, strconv.FormatInt(who.ID, 10), who.Name, who.Photo)
 	}
-	return wrappedJPEGs.Get(wrapbg.Key(f.User, f.Year, c.paper, shown...), func() ([]byte, error) {
-		return storycard.JPEG(s.storyCard(c))
+	return wrappedJPEGs.Get(wrapbg.Key(f.User, f.Year, c.paper, shown...), func() ([]byte, bool, error) {
+		sc, whole := s.storyCard(c)
+		data, err := storycard.JPEG(sc)
+		return data, whole, err
 	})
 }

@@ -47,9 +47,9 @@ func NewCache(limit int) *Cache {
 	return &Cache{limit: limit, order: list.New(), items: map[string]*list.Element{}}
 }
 
-// Get returns key's image, building and keeping it on a miss. A build
-// that fails is not kept.
-func (c *Cache) Get(key string, build func() ([]byte, error)) ([]byte, error) {
+// Get returns key's image, building it on a miss and keeping it when
+// build says it's whole.
+func (c *Cache) Get(key string, build func() (data []byte, whole bool, err error)) ([]byte, error) {
 	c.mu.Lock()
 	if e, ok := c.items[key]; ok {
 		c.order.MoveToFront(e)
@@ -58,9 +58,12 @@ func (c *Cache) Get(key string, build func() ([]byte, error)) ([]byte, error) {
 		return data, nil
 	}
 	c.mu.Unlock()
-	data, err := build()
+	data, whole, err := build()
 	if err != nil {
 		return nil, err
+	}
+	if !whole {
+		return data, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
