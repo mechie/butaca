@@ -675,7 +675,10 @@ reloads if something was saved since.
 An item's page starts with "‹ <list>", not an X, which reads as
 dismissing an overlay and doesn't say where it goes. app.js remembers the
 last list per tab, so no parameter is threaded through every form;
-without JavaScript the link goes Home.
+without JavaScript the link goes Home. A person or a collection is both:
+it links back to the list it was opened from, and its own entries link
+back to it (`data-back="also"`); without JavaScript it goes to People or
+Collections.
 
 ### People fields are chips (2026-11-27)
 With JavaScript a people field shows chips, but the form still sends the

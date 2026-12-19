@@ -18,6 +18,8 @@
 //                      and Back draws its page again
 //   data-sheet         link whose page's form opens as a sheet here        home, entry, lists
 //   data-back          an item's back link: the last list this tab showed  entry
+//   data-back="also"   … on a page that is a list too: its own items link    person,
+//                      back to it, and it keeps its back link as they do  collection
 //   data-swap="id…"    GET search form that redraws only those regions     rematch, review_item
 //   data-live="id…"    search field: as it's typed (and on Enter) its      list_search, library
 //                      form redraws only those regions
@@ -450,6 +452,17 @@
     var link = document.querySelector("a[data-back]");
     if (link) {
       var from = JSON.parse(sessionStorage.getItem("back") || "null");
+      // A page that is a list too (a person's) is what its items link
+      // back to, so coming back from one finds itself: it keeps the back
+      // link it first had.
+      if (link.dataset.back === "also") {
+        var key = "back " + location.pathname;
+        if (from && from.url.split("#")[0] === location.pathname + location.search) {
+          from = JSON.parse(sessionStorage.getItem(key) || "null");
+        } else if (from) {
+          sessionStorage.setItem(key, JSON.stringify(from));
+        }
+      }
       // Only a path on this site: "//host" would leave it.
       if (from && /^\/(?![\/\\])/.test(from.url)) {
         link.href = from.url;
@@ -690,7 +703,7 @@
   });
   function remember() {
     try {
-      if (document.querySelector("a[data-back]") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
+      if (document.querySelector("a[data-back]:not([data-back=also])") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
       var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
         url: location.pathname + location.search + location.hash,

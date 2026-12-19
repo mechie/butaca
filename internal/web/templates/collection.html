@@ -1,7 +1,7 @@
 {{define "heading"}}{{$c := .Data.Collection}}
 {{if and .Data.Editing (not $c.Shared)}}{{template "named_heading" dict "URL" (printf "/collections/%s" (pid $c.ID)) "Label" $c.Name "Name" (t "action.edit")}}
 {{else}}<div class="heading">
-  <a class="back" href="/collections">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
+  <a class="back" href="/collections" data-back="also">{{icon "back"}}<span>{{t "collections.title"}}</span></a>
   <div class="named">{{with $c.Covers}}{{template "hand" .}}{{end}}
     <div><h1>{{$c.Name}}</h1><p class="meta" data-hook="meta">{{template "collection_meta" $c}}</p></div>
   </div>

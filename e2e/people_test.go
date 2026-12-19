@@ -148,3 +148,25 @@ func TestPeople(t *testing.T) {
 		t.Error("the library's recommender filter doesn't pick Sam's book alone")
 	}
 }
+
+// A person's back link goes to the list the person was opened from, and
+// an entry opened from the person goes back to them: back from it, the
+// person still goes back to that list.
+func TestPersonBackLink(t *testing.T) {
+	s := start(t)
+	id := s.logDone("movie", "Cold Current", 0, "Alex")
+	s.open("/library?type=movie")
+	s.tapToLoad(entryLink(id))
+	s.tapToLoad(`article[id^=pass-] [data-hook=people] a[href^="/people/"]`)
+	alex := s.path()
+	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
+	s.tapToLoad(entryLink(id))
+	s.wantContains(`a[data-back][href="`+alex+`"]`, "Alex")
+	s.tapToLoad(`a[data-back]`)
+	if p := s.path(); p != alex {
+		t.Fatalf("back from the entry to %s, want %s", p, alex)
+	}
+	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
+	s.open(alex)
+	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
+}
