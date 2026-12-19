@@ -1673,6 +1673,8 @@ html:has(.wrapped) { scroll-snap-type: y proximity; }
 .story-score { position: absolute; display: grid; place-items: center; background: #f6f1e9; color: #191c38; font-weight: 800; line-height: 1; }
 /* An accent ring would be lost on the pink ground. */
 .wrapped .story-card :focus-visible:not(.panel *) { outline-color: var(--ink); }
+/* A link over a card's words has no box of its own: each line has the ring. */
+.story-face :is(h2, p) > a:focus-visible > span { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
 .story-card h2:focus { outline: none; }
 .story-links { position: absolute; left: 7.4074cqi; right: 7.4074cqi; bottom: 5.5cqi; display: flex; gap: 1.8519cqi; }
 .story-links a { flex: 1; display: grid; place-items: center; min-height: max(var(--tap), 11.1cqi); padding: 0 2cqi; border-radius: 999px; background: color-mix(in srgb, var(--ground) 45%, #fff); color: var(--ink); font-size: max(0.75rem, 3.7cqi); font-weight: 700; line-height: 1.15; text-align: center; text-decoration: none; }

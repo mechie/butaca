@@ -252,6 +252,13 @@ func TestWrappedWithoutJavaScript(t *testing.T) {
 	})()`); len(same) != 4 || slices.Contains(same, 1) {
 		t.Errorf("grounds the focus ring is the colour of (pink, sky, yellow, mint): %v", same)
 	}
+	// So does it on the words that are links.
+	if bare := s.numbers(`[...document.querySelectorAll(".story-face :is(h2, p) > a")].filter(a => {
+		a.focus({focusVisible: true});
+		return [...a.querySelectorAll("span")].some(l => l.getBoundingClientRect().width === 0 || getComputedStyle(l).outlineStyle === "none");
+	}).map(() => 1)`); len(bare) != 0 || s.count(`.story-face :is(h2, p) > a`) == 0 {
+		t.Errorf("%d links over a card's words don't show the focus", len(bare))
+	}
 	if s.count(`.wrapped.playing`) != 0 || s.count(`.story-card.current`) != 0 {
 		t.Error("the story plays without JavaScript")
 	}
