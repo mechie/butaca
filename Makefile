@@ -170,20 +170,23 @@ chrome:
 # Writes COVER/index.html (open it), COVER/profile.txt and prints each
 # package's share; the tests' output goes to COVER/*.log, shown
 # when they fail. A map of what nothing runs, not a target to chase.
-COVER ?= $(CURDIR)/coverage
+# COVER may be given relative: the tests run in other folders, so it's
+# made absolute.
+COVER ?= coverage
+override COVER := $(abspath $(COVER))
 cover: chrome
-	rm -rf $(COVER) && mkdir -p $(COVER)/unit $(COVER)/e2e
-	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir=$(COVER)/unit > $(COVER)/unit.log 2>&1 || { cat $(COVER)/unit.log; exit 1; }
-	cd e2e && BUTACA_E2E_COVERDIR=$(COVER)/e2e go test -count=1 ./... > $(COVER)/e2e.log 2>&1 || { cat $(COVER)/e2e.log; exit 1; }
-	go tool covdata textfmt -i=$(COVER)/unit,$(COVER)/e2e -o $(COVER)/profile.txt
-	go tool cover -html=$(COVER)/profile.txt -o $(COVER)/index.html
-	@awk -f e2e/coverpkgs.awk $(COVER)/profile.txt | sort -n
-	@go tool cover -func=$(COVER)/profile.txt | tail -1
+	rm -rf "$(COVER)" && mkdir -p "$(COVER)/unit" "$(COVER)/e2e"
+	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
+	cd e2e && BUTACA_E2E_COVERDIR="$(COVER)/e2e" go test -count=1 ./... > "$(COVER)/e2e.log" 2>&1 || { cat "$(COVER)/e2e.log"; exit 1; }
+	go tool covdata textfmt -i="$(COVER)/unit,$(COVER)/e2e" -o "$(COVER)/profile.txt"
+	go tool cover -html="$(COVER)/profile.txt" -o "$(COVER)/index.html"
+	@awk -f e2e/coverpkgs.awk "$(COVER)/profile.txt" | sort -n
+	@go tool cover -func="$(COVER)/profile.txt" | tail -1
 
 # Which lines of the app's scripts the browser tests run: writes
 # COVER/js/index.html (open it), js.lcov (per test) and summary.txt,
 # printed at the end.
-JSCOVER = $(abspath $(COVER))/js
+JSCOVER = $(COVER)/js
 jscover: chrome
 	rm -rf "$(JSCOVER)" && mkdir -p "$(JSCOVER)"
 	cd e2e && BUTACA_E2E_JSCOVER="$(JSCOVER)" go test -count=1 ./... > "$(JSCOVER)/e2e.log" 2>&1 || { cat "$(JSCOVER)/e2e.log"; exit 1; }
