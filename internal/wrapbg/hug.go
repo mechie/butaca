@@ -34,7 +34,7 @@ func newHug(words []storycard.Text, shapes ...path) hug {
 	from := make([]bool, hugW*hugH)
 	for y := range H {
 		for x := range W {
-			if img.Pix[img.PixOffset(x, y)+3] > 127 {
+			if img.Pix[img.PixOffset(x, y)+3] > 127 { //nomutant:conditionals-boundary a hair of a pixel's edge either way
 				from[(y/cell+hugMargin)*hugW+x/cell+hugMargin] = true
 			}
 		}
@@ -43,11 +43,11 @@ func newHug(words []storycard.Text, shapes ...path) hug {
 	// where a disc of hugFill clear of the words can be, and then what
 	// none of them covers
 	for i, d := range far {
-		from[i] = d > hugFill
+		from[i] = d > hugFill //nomutant:conditionals-boundary no steps of a cell add up to exactly that
 	}
 	open := distances(from)
 	for i, d := range open {
-		from[i] = d > hugFill
+		from[i] = d > hugFill //nomutant:conditionals-boundary no steps of a cell add up to exactly that
 	}
 	return hug{distances(from)}
 }
@@ -75,7 +75,7 @@ func distances(from []bool) []float64 {
 		}
 	}
 	near := func(x, y, dx, dy int, step float64) {
-		if nx, ny := x+dx, y+dy; nx >= 0 && nx < hugW && ny >= 0 && ny < hugH {
+		if nx, ny := x+dx, y+dy; nx >= 0 && nx < hugW && ny >= 0 && ny < hugH { //nomutant:conditionals-boundary the outermost cells are margin, off the card
 			i := y*hugW + x
 			d[i] = math.Min(d[i], d[ny*hugW+nx]+step*cell)
 		}
@@ -91,8 +91,8 @@ func distances(from []bool) []float64 {
 			sweep(x, y, 1)
 		}
 	}
-	for y := hugH - 1; y >= 0; y-- {
-		for x := hugW - 1; x >= 0; x-- {
+	for y := hugH - 1; y >= 0; y-- { //nomutant:arithmetic-base,conditionals-boundary past the last cell is nothing to sweep, and the first is margin
+		for x := hugW - 1; x >= 0; x-- { //nomutant:arithmetic-base,conditionals-boundary past the last cell is nothing to sweep, and the first is margin
 			sweep(x, y, -1)
 		}
 	}

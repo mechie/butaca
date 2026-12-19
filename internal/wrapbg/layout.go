@@ -27,17 +27,18 @@ type rect struct{ x0, y0, x1, y1 float64 }
 // most marks a scatter draws; past it, each stands for several titles.
 const mostMarks = 3000
 
-// scatter throws a mark per title over area, by type, in a sunflower
-// spiral about its middle: as big as lets every one of them be on the
-// card, close round its words but clear of them, and of keep.
-func (a *art) scatter(types []TypeCount, area rect, words hug, keep ...rect) {
+// scatter throws a mark per title over the card from top down, by type,
+// in a sunflower spiral about its middle: as big as lets every one of
+// them be on the card, close round its words but clear of them, and of
+// keep.
+func (a *art) scatter(types []TypeCount, top float64, words hug, keep ...rect) {
 	marks := spread(types, mostMarks)
 	shuffle(a.r, marks)
 	if len(marks) == 0 {
 		return
 	}
-	cx, cy := (area.x0+area.x1)/2, (area.y0+area.y1)/2
-	reach := math.Hypot(area.x1-area.x0, area.y1-area.y0) / 2
+	cx, cy := W/2.0, (top+H)/2
+	reach := math.Hypot(W, H-top) / 2 //nomutant:arithmetic-base only how far to look: what's further is off the card
 	golden := math.Pi * (3 - math.Sqrt(5))
 	over := 1.1 // how much of a mark's radius stays on the card: all of it, or most when they're a texture
 	if len(marks) > 40 {
@@ -49,21 +50,21 @@ func (a *art) scatter(types []TypeCount, area rect, words hug, keep ...rect) {
 		r = math.Min(105, step*0.4)
 		at = at[:0]
 	place:
-		for i := 0; len(at) < len(marks); i++ {
+		for i := 0; len(at) < len(marks); i++ { //nomutant:conditionals-boundary a place too many goes unused
 			d := step * math.Sqrt(float64(i)+0.5)
-			if d > reach {
+			if d > reach { //nomutant:conditionals-boundary no place is exactly there
 				break
 			}
 			s, c := math.Sincos(float64(i) * golden)
 			x, y := cx+d*c, cy+d*s
-			if x < area.x0+over*r || x > area.x1-over*r || y < area.y0+over*r || y > area.y1-(over+0.3)*r {
+			if x < over*r || x > W-over*r || y < top+over*r || y > H-(over+0.3)*r { //nomutant:conditionals-boundary no place is exactly there
 				continue
 			}
-			if words.at(x, y) < 1.3*r+12 { // as far as a mark and its shadow reach, and a little
+			if words.at(x, y) < 1.3*r+12 { //nomutant:conditionals-boundary no place is exactly there; as far as a mark and its shadow reach, and a little
 				continue
 			}
 			for _, k := range keep {
-				if x > k.x0-1.1*r && x < k.x1+1.1*r && y > k.y0-1.4*r && y < k.y1+1.1*r {
+				if x > k.x0-1.1*r && x < k.x1+1.1*r && y > k.y0-1.4*r && y < k.y1+1.1*r { //nomutant:conditionals-boundary no place is exactly there
 					continue place
 				}
 			}
@@ -129,7 +130,7 @@ func (a *art) opening(c Card) {
 		a.say("badge", t)
 		shapes = append(shapes, badge)
 	}
-	a.scatter(c.Types, rect{0, 0, W, H}, newHug(words, shapes...))
+	a.scatter(c.Types, 0, newHug(words, shapes...))
 }
 
 // smallest is the least a piece of paper is drawn at by itself: under
@@ -212,7 +213,7 @@ func (a *art) mix(c Card) {
 	}
 	for _, r := range rows {
 		x := r.n * scale
-		if unit >= smallest {
+		if unit >= smallest { //nomutant:conditionals-boundary no row's share is exactly 13
 			x = math.Ceil(r.n/deep) * unit
 			gap := math.Min(10, unit*0.14)
 			t := tile{w: unit - gap, h: unit - gap, r: unit * 0.2, edge: math.Min(edgeWidth, unit*0.08), drop: gap}
@@ -222,7 +223,7 @@ func (a *art) mix(c Card) {
 			for i := range int(r.n) {
 				col, line := float64(i/int(deep)), float64(i%int(deep))
 				q := pt{col*unit - 8, y0 + line*unit} // a little off the card's edge, as cut by it
-				if unit > 60 {                        // few and big enough to see they're laid by hand
+				if unit > 60 {                        //nomutant:conditionals-boundary no row's share is exactly 60; few and big enough to see they're laid by hand
 					t.deg = a.r.between(-3, 3)
 					a.tile(t, q.x, q.y, r.fill)
 					continue
@@ -234,7 +235,7 @@ func (a *art) mix(c Card) {
 			a.tile(tile{w: x + 40, h: thin, r: 14, edge: edgeWidth, drop: 10}, -40, r.top+(r.h-thin)/2, r.fill)
 		}
 		x += 24
-		aside := x+r.gap+wide(r.name.S, r.name.Size, bold) <= right+30
+		aside := x+r.gap+wide(r.name.S, r.name.Size, bold) <= right+30 //nomutant:conditionals-boundary no words are exactly that wide
 		mid := r.top + r.h/2
 		if aside {
 			r.num.X, r.num.Y = x, mid+r.num.Size*0.35
@@ -257,7 +258,7 @@ func TallyScale(n int) int { return max(1, (n+mostStrokes-1)/mostStrokes) }
 // time: tally marks in fives from the top, what they count under them.
 func (a *art) time(c Card) {
 	a.kicker(c.Kicker, false)
-	a.tally((c.Count+TallyScale(c.Count)-1)/TallyScale(c.Count), rect{0, 225, W, 1185})
+	a.tally((c.Count+TallyScale(c.Count)-1)/TallyScale(c.Count), 225, 1185)
 	size := fit(c.Figure, 470, inner, extraBold)
 	a.say("figure", a.text(left-16, math.Min(1590, 1624-storycard.Tail(c.Figure)*size), size, c.Figure, extraBold, start))
 	a.say("line", a.text(left+4, 1680, fit(c.Line, 62, inner-4, bold), c.Line, bold, start))
@@ -275,7 +276,7 @@ func (a *art) time(c Card) {
 func together(facts []string, size, width float64) []string {
 	var out []string
 	for _, f := range facts {
-		if n := len(out); n > 0 && wide(out[n-1]+" · "+f, size, regular) <= width {
+		if n := len(out); n > 0 && wide(out[n-1]+" · "+f, size, regular) <= width { //nomutant:conditionals-boundary no words are exactly that wide
 			out[n-1] += " · " + f
 			continue
 		}
@@ -293,22 +294,23 @@ func (a *art) notes(x, y, lead, size, width float64, most int, lines []string, a
 	a.say("notes", ts...)
 }
 
-func (a *art) tally(n int, in rect) {
-	if n <= 0 {
+// tally draws n marks across the card, between top and bottom.
+func (a *art) tally(n int, top, bottom float64) {
+	if n <= 0 { //nomutant:conditionals-boundary none draws nothing either way
 		return
 	}
 	bundles := (n + 4) / 5
 	cols := 1
-	for float64((bundles+cols-1)/cols)*0.8*(in.x1-in.x0)/float64(cols) > in.y1-in.y0 {
+	for float64((bundles+cols-1)/cols)*0.8*W/float64(cols) > bottom-top {
 		cols++
 	}
-	cw := (in.x1 - in.x0) / float64(cols)
+	cw := W / float64(cols)
 	ch := cw * 0.8
 	k := cw / 370
-	y0 := in.y0 + (in.y1-in.y0-ch*float64((bundles+cols-1)/cols))/4
+	y0 := top + (bottom-top-ch*float64((bundles+cols-1)/cols))/4
 	stroke := tile{w: 42 * k, h: ch * 0.84, r: 21 * k, edge: math.Min(edgeWidth, 8*k), drop: 12 * k}
 	cross := tile{w: 330 * k, h: 42 * k, r: 21 * k, edge: stroke.edge, drop: 12 * k}
-	if stroke.w < 10 { // too fine for a shadow
+	if stroke.w < 10 { //nomutant:conditionals-boundary no number of columns makes it exactly 10; too fine for a shadow
 		stroke.drop, cross.drop = 0, 0
 	}
 	// A bundle of m marks, drawn by hand in one of a few ways.
@@ -358,7 +360,7 @@ func (a *art) tally(n int, in rect) {
 // column stacks a tile per fill from the card's foot, unit apart; when
 // they'd be too small to see, a solid piece per run of one colour.
 func (a *art) column(x, w, unit float64, fills []color.NRGBA) (at []pt) {
-	if unit >= smallest {
+	if unit >= smallest { //nomutant:conditionals-boundary 13 doesn't divide the room
 		for k := range fills {
 			at = append(at, pt{x, H - unit*float64(k+1)})
 		}
@@ -420,7 +422,7 @@ func (a *art) months(c Card) {
 				marks = append(marks, typeIndex(t.Type))
 			}
 		}
-		if room/float64(max(most, 1)) >= smallest {
+		if room/float64(max(most, 1)) >= smallest { //nomutant:conditionals-boundary 13 doesn't divide the room
 			shuffle(a.r, marks)
 		}
 		var s []color.NRGBA
@@ -517,7 +519,7 @@ func (a *art) streak(c Card) {
 	ts = nil
 	for _, n := range c.Notes {
 		for _, l := range storycard.Wrap(n, regular, 42, room, 3) {
-			if y += 54; y < H-some-30 {
+			if y += 54; y < H-some-30 { //nomutant:conditionals-boundary no line is exactly there
 				ts = append(ts, a.text(x, y, 42, l, regular, start))
 			}
 		}
@@ -705,7 +707,7 @@ func (a *art) best(c Card) {
 		cw, per, y0, step = 372, 2, 400, 752
 	}
 	gap := 0.0
-	if per > 1 {
+	if per > 1 { //nomutant:conditionals-boundary one alone has nothing to be apart from
 		gap = math.Min(60, (inner-float64(per)*cw)/float64(per-1))
 	}
 	x0 := (W - float64(per)*cw - float64(per-1)*gap) / 2
@@ -775,8 +777,8 @@ func (a *art) end(c Card) {
 		turn := q * 7
 		s, co := math.Sincos(turn * math.Pi / 180)
 		// turned about a point under the fan, as a hand of cards
-		dx, dy := 0.0, 225+lift+w*0.75-900
-		cx, cy := W/2+q*215+dx*co-dy*s, 900+dx*s+dy*co
+		dy := 225 + lift + w*0.75 - 900
+		cx, cy := W/2+q*215-dy*s, 900+dy*co
 		boxes[i] = Box{X: cx - w/2, Y: cy - w*0.75, W: w, H: w * 1.5, Deg: turn}
 	}
 	for _, b := range boxes {
@@ -810,5 +812,5 @@ func (a *art) end(c Card) {
 	if a.page {
 		keep = append(keep, rect{40, 1710, 1040, 1870})
 	}
-	a.scatter(c.Types, rect{0, y, W, H}, hug{}, keep...)
+	a.scatter(c.Types, y, hug{}, keep...)
 }

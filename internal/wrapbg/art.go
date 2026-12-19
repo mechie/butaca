@@ -109,9 +109,7 @@ func (a *art) tiles(t tile, at []pt, fills []color.NRGBA) {
 		return
 	}
 	d, in := t.shape(0, 0)
-	if t.drop > 0 {
-		a.groups = append(a.groups, group{shapes: []shape{{d: d.down(t.drop), fill: a.shade()}}, at: at})
-	}
+	a.groups = append(a.groups, group{shapes: []shape{{d: d.down(t.drop), fill: a.shade()}}, at: at})
 	var order []color.NRGBA
 	by := map[color.NRGBA][]pt{}
 	for i, f := range fills {
@@ -128,7 +126,7 @@ func (a *art) tiles(t tile, at []pt, fills []color.NRGBA) {
 // text is a line of the card's words in its ink.
 func (a *art) text(x, y, size float64, s string, w storycard.Weight, al storycard.Align) storycard.Text {
 	t := storycard.Text{X: x, Y: y, Size: size, S: s, Weight: w, Align: al, Color: rgba(a.p.text)}
-	if size >= 90 {
+	if size >= 90 { //nomutant:conditionals-boundary nothing is asked for at exactly 90
 		t.Track = tight
 	}
 	return t
@@ -144,7 +142,7 @@ func (a *art) say(role string, lines ...storycard.Text) {
 // fit is the size, at most size, that s fits width at.
 func fit(s string, size, width float64, w storycard.Weight) float64 {
 	track := 0.0
-	if size >= 90 {
+	if size >= 90 { //nomutant:conditionals-boundary nothing is asked for at exactly 90
 		track = tight
 	}
 	return storycard.Fit(s, w, size, track, width)
@@ -152,7 +150,7 @@ func fit(s string, size, width float64, w storycard.Weight) float64 {
 
 func wide(s string, size float64, w storycard.Weight) float64 {
 	track := 0.0
-	if size >= 90 {
+	if size >= 90 { //nomutant:conditionals-boundary nothing is asked for at exactly 90
 		track = tight
 	}
 	return storycard.Measure(s, w, size, track)

@@ -145,6 +145,11 @@ func odd() []Card {
 			c.Count, c.Figure, c.Line, c.Notes = n, grouped(n), long+" hours", notes[:n%6]
 		}))
 	}
+	for _, at := range [][2]int{{10, 34}, {22, 32}} { // as wide on either side, and just room enough beside
+		cs = append(cs, with(cardOf(Streak), func(c *Card) {
+			c.Logged, c.From, c.Len, c.Unit = make([]bool, 54), at[0], at[1], long
+		}))
+	}
 	cs = append(cs, with(cardOf(Months), func(c *Card) {
 		c.Head, c.Figure, c.Notes = []string{"September was", "your busiest month"}, "1,208", []string{"July was the quiet one: 3", "and nothing in February, March, April or November"}
 	}))
@@ -172,6 +177,45 @@ func odd() []Card {
 		}),
 		with(cardOf(End), func(c *Card) {
 			c.Facts = []Fact{{"Titles", "1,784"}, {"Hours watched", "2,316"}, {"Mostly", "Board games"}, {"Busiest month", "September"}, {"Streak", "43 weeks"}, {"Most with", long}}
+		}),
+		// at and around the numbers the layouts turn on
+		with(cardOf(Opening), func(c *Card) {
+			c.Badge = strings.Repeat("↑ 12,345 more titles than in 2025, ", 2)
+			c.Types = []TypeCount{{Type: "movie", N: 38, Num: "38", Name: "films"}, {Type: "other", N: 1, Num: "1", Name: "other"}, {Type: "opera", N: 1, Num: "1", Name: "operas"}}
+		}),
+		with(cardOf(Mix), func(c *Card) {
+			c.Kicker = long + " and " + long
+			c.Types = []TypeCount{{Type: "movie", N: 700, Num: "700", Name: "films"}, {Type: "book", N: 300, Num: "300", Name: "books"}, {Type: "game", N: 0, Num: "0", Name: "games"}}
+		}),
+		with(cardOf(Mix), func(c *Card) {
+			c.Types = nil
+			for _, t := range typeOrder[:6] {
+				c.Types = append(c.Types, TypeCount{Type: t, N: 60, Num: "60", Name: "temporades de sèries"})
+			}
+		}),
+		with(cardOf(Mix), func(c *Card) { // two and three deep leave tiles the same size
+			c.Types = []TypeCount{{Type: "movie", N: 4, Num: "4", Name: "films"}, {Type: "book", N: 4, Num: "4", Name: "books"}, {Type: "show", N: 4, Num: "4", Name: "temporades de sèries de la televisió"}}
+		}),
+		with(cardOf(Time), func(c *Card) { // a hair too wide for one line
+			c.Notes = []string{"11,111 pages read in 96 books", "254 hours of audio"}
+		}),
+		with(cardOf(Time), func(c *Card) { c.Count, c.Notes = 430, []string{long + " and " + long} }),
+		with(cardOf(Months), func(c *Card) {
+			for i, n := range []int{45, 20, 5} {
+				c.Months[i] = []TypeCount{{Type: "movie", N: n}, {Type: "show", N: n}}
+			}
+			for i := 3; i < len(c.Months); i++ {
+				c.Months[i] = nil
+			}
+		}),
+		with(cardOf(Scores), func(c *Card) { c.Scores = [10]int{0, 0, 1, 2, 9, 20, 36, 30, 12, 4} }),
+		with(cardOf(People), func(c *Card) { c.People = []Person{{Name: "Riley", Times: "3 times", N: 3}} }),
+		with(cardOf(Bookends), func(c *Card) { c.Ends = nil }),
+		with(cardOf(Best), func(c *Card) {
+			c.Picks = slices.Clone(c.Picks)
+			for i := range c.Picks {
+				c.Picks[i].Score = 10
+			}
 		}),
 	)
 	return cs
@@ -235,6 +279,11 @@ func TestDrawPinned(t *testing.T) {
 		var b strings.Builder
 		for _, c := range cards {
 			d := Draw(7, 2026, c)
+			for _, w := range d.Words {
+				if len(w.Lines) == 0 {
+					t.Errorf("%s: a %s card has an empty %s", name, c.Kind, w.Role)
+				}
+			}
 			fmt.Fprintf(&b, "%s %x\n%s\n", c.Kind, sha256.Sum256([]byte(d.SVG())), places(d))
 		}
 		pin(name+".txt", b.String())
