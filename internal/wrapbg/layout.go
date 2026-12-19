@@ -37,8 +37,8 @@ func (a *art) scatter(types []TypeCount, top float64, words hug, keep ...rect) {
 	if len(marks) == 0 {
 		return
 	}
-	cx, cy := W/2.0, (top+H)/2
-	reach := math.Hypot(W, H-top) / 2 //nomutant:arithmetic-base only how far to look: what's further is off the card
+	cx, cy := W/2.0, (top+a.h)/2
+	reach := math.Hypot(W, a.h-top) / 2 //nomutant:arithmetic-base only how far to look: what's further is off the card
 	golden := math.Pi * (3 - math.Sqrt(5))
 	over := 1.1 // how much of a mark's radius stays on the card: all of it, or most when they're a texture
 	if len(marks) > 40 {
@@ -57,7 +57,7 @@ func (a *art) scatter(types []TypeCount, top float64, words hug, keep ...rect) {
 			}
 			s, c := math.Sincos(float64(i) * golden)
 			x, y := cx+d*c, cy+d*s
-			if x < over*r || x > W-over*r || y < top+over*r || y > H-(over+0.3)*r { //nomutant:conditionals-boundary no place is exactly there
+			if x < over*r || x > W-over*r || y < top+over*r || y > a.h-(over+0.3)*r { //nomutant:conditionals-boundary no place is exactly there
 				continue
 			}
 			if words.at(x, y) < 1.3*r+12 { //nomutant:conditionals-boundary no place is exactly there; as far as a mark and its shadow reach, and a little
@@ -98,7 +98,7 @@ func (a *art) scatter(types []TypeCount, top float64, words hug, keep ...rect) {
 // opening: the headline and the total low on the card, the year's marks
 // over the rest of it.
 func (a *art) opening(c Card) {
-	y := 1300.0
+	y := a.low(1300)
 	var head []storycard.Text
 	for i := len(c.Head) - 1; i >= 0; i-- {
 		size := fit(c.Head[i], 134, inner, extraBold)
@@ -107,11 +107,11 @@ func (a *art) opening(c Card) {
 	}
 	a.say("title", head...)
 	size := fit(c.Figure, 420, inner, extraBold)
-	a.say("figure", a.text(left-12, math.Min(1638, 1672-storycard.Tail(c.Figure)*size), size, c.Figure, extraBold, start))
+	a.say("figure", a.text(left-12, a.low(math.Min(1638, 1672-storycard.Tail(c.Figure)*size)), size, c.Figure, extraBold, start))
 	size = fit(c.Line, 58, inner, bold)
-	a.say("line", a.text(left, 1726, size, c.Line, bold, start))
+	a.say("line", a.text(left, a.low(1726), size, c.Line, bold, start))
 	var words []storycard.Text
-	corner := circle(shareX, shareY, shareR)
+	corner := circle(shareX, a.top(shareY), shareR)
 	if !a.page {
 		b := a.brand(c)
 		words, corner = b.words, circle(b.cx, b.cy, b.size/2)
@@ -123,14 +123,14 @@ func (a *art) opening(c Card) {
 	if c.Badge != "" {
 		size := fit(c.Badge, 42, inner-60, extraBold)
 		w := wide(c.Badge, size, extraBold) + 60
-		badge := pill(left, 1762, w, 76)
+		badge := pill(left, a.low(1762), w, 76)
 		a.flat(badge, cream)
-		t := a.text(left+30, 1815, size, c.Badge, extraBold, start)
+		t := a.text(left+30, a.low(1815), size, c.Badge, extraBold, start)
 		t.Color = rgba(a.p.ground)
 		a.say("badge", t)
 		shapes = append(shapes, badge)
 	}
-	a.scatter(c.Types, 0, newHug(words, shapes...))
+	a.scatter(c.Types, 0, newHug(int(a.h), words, shapes...))
 }
 
 // smallest is the least a piece of paper is drawn at by itself: under
@@ -143,7 +143,7 @@ const smallest = 13.0
 func (a *art) mix(c Card) {
 	a.kicker(c.Kicker, false)
 	size := fit(c.Figure, 296, inner+10, extraBold)
-	y := 190 + size*capH
+	y := a.top(190) + size*capH
 	a.say("figure", a.text(left-8, y, size, c.Figure, extraBold, start))
 	a.say("line", a.text(left, y+100, fit(c.Line, 54, inner, regular), c.Line, regular, start))
 	type row struct {
@@ -162,7 +162,7 @@ func (a *art) mix(c Card) {
 	if len(rows) == 0 {
 		return
 	}
-	const top, bottom = 620.0, 1870.0
+	top, bottom := a.top(620), a.low(1870)
 	rest := (bottom - top - 380) / math.Max(1, float64(len(rows)-2))
 	thin := rest
 	if len(rows) < 5 {
@@ -258,17 +258,17 @@ func TallyScale(n int) int { return max(1, (n+mostStrokes-1)/mostStrokes) }
 // time: tally marks in fives from the top, what they count under them.
 func (a *art) time(c Card) {
 	a.kicker(c.Kicker, false)
-	a.tally((c.Count+TallyScale(c.Count)-1)/TallyScale(c.Count), 225, 1185)
+	a.tally((c.Count+TallyScale(c.Count)-1)/TallyScale(c.Count), a.top(225), a.low(1185))
 	size := fit(c.Figure, 470, inner, extraBold)
-	a.say("figure", a.text(left-16, math.Min(1590, 1624-storycard.Tail(c.Figure)*size), size, c.Figure, extraBold, start))
-	a.say("line", a.text(left+4, 1680, fit(c.Line, 62, inner-4, bold), c.Line, bold, start))
+	a.say("figure", a.text(left-16, a.low(math.Min(1590, 1624-storycard.Tail(c.Figure)*size)), size, c.Figure, extraBold, start))
+	a.say("line", a.text(left+4, a.low(1680), fit(c.Line, 62, inner-4, bold), c.Line, bold, start))
 	notes := together(c.Notes, 42, inner-4)
 	size = 42
 	if len(notes) > 3 {
 		size = 36
 		notes = together(c.Notes, size, inner-4)
 	}
-	a.notes(left+4, 1742, size*1.25, size, inner-4, 4, notes, start)
+	a.notes(left+4, a.low(1742), size*1.25, size, inner-4, 4, notes, start)
 }
 
 // together joins facts with dots into lines no wider than width, none
@@ -362,11 +362,11 @@ func (a *art) tally(n int, top, bottom float64) {
 func (a *art) column(x, w, unit float64, fills []color.NRGBA) (at []pt) {
 	if unit >= smallest { //nomutant:conditionals-boundary 13 doesn't divide the room
 		for k := range fills {
-			at = append(at, pt{x, H - unit*float64(k+1)})
+			at = append(at, pt{x, a.h - unit*float64(k+1)})
 		}
 		return at
 	}
-	y := float64(H)
+	y := a.h
 	for i := 0; i < len(fills); {
 		n := 1
 		for i+n < len(fills) && fills[i+n] == fills[i] {
@@ -414,7 +414,7 @@ func (a *art) months(c Card) {
 		}
 		most = max(most, n)
 	}
-	const room = 1080.0
+	room := 1080 + a.e + a.foot
 	for _, m := range c.Months {
 		var marks []int
 		for _, t := range m {
@@ -433,7 +433,7 @@ func (a *art) months(c Card) {
 	}
 	a.columns(stacks, 90, 78, room, 300)
 	for i, l := range c.Letters {
-		a.letter(float64(i)*90+45, 1883, l)
+		a.letter(float64(i)*90+45, a.low(1883), l)
 	}
 	size := 112.0
 	for _, l := range c.Head {
@@ -441,19 +441,19 @@ func (a *art) months(c Card) {
 	}
 	var head []storycard.Text
 	for i, l := range c.Head {
-		head = append(head, a.text(left, 290+float64(i)*size, size, l, extraBold, start))
+		head = append(head, a.text(left, a.top(290)+float64(i)*size, size, l, extraBold, start))
 	}
 	a.say("line", head...)
 	fig := fit(c.Figure, 270, inner*0.7, extraBold)
 	x := left - 8 + wide(c.Figure, fig, extraBold) + 24
-	a.say("figure", a.text(left-8, 640, fig, c.Figure, extraBold, start), a.text(x, 640, fit(c.Unit, 62, right-x, bold), c.Unit, bold, start))
+	a.say("figure", a.text(left-8, a.top(640), fig, c.Figure, extraBold, start), a.text(x, a.top(640), fit(c.Unit, 62, right-x, bold), c.Unit, bold, start))
 	var ts []storycard.Text
 	for i, n := range c.Notes[:min(len(c.Notes), 2)] {
 		size := fit(n, 50, inner, bold)
 		if len(c.Notes) > 1 {
 			size = fit(n, 44, inner, bold)
 		}
-		ts = append(ts, a.text(left, 712+float64(i)*56, size, n, bold, start))
+		ts = append(ts, a.text(left, a.top(712)+float64(i)*56, size, n, bold, start))
 	}
 	a.say("notes", ts...)
 }
@@ -478,7 +478,11 @@ func (a *art) streak(c Card) {
 	if !beside {
 		tall, some = 1010, 620
 	}
-	const none = 130.0
+	none := 130.0
+	// the streak up to its words, the rest as tall over the foot
+	tall += a.e + a.foot
+	some += a.foot
+	none += a.foot
 	quiet := tone(a.p.ground, -0.08, a.p.text)
 	w := step - 1.5
 	bar := func(h float64) tile { return tile{w: w, h: h + 20, r: 6, edge: 4} }
@@ -486,19 +490,19 @@ func (a *art) streak(c Card) {
 		bx := float64(i)*step + 0.75
 		switch {
 		case i >= c.From && i < c.From+c.Len:
-			a.piece(bar(tall), bx, H-tall, marked)
+			a.piece(bar(tall), bx, a.h-tall, marked)
 		case c.Logged[i]:
-			a.piece(bar(some), bx, H-some, paper)
+			a.piece(bar(some), bx, a.h-some, paper)
 		default:
-			a.flat(rrect(bx+w*0.15, H-none, w*0.7, none+20, 6), quiet)
+			a.flat(rrect(bx+w*0.15, a.h-none, w*0.7, none+20, 6), quiet)
 		}
 	}
 	for m, l := range c.Letters {
-		a.letter(float64(m)*90+45, 1883, l)
+		a.letter(float64(m)*90+45, a.low(1883), l)
 	}
 	if !beside {
 		size := fit(c.Figure, 430, 560, extraBold)
-		y := 200 + size*capH
+		y := a.top(200) + size*capH
 		ux := left - 14 + wide(c.Figure, size, extraBold) + 30
 		a.say("figure", a.text(left-14, y, size, c.Figure, extraBold, start), a.text(ux, y, fit(c.Unit, 140, right-ux, extraBold), c.Unit, extraBold, start))
 		a.say("line", a.text(left, y+90, fit(c.Line, 50, inner, bold), c.Line, bold, start))
@@ -506,7 +510,7 @@ func (a *art) streak(c Card) {
 		return
 	}
 	size, unit := fit(c.Figure, 560, room, extraBold), fit(c.Unit, 140, room, extraBold)
-	y := 250 + size*capH
+	y := a.top(250) + size*capH
 	a.say("figure", a.text(x-8, y, size, c.Figure, extraBold, start), a.text(x, y+unit*0.95, unit, c.Unit, extraBold, start))
 	y += unit*0.95 + 20
 	var ts []storycard.Text
@@ -519,7 +523,7 @@ func (a *art) streak(c Card) {
 	ts = nil
 	for _, n := range c.Notes {
 		for _, l := range storycard.Wrap(n, regular, 42, room, 3) {
-			if y += 54; y < H-some-30 { //nomutant:conditionals-boundary no line is exactly there
+			if y += 54; y < a.h-some-30 { //nomutant:conditionals-boundary no line is exactly there
 				ts = append(ts, a.text(x, y, 42, l, regular, start))
 			}
 		}
@@ -541,6 +545,7 @@ func (a *art) scores(c Card) {
 	if len(c.Notes) > 1 {
 		room = 860
 	}
+	room += a.e + a.foot
 	var stacks [][]color.NRGBA
 	for i, n := range c.Scores {
 		fill := scoreFill(i)
@@ -552,11 +557,11 @@ func (a *art) scores(c Card) {
 	}
 	a.columns(stacks, 108, 96, room, 330)
 	for i := range c.Scores {
-		a.letter(float64(i)*108+54, 1883, strconv.Itoa(i+1))
+		a.letter(float64(i)*108+54, a.low(1883), strconv.Itoa(i+1))
 	}
 	size := fit(c.Figure, 580, 900, extraBold)
-	a.say("figure", a.text(W/2, 200+size*capH, size, c.Figure, extraBold, middle))
-	a.say("line", a.text(W/2, 756, fit(c.Line, 56, inner, bold), c.Line, bold, middle))
+	a.say("figure", a.text(W/2, a.top(200)+size*capH, size, c.Figure, extraBold, middle))
+	a.say("line", a.text(W/2, a.top(756), fit(c.Line, 56, inner, bold), c.Line, bold, middle))
 	var ts []string
 	for i, n := range c.Notes {
 		most := 1
@@ -565,7 +570,7 @@ func (a *art) scores(c Card) {
 		}
 		ts = append(ts, storycard.Wrap(n, regular, 44, inner, most)...)
 	}
-	a.notes(W/2, 826, 56, 44, inner, 3, ts, middle)
+	a.notes(W/2, a.top(826), 56, 44, inner, 3, ts, middle)
 }
 
 // scoreFill is the tiles' colour for a score of i+1: from white paper for
@@ -593,20 +598,22 @@ func (a *art) people(c Card) {
 		places[0].x, places[0].y, places[0].r = 640, 700, 440
 	}
 	cols := a.others()
+	// the rings grow into the room left over, the rest stands on the foot
+	grow := 1 + a.e/1500
 	for i, p := range c.People[:min(len(c.People), 3)] {
-		a.rings(places[i].x, places[i].y, places[i].r, p.N, cols[i])
+		a.rings(places[i].x, a.mid(places[i].y), places[i].r*grow, p.N, cols[i])
 	}
-	const cx, cy = 220.0, 1090.0
+	cx, cy := 220.0, a.low(1090)
 	a.flat(circle(cx, cy, 150), ink)
 	a.flat(circle(cx, cy, 138), paper)
 	a.pics = append(a.pics, Box{X: cx - 132, Y: cy - 132, W: 264, H: 264, Round: true})
 	var head []storycard.Text
 	for i, l := range []string{c.People[0].Name, c.People[0].Times} {
 		l = storycard.Cut(l, extraBold, 92, inner)
-		head = append(head, a.text(left, 1366+float64(i)*120, fit(l, 122, inner, extraBold), l, extraBold, start))
+		head = append(head, a.text(left, a.low(1366)+float64(i)*120, fit(l, 122, inner, extraBold), l, extraBold, start))
 	}
 	a.say("figure", head...)
-	y := 1564.0
+	y := a.low(1564)
 	if c.Line != "" {
 		a.say("line", a.text(left, y, fit(c.Line, 50, inner, regular), storycard.Cut(c.Line, regular, 42, inner), regular, start))
 		y += 92
@@ -620,7 +627,7 @@ func (a *art) people(c Card) {
 		y += 112
 	}
 	if len(c.Notes) > 0 {
-		a.say("notes", a.text(left, math.Min(y+24, 1876), fit(c.Notes[0], 50, inner, extraBold), c.Notes[0], extraBold, start))
+		a.say("notes", a.text(left, math.Min(y+24, a.low(1876)), fit(c.Notes[0], 50, inner, extraBold), c.Notes[0], extraBold, start))
 	}
 }
 
@@ -647,17 +654,17 @@ func (a *art) rings(x, y, r float64, n int, cols [2]color.NRGBA) {
 // it, over a calendar of the year with the days between them navy.
 func (a *art) bookends(c Card) {
 	a.kicker(c.Kicker, false)
-	const top = 1580.0
-	a.flat(rrect(0, top, W, H-top, 0), tone(a.p.ground, -0.06, a.p.text))
+	top := a.low(1580)
+	a.flat(rrect(0, top, W, a.h-top, 0), tone(a.p.ground, -0.06, a.p.text))
 	var xs []float64
 	for _, e := range c.Ends {
 		xs = append(xs, math.Min(math.Max(e.At, 0), 1)*W)
 	}
 	if n := len(xs); n > 0 {
-		a.flat(rrect(xs[0], top, math.Max(10, xs[n-1]-xs[0]), H-top, 0), marked)
+		a.flat(rrect(xs[0], top, math.Max(10, xs[n-1]-xs[0]), a.h-top, 0), marked)
 	}
 	for k := range 13 {
-		a.flat(rrect(float64(k)*90-2, top, 4, H-top, 0), a.p.ground)
+		a.flat(rrect(float64(k)*90-2, top, 4, a.h-top, 0), a.p.ground)
 	}
 	for _, x := range xs {
 		x = math.Min(math.Max(x, 30), W-30)
@@ -665,7 +672,7 @@ func (a *art) bookends(c Card) {
 		a.flat(circle(x, top, 21), paper)
 	}
 	for k, l := range c.Letters {
-		a.letter(float64(k)*90+45, 1785, l)
+		a.letter(float64(k)*90+45, a.low(1785), l)
 	}
 	width := 430.0
 	say := func(i int, e Finish, x, y float64, al storycard.Align) {
@@ -680,18 +687,21 @@ func (a *art) bookends(c Card) {
 		a.say(fmt.Sprintf("end%d", i), ts...)
 	}
 	if len(c.Ends) == 1 {
-		a.cover(Box{X: left, Y: 400, W: 460, H: 690})
+		a.cover(Box{X: left, Y: a.mid(400), W: 460, H: 690})
 		width = 400
-		say(0, c.Ends[0], 600, 560, start)
+		say(0, c.Ends[0], 600, a.mid(560), start)
 		return
 	}
+	// the two apart, a third of the room left over between them
 	for i, e := range c.Ends[:min(len(c.Ends), 2)] {
 		if i == 0 {
-			a.cover(Box{X: left, Y: 210, W: 440, H: 660})
-			say(i, e, 566, 268, start)
+			y := a.top(210) + a.e/3
+			a.cover(Box{X: left, Y: y, W: 440, H: 660})
+			say(i, e, 566, y+58, start)
 		} else {
-			a.cover(Box{X: 560, Y: 862, W: 440, H: 660})
-			say(i, e, 514, 956, end)
+			y := a.top(862) + 2*a.e/3
+			a.cover(Box{X: 560, Y: y, W: 440, H: 660})
+			say(i, e, 514, y+94, end)
 		}
 	}
 }
@@ -703,7 +713,7 @@ func (a *art) best(c Card) {
 	a.bands(picks)
 	a.kicker(c.Kicker, true)
 	for _, h := range c.Head {
-		t := a.text(left-4, 320, fit(h, 150, inner, extraBold), h, extraBold, start)
+		t := a.text(left-4, a.mid(320), fit(h, 150, inner, extraBold), h, extraBold, start)
 		t.Halo = rgba(a.p.ground)
 		a.say("line", t)
 	}
@@ -722,7 +732,7 @@ func (a *art) best(c Card) {
 	}
 	x0 := (W - float64(per)*cw - float64(per-1)*gap) / 2
 	for i, p := range picks {
-		x, y := x0+float64(i%per)*(cw+gap), y0+float64(i/per)*step
+		x, y := x0+float64(i%per)*(cw+gap), a.mid(y0)+float64(i/per)*step
 		a.ticket(Box{X: x, Y: y, W: cw, H: cw * 1.5}, p)
 	}
 }
@@ -777,7 +787,7 @@ func (a *art) bands(picks []Pick) {
 	const from, gap, lean = -800.0, 26.0, 800.0
 	unit := math.Min(36, (W-from-gap*float64(len(picks)))/float64(max(sum, 1)))
 	band := func(x, w float64) path {
-		return poly(pt{x, -10}, pt{x + w, -10}, pt{x + w + lean, H + 10}, pt{x + lean, H + 10})
+		return poly(pt{x, -10}, pt{x + w, -10}, pt{x + w + lean, a.h + 10}, pt{x + lean, a.h + 10})
 	}
 	x := from
 	for _, p := range picks {
@@ -815,7 +825,7 @@ func (a *art) end(c Card) {
 		s, co := math.Sincos(turn * math.Pi / 180)
 		// turned about a point under the fan, as a hand of cards
 		dy := 225 + lift + w*0.75 - 900
-		cx, cy := W/2+q*215-dy*s, 900+dy*co
+		cx, cy := W/2+q*215-dy*s, a.mid(900)+dy*co
 		boxes[i] = Box{X: cx - w/2, Y: cy - w*0.75, W: w, H: w * 1.5, Deg: turn}
 	}
 	for _, b := range boxes {
@@ -825,9 +835,9 @@ func (a *art) end(c Card) {
 	for _, l := range c.Head {
 		size = math.Min(size, fit(l, 190, inner, extraBold))
 	}
-	y := 800.0
+	y := a.mid(800)
 	if n == 0 {
-		y = 420
+		y = a.mid(420)
 	}
 	var head []storycard.Text
 	for _, l := range c.Head {
@@ -847,7 +857,7 @@ func (a *art) end(c Card) {
 	y += float64((len(c.Facts)+1)/2)*138 - 20
 	var keep []rect
 	if a.page {
-		keep = append(keep, rect{40, 1710, 1040, 1870})
+		keep = append(keep, rect{40, a.low(1710), 1040, a.low(1870)})
 	}
 	a.scatter(c.Types, y, hug{}, keep...)
 }

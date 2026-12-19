@@ -859,6 +859,14 @@ like one.
   fills, which lose the white paper.
 - **Columns reach the card's foot**, their letters on discs of the ground
   over them. Rejected: a strip along the foot for the letters.
+- **On a phone taller than 9:16 the page's card fills the screen**: laid
+  out at the screen's shape (the "screen" cookie app.js writes, read on
+  the server), the picture's layout with the words that hang from its
+  top under the story's marks and those that stand on its foot over the
+  phone's bar, and the art grown into the room between them. Pictures
+  stay 1080×1920, what stories take. Rejected: the 9:16 card under the
+  marks with a band of page left below it, which looked like the wrong
+  size; and scaling the art, which stretches its shapes.
 - **The brand is on pictures only**, the year's name over the armchair
   and "butaca" at the top right, in one shade of the ground and of one
   width; on the page, where anyone knows the app, that corner has the

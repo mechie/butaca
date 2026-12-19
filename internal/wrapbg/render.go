@@ -77,7 +77,7 @@ func fillAttr(c color.NRGBA) string {
 // those elsewhere to a screen reader.
 func (d Drawing) SVG() template.HTML {
 	var s strings.Builder
-	fmt.Fprintf(&s, `<svg class="wrapbg" viewBox="0 0 %d %d" aria-hidden="true" focusable="false">`, W, H)
+	fmt.Fprintf(&s, `<svg class="wrapbg" viewBox="0 0 %d %d" aria-hidden="true" focusable="false">`, W, d.H)
 	for i, g := range d.groups {
 		if len(g.at) < 2 {
 			to := pt{}

@@ -21,7 +21,10 @@ through in December and share.
   (`scroll-snap`), a column of cards from 60rem.
 - **With JavaScript** the same page plays as a story: one card at a
   time, full screen, progress marks at the top and "6 of 10" for screen
-  readers. Tapping the right two thirds goes on, the left third goes
+  readers. On a phone taller than 9:16 the card is laid out to its
+  screen and fills it, the marks lying over the card's top in its ink
+  (app.js tells the server the screen's size and safe areas, the
+  "screen" cookie); on any other, it keeps 9:16 under the marks. Tapping the right two thirds goes on, the left third goes
   back; swiping sideways does the same, arrow keys too. Swiping down,
   Escape or ✕ closes it onto the scrolling page at that card. Every
   card's covers and photos load as the story opens, not as each card
@@ -99,7 +102,9 @@ a card leaves as a picture, the way people send these.
 ## Looks
 
 Decision "Wrapped cards": each card is cut paper in a composition of its
-own, 9:16, the same on the page as in its picture and in either theme.
+own, 9:16, the same on the page as in its picture and in either theme;
+on a taller phone, the page's is the picture's with the room left over
+between the words at its top and its foot (`wrapbg.Frame`).
 `internal/wrapbg` lays it out and `internal/web/wrapped_bg.go` puts it on
 the page.
 

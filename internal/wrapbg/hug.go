@@ -11,7 +11,10 @@ import (
 // letters' own outline, with their holes and the gaps between them
 // filled in, so that marks follow the words' shape without getting among
 // them.
-type hug struct{ far []float64 }
+type hug struct {
+	far  []float64
+	rows int
+}
 
 // hug works in cells, and on a margin round the card, for the words'
 // outline to be as open towards its edges as elsewhere.
@@ -19,37 +22,38 @@ const (
 	cell      = 4
 	hugMargin = 40                   // cells
 	hugW      = W/cell + 2*hugMargin //nomutant:arithmetic-base more cells than the card has only take longer
-	hugH      = H/cell + 2*hugMargin //nomutant:arithmetic-base more cells than the card has only take longer
 	// hugFill is the radius of the disc that has to fit in a gap for it
 	// to be open.
 	hugFill = 74.0
 )
 
-// newHug measures from words, and from shapes drawn under or beside them.
-func newHug(words []storycard.Text, shapes ...path) hug {
-	img := storycard.Letters(words)
+// newHug measures from words, and from shapes drawn under or beside
+// them, on a card h tall.
+func newHug(h int, words []storycard.Text, shapes ...path) hug {
+	img := storycard.Letters(words, h)
 	for _, s := range shapes {
 		fill(img, shape{d: s, fill: ink})
 	}
+	hugH := h/cell + 2*hugMargin //nomutant:arithmetic-base more cells than the card has only take longer
 	from := make([]bool, hugW*hugH)
-	for y := range H {
+	for y := range h {
 		for x := range W {
 			if img.Pix[img.PixOffset(x, y)+3] > 127 { //nomutant:conditionals-boundary a hair of a pixel's edge either way
 				from[(y/cell+hugMargin)*hugW+x/cell+hugMargin] = true
 			}
 		}
 	}
-	far := distances(from)
+	far := distances(from, hugH)
 	// where a disc of hugFill clear of the words can be, and then what
 	// none of them covers
 	for i, d := range far {
 		from[i] = d > hugFill //nomutant:conditionals-boundary no steps of a cell add up to exactly that
 	}
-	open := distances(from)
+	open := distances(from, hugH)
 	for i, d := range open {
 		from[i] = d > hugFill //nomutant:conditionals-boundary no steps of a cell add up to exactly that
 	}
-	return hug{distances(from)}
+	return hug{distances(from, hugH), hugH}
 }
 
 // at is how far x, y is from the words; with none, far.
@@ -58,7 +62,7 @@ func (h hug) at(x, y float64) float64 {
 		return math.Inf(1)
 	}
 	p := image.Pt(int(x)/cell+hugMargin, int(y)/cell+hugMargin)
-	if !p.In(image.Rect(0, 0, hugW, hugH)) {
+	if !p.In(image.Rect(0, 0, hugW, h.rows)) {
 		return math.Inf(1)
 	}
 	return h.far[p.Y*hugW+p.X]
@@ -67,7 +71,7 @@ func (h hug) at(x, y float64) float64 {
 // distances is how far each cell is from the nearest that from has, in
 // the card's pixels, to within a few percent: in steps to a cell's
 // neighbours, swept down and then up.
-func distances(from []bool) []float64 {
+func distances(from []bool, hugH int) []float64 {
 	d := make([]float64, len(from))
 	for i, f := range from {
 		if !f {

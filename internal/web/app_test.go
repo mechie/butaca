@@ -27,12 +27,13 @@ import (
 
 // client drives the app as one signed-in browser.
 type client struct {
-	t     *testing.T
-	h     http.Handler
-	login string
-	lang  string
-	tz    string     // the tz cookie app.js would set
-	ids   *pid.Codec // the app's, for IDs a test knows by number
+	t      *testing.T
+	h      http.Handler
+	login  string
+	lang   string
+	tz     string     // the tz cookie app.js would set
+	screen string     // and the screen cookie
+	ids    *pid.Codec // the app's, for IDs a test knows by number
 }
 
 const robin = "robin@example.com"
@@ -95,6 +96,9 @@ func (c *client) req(method, path string, form url.Values) *httptest.ResponseRec
 	}
 	if c.tz != "" {
 		r.AddCookie(&http.Cookie{Name: tzCookie, Value: url.QueryEscape(c.tz)})
+	}
+	if c.screen != "" {
+		r.AddCookie(&http.Cookie{Name: screenCookie, Value: c.screen})
 	}
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

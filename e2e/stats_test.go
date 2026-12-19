@@ -3,6 +3,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -238,6 +240,39 @@ func TestWrappedBackToCard(t *testing.T) {
 	s.tapToLoad(back)
 	if s.count(`.wrapped.playing #`+card+`.current`) != 1 {
 		t.Errorf("back from the entry, Wrapped isn't on the %s card (%s)", card, s.path())
+	}
+}
+
+// On a phone taller than a card, Wrapped's card is the whole screen, the
+// marks over its top; on one no taller, it keeps its shape under them.
+func TestWrappedFillsThePhone(t *testing.T) {
+	for _, c := range []struct {
+		h    int64
+		fill bool
+	}{{915, true}, {700, false}} {
+		t.Run(fmt.Sprint(c.h), func(t *testing.T) {
+			s := start(t, withViewport(412, c.h))
+			s.addByHand("movie", "Amber Coast", "done", "")
+			s.setDate("main", "finished", "2025", "3", "4")
+			s.tapToLoad(saveForm)
+			s.open("/stats/2025")
+			s.open("/stats/2025/wrapped")
+			if got := s.count(`.wrapped.fill`) == 1; got != c.fill {
+				t.Errorf("laid out to fill the screen: %v, want %v", got, c.fill)
+			}
+			// the card's top and height, the bar's bottom, the screen's height
+			got := s.numbers(`(() => {
+				const r = document.querySelector('.story-card.current').getBoundingClientRect();
+				const b = document.querySelector('.story-bar').getBoundingClientRect();
+				return [r.top, r.height, b.bottom, innerHeight];
+			})()`)
+			if fills := got[0] == 0 && math.Abs(got[1]-got[3]) <= 1; fills != c.fill {
+				t.Errorf("the card at %vpx, %vpx tall, on a screen %vpx tall: fills it %v, want %v", got[0], got[1], got[3], fills, c.fill)
+			}
+			if !c.fill && got[0] < got[2] {
+				t.Errorf("the card at %vpx, under the marks ending at %vpx", got[0], got[2])
+			}
+		})
 	}
 }
 

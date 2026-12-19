@@ -6,7 +6,7 @@
 
 {{define "content"}}
 {{$d := .Data}}{{$y := $d.Year}}{{$n := len $d.Cards}}
-<div class="wrapped" data-story data-share-label="{{t "wrapped.share_image"}}" data-share-all-label="{{t "wrapped.share_all" $n}}">
+<div class="wrapped{{if $d.Fill}} fill{{end}}" data-story data-share-label="{{t "wrapped.share_image"}}" data-share-all-label="{{t "wrapped.share_all" $n}}">
 <p class="story-play" hidden><button type="button" class="button soft" data-story-play>{{t "wrapped.play"}}</button></p>
 
 <div class="story" data-story-deck>

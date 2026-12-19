@@ -1,7 +1,8 @@
 "use strict";
 // Butaca works without JavaScript. This script installs the service
 // worker, tells the server the device's time zone (the "tz" cookie, so
-// "today" is where the user is), shows that a form is working and sends
+// "today" is where the user is) and the screen's shape (the "screen"
+// cookie, for Wrapped's cards), shows that a form is working and sends
 // it once, floats toasts with their Undo, fades covers in, slides
 // <details> open and shut, and centres scrolling strips on their current
 // tab, with arrows for a mouse; app.css crossfades from page to page.
@@ -87,6 +88,18 @@
     }
   }
   var root = document.documentElement;
+  // The screen's size and its safe areas, so Wrapped's cards can be laid
+  // out to fill it (the "screen" cookie: wrapped_bg.go).
+  try {
+    var cs = getComputedStyle(root);
+    var screen = [innerWidth, innerHeight, parseFloat(cs.getPropertyValue("--safe-top")) || 0,
+      parseFloat(cs.getPropertyValue("--safe-bottom")) || 0].map(Math.round).join("x");
+    var had = document.cookie.match(/(?:^|; )screen=([^;]*)/);
+    if (!had || had[1] !== screen) {
+      document.cookie = "screen=" + screen + "; Path=/; Max-Age=31536000; SameSite=Strict" +
+        (location.protocol === "https:" ? "; Secure" : "");
+    }
+  } catch (e) {}
   // Line icons drawn here; the paths are icons.go's.
   var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
   // The scripts build what they add to a page from elements, never from

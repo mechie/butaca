@@ -520,3 +520,66 @@ func TestMonthNotesQuiet(t *testing.T) {
 		}
 	}
 }
+
+// On a phone taller than a card, the page's cards are laid out as tall
+// as its screen (the screen cookie), the picture still 1080×1920.
+func TestWrappedFillsTheScreen(t *testing.T) {
+	t.Parallel()
+	c := wrappedClient(t)
+	c.screen = "390x844x47x34" // 2337 tall, 285 of it under the marks, 94 under the bar
+	page := c.get("/stats/2026/wrapped")
+	contains(t, "a tall phone", page, `<div class="wrapped fill" data-story`, `<svg class="wrapbg" viewBox="0 0 1080 2337"`)
+	lacks(t, "a tall phone", page, `viewBox="0 0 1080 1920"`)
+	sheet := regexp.MustCompile(`href="(/stats/2026/wrapped\.css\?v=\w+)"`).FindStringSubmatch(page)
+	if sheet == nil {
+		t.Fatal("the page has no stylesheet of its own")
+	}
+	const rule = ".wrapped.fill { --card-h: 2.1639; --share-top: 14.591%; --foot: 8.704cqi; }\n"
+	css := c.req(http.MethodGet, sheet[1], nil).Body.String()
+	if !strings.HasPrefix(css, rule) {
+		t.Errorf("the stylesheet starts %.120q, want %q", css, rule)
+	}
+	if again := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil).Body.String(); again != css {
+		t.Error("a stylesheet no longer kept isn't made again for the same screen")
+	}
+	img, err := jpeg.DecodeConfig(bytes.NewReader(c.req(http.MethodGet, "/stats/2026/wrapped/year.jpg", nil).Body.Bytes()))
+	if err != nil || img.Width != 1080 || img.Height != 1920 {
+		t.Errorf("the picture on a tall phone: %+v, %v", img, err)
+	}
+	// a phone no taller than a card, a desktop and cookies that make no
+	// sense lay the cards out as the picture
+	for _, s := range []string{"375x667x20x0", "1280x800x0x0", "0x844x0x0", "390x844", "390x844x-1x0", "abc"} {
+		c.screen = s
+		page := c.get("/stats/2026/wrapped")
+		contains(t, s, page, `<div class="wrapped" data-story`, `viewBox="0 0 1080 1920"`)
+		if css := c.req(http.MethodGet, "/stats/2026/wrapped.css?v=gone", nil).Body.String(); strings.Contains(css, ".wrapped.fill") {
+			t.Errorf("%s: the stylesheet fills the screen", s)
+		}
+	}
+}
+
+func TestScreenFrame(t *testing.T) {
+	for cookie, want := range map[string]wrapbg.Frame{
+		"":                  {},
+		"390x844x47x34":     {H: 2337, Top: 285, Foot: 94},
+		"1080x2400x0x0":     {H: 2400, Top: 56},
+		"4000x8000x400x400": {H: 2160, Top: 123, Foot: 108},
+		"4001x8000x0x0":     {},
+		"390x8000x0x0":      {H: 22154, Top: 155},
+		"390x8001x0x0":      {},
+		"390x844x401x0":     {},
+		"390x844x0x401":     {},
+		"390x844x0x-1":      {},
+		"-390x844x0x0":      {},
+		"390x0x0x0":         {},
+		"390x844x0":         {},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: screenCookie, Value: cookie})
+		}
+		if got := screenFrame(r); got != want {
+			t.Errorf("%q: %+v, want %+v", cookie, got, want)
+		}
+	}
+}

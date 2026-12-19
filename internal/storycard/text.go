@@ -282,8 +282,8 @@ func drawText(img *image.RGBA, f font.Face, t Text, col color.RGBA, dx, dy float
 
 // Letters is the picture's size with only ts drawn on it, to keep other
 // things off their shapes.
-func Letters(ts []Text) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, Width, Height))
+func Letters(ts []Text, height int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, Width, height))
 	for _, t := range ts {
 		t.Color = color.RGBA{A: 255}
 		text(img, t)

@@ -392,7 +392,13 @@ func TestContrast(t *testing.T) {
 // last, a tile per title by type, month and score, a tally mark per hour,
 // a ring per time together.
 func TestOneShapeEach(t *testing.T) {
-	for name, cards := range map[string][]Card{"busy": busy(""), "sparse": sparse("")} {
+	tall := func(cs []Card) []Card {
+		for i := range cs {
+			cs[i].Frame = Frame{H: 2340, Top: 150, Foot: 90}
+		}
+		return cs
+	}
+	for name, cards := range map[string][]Card{"busy": busy(""), "sparse": sparse(""), "busy, tall": tall(busy("")), "sparse, tall": tall(sparse(""))} {
 		for _, c := range cards {
 			d := Draw(3, 2026, c)
 			switch c.Kind {
@@ -589,7 +595,7 @@ func TestMarksHugWords(t *testing.T) {
 					}
 				}
 			}
-			words := storycard.Letters(d.Texts())
+			words := storycard.Letters(d.Texts(), d.H)
 			for y := range H {
 				for x := range W {
 					if words.RGBAAt(x, y).A == 0 {
@@ -1142,14 +1148,14 @@ func TestFillEdges(t *testing.T) {
 
 func TestHug(t *testing.T) {
 	// a ring: its hole is too small for a disc of hugFill, and so closed
-	h := newHug(nil, ring(540, 960, 120, 60))
+	h := newHug(H, nil, ring(540, 960, 120, 60))
 	for _, c := range []struct{ x, y, want float64 }{{540, 960, 0}, {540, 840, 0}, {540, 740, 100}, {760, 960, 100}, {-4000, 0, math.Inf(1)}} {
 		if got := h.at(c.x, c.y); math.Abs(got-c.want) > 12 && got != c.want {
 			t.Errorf("at %v,%v: %v from it, want %v", c.x, c.y, got, c.want)
 		}
 	}
 	// a hole with room to spare is open
-	if got := newHug(nil, ring(540, 960, 400, 200)).at(540, 960); got < 150 {
+	if got := newHug(H, nil, ring(540, 960, 400, 200)).at(540, 960); got < 150 {
 		t.Errorf("in a wide hole: %v", got)
 	}
 	if got := (hug{}).at(540, 960); !math.IsInf(got, 1) {
@@ -1161,6 +1167,79 @@ func TestScoreFill(t *testing.T) {
 	for i, want := range map[int]color.NRGBA{-1: paper, 0: paper, 4: hex("#a9bfea"), 9: marked, 10: marked, 99: marked} {
 		if got := scoreFill(i); got != want {
 			t.Errorf("scoreFill(%d) = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestFrameFit(t *testing.T) {
+	pic := Frame{H: H}
+	for _, c := range []struct{ in, want Frame }{
+		{Frame{}, pic},
+		{Frame{H: 2340, Top: 150, Foot: 90}, Frame{H: 2340, Top: 150, Foot: 90}},
+		{Frame{H: 2160, Top: 150, Foot: 90}, Frame{H: 2160, Top: 150, Foot: 90}}, // just the picture's room
+		{Frame{H: 2159, Top: 150, Foot: 90}, pic},
+		{Frame{H: 2*H + 1}, pic},
+		{Frame{H: 2 * H}, Frame{H: 2 * H}},
+		{Frame{H: 2340, Top: -1}, pic},
+		{Frame{H: 2340, Foot: -1}, pic},
+	} {
+		if got := c.in.fit(); got != c.want {
+			t.Errorf("%+v.fit() = %+v, want %+v", c.in, got, c.want)
+		}
+	}
+}
+
+// A card as tall as a screen is the picture's layout with the room left
+// over between its words: each line and picture is where the picture
+// has it, moved down past the marks, and by none, a third, half, two
+// thirds or all of what's left over; and the SVG is as tall.
+func TestFrame(t *testing.T) {
+	f := Frame{H: 2340, Top: 150, Foot: 90}
+	e := f.H - f.Top - f.Foot - H
+	moves := []float64{f.Top, f.Top + e/3, f.Top + e/2, f.Top + 2*e/3, f.Top + e}
+	moved := func(what string, from, to float64) {
+		t.Helper()
+		if !slices.ContainsFunc(moves, func(m float64) bool { return math.Abs(to-from-m) < 1e-6 }) {
+			t.Errorf("%s moved %.1f, want one of %v", what, to-from, moves)
+		}
+	}
+	for name, cards := range map[string][]Card{"busy": busy(""), "sparse": sparse("")} {
+		for _, c := range cards {
+			pic := Draw(3, 2026, c)
+			c.Frame = f
+			d := Draw(3, 2026, c)
+			what := name + ": " + string(c.Kind)
+			if d.H != 2340 || d.Top != f.Top || d.Foot != f.Foot || pic.H != H || pic.Top != 0 || pic.Foot != 0 {
+				t.Errorf("%s: %d tall, %v under the marks and %v under the bar; the picture %d, %v, %v", what, d.H, d.Top, d.Foot, pic.H, pic.Top, pic.Foot)
+			}
+			if !strings.Contains(string(d.SVG()), `viewBox="0 0 1080 2340"`) {
+				t.Errorf("%s: the SVG isn't as tall", what)
+			}
+			if len(d.Words) != len(pic.Words) || len(d.Pics) != len(pic.Pics) || len(d.Tags) != len(pic.Tags) {
+				t.Fatalf("%s: %d blocks, %d pictures and %d tags; the picture's %d, %d, %d", what, len(d.Words), len(d.Pics), len(d.Tags), len(pic.Words), len(pic.Pics), len(pic.Tags))
+			}
+			for i, b := range d.Words {
+				for j, l := range b.Lines {
+					p := pic.Words[i].Lines[j]
+					if l.X != p.X || l.S != p.S || l.Size != p.Size {
+						t.Errorf("%s: %q is %+v, the picture's %+v", what, l.S, l, p)
+					}
+					moved(fmt.Sprintf("%s: %q", what, l.S), p.Y, l.Y)
+					if l.Y-l.Size*0.85 < f.Top || l.Y > f.H-f.Foot {
+						t.Errorf("%s: %q at %.0f, under the marks or the bar", what, l.S, l.Y)
+					}
+				}
+			}
+			for i, b := range d.Pics {
+				p := pic.Pics[i]
+				if b.X != p.X || b.W != p.W || b.H != p.H || b.Deg != p.Deg {
+					t.Errorf("%s: picture %d is %+v, the picture's %+v", what, i, b, p)
+				}
+				moved(fmt.Sprintf("%s: picture %d", what, i), p.Y, b.Y)
+			}
+			for i, g := range d.Tags {
+				moved(fmt.Sprintf("%s: tag %d", what, i), pic.Tags[i].Y, g.Y)
+			}
 		}
 	}
 }
