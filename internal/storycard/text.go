@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"sync"
 	"unicode"
@@ -87,9 +88,9 @@ func perEm(s string, w Weight) float64 {
 	const size = 1000
 	f := face(w, size)
 	sum := fixed.Int26_6(0)
-	prev := rune(-1)
+	prev := rune(-1) //nomutant:invert-negatives no letter kerns with rune 1
 	for _, r := range s {
-		if prev >= 0 {
+		if prev >= 0 { //nomutant:conditionals-boundary no text has rune 0
 			sum += f.Kern(prev, r)
 		}
 		if !drawable(r) {
@@ -109,7 +110,7 @@ func Measure(s string, w Weight, size, track float64) float64 {
 
 // Fit is the size s fits width at, at most size.
 func Fit(s string, w Weight, size, track, width float64) float64 {
-	if full := Measure(s, w, size, track); full > width {
+	if full := Measure(s, w, size, track); full > width { //nomutant:conditionals-boundary at width, it is scaled by 1
 		return size * width / full
 	}
 	return size
@@ -121,7 +122,7 @@ func Cut(s string, w Weight, size, width float64) string {
 		return s
 	}
 	r := []rune(s)
-	for n := len(r) - 1; n > 0; n-- {
+	for n := len(r) - 1; n > 0; n-- { //nomutant:conditionals-boundary none of it leaves "…" too
 		if c := strings.TrimRightFunc(string(r[:n]), unicode.IsSpace) + "…"; Measure(c, w, size, 0) <= width {
 			return c
 		}
@@ -186,11 +187,17 @@ func face(w Weight, size float64) font.Face {
 	if err != nil {
 		panic(err)
 	}
-	return &fallbackFace{main: main, fallback: fallback}
+	kern := func(f *opentype.Font) float64 { return size * 64 / float64(f.UnitsPerEm()) }
+	return &fallbackFace{main: main, fallback: fallback, mainKern: kern(fs[0]), fallbackKern: kern(fs[1])}
 }
 
 // fallbackFace draws a rune with main when it has it, else fallback.
-type fallbackFace struct{ main, fallback font.Face }
+type fallbackFace struct {
+	main, fallback font.Face
+	// opentype.Face.Kern gives a font's own units whatever its size;
+	// these make them the size's.
+	mainKern, fallbackKern float64
+}
 
 func (f *fallbackFace) pick(r rune) font.Face {
 	if _, ok := f.main.GlyphAdvance(r); ok {
@@ -214,10 +221,15 @@ func (f *fallbackFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
 }
 
 func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 {
-	if fa := f.pick(a); fa == f.pick(b) {
-		return fa.Kern(a, b)
+	fa := f.pick(a)
+	if fa != f.pick(b) {
+		return 0
 	}
-	return 0
+	k := f.mainKern
+	if fa == f.fallback {
+		k = f.fallbackKern
+	}
+	return fixed.Int26_6(math.Round(float64(fa.Kern(a, b)) * k))
 }
 
 func (f *fallbackFace) Metrics() font.Metrics { return f.main.Metrics() }
@@ -249,12 +261,12 @@ func has(f *opentype.Font, r rune) bool {
 // drawText writes t on img, moved by dx and dy, in col.
 func drawText(img *image.RGBA, f font.Face, t Text, col color.RGBA, dx, dy float64) {
 	x0, _, _, _ := t.Box()
-	dot := fixed.Point26_6{X: fixed.Int26_6((x0 + dx) * 64), Y: fixed.Int26_6((t.Y + dy) * 64)}
+	dot := fixed.Point26_6{X: fixed.Int26_6((x0 + dx) * 64), Y: fixed.Int26_6((t.Y + dy) * 64)} //nomutant:arithmetic-base dx and dy go round a circle, either way
 	track := fixed.Int26_6(t.Track * t.Size * 64)
 	d := font.Drawer{Dst: img, Src: image.NewUniform(col), Face: f, Dot: dot}
-	prev := rune(-1)
+	prev := rune(-1) //nomutant:invert-negatives no letter kerns with rune 1
 	for _, r := range t.S {
-		if prev >= 0 {
+		if prev >= 0 { //nomutant:conditionals-boundary no text has rune 0
 			d.Dot.X += f.Kern(prev, r)
 		}
 		d.DrawString(string(r))

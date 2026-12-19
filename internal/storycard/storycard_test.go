@@ -30,8 +30,10 @@ func TestMeasure(t *testing.T) {
 	if Measure("Movies", Regular, 100, 0) >= one {
 		t.Error("the regular weight is as wide as the bold")
 	}
-	if got, apart := Measure("AV", Bold, 100, 0), Measure("A", Bold, 100, 0)+Measure("V", Bold, 100, 0); got >= apart {
-		t.Errorf("AV isn't kerned: %v, apart %v", got, apart)
+	// Figtree pulls a V 78 thousandths of its size under an A
+	apart := Measure("A", Bold, 100, 0) + Measure("V", Bold, 100, 0)
+	if got := apart - Measure("AV", Bold, 100, 0); math.Abs(got-7.8) > 0.05 {
+		t.Errorf("AV is kerned by %v", got)
 	}
 	// letters neither font has are squares, as Japanese ones are
 	if got := Measure("山田", Bold, 100, 0); got != 200 {
@@ -73,7 +75,7 @@ func TestFitCutWrap(t *testing.T) {
 		t.Errorf("a line that fits was cut: %q", got)
 	}
 	// cut as late as fits, and at a word without its space
-	width := Measure("The Extraordinarily …", Bold, 50, 0)
+	width := Measure("The Extraordinarily…", Bold, 50, 0)
 	if got := Cut(s, Bold, 50, width); got != "The Extraordinarily…" {
 		t.Errorf("cut to %q", got)
 	}
@@ -81,6 +83,9 @@ func TestFitCutWrap(t *testing.T) {
 		t.Errorf("no room: %q", got)
 	}
 	room := Measure("Extraordinarily", Bold, 50, 0)
+	if got := Wrap("Long Voyage", Bold, 50, Measure("Long Voyage", Bold, 50, 0), 2); len(got) != 1 {
+		t.Errorf("a line that just fits broke: %q", got)
+	}
 	if got, want := Wrap(s, Bold, 50, room, 4), []string{"The", "Extraordinarily", "Long Voyage", "Home"}; !slices.Equal(got, want) {
 		t.Errorf("wrapped to %q, want %q", got, want)
 	}
@@ -94,7 +99,7 @@ func TestFitCutWrap(t *testing.T) {
 
 func TestDrawable(t *testing.T) {
 	t.Parallel()
-	for s, want := range map[string]bool{"Pel·lícules": true, "Жук": true, "two\nlines": true, "": true, "山田": false, "Film 山": false} {
+	for s, want := range map[string]bool{"Pel·lícules": true, "Жук": true, "two\nlines": true, "": true, "a\ab": true, "山田": false, "Film 山": false} {
 		if got := Drawable(s); got != want {
 			t.Errorf("Drawable(%q) = %v", s, got)
 		}
@@ -141,6 +146,11 @@ func TestRenderText(t *testing.T) {
 	c.Texts[0].Track = 0.5
 	if far := inked(Render(c)); far.Dx() != near.Dx()+50 {
 		t.Errorf("tracked by 50: %d wide, %d without", far.Dx(), near.Dx())
+	}
+	// kerned as measured
+	c.Texts[0] = Text{X: 40, Y: 900, Size: 250, S: "AVAVA", Weight: Bold, Color: black}
+	if got, want := float64(inked(Render(c)).Dx()), Measure("AVAVA", Bold, 250, 0); math.Abs(got-want) > 10 {
+		t.Errorf("AVAVA is %v wide, measured %v", got, want)
 	}
 }
 
@@ -208,6 +218,25 @@ func TestRenderPics(t *testing.T) {
 	} {
 		if got := img.RGBAAt(p.x, p.y); got != p.want {
 			t.Errorf("%s at %d,%d: %v, want %v", p.what, p.x, p.y, got, p.want)
+		}
+	}
+}
+
+// A turned picture turns clockwise about its middle.
+func TestRenderTurned(t *testing.T) {
+	t.Parallel()
+	c := plain()
+	p := Pic{X: 300, Y: 500, W: 200, H: 300, Deg: 30, Image: halves(400, 600)}
+	c.Pics = []Pic{p}
+	img := Render(c)
+	sin, cos := math.Sincos(math.Pi / 6)
+	for _, q := range []struct {
+		dx, dy float64
+		want   color.RGBA
+	}{{-85, -120, red}, {-85, 120, red}, {85, -120, blue}, {85, 120, blue}, {-110, 0, white}, {110, 0, white}, {0, -160, white}, {0, 160, white}} {
+		x, y := 400+q.dx*cos-q.dy*sin, 650+q.dx*sin+q.dy*cos
+		if got := img.RGBAAt(int(x), int(y)); got != q.want {
+			t.Errorf("%v, %v from the middle: %v, want %v", q.dx, q.dy, got, q.want)
 		}
 	}
 }
