@@ -17,9 +17,9 @@ type hug struct{ far []float64 }
 // outline to be as open towards its edges as elsewhere.
 const (
 	cell      = 4
-	hugMargin = 40 // cells
-	hugW      = W/cell + 2*hugMargin
-	hugH      = H/cell + 2*hugMargin
+	hugMargin = 40                   // cells
+	hugW      = W/cell + 2*hugMargin //nomutant:arithmetic-base more cells than the card has only take longer
+	hugH      = H/cell + 2*hugMargin //nomutant:arithmetic-base more cells than the card has only take longer
 	// hugFill is the radius of the disc that has to fit in a gap for it
 	// to be open.
 	hugFill = 74.0

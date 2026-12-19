@@ -145,7 +145,7 @@ func odd() []Card {
 			c.Count, c.Figure, c.Line, c.Notes = n, grouped(n), long+" hours", notes[:n%6]
 		}))
 	}
-	for _, at := range [][2]int{{10, 34}, {22, 32}} { // as wide on either side, and just room enough beside
+	for _, at := range [][2]int{{10, 34}, {22, 10}, {22, 32}} { // as wide on either side, and just room enough beside
 		cs = append(cs, with(cardOf(Streak), func(c *Card) {
 			c.Logged, c.From, c.Len, c.Unit = make([]bool, 54), at[0], at[1], long
 		}))
@@ -185,7 +185,7 @@ func odd() []Card {
 		}),
 		with(cardOf(Mix), func(c *Card) {
 			c.Kicker = long + " and " + long
-			c.Types = []TypeCount{{Type: "movie", N: 700, Num: "700", Name: "films"}, {Type: "book", N: 300, Num: "300", Name: "books"}, {Type: "game", N: 0, Num: "0", Name: "games"}}
+			c.Types = []TypeCount{{Type: "movie", N: 500, Num: "500", Name: "films"}, {Type: "book", N: 300, Num: "300", Name: "books"}, {Type: "game", N: 0, Num: "0", Name: "games"}}
 		}),
 		with(cardOf(Mix), func(c *Card) {
 			c.Types = nil
