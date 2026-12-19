@@ -171,3 +171,17 @@ func TestOtherScriptsKeepMarks(t *testing.T) {
 		}
 	}
 }
+
+// A spacing mark (Unicode's Mc, with a combining class of its own) can
+// sort between a Latin letter and its accent; the accent still belongs
+// to the letter. The mark itself stays, as a letter's part of the word.
+func TestAccentBehindSpacingMark(t *testing.T) {
+	t.Parallel()
+	const virama = "\U0001134d"
+	if got, want := Fold("0A\u0303"+virama), Fold("0a"+virama); got != want {
+		t.Errorf("Fold with an accent behind a spacing mark = %q, want %q", got, want)
+	}
+	if got := Fold("0a" + virama); got != "0a"+virama {
+		t.Errorf("Fold dropped the spacing mark: %q", got)
+	}
+}

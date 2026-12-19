@@ -148,3 +148,21 @@ func TestBlankTitles(t *testing.T) {
 		t.Errorf("a chain whose root has no title: %v", err)
 	}
 }
+
+func TestSeasonTitleDefault(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in   string
+		want string
+	}{
+		{"Kaigan Arc", "Kaigan Arc"},
+		{"", "Season 3"},
+		{" ", "Season 3"},
+		{" \t\n", "Season 3"},
+		{" Final ", " Final "},
+	} {
+		if got := (CatalogSeason{Number: 3, Title: c.in}).title(); got != c.want {
+			t.Errorf("title of %q = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
