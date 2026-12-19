@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -122,12 +123,9 @@ func Cut(s string, w Weight, size, width float64) string {
 		return s
 	}
 	r := []rune(s)
-	for n := len(r) - 1; n > 0; n-- { //nomutant:conditionals-boundary none of it leaves "…" too
-		if c := strings.TrimRightFunc(string(r[:n]), unicode.IsSpace) + "…"; Measure(c, w, size, 0) <= width {
-			return c
-		}
-	}
-	return "…"
+	cut := func(n int) string { return strings.TrimRightFunc(string(r[:n]), unicode.IsSpace) + "…" }
+	over := sort.Search(len(r), func(n int) bool { return Measure(cut(n), w, size, 0) > width })
+	return cut(max(over-1, 0))
 }
 
 // Wrap breaks s at spaces into at most most lines no wider than width,
@@ -135,9 +133,16 @@ func Cut(s string, w Weight, size, width float64) string {
 func Wrap(s string, w Weight, size, width float64, most int) []string {
 	var out []string
 	for _, word := range strings.Fields(s) {
-		if n := len(out); n > 0 && (n == most || Measure(out[n-1]+" "+word, w, size, 0) <= width) {
-			out[n-1] += " " + word
-			continue
+		if n := len(out); n > 0 {
+			line := out[n-1] + " " + word
+			fits := Measure(line, w, size, 0) <= width
+			if fits || n == most {
+				out[n-1] = line
+				if !fits { // the rest would only be cut
+					break
+				}
+				continue
+			}
 		}
 		out = append(out, word)
 	}
