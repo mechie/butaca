@@ -682,13 +682,18 @@
   }
 
   // remember keeps this page as the one its items link back to, as its
-  // address is now (a search typed, a list grown).
+  // address is now (a search typed, a list grown, a fragment a script
+  // moved, as Wrapped's card: so again as the page is left).
+  addEventListener("pagehide", remember);
+  addEventListener("pageshow", function (ev) {
+    if (ev.persisted) remember();
+  });
   function remember() {
     try {
       if (document.querySelector("a[data-back]") || /^\/(entries|passes|plays|recommendations|activity)\//.test(location.pathname)) return;
       var h1 = document.querySelector("h1");
       sessionStorage.setItem("back", JSON.stringify({
-        url: location.pathname + location.search,
+        url: location.pathname + location.search + location.hash,
         label: (h1 ? h1.textContent : document.title).trim(),
       }));
     } catch (e) {}

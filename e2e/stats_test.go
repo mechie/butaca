@@ -216,6 +216,31 @@ func TestStats(t *testing.T) {
 	}
 }
 
+// Wrapped's covers all load as it starts playing, and an entry opened
+// from a card links back to that card, playing.
+func TestWrappedBackToCard(t *testing.T) {
+	s := start(t)
+	for _, w := range []struct{ title, m, d string }{{"Amber Coast", "3", "4"}, {"Paper Moons", "9", "10"}} {
+		s.addByHand("movie", w.title, "done", "")
+		s.setDate("main", "finished", "2025", w.m, w.d)
+		s.tapToLoad(saveForm)
+	}
+	s.open("/stats/2025/wrapped")
+	if n := s.count(`.story-pic img[loading=lazy]`); n != 0 {
+		t.Errorf("%d covers wait for their card to load", n)
+	}
+	card := s.attr(`.story-card:has(a.story-pic[href^="/entries/"])`, "id")
+	s.open("/stats/2025")
+	s.open("/stats/2025/wrapped#" + card)
+	s.tapToLoad(`#` + card + ` a.story-pic[href^="/entries/"]`)
+	back := `a[data-back][href="/stats/2025/wrapped#` + card + `"]`
+	s.wantText(back, "Wrapped 2025")
+	s.tapToLoad(back)
+	if s.count(`.wrapped.playing #`+card+`.current`) != 1 {
+		t.Errorf("back from the entry, Wrapped isn't on the %s card (%s)", card, s.path())
+	}
+}
+
 // Wrapped without JavaScript: the cards stack on the page, each with its
 // picture's download form, the zip of them all below, and the box that
 // hides names only on the card that shows them.

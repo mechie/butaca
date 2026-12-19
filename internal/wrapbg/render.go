@@ -63,6 +63,15 @@ func colorAttr(c color.NRGBA) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
+// fillAttr paints a shape in c, with its opacity where it has one (a
+// soft shadow's layers).
+func fillAttr(c color.NRGBA) string {
+	if c.A == 255 {
+		return `fill="` + colorAttr(c) + `"`
+	}
+	return fmt.Sprintf(`fill="%s" fill-opacity="%.3f"`, colorAttr(c), float64(c.A)/255)
+}
+
 // SVG is the art for the page, over the card's ground and grain (its
 // CSS, with GrainPNG): shapes, and the art's own words. The page says
 // those elsewhere to a screen reader.
@@ -76,14 +85,14 @@ func (d Drawing) SVG() template.HTML {
 				to = g.at[0]
 			}
 			for _, x := range g.shapes {
-				fmt.Fprintf(&s, `<path d="%s" fill="%s"/>`, x.d.by(to).svg(), colorAttr(x.fill))
+				fmt.Fprintf(&s, `<path d="%s" %s/>`, x.d.by(to).svg(), fillAttr(x.fill))
 			}
 			continue
 		}
 		id := fmt.Sprintf("%s-g%d", d.key, i)
 		fmt.Fprintf(&s, `<defs><g id="%s">`, id)
 		for _, x := range g.shapes {
-			fmt.Fprintf(&s, `<path d="%s" fill="%s"/>`, x.d.svg(), colorAttr(x.fill))
+			fmt.Fprintf(&s, `<path d="%s" %s/>`, x.d.svg(), fillAttr(x.fill))
 		}
 		s.WriteString(`</g></defs>`)
 		for _, q := range g.at {

@@ -419,12 +419,10 @@ func TestOneShapeEach(t *testing.T) {
 					t.Errorf("%s: %d tally marks for %d hours", name, got, c.Count)
 				}
 			case Scores:
-				low, high := 0, c.Scores[8]+c.Scores[9]
-				for _, n := range c.Scores[:8] {
-					low += n
-				}
-				if a, b := drawn(d, paper), drawn(d, marked); a != low || b != high {
-					t.Errorf("%s: scores: %d white and %d navy tiles, want %d and %d", name, a, b, low, high)
+				for i, n := range c.Scores {
+					if got := drawn(d, scoreFill(i)); got != n {
+						t.Errorf("%s: scores: %d tiles for %d %ds", name, got, n, i+1)
+					}
 				}
 			case Streak:
 				others := 0

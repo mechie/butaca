@@ -9,7 +9,8 @@ through in December and share.
 ## Where it lives
 
 - **`/stats/{year}/wrapped`**, for any year with something in it.
-- **Offered from the year in review** ("Your 2026, wrapped") for a past
+- **Offered from the year in review** ("Your 2026, wrapped", at the foot
+  of the year's headline, in Wrapped's navy) for a past
   year, and for this year from December 1. A Home card from December 1
   to January 15 offering the year just ending is left for later.
 
@@ -22,10 +23,12 @@ through in December and share.
   time, full screen, progress marks at the top and "6 of 10" for screen
   readers. Tapping the right two thirds goes on, the left third goes
   back; swiping sideways does the same, arrow keys too. Swiping down,
-  Escape or ✕ closes it onto the scrolling page at that card. No timer:
-  a card stays until it's tapped, so there's time to read it and share
+  Escape or ✕ closes it onto the scrolling page at that card. Every
+  card's covers and photos load as the story opens, not as each card
+  shows. No timer: a card stays until it's tapped, so there's time to read it and share
   it. The URL's fragment (`#people`) follows the card, so Back and a
-  reload land where they were.
+  reload land where they were, and so does an entry's back
+  link (app.js keeps the page with its fragment as it's left).
 - **Motion**: with motion allowed a card's figure fades in as it
   arrives; with reduced motion, cards just swap.
 
@@ -53,15 +56,16 @@ come first ("12 movies", "12 pel·lícules").
    the year (this year's up to this week), the streak's the tallest.
 6. **How you score** (from 3 scores on): the average, how many 9s and
    10s, the type you were kindest to and toughest on (from 3 scored
-   each), over a column per score, the 9s and 10s in navy.
+   each), over a column per score, its tiles from white for a 1 to navy for a 10.
 7. **Your people**: who you shared most with, how often, what you
    shared, the next two and who was new, under rings, one per time
    together, as many as show.
 8. **First and latest**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
 9. **Best of the year**: each type's top title (the ranking's #1, else
-   the top score), up to six, over a band per pick in its cover's tint,
-   striped once per point.
+   the top score), up to six, each a ticket (the cover, and under it the
+   type and two lines of title) on a soft shadow, over a band per pick
+   in its cover's tint, striped once per point.
 10. **That was {year}**: the best covers in a fan and six numbers
     (titles, hours watched, mostly, busiest month, streak, most with),
     with links to the year in review and the year in Library.

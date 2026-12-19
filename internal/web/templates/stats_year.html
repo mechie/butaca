@@ -5,8 +5,8 @@
 
 {{if or $d.Total $d.Games.Plays}}
 {{- $label := tn "stats.headline" $d.Total}}{{if $d.SoFar}}{{$label = tn "stats.year_so_far" $d.Total}}{{end}}
-{{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear "Art" true)}}
-{{if $d.Wrapped}}<p class="wrapped-offer"><a class="button" href="/stats/{{$y}}/wrapped" data-hook="wrapped">{{t "wrapped.offer" $y}}</a></p>{{end}}
+{{- $wrapped := ""}}{{if $d.Wrapped}}{{$wrapped = printf "/stats/%d/wrapped" $y}}{{end}}
+{{template "stat_headline" (dict "N" $d.Total "Label" $label "Change" $d.TotalDelta "Abs" $d.DeltaAbs "Year" $d.ChangeYear "Art" true "Wrapped" $wrapped "WrappedLabel" (t "wrapped.offer" $y))}}
 
 <section id="by-type">
   <div class="section-head">
@@ -160,7 +160,8 @@
 {{/* A big number, what it counts, and how it changed from the year
 before, on a panel. dict: N, Label, Change, Abs (Change without its
 sign), Year (the year before; 0 to leave the change out), Art (draw the
-year's fanned tickets behind it) */}}
+year's fanned tickets behind it), Wrapped (its URL, to offer it at the
+foot, named WrappedLabel; "" for none) */}}
 {{define "stat_headline"}}
 <div class="headline" data-hook="headline">
   {{if .Art}}{{template "art_year_header"}}{{end}}
@@ -171,6 +172,9 @@ year's fanned tickets behind it) */}}
     {{- else if lt .Change 0}}<span aria-hidden="true">↓</span> {{tn "stats.fewer_than" .Abs .Year (int .Abs)}}
     {{- else}}{{t "stats.same_as" .Year}}{{end -}}
   </span>
+  {{- end}}
+  {{- with .Wrapped}}
+  <a class="wrapped-foot" href="{{.}}" data-hook="wrapped"><svg class="bands" viewBox="0 0 200 64" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false"><path class="pink" d="M60 0h32l50 64h-32z"/><path class="sky" d="M104 0h32l50 64h-32z"/><path class="yellow" d="M148 0h32l50 64h-32z"/></svg><span>{{$.WrappedLabel}}</span><span class="play">{{icon "play"}}</span></a>
   {{- end}}
 </div>
 {{end}}

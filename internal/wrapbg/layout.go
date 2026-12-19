@@ -543,10 +543,7 @@ func (a *art) scores(c Card) {
 	}
 	var stacks [][]color.NRGBA
 	for i, n := range c.Scores {
-		fill := paper
-		if i >= 8 {
-			fill = marked
-		}
+		fill := scoreFill(i)
 		s := make([]color.NRGBA, max(n, 0))
 		for k := range s {
 			s[k] = fill
@@ -569,6 +566,19 @@ func (a *art) scores(c Card) {
 		ts = append(ts, storycard.Wrap(n, regular, 44, inner, most)...)
 	}
 	a.notes(W/2, 826, 56, 44, inner, 3, ts, middle)
+}
+
+// scoreFill is the tiles' colour for a score of i+1: from white paper for
+// a 1 to navy for a 10, so the top scores stand out with no step between
+// them. A mix straight from paper to navy greys in the middle, so the
+// ramp goes through blues.
+func scoreFill(i int) color.NRGBA {
+	return scoreRamp[min(max(i, 0), len(scoreRamp)-1)]
+}
+
+var scoreRamp = [...]color.NRGBA{
+	paper, hex("#f3f0f4"), hex("#e2e6f6"), hex("#c9d6f3"), hex("#a9bfea"),
+	hex("#7f9fd9"), hex("#5a7fc2"), hex("#3e5f9f"), hex("#2a3f75"), marked,
 }
 
 // people: rings overhead, one per time together, under the photo and
@@ -713,20 +723,47 @@ func (a *art) best(c Card) {
 	x0 := (W - float64(per)*cw - float64(per-1)*gap) / 2
 	for i, p := range picks {
 		x, y := x0+float64(i%per)*(cw+gap), y0+float64(i/per)*step
-		b := Box{X: x, Y: y, W: cw, H: cw * 1.5}
-		a.cover(b)
-		foot := y + b.H
-		lines := storycard.Wrap(p.Title, bold, 40, cw-12, 2)
-		a.flat(rrect(x-6, foot+14, cw+12, 62+46*float64(len(lines)), 14), a.p.ground)
-		a.labels = append(a.labels, a.text(x+8, foot+54, fit(p.Type, 34, cw-100, regular), p.Type, regular, start))
-		for k, l := range lines {
-			a.labels = append(a.labels, a.text(x+8, foot+102+46*float64(k), 40, l, bold, start))
-		}
-		if p.Score > 0 {
-			t := a.text(x+cw-32, foot-4, 52, strconv.Itoa(p.Score), extraBold, middle)
-			t.Color = rgba(a.p.ground)
-			a.tags = append(a.tags, storycard.Tag{X: x + cw - 82, Y: foot - 62, W: 100, H: 82, R: 24, Fill: rgba(cream), Text: t})
-		}
+		a.ticket(Box{X: x, Y: y, W: cw, H: cw * 1.5}, p)
+	}
+}
+
+// ticketCaption is how tall a pick's caption is under its cover: its type
+// and two lines of title, whatever the title, so a row's tickets match.
+const ticketCaption = 168.0
+
+// ticket is a pick on Best of: its cover and, under it, a caption as wide
+// in the ground's colour, one piece on a soft shadow, the score on the
+// cover's corner.
+func (a *art) ticket(b Box, p Pick) {
+	const r = 16.0
+	x, w, foot := b.X, b.W, b.Y+b.H
+	a.soft(x, b.Y, w, b.H+ticketCaption, r)
+	a.pics = append(a.pics, b)
+	// tucked under the cover, so its round corners show the caption
+	a.flat(rrect(x, foot-r, w, ticketCaption+r, r), a.p.ground)
+	in := w - 28
+	a.labels = append(a.labels, a.text(x+14, foot+46, fit(p.Type, 34, in, regular), p.Type, regular, start))
+	for k, l := range storycard.Wrap(p.Title, bold, 40, in, 2) {
+		a.labels = append(a.labels, a.text(x+14, foot+96+46*float64(k), 40, l, bold, start))
+	}
+	if p.Score > 0 {
+		tx, ty := x+w-100-14, foot-82-14
+		t := a.text(tx+50, ty+58, 52, strconv.Itoa(p.Score), extraBold, middle)
+		t.Color = rgba(a.p.ground)
+		a.tags = append(a.tags, storycard.Tag{X: tx, Y: ty, W: 100, H: 82, R: 24, Fill: rgba(cream), Text: t})
+	}
+}
+
+// soft is a soft shadow under a rounded box: layers of the shade, each
+// wider than the last, a little below it, so it fades out from the box.
+func (a *art) soft(x, y, w, h, r float64) {
+	shade := a.shade()
+	const layers, spread, drop = 6, 5.0, 12.0
+	for k := layers; k >= 1; k-- {
+		c := shade
+		c.A = 30
+		g := float64(k) * spread
+		a.flat(rrect(x-g, y-g+drop, w+2*g, h+2*g, r+g), c)
 	}
 }
 
