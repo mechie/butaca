@@ -349,6 +349,8 @@ type session struct {
 	mu       sync.Mutex
 	problems []string                   // console errors, exceptions, CSP violations, error pages
 	scripts  []*profiler.ScriptCoverage // what the tab ran of the app's scripts (make jscover)
+
+	takeMu sync.Mutex // one coverage take at a time, kept before the next (flushJSCoverage)
 }
 
 // holds are the requests a session's proxy keeps from the app for now.

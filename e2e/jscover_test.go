@@ -146,6 +146,11 @@ func (s *session) flushJSCoverage() {
 	if jsCover == nil || s.c.noJS {
 		return
 	}
+	// A take resets Chrome's counts: the pause's and the test's own must
+	// not interleave, or the last one can return before the counts the
+	// other took are kept.
+	s.takeMu.Lock()
+	defer s.takeMu.Unlock()
 	ctx, cancel := context.WithTimeout(s.ctx, stepTimeout)
 	defer cancel()
 	res, err := chromedp.Call(ctx, profiler.TakePreciseCoverage, cdp.Empty{})

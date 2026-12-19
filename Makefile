@@ -171,9 +171,12 @@ chrome:
 # package's share; the tests' output goes to COVER/*.log, shown
 # when they fail. A map of what nothing runs, not a target to chase.
 # COVER may be given relative: the tests run in other folders, so it's
-# made absolute.
+# made absolute (not with abspath, which splits a path with spaces).
 COVER ?= coverage
-override COVER := $(abspath $(COVER))
+ifeq ($(strip $(COVER)),)
+$(error COVER is empty: cover and jscover would rm -rf the repo)
+endif
+override COVER := $(if $(filter /%,$(firstword $(COVER))),$(COVER),$(CURDIR)/$(COVER))
 cover: chrome
 	rm -rf "$(COVER)" && mkdir -p "$(COVER)/unit" "$(COVER)/e2e"
 	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
