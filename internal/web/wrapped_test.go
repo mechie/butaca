@@ -22,6 +22,7 @@ import (
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/demo"
 	"github.com/mechie/butaca/internal/fuzzy"
+	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/storycard"
 	"github.com/mechie/butaca/internal/wrapbg"
@@ -61,7 +62,7 @@ func TestWrapped(t *testing.T) {
 	for _, key := range []string{"year", "mix", "months", "streak", "people", "scores", "best", "bookends", "end"} {
 		contains(t, key, page, `id="`+key+`"`, `action="/stats/2026/wrapped/`+key+`.jpg"`)
 	}
-	contains(t, "people", page, "Alex Rivera", `class="avatar story-avatar`, `data-i="A"`, "Sam")
+	contains(t, "people", page, "Alex Rivera", `class="avatar story-avatar`, `data-i="A"`, "Sam", `<p class="story-person1"><a href="/people/`)
 	contains(t, "sharing", page, `data-hook="share-image"`, `action="/stats/2026/wrapped.zip"`, `name="names" value="hide" checked`,
 		`/stats/2026/wrapped/people.jpg?names=hide`)
 	contains(t, "the end", page, `href="/stats/2026"`)
@@ -484,5 +485,31 @@ func TestWrappedPageKeepsItsStylesheet(t *testing.T) {
 	}
 	if c.get(url) != before {
 		t.Error("the open page's stylesheet changed with the library")
+	}
+}
+
+// The quiet month is said when it's alone, of the months there have been.
+func TestMonthNotesQuiet(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		totals [12]int
+		weeks  int // logged so far
+		want   []string
+	}{
+		{[12]int{9, 4, 3, 2, 5, 5, 5, 5, 5, 5, 5, 5}, 53, []string{"April was the quiet one: 2"}},
+		{[12]int{9, 4, 3, 2, 2, 5, 5, 5, 5, 5, 5, 5}, 53, nil},
+		{[12]int{9, 4, 3, 2, 5, 5, 5, 5, 5, 5, 5, 2}, 53, nil},
+		{[12]int{9, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5}, 53, nil},
+		{[12]int{9, 4, 0, 2, 0, 5, 5, 5, 5, 5, 5, 5}, 53, []string{"2 months had nothing"}},
+		{[12]int{9, 4, 7}, 10, []string{"February was the quiet one: 4"}},
+		{[12]int{9}, 3, nil},
+		{[12]int{9, 4, 7}, 0, []string{"9 months had nothing"}},
+	} {
+		var f wrappedFacts
+		f.Year, f.Busiest, f.MonthCounts.Totals = 2025, 1, c.totals
+		f.streak.Logged = make([]bool, c.weeks)
+		if got := monthNotes(i18n.For(i18n.Default), f); !slices.Equal(got, c.want) {
+			t.Errorf("%v, %d weeks in: %q, want %q", c.totals, c.weeks, got, c.want)
+		}
 	}
 }

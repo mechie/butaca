@@ -2,6 +2,7 @@ package wrapbg
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -121,25 +122,122 @@ func drawn(d Drawing, fill rgb) int {
 	return n
 }
 
+// odd is cards with words that fit badly, notes by the handful, and data
+// at the edges of how a card is laid out.
+func odd() []Card {
+	long := "Counterrevolutionaries of Llanfairpwllgwyngyll"
+	notes := []string{"1,204 episodes of shows watched", "41,688 pages read in 96 books", "388 hours of audiobooks", "171 board game plays", "64 live events"}
+	with := func(c Card, change func(*Card)) Card {
+		change(&c)
+		return c
+	}
+	var cs []Card
+	types := busy("")[1].Types
+	for _, n := range []int{2, 4, 5} {
+		cs = append(cs, with(cardOf(Mix), func(c *Card) {
+			c.Figure, c.Types = long, slices.Clone(types[:n])
+			c.Types[0].Name, c.Types[1].Name = "temporades de sèries de televisió", "esdeveniments en directe"
+		}))
+	}
+	cs = append(cs, with(cardOf(Opening), func(c *Card) { c.Figure, c.Badge = "41,688", "↑ 12,345 more titles than in 2025, so far" }))
+	for _, n := range []int{0, 1, 3, 4, 5, 23, 2499, 2500, 2501, 9000} {
+		cs = append(cs, with(cardOf(Time), func(c *Card) {
+			c.Count, c.Figure, c.Line, c.Notes = n, grouped(n), long+" hours", notes[:n%6]
+		}))
+	}
+	cs = append(cs, with(cardOf(Months), func(c *Card) {
+		c.Head, c.Figure, c.Notes = []string{"September was", "your busiest month"}, "1,208", []string{"July was the quiet one: 3", "and nothing in February, March, April or November"}
+	}))
+	for _, at := range [][2]int{{0, 3}, {0, 30}, {10, 30}, {20, 33}, {30, 8}, {40, 13}} {
+		cs = append(cs, with(cardOf(Streak), func(c *Card) {
+			c.From, c.Len, c.Line, c.Notes = at[0], at[1], "in a row with something logged, your longest since 2019", []string{"18 May to 19 July", notes[0], notes[1], long, notes[2]}
+		}))
+	}
+	cs = append(cs,
+		with(cardOf(Scores), func(c *Card) {
+			c.Figure, c.Notes = "10.0", []string{"17 got a 9 or a 10, more than in any year before this one", "You were kindest to board games and toughest on documentaries about fog", notes[0]}
+		}),
+		with(cardOf(People), func(c *Card) {
+			c.People = []Person{{Name: long, Times: "1,204 times together", N: 1204}, {Name: long, Times: "2 times", N: 2}, {Name: "Riley", Times: "once", N: 1}, {Name: "Sam", Times: "once", N: 1}}
+			c.Line = long + ", " + long
+		}),
+		with(cardOf(People), func(c *Card) { c.People, c.Line, c.Notes = c.People[:2], "", nil }),
+		with(cardOf(Bookends), func(c *Card) {
+			c.Ends = []Finish{{When: "First", Day: "1", Month: "January", Title: long, At: 0}, {When: "Latest", Day: "31", Month: "December", Title: "A " + long + " in Four Parts, with Maps", At: 1}}
+		}),
+		with(cardOf(Bookends), func(c *Card) { c.Ends = c.Ends[:1] }),
+		with(cardOf(Best), func(c *Card) {
+			c.Picks = slices.Clone(c.Picks[:4])
+			c.Picks[0].Title, c.Picks[1].Type = long+" and "+long, long
+		}),
+		with(cardOf(End), func(c *Card) {
+			c.Facts = []Fact{{"Titles", "1,784"}, {"Hours watched", "2,316"}, {"Mostly", "Board games"}, {"Busiest month", "September"}, {"Streak", "43 weeks"}, {"Most with", long}}
+		}),
+	)
+	return cs
+}
+
+func grouped(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
+}
+
+// places is where a drawing has its words, pictures and tags, a line each.
+func places(d Drawing) string {
+	var b strings.Builder
+	line := func(role string, t storycard.Text) {
+		fmt.Fprintf(&b, "%s %.2f,%.2f %.2f/%d %+.2f %d %q\n", role, t.X, t.Y, t.Size, t.Weight, t.Track, t.Align, t.S)
+	}
+	for _, w := range d.Words {
+		for _, t := range w.Lines {
+			line(w.Role, t)
+		}
+	}
+	for _, t := range d.labels {
+		line("-", t)
+	}
+	for _, p := range d.Pics {
+		fmt.Fprintf(&b, "picture %.2f,%.2f %.2fx%.2f %.2f %v\n", p.X, p.Y, p.W, p.H, p.Deg, p.Round)
+	}
+	for _, t := range d.Tags {
+		fmt.Fprintf(&b, "tag %.2f,%.2f %.2fx%.2f %.2f\n", t.X, t.Y, t.W, t.H, t.R)
+		line("score", t.Text)
+	}
+	return b.String()
+}
+
 // The drawings are pinned: a change to one shows up here as a diff to
 // look at (go test ./internal/wrapbg -update, then look at the cards).
+// The busy year's are whole; the others' art is a sum, under their words.
 func TestDrawPinned(t *testing.T) {
-	for _, c := range busy("Wrapped 2026") {
-		got := []byte(Draw(7, 2026, c).SVG())
-		path := filepath.Join("testdata", string(c.Kind)+".svg")
+	pin := func(name, got string) {
+		path := filepath.Join("testdata", name)
 		if *update {
-			if err := os.WriteFile(path, got, 0o600); err != nil {
+			if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			continue
+			return
 		}
 		want, err := os.ReadFile(path) // #nosec G304 -- a fixed name under testdata
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("%s: drawing changed; if on purpose, run with -update", c.Kind)
+		if got != string(want) {
+			t.Errorf("%s changed; if on purpose, run with -update", name)
 		}
+	}
+	for _, c := range busy("Wrapped 2026") {
+		pin(string(c.Kind)+".svg", string(Draw(7, 2026, c).SVG()))
+	}
+	for name, cards := range map[string][]Card{"busy": busy("Wrapped 2026"), "sparse": sparse("Wrapped 2026"), "dense": dense(""), "odd": odd()} {
+		var b strings.Builder
+		for _, c := range cards {
+			d := Draw(7, 2026, c)
+			fmt.Fprintf(&b, "%s %x\n%s\n", c.Kind, sha256.Sum256([]byte(d.SVG())), places(d))
+		}
+		pin(name+".txt", b.String())
 	}
 }
 

@@ -408,9 +408,7 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 			if i == 0 && !strings.HasSuffix(on.Name, ".") {
 				on.Name += ","
 			}
-			if i > 0 {
-				people.URLs[fmt.Sprintf("person%d", i)] = "/people/" + s.IDs.Encode(c.PersonID)
-			}
+			people.URLs[fmt.Sprintf("person%d", i)] = "/people/" + s.IDs.Encode(c.PersonID)
 			people.paper.People = append(people.paper.People, on)
 		}
 		cards = append(cards, people)
@@ -583,25 +581,24 @@ func monthNotes(p *i18n.Printer, f wrappedFacts) []string {
 	if started := len(newWrappedWeeks(f.streak, f.Year).starts); started > 0 {
 		seen = seen[:started]
 	}
-	none, least, same := 0, 0, 0
-	for i, t := range seen {
-		if t == 0 {
-			none++
-		}
-		switch {
-		case t < seen[least]:
-			least, same = i, 0
-		case t == seen[least] && i != least:
-			same++
-		}
-	}
-	switch {
-	case none > 0:
+	if none := howMany(seen, 0); none > 0 {
 		return []string{p.N("wrapped.months.none", none)}
-	case same == 0 && seen[least] < n:
-		return []string{p.T("wrapped.months.quiet", p.T(fmt.Sprintf("wrapped.month.%d", least+1)), p.Int(seen[least]))}
+	}
+	if low := slices.Min(seen); low < n && howMany(seen, low) == 1 {
+		return []string{p.T("wrapped.months.quiet", p.T(fmt.Sprintf("wrapped.month.%d", slices.Index(seen, low)+1)), p.Int(low))}
 	}
 	return nil
+}
+
+// howMany is how many of ns are n.
+func howMany(ns []int, n int) int {
+	c := 0
+	for _, v := range ns {
+		if v == n {
+			c++
+		}
+	}
+	return c
 }
 
 // wrappedWeeks is a year's weeks, each with something logged or not (cut
