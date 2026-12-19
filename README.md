@@ -39,13 +39,10 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - TMDB\* (movies and shows)
 - **Updating**: providers are polled regularly for new seasons, sequels, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  game activity is synced daily from your Steam library, and an export
-  can be imported into a brand-new library (on this server or another).
-- **Stats**: a review of each year (what you finished by type and by month, the best of it,
-  who you watched with, how you score, time watched, pages read, audiobook time, your longest streak)
-  and of all time, and each year's Wrapped: a story of cards to tap through and share as pictures.
-- **Tidying**: a library health page lists what looks wrong (impossible dates,
-  people or titles entered twice, titles without a cover), each with a link to fix it, or to say it isn't a problem.
+  game activity is synced daily from your Steam library,
+  and supports migrating from one butaca library to a new one.
+- **Stats**: crawls your history for neat insights (hours watched, scoring curve, companions, etc),
+  both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow.
 - **Mobile**: meant primarily for mobile use (desktop fully supported),
   and installable as a [progressive web application (PWA)](https://web.dev/learn/pwa/installation).
 - **Querying**: optionally can run as an [MCP](https://modelcontextprotocol.io) server,
