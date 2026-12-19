@@ -50,7 +50,7 @@ The main variables:
 | `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
 | `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
-`https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
+`https://claude.ai/api/mcp/auth_callback` | | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
 
 Additional variables that are seldom used, or only for testing,
 can be listed using the `butaca help` command.
@@ -178,40 +178,27 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
 Butaca never removes the `replaced-*` folders; delete them once you're
 happy with the restore.
 
-### The health check
+## Container health
 
-The snapshot job and the job queue only log their failures, so the
-image's healthcheck (`butaca healthcheck`, which calls `/healthz`) marks
-the container unhealthy when any of these is true:
+After starting, butaca is considered healthy as long the following conditions are met:
 
-- **database:** the database doesn't answer.
-- **backups:** the newest snapshot is older than
-  `BUTACA_HEALTH_BACKUP_HOURS` (36 by default: one missed night shows the
-  next afternoon; at most 8760), there is none, or the backup folder
-  can't be read. For an hour after Butaca starts this check passes, so
-  the startup snapshot has time to finish; after that a restart doesn't
-  hide an old snapshot.
-- **disk:** the data or backup folder's disk has less free than
-  `BUTACA_HEALTH_MIN_FREE_MB`, or than twice the database: room for a
-  snapshot and for SQLite's write-ahead log. The covers mirrored into
-  the backup folder aren't counted in that.
-- **jobs:** the job runner hasn't finished a job, or a look for one, in
-  an hour: it's stuck in a job or stopped. A long wait on a provider's
-  rate limit or retry-after inside one job can trip it too, and it
-  clears once the job ends.
+- the database is responsive.
+- the database's newest backup exists and is no older than `BUTACA_HEALTH_BACKUP_HOURS`,
+  unless Butaca has started within the last hour (grace period to create a backup).
+- the data and backup folders each have at least `BUTACA_HEALTH_MIN_FREE_MB`
+  or twice the database size (whichever is larger).
+- the job runner is active and not trapped by a runaway task.
 
-`/healthz` answers `ok`, or 503 and the names of what fails
-(`unhealthy: backups, disk`); anyone on the tailnet can call it, so the
-reasons, with paths and sizes, go to the log, once when a check starts
-failing and once when it passes again. The other checks are looked at
-at most every 30 seconds, one look at a time; a check that hangs (a
-stalled network mount, say) counts as failing until it returns. `docker ps` shows the state, and `docker
-inspect --format '{{json .State.Health}}' butaca` shows which checks fail.
+Health can be checked via `/healthz`,
+which either answers `ok` (healthy),
+or 503 and what is failing (e.g. `unhealthy: backups, disk`) and logs it.
+Docker calls `butaca healthcheck`, which calls `/healthz` in turn.
 
-Docker doesn't restart an unhealthy container, and a restart wouldn't
-fix any of these. Don't hand the check to an auto-restart tool (or run
-Butaca under Swarm, which replaces unhealthy containers); point a
-monitor or notifier at the health state instead.
+Docker shouldn't restart an unhealthy container on its own,
+as most conditions won't self-heal (or they would've already).
+
+We do not recommend handing the check to an auto-restart tool (or running Butaca under Swarm).
+Instead, monitor the health state and alert on it.
 
 ### Restore drill
 
