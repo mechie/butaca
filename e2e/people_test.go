@@ -169,4 +169,12 @@ func TestPersonBackLink(t *testing.T) {
 	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
 	s.open(alex)
 	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
+	// Their own edit form isn't where they were opened from: saving it
+	// keeps the back link.
+	s.tapToLoad(`a[href="` + alex + `?edit=1"]`)
+	s.tapToLoad(`form[action="` + alex + `/edit"] [data-hook=save]`)
+	if p := s.path(); p != alex {
+		t.Fatalf("after saving: %s, want %s", p, alex)
+	}
+	s.wantContains(`a[data-back][href="/library?type=movie"]`, "Library")
 }

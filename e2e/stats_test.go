@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 )
@@ -273,6 +275,30 @@ func TestWrappedFillsThePhone(t *testing.T) {
 				t.Errorf("the card at %vpx, under the marks ending at %vpx", got[0], got[2])
 			}
 		})
+	}
+}
+
+// A phone turned upright on Stats opens Wrapped laid out to its upright
+// screen: the screen cookie follows the turn.
+func TestWrappedAfterTurning(t *testing.T) {
+	s := start(t, withViewport(915, 412))
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "3", "4")
+	s.tapToLoad(saveForm)
+	s.open("/stats/2025")
+	step(s, "turn the phone upright", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+			Width: 412, Height: 915, DeviceScaleFactor: 2.625, Mobile: true,
+			ScreenOrientation: &emulation.ScreenOrientation{Type: emulation.ScreenOrientationTypePortraitPrimary},
+		})
+		return err
+	}))
+	s.eventually("the screen cookie to follow", func(context.Context) bool {
+		return s.numbers(`[+document.cookie.includes("screen=412x915x")]`)[0] == 1
+	})
+	s.tapToLoad(`[data-hook=wrapped]`)
+	if s.count(`.wrapped.fill`) != 1 {
+		t.Error("Wrapped after turning upright isn't laid out to fill the screen")
 	}
 }
 

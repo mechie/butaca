@@ -89,17 +89,22 @@
   }
   var root = document.documentElement;
   // The screen's size and its safe areas, so Wrapped's cards can be laid
-  // out to fill it (the "screen" cookie: wrapped_bg.go).
-  try {
-    var cs = getComputedStyle(root);
-    var screen = [innerWidth, innerHeight, parseFloat(cs.getPropertyValue("--safe-top")) || 0,
-      parseFloat(cs.getPropertyValue("--safe-bottom")) || 0].map(Math.round).join("x");
-    var had = document.cookie.match(/(?:^|; )screen=([^;]*)/);
-    if (!had || had[1] !== screen) {
-      document.cookie = "screen=" + screen + "; Path=/; Max-Age=31536000; SameSite=Strict" +
-        (location.protocol === "https:" ? "; Secure" : "");
-    }
-  } catch (e) {}
+  // out to fill it (the "screen" cookie: wrapped_bg.go), again when the
+  // phone turns.
+  var measure = function () {
+    try {
+      var cs = getComputedStyle(root);
+      var screen = [innerWidth, innerHeight, parseFloat(cs.getPropertyValue("--safe-top")) || 0,
+        parseFloat(cs.getPropertyValue("--safe-bottom")) || 0].map(Math.round).join("x");
+      var had = document.cookie.match(/(?:^|; )screen=([^;]*)/);
+      if (!had || had[1] !== screen) {
+        document.cookie = "screen=" + screen + "; Path=/; Max-Age=31536000; SameSite=Strict" +
+          (location.protocol === "https:" ? "; Secure" : "");
+      }
+    } catch (e) {}
+  };
+  measure();
+  window.addEventListener("resize", measure);
   // Line icons drawn here; the paths are icons.go's.
   var paths = { close: "M6 6l12 12M18 6 6 18", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", chevron: "M9 5l7 7-7 7" };
   // The scripts build what they add to a page from elements, never from
@@ -466,11 +471,11 @@
     if (link) {
       var from = JSON.parse(sessionStorage.getItem("back") || "null");
       // A page that is a list too (a person's) is what its items link
-      // back to, so coming back from one finds itself: it keeps the back
-      // link it first had.
+      // back to, so coming back from one finds itself, or its own edit
+      // form: it keeps the back link it first had.
       if (link.dataset.back === "also") {
-        var key = "back " + location.pathname;
-        if (from && from.url.split("#")[0] === location.pathname + location.search) {
+        var key = "back " + location.pathname, path = from && from.url.split(/[?#]/)[0];
+        if (path === location.pathname || (path && path.indexOf(location.pathname + "/") === 0)) {
           from = JSON.parse(sessionStorage.getItem(key) || "null");
         } else if (from) {
           sessionStorage.setItem(key, JSON.stringify(from));
