@@ -88,16 +88,16 @@ const capHeight = 0.7
 func perEm(s string, w Weight) float64 {
 	const size = 1000
 	f := face(w, size)
-	sum := fixed.Int26_6(0)
+	sum := int64(0)  // in 64ths: a very long title overflows an Int26_6
 	prev := rune(-1) //nomutant:invert-negatives no letter kerns with rune 1
 	for _, r := range s {
 		if prev >= 0 { //nomutant:conditionals-boundary no text has rune 0
-			sum += f.Kern(prev, r)
+			sum += int64(f.Kern(prev, r))
 		}
 		if !drawable(r) {
-			sum += fixed.I(size)
+			sum += size * 64
 		} else if a, ok := f.GlyphAdvance(r); ok {
-			sum += a
+			sum += int64(a)
 		}
 		prev = r
 	}

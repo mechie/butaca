@@ -83,7 +83,7 @@ func TestFitCutWrap(t *testing.T) {
 		t.Errorf("no room: %q", got)
 	}
 	// as much of it as fits, of any length
-	for _, long := range []string{strings.Repeat("a", 5000), strings.Repeat("a ", 5000)} {
+	for _, long := range []string{strings.Repeat("a", 5000), strings.Repeat("a ", 5000), strings.Repeat("a", 70000)} {
 		got := strings.TrimSuffix(Cut(long, Bold, 50, 400), "…")
 		if !strings.HasPrefix(long, got) || Measure(got+"…", Bold, 50, 0) > 400 || Measure(strings.TrimSpace(long[:len(got)+2])+"…", Bold, 50, 0) <= 400 {
 			t.Errorf("%d letters cut to %q", len(long), got)
