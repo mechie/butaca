@@ -37,7 +37,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover fuzz fuzz-targets mutate mutate-targets live dist
+.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -170,15 +170,30 @@ chrome:
 # Writes COVER/index.html (open it), COVER/profile.txt and prints each
 # package's share; the tests' output goes to COVER/*.log, shown
 # when they fail. A map of what nothing runs, not a target to chase.
-COVER ?= $(CURDIR)/coverage
+# COVER may be given relative: the tests run in other folders, so it's
+# made absolute (not with abspath, which splits a path with spaces).
+COVER ?= coverage
+ifeq ($(strip $(COVER)),)
+$(error COVER is empty: cover and jscover would rm -rf the repo)
+endif
+override COVER := $(if $(filter /%,$(firstword $(COVER))),$(COVER),$(CURDIR)/$(COVER))
 cover: chrome
-	rm -rf $(COVER) && mkdir -p $(COVER)/unit $(COVER)/e2e
-	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir=$(COVER)/unit > $(COVER)/unit.log 2>&1 || { cat $(COVER)/unit.log; exit 1; }
-	cd e2e && BUTACA_E2E_COVERDIR=$(COVER)/e2e go test -count=1 ./... > $(COVER)/e2e.log 2>&1 || { cat $(COVER)/e2e.log; exit 1; }
-	go tool covdata textfmt -i=$(COVER)/unit,$(COVER)/e2e -o $(COVER)/profile.txt
-	go tool cover -html=$(COVER)/profile.txt -o $(COVER)/index.html
-	@awk -f e2e/coverpkgs.awk $(COVER)/profile.txt | sort -n
-	@go tool cover -func=$(COVER)/profile.txt | tail -1
+	rm -rf "$(COVER)" && mkdir -p "$(COVER)/unit" "$(COVER)/e2e"
+	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
+	cd e2e && BUTACA_E2E_COVERDIR="$(COVER)/e2e" go test -count=1 ./... > "$(COVER)/e2e.log" 2>&1 || { cat "$(COVER)/e2e.log"; exit 1; }
+	go tool covdata textfmt -i="$(COVER)/unit,$(COVER)/e2e" -o "$(COVER)/profile.txt"
+	go tool cover -html="$(COVER)/profile.txt" -o "$(COVER)/index.html"
+	@awk -f e2e/coverpkgs.awk "$(COVER)/profile.txt" | sort -n
+	@go tool cover -func="$(COVER)/profile.txt" | tail -1
+
+# Which lines of the app's scripts the browser tests run: writes
+# COVER/js/index.html (open it), js.lcov (per test) and summary.txt,
+# printed at the end.
+JSCOVER = $(COVER)/js
+jscover: chrome
+	rm -rf "$(JSCOVER)" && mkdir -p "$(JSCOVER)"
+	cd e2e && BUTACA_E2E_JSCOVER="$(JSCOVER)" go test -count=1 ./... > "$(JSCOVER)/e2e.log" 2>&1 || { cat "$(JSCOVER)/e2e.log"; exit 1; }
+	@cat "$(JSCOVER)/summary.txt"
 
 # Visual review: the e2e tour (e2e/tour_test.go) on the demo library,
 # saving screenshots of every page in each setup, and report.txt (small

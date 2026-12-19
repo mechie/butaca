@@ -38,6 +38,7 @@ import (
 	cdplog "github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/profiler"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -76,6 +77,10 @@ func run(m *testing.M) int {
 		skipReason = "no Chrome found: set BUTACA_E2E_CHROME, or run e2e/getchrome.sh"
 		if os.Getenv("CI") != "" {
 			fmt.Fprintln(os.Stderr, "e2e:", skipReason, "(CI is set, so this fails)")
+			return 1
+		}
+		if os.Getenv("BUTACA_E2E_JSCOVER") != "" {
+			fmt.Fprintln(os.Stderr, "e2e:", skipReason, "(js coverage needs it)")
 			return 1
 		}
 		return m.Run()
@@ -128,7 +133,18 @@ func run(m *testing.M) int {
 		return 1
 	}
 	browserCtx = ctx
-	return m.Run()
+	if dir := os.Getenv("BUTACA_E2E_JSCOVER"); dir != "" {
+		if err := startJSCoverage(dir); err != nil {
+			fmt.Fprintln(os.Stderr, "e2e: js coverage:", err)
+			return 1
+		}
+	}
+	code := m.Run()
+	if err := writeJSCoverage(); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e: js coverage:", err)
+		return 1
+	}
+	return code
 }
 
 // debugf shows chromedp's own messages only when BUTACA_E2E_DEBUG is set.
@@ -331,7 +347,10 @@ type session struct {
 	held *holds // requests its proxy keeps from the app (hold)
 
 	mu       sync.Mutex
-	problems []string // console errors, exceptions, CSP violations, error pages
+	problems []string                   // console errors, exceptions, CSP violations, error pages
+	scripts  []*profiler.ScriptCoverage // what the tab ran of the app's scripts (make jscover)
+
+	takeMu sync.Mutex // one coverage take at a time, kept before the next (flushJSCoverage)
 }
 
 // holds are the requests a session's proxy keeps from the app for now.
@@ -480,12 +499,18 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 		if _, err := cdp.Call(ctx, tg, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: c.noJS}); err != nil {
 			return err
 		}
+		if err := recordJSCoverage(ctx, tg, c.noJS); err != nil {
+			return err
+		}
 		return reportViolations(ctx, tg)
 	}))
 	if err != nil {
 		t.Fatalf("setting up the tab: %v", err)
 	}
 	s.watch()
+	if !c.noJS {
+		s.watchJSCoverage()
+	}
 	t.Cleanup(s.finish)
 	return s
 }
@@ -604,6 +629,7 @@ func (s *session) takeProblems() []string {
 // finish fails the test on recorded problems and, for a failed test, saves
 // a screenshot and the page's HTML.
 func (s *session) finish() {
+	s.takeJSCoverage()
 	for _, p := range s.takeProblems() {
 		s.t.Errorf("browser: %s", p)
 	}
@@ -664,6 +690,7 @@ func step[T any](s *session, what string, a chromedp.Action[T]) T {
 // open loads a path and checks the page.
 func (s *session) open(path string) {
 	s.t.Helper()
+	s.flushJSCoverage() // a page typed in fires no navigate event (recordJSCoverage)
 	res := step(s, "open "+path, chromedp.NavigateResponse(s.base+path))
 	if res.Status != http.StatusOK {
 		s.t.Fatalf("open %s: HTTP %d", path, res.Status)
@@ -679,6 +706,7 @@ func (s *session) tap(sel string) {
 	s.t.Helper()
 	s.taps++
 	s.reach(sel)
+	s.flushJSCoverage()
 	step(s, "tap "+sel, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible))
 }
 
@@ -688,6 +716,7 @@ func (s *session) tapToLoad(sel string) {
 	s.t.Helper()
 	s.taps++
 	s.reach(sel)
+	s.flushJSCoverage()
 	step(s, "tap "+sel, chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Tap(chromedp.CSS(sel), chromedp.NodeVisible)))
 	s.settle()
 	s.checkPage()
