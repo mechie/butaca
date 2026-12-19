@@ -1015,12 +1015,23 @@ func TestGrainStrength(t *testing.T) {
 	}
 }
 
+// Words shrunk past where they're set tight still fit.
+func TestFit(t *testing.T) {
+	const s = "Counterrevolutionaries"
+	for _, width := range []float64{300, 600, 900, 1800} {
+		size := fit(s, 296, width, extraBold)
+		if w := wide(s, size, extraBold); w > width+1e-6 || size < 296 && w < width-1e-6 {
+			t.Errorf("%v wide at %v, for %v", w, size, width)
+		}
+	}
+}
+
 func TestKey(t *testing.T) {
 	c := cardOf(Months)
 	k := Key(7, 2026, c, "names")
 	for _, o := range []string{
 		Key(8, 2026, c, "names"), Key(7, 2025, c, "names"), Key(7, 2026, c),
-		Key(7, 2026, c, "name", "s"), Key(7, 2026, cardOf(Mix), "names"),
+		Key(7, 2026, c, "name", "s"), Key(7, 2026, c, "", "names"), Key(7, 2026, cardOf(Mix), "names"),
 	} {
 		if o == k {
 			t.Error("two different images share a key")

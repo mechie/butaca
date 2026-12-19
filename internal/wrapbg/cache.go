@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	hexenc "encoding/hex"
 	"encoding/json"
-	"strconv"
 	"sync"
 )
 
@@ -15,15 +14,9 @@ import (
 // stale; the cache is in memory, so a deploy that changes a drawing
 // starts it empty.
 func Key(user int64, year int, c Card, extra ...string) string {
-	h := sha256.New()
-	h.Write([]byte(strconv.FormatInt(user, 10) + "/" + strconv.Itoa(year) + "/"))
-	data, _ := json.Marshal(c) // plain data: it can't fail
-	h.Write(data)
-	for _, e := range extra {
-		h.Write([]byte{0})
-		h.Write([]byte(e))
-	}
-	return hexenc.EncodeToString(h.Sum(nil))
+	data, _ := json.Marshal([]any{user, year, c, extra}) // plain data: it can't fail
+	sum := sha256.Sum256(data)
+	return hexenc.EncodeToString(sum[:])
 }
 
 // Cache keeps rendered share images in memory, least recently used out

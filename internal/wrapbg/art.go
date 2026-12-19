@@ -145,7 +145,11 @@ func fit(s string, size, width float64, w storycard.Weight) float64 {
 	if size >= 90 { //nomutant:conditionals-boundary nothing is asked for at exactly 90
 		track = tight
 	}
-	return storycard.Fit(s, w, size, track, width)
+	got := storycard.Fit(s, w, size, track, width)
+	if got < 90 { //nomutant:conditionals-boundary nothing fits at exactly 90
+		got = storycard.Fit(s, w, size, 0, width) // as text sets it
+	}
+	return got
 }
 
 func wide(s string, size float64, w storycard.Weight) float64 {
