@@ -31,8 +31,8 @@ $G unleash $limits --silent --test-selection --diff main -o "$dir/report.json"
 **Never run it without both caps.** A mutant that breaks a loop's end
 (`i += n` to `i = n`) can append forever, over 1 GB in seconds, and a few
 at once hang the machine. `--test-memory-limit` ends that mutant's test;
-`MemoryMax` holds the whole run if it doesn't. Where there's no
-`systemd-run`, keep `$limits` and leave `$cap` empty. If a cap is too
+`MemoryMax` holds the whole run if it doesn't. Where `systemd-run` is
+missing or can't reach a user manager, keep `$limits` and leave `$cap` empty. If a cap is too
 small (an unmutated test goes over it, or the kernel kills the run),
 raise it, leaving the machine 2 GB (`free -m`); don't drop it. Run one
 Gremlins at a time.

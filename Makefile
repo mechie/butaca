@@ -68,8 +68,10 @@ fuzz:
 # reports; internal/web is left out, as each change reruns its tests.
 # Two skip their subpackages' files: covers its jpeg16, a fork of the
 # standard library's decoder, and provider each provider's own client.
-# MUTATE_MEMORY ends a mutant that loops forever before it fills the machine.
+# MUTATE_MEMORY ends a mutant that loops forever before it fills the
+# machine, and MUTATE_WORKERS is how many run at once.
 MUTATE_MEMORY ?= 1G
+MUTATE_WORKERS ?= 2
 MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/markdown internal/match internal/mcp internal/oauth internal/pid internal/provider internal/rank internal/refresh internal/remote internal/sharelink internal/store internal/titles internal/wrapbg
 mutate-targets:
 	@for pkg in $(MUTATE); do echo $$pkg; done
@@ -82,7 +84,7 @@ mutate:
 		internal/provider) skip='^[a-z0-9]+/' ;; \
 		*) skip='' ;; \
 		esac; \
-		$(TOOL) gremlins unleash --test-memory-limit $(MUTATE_MEMORY) --output-statuses l $${skip:+-E "$$skip"} ./$$pkg || exit 1; \
+		$(TOOL) gremlins unleash --workers $(MUTATE_WORKERS) --test-memory-limit $(MUTATE_MEMORY) --output-statuses le $${skip:+-E "$$skip"} ./$$pkg || exit 1; \
 	done
 
 # No tracked file over 1 MB: a build output or dump swept in with the
