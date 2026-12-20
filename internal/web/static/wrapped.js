@@ -175,6 +175,14 @@
     img.classList.add("stale");
     img.src = url;
   };
+  // A share menu's file is fetched once its preview shows, so the menu
+  // opens straight from the tap (it needs the tap to be recent) and the
+  // server draws the picture once.
+  var prefetch = function (form) {
+    var img = form.querySelector("img");
+    var shows = img.complete && img.naturalWidth > 0 && !img.classList.contains("stale");
+    if (shareOne && shows && form.closest("details").open) fetchFile(withNames(form)).catch(function () {});
+  };
   var previews = function () {
     each(page.querySelectorAll("form[data-share]"), preview);
   };
@@ -193,7 +201,7 @@
     };
     img.addEventListener("load", function () {
       done();
-      if (shareOne && img.closest("details").open) fetchFile(withNames(img.closest("form"))).catch(function () {});
+      prefetch(img.closest("form"));
     });
     img.addEventListener("error", done);
   });
@@ -206,13 +214,12 @@
       try {
         localStorage.setItem("butaca.wrapped.hideNames", b.checked ? "1" : "0");
       } catch (e) {}
+      files = {}; // the redrawn preview may show newer data than these
       previews();
     });
   });
 
-  // Sharing: a picture is fetched once its preview shows, so the share
-  // menu opens straight from the tap (it needs the tap to be recent) and
-  // the server draws it once.
+  // Sharing: the pictures fetched so far, by address.
   var files = {};
   var name = function (r, url) {
     var m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
@@ -253,7 +260,9 @@
   });
   each(deck.querySelectorAll("details"), function (d) {
     d.addEventListener("toggle", function () {
-      preview(d.querySelector("form[data-share]"));
+      var form = d.querySelector("form[data-share]");
+      preview(form);
+      prefetch(form);
     });
   });
   var save = function (f) {

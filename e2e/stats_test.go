@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 )
@@ -242,6 +243,63 @@ func TestStats(t *testing.T) {
 	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
 		t.Errorf("2025's movies on %s", s.path())
+	}
+}
+
+// Where the share menu takes files, a card's picture is fetched before
+// the tap that shares it: also when its preview arrived while the sheet
+// was shut, and again when names are hidden or shown.
+func TestWrappedShareMenu(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+	step(s, "a share menu that takes files", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `navigator.canShare = () => true; navigator.share = d => { window.sharedFile = d.files[0].name; return Promise.resolve(); };`,
+		})
+		return err
+	}))
+	release := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg"
+	})
+	s.open("/stats/2025/wrapped#people")
+	fetched := func() int {
+		return int(s.numbers(`[performance.getEntriesByType("resource").filter(e => e.initiatorType === "fetch" && e.name.endsWith("/people.jpg?names=hide")).length]`)[0])
+	}
+	shows := func() {
+		t.Helper()
+		s.eventually("the preview", func(context.Context) bool {
+			return s.count(`#people .story-preview:not(.stale)`) == 1 &&
+				s.numbers(`[document.querySelector("#people .story-preview").naturalWidth]`)[0] > 0
+		})
+	}
+	const summary = `#people.current [data-hook=share] > summary`
+	s.tap(summary)
+	step(s, "Escape", chromedp.KeyEvent(kb.Escape))
+	s.eventually("the sheet to shut", func(context.Context) bool {
+		return s.count(`#people [data-hook=share][open]`) == 0
+	})
+	release()
+	shows()
+	if n := fetched(); n != 0 {
+		t.Errorf("%d fetches for a sheet that's shut", n)
+	}
+	s.tap(summary)
+	s.eventually("the file of a preview that was already there", func(context.Context) bool { return fetched() == 1 })
+
+	s.tap(`#people input[name=names]`)
+	shows()
+	s.tap(`#people input[name=names]`)
+	s.eventually("the file to be fetched again with its preview", func(context.Context) bool { return fetched() == 2 })
+
+	s.tap(`#people form[data-share] button`)
+	s.eventually("the picture to be shared", func(context.Context) bool {
+		return s.numbers(`[/-people\.jpg$/.test(window.sharedFile || "") ? 1 : 0]`)[0] == 1
+	})
+	if n := fetched(); n != 2 {
+		t.Errorf("sharing fetched the picture again (%d times)", n)
 	}
 }
 
