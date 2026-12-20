@@ -158,6 +158,18 @@ func TestRunLoop(t *testing.T) {
 			t.Fatalf("job %s didn't run", want)
 		}
 	}
+	allDone := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for left := 1; left > 0; time.Sleep(time.Millisecond) {
+			if err := q.DB.QueryRow(`SELECT count(*) FROM jobs WHERE done_at IS NULL`).Scan(&left); err != nil {
+				t.Fatal(err)
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d jobs not marked done", left)
+			}
+		}
+	}
 	// Three queued before it starts all run in one go: with an hour
 	// between ticks and a single wake-up, nothing else would run the third.
 	for _, n := range []string{"1", "2", "3"} {
@@ -169,6 +181,7 @@ func TestRunLoop(t *testing.T) {
 	wait(`"1"`)
 	wait(`"2"`)
 	wait(`"3"`)
+	allDone() // stopped before that, it would run the third again
 	stop()
 	<-done
 
@@ -190,12 +203,15 @@ func TestRunLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(`"4"`)
-	// With nothing due it looks once a tick, not over and over.
+	allDone()
+	// With nothing due it looks once a tick, reading the clock twice, not
+	// over and over.
 	time.Sleep(10 * time.Millisecond)
-	before := looks.Load()
+	before, since := looks.Load(), time.Now()
 	time.Sleep(100 * time.Millisecond)
-	if n := looks.Load() - before; n > 10 {
-		t.Errorf("looked %d times in 100ms of ticks every 20ms", n)
+	n, took := looks.Load()-before, time.Since(since)
+	if ticks := int64(took/(20*time.Millisecond)) + 2; n > 2*ticks {
+		t.Errorf("read the clock %d times in %v of ticks every 20ms", n, took)
 	}
 	if strings.Contains(log.String(), "jobs: queue") {
 		t.Errorf("a quiet queue logged errors:\n%s", log.String())

@@ -650,7 +650,7 @@ func (a *art) rings(x, y, r float64, n int, cols [2]color.NRGBA) {
 	}
 }
 
-// bookends: the year's first and latest, each cover with its date beside
+// bookends: the year's first and last, each cover with its date beside
 // it, over a calendar of the year with the days between them navy.
 func (a *art) bookends(c Card) {
 	a.kicker(c.Kicker, false)
@@ -777,15 +777,15 @@ func (a *art) soft(x, y, w, h, r float64) {
 	}
 }
 
-// bands are the picks', leaning right across the card, striped once per
-// point, narrower when there are many so that every one shows.
+// bands are the picks', leaning right and together as wide as covers the
+// card, each striped once per point.
 func (a *art) bands(picks []Pick) {
 	sum := 0
 	for _, p := range picks {
 		sum += min(max(p.Score, 1), 10)
 	}
 	const from, gap, lean = -800.0, 26.0, 800.0
-	unit := math.Min(36, (W-from-gap*float64(len(picks)))/float64(max(sum, 1)))
+	unit := (W - from - gap*float64(len(picks)-1)) / float64(max(sum, 1))
 	band := func(x, w float64) path {
 		return poly(pt{x, -10}, pt{x + w, -10}, pt{x + w + lean, a.h + 10}, pt{x + lean, a.h + 10})
 	}
@@ -811,24 +811,37 @@ func bandOf(tint color.NRGBA) color.NRGBA {
 	return tone(tint, 1-L, cream)
 }
 
-// end: the best covers in a fan, the sign-off, the year's numbers, and
-// its marks once more under them.
-func (a *art) end(c Card) {
-	n := min(c.Covers, 5)
+// staggered is a row of n covers as big as fits them all on the card
+// between the corner and the recap's headline, by turns low and high and
+// leaning out from the middle, none over another, where the picture has
+// them.
+func staggered(n int) []Box {
+	const span, gap, top, bottom, step, turn = 980.0, 18.0, 205.0, 645.0, 110.0, 2.5
 	mid := float64(n-1) / 2
+	w := math.Min(270, (span-2*mid*gap)/float64(n))
+	h := w * 1.5
+	// half of how far the low are under the high: what the outermost, turned
+	// the most, has room for
+	s, co := math.Sincos(mid * turn * math.Pi / 180)
+	off := math.Min(step, bottom-top-h*co-w*s) / 2
+	if n == 1 {
+		off = 0
+	}
 	boxes := make([]Box, n)
 	for i := range boxes {
 		q := float64(i) - mid
-		const w = 236.0
-		lift := 14 * math.Abs(q)
-		turn := q * 7
-		s, co := math.Sincos(turn * math.Pi / 180)
-		// turned about a point under the fan, as a hand of cards
-		dy := 225 + lift + w*0.75 - 900
-		cx, cy := W/2+q*215-dy*s, a.mid(900)+dy*co
-		boxes[i] = Box{X: cx - w/2, Y: cy - w*0.75, W: w, H: w * 1.5, Deg: turn}
+		boxes[i] = Box{X: W/2 + q*(w+gap) - w/2, Y: (top+bottom)/2 + off - h/2, W: w, H: h, Deg: q * turn}
+		off = -off
 	}
-	for _, b := range boxes {
+	return boxes
+}
+
+// end: the best covers in a staggered row, the sign-off, the year's
+// numbers, and its marks once more under them.
+func (a *art) end(c Card) {
+	n := min(c.Covers, 5)
+	for _, b := range staggered(n) {
+		b.Y = a.mid(b.Y)
 		a.cover(b)
 	}
 	size := 190.0

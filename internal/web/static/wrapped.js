@@ -25,7 +25,7 @@
 //                      if they take too long for the share menu to open
 //   data-hide-names    the checkboxes that draw people as initials; kept
 //                      in step, remembered on this device, and the previews
-//                      follow them
+//                      follow them; busy while a preview or a share is
 (function () {
   var page = document.querySelector("[data-story]");
   if (!page) return;
@@ -165,11 +165,40 @@
     var q = new URLSearchParams(new FormData(form)).toString();
     return form.action + (q ? "?" + q : "");
   };
-  var previews = function () {
-    each(page.querySelectorAll("form[data-share]"), function (form) {
-      var img = form.querySelector("img");
-      if (img) img.src = withNames(form);
+  // Not `disabled`: that leaves names=hide out of the form, which would
+  // share the names.
+  var locked = function () {
+    return !!page.querySelector("form[data-sent], details[open] .story-preview.stale");
+  };
+  var lock = function () {
+    var on = locked();
+    boxes.forEach(function (b) {
+      if (on) b.closest("label").setAttribute("aria-busy", "true");
+      else b.closest("label").removeAttribute("aria-busy");
     });
+  };
+  // The open sheet's picture loads at once, dimmed until it's the one
+  // asked for; the others' wait for their sheet. One that failed is
+  // tried again.
+  var preview = function (form) {
+    var img = form.querySelector("img");
+    var url = withNames(form);
+    img.loading = form.closest("details").open ? "eager" : "lazy";
+    if (img.src === url && !img.dataset.failed) return;
+    delete img.dataset.failed;
+    img.classList.add("stale");
+    img.src = url;
+  };
+  // A share menu's file is fetched once its preview shows, so the menu
+  // opens straight from the tap (it needs the tap to be recent) and the
+  // server draws the picture once.
+  var prefetch = function (form) {
+    var img = form.querySelector("img");
+    var shows = img.complete && img.naturalWidth > 0 && !img.classList.contains("stale");
+    if (shareOne && shows && form.closest("details").open) fetchFile(withNames(form)).catch(function () {});
+  };
+  var previews = function () {
+    each(page.querySelectorAll("form[data-share]"), preview);
   };
   var each = function (list, f) {
     [].forEach.call(list, f);
@@ -180,8 +209,25 @@
       b.checked = kept === "1";
     });
   } catch (e) {}
+  each(page.querySelectorAll("form[data-share] img"), function (img) {
+    var done = function () {
+      img.classList.remove("stale");
+      lock();
+    };
+    img.addEventListener("load", function () {
+      done();
+      prefetch(img.closest("form"));
+    });
+    img.addEventListener("error", function () {
+      done();
+      img.dataset.failed = "1";
+    });
+  });
   previews();
   boxes.forEach(function (b) {
+    b.addEventListener("click", function (ev) {
+      if (locked()) ev.preventDefault();
+    });
     b.addEventListener("change", function () {
       boxes.forEach(function (o) {
         o.checked = b.checked;
@@ -189,13 +235,13 @@
       try {
         localStorage.setItem("butaca.wrapped.hideNames", b.checked ? "1" : "0");
       } catch (e) {}
-      files = {};
+      files = {}; // the redrawn preview may show newer data than these
       previews();
+      lock();
     });
   });
 
-  // Sharing: a picture is fetched when its sheet opens, so the share menu
-  // opens straight from the tap (it needs the tap to be recent).
+  // Sharing: the pictures fetched so far, by address.
   var files = {};
   var name = function (r, url) {
     var m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
@@ -236,8 +282,10 @@
   });
   each(deck.querySelectorAll("details"), function (d) {
     d.addEventListener("toggle", function () {
-      var form = d.open && d.querySelector("form[data-share]");
-      if (form && shareOne) fetchFile(withNames(form)).catch(function () {});
+      var form = d.querySelector("form[data-share]");
+      preview(form);
+      lock();
+      prefetch(form);
     });
   });
   var save = function (f) {
@@ -264,10 +312,12 @@
     ev.preventDefault();
     if (form.dataset.sent) return;
     form.dataset.sent = "1";
+    lock();
     var button = ev.submitter || form.querySelector("button");
     window.butaca.busy(button, true);
     var idle = function () {
       delete form.dataset.sent;
+      lock();
       window.butaca.busy(button, false);
     };
     var url = withNames(form);

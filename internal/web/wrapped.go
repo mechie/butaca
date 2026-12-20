@@ -420,7 +420,7 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		cards = append(cards, people)
 	}
 
-	// The first and the latest things finished.
+	// The first and the last things finished.
 	if b := f.Bookends; b.First.EntryID != 0 {
 		ends := wrappedCard{Key: "bookends", Title: p.T("wrapped.bookends.title"), paper: wrapbg.Card{Kind: wrapbg.Bookends, Letters: letters}}
 		pass := func(id string, rp store.RecentPass) {
@@ -431,7 +431,7 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		}
 		pass("wrapped.first", b.First)
 		if b.Last.ID != b.First.ID {
-			pass("wrapped.latest", b.Last)
+			pass("wrapped.last", b.Last)
 		}
 		cards = append(cards, ends)
 	}

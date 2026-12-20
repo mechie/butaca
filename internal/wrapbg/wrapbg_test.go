@@ -60,7 +60,7 @@ func year(n []int, hours, from, to int, scores [10]int, together []int, brand st
 	for i := range types[:min(len(types), 6)] {
 		picks = append(picks, Pick{Tint: []string{"#2a5f9e", "#a3471f", "#14714f", "#9c3a60", "", "#f1e9d2"}[i], Score: 10 - i, Type: "Movie", Title: "A Field Guide to Fog"})
 	}
-	ends := []Finish{{When: "First", Day: "8", Month: "March", Title: "The Glass Orchard", At: 0.18}, {When: "Latest", Day: "23", Month: "December", Title: "Starlight Courier", At: 0.97}}
+	ends := []Finish{{When: "First", Day: "8", Month: "March", Title: "The Glass Orchard", At: 0.18}, {When: "Last", Day: "23", Month: "December", Title: "Starlight Courier", At: 0.97}}
 	facts := []Fact{{"Titles", fmt.Sprint(total)}, {"Hours watched", fmt.Sprint(hours)}, {"Mostly", "Movies"}}
 	cs := []Card{
 		{Kind: Opening, Key: "year", Head: []string{"Your 2026,", "wrapped"}, Figure: fmt.Sprint(total), Line: "titles logged", Badge: "↑ 21 more than 2025", Types: types},
@@ -71,7 +71,7 @@ func year(n []int, hours, from, to int, scores [10]int, together []int, brand st
 			Logged: logged, From: from, Len: to - from + 1, Letters: letters},
 		{Kind: Scores, Key: "scores", Kicker: "How you score", Figure: "7.4", Line: "your average, over 72 scored titles", Notes: []string{"17 got a 9 or a 10"}, Scores: scores},
 		{Kind: People, Key: "people", Kicker: "Your people", Line: "12 movies and 11 shows", Notes: []string{"3 people new this year"}, People: people},
-		{Kind: Bookends, Key: "bookends", Kicker: "First and latest", Ends: ends, Letters: letters},
+		{Kind: Bookends, Key: "bookends", Kicker: "First and last", Ends: ends, Letters: letters},
 		{Kind: Best, Key: "best", Kicker: "Best of 2026", Head: []string{"Your top six"}, Picks: picks},
 		{Kind: End, Key: "end", Head: []string{"That was", "2026"}, Covers: len(picks), Facts: facts, Types: types},
 	}
@@ -168,7 +168,7 @@ func odd() []Card {
 		}),
 		with(cardOf(People), func(c *Card) { c.People, c.Line, c.Notes = c.People[:2], "", nil }),
 		with(cardOf(Bookends), func(c *Card) {
-			c.Ends = []Finish{{When: "First", Day: "1", Month: "January", Title: long, At: 0}, {When: "Latest", Day: "31", Month: "December", Title: "A " + long + " in Four Parts, with Maps", At: 1}}
+			c.Ends = []Finish{{When: "First", Day: "1", Month: "January", Title: long, At: 0}, {When: "Last", Day: "31", Month: "December", Title: "A " + long + " in Four Parts, with Maps", At: 1}}
 		}),
 		with(cardOf(Bookends), func(c *Card) { c.Ends = c.Ends[:1] }),
 		with(cardOf(Best), func(c *Card) {
@@ -737,6 +737,99 @@ func TestBestBandsShow(t *testing.T) {
 	}
 }
 
+// However many picks there are and whatever their scores, their bands
+// reach every edge of the card, with no more than a gap between two.
+func TestBestBandsCover(t *testing.T) {
+	for n := 1; n <= 6; n++ {
+		for _, score := range []int{0, 1, 5, 10} {
+			a := &art{p: night}
+			a.bands(slices.Repeat([]Pick{{Tint: "#2a5f9e", Score: score}}, n))
+			base, shade := bandOf(hex("#2a5f9e")), a.shade()
+			var bands []path
+			for _, g := range a.groups {
+				if g.shapes[0].fill == base {
+					bands = append(bands, g.shapes[0].d)
+				}
+			}
+			if len(bands) != n {
+				t.Fatalf("%d picks of %d: %d bands", n, score, len(bands))
+			}
+			first, _, _, _ := bounds(bands[0])
+			_, _, last, _ := bounds(bands[n-1])
+			if math.Abs(first+800) > 1e-6 || math.Abs(last-(W+800)) > 1e-6 {
+				t.Errorf("%d picks of %d: bands from %v to %v, want -800 to %v", n, score, first, last, W+800)
+			}
+			for i := 1; i < n; i++ {
+				_, _, x1, _ := bounds(bands[i-1])
+				x0, _, _, _ := bounds(bands[i])
+				if gap := x0 - (x1 - 800); math.Abs(gap-26) > 1e-6 {
+					t.Errorf("%d picks of %d: %v between bands %d and %d", n, score, gap, i-1, i)
+				}
+			}
+			if a.groups[0].shapes[0].fill != shade {
+				t.Errorf("%d picks of %d: no shadow under the first band", n, score)
+			}
+		}
+	}
+}
+
+// corners are a box's, turned.
+func (b Box) corners() []pt {
+	s, c := math.Sincos(b.Deg * math.Pi / 180)
+	var out []pt
+	for _, k := range []pt{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}} {
+		x, y := k.x*b.W/2, k.y*b.H/2
+		out = append(out, pt{b.X + b.W/2 + x*c - y*s, b.Y + b.H/2 + x*s + y*c})
+	}
+	return out
+}
+
+// The recap's covers are whole on the card, clear of its corner and its
+// headline and of each other, however many there are.
+func TestRecapCovers(t *testing.T) {
+	want := map[int][]string{
+		1: {"270x405 at 540,425"},
+		2: {"270x405 at 396,440", "270x405 at 684,410"},
+		3: {"270x405 at 252,437", "270x405 at 540,413", "270x405 at 828,437"},
+		4: {"232x347 at 166,464", "232x347 at 415,386", "232x347 at 665,464", "232x347 at 914,386"},
+		5: {"182x272 at 141,480", "182x272 at 340,370", "182x272 at 540,480", "182x272 at 740,370", "182x272 at 939,480"},
+	}
+	for n := range 8 {
+		c := cardOf(End)
+		c.Covers = n
+		pics := Draw(3, 2026, c).Pics
+		if len(pics) != min(n, 5) {
+			t.Fatalf("%d covers: %d on the card", n, len(pics))
+		}
+		var got []string
+		for i, b := range pics {
+			got = append(got, fmt.Sprintf("%.0fx%.0f at %.0f,%.0f", b.W, b.H, b.X+b.W/2, b.Y+b.H/2))
+			for _, p := range b.corners() {
+				if p.x < 24 || p.x > W-24 || p.y < under || p.y > 650 {
+					t.Errorf("%d covers: %d has a corner at %.0f, %.0f", n, i, p.x, p.y)
+				}
+			}
+			if i+1 < len(pics) {
+				next := pics[i+1]
+				if slices.ContainsFunc(next.corners(), func(p pt) bool { return inside(b, p) }) ||
+					slices.ContainsFunc(b.corners(), func(p pt) bool { return inside(next, p) }) {
+					t.Errorf("%d covers: %d and %d overlap", n, i, i+1)
+				}
+			}
+		}
+		if w, ok := want[n]; ok && !slices.Equal(got, w) {
+			t.Errorf("%d covers: %q, want %q", n, got, w)
+		}
+	}
+}
+
+// inside is whether p is on b.
+func inside(b Box, p pt) bool {
+	s, c := math.Sincos(b.Deg * math.Pi / 180)
+	x, y := p.x-b.X-b.W/2, p.y-b.Y-b.H/2
+	return math.Abs(x*c+y*s) < b.W/2 && math.Abs(y*c-x*s) < b.H/2
+}
+
 func TestPicks(t *testing.T) {
 	c := cardOf(Best)
 	c.Picks = append(slices.Clone(c.Picks), c.Picks...)
@@ -765,7 +858,7 @@ func TestRings(t *testing.T) {
 	}
 }
 
-// The calendar is navy from the first finish to the latest, and a single
+// The calendar is navy from the first finish to the last, and a single
 // one is a day on it.
 func TestBookendsSpan(t *testing.T) {
 	c := cardOf(Bookends)

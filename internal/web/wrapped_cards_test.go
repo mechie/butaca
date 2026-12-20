@@ -220,7 +220,7 @@ func TestWrappedCards(t *testing.T) {
 		{"two bookends", func(f *wrappedFacts) {
 			f.Bookends.First = march("2025-03-06")
 			f.Bookends.Last = store.RecentPass{Pass: store.Pass{ID: 2, EntryID: 5, Finished: "2025-12-21"}, Title: "Film B", Type: "movie"}
-		}, "bookends", []string{"end First 6 March: Film A", "end Latest 21 December: Film B"}},
+		}, "bookends", []string{"end First 6 March: Film A", "end Last 21 December: Film B"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := wrappedYearFacts()
@@ -243,7 +243,7 @@ func TestWrappedCards(t *testing.T) {
 	f.Bookends.Last = f.Bookends.First
 	cards := cardsFor(t, f, false)
 	lacks(t, cards, "scores", "Kindest")
-	lacks(t, cards, "bookends", "Latest")
+	lacks(t, cards, "bookends", "Last")
 	// One type scored names none.
 	f.TypeScores = f.TypeScores[:1]
 	f.TypeScores[0].Average = 9
@@ -416,7 +416,7 @@ func TestWrappedBookendsOneDay(t *testing.T) {
 	f := wrappedYearFacts()
 	f.Bookends.First = store.RecentPass{Pass: store.Pass{ID: 1, EntryID: 4, Finished: "2025-03-06"}, Title: "Film A", Type: "movie"}
 	f.Bookends.Last = store.RecentPass{Pass: store.Pass{ID: 2, EntryID: 5, Finished: "2025-03-06"}, Title: "Film B", Type: "movie"}
-	want := "end First 6 March: Film A\nend Latest 6 March: Film B\ncover Film A\ncover Film B"
+	want := "end First 6 March: Film A\nend Last 6 March: Film B\ncover Film A\ncover Film B"
 	if got := strings.TrimSpace(cardsFor(t, f, false)["bookends"]); got != want {
 		t.Errorf("bookends = %q, want %q", got, want)
 	}

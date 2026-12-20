@@ -16,6 +16,8 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 )
@@ -137,6 +139,31 @@ func TestStats(t *testing.T) {
 	if s.count(`#people input[name=names][value=hide]:checked`) != 1 {
 		t.Error("names aren't hidden by default")
 	}
+	// Showing or hiding names redraws the preview, dimmed while the new
+	// picture is on the way.
+	const preview = `#people .story-preview`
+	shows := func(names string) {
+		t.Helper()
+		s.eventually("the preview with names="+names, func(ctx context.Context) bool {
+			ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
+				const i = document.querySelector("`+preview+`");
+				return i.complete && i.naturalWidth > 0 && !i.classList.contains("stale") && (new URL(i.currentSrc).searchParams.get("names") || "") === "`+names+`";
+			})()`))
+			return err == nil && ok
+		})
+	}
+	shows("hide")
+	redraw := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg" && r.Header.Get("Sec-Fetch-Dest") == "image"
+	})
+	s.tap(`#people input[name=names]`)
+	if s.count(preview+`.stale`) != 1 {
+		t.Error("the old preview isn't dimmed while the new one is drawn")
+	}
+	redraw()
+	shows("")
+	s.tap(`#people input[name=names]`)
+	shows("hide")
 	// This browser's share menu takes no files, so the picture is saved,
 	// its button busy until it has arrived.
 	dir := t.TempDir()
@@ -218,6 +245,143 @@ func TestStats(t *testing.T) {
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
 		t.Errorf("2025's movies on %s", s.path())
 	}
+}
+
+// Where the share menu takes files, a card's picture is fetched before
+// the tap that shares it: also when its preview arrived while the sheet
+// was shut, again when names are hidden or shown, and once a preview
+// that failed is tried again.
+func TestWrappedShareMenu(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+	step(s, "a share menu that takes files", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `navigator.canShare = () => true; navigator.share = d => { window.sharedFile = d.files[0].name; return Promise.resolve(); };`,
+		})
+		return err
+	}))
+	release := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg"
+	})
+	s.open("/stats/2025/wrapped#people")
+	fetches := func(file string) int {
+		return int(s.numbers(`[performance.getEntriesByType("resource").filter(e => e.initiatorType === "fetch" && e.name.endsWith("/` + file + `")).length]`)[0])
+	}
+	fetched := func() int { return fetches("people.jpg?names=hide") }
+	shows := func() {
+		t.Helper()
+		s.eventually("the preview", func(context.Context) bool {
+			return s.count(`#people .story-preview:not(.stale)`) == 1 &&
+				s.numbers(`[document.querySelector("#people .story-preview").naturalWidth]`)[0] > 0
+		})
+	}
+	const summary = `#people.current [data-hook=share] > summary`
+	shut := func() {
+		t.Helper()
+		step(s, "Escape", chromedp.KeyEvent(kb.Escape))
+		s.eventually("the sheet to shut", func(context.Context) bool {
+			return s.count(`#people [data-hook=share][open]`) == 0
+		})
+	}
+	s.tap(summary)
+	shut()
+	release()
+	shows()
+	if n := fetched(); n != 0 {
+		t.Errorf("%d fetches for a sheet that's shut", n)
+	}
+	s.tap(summary)
+	s.eventually("the file of a preview that was already there", func(context.Context) bool { return fetched() == 1 })
+
+	block := func(on bool) {
+		t.Helper()
+		step(s, "block pictures", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			var p network.SetBlockedURLsParams
+			if on {
+				p.URLPatterns = []*network.BlockPattern{{URLPattern: "*://*:*/stats/2025/wrapped/people.jpg", Block: true}}
+			}
+			_, err := cdp.Call(ctx, tg, network.SetBlockedURLs, p)
+			return err
+		}))
+	}
+	// Its first load, so the browser has no copy to show instead.
+	block(true)
+	s.tap(`#people input[name=names]`)
+	s.eventually("the preview to fail", func(context.Context) bool {
+		return s.count(`#people .story-preview:not(.stale)`) == 1 &&
+			s.numbers(`[(i => i.complete && !i.naturalWidth ? 1 : 0)(document.querySelector("#people .story-preview"))]`)[0] == 1
+	})
+	shut()
+	block(false)
+	s.tap(summary)
+	shows()
+	s.eventually("the file of the preview tried again", func(context.Context) bool { return fetches("people.jpg") == 1 })
+
+	s.tap(`#people input[name=names]`)
+	s.eventually("the file to be fetched again with its preview", func(context.Context) bool { return fetched() == 2 })
+
+	s.tap(`#people form[data-share] button`)
+	s.eventually("the picture to be shared", func(context.Context) bool {
+		return s.numbers(`[/-people\.jpg$/.test(window.sharedFile || "") ? 1 : 0]`)[0] == 1
+	})
+	if n := fetched(); n != 2 {
+		t.Errorf("sharing fetched the picture again (%d times)", n)
+	}
+}
+
+// Hiding names can't be switched while a preview is drawn or a picture is
+// shared, so what's shared is what the sheet shows.
+func TestWrappedNamesWait(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+	step(s, "a share menu that stays open", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `navigator.canShare = () => true; navigator.share = () => new Promise(r => { window.shutMenu = r; });`,
+		})
+		return err
+	}))
+	s.open("/stats/2025/wrapped#people")
+	const box = `#people input[name=names]`
+	wait := func(what string, busy, checked int) {
+		t.Helper()
+		s.eventually(what, func(context.Context) bool {
+			return s.count(`#people label[aria-busy=true]`) == busy && s.count(box+`:checked`) == checked
+		})
+	}
+	space := func() {
+		t.Helper()
+		step(s, "Space", chromedp.KeyEvent(" "))
+	}
+	s.tap(`#people.current [data-hook=share] > summary`)
+	s.eventually("the preview", func(context.Context) bool {
+		return s.numbers(`[document.querySelector("#people .story-preview").naturalWidth]`)[0] > 0
+	})
+	release := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg"
+	})
+	s.tap(box)
+	wait("the box to wait for the preview", 1, 0)
+	space()
+	wait("the box to stay as it was", 1, 0)
+	release()
+	wait("the box once the preview shows", 0, 0)
+
+	s.tap(`#people form[data-share] button`)
+	s.eventually("the share menu", func(context.Context) bool { return s.numbers(`[window.shutMenu ? 1 : 0]`)[0] == 1 })
+	wait("the box to wait for the share", 1, 0)
+	s.numbers(`[document.querySelector("` + box + `").focus() || 0]`)
+	space()
+	wait("the box to stay as it was", 1, 0)
+	s.numbers(`[window.shutMenu() || 0]`)
+	wait("the box once it's shared", 0, 0)
+	space()
+	wait("the box to switch again", 0, 1)
 }
 
 // Wrapped's covers all load as it starts playing, and an entry opened
