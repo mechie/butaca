@@ -11,9 +11,12 @@ on:
 permissions:
   contents: read
 
+# Every waiting run is kept (queue: max): by default a newer one cancels
+# it, and an older tag's run could then stand in for the newest's.
 concurrency:
   group: pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # A patch of an older line (make release) leaves the newest's site up.

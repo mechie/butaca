@@ -163,6 +163,12 @@ jobs:
     needs: [test, e2e, image]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    # One tag at a time, every one kept (queue: max; by default a newer
+    # waiting run cancels the one before it), so each decides latest
+    # with the tags before it already published.
+    concurrency:
+      group: publish
+      queue: max
     permissions:
       contents: read
       packages: write
@@ -234,6 +240,10 @@ jobs:
   release:
     needs: publish
     runs-on: ubuntu-latest
+    # As publish: one tag at a time, each deciding Latest in turn.
+    concurrency:
+      group: release
+      queue: max
     permissions:
       contents: write
       id-token: write

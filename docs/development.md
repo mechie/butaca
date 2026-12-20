@@ -301,6 +301,8 @@ and the Dockerfile sets it from its `VERSION` build argument
    looks for). Nothing is published from branches. Only the newest
    version takes the image's `latest` tag and the release's Latest, and
    deploys the demo site (`site.yml`): a patch of an older line doesn't.
+   Tags publish, release and deploy one at a time (`queue: max`), so
+   each decides that with the tags before it done.
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
