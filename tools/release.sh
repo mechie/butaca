@@ -42,11 +42,15 @@ OWNER=${REPO%%/*}
 DEFAULT=$(gh api "repos/$REPO" --jq .default_branch)
 HEAD_BRANCH=chore/release-$TAG
 
-# A ref's commit on origin, empty when there's none. Call it in an
-# assignment, which set -e stops on when origin can't be read.
+# The commit of the last of these refs that origin has (a peeled tag
+# after its tag), empty when it has none. Call it in an assignment, which
+# set -e stops on when origin can't be read. ls-remote matches the ends
+# of names (x/refs/heads/main for refs/heads/main): keep exact ones.
 remote_ref() {
 	out=$(git ls-remote origin "$@") || die "can't read origin's refs"
-	printf '%s\n' "$out" | tail -n1 | cut -f1
+	printf '%s\n' "$out" | awk -F '\t' -v want="$*" '
+		BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) ok[w[i]] = 1 }
+		$2 in ok { sha = $1 } END { print sha }'
 }
 
 # The published versions, oldest first.
@@ -143,7 +147,12 @@ PR_NUMBER=$(printf '%s' "$PR" | cut -f1)
 PR_STATE=$(printf '%s' "$PR" | cut -f2)
 PR_MERGED=$(printf '%s' "$PR" | cut -f3)
 SHA=
-[ -z "$PR" ] || BASE=$(printf '%s' "$PR" | cut -f5)
+if [ -n "$PR" ]; then
+	pr_base=$(printf '%s' "$PR" | cut -f5)
+	[ -z "${FROM:-}" ] || [ "$FROM" = "$pr_base" ] ||
+		die "PR #$PR_NUMBER ($HEAD_BRANCH) is into $pr_base, not $FROM"
+	BASE=$pr_base
+fi
 
 if [ -n "$PR_MERGED" ]; then
 	SHA=$(printf '%s' "$PR" | cut -f4)
@@ -187,7 +196,9 @@ else
 	if [ -n "$PUSHED" ]; then
 		git fetch -q origin "$PUSHED"
 		echo "Release $TAG from $BASE ($BASE_SHA, green), with $HEAD_BRANCH from an earlier run:"
-		git --no-pager diff --color=auto "$BASE_SHA...$PUSHED"
+		# Without their merge base (a shallow checkout), the branch's tip.
+		git --no-pager diff --color=auto "$BASE_SHA...$PUSHED" 2>/dev/null ||
+			git --no-pager show --color=auto --format='%h %s' "$PUSHED"
 		echo "→ opens its PR into $BASE, waits for its checks, merges it and tags the merge."
 		confirm
 		open_pr
