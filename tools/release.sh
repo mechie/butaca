@@ -1,0 +1,236 @@
+#!/bin/sh
+# Releases Butaca: `make release V=<x.y.z>` (docs/development.md, "Releasing").
+#
+# Checks the version is the next one on its line and the branch it's cut
+# from is green, then points the compose files' image: ghcr.io/<repo>:<x.y.z>
+# at it in a PR, waits for that PR's required checks, merges it and pushes
+# the v<x.y.z> tag, from which CI publishes. Nothing is pushed before the
+# plan is shown and confirmed.
+#
+# The branch: main for a new minor or major, or the next patch of the
+# newest line; release/<x.y> for a patch of an older line (and for the
+# newest line too once it exists). FROM=<branch> picks another. When an
+# older line has no release/<x.y> yet, the first run creates it from the
+# line's last tag and stops, for the fixes to land there first.
+#
+# DRY_RUN=1 stops after the plan; YES=1 skips the question. An
+# interrupted run picks up where it left off when run again: the PR is
+# found by its branch, chore/release-v<x.y.z>.
+#
+# Needs git and gh, signed in with push access to the repository.
+set -eu
+
+die() {
+	printf 'release: %s\n' "$*" >&2
+	exit 1
+}
+
+V=${1:-}
+V=${V#v}
+printf '%s\n' "$V" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
+	die "usage: make release V=<major>.<minor>.<patch> [FROM=<branch>] [DRY_RUN=1] [YES=1]"
+TAG=v$V
+MAJOR=${V%%.*}
+rest=${V#*.}
+MINOR=${rest%%.*}
+PATCH=${rest#*.}
+LINE=$MAJOR.$MINOR
+
+command -v gh >/dev/null || die "needs gh (https://cli.github.com), signed in"
+REPO=${REPO:-$(git remote get-url origin | sed -E 's#(\.git)?/*$##; s#.*[:/]([^/]+/[^/]+)$#\1#')}
+OWNER=${REPO%%/*}
+DEFAULT=$(gh api "repos/$REPO" --jq .default_branch)
+HEAD_BRANCH=chore/release-$TAG
+
+# The published versions, oldest first.
+TAGS=$(git ls-remote --tags --refs origin 'v*' |
+	sed -n 's#.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' |
+	sort -t. -k1,1n -k2,2n -k3,3n)
+printf '%s\n' "$TAGS" | grep -qx "$V" && die "$TAG is already tagged"
+NEWEST=$(printf '%s\n' "$TAGS" | tail -n1)
+LINE_LAST=$(printf '%s\n' "$TAGS" | grep "^$MAJOR\.$MINOR\." | tail -n1 || true)
+
+# Only the next version: the next patch of a released line, or the next
+# minor or major after the newest release.
+if [ -n "$LINE_LAST" ]; then
+	next=$LINE.$((${LINE_LAST##*.} + 1))
+	[ "$V" = "$next" ] || die "the next release of $LINE is $next (last: v$LINE_LAST)"
+elif [ -n "$NEWEST" ]; then
+	nmajor=${NEWEST%%.*}
+	nrest=${NEWEST#*.}
+	nminor=${nrest%%.*}
+	minor=$nmajor.$((nminor + 1)).0
+	major=$((nmajor + 1)).0.0
+	[ "$V" = "$minor" ] || [ "$V" = "$major" ] ||
+		die "after v$NEWEST, a new line starts at $minor or $major"
+fi
+[ -n "$LINE_LAST" ] || [ "$PATCH" = 0 ] || die "a new line starts at $LINE.0"
+
+# The branch to cut from, and the commit to create it at if it's missing.
+CREATE_AT=
+if [ -n "${FROM:-}" ]; then
+	BASE=$FROM
+elif git ls-remote --exit-code --heads origin "release/$LINE" >/dev/null; then
+	BASE=release/$LINE
+elif [ -z "$LINE_LAST" ] || [ "$LINE_LAST" = "$NEWEST" ]; then
+	BASE=$DEFAULT
+else
+	BASE=release/$LINE
+	CREATE_AT=v$LINE_LAST
+fi
+
+# The latest run of each check on a commit: name, status, conclusion, URL.
+checks() {
+	gh api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '
+		.check_runs | group_by(.name) | map(max_by(.id)) | .[] |
+		[.name, .status, (.conclusion // ""), .html_url] | @tsv'
+}
+
+# A commit is green when its tests and e2e tests passed and no check
+# failed or is still running.
+green() {
+	runs=$(checks "$1")
+	for want in test e2e; do
+		printf '%s\n' "$runs" | awk -F '\t' -v n="$want" '$1 == n && $3 == "success" { ok = 1 } END { exit !ok }' ||
+			die "$2 ($1) has no passing '$want' check: is its CI done and green?"
+	done
+	bad=$(printf '%s\n' "$runs" | awk -F '\t' '
+		$2 != "completed" || $3 !~ /^(success|neutral|skipped)$/ { print "  " $1 ": " ($3 ? $3 : $2) "  " $4 }')
+	[ -z "$bad" ] || die "$2 ($1) isn't green:
+$bad"
+}
+
+# The checks a PR into the branch must pass: its rules', else the tests.
+required() {
+	r=$(gh api "repos/$REPO/rules/branches/$1" --jq '.[] |
+		select(.type == "required_status_checks") | .parameters.required_status_checks[].context')
+	printf '%s\n' "${r:-test
+e2e}"
+}
+
+confirm() {
+	[ -z "${DRY_RUN:-}" ] || {
+		echo "Dry run: nothing pushed."
+		exit 0
+	}
+	[ -n "${YES:-}" ] && return
+	printf 'Go ahead? [y/N] '
+	read -r answer
+	case $answer in y | Y | yes) ;; *) die "stopped; nothing pushed" ;; esac
+}
+
+# A PR left by an earlier run.
+PR=$(gh api "repos/$REPO/pulls?state=all&head=$OWNER:$HEAD_BRANCH" \
+	--jq '.[0] | select(.) | [.number, .state, (.merged_at // ""), (.merge_commit_sha // ""), .base.ref] | @tsv')
+PR_NUMBER=$(printf '%s' "$PR" | cut -f1)
+PR_STATE=$(printf '%s' "$PR" | cut -f2)
+PR_MERGED=$(printf '%s' "$PR" | cut -f3)
+SHA=
+[ -z "$PR" ] || BASE=$(printf '%s' "$PR" | cut -f5)
+
+if [ -n "$PR_MERGED" ]; then
+	SHA=$(printf '%s' "$PR" | cut -f4)
+	echo "Release $TAG: PR #$PR_NUMBER is merged; tags its merge, $SHA."
+	confirm
+elif [ "$PR_STATE" = open ]; then
+	echo "Release $TAG: waits for PR #$PR_NUMBER into $BASE, merges it and tags the merge."
+	confirm
+else
+	if [ -n "$PR_NUMBER" ] && git ls-remote --exit-code origin "refs/heads/$HEAD_BRANCH" >/dev/null 2>&1; then
+		die "PR #$PR_NUMBER ($HEAD_BRANCH) was closed unmerged; delete that branch to start over"
+	fi
+	if [ -n "$CREATE_AT" ]; then
+		# An annotated tag's commit is listed as <tag>^{}, after the tag.
+		BASE_SHA=$(git ls-remote origin "refs/tags/$CREATE_AT" "refs/tags/$CREATE_AT^{}" | tail -n1 | cut -f1)
+	else
+		BASE_SHA=$(git ls-remote origin "refs/heads/$BASE" | cut -f1)
+	fi
+	[ -n "$BASE_SHA" ] || die "no ${CREATE_AT:-branch $BASE} on origin"
+	if [ -n "$CREATE_AT" ]; then
+		echo "Release $TAG patches an older line: creates $BASE from $CREATE_AT ($BASE_SHA) and stops."
+		echo "→ then land the fixes in PRs into $BASE and run this again."
+		confirm
+		git push -q origin "$BASE_SHA:refs/heads/$BASE"
+		echo "Created $BASE."
+		exit 0
+	fi
+	green "$BASE_SHA" "$BASE"
+
+	# The bump, made in a worktree of its own so the checkout is left alone.
+	git fetch -q origin "$BASE_SHA"
+	WT=$(mktemp -d)
+	trap 'git worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$WT"' EXIT
+	trap 'exit 130' INT TERM HUP
+	git worktree add -q --detach "$WT" "$BASE_SHA"
+	# Only image: lines: "X or later" in the docs stays as written.
+	image="image:[[:space:]]*ghcr\\.io/$(printf '%s' "$REPO" | sed 's/[.]/\\./g')"
+	git -C "$WT" grep -lE "$image:[0-9]+\.[0-9]+\.[0-9]+" | while IFS= read -r f; do
+		sed -E "s#($image):[0-9]+\.[0-9]+\.[0-9]+#\1:$V#g" "$WT/$f" >"$WT/$f.release"
+		cat "$WT/$f.release" >"$WT/$f"
+		rm "$WT/$f.release"
+	done
+	BUMP=$(git -C "$WT" diff --stat)
+
+	echo "Release $TAG from $BASE ($BASE_SHA, green):"
+	if [ -n "$BUMP" ]; then
+		git -C "$WT" --no-pager diff --color=auto
+		echo "→ commits that on $HEAD_BRANCH, opens a PR into $BASE, waits for its checks, merges it and tags the merge."
+	else
+		echo "→ nothing names an older version; tags $BASE as it is."
+	fi
+	confirm
+
+	if [ -z "$BUMP" ]; then
+		SHA=$BASE_SHA
+	else
+		git -C "$WT" commit -qam "chore(release): $TAG"
+		git -C "$WT" push -q origin "HEAD:refs/heads/$HEAD_BRANCH"
+		PR_NUMBER=$(gh api "repos/$REPO/pulls" -f title="chore(release): $TAG" \
+			-f head="$HEAD_BRANCH" -f base="$BASE" \
+			-f body="Points the examples at $TAG. Opened by \`make release\`, which merges it and tags the merge once its checks pass." \
+			--jq .number)
+		echo "Opened https://github.com/$REPO/pull/$PR_NUMBER"
+	fi
+fi
+
+if [ -z "$SHA" ]; then
+	# Wait for the PR's required checks, then merge it.
+	HEAD_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+	need=$(required "$BASE")
+	deadline=$(($(date +%s) + 3600))
+	while :; do
+		runs=$(checks "$HEAD_SHA")
+		waiting=
+		while IFS= read -r want; do
+			run=$(printf '%s\n' "$runs" | awk -F '\t' -v n="$want" '$1 == n')
+			case $(printf '%s' "$run" | cut -f2,3 | tr '\t' /) in
+			completed/success | completed/neutral | completed/skipped) ;;
+			completed/*) die "check '$want' failed on PR #$PR_NUMBER: $(printf '%s' "$run" | cut -f4)
+Push a fix to $HEAD_BRANCH and run again, or close the PR and delete that branch to start over." ;;
+			*) waiting="$waiting${waiting:+, }$want" ;;
+			esac
+		done <<EOF
+$need
+EOF
+		[ -n "$waiting" ] || break
+		[ "$(date +%s)" -lt "$deadline" ] ||
+			die "still waiting after an hour for: $waiting; run again to keep waiting"
+		printf '\rwaiting for: %s ' "$waiting"
+		sleep 30
+	done
+	echo
+	SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge --jq .sha) ||
+		die "GitHub refused the merge (see above); fix it on PR #$PR_NUMBER and run again"
+	gh api -X DELETE "repos/$REPO/git/refs/heads/$HEAD_BRANCH" >/dev/null 2>&1 || true
+	echo "Merged PR #$PR_NUMBER as $SHA."
+fi
+
+git fetch -q origin "refs/heads/$BASE"
+git cat-file -e "$SHA^{commit}" || die "can't find $SHA after fetching $BASE"
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+	[ "$(git rev-parse "$TAG^{commit}")" = "$SHA" ] || die "a local $TAG points elsewhere: git tag -d $TAG and run again"
+else
+	git tag -a "$TAG" -m "$TAG" "$SHA"
+fi
+git push -q origin "refs/tags/$TAG"
+echo "Pushed $TAG; CI publishes it: https://github.com/$REPO/actions"

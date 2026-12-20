@@ -271,10 +271,22 @@ The version is not kept in the source: `main.version` defaults to `dev`
 and the Dockerfile sets it from its `VERSION` build argument
 (`butaca version` prints it).
 
-1. On `main` with CI green, update the image tag the examples name
-   (`compose.example.yml`, and any "use X or later" notes in the docs if
-   the release matters to them), and commit it.
-2. Tag and push: `git tag v<version> && git push origin v<version>`.
+1. Land any notes the release needs in the docs ("use X or later") in a
+   PR as usual.
+2. `make release V=<version>` (`tools/release.sh`, with `gh` signed in).
+   It refuses anything but the next version (the next patch of a
+   released line, or the next minor or major) and a branch whose CI
+   isn't green. After showing the plan and asking, it points the compose
+   files' `image: ghcr.io/<owner>/butaca:<version>` at the new version
+   in a PR, waits for that PR's required checks, merges it and
+   pushes the `v<version>` tag on the merge. Interrupted, it picks up
+   where it stopped when run again. `DRY_RUN=1` only shows the plan.
+   A new minor or major, or the next patch of the newest line, is cut
+   from `main`. A patch of an older line is cut from `release/<x.y>`:
+   the first run creates that branch from the line's last tag and stops,
+   for the fixes to land there in PRs (cherry-picks from `main`); run it
+   again to release. Once `release/<x.y>` exists, the line's patches
+   come from it; `FROM=<branch>` picks another.
 3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
    `publish` job then pushes a `linux/amd64,linux/arm64` image to
    `ghcr.io/<owner>/butaca` as `<version>` and `<major>.<minor>`, built
@@ -283,8 +295,9 @@ and the Dockerfile sets it from its `VERSION` build argument
    generated notes and the `make dist` binaries, attested too, with the
    attestation bundle as `butaca_<version>.sigstore.json` and its signed
    provenance as `butaca_<version>.intoto.jsonl` (the name Scorecard
-   looks for). Nothing is published from branches. The tag also deploys
-   the demo site (`site.yml`).
+   looks for). Nothing is published from branches. Only the newest
+   version takes the image's `latest` tag and the release's Latest, and
+   deploys the demo site (`site.yml`): a patch of an older line doesn't.
 4. Deploy by pointing the compose file's `image:` at `<version>` and
    running `docker compose up -d butaca`; the previous image tag is the
    rollback (restore the snapshot too if a migration ran).
