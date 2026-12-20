@@ -82,7 +82,7 @@
 
   deck.addEventListener("click", function (ev) {
     if (ev.target.closest("a[href]")) {
-      leaving = true;
+      leaving = !(ev.metaKey || ev.ctrlKey || ev.shiftKey); // those open elsewhere
       time();
       return;
     }

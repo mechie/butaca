@@ -406,6 +406,11 @@ func TestWrappedPlays(t *testing.T) {
 		a.addEventListener("click", ev => ev.preventDefault());
 		return true;
 	})()`))
+	step(s, "open the link in a tab of its own", chromedp.Evaluate[bool](`document.querySelector(".story-card.current a.story-pic")
+		.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true, ctrlKey: true})); true`))
+	if !slices.Equal(mark(), []float64{1, 1}) {
+		t.Error("the time stopped for a link opened in another tab")
+	}
 	s.tap(`.story-card.current a.story-pic`)
 	runs("the time to wait as a link is followed", 0)
 
