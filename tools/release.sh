@@ -171,6 +171,12 @@ else
 	if [ -n "$CREATE_AT" ]; then
 		echo "Release $TAG patches an older line: creates $BASE from $CREATE_AT ($BASE_SHA) and stops."
 		echo "→ then land the fixes in PRs into $BASE and run this again."
+		# Lines tagged before release branches existed lack their CI.
+		if ! git show "$BASE_SHA:.github/workflows/ci.yml" 2>/dev/null | grep -q 'release/\*\*'; then
+			echo "→ $CREATE_AT's workflows predate release branches: the first PR into $BASE must bring"
+			echo "  ci.yml's release/** trigger and its and site.yml's newest-tag checks from $DEFAULT,"
+			echo "  or its fixes go untested and the release takes the image's latest and the demo site."
+		fi
 		confirm
 		git push -q origin "$BASE_SHA:refs/heads/$BASE"
 		echo "Created $BASE."

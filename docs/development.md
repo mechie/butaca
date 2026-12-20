@@ -285,7 +285,10 @@ and the Dockerfile sets it from its `VERSION` build argument
    from `main`. A patch of an older line is cut from `release/<x.y>`:
    the first run creates that branch from the line's last tag and stops,
    for the fixes to land there in PRs (cherry-picks from `main`); run it
-   again to release. Once `release/<x.y>` exists, the line's patches
+   again to release. A line tagged before `make release` existed (0.4
+   and older) has older workflows: its first PR brings `ci.yml`'s
+   `release/**` trigger and the newest-tag checks in `ci.yml` and
+   `site.yml` from `main` (the script says so). Once `release/<x.y>` exists, the line's patches
    come from it; `FROM=<branch>` picks another.
 3. CI runs the tests, the e2e tests and the image smoke run on the tag; the
    `publish` job then pushes a `linux/amd64,linux/arm64` image to
