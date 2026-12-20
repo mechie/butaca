@@ -841,6 +841,28 @@ func TestPicks(t *testing.T) {
 			t.Errorf("%d picks: %d covers, the first %+v", n, len(d.Pics), d.Pics[0])
 		}
 	}
+	// Each row is in the middle of the card, its tickets evenly apart.
+	rows := map[int][]string{
+		1: {"540"}, 2: {"300 780"}, 3: {"324 756", "540"}, 4: {"324 756", "324 756"},
+		5: {"224 540 856", "382 698"}, 6: {"224 540 856", "224 540 856"},
+	}
+	for n, want := range rows {
+		c := c
+		c.Picks = c.Picks[:n]
+		var got []string
+		y := -1.0
+		for _, b := range Draw(3, 2026, c).Pics {
+			mid := fmt.Sprintf("%.0f", b.X+b.W/2)
+			if b.Y != y {
+				got, y = append(got, mid), b.Y
+				continue
+			}
+			got[len(got)-1] += " " + mid
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%d picks: rows at %q, want %q", n, got, want)
+		}
+	}
 	c.Picks = []Pick{{Type: "Movie", Title: "Fog"}}
 	if d := Draw(3, 2026, c); len(d.Tags) != 0 {
 		t.Errorf("a pick with no score has %+v", d.Tags)
@@ -854,6 +876,9 @@ func TestRings(t *testing.T) {
 		a.rings(500, 500, 390, n, a.others()[0])
 		if got := len(a.groups) - 1; got != want { // the shadow
 			t.Errorf("%d times: %d rings, want %d", n, got, want)
+		}
+		if s := a.groups[0].shapes[0].fill; s.A == 0 || s.A == 255 {
+			t.Errorf("the shadow hides what it falls on: %v", s)
 		}
 	}
 }
@@ -1401,12 +1426,11 @@ func TestFrameArt(t *testing.T) {
 			rose("the other weeks", f.Top+e, paper)
 			rose("the empty weeks", f.Top+e, tone(p.ground, -0.08, p.text))
 		case People:
-			shade := (&art{p: paletteOf(t, d)}).shade()
 			widths := func(d Drawing) []float64 {
 				var out []float64
 				for _, g := range d.groups {
 					for _, s := range g.shapes {
-						if s.fill == shade {
+						if s.fill == ringShadow {
 							x0, _, x1, _ := bounds(s.d)
 							out = append(out, x1-x0)
 						}
