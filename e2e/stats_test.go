@@ -332,6 +332,58 @@ func TestWrappedShareMenu(t *testing.T) {
 	}
 }
 
+// Hiding names can't be switched while a preview is drawn or a picture is
+// shared, so what's shared is what the sheet shows.
+func TestWrappedNamesWait(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+	step(s, "a share menu that stays open", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `navigator.canShare = () => true; navigator.share = () => new Promise(r => { window.shutMenu = r; });`,
+		})
+		return err
+	}))
+	s.open("/stats/2025/wrapped#people")
+	const box = `#people input[name=names]`
+	wait := func(what string, busy, checked int) {
+		t.Helper()
+		s.eventually(what, func(context.Context) bool {
+			return s.count(`#people label[aria-busy=true]`) == busy && s.count(box+`:checked`) == checked
+		})
+	}
+	space := func() {
+		t.Helper()
+		step(s, "Space", chromedp.KeyEvent(" "))
+	}
+	s.tap(`#people.current [data-hook=share] > summary`)
+	s.eventually("the preview", func(context.Context) bool {
+		return s.numbers(`[document.querySelector("#people .story-preview").naturalWidth]`)[0] > 0
+	})
+	release := s.hold(func(r *http.Request) bool {
+		return r.URL.Path == "/stats/2025/wrapped/people.jpg"
+	})
+	s.tap(box)
+	wait("the box to wait for the preview", 1, 0)
+	space()
+	wait("the box to stay as it was", 1, 0)
+	release()
+	wait("the box once the preview shows", 0, 0)
+
+	s.tap(`#people form[data-share] button`)
+	s.eventually("the share menu", func(context.Context) bool { return s.numbers(`[window.shutMenu ? 1 : 0]`)[0] == 1 })
+	wait("the box to wait for the share", 1, 0)
+	s.numbers(`[document.querySelector("` + box + `").focus() || 0]`)
+	space()
+	wait("the box to stay as it was", 1, 0)
+	s.numbers(`[window.shutMenu() || 0]`)
+	wait("the box once it's shared", 0, 0)
+	space()
+	wait("the box to switch again", 0, 1)
+}
+
 // Wrapped's covers all load as it starts playing, and an entry opened
 // from a card links back to that card, playing.
 func TestWrappedBackToCard(t *testing.T) {

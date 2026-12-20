@@ -100,7 +100,8 @@ a card leaves as a picture, the way people send these.
 - **Hide names**, a switch in the sheet, on by default: people on the
   images become their initials ("A. R."), and their photos become
   initial avatars. It changes the images only; the page keeps names and
-  links. The switch is remembered on the device.
+  links. The switch is remembered on the device, and waits while a
+  preview is drawn or a picture is shared.
 - **Text the font can't draw** (a title in Japanese, say) is drawn in
   the fallback font where it has the glyphs; otherwise the picture
   says the work's type, and "?" for a name.
