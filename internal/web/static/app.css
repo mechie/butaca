@@ -125,7 +125,7 @@ svg.icon {
 svg.icon-more, svg.icon-grip { stroke-width: 3.4; }
 /* Filled: share's nodes are dots (the lines between them have no area
    to fill), play is a solid triangle. */
-svg.icon-share, svg.icon-play { fill: currentColor; }
+svg.icon-share, svg.icon-play, svg.icon-pause { fill: currentColor; }
 
 /* The header: the wordmark on Home, else the page's title, and More. */
 /* Above the page, so its menu is too. It needs its own z-index: being
@@ -1653,18 +1653,17 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 .framer .zoom input { flex: 1; accent-color: var(--accent); }
 .framer .zoom button { width: var(--tap); padding: 0; border: 0; color: var(--muted); }
 /* Wrapped (wrapped.html, wrapped.js): the year as cards. Without
-   JavaScript they stack and snap as they scroll; with it, one fills the
-   screen at a time, the marks above it showing how far along it is.
+   JavaScript they stack; with it, one fills the screen at a time, the
+   marks above it showing how far along it is.
    A card is its share image at the card's width: .story-face holds its
    art (inline SVG) and, over it, its words, covers and photos, each
    placed by its id in the year's wrapped.css (wrapped_bg.go), in cqi.
    Wrapped ignores the theme: its colours are the drawing's
    (wrapbg.go), not tokens. */
-html:has(.wrapped) { scroll-snap-type: y proximity; }
 .wrapped .story { display: grid; gap: var(--s-4); color-scheme: dark; color: var(--fg); }
 .wrapped .story-card {
   position: relative; isolation: isolate; aspect-ratio: 9 / 16; border-radius: var(--r-sheet); box-shadow: var(--shadow-1);
-  scroll-snap-align: start; scroll-margin-top: var(--s-3); overflow: clip;
+  scroll-margin-top: var(--s-3); overflow: clip;
   background: var(--ground) url(/static/wrapped-grain.png) 0 0 / 22.2222% auto; /* 240px of 1080 */
 }
 .wrapped .story-card:has(.story-share[open]) { z-index: 6; }
@@ -1707,10 +1706,9 @@ html:has(.wrapped) { scroll-snap-type: y proximity; }
 .story-share .panel { color: var(--fg); }
 .story-preview { display: block; width: auto; height: min(52dvh, 28rem); max-width: 100%; margin: 0 auto var(--s-4); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-1); }
 .story-preview.stale { opacity: 0.35; }
-.story-share .button.primary { width: 100%; margin-top: var(--s-3); }
-.story-all { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-5); }
+.story-share form .button { width: 100%; margin-top: var(--s-3); }
 /* Playing: one card over everything, the marks and close above it. */
-html.story-open { overflow: hidden; scroll-snap-type: none; }
+html.story-open { overflow: hidden; }
 .wrapped.playing .story { position: fixed; inset: 0; z-index: 10; display: block; background: var(--bg); }
 .wrapped.playing .story-card { display: none; }
 /* It keeps its shape, as wide as fits under the marks. */
@@ -1718,19 +1716,26 @@ html.story-open { overflow: hidden; scroll-snap-type: none; }
   --top: calc(env(safe-area-inset-top) + 56px); --room: calc(100dvh - var(--top) - env(safe-area-inset-bottom));
   display: block; position: absolute; top: var(--top); left: 0; right: 0; margin: 0 auto;
   width: min(100%, calc(var(--room) * 9 / 16)); max-height: var(--room); box-shadow: none; overflow-y: auto;
-  user-select: none; -webkit-user-select: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.story-bar { position: absolute; z-index: 1; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) 0 var(--s-4); }
+.story-bar { position: absolute; z-index: 1; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-2) 0; }
 .story-bar[hidden] { display: none; }
 .story-marks { flex: 1; display: flex; list-style: none; margin: 0; padding: 0; }
 /* The gap before each mark is a transparent border (device pixels). */
-.story-marks li { flex: 1; height: 7px; border-left: 4px solid transparent; border-top: 2px solid transparent; border-bottom: 2px solid transparent; background: color-mix(in srgb, var(--fg) 28%, transparent); background-clip: padding-box; }
+.story-marks li { position: relative; flex: 1; height: 7px; border-left: 4px solid transparent; border-top: 2px solid transparent; border-bottom: 2px solid transparent; background: color-mix(in srgb, var(--fg) 28%, transparent); background-clip: padding-box; }
 .story-marks li:first-child { border-left: 0; }
 .story-marks li.seen { background-color: var(--fg); }
+/* The current card's fills as its time runs, then wrapped.js goes on; the
+   last has nothing after it to wait for. */
+.story-marks li.now:not(:last-child) { background-color: color-mix(in srgb, var(--fg) 50%, transparent); }
+.story-marks li.now:not(:last-child)::after { content: ""; position: absolute; inset: 0; background: var(--fg); transform-origin: left; animation: story-time 8s linear both; }
+.wrapped.waiting .story-marks li.now::after { animation-play-state: paused; }
+@keyframes story-time { from { transform: scaleX(0); } }
 /* Previous and next, for the keyboard: out of sight until focused. */
 .story-step:not(:focus-visible) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.story-close { display: grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: var(--fg); }
-.story-play { margin: 0 0 var(--s-4); }
+.story-control { flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: var(--fg); }
+.story-control :is(.icon-play, .icon-pause) { --icon: 27px; } /* as big as the close icon looks */
+.wrapped:not(.paused) .story-control .icon-play, .wrapped.paused .story-control .icon-pause { display: none; }
 /* As tall as the screen (.fill, laid out for it: wrapped.css sets its
    --card-h, the height to a width of 1): the card is the whole screen,
    and its marks lie over its top in its words' ink. */

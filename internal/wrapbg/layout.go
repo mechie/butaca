@@ -631,11 +631,14 @@ func (a *art) people(c Card) {
 	}
 }
 
+// ringShadow darkens what it falls on: the ground and other rings.
+var ringShadow = color.NRGBA{ink.R, ink.G, ink.B, 64}
+
 // rings are a disc of n rings, as many as show at its size.
 func (a *art) rings(x, y, r float64, n int, cols [2]color.NRGBA) {
 	const least, core = 9.0, 24.0
 	n = min(max(n, 1), int((r-core)/least))
-	a.flat(circle(x, y+14, r), a.shade())
+	a.flat(circle(x, y+14, r), ringShadow)
 	inside := core
 	if n < 3 {
 		inside = r * 0.45
@@ -730,9 +733,11 @@ func (a *art) best(c Card) {
 	if per > 1 { //nomutant:conditionals-boundary one alone has nothing to be apart from
 		gap = math.Min(60, (inner-float64(per)*cw)/float64(per-1))
 	}
-	x0 := (W - float64(per)*cw - float64(per-1)*gap) / 2
 	for i, p := range picks {
-		x, y := x0+float64(i%per)*(cw+gap), a.mid(y0)+float64(i/per)*step
+		col, row := i%per, i/per
+		n := float64(min(per, len(picks)-row*per)) // a row's, each in the middle
+		x0 := (W - n*cw - (n-1)*gap) / 2
+		x, y := x0+float64(col)*(cw+gap), a.mid(y0)+float64(row)*step
 		a.ticket(Box{X: x, Y: y, W: cw, H: cw * 1.5}, p)
 	}
 }

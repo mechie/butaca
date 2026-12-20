@@ -20,7 +20,8 @@ var icons = map[string]string{
 	"more":        "M5 12h.01M12 12h.01M19 12h.01",
 	"back":        "M15 5l-7 7 7 7",
 	"chevron":     "M9 5l7 7-7 7",
-	"play":        "M9 6.5v11l8.5-5.5z", // filled (app.css)
+	"play":        "M9 6.5v11l8.5-5.5z",                  // filled (app.css)
+	"pause":       "M7.5 6.5h2v11h-2zM14.5 6.5h2v11h-2z", // filled (app.css)
 	"down":        "M6 9l6 6 6-6",
 	"check":       "M5 12.5l4.5 4.5L19 7",
 	"close":       "M6 6l12 12M18 6 6 18",

@@ -55,13 +55,13 @@
 //   data-copy="id"     hidden button shown here: copies that field's       copy_field
 //                      value, then says data-copied for a moment
 //   data-story         Wrapped's page, played as a story (wrapped.js)      wrapped
-//   data-story-deck, data-story-bar, data-story-play, data-story-close:
-//                      its cards, progress marks, play and close buttons   wrapped
+//   data-story-deck, data-story-bar, data-story-pause, data-story-close:
+//                      its cards, progress marks, pause and close buttons  wrapped
 //   data-story-prev, data-story-next, data-story-live: the keyboard's   wrapped
 //                      back and next buttons, the line read on each card
 //   data-share         a card's picture form: shared, else downloaded      wrapped
 //                      (the button then reads the page's data-share-label)
-//   data-share-all     every picture: shared as files, else the zip        wrapped
+//   data-share-all     button for every picture: files shared, or the zip  wrapped
 //                      (data-share-all-label)
 //   data-hide-names    checkboxes kept in step and remembered; previews    wrapped
 //                      follow them

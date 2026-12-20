@@ -69,12 +69,10 @@ type wrappedCard struct {
 	drawn func() wrapbg.Drawing // laid out when first asked for
 }
 
-// wrappedData is the Wrapped page: the year's cards, and whether any
-// names a person (so hiding names is offered).
+// wrappedData is the Wrapped page: the year's cards.
 type wrappedData struct {
 	Year  int
 	Cards []wrappedCard
-	Names bool
 	CSS   string // its stylesheet
 	// Fill says the cards are laid out as tall as the screen.
 	Fill bool
@@ -139,9 +137,8 @@ func (s *server) wrapped(w http.ResponseWriter, r *http.Request) {
 	p := reqCtx(r.Context()).printer
 	f.Frame = screenFrame(r)
 	cards := s.wrappedCards(p, f, false, false)
-	names := slices.ContainsFunc(cards, func(c wrappedCard) bool { return c.Names })
 	fill := cards[0].drawn().H != storycard.Height // there is always the recap
-	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards, Names: names,
+	s.render(w, r, http.StatusOK, "wrapped", "stats", "stats.title", wrappedData{Year: f.Year, Cards: cards,
 		CSS: keepWrappedCSS(f, cards), Fill: fill})
 }
 
