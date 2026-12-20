@@ -46,8 +46,7 @@
   var root = document.documentElement;
   var at = 0;
 
-  // The current card's open share sheet: one left open on another card,
-  // out of sight, doesn't hold up the story.
+  // The current card's open share sheet.
   var sheet = function () {
     return cards[at].querySelector("details[open]");
   };
