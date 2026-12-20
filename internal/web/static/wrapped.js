@@ -166,12 +166,14 @@
     return form.action + (q ? "?" + q : "");
   };
   // The open sheet's picture loads at once, dimmed until it's the one
-  // asked for; the others' wait for their sheet.
+  // asked for; the others' wait for their sheet. One that failed is
+  // tried again.
   var preview = function (form) {
     var img = form.querySelector("img");
     var url = withNames(form);
     img.loading = form.closest("details").open ? "eager" : "lazy";
-    if (img.src === url) return;
+    if (img.src === url && !img.dataset.failed) return;
+    delete img.dataset.failed;
     img.classList.add("stale");
     img.src = url;
   };
@@ -203,7 +205,10 @@
       done();
       prefetch(img.closest("form"));
     });
-    img.addEventListener("error", done);
+    img.addEventListener("error", function () {
+      done();
+      img.dataset.failed = "1";
+    });
   });
   previews();
   boxes.forEach(function (b) {

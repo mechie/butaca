@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -248,7 +249,8 @@ func TestStats(t *testing.T) {
 
 // Where the share menu takes files, a card's picture is fetched before
 // the tap that shares it: also when its preview arrived while the sheet
-// was shut, and again when names are hidden or shown.
+// was shut, again when names are hidden or shown, and once a preview
+// that failed is tried again.
 func TestWrappedShareMenu(t *testing.T) {
 	s := start(t)
 	s.addByHand("movie", "Amber Coast", "done", "")
@@ -265,9 +267,10 @@ func TestWrappedShareMenu(t *testing.T) {
 		return r.URL.Path == "/stats/2025/wrapped/people.jpg"
 	})
 	s.open("/stats/2025/wrapped#people")
-	fetched := func() int {
-		return int(s.numbers(`[performance.getEntriesByType("resource").filter(e => e.initiatorType === "fetch" && e.name.endsWith("/people.jpg?names=hide")).length]`)[0])
+	fetches := func(file string) int {
+		return int(s.numbers(`[performance.getEntriesByType("resource").filter(e => e.initiatorType === "fetch" && e.name.endsWith("/` + file + `")).length]`)[0])
 	}
+	fetched := func() int { return fetches("people.jpg?names=hide") }
 	shows := func() {
 		t.Helper()
 		s.eventually("the preview", func(context.Context) bool {
@@ -276,11 +279,15 @@ func TestWrappedShareMenu(t *testing.T) {
 		})
 	}
 	const summary = `#people.current [data-hook=share] > summary`
+	shut := func() {
+		t.Helper()
+		step(s, "Escape", chromedp.KeyEvent(kb.Escape))
+		s.eventually("the sheet to shut", func(context.Context) bool {
+			return s.count(`#people [data-hook=share][open]`) == 0
+		})
+	}
 	s.tap(summary)
-	step(s, "Escape", chromedp.KeyEvent(kb.Escape))
-	s.eventually("the sheet to shut", func(context.Context) bool {
-		return s.count(`#people [data-hook=share][open]`) == 0
-	})
+	shut()
 	release()
 	shows()
 	if n := fetched(); n != 0 {
@@ -289,8 +296,31 @@ func TestWrappedShareMenu(t *testing.T) {
 	s.tap(summary)
 	s.eventually("the file of a preview that was already there", func(context.Context) bool { return fetched() == 1 })
 
+	block := func(on bool) {
+		t.Helper()
+		step(s, "block pictures", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+			var p network.SetBlockedURLsParams
+			if on {
+				p.URLPatterns = []*network.BlockPattern{{URLPattern: "*://*:*/stats/2025/wrapped/people.jpg", Block: true}}
+			}
+			_, err := cdp.Call(ctx, tg, network.SetBlockedURLs, p)
+			return err
+		}))
+	}
+	// Its first load, so the browser has no copy to show instead.
+	block(true)
 	s.tap(`#people input[name=names]`)
+	s.eventually("the preview to fail", func(context.Context) bool {
+		return s.count(`#people .story-preview:not(.stale)`) == 1 &&
+			s.numbers(`[(i => i.complete && !i.naturalWidth ? 1 : 0)(document.querySelector("#people .story-preview"))]`)[0] == 1
+	})
+	shut()
+	block(false)
+	s.tap(summary)
 	shows()
+	s.eventually("the file of the preview tried again", func(context.Context) bool { return fetches("people.jpg") == 1 })
+	s.takeProblems() // the blocked picture
+
 	s.tap(`#people input[name=names]`)
 	s.eventually("the file to be fetched again with its preview", func(context.Context) bool { return fetched() == 2 })
 
