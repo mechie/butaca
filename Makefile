@@ -37,7 +37,7 @@ GOSEC = $(TOOL) gosec -quiet \
 RACE = -race -gcflags='github.com/ncruces/go-sqlite3-wasm/...=-race=false' \
 	-gcflags='golang.org/x/image/...=-race=false'
 
-.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist
+.PHONY: site site-test check lint test vuln e2e e2e-lint e2e-vuln e2e-test chrome qa demo cover jscover fuzz fuzz-targets mutate mutate-targets live dist release
 
 # The app module: what CI's test job runs.
 check: lint test vuln
@@ -128,6 +128,12 @@ dist:
 		tar -C dist -czf dist/$$dir.tar.gz $$dir || exit 1; \
 	done
 	cd dist && sha256sum *.tar.gz > SHA256SUMS
+
+# Cuts release V=<x.y.z> from a green branch: bumps the examples in a PR,
+# merges it and pushes the tag CI publishes (tools/release.sh;
+# docs/development.md, "Releasing"). FROM=, DRY_RUN=1 and YES=1 pass through.
+release:
+	sh tools/release.sh '$(V)'
 
 # The demo site (site/, internal/demosite): the app built for the browser,
 # run by a service worker on the demo library, into _site/ for GitHub

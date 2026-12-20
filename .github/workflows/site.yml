@@ -11,12 +11,33 @@ on:
 permissions:
   contents: read
 
+# Every waiting run is kept (queue: max): by default a newer one cancels
+# it, and an older tag's run could then stand in for the newest's.
 concurrency:
   group: pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  # A patch of an older line (make release) leaves the newest's site up.
+  newest:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - id: check
+        run: |
+          newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' |
+            sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ "$GITHUB_REF_TYPE" != tag ]; then deploy=true
+          elif [ -z "$newest" ]; then echo "::error::couldn't read the repository's tags"; exit 1
+          elif [ "$GITHUB_REF_NAME" = "$newest" ]; then deploy=true
+          else deploy=false; fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: newest
+    if: needs.newest.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
