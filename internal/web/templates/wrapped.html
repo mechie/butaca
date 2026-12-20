@@ -7,14 +7,13 @@
 {{define "content"}}
 {{$d := .Data}}{{$y := $d.Year}}{{$n := len $d.Cards}}
 <div class="wrapped{{if $d.Fill}} fill{{end}}" data-story data-share-label="{{t "wrapped.share_image"}}" data-share-all-label="{{t "wrapped.share_all" $n}}">
-<p class="story-play" hidden><button type="button" class="button soft" data-story-play>{{t "wrapped.play"}}</button></p>
-
 <div class="story" data-story-deck>
 <div class="story-bar" data-story-bar hidden>
+  <button type="button" class="story-control" data-story-pause data-play="{{t "wrapped.play"}}" data-pause="{{t "wrapped.pause"}}" aria-label="{{t "wrapped.pause"}}">{{icon "pause"}}{{icon "play"}}</button>
   <button type="button" class="button soft story-step" data-story-prev>{{t "wrapped.prev"}}</button>
   <ol class="story-marks" aria-hidden="true">{{range $d.Cards}}<li></li>{{end}}</ol>
   <button type="button" class="button soft story-step" data-story-next>{{t "wrapped.next"}}</button>
-  <button type="button" class="story-close" data-story-close aria-label="{{t "action.close"}}">{{icon "close"}}</button>
+  <a class="story-control" href="/stats/{{$y}}" data-story-close data-leave aria-label="{{t "action.close"}}">{{icon "close"}}</a>
   <p class="sr" aria-live="polite" data-story-live></p>
 </div>
 {{- range $i, $c := $d.Cards}}
@@ -52,19 +51,15 @@
         <p class="meta">{{t "wrapped.hide_names_hint"}}</p>
         {{- end}}
         <button class="button primary" data-hook="share-image">{{t "wrapped.download"}}</button>
+        {{- if .End}}
+        <button class="button soft" formaction="/stats/{{$y}}/wrapped.zip" data-share-all data-hook="share-all">{{t "wrapped.download_all" $n}}</button>
+        {{- end}}
       </form>
     </div>
   </details>
 </section>
 {{- end}}
 </div>
-
-<form method="get" action="/stats/{{$y}}/wrapped.zip" class="story-all" data-share-all>
-  {{- if $d.Names}}
-  <label class="check"><input type="checkbox" name="names" value="hide" checked data-hide-names> {{t "wrapped.hide_names"}}</label>
-  {{- end}}
-  <button class="button soft" data-hook="share-all">{{t "wrapped.download_all" $n}}</button>
-</form>
 </div>
 {{end}}
 

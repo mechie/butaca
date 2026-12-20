@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -103,9 +104,10 @@ func TestStats(t *testing.T) {
 		t.Error("the 2025 movie shows in 2024")
 	}
 	// Wrapped, offered for a past year, opens as a story: a tap moves on
-	// a card, the close button leaves it on the page, and each card
+	// a card, the close button goes back to the year, and each card
 	// shares its picture, people's names hidden by default.
 	s.open("/stats/2025")
+	year := s.behind()
 	s.tapToLoad(`[data-hook=wrapped]`)
 	if s.path() != "/stats/2025/wrapped" || s.count(`.wrapped.playing #year.current`) != 1 {
 		t.Fatalf("Wrapped didn't open as a story on its first card (%s)", s.path())
@@ -129,9 +131,8 @@ func TestStats(t *testing.T) {
 		t.Error("Escape on the share sheet closed the story too")
 	}
 	s.tap(`[data-story-close]`)
-	if s.count(`.wrapped.playing`) != 0 {
-		t.Error("the story didn't close")
-	}
+	s.wantPlace("the story closed", "/stats/2025", year)
+	s.open("/stats/2025/wrapped#people")
 	s.tap(`#people [data-hook=share] > summary`)
 	if a := s.attr(`#people form[data-share]`, "action"); a != "/stats/2025/wrapped/people.jpg" {
 		t.Errorf("the people card shares %q", a)
@@ -229,17 +230,6 @@ func TestStats(t *testing.T) {
 	if s.count(`#people form[data-share] button.busy`) != 0 {
 		t.Error("the button is still busy after its picture was saved")
 	}
-	// A sheet left open on the stacked page doesn't hold up the story
-	// played again from the keyboard (the sheet covers Play to a tap).
-	if s.count(`#people [data-hook=share][open]`) != 1 {
-		t.Fatal("the people card's share sheet shut")
-	}
-	step(s, "play from the keyboard", chromedp.Evaluate[bool](`document.querySelector("[data-story-play]").click(); true`))
-	s.tap(`#mix.current h2 span`)
-	if s.count(`#mix.current`) != 0 || s.count(`.story-card.current`) != 1 {
-		t.Error("a sheet open on another card held up the story")
-	}
-
 	s.open("/stats/2025")
 	s.tapToLoad(`#by-type a[href^="/library?type=movie"]`)
 	if s.count(row(movie)) != 1 || s.count(row(book)) != 0 || s.count(row(boardGame)) != 0 {
@@ -278,6 +268,7 @@ func TestWrappedShareMenu(t *testing.T) {
 				s.numbers(`[document.querySelector("#people .story-preview").naturalWidth]`)[0] > 0
 		})
 	}
+	s.tap(`[data-story-pause]`)
 	const summary = `#people.current [data-hook=share] > summary`
 	shut := func() {
 		t.Helper()
@@ -330,6 +321,165 @@ func TestWrappedShareMenu(t *testing.T) {
 	if n := fetched(); n != 2 {
 		t.Errorf("sharing fetched the picture again (%d times)", n)
 	}
+}
+
+// The story goes on by itself when a card's time is up, waits under a
+// finger, a sheet and Pause, and stays on the last card.
+func TestWrappedPlays(t *testing.T) {
+	s := start(t)
+	for _, w := range []struct{ title, m, d string }{{"Amber Coast", "3", "4"}, {"Paper Moons", "9", "10"}} {
+		s.addByHand("movie", w.title, "done", "")
+		s.setDate("main", "finished", "2025", w.m, w.d)
+		s.tapToLoad(saveForm)
+	}
+	s.open("/stats/2025/wrapped")
+	const pause = `[data-story-pause]`
+	card := func() string { return s.attr(`.story-card.current`, "id") }
+	// mark is how many marks fill, and whether the one that does is running.
+	mark := func() []float64 {
+		return s.numbers(`(() => {
+			const m = document.getAnimations().filter(a => a.animationName === "story-time");
+			return [m.length, m.some(a => a.playState === "running") ? 1 : 0];
+		})()`)
+	}
+	runs := func(what string, want float64) {
+		t.Helper()
+		s.eventually(what, func(context.Context) bool { return slices.Equal(mark(), []float64{1, want}) })
+	}
+	timeUp := func() {
+		t.Helper()
+		step(s, "the card's time is up", chromedp.Evaluate[bool](`document.getAnimations().find(a => a.animationName === "story-time").finish(); true`))
+	}
+	first := card()
+	runs("the first card's time to run", 1)
+	timeUp()
+	s.eventually("the next card", func(context.Context) bool { return card() != first })
+	second := card()
+
+	at := s.numbers(`(r => [r.x + r.width * 0.8, r.y + r.height * 0.5])(document.querySelector(".story-card.current").getBoundingClientRect())`)
+	step(s, "a finger down", touch(input.DispatchTouchEventTypeTouchStart, at[0], at[1]))
+	runs("the time to wait under a finger", 0)
+	time.Sleep(500 * time.Millisecond) // longer than a tap
+	step(s, "the finger up", touch(input.DispatchTouchEventTypeTouchEnd, 0, 0))
+	runs("the time to run again", 1)
+	if card() != second {
+		t.Error("letting go of a held card moved on")
+	}
+
+	s.tap(`.story-card.current [data-hook=share] > summary`)
+	runs("the time to wait for a sheet", 0)
+	step(s, "Escape", chromedp.KeyEvent(kb.Escape))
+	s.eventually("the sheet to shut", func(context.Context) bool { return s.count(`[data-hook=share][open]`) == 0 })
+
+	label := s.attr(pause, "aria-label")
+	s.tap(pause)
+	runs("the time to stop", 0)
+	if s.attr(pause, "aria-label") == label {
+		t.Errorf("paused, the button still says %q", label)
+	}
+	step(s, "the next card, paused", chromedp.KeyEvent(kb.ArrowRight))
+	runs("the next card to stay paused", 0)
+	s.tap(pause)
+	runs("the time to run once played", 1)
+
+	for range s.count(`.story-card`) {
+		step(s, "on", chromedp.KeyEvent(kb.ArrowRight))
+	}
+	if card() != "end" || mark()[0] != 0 {
+		t.Errorf("the last card, %s, has %v marks filling", card(), mark()[0])
+	}
+	if got := s.attr(pause, "aria-label"); got == label {
+		t.Errorf("on the last card the button says %q", got)
+	}
+	s.tap(pause)
+	runs("the story to play again", 1)
+	if card() != first {
+		t.Errorf("played again from %s, want %s", card(), first)
+	}
+
+	// Following a card's link stops the time, so Back finds its card.
+	for s.count(`.story-card.current a.story-pic`) == 0 {
+		step(s, "on", chromedp.KeyEvent(kb.ArrowRight))
+	}
+	step(s, "a link that goes nowhere yet", chromedp.Evaluate[bool](`(() => {
+		const a = document.querySelector(".story-card.current a.story-pic");
+		a.addEventListener("click", ev => ev.preventDefault());
+		return true;
+	})()`))
+	s.tap(`.story-card.current a.story-pic`)
+	runs("the time to wait as a link is followed", 0)
+
+	// Swiping down goes back to the year, from the page opened on its own.
+	step(s, "swipe down", chromedp.Steps(
+		touch(input.DispatchTouchEventTypeTouchStart, at[0], at[1]),
+		touch(input.DispatchTouchEventTypeTouchMove, at[0], at[1]+80),
+		touch(input.DispatchTouchEventTypeTouchMove, at[0], at[1]+160),
+		touch(input.DispatchTouchEventTypeTouchEnd, 0, 0),
+	))
+	s.eventually("the year in review", func(context.Context) bool { return s.path() == "/stats/2025" })
+}
+
+// With reduced motion the story starts paused, its first card marked.
+func TestWrappedReducedMotion(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.tapToLoad(saveForm)
+	s.emulate(tourSetup{name: "reduced motion", width: screenW, height: screenH, mobile: true})
+	s.open("/stats/2025/wrapped")
+	if s.count(`.wrapped.playing.paused.waiting`) != 1 {
+		t.Error("the story plays by itself with reduced motion")
+	}
+	s.tap(`[data-story-pause]`)
+	if s.count(`.wrapped.playing:not(.paused, .waiting)`) != 1 {
+		t.Error("the story doesn't play when asked to")
+	}
+}
+
+// The last card's sheet shares every card's picture at once, with names
+// as its box says.
+func TestWrappedShareAll(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Amber Coast", "done", "")
+	s.setDate("main", "finished", "2025", "6", "")
+	s.typeIn(`input[name=companions]`, "Sam")
+	s.tapToLoad(saveForm)
+	step(s, "a share menu that takes files", chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		_, err := cdp.Call(ctx, tg, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `navigator.canShare = () => true; navigator.share = d => { window.shared = d.files.length; return Promise.resolve(); };`,
+		})
+		return err
+	}))
+	s.open("/stats/2025/wrapped#end")
+	s.tap(`#end.current [data-hook=share] > summary`)
+	cards := s.count(`.story-card`)
+	s.wantText(`[data-share-all]`, fmt.Sprintf("Share all %d cards", cards))
+	// Too slow for the share menu, it's the zip that's saved.
+	zips := make(chan string, 1)
+	release := s.hold(func(r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "/wrapped.zip") {
+			select {
+			case zips <- r.URL.RawQuery:
+			default:
+			}
+		}
+		return strings.HasSuffix(r.URL.Path, "/year.jpg") && r.Header.Get("Sec-Fetch-Dest") == "empty"
+	})
+	s.tap(`[data-share-all]`)
+	select {
+	case q := <-zips:
+		if q != "names=hide" {
+			t.Errorf("the zip was asked for with %q", q)
+		}
+	case <-time.After(stepTimeout):
+		t.Error("no zip when the pictures are slow")
+	}
+	release()
+	s.eventually("the button to be ready again", func(context.Context) bool { return s.count(`[data-share-all].busy`) == 0 })
+	s.tap(`[data-share-all]`)
+	s.eventually("every card to be shared", func(context.Context) bool {
+		return int(s.numbers(`[window.shared || 0]`)[0]) == cards
+	})
 }
 
 // Hiding names can't be switched while a preview is drawn or a picture is
@@ -400,6 +550,7 @@ func TestWrappedBackToCard(t *testing.T) {
 	card := s.attr(`.story-card:has(a.story-pic[href^="/entries/"])`, "id")
 	s.open("/stats/2025")
 	s.open("/stats/2025/wrapped#" + card)
+	s.tap(`[data-story-pause]`)
 	s.tapToLoad(`#` + card + ` a.story-pic[href^="/entries/"]`)
 	back := `a[data-back][href="/stats/2025/wrapped#` + card + `"]`
 	s.wantText(back, "Wrapped 2025")
@@ -467,8 +618,8 @@ func TestWrappedAfterTurning(t *testing.T) {
 }
 
 // Wrapped without JavaScript: the cards stack on the page, each with its
-// picture's download form, the zip of them all below, and the box that
-// hides names only on the card that shows them.
+// picture's download form, the zip of them all on the last, and the box
+// that hides names only on the cards that show them.
 func TestWrappedWithoutJavaScript(t *testing.T) {
 	s := start(t, withoutJS)
 	s.addByHand("movie", "Amber Coast", "done", "")
@@ -516,7 +667,7 @@ func TestWrappedWithoutJavaScript(t *testing.T) {
 	if len(heights) < 2 || slices.Contains(heights, 0) {
 		t.Errorf("the cards' heights: %v", heights)
 	}
-	if n := s.numbers(`[...document.querySelectorAll("[data-story-bar], .story-play")].map(e => e.getBoundingClientRect().height)`); slices.ContainsFunc(n, func(h float64) bool { return h != 0 }) {
+	if n := s.numbers(`[...document.querySelectorAll("[data-story-bar]")].map(e => e.getBoundingClientRect().height)`); slices.ContainsFunc(n, func(h float64) bool { return h != 0 }) {
 		t.Errorf("the story's controls show: %v", n)
 	}
 	s.tap(`#people [data-hook=share] > summary`)
@@ -526,8 +677,8 @@ func TestWrappedWithoutJavaScript(t *testing.T) {
 	if s.count(`#people form[data-share] button`) != 1 {
 		t.Error("the people card has no download button")
 	}
-	if s.attr(`form[data-share-all]`, "action") != "/stats/2025/wrapped.zip" || s.count(`form[data-share-all] button`) != 1 {
-		t.Error("no zip of every card")
+	if got := s.attrs(`[data-share-all]`, "formaction"); !slices.Equal(got, []string{"/stats/2025/wrapped.zip"}) || s.count(`#end [data-share-all]`) != 1 {
+		t.Errorf("the zips of every card: %q, want one, on the last card", got)
 	}
 	// The people card and the recap, which names who you shared the most
 	// with, can hide names; no other card names anyone.

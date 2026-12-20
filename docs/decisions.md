@@ -828,6 +828,11 @@ filter.
   The page is a tap-through story with JavaScript and stacked cards
   without; cards look the same in either theme so the page matches the
   pictures (`docs/specs/wrapped.md`).
+- **The story goes on by itself** (2026-12-20), 8 seconds a card, with a
+  pause button and a held finger to stop it. It closes to the year in
+  review. Rejected: waiting for a tap, which people don't expect of a
+  story; closing onto the stacked cards, a second version of the same
+  page to keep working.
 
 ### Wrapped cards (2026-12-18)
 Each Wrapped card is cut paper: its own numbers as shapes over the whole

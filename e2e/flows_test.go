@@ -325,6 +325,18 @@ func TestBacklogOrder(t *testing.T) {
 	}
 }
 
+// touch puts a finger on the screen at x, y, moves it there or lifts it.
+func touch(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
+		var points []*input.TouchPoint
+		if typ != input.DispatchTouchEventTypeTouchEnd {
+			points = []*input.TouchPoint{{X: x, Y: y}}
+		}
+		_, err := cdp.Call(ctx, tg, input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: typ, TouchPoints: points})
+		return err
+	})
+}
+
 // dragRow drags a row of a reorderable list (the backlog, a year ranking)
 // by its handle with a finger and drops it at frac (0 top, 1 bottom) of
 // row onto's height. The dragged row is scrolled to the middle of the
@@ -341,16 +353,6 @@ func (s *session) dragRow(id, onto string, frac float64) {
 		const b = document.querySelector(onto).getBoundingClientRect();
 		return [a.x + a.width / 2, a.y + a.height / 2, b.y + b.height * frac];
 	})(`+string(args)+`)`))
-	touch := func(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chromedp.Void] {
-		return chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
-			var points []*input.TouchPoint
-			if typ != input.DispatchTouchEventTypeTouchEnd {
-				points = []*input.TouchPoint{{X: x, Y: y}}
-			}
-			_, err := cdp.Call(ctx, tg, input.DispatchTouchEvent, input.DispatchTouchEventParams{Type: typ, TouchPoints: points})
-			return err
-		})
-	}
 	x, y, to := at[0], at[1], at[2]
 	s.taps++
 	step(s, "drag "+id, chromedp.Steps(

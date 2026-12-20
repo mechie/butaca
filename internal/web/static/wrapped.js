@@ -1,28 +1,36 @@
 "use strict";
 // Wrapped (wrapped.html) as a story, and its cards' pictures shared.
-// Without this script the page is the cards stacked, snapping as they
-// scroll, and each card's sheet downloads its picture. With it:
+// Without this script the page is the cards stacked, and each card's
+// sheet downloads its picture. With it:
 //
-//   data-story         the page: opens as a story, a card at a time, full
-//                      screen. The right two thirds go on, the left third
-//                      back; so do a sideways swipe and the arrow keys.
-//                      Swiping down, Escape or the close button end it on
-//                      that card; data-story-play opens it again. The URL's
-//                      fragment follows the card.
+//   data-story         the page: plays as a story, a card at a time, full
+//                      screen. Each card gives way to the next when its
+//                      progress mark has filled (app.css, story-time),
+//                      except the last. The right two thirds go on, the
+//                      left third back; so do a sideways swipe and the
+//                      arrow keys. The URL's fragment follows the card.
+//   data-story-pause   stops and starts the time (data-pause and data-play
+//                      name it); on the last card, plays from the first.
+//                      The time also waits under a held finger, an open
+//                      sheet, the keyboard's focus in the card, and while
+//                      the page is out of sight or being left; it starts
+//                      stopped with reduced motion
+//   data-story-close   the link out, as are swiping down and Escape
 //   data-story-deck    the cards (section.story-card), with
-//   data-story-bar     the progress marks and the close button; while the
-//                      story plays, the rest of the page is inert, focus
-//                      goes to each card's heading as it shows, and
+//   data-story-bar     the progress marks and those two; the rest of the
+//                      page is inert, focus goes to each card's heading as
+//                      it shows, and
 //   data-story-live    says which card it is, for screen readers
 //   data-story-prev, data-story-next
 //                      buttons for the keyboard, seen only when focused
 //   data-share         a card's GET form for its picture: shared through
 //                      the phone's share menu where it takes files (the
 //                      button then reads data-share-label), else downloaded
-//   data-share-all     the GET form for every picture as a zip: shared as
-//                      files where the share menu takes several, fetched
-//                      one at a time, and downloaded as the zip instead
-//                      if they take too long for the share menu to open
+//   data-share-all     the last card's button for every picture: shared
+//                      as files where the share menu takes several, fetched
+//                      one at a time, and downloaded as the zip (its
+//                      formaction) instead if they take too long for the
+//                      share menu to open
 //   data-hide-names    the checkboxes that draw people as initials; kept
 //                      in step, remembered on this device, and the previews
 //                      follow them; busy while a preview or a share is
@@ -33,110 +41,119 @@
   var bar = deck.querySelector("[data-story-bar]");
   var cards = [].slice.call(deck.querySelectorAll(".story-card"));
   var marks = bar.querySelectorAll("li");
-  var play = page.querySelector("[data-story-play]");
+  var pause = bar.querySelector("[data-story-pause]");
   var live = bar.querySelector("[data-story-live]");
   var root = document.documentElement;
   var at = 0;
-  var on = false;
 
-  // What's behind the story: every sibling of the deck and its ancestors.
-  var behind = [];
-  var inert = function (yes) {
-    if (yes) {
-      behind = [];
-      for (var el = deck; el && el !== document.body; el = el.parentElement) {
-        [].forEach.call(el.parentElement.children, function (sib) {
-          if (sib !== el && !sib.inert) behind.push(sib);
-        });
-      }
-    }
-    behind.forEach(function (el) {
-      el.inert = yes;
-    });
+  // The current card's open share sheet: one left open on another card,
+  // out of sight, doesn't hold up the story.
+  var sheet = function () {
+    return cards[at].querySelector("details[open]");
   };
-  var show = function (n, quiet) {
-    var was = at;
+  var paused = !!window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var held = false; // under a finger
+  var leaving = false; // a link was followed: the card is the one to come back to
+  var time = function () {
+    var still = paused || at === cards.length - 1;
+    page.classList.toggle("paused", still);
+    pause.setAttribute("aria-label", still ? pause.dataset.play : pause.dataset.pause);
+    page.classList.toggle("waiting", paused || held || leaving || document.hidden || !!sheet() ||
+      !!cards[at].querySelector("a:focus-visible, summary:focus-visible"));
+  };
+  var show = function (n) {
     at = Math.max(0, Math.min(cards.length - 1, n));
     cards.forEach(function (c, k) {
       c.classList.toggle("current", k === at);
     });
     [].forEach.call(marks, function (m, k) {
       m.classList.toggle("seen", k <= at);
+      m.classList.toggle("now", k === at);
     });
     if (history.replaceState) history.replaceState(history.state, "", "#" + cards[at].id);
     var of = cards[at].querySelector(".story-of");
     var title = cards[at].querySelector("h2");
-    if (!quiet || was !== at) live.textContent = (of ? of.textContent + ": " : "") + (title ? title.textContent : "");
+    live.textContent = (of ? of.textContent + ": " : "") + (title ? title.textContent : "");
     if (title && !bar.contains(document.activeElement)) title.focus({ preventScroll: true });
-  };
-  // While the story plays the other cards are out of sight, so their lazy
-  // covers and photos would wait for their card and then blink in: they
-  // all load as it starts. (Not the share previews: drawn on demand.)
-  var eager = function () {
-    [].forEach.call(deck.querySelectorAll(".story-pic img"), function (img) {
-      img.loading = "eager";
-    });
-  };
-  var open = function (n) {
-    on = true;
-    eager();
-    page.classList.add("playing");
-    root.classList.add("story-open");
-    bar.hidden = false;
-    inert(true);
-    show(n);
+    time();
   };
   var close = function () {
-    on = false;
-    page.classList.remove("playing");
-    root.classList.remove("story-open");
-    bar.hidden = true;
-    inert(false);
-    live.textContent = "";
-    cards.forEach(function (c) {
-      c.classList.remove("current");
-    });
-    cards[at].scrollIntoView({ block: "start" });
-    play.focus({ preventScroll: true });
-  };
-  // The current card's open share sheet: one left open on another card,
-  // out of sight, doesn't hold up the story.
-  var sheet = function () {
-    return cards[at].querySelector("details[open]");
+    bar.querySelector("[data-story-close]").click();
   };
 
   deck.addEventListener("click", function (ev) {
-    if (!on) return;
-    if (ev.target.closest("[data-story-close]")) {
-      close();
+    if (ev.target.closest("a[href]")) {
+      leaving = true;
+      time();
       return;
     }
     if (sheet()) return;
+    if (ev.target.closest("[data-story-pause]")) {
+      if (at === cards.length - 1) {
+        paused = false;
+        return show(0);
+      }
+      paused = !paused;
+      return time();
+    }
     if (ev.target.closest("[data-story-prev]")) return show(at - 1);
     if (ev.target.closest("[data-story-next]")) return show(at + 1);
-    if (ev.target.closest("a, button, summary, details, input, label, form")) return;
+    if (ev.target.closest("button, summary, details, input, label, form")) return;
     var box = cards[at].getBoundingClientRect();
     show(ev.clientX < box.left + box.width / 3 ? at - 1 : at + 1);
   });
+  // A swipe or a hold isn't a tap as well. (One that scrolls can't be.)
+  var noTap = function (ev) {
+    if (ev.cancelable) ev.preventDefault();
+  };
   var start = null;
   deck.addEventListener("touchstart", function (ev) {
-    start = on && ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+    start = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY, at: Date.now() } : null;
+    held = true;
+    leaving = false;
+    time();
   }, { passive: true });
+  ["touchend", "touchcancel"].forEach(function (type) {
+    deck.addEventListener(type, function (ev) {
+      held = ev.touches.length > 0;
+      time();
+    });
+  });
+  // Holding a cover waits too, rather than opening its link's menu.
+  deck.addEventListener("contextmenu", function (ev) {
+    if (held && !sheet()) ev.preventDefault();
+  });
   deck.addEventListener("touchend", function (ev) {
-    if (!start || !on || sheet()) return;
+    if (!start || sheet()) return;
+    var long = Date.now() - start.at > 400;
     var dx = ev.changedTouches[0].clientX - start.x;
     var dy = ev.changedTouches[0].clientY - start.y;
     start = null;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
-      ev.preventDefault(); // not a tap as well
+      noTap(ev);
       show(dx < 0 ? at + 1 : at - 1);
     } else if (dy > 90 && dy > Math.abs(dx)) {
-      ev.preventDefault();
+      noTap(ev);
       close();
+    } else if (long && !ev.target.closest("button, summary, [data-story-bar]")) {
+      noTap(ev);
     }
   });
+  // The current card's mark has filled.
+  bar.addEventListener("animationend", function () {
+    show(at + 1);
+  });
+  document.addEventListener("visibilitychange", time);
+  deck.addEventListener("focusin", time);
+  deck.addEventListener("focusout", function () {
+    setTimeout(time); // once the focus has moved
+  });
+  window.addEventListener("pageshow", function () {
+    leaving = false;
+    time();
+  });
   document.addEventListener("keydown", function (ev) {
-    if (!on || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     var shown = sheet();
     if (shown) {
       if (ev.key !== "Escape") return;
@@ -150,20 +167,30 @@
     else return;
     ev.preventDefault();
   });
-  play.parentElement.hidden = false;
-  play.addEventListener("click", function () {
-    open(at);
+  // The other cards are out of sight, so their lazy covers and photos
+  // would wait for their card and then blink in: they all load now. (Not
+  // the share previews: drawn on demand.)
+  [].forEach.call(deck.querySelectorAll(".story-pic img"), function (img) {
+    img.loading = "eager";
   });
-  var first = cards.findIndex(function (c) {
+  // What's behind the story: every sibling of the deck and its ancestors.
+  for (var el = deck; el && el !== document.body; el = el.parentElement) {
+    [].forEach.call(el.parentElement.children, function (sib) {
+      if (sib !== el) sib.inert = true;
+    });
+  }
+  page.classList.add("playing");
+  root.classList.add("story-open");
+  bar.hidden = false;
+  show(Math.max(0, cards.findIndex(function (c) {
     return "#" + c.id === location.hash;
-  });
-  open(first < 0 ? 0 : first);
+  })));
 
   // Hiding names: every checkbox says the same, and is remembered.
   var boxes = [].slice.call(page.querySelectorAll("[data-hide-names]"));
-  var withNames = function (form) {
+  var withNames = function (form, action) {
     var q = new URLSearchParams(new FormData(form)).toString();
-    return form.action + (q ? "?" + q : "");
+    return action + (q ? "?" + q : "");
   };
   // Not `disabled`: that leaves names=hide out of the form, which would
   // share the names.
@@ -182,7 +209,7 @@
   // tried again.
   var preview = function (form) {
     var img = form.querySelector("img");
-    var url = withNames(form);
+    var url = withNames(form, form.action);
     img.loading = form.closest("details").open ? "eager" : "lazy";
     if (img.src === url && !img.dataset.failed) return;
     delete img.dataset.failed;
@@ -195,7 +222,7 @@
   var prefetch = function (form) {
     var img = form.querySelector("img");
     var shows = img.complete && img.naturalWidth > 0 && !img.classList.contains("stale");
-    if (shareOne && shows && form.closest("details").open) fetchFile(withNames(form)).catch(function () {});
+    if (shareOne && shows && form.closest("details").open) fetchFile(withNames(form, form.action)).catch(function () {});
   };
   var previews = function () {
     each(page.querySelectorAll("form[data-share]"), preview);
@@ -274,10 +301,10 @@
   };
   var shareOne = probe && canShare(probe);
   var shareMany = probe && canShare(probe.concat(probe));
-  if (shareOne) each(page.querySelectorAll("form[data-share] button"), function (b) {
+  if (shareOne) each(page.querySelectorAll("form[data-share] button:not([data-share-all])"), function (b) {
     b.textContent = page.dataset.shareLabel;
   });
-  if (shareMany) each(page.querySelectorAll("form[data-share-all] button"), function (b) {
+  if (shareMany) each(page.querySelectorAll("[data-share-all]"), function (b) {
     b.textContent = page.dataset.shareAllLabel;
   });
   each(deck.querySelectorAll("details"), function (d) {
@@ -285,6 +312,7 @@
       var form = d.querySelector("form[data-share]");
       preview(form);
       lock();
+      time();
       prefetch(form);
     });
   });
@@ -308,7 +336,7 @@
   // Capturing, so app.js doesn't take a download for a page loading.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
-    if (form.dataset.share === undefined && form.dataset.shareAll === undefined) return;
+    if (form.dataset.share === undefined) return;
     ev.preventDefault();
     if (form.dataset.sent) return;
     form.dataset.sent = "1";
@@ -320,9 +348,9 @@
       lock();
       window.butaca.busy(button, false);
     };
-    var url = withNames(form);
+    var one = button.dataset.shareAll === undefined;
+    var url = withNames(form, one ? form.action : button.formAction);
     var download = function () {
-      var one = form.dataset.share !== undefined;
       (one ? fetchFile : get)(url).then(function (f) {
         save(f);
         idle();
@@ -331,7 +359,7 @@
         location.assign(url);
       });
     };
-    if (form.dataset.share !== undefined) {
+    if (one) {
       if (!shareOne) return download();
       fetchFile(url).then(function (f) {
         shared([f], download, idle);
@@ -352,7 +380,9 @@
       else download();
     };
     var slow = setTimeout(finish, 4000);
-    var urls = [].map.call(page.querySelectorAll("form[data-share]"), withNames);
+    var urls = [].map.call(page.querySelectorAll("form[data-share]"), function (f) {
+      return withNames(f, f.action);
+    });
     urls.reduce(function (done, one) {
       return done.then(function () {
         if (over) throw new Error("slow");

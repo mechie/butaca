@@ -63,7 +63,7 @@ func TestWrapped(t *testing.T) {
 		contains(t, key, page, `id="`+key+`"`, `action="/stats/2026/wrapped/`+key+`.jpg"`)
 	}
 	contains(t, "people", page, "Alex Rivera", `class="avatar story-avatar`, `data-i="A"`, "Sam", `<p class="story-person1"><a href="/people/`)
-	contains(t, "sharing", page, `data-hook="share-image"`, `action="/stats/2026/wrapped.zip"`, `name="names" value="hide" checked`,
+	contains(t, "sharing", page, `data-hook="share-image"`, `formaction="/stats/2026/wrapped.zip"`, `name="names" value="hide" checked`,
 		`/stats/2026/wrapped/people.jpg?names=hide`)
 	contains(t, "the end", page, `href="/stats/2026"`)
 	// Films added by hand have no runtime: no time card.

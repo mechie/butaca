@@ -17,8 +17,9 @@ through in December and share.
 ## The story
 
 - **Without JavaScript** the page is the cards stacked, each a screen
-  tall on a phone, snapping into place as it's scrolled
-  (`scroll-snap`), a column of cards from 60rem.
+  tall on a phone, in columns from 60rem. They don't snap as they're
+  scrolled: the page's header and foot aren't cards, so it sprang back
+  from them.
 - **With JavaScript** the same page plays as a story: one card at a
   time, full screen, progress marks at the top and "6 of 10" for screen
   readers. On a phone with room for more than a 9:16 card between the
@@ -30,12 +31,19 @@ through in December and share.
   page; the demo site, whose service worker can't read it), it keeps
   9:16 under the marks. Tapping the right two thirds goes on, the left third goes
   back; swiping sideways does the same, arrow keys too. Swiping down,
-  Escape or ✕ closes it onto the scrolling page at that card. Every
+  Escape or ✕, at the top right, goes back to the year in review: the
+  stacked page is only for a browser without JavaScript. Every
   card's covers and photos load as the story opens, not as each card
-  shows. No timer: a card stays until it's tapped, so there's time to read it and share
-  it. The URL's fragment (`#people`) follows the card, so Back and a
+  shows. The URL's fragment (`#people`) follows the card, so Back and a
   reload land where they were, and so does an entry's back
   link (app.js keeps the page with its fragment as it's left).
+- **It goes on by itself**: a card gives way to the next after 8
+  seconds, its progress mark filling as they pass; the last one stays.
+  The pause button, at the top left, stops and starts it, and on the last
+  card plays it again from the first. The time also waits under a held
+  finger (letting go isn't a tap), while a share sheet is open, while the
+  keyboard is on one of the card's links, as a link is followed and while
+  the app is out of sight. With reduced motion it starts paused.
 - **Motion**: with motion allowed a card's figure fades in as it
   arrives; with reduced motion, cards just swap.
 
@@ -66,12 +74,14 @@ come first ("12 movies", "12 pel·lícules").
    each), over a column per score, its tiles from white for a 1 to navy for a 10.
 7. **Your people**: who you shared most with, how often, what you
    shared, the next two and who was new, under rings, one per time
-   together, as many as show.
+   together, as many as show, each disc's shadow darkening what it
+   falls on.
 8. **First and last**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
 9. **Best of the year**: each type's top title (the ranking's #1, else
    the top score), up to six, each a ticket (the cover, and under it the
-   type and two lines of title) on a soft shadow, over a band per pick
+   type and two lines of title), in rows of two or, from five, three, each
+   row in the middle of the card, on a soft shadow, over a band per pick
    in its cover's tint, striped once per point, together covering the
    card.
 10. **That was {year}**: the best covers, each whole, in a staggered
@@ -94,9 +104,9 @@ a card leaves as a picture, the way people send these.
   preview. With the Web Share API and file sharing, "Share image" hands
   the picture to the phone's share menu; otherwise it's a download link (and
   that link is what the page has without JavaScript).
-- **"Share all"** sends every card at once where the share menu takes
-  several files, else downloads them as one zip
-  (`/stats/{year}/wrapped.zip`).
+- **"Share all"**, in the last card's sheet, sends every card at once
+  where the share menu takes several files, else downloads them as one
+  zip (`/stats/{year}/wrapped.zip`).
 - **Hide names**, a switch in the sheet, on by default: people on the
   images become their initials ("A. R."), and their photos become
   initial avatars. It changes the images only; the page keeps names and
