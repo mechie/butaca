@@ -42,8 +42,16 @@ OWNER=${REPO%%/*}
 DEFAULT=$(gh api "repos/$REPO" --jq .default_branch)
 HEAD_BRANCH=chore/release-$TAG
 
+# A ref's commit on origin, empty when there's none. Call it in an
+# assignment, which set -e stops on when origin can't be read.
+remote_ref() {
+	out=$(git ls-remote origin "$@") || die "can't read origin's refs"
+	printf '%s\n' "$out" | tail -n1 | cut -f1
+}
+
 # The published versions, oldest first.
-TAGS=$(git ls-remote --tags --refs origin 'v*' |
+REMOTE_TAGS=$(git ls-remote --tags --refs origin 'v*') || die "can't read origin's tags"
+TAGS=$(printf '%s\n' "$REMOTE_TAGS" |
 	sed -n 's#.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' |
 	sort -t. -k1,1n -k2,2n -k3,3n)
 printf '%s\n' "$TAGS" | grep -qx "$V" && die "$TAG is already tagged"
@@ -68,9 +76,10 @@ fi
 
 # The branch to cut from, and the commit to create it at if it's missing.
 CREATE_AT=
+LINE_BRANCH=$(remote_ref "refs/heads/release/$LINE")
 if [ -n "${FROM:-}" ]; then
 	BASE=$FROM
-elif git ls-remote --exit-code --heads origin "release/$LINE" >/dev/null; then
+elif [ -n "$LINE_BRANCH" ]; then
 	BASE=release/$LINE
 elif [ -z "$LINE_LAST" ] || [ "$LINE_LAST" = "$NEWEST" ]; then
 	BASE=$DEFAULT
@@ -108,6 +117,14 @@ required() {
 e2e}"
 }
 
+open_pr() {
+	PR_NUMBER=$(gh api "repos/$REPO/pulls" -f title="chore(release): $TAG" \
+		-f head="$HEAD_BRANCH" -f base="$BASE" \
+		-f body="Points the examples at $TAG. Opened by \`make release\`, which merges it and tags the merge once its checks pass." \
+		--jq .number)
+	echo "Opened https://github.com/$REPO/pull/$PR_NUMBER"
+}
+
 confirm() {
 	[ -z "${DRY_RUN:-}" ] || {
 		echo "Dry run: nothing pushed."
@@ -136,16 +153,21 @@ elif [ "$PR_STATE" = open ]; then
 	echo "Release $TAG: waits for PR #$PR_NUMBER into $BASE, merges it and tags the merge."
 	confirm
 else
-	if [ -n "$PR_NUMBER" ] && git ls-remote --exit-code origin "refs/heads/$HEAD_BRANCH" >/dev/null 2>&1; then
+	# The bump's branch, when an earlier run pushed it.
+	PUSHED=$(remote_ref "refs/heads/$HEAD_BRANCH")
+	if [ -n "$PR_NUMBER" ] && [ -n "$PUSHED" ]; then
 		die "PR #$PR_NUMBER ($HEAD_BRANCH) was closed unmerged; delete that branch to start over"
 	fi
+	PR_NUMBER=
 	if [ -n "$CREATE_AT" ]; then
 		# An annotated tag's commit is listed as <tag>^{}, after the tag.
-		BASE_SHA=$(git ls-remote origin "refs/tags/$CREATE_AT" "refs/tags/$CREATE_AT^{}" | tail -n1 | cut -f1)
+		BASE_SHA=$(remote_ref "refs/tags/$CREATE_AT" "refs/tags/$CREATE_AT^{}")
 	else
-		BASE_SHA=$(git ls-remote origin "refs/heads/$BASE" | cut -f1)
+		BASE_SHA=$(remote_ref "refs/heads/$BASE")
 	fi
 	[ -n "$BASE_SHA" ] || die "no ${CREATE_AT:-branch $BASE} on origin"
+	# A shallow or older checkout may lack it.
+	git fetch -q origin "$BASE_SHA"
 	if [ -n "$CREATE_AT" ]; then
 		echo "Release $TAG patches an older line: creates $BASE from $CREATE_AT ($BASE_SHA) and stops."
 		echo "→ then land the fixes in PRs into $BASE and run this again."
@@ -156,8 +178,18 @@ else
 	fi
 	green "$BASE_SHA" "$BASE"
 
+	if [ -n "$PUSHED" ]; then
+		git fetch -q origin "$PUSHED"
+		echo "Release $TAG from $BASE ($BASE_SHA, green), with $HEAD_BRANCH from an earlier run:"
+		git --no-pager diff --color=auto "$BASE_SHA...$PUSHED"
+		echo "→ opens its PR into $BASE, waits for its checks, merges it and tags the merge."
+		confirm
+		open_pr
+	fi
+fi
+
+if [ -z "$SHA" ] && [ -z "$PR_NUMBER" ]; then
 	# The bump, made in a worktree of its own so the checkout is left alone.
-	git fetch -q origin "$BASE_SHA"
 	WT=$(mktemp -d)
 	trap 'git worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$WT"' EXIT
 	trap 'exit 130' INT TERM HUP
@@ -185,11 +217,7 @@ else
 	else
 		git -C "$WT" commit -qam "chore(release): $TAG"
 		git -C "$WT" push -q origin "HEAD:refs/heads/$HEAD_BRANCH"
-		PR_NUMBER=$(gh api "repos/$REPO/pulls" -f title="chore(release): $TAG" \
-			-f head="$HEAD_BRANCH" -f base="$BASE" \
-			-f body="Points the examples at $TAG. Opened by \`make release\`, which merges it and tags the merge once its checks pass." \
-			--jq .number)
-		echo "Opened https://github.com/$REPO/pull/$PR_NUMBER"
+		open_pr
 	fi
 fi
 
