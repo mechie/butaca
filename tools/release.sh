@@ -264,8 +264,9 @@ EOF
 		sleep 30
 	done
 	echo
-	SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge --jq .sha) ||
-		die "GitHub refused the merge (see above); fix it on PR #$PR_NUMBER and run again"
+	# sha: merge only the head whose checks passed; a newer push makes GitHub refuse.
+	SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" -f merge_method=merge -f sha="$HEAD_SHA" --jq .sha) ||
+		die "GitHub refused the merge (see above); if $HEAD_BRANCH moved, run again to check its new head, else fix it on PR #$PR_NUMBER"
 	gh api -X DELETE "repos/$REPO/git/refs/heads/$HEAD_BRANCH" >/dev/null 2>&1 || true
 	echo "Merged PR #$PR_NUMBER as $SHA."
 fi
