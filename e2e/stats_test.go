@@ -319,7 +319,6 @@ func TestWrappedShareMenu(t *testing.T) {
 	s.tap(summary)
 	shows()
 	s.eventually("the file of the preview tried again", func(context.Context) bool { return fetches("people.jpg") == 1 })
-	s.takeProblems() // the blocked picture
 
 	s.tap(`#people input[name=names]`)
 	s.eventually("the file to be fetched again with its preview", func(context.Context) bool { return fetched() == 2 })
