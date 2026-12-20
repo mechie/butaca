@@ -26,8 +26,10 @@ jobs:
         run: |
           newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' |
             sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-          if [ -z "$newest" ]; then echo "::error::couldn't read the repository's tags"; exit 1; fi
-          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$newest" ]; then deploy=true; else deploy=false; fi
+          if [ "$GITHUB_REF_TYPE" != tag ]; then deploy=true
+          elif [ -z "$newest" ]; then echo "::error::couldn't read the repository's tags"; exit 1
+          elif [ "$GITHUB_REF_NAME" = "$newest" ]; then deploy=true
+          else deploy=false; fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
   build:
