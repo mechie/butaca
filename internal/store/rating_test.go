@@ -262,3 +262,25 @@ func TestUndoRatingReplaced(t *testing.T) {
 		}
 	}
 }
+
+// Choosing to give no score takes nothing from the undo of other fields.
+func TestUndoNotesAfterDeclining(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	film := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	pass := must[int64](t)(s.AddPass(ctx, u, film, PassInput{Status: "done"}))
+	check(t, s.UpdatePass(ctx, u, pass, PassInput{Status: "done", Notes: "slow start"}))
+	noted := must[int64](t)(s.LastChange(ctx, u, film))
+	check(t, s.UpdatePass(ctx, u, pass, PassInput{Status: "done", Notes: "slow start", ScoreDeclined: true}))
+	for _, c := range must[[]Change](t)(s.History(ctx, u, film)) {
+		if c.ID == noted && c.Superseded {
+			t.Error("undoing the notes isn't offered")
+		}
+	}
+	check(t, s.UndoChange(ctx, u, film, noted))
+	if p := must[[]Pass](t)(s.Passes(ctx, u, film))[0]; p.Notes != "" || !p.ScoreDeclined {
+		t.Errorf("after undoing the notes: %q, declined %v", p.Notes, p.ScoreDeclined)
+	}
+}
