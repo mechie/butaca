@@ -574,8 +574,8 @@ listened (`docs/research/antennapod.md` has the format).
 
 ### Quick-rating mode (2026-10-27)
 One card at a time, a done or given-up pass (board games once played),
-newest first, while memories are freshest. Only those left to
-rate, unless filtered otherwise; a link adds the scored where they run out. **Games
+newest first, while memories are freshest. Only those left to rate, unless
+filtered otherwise; a link adds the scored where they run out. **Games
 also ask completion, books format**: imported lists rarely said either,
 and asking while scoring keeps the backfill to one pass. **Notes show
 beside the picker**: imports invent no scores, so what a list said of a

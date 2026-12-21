@@ -22,6 +22,10 @@ func TestDeclinedScores(t *testing.T) {
 	pending := pass(u, add(u, "movie", "Pending", 0), PassInput{Status: "done", Finished: "2024"})
 	pass(u, add(u, "book", "Scored", 0), PassInput{Status: "done", Finished: "2024", Score: 7})
 	pass(u, add(u, "book", "Under way", 0), PassInput{Status: "in_progress", Started: "2024"})
+	half := add(u, "show", "Half declined", 2)
+	hs := must[Entry](t)(s.Entry(ctx, u, half)).Seasons
+	pass(u, half, PassInput{SeasonID: hs[0].ID, Status: "done", Finished: "2024", ScoreDeclined: true})
+	pass(u, half, PassInput{SeasonID: hs[1].ID, Status: "done", Finished: "2024"})
 	show := add(u, "show", "Half rated", 2)
 	seasons := must[Entry](t)(s.Entry(ctx, u, show)).Seasons
 	pass(u, show, PassInput{SeasonID: seasons[0].ID, Status: "done", Finished: "2024", Score: 9})
@@ -57,25 +61,36 @@ func TestDeclinedScores(t *testing.T) {
 		}
 		return titles
 	}
-	left := []string{"Game pending", "Half rated", "Pending"}
+	left := []string{"Game pending", "Half declined", "Half rated", "Pending"}
 	if got := queue(PendingRating); !slices.Equal(got, left) {
 		t.Errorf("to rate: %q, want %q", got, left)
 	}
 	if got := library(PendingRating); !slices.Equal(got, left) {
 		t.Errorf("library, pending: %q, want %q", got, left)
 	}
-	if got, want := queue(Unscored), []string{"Declined", "Game declined", "Game pending", "Half rated", "Pending"}; !slices.Equal(got, want) {
+	if got, want := queue(Unscored), []string{"Declined", "Game declined", "Game pending", "Half declined", "Half declined", "Half rated", "Pending"}; !slices.Equal(got, want) {
 		t.Errorf("unscored cards: %q, want %q", got, want)
 	}
 	if got := library(Unscored); !slices.Contains(got, "Declined") || !slices.Contains(got, "Pending") || slices.Contains(got, "Half rated") {
 		t.Errorf("library, unscored: %q", got)
+	}
+	rows, err := s.Library(ctx, u, Filter{Sort: "title"})
+	check(t, err)
+	var byChoice []string
+	for _, r := range rows {
+		if r.NoScore {
+			byChoice = append(byChoice, r.Title)
+		}
+	}
+	if want := []string{"Declined", "Game declined"}; !slices.Equal(byChoice, want) {
+		t.Errorf("rows unscored by choice: %q, want %q", byChoice, want)
 	}
 	if n := must[Waiting](t)(s.Waiting(ctx, u, "2026-12-01")).ToRate; n != len(left) {
 		t.Errorf("%d waiting to be rated, want %d", n, len(left))
 	}
 	for _, year := range []int{0, 2024} {
 		cov := must[[]Coverage](t)(s.ScoreCoverage(ctx, u, year))
-		if want := []Coverage{{"movie", 1, 0}, {"show", 2, 1}, {"book", 1, 1}, {"board_game", 2, 1}}; !slices.Equal(cov, want) {
+		if want := []Coverage{{"movie", 1, 0}, {"show", 3, 1}, {"book", 1, 1}, {"board_game", 2, 1}}; !slices.Equal(cov, want) {
 			t.Errorf("coverage in %d: %+v, want %+v", year, cov, want)
 		}
 	}

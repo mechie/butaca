@@ -3,7 +3,7 @@ a meta line with type, status, year and length (last, so a narrow
 screen cuts them first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
-{{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+{{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .Score}}</span>{{else if .NoScore}}{{template "no_score"}}{{end}}
 {{end}}
 
 {{define "row_lead"}}

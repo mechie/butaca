@@ -20,6 +20,7 @@ type Row struct {
 	Status       string // "" = no passes
 	Ongoing      bool
 	Score        float64 // 0 = none; a year's lists hold the score in that year
+	NoScore      bool    // unscored by choice: something declined, nothing left to rate
 	InBacklog    bool
 	PassCount    int
 	Repeated     bool
@@ -76,10 +77,15 @@ func rowColumns(ctx context.Context) string {
 // argument): v_library l with v_year_score ys.
 const yearRows = ` FROM v_library l LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?`
 
+// noScore says whether the entry of v_library l is unscored by choice.
+const noScore = `l.score IS NULL AND iif(l.type = 'board_game',
+		(SELECT score_declined FROM library_entries WHERE id = l.entry_id),
+		coalesce((SELECT min(score_declined) FROM v_passes WHERE entry_id = l.entry_id AND status IN ('done', 'dropped')), 0))`
+
 // scoredColumns is rowColumns with the score taken from score.
 func scoredColumns(ctx context.Context, score string) string {
 	return `l.entry_id, l.type, ` + shownTitle(ctx, "l") + `, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
-	coalesce(` + score + `, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
+	coalesce(` + score + `, 0), ` + noScore + `, l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
@@ -91,7 +97,7 @@ func scoredColumns(ctx context.Context, score string) string {
 func scanRow(r scanner) (Row, error) {
 	var x Row
 	var last string
-	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
+	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.NoScore, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
 		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath, &x.WholeShow,
 		&x.Length.Minutes, &x.Length.Episodes, &x.Length.Aired)

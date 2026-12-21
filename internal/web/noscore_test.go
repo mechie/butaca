@@ -39,7 +39,9 @@ func TestNoScore(t *testing.T) {
 	contains(t, "entry after a skip", c.get(film), noScoreMark)
 
 	// The library's two filters.
-	contains(t, "unscored", c.get("/library?unscored=1"), "Northbound", `<option value="1" selected>`)
+	unscored := c.get("/library?unscored=1")
+	contains(t, "unscored", unscored, "Northbound", `<option value="1" selected>`, noScoreMark)
+	lacks(t, "unscored", unscored, "rate-pill")
 	pending := c.get("/library?unscored=pending")
 	contains(t, "pending", pending, `<option value="pending" selected>`)
 	lacks(t, "pending", pending, film)
@@ -53,7 +55,7 @@ func TestNoScore(t *testing.T) {
 	lacks(t, "pass form", form1, laterPicked)
 	c.post(edit, form("status", "done", "finished_y", "2024", "score", ""))
 	contains(t, "pass form, to rate again", c.get(edit), laterPicked)
-	contains(t, "pending again", c.get("/library?unscored=pending"), film)
+	contains(t, "pending again", c.get("/library?unscored=pending"), film, "rate-pill")
 	c.post(edit, form("status", "done", "finished_y", "2024", "score", "none"))
 	contains(t, "pass form, no score again", c.get(edit), noScorePicked)
 	c.post(edit, form("status", "done", "finished_y", "2024", "score", "8"))
