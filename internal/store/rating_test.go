@@ -169,3 +169,15 @@ func TestDeclinedTypeChange(t *testing.T) {
 		t.Error("a book's entry kept the board game's no score")
 	}
 }
+
+func TestWaitingAny(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		w    Waiting
+		want bool
+	}{{Waiting{}, false}, {Waiting{Review: 1}, true}, {Waiting{Inbox: 1}, true}, {Waiting{ToRate: 1}, true}, {Waiting{Review: 1, ToRate: 1}, true}, {Waiting{Review: 1, Inbox: 1}, true}} {
+		if got := c.w.Any(); got != c.want {
+			t.Errorf("%+v: %v", c.w, got)
+		}
+	}
+}

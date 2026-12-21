@@ -247,6 +247,24 @@ func TestAssistantNoScore(t *testing.T) {
 	if passes, _ = rig.st.Passes(t.Context(), rig.u.ID, film); passes[0].Score != 0 || !passes[0].ScoreDeclined {
 		t.Errorf("finished with no score: %+v", passes[0])
 	}
+
+	// Finishing without a word on the score keeps the one it has; a score
+	// given replaces it.
+	for i, c := range []struct {
+		arg  string
+		want int
+	}{{"", 7}, {`,"score":9`, 9}} {
+		month := []string{"2026-06", "2026-07"}[i]
+		ok("start_pass", `{"title":"Paper Moons","date":"`+month+`"}`, "Started Paper Moons")
+		passes, _ = rig.st.Passes(t.Context(), rig.u.ID, film)
+		at := slices.IndexFunc(passes, func(p store.Pass) bool { return p.Status == "in_progress" })
+		id := passes[at].ID
+		ok("edit_pass", `{"pass_id":"`+rig.a.s.IDs.Encode(id)+`","score":7}`, "Score: 7")
+		ok("finish_pass", `{"title":"Paper Moons","date":"`+month+`"`+c.arg+`}`, "Finished Paper Moons")
+		if p, err := rig.st.Pass(t.Context(), rig.u.ID, id); err != nil || p.Score != c.want || p.ScoreDeclined {
+			t.Errorf("finished with %q: %+v, %v; want score %d", c.arg, p, err, c.want)
+		}
+	}
 }
 
 func TestAssistantBudgets(t *testing.T) {

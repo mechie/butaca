@@ -2,8 +2,13 @@ package web
 
 import (
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/store"
 )
 
 const (
@@ -42,7 +47,13 @@ func TestNoScore(t *testing.T) {
 	unscored := c.get("/library?unscored=1")
 	contains(t, "unscored", unscored, "Northbound", `<option value="1" selected>`, noScoreMark)
 	lacks(t, "unscored", unscored, "rate-pill")
+	if got := activeChips(unscored); !slices.Equal(got, []string{"Unscored"}) {
+		t.Errorf("filters on, unscored: %q", got)
+	}
 	pending := c.get("/library?unscored=pending")
+	if got := activeChips(pending); !slices.Equal(got, []string{"Pending rating"}) {
+		t.Errorf("filters on, pending: %q", got)
+	}
 	contains(t, "pending", pending, `<option value="pending" selected>`)
 	lacks(t, "pending", pending, film)
 
@@ -104,4 +115,35 @@ func TestNoScore(t *testing.T) {
 	contains(t, "board game, no score again", c.get(game), noScoreMark)
 	c.post(game+"/edit", form("title", "Tidebreaker", "score", "none"))
 	contains(t, "board game's form saved", c.get(game), noScoreMark)
+}
+
+var chipLabel = regexp.MustCompile(`<a class="chip removable"[^>]*><span class="clip">([^<]*)`)
+
+// activeChips are the labels of the library's filters that are on.
+func activeChips(page string) []string {
+	var out []string
+	for _, m := range chipLabel.FindAllStringSubmatch(page, -1) {
+		out = append(out, strings.TrimSpace(m[1]))
+	}
+	return out
+}
+
+func TestFinishSummary(t *testing.T) {
+	t.Parallel()
+	p := i18n.For(i18n.Default)
+	for _, c := range []struct {
+		name string
+		was  store.Pass
+		in   store.PassInput
+		want string
+	}{
+		{"scored", store.Pass{}, store.PassInput{Score: 8}, "8"},
+		{"no score, by choice", store.Pass{}, store.PassInput{ScoreDeclined: true}, "no score"},
+		{"its score cleared", store.Pass{Score: 7}, store.PassInput{}, "no score"},
+		{"nothing said", store.Pass{}, store.PassInput{}, ""},
+	} {
+		if got := finishSummary(p, c.was, c.in); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
 }
