@@ -15,7 +15,7 @@ import (
 type entryRow struct {
 	EntryID, Title, Type, ReleaseYear, OriginalTitle, Status, Ongoing, Score string
 	PassCount, SeasonsTotal, SeasonsDone, InBacklog, Notes, Tags, WorkID     string
-	Added, CanonicalTitle, Minutes, Episodes, Aired                          string
+	Added, CanonicalTitle, Minutes, Episodes, Aired, Declined                string
 }
 
 func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -62,7 +62,8 @@ func (l *Library) findEntry(ctx context.Context, rawID json.RawMessage, title st
 		substr(l.added_at, 1, 10) AS added, l.title AS canonical_title,
 		(SELECT minutes FROM works w WHERE w.id = l.work_id) AS minutes,
 		(SELECT episodes FROM works w WHERE w.id = l.work_id) AS episodes,
-		(SELECT aired_episodes FROM works w WHERE w.id = l.work_id) AS aired`
+		(SELECT aired_episodes FROM works w WHERE w.id = l.work_id) AS aired,
+		(SELECT score_declined FROM library_entries e WHERE e.id = l.entry_id) AS declined`
 	switch t := strings.TrimSpace(title); {
 	case entryID != 0:
 		return scan[entryRow](ctx, l.DB, `SELECT `+cols+` FROM v_library l WHERE l.user_id = ? AND l.entry_id = ?`, l.User.ID, entryID)
@@ -114,6 +115,9 @@ func writeEntryHeader(b *strings.Builder, l *Library, e entryRow) {
 	writeField(b, "episodes", episodesText(e.Episodes, e.Aired))
 	if e.Minutes != "" {
 		writeField(b, "minutes", e.Minutes+map[bool]string{true: " aired", false: ""}[e.Type == "show"])
+	}
+	if e.Declined == "1" {
+		e.Score = "no score"
 	}
 	writeField(b, "score", e.Score)
 	writeField(b, "passes", e.PassCount)

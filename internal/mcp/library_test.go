@@ -180,6 +180,12 @@ func TestEntry(t *testing.T) {
 	_, declined := seededWith(t, `UPDATE passes SET score = NULL, score_declined = 1 WHERE id = 11`)
 	wantLines(t, call(t, library(t, declined, "alex@example.com"), "entry", `{"id":12}`, false),
 		"11\t\tdone\t2025-05-03\t2025-05-03\tno score\t\tcity=Lisbon; venue=Teatro Azul\t")
+	_, declined = seededWith(t, `UPDATE library_entries SET score = NULL, score_declined = 1 WHERE id = 11`)
+	wantLines(t, call(t, library(t, declined, "alex@example.com"), "entry", `{"id":11}`, false), "score: no score")
+	_, unrated := seededWith(t, `UPDATE library_entries SET score = NULL WHERE id = 11`)
+	if got := call(t, library(t, unrated, "alex@example.com"), "entry", `{"id":11}`, false); strings.Contains(got, "score: ") {
+		t.Errorf("a game not rated yet has a score line:\n%s", got)
+	}
 
 	got = call(t, l, "entry", `{"title":"lantern"}`, false)
 	wantLines(t, got, "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
