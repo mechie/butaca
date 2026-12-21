@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -146,4 +147,51 @@ func TestFinishSummary(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
+}
+
+// Quick rating takes a score from 1 to 10 or no score, and goes on with
+// the cards it was showing.
+func TestRateFormValues(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	film := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(film+"/log", form("status", "done", "finished_y", "2024"))
+	key := cardKey(t, c.get("/rate"))
+	for _, bad := range []string{"", "0", "-1", "11", "abc", "None"} {
+		if w := c.req(http.MethodPost, "/rate", form("card", key, "score", bad)); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("score %q: %d, want it refused", bad, w.Code)
+		}
+	}
+	contains(t, "after refused scores", c.get("/rate"), "Northbound", "1 to go")
+	for _, unscored := range []string{"", "0", "1"} {
+		for _, action := range [][]string{{"skip", "1"}, {"score", "none"}, {"score", "8"}} {
+			loc := c.post("/rate", form(append([]string{"card", key, "unscored", unscored}, action...)...))
+			u, err := url.Parse(loc)
+			if err != nil || u.Query().Get("unscored") != unscored {
+				t.Errorf("unscored=%q after %v: on to %s", unscored, action, loc)
+			}
+		}
+	}
+}
+
+// The library's Any shows everything, and a saved view keeps Pending
+// rating.
+func TestPendingRatingView(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	add := func(title, score string) string {
+		e := c.post("/add", form("type", "movie", "title", title, "then", "none"))
+		c.post(e+"/log", form("status", "done", "finished_y", "2024", "score", score))
+		return e
+	}
+	scored, declined, pending := add("Scored", "8"), add("Declined", "none"), add("Pending", "")
+	contains(t, "any", c.get("/library?unscored="), scored, declined, pending)
+	c.post("/views", form("name", "To rate", "query", "unscored=pending"))
+	m := regexp.MustCompile(`href="(/library\?[^"]*unscored=pending[^"]*)"`).FindStringSubmatch(c.get("/library"))
+	if m == nil {
+		t.Fatal("no saved view on pending rating")
+	}
+	view := c.get(m[1])
+	contains(t, "saved view", view, pending, `<option value="pending" selected>`)
+	lacks(t, "saved view", view, scored, declined)
 }
