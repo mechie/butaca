@@ -148,7 +148,7 @@ func TestCoreFlowsWithoutJavaScript(t *testing.T) {
 	s.tapToLoad(`li[data-hook=tile] ` + entryLink(id))
 	s.wantText("[data-hook=status]", "In progress")
 	s.tapToLoad(topDone)
-	s.tapToLoad(`button[name=score][value="0"]`)
+	s.tapToLoad(`button[name=score][value="0"]:not([hidden])`)
 	s.wantText("[data-hook=status]", "Done")
 
 	s.tap(`details:has(form[action="` + here + `/tags"]) > summary`)

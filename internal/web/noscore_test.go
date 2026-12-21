@@ -198,3 +198,36 @@ func TestPendingRatingView(t *testing.T) {
 	contains(t, "saved view", view, pending, `<option value="pending" selected>`)
 	lacks(t, "saved view", view, scored, declined)
 }
+
+// enterRating matches what the done sheet's Enter saves as the score.
+var enterRating = regexp.MustCompile(`<button hidden name="score" value="([^"]*)"`)
+
+// Enter on the done sheet saves the rating it shows, a refused one's too.
+func TestFinishEnter(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	film := c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	c.post(film+"/log", form("status", "in_progress", "started_y", "2025"))
+	finish := regexp.MustCompile(`/passes/[^/"?]+/finish`).FindString(c.get(film))
+	enter := func(page string) string {
+		t.Helper()
+		m := enterRating.FindStringSubmatch(page)
+		if m == nil {
+			t.Fatal("no default button with the score")
+		}
+		return m[1]
+	}
+	if got := enter(c.get(finish)); got != "0" {
+		t.Errorf("not rated yet: Enter sends %q", got)
+	}
+	for _, score := range []string{"none", "8", "0"} {
+		w := c.req(http.MethodPost, finish, form("finished", "nope", "score", score))
+		if got := enter(w.Body.String()); w.Code != http.StatusUnprocessableEntity || got != score {
+			t.Errorf("refused (%d) with score %s: Enter sends %q", w.Code, score, got)
+		}
+		c.post(finish, form("finished", "2025-05", "score", score))
+		if got := enter(c.get(finish)); got != score {
+			t.Errorf("saved with score %s: Enter sends %q", score, got)
+		}
+	}
+}
