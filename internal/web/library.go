@@ -45,7 +45,7 @@ func forTypes(param string) string {
 
 // libraryFilter reads the library's filters from the query string.
 // Filters that don't fit the types picked are dropped, and so is the
-// score range when only unscored entries are asked for.
+// score range when only entries without a score are asked for.
 func (s *server) libraryFilter(q url.Values) store.Filter {
 	sort := q.Get("sort")
 	if !slices.Contains(store.Sorts, sort) {
@@ -67,7 +67,7 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 		FinishedTo:   formIntIn(q, "finished_to", 1, 9999),
 		ScoreMin:     formIntIn(q, "score_min", 1, 10),
 		ScoreMax:     formIntIn(q, "score_max", 1, 10),
-		Unscored:     q.Get("unscored") == "1",
+		Scores:       scoreFilters[q.Get("unscored")],
 		Format:       strings.TrimSpace(q.Get("format")),
 		Platform:     strings.TrimSpace(q.Get("platform")),
 		City:         strings.TrimSpace(q.Get("city")),
@@ -109,11 +109,14 @@ func (s *server) libraryFilter(q url.Values) store.Filter {
 	if !fits("open_seasons") {
 		f.OpenSeasons = false
 	}
-	if f.Unscored {
+	if f.Scores != "" {
 		f.ScoreMin, f.ScoreMax = 0, 0
 	}
 	return f
 }
+
+// scoreFilters are the values of the library's unscored parameter.
+var scoreFilters = map[string]store.ScoreFilter{"1": store.Unscored, "pending": store.PendingRating}
 
 // viewParams are the library's query parameters a saved view keeps.
 var viewParams = []string{"q", "type", "status", "year_from", "year_to", "finished_from", "finished_to",
@@ -402,7 +405,8 @@ func (s *server) activeFilters(r *http.Request, q url.Values, people []store.Per
 			out = append(out, activeFilter{p.T(label), without(key)})
 		}
 	}
-	flag(f.Unscored, "library.unscored_chip", "unscored")
+	flag(f.Scores == store.Unscored, "library.unscored", "unscored")
+	flag(f.Scores == store.PendingRating, "library.pending_rating", "unscored")
 	person := func(id int64, label, key string) {
 		for _, pe := range people {
 			if pe.ID == id && id != 0 {

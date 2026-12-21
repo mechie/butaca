@@ -3,6 +3,10 @@ package e2e
 import (
 	"strings"
 	"testing"
+
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 // Quick-rating mode: from home, score one finished item, skip the next,
@@ -66,4 +70,69 @@ func TestQuickRating(t *testing.T) {
 	s.wantContains("[data-toast]", "Lantern Keep: 9")
 	s.open("/entries/" + game)
 	s.wantContains("main", "Beaten")
+}
+
+// Something the user won't score: said in quick rating, it isn't asked
+// for again, and its form takes it back.
+func TestNoScore(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Harbor", "done", "")
+	s.setDate("main", "finished", "2023", "", "")
+	s.tapToLoad(saveForm)
+	id := s.entryID()
+	mark := "[data-hook=no-score]"
+
+	s.open("/rate")
+	s.tapToLoad(`button[name=score][value=none]`)
+	s.wantContains("[data-toast]", "No score for Glass Harbor")
+	s.open("/")
+	if n := s.count(`main a[href="/rate"]`); n != 0 {
+		t.Error("home still asks to rate it")
+	}
+	s.open("/entries/" + id)
+	if s.count(mark) != 1 {
+		t.Fatal("the pass doesn't show it has no score")
+	}
+
+	s.tapToLoad(`[id^=pass-] a[href$="/edit"]`)
+	if s.count(`input[name=score][value=none]:checked`) != 1 {
+		t.Error("no score isn't picked in the pass's form")
+	}
+	s.tap(`label:has(input[name=score][value=""]) span`)
+	s.tapToLoad(saveForm)
+	if s.count(mark) != 0 {
+		t.Error("still no score after picking Rate later")
+	}
+	s.open("/")
+	if n := s.count(`main a[href="/rate"]`); n != 1 {
+		t.Errorf("%d links to rate it on home, want 1", n)
+	}
+}
+
+// The done sheet refused for its date keeps the rating tapped, and Enter
+// saves it once the date is fixed.
+func TestNoScoreKeptByEnter(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Paper Moons", "none", "")
+	id := s.entryID()
+	s.tapToLoad(`main a[href^="/entries/` + id + `/log"]`)
+	s.tap(`label:has(input[name=status][value=in_progress]) span`)
+	s.setDate("main", "started", "2025", "6", "")
+	s.tapToLoad(saveForm)
+	s.open(s.attr(`main a[href^="/passes/"][href*="/finish"]`, "href"))
+
+	date, none := `main input[name=finished]`, `main .score-or-not button[name=score][value=none]`
+	s.set(date, "2025-01-10")
+	s.tapToLoad(none)
+	s.wantRejected()
+	if s.attr(none, "aria-pressed") != "true" {
+		t.Fatal("the refused sheet doesn't show no score picked")
+	}
+	s.set(date, "2025-07-10")
+	step(s, "Enter in the date", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.SendKeys(chromedp.CSS(date), kb.Enter, chromedp.NodeVisible)))
+	s.checkPage()
+	s.open("/entries/" + id)
+	if s.count("[data-hook=no-score]") != 1 {
+		t.Error("Enter didn't save no score")
+	}
 }

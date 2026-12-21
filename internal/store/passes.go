@@ -13,30 +13,34 @@ import (
 
 // Pass is one time the user consumed an entry.
 type Pass struct {
-	ID          int64
-	EntryID     int64
-	SeasonID    int64 // shows: which season; 0 = the whole show
-	SeasonTitle string
-	SeasonIndex int
-	Status      string
-	Ongoing     bool
-	Started     fuzzy.Date
-	Finished    fuzzy.Date
-	Score       int // 0 = none
-	Notes       string
-	Format      string
-	Platform    string
-	Completion  string
-	Hours       float64 // 0 = none
-	Progress    string
-	IsRepeat    bool   // marked, and no earlier pass recorded: see unloggedRepeat
-	Venue       string // live events
-	City        string
-	Performers  string
-	Companions  []Person
-	CreatedAt   string
-	DeletedAt   string
+	ID            int64
+	EntryID       int64
+	SeasonID      int64 // shows: which season; 0 = the whole show
+	SeasonTitle   string
+	SeasonIndex   int
+	Status        string
+	Ongoing       bool
+	Started       fuzzy.Date
+	Finished      fuzzy.Date
+	Score         int  // 0 = none
+	ScoreDeclined bool // the user won't give one
+	Notes         string
+	Format        string
+	Platform      string
+	Completion    string
+	Hours         float64 // 0 = none
+	Progress      string
+	IsRepeat      bool   // marked, and no earlier pass recorded: see unloggedRepeat
+	Venue         string // live events
+	City          string
+	Performers    string
+	Companions    []Person
+	CreatedAt     string
+	DeletedAt     string
 }
+
+// Rating is what the user says of the pass.
+func (p Pass) Rating() Rating { return Rating{p.Score, p.ScoreDeclined} }
 
 // Input is the pass as the log sheet would show it: UpdatePass with it
 // changes nothing, so a form that shows some of its fields changes those
@@ -44,7 +48,7 @@ type Pass struct {
 func (p Pass) Input() PassInput {
 	in := PassInput{
 		SeasonID: p.SeasonID, Status: p.Status, Ongoing: p.Ongoing, Started: p.Started, Finished: p.Finished,
-		Score: p.Score, Notes: p.Notes, Format: p.Format, Platform: p.Platform, Completion: p.Completion,
+		Score: p.Score, ScoreDeclined: p.ScoreDeclined, Notes: p.Notes, Format: p.Format, Platform: p.Platform, Completion: p.Completion,
 		Hours: p.Hours, Progress: p.Progress, IsRepeat: p.IsRepeat, Venue: p.Venue, City: p.City, Performers: p.Performers,
 	}
 	for _, c := range p.Companions {
@@ -56,23 +60,24 @@ func (p Pass) Input() PassInput {
 // PassInput is what the log sheet collects. Companions are typed names,
 // resolved through people and aliases.
 type PassInput struct {
-	SeasonID   int64
-	Status     string
-	Ongoing    bool
-	Started    fuzzy.Date
-	Finished   fuzzy.Date
-	Score      int
-	Notes      string
-	Format     string
-	Platform   string
-	Completion string
-	Hours      float64
-	Progress   string
-	IsRepeat   bool
-	Venue      string // live events, kept in details
-	City       string
-	Performers string
-	Companions []string
+	SeasonID      int64
+	Status        string
+	Ongoing       bool
+	Started       fuzzy.Date
+	Finished      fuzzy.Date
+	Score         int
+	ScoreDeclined bool // as Rating.Declined
+	Notes         string
+	Format        string
+	Platform      string
+	Completion    string
+	Hours         float64
+	Progress      string
+	IsRepeat      bool
+	Venue         string // live events, kept in details
+	City          string
+	Performers    string
+	Companions    []string
 	// KeepCompanions leaves the pass's people as they are; Companions
 	// is then unused (an edit that doesn't name them).
 	KeepCompanions bool
@@ -100,8 +105,8 @@ func (in *PassInput) validate() error {
 	if !slices.Contains(Statuses, in.Status) {
 		return invalid("status", "error.status")
 	}
-	if in.Score < 0 || in.Score > 10 {
-		return invalid("score", "error.score")
+	if err := (Rating{in.Score, in.ScoreDeclined}).validate(); err != nil {
+		return err
 	}
 	if in.Finished.Before(in.Started) {
 		return invalid("finished", "error.finished_before_started")
@@ -165,10 +170,10 @@ func (s *Store) AddPass(ctx context.Context, userID, entryID int64, in PassInput
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, ongoing, started, finished,
-			score, notes, format, platform, completion, hours, progress, is_repeat, details)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(json_patch('{}', ?), '{}'))`,
+			score, score_declined, notes, format, platform, completion, hours, progress, is_repeat, details)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(json_patch('{}', ?), '{}'))`,
 			entryID, nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
-			nullInt(in.Score), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
+			nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
 			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat), in.detailsPatch())
 		if err != nil {
 			return err
@@ -206,11 +211,11 @@ func (s *Store) UpdatePass(ctx context.Context, userID, id int64, in PassInput) 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE passes SET season_work_id = ?, status = ?, ongoing = ?, started = ?, finished = ?,
-			score = ?, notes = ?, format = ?, platform = ?, completion = ?, hours = ?, progress = ?, is_repeat = ?,
+			score = ?, score_declined = ?, notes = ?, format = ?, platform = ?, completion = ?, hours = ?, progress = ?, is_repeat = ?,
 			details = nullif(json_patch(coalesce(details, '{}'), ?), '{}'),
 			updated_at = `+nowSQL+` WHERE id = ?`,
 			nullID(in.SeasonID), in.Status, boolInt(in.Ongoing), in.Started.Null(), in.Finished.Null(),
-			nullInt(in.Score), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
+			nullInt(in.Score), boolInt(in.ScoreDeclined), nullString(in.Notes), nullString(in.Format), nullString(in.Platform),
 			nullString(in.Completion), nullFloat(in.Hours), nullString(in.Progress), boolInt(in.IsRepeat),
 			in.detailsPatch(), id); err != nil {
 			return err
@@ -349,7 +354,7 @@ func containsID(ids []int64, id int64) bool {
 }
 
 const passSelect = `SELECT p.id, p.entry_id, coalesce(p.season_work_id, 0), coalesce(s.title, ''), coalesce(s.sort_index, 0),
-	p.status, p.ongoing, coalesce(p.started, ''), coalesce(p.finished, ''), coalesce(p.score, 0), coalesce(p.notes, ''),
+	p.status, p.ongoing, coalesce(p.started, ''), coalesce(p.finished, ''), coalesce(p.score, 0), p.score_declined, coalesce(p.notes, ''),
 	coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), coalesce(p.hours, 0),
 	coalesce(p.progress, ''), ` + unloggedRepeat + `, p.created_at, coalesce(p.deleted_at, ''),
 	coalesce(p.details ->> 'venue', ''), coalesce(p.details ->> 'city', ''), coalesce(p.details ->> 'performers', '')
@@ -359,7 +364,7 @@ func scanPass(r scanner) (Pass, error) {
 	var p Pass
 	var started, finished string
 	err := r.Scan(&p.ID, &p.EntryID, &p.SeasonID, &p.SeasonTitle, &p.SeasonIndex, &p.Status, &p.Ongoing,
-		&started, &finished, &p.Score, &p.Notes, &p.Format, &p.Platform, &p.Completion, &p.Hours,
+		&started, &finished, &p.Score, &p.ScoreDeclined, &p.Notes, &p.Format, &p.Platform, &p.Completion, &p.Hours,
 		&p.Progress, &p.IsRepeat, &p.CreatedAt, &p.DeletedAt, &p.Venue, &p.City, &p.Performers)
 	p.Started, p.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 	return p, err

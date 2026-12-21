@@ -13,18 +13,21 @@ import (
 )
 
 // rateFilter reads quick-rating mode's filters from a query string or
-// form. "Unscored only" is on unless the last unscored value is 0 (the
-// rescore link's, or the filter form's hidden field with its chip off).
+// form. Its unscored is 1 for all without a score, 0 for scored ones
+// too, else only what's left to rate.
 func (s *server) rateFilter(v url.Values) store.RateFilter {
-	f := store.RateFilter{Type: v.Get("type"), Year: formInt(v, "year"), Unscored: true}
+	f := store.RateFilter{Type: v.Get("type"), Year: formInt(v, "year"), Scores: store.PendingRating}
 	if !slices.Contains(store.WorkTypes, f.Type) {
 		f.Type = ""
 	}
 	if f.Year < 1000 || f.Year > 2999 {
 		f.Year = 0
 	}
-	if u := v["unscored"]; len(u) > 0 && u[len(u)-1] == "0" {
-		f.Unscored = false
+	switch v.Get("unscored") {
+	case "1":
+		f.Scores = store.Unscored
+	case "0":
+		f.Scores = ""
 	}
 	f.After, _ = s.parseRateKey(v.Get("after"))
 	return f
@@ -66,7 +69,10 @@ func rateQuery(f store.RateFilter) url.Values {
 	if f.Year != 0 {
 		q.Set("year", strconv.Itoa(f.Year))
 	}
-	if !f.Unscored {
+	switch f.Scores {
+	case store.Unscored:
+		q.Set("unscored", "1")
+	case "":
 		q.Set("unscored", "0")
 	}
 	return q
@@ -138,10 +144,10 @@ func (s *server) ratePage(r *http.Request, f store.RateFilter, card *store.RateC
 		Fields: rateQuery(f), Again: rateURL(f, "", ""),
 	}
 	// Going over what already has a score is for when scores need
-	// another look; it's offered where the unscored ones run out.
-	if f.Unscored {
+	// another look; it's offered where the ones without run out.
+	if f.Scores != "" {
 		other := f
-		other.Unscored = false
+		other.Scores = ""
 		data.Rescore = rateURL(other, "", "")
 	}
 	// A book's format chips: the usual ones, and whatever was typed.
@@ -155,7 +161,7 @@ func (s *server) ratePage(r *http.Request, f store.RateFilter, card *store.RateC
 	return data, nil
 }
 
-// rateSave saves a card and moves on to the next one: its score, or
+// rateSave saves a card and moves on to the next one: its rating, or
 // none when skipped, and what else the card asks (RateCard.Asks) either
 // way, so a skipped game still keeps its completion.
 func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
@@ -179,18 +185,18 @@ func (s *server) rateSave(w http.ResponseWriter, r *http.Request) {
 		format = r.PostFormValue("format")
 	}
 	skip := r.PostFormValue("skip") != ""
-	score := 0
+	var rating store.Rating
 	if !skip {
-		if score = formInt(r.PostForm, "score"); score < 1 || score > 10 {
+		if rating = formRating(r.PostForm, "score"); rating == (store.Rating{}) {
 			err = &store.ValidationError{Field: "score", Msg: "error.score"}
 		}
 	}
 	switch {
 	case err != nil:
 	case k.IsPass():
-		err = s.store.RatePass(ctx, u, k.ID, score, completion, format)
-	case score > 0:
-		err = s.store.SetEntryScore(ctx, u, k.ID, score)
+		err = s.store.RatePass(ctx, u, k.ID, rating, completion, format)
+	case !skip:
+		err = s.store.RateEntry(ctx, u, k.ID, rating)
 	}
 	if err != nil {
 		// The card again, as it was sent.

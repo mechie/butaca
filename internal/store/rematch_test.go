@@ -1,12 +1,14 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/mechie/butaca/internal/fuzzy"
@@ -164,16 +166,49 @@ func TestRematchMergeScores(t *testing.T) {
 			wrong := must[Added](t)(s.AddFromCatalog(ctx, alex, game("w-"+id), false))
 			had := must[Added](t)(s.AddFromCatalog(ctx, alex, game("h-"+id), false))
 			if c.kept > 0 {
-				check(t, s.SetEntryScore(ctx, alex, had.EntryID, c.kept))
+				check(t, s.RateEntry(ctx, alex, had.EntryID, Rating{Score: c.kept}))
 			}
 			if c.dropped > 0 {
-				check(t, s.SetEntryScore(ctx, alex, wrong.EntryID, c.dropped))
+				check(t, s.RateEntry(ctx, alex, wrong.EntryID, Rating{Score: c.dropped}))
 			}
 			res := must[Rematched](t)(s.RematchEntry(ctx, alex, wrong.EntryID, game("h-"+id)))
+			if e := must[Entry](t)(s.Entry(ctx, alex, res.EntryID)); e.Score != cmp.Or(c.kept, c.dropped) {
+				t.Errorf("merged score %d", e.Score)
+			}
 			if !res.Merged || res.KeptScore != c.wantKept || res.DroppedScore != c.wantDropped {
 				t.Errorf("rematched %+v, want kept %d dropped %d", res, c.wantKept, c.wantDropped)
 			}
 		})
+	}
+}
+
+// Merging two entries keeps a score over the other's "no score", and "no
+// score" over nothing said yet.
+func TestRematchMergeDeclined(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	declined := Rating{Declined: true}
+	for i, c := range []struct{ into, from, want Rating }{
+		{declined, Rating{}, declined},
+		{Rating{}, declined, declined},
+		{declined, Rating{Score: 4}, Rating{Score: 4}},
+		{Rating{Score: 6}, declined, Rating{Score: 6}},
+		{Rating{}, Rating{}, Rating{}},
+	} {
+		game := func(id string) CatalogWork {
+			return CatalogWork{Type: "board_game", Title: "Harbour Masters", Source: "bgg", ExternalIDs: map[string]any{"bgg": id + strconv.Itoa(i)}}
+		}
+		from := must[Added](t)(s.AddFromCatalog(ctx, alex, game("from"), false))
+		into := must[Added](t)(s.AddFromCatalog(ctx, alex, game("into"), false))
+		check(t, s.RateEntry(ctx, alex, from.EntryID, c.from))
+		check(t, s.RateEntry(ctx, alex, into.EntryID, c.into))
+		must[Rematched](t)(s.RematchEntry(ctx, alex, from.EntryID, game("into")))
+		e := must[Entry](t)(s.Entry(ctx, alex, into.EntryID))
+		if got := (Rating{e.Score, e.ScoreDeclined}); got != c.want {
+			t.Errorf("%+v merged with %+v: %+v, want %+v", c.into, c.from, got, c.want)
+		}
 	}
 }
 

@@ -57,13 +57,13 @@ func TestSavedViews(t *testing.T) {
 		return s.text(`form[action="/library"] button[data-count]`) == "Show 0 titles"
 	})
 	s.set(`form[action="/library"] input[name=score_min]`, "")
-	// So does Unscored only, on and off again.
-	s.tap(`form[action="/library"] input[name=unscored]`)
-	s.eventually("Unscored only to count no titles", func(context.Context) bool {
+	// So does Unscored, on and off again.
+	s.set(`form[action="/library"] select[name=unscored]`, "1")
+	s.eventually("Unscored to count no titles", func(context.Context) bool {
 		return s.text(`form[action="/library"] button[data-count]`) == "Show 0 titles"
 	})
-	s.tap(`form[action="/library"] input[name=unscored]`)
-	s.eventually("the count back after Unscored only", func(context.Context) bool {
+	s.set(`form[action="/library"] select[name=unscored]`, "")
+	s.eventually("the count back after Unscored", func(context.Context) bool {
 		return s.text(`form[action="/library"] button[data-count]`) == "Show 1 title"
 	})
 	s.tapToLoad(`form[action="/library"] button[data-count]`)

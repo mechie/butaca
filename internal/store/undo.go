@@ -67,17 +67,19 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 // rows belong to the other entry now), and one that leaves the entry on
 // a work that's gone or more of its live passes off its work's live
 // seasons than before (a Fix match undone after a pass was logged on the
-// new work's season, or back onto a work merged away since).
+// new work's season, or back onto a work merged away since), or that
+// gives it a board game's rating though it's another type by now.
 func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo func() error) error {
 	type state struct {
-		merged, gone bool
-		off          int
+		merged, gone, misrated bool
+		off                    int
 	}
 	check := func() (st state, err error) {
 		err = tx.QueryRowContext(ctx, `SELECT e.merged_into IS NOT NULL, w.deleted_at IS NOT NULL,
+			w.type <> 'board_game' AND (e.score IS NOT NULL OR e.score_declined = 1),
 			(SELECT count(*) FROM passes p WHERE p.entry_id = e.id AND p.deleted_at IS NULL AND p.season_work_id IS NOT NULL
 				AND NOT EXISTS (SELECT 1 FROM works sw WHERE sw.id = p.season_work_id AND sw.parent_id = e.work_id AND sw.deleted_at IS NULL))
-			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.off)
+			FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, entryID).Scan(&st.merged, &st.gone, &st.misrated, &st.off)
 		return st, err
 	}
 	before, err := check()
@@ -94,7 +96,7 @@ func undoLeavingEntryWhole(ctx context.Context, tx *sql.Tx, entryID int64, undo 
 	if err != nil {
 		return err
 	}
-	if after.gone && !before.gone || after.off > before.off {
+	if after.gone && !before.gone || after.misrated && !before.misrated || after.off > before.off {
 		return invalid("undo", "error.undo_changed")
 	}
 	return nil
@@ -124,6 +126,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		var args []any
 		for _, f := range fields {
 			v, col := jsonValue(f)
+			if f == "score_declined" {
+				v = "coalesce(" + v + ", 0)" // absent from changes older than the column
+			}
 			conds = append(conds, v+" IS "+col)
 			args = append(args, state)
 		}
@@ -140,7 +145,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 	switch {
 	case c.Op == "update":
 		fields := changedFields(before.String, after.String, cols)
-		ok, err := matches(after.String, fields)
+		ok, err := matches(after.String, withRating(fields))
 		if err != nil {
 			return err
 		}
@@ -249,6 +254,20 @@ func changedFields(before, after string, cols []string) []string {
 		}
 	}
 	return out
+}
+
+// withRating adds the other half of a rating to fields that hold one: a
+// score and choosing to give none replace each other, so a change to
+// either is undone only while both are as it left them.
+func withRating(fields []string) []string {
+	score, declined := slices.Contains(fields, "score"), slices.Contains(fields, "score_declined")
+	switch {
+	case score && !declined:
+		return append(slices.Clone(fields), "score_declined")
+	case declined && !score:
+		return append(slices.Clone(fields), "score")
+	}
+	return fields
 }
 
 type linkRow struct {

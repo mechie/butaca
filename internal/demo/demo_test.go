@@ -188,7 +188,9 @@ var features = []struct{ name, query string }{
 	{"home's last four finished hold a score, Rate and a pass given up", `SELECT count(DISTINCT CASE WHEN status = 'dropped' THEN 'status'
 		WHEN score IS NULL THEN 'rate' ELSE 'score' END) = 3 FROM (SELECT status, score FROM v_passes WHERE status IN ('done', 'dropped')
 		ORDER BY coalesce(finished, started) DESC LIMIT 4)`},
-	{"an unscored finished pass (for /rate)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND score IS NULL`},
+	{"an unscored finished pass (for /rate)", `SELECT count(*) FROM v_passes WHERE status = 'done' AND score IS NULL AND NOT score_declined`},
+	{"a pass the user won't score", `SELECT count(*) FROM v_passes WHERE score_declined`},
+	{"a board game the user won't score", `SELECT count(*) FROM library_entries WHERE score_declined AND deleted_at IS NULL`},
 	{"a flagged rewatch", `SELECT count(*) FROM v_passes WHERE is_repeat`},
 	{"a recorded rewatch", `SELECT count(*) FROM v_library WHERE repeated AND pass_count > 1`},
 	{"pass notes", `SELECT count(*) FROM v_passes WHERE notes IS NOT NULL`},

@@ -1,9 +1,9 @@
 {{define "content"}}
 {{$e := .Data.Entry}}{{$p := .Data.Pass}}{{$type := $e.Work.Type}}
 <form method="post" action="/passes/{{pid $p.ID}}/finish" class="done" data-task="page" aria-labelledby="done-title">
-  {{/* Enter in a field saves the sheet as it shows, score included, not
-     with the first score button. */}}
-  <button hidden tabindex="-1" aria-hidden="true"></button>
+  {{/* Enter in a field saves the sheet as it shows, score included (a
+     refused one shows the score sent), not with the first score button. */}}
+  <button hidden name="score" value="{{if .Data.Rating.Declined}}none{{else}}{{.Data.Rating.Score}}{{end}}" tabindex="-1" aria-hidden="true"></button>
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   <div class="sheet-head">
     {{template "thumb" dict "Cover" $e.Work.CoverPath "Type" $e.Work.Type "Title" $e.Work.Shown}}
@@ -30,10 +30,9 @@
   <fieldset>
     <legend class="how">{{t "finish.pick_score"}}</legend>
     <div class="score-buttons">
-      {{template "score_buttons" .Data.Score}}
+      {{template "score_buttons" (dict "Score" .Data.Rating.Score "Declined" .Data.Rating.Declined "Name" "score" "Value" "0" "Label" (t "score.later"))}}
     </div>
   </fieldset>
-  <button name="score" value="0" class="link">{{t "finish.no_score_long"}}</button>
   <a class="button link" href="/passes/{{pid $p.ID}}/edit{{with .Data.Back}}?back={{.}}{{end}}">{{t "finish.all_details"}} ›</a>
 </form>
 {{template "people_list" .Data.People}}

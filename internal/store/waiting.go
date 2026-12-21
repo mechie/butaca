@@ -10,12 +10,12 @@ import (
 
 // Waiting counts what waits on the user, for the More menu's badges.
 type Waiting struct {
-	Review   int // import matches to review
-	Inbox    int // played Steam games not in the library yet, shows with seasons out since, and series with entries out since
-	Unscored int // finished passes and plays without a score
+	Review int // import matches to review
+	Inbox  int // played Steam games not in the library yet, shows with seasons out since, and series with entries out since
+	ToRate int // finished passes and played board games left to rate
 }
 
-func (w Waiting) Any() bool { return w.Review+w.Inbox+w.Unscored > 0 }
+func (w Waiting) Any() bool { return w.Review+w.Inbox+w.ToRate > 0 }
 
 // Waiting counts what waits on the user as of today. Every page shows
 // the counts, and counting reads most of the library, so with s.Changes
@@ -78,8 +78,8 @@ func (s *Store) countWaiting(ctx context.Context, userID int64, today fuzzy.Date
 		userID, MatchReview).Scan(&w.Review); err != nil {
 		return w, err
 	}
-	cte, args := rateCards(ctx, userID, RateFilter{Unscored: true})
-	if err := s.q(ctx).QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.Unscored); err != nil {
+	cte, args := rateCards(ctx, userID, RateFilter{Scores: PendingRating})
+	if err := s.q(ctx).QueryRowContext(ctx, cte+` SELECT count(*) FROM keys`, args...).Scan(&w.ToRate); err != nil {
 		return w, err
 	}
 	games, err := s.steamGames(ctx, userID)

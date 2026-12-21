@@ -261,7 +261,8 @@ func (s *Store) UndoRefused(ctx context.Context, userID int64, a Action, entries
 // with it), or a row linked to it (a companion on a pass it added); a
 // pass's companions it changed changed again since; a field it changed
 // changed again since, even back to what it was (the
-// user's latest call stands); an entry of it merged into another since
+// user's latest call stands), a score and choosing to give none being
+// one field; an entry of it merged into another since
 // (its data lives on there); an entry it added, still live, edited since (laterEdits);
 // or an entry it trashed, restored and trashed again since.
 func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entries []ActionEntry) (bool, error) {
@@ -276,7 +277,12 @@ func undoRefused(ctx context.Context, tx querier, userID int64, a Action, entrie
 			OR EXISTS (SELECT 1 FROM change_log r, json_each(r.after) f
 				WHERE r.id BETWEEN :first AND :last AND r.op <> 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id
 				AND r.table_name <> 'works' AND f.key NOT IN ('deleted_at', 'merged_into', 'backlog_rank')
-				AND r.before -> f.fullkey IS NOT r.after -> f.fullkey AND l.before -> f.fullkey IS NOT l.after -> f.fullkey))`,
+				AND r.before -> f.fullkey IS NOT r.after -> f.fullkey AND l.before -> f.fullkey IS NOT l.after -> f.fullkey)
+			OR EXISTS (SELECT 1 FROM change_log r
+				WHERE r.id BETWEEN :first AND :last AND r.op <> 'insert' AND r.table_name = l.table_name AND r.row_id = l.row_id
+				AND r.table_name IN ('library_entries', 'passes')
+				AND (r.before ->> 'score', r.before ->> 'score_declined') IS NOT (r.after ->> 'score', r.after ->> 'score_declined')
+				AND (l.before ->> 'score', l.before ->> 'score_declined') IS NOT (l.after ->> 'score', l.after ->> 'score_declined')))`,
 		sql.Named("first", a.First), sql.Named("last", a.Last), sql.Named("user", userID)).Scan(&later); err != nil || later > 0 {
 		return later > 0, err
 	}
@@ -315,6 +321,7 @@ func laterEdits(ctx context.Context, tx querier, userID, entryID, after int64) (
 			OR (table_name = 'library_entries' AND op IN ('delete', 'restore'))
 			OR (table_name = 'library_entries' AND op = 'update' AND (
 				before ->> 'in_backlog' IS NOT after ->> 'in_backlog' OR before ->> 'score' IS NOT after ->> 'score'
+				OR before ->> 'score_declined' IS NOT after ->> 'score_declined'
 				OR before ->> 'notes' IS NOT after ->> 'notes')))
 		OR table_name = 'library_entries' AND after ->> 'merged_into' = :entry AND before ->> 'merged_into' IS NULL)`,
 		sql.Named("after", after), sql.Named("user", userID), sql.Named("entry", entryID)).Scan(&n)

@@ -173,8 +173,14 @@ func superseded(now map[string]map[string]json.RawMessage, table, op string, row
 		if len(fields) == 0 {
 			return true
 		}
-		for _, f := range fields {
-			if string(cur[f]) != string(a[f]) {
+		value := func(row map[string]json.RawMessage, f string) string {
+			if v, ok := row[f]; ok || f != "score_declined" {
+				return string(v)
+			}
+			return "0" // absent from changes older than the column
+		}
+		for _, f := range withRating(fields) {
+			if value(cur, f) != value(a, f) {
 				return true
 			}
 		}

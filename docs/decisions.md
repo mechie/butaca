@@ -187,6 +187,15 @@ write path can forget it, a stock `sqlite3` shell included.
   year's passes, where a list is a year's (rankings, the review, MCP's
   `year_summary`); Library, even filtered to a year, shows the entry's
   score. Board games keep the one score on the entry.
+- **"No score" is an answer** (`score_declined`), not the lack of one:
+  what's too long ago or too incomplete to judge isn't asked about again,
+  nor counted against a year's scored titles. **Rejected**: a special
+  value in `score`, which every average would have to leave out.
+- **Two filters**: Unscored is any title without a score, Pending rating
+  any with a pass left to rate, so a show with a score can be in it.
+- **Rate later is a choice in a form with a Save button, and a link where
+  a tap saves.** **Rejected**: tapping a score again to clear it, which
+  nothing on the page would say.
 - **The backlog has one manual order across all types.**
 - **Year rankings rank entries, not passes**: a reread in the year would
   be two items, and board games have no passes. A row whose entry leaves
@@ -277,7 +286,7 @@ plain rule to explain. Replacing a library (trash it, then import) was
 rejected: Trash would be the only undo. The web import has no Undo either; the CLI snapshots first.
 
 ### The menu's counts are kept until the database changes (2026-12-16)
-Every page shows More's counts (review, inbox, unscored), and counting
+Every page shows More's counts (review, inbox, to rate), and counting
 reads most of the library: about 40 ms a page with 4,000 entries
 (`BenchmarkWaiting`). `store.Waiting` keeps each user's counts with the
 day and the database's version (`db.Changes`: `PRAGMA data_version` on a
@@ -565,8 +574,8 @@ listened (`docs/research/antennapod.md` has the format).
 
 ### Quick-rating mode (2026-10-27)
 One card at a time, a done or given-up pass (board games once played),
-newest first, while memories are freshest. Unscored only; scored cards
-are a link where the unscored run out, not a checkbox on every visit. **Games
+newest first, while memories are freshest. Only those left to rate, unless
+filtered otherwise; a link adds the scored where they run out. **Games
 also ask completion, books format**: imported lists rarely said either,
 and asking while scoring keeps the backfill to one pass. **Notes show
 beside the picker**: imports invent no scores, so what a list said of a

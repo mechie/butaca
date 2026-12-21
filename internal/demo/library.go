@@ -124,6 +124,8 @@ func (sd *seeder) movies() {
 	velvet, _ := sd.catalog(tmdbWork{ID: 910010, Title: "Velvet Tide", Released: sd.date(11, 90), IMDb: "tt9100010",
 		Overview: "A jazz singer returns to the seaside town where her band broke up.", Runtime: 83,
 	}.movie(), false)
+	// Seen long before that, too vaguely remembered to score.
+	sd.pass(velvet, store.PassInput{Status: "done", Finished: sd.year(365 * 6), ScoreDeclined: true})
 	sd.done(velvet, 570, 8)
 	sd.done(velvet, 100, 9)
 	// A rewatch of something first seen before Butaca: flagged.
@@ -565,12 +567,13 @@ func (sd *seeder) boardGames() {
 	sd.play(harbour, store.PlayInput{Date: sd.day(12), Outcome: "unfinished", Played: true, Others: []string{"the twins"}, Notes: "Called it at midnight."})
 	sd.play(harbour, store.PlayInput{Date: sd.day(150), Outcome: "competitive", Played: true, MyScore: 38, Others: []string{"Sam"}, Winners: []string{"Sam"}})
 	sd.play(harbour, store.PlayInput{Date: sd.day(210), Outcome: "competitive", Played: true, IWon: true, MyScore: 47, Others: []string{"Alex", "Riley"}, Notes: "First game with the long pier."})
-	sd.do("scoring a board game", func() error { return sd.s.SetEntryScore(sd.ctx, sd.u, harbour, 8) })
+	sd.do("scoring a board game", func() error { return sd.s.RateEntry(sd.ctx, sd.u, harbour, store.Rating{Score: 8}) })
 	rescue, _ := sd.catalog(bggGame{ID: 8800002, Name: "Lighthouse Rescue", Year: y(3), Players: [2]int{1, 4}, Minutes: 45,
 		Designer: "Oskar Brandt", Description: "Keep the lamp lit and the boats off the rocks, together.",
 		Escaped: "Keep the lamp lit and the boats off the rocks, together."}.work(), false)
 	sd.play(rescue, store.PlayInput{Date: sd.day(28), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
 	sd.play(rescue, store.PlayInput{Date: sd.day(400), Outcome: "coop_loss", Played: true, Others: []string{"Sam", "Riley"}})
+	sd.do("giving a board game no score", func() error { return sd.s.RateEntry(sd.ctx, sd.u, rescue, store.Rating{Declined: true}) })
 	// A play logged by mistake, in the Trash.
 	oops := sd.play(rescue, store.PlayInput{Date: sd.day(27), Outcome: "coop_win", Played: true, Others: []string{"Sam"}})
 	sd.do("trashing a play", func() error { _, err := sd.s.TrashPlay(sd.ctx, sd.u, oops); return err })

@@ -321,10 +321,10 @@
   });
   // Fields that only fit some types (data-types) hide, and stop being
   // sent, while the form's picked types don't include any of them; the
-  // library's "Unscored only" turns its score range off.
+  // library's filter for what has no score turns its score range off.
   Array.prototype.forEach.call(document.querySelectorAll("form"), function (form) {
     var typed = form.querySelectorAll("[data-types]");
-    var unscored = form.querySelector("input[name=unscored][type=checkbox]");
+    var unscored = form.querySelector("select[name=unscored]");
     if (!typed.length && !unscored) return;
     var sync = function () {
       var picked = Array.prototype.filter.call(form.querySelectorAll("input[name=type]"), function (i) {
@@ -343,7 +343,7 @@
       });
       if (unscored) {
         Array.prototype.forEach.call(form.querySelectorAll("input[name=score_min], input[name=score_max]"), function (i) {
-          i.disabled = unscored.checked;
+          i.disabled = unscored.value !== "";
         });
       }
     };

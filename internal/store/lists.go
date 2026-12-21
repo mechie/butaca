@@ -20,6 +20,7 @@ type Row struct {
 	Status       string // "" = no passes
 	Ongoing      bool
 	Score        float64 // 0 = none; a year's lists hold the score in that year
+	NoScore      bool    // unscored by choice: something declined, nothing left to rate
 	InBacklog    bool
 	PassCount    int
 	Repeated     bool
@@ -76,10 +77,15 @@ func rowColumns(ctx context.Context) string {
 // argument): v_library l with v_year_score ys.
 const yearRows = ` FROM v_library l LEFT JOIN v_year_score ys ON ys.entry_id = l.entry_id AND ys.year = ?`
 
+// noScore says whether the entry of v_library l is unscored by choice.
+const noScore = `l.score IS NULL AND iif(l.type = 'board_game',
+		(SELECT score_declined FROM library_entries WHERE id = l.entry_id),
+		coalesce((SELECT min(score_declined) FROM v_passes WHERE entry_id = l.entry_id AND status IN ('done', 'dropped')), 0))`
+
 // scoredColumns is rowColumns with the score taken from score.
 func scoredColumns(ctx context.Context, score string) string {
 	return `l.entry_id, l.type, ` + shownTitle(ctx, "l") + `, coalesce(l.release_year, 0), coalesce(l.status, ''), l.ongoing,
-	coalesce(` + score + `, 0), l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
+	coalesce(` + score + `, 0), ` + noScore + `, l.in_backlog, l.pass_count, l.repeated, coalesce(l.first_year, 0), coalesce(l.last_year, 0),
 	coalesce(l.last_finished, ''), coalesce(l.seasons_total, 0), coalesce(l.seasons_done, 0),
 	coalesce(l.recommenders, ''), coalesce(l.companions, ''), coalesce(l.tags, ''), coalesce(l.notes, ''),
 	coalesce((SELECT pass_id FROM v_latest_pass lp WHERE lp.entry_id = l.entry_id), 0),
@@ -91,7 +97,7 @@ func scoredColumns(ctx context.Context, score string) string {
 func scanRow(r scanner) (Row, error) {
 	var x Row
 	var last string
-	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.InBacklog,
+	err := r.Scan(&x.EntryID, &x.Type, &x.Title, &x.ReleaseYear, &x.Status, &x.Ongoing, &x.Score, &x.NoScore, &x.InBacklog,
 		&x.PassCount, &x.Repeated, &x.FirstYear, &x.LastYear, &last, &x.SeasonsTotal, &x.SeasonsDone,
 		&x.Recommenders, &x.Companions, &x.Tags, &x.Notes, &x.PassID, &x.CoverPath, &x.WholeShow,
 		&x.Length.Minutes, &x.Length.Episodes, &x.Length.Aired)
@@ -116,7 +122,7 @@ type Filter struct {
 	FinishedTo   int
 	ScoreMin     int
 	ScoreMax     int
-	Unscored     bool
+	Scores       ScoreFilter
 	Format       string
 	Platform     string
 	City         string // live events
@@ -247,8 +253,15 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	if f.ScoreMax != 0 {
 		add("l.score <= ?", f.ScoreMax)
 	}
-	if f.Unscored {
+	switch f.Scores {
+	case Unscored:
 		add("l.score IS NULL AND l.pass_count > 0")
+	case PendingRating:
+		// By pass, as quick rating counts them (rateCards): a show with a
+		// score can have a season left to rate.
+		add("(l.type <> 'board_game' AND " + hasPass("p.status IN ('done', 'dropped') AND p.score IS NULL AND p.score_declined = 0") + `
+			OR l.type = 'board_game' AND EXISTS (SELECT 1 FROM library_entries e JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
+				WHERE e.id = l.entry_id AND e.score IS NULL AND e.score_declined = 0))`)
 	}
 	if f.Format != "" {
 		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
@@ -416,11 +429,11 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 	return queryList(ctx, s.q(ctx), func(r scanner) (RecentPass, error) {
 		var rp RecentPass
 		var started, finished string
-		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.Title, &rp.Type, &rp.CoverPath)
+		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.ScoreDeclined, &rp.Title, &rp.Type, &rp.CoverPath)
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
+		coalesce(p.score, 0), p.score_declined, `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }

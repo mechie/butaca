@@ -1,6 +1,7 @@
 package web
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -18,10 +19,20 @@ import (
 	"github.com/mechie/butaca/internal/store"
 )
 
-// The write tools against the fake provider; the whole flow, consent to
-// Undo, is tested in internal/remote.
-func TestAssistantTools(t *testing.T) {
-	t.Parallel()
+// assistantRig is an assistant's write tools over the fake provider, and
+// what they act on.
+type assistantRig struct {
+	a     *Assistant
+	d     *sql.DB
+	st    *store.Store
+	u     store.User
+	grant int64
+	call  func(name, args string) (string, error)
+	ok    func(name, args string, want ...string) string // must work, answering want
+}
+
+func newAssistantRig(t *testing.T) assistantRig {
+	t.Helper()
 	d := dbtest.Migrated(t)
 	ctx := t.Context()
 	st := &store.Store{DB: d}
@@ -61,6 +72,15 @@ func TestAssistantTools(t *testing.T) {
 		}
 		return out
 	}
+	return assistantRig{a, d, st, u, grant, call, ok}
+}
+
+// The write tools against the fake provider; the whole flow, consent to
+// Undo, is tested in internal/remote.
+func TestAssistantTools(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	ctx, a, d, st, u, grant, call, ok := t.Context(), rig.a, rig.d, rig.st, rig.u, rig.grant, rig.call, rig.ok
 
 	ok("find_work", `{"query":"paper","type":"show"}`, "tmdb\t201\tPaper Moons\t2022-04-01")
 	ok("add_work", `{"source":"tmdb","type":"show","id":"201"}`, "Added Paper Moons", "Put in the backlog")
@@ -188,6 +208,62 @@ func TestAssistantTools(t *testing.T) {
 	}
 	if got := strings.Join(tools2, " "); got != "edit_pass finish_pass take_off_backlog take_off_backlog take_off_backlog finish_pass start_pass finish_pass start_pass take_off_backlog delete_pass edit_pass start_pass finish_pass start_pass finish_pass import_works add_work add_work" {
 		t.Errorf("actions: %s", got)
+	}
+}
+
+// An assistant can say the user won't score a pass, and take it back.
+func TestAssistantNoScore(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	call, ok := rig.call, rig.ok
+	film, err := rig.st.AddEntry(t.Context(), rig.u.ID, store.NewEntry{Type: "movie", Title: "Paper Moons"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok("finish_pass", `{"title":"Paper Moons","date":"2025","no_score":true}`, "Finished Paper Moons", "No score")
+	passes, err := rig.st.Passes(t.Context(), rig.u.ID, film)
+	if err != nil || len(passes) != 1 {
+		t.Fatalf("passes %+v, %v", passes, err)
+	}
+	pid := rig.a.s.IDs.Encode(passes[0].ID)
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":8}`, "Score: 8")
+	ok("edit_pass", `{"pass_id":"`+pid+`","no_score":true}`, "Edited a pass of Paper Moons", "No score")
+	ok("edit_pass", `{"pass_id":"`+pid+`","no_score":true}`, "Nothing changed")
+	if _, err := call("edit_pass", `{"pass_id":"`+pid+`","no_score":true,"score":5}`); err == nil {
+		t.Error("a pass scored and declined at once")
+	}
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":0}`, "No longer marked as no score")
+	ok("edit_pass", `{"pass_id":"`+pid+`","no_score":true}`, "No score")
+	ok("edit_pass", `{"pass_id":"`+pid+`","no_score":false}`, "No longer marked as no score")
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":6}`, "Score: 6")
+	ok("edit_pass", `{"pass_id":"`+pid+`","no_score":false}`, "Nothing changed")
+
+	// Finishing a pass under way with a score.
+	ok("start_pass", `{"title":"Paper Moons","date":"2026-10"}`, "Started Paper Moons")
+	passes, _ = rig.st.Passes(t.Context(), rig.u.ID, film)
+	pid = rig.a.s.IDs.Encode(passes[0].ID)
+	ok("edit_pass", `{"pass_id":"`+pid+`","score":7}`, "Score: 7")
+	ok("finish_pass", `{"pass_id":"`+pid+`","title":"Paper Moons","no_score":true}`, "No score")
+	if passes, _ = rig.st.Passes(t.Context(), rig.u.ID, film); passes[0].Score != 0 || !passes[0].ScoreDeclined {
+		t.Errorf("finished with no score: %+v", passes[0])
+	}
+
+	// Finishing without a word on the score keeps the one it has; a score
+	// given replaces it.
+	for i, c := range []struct {
+		arg  string
+		want int
+	}{{"", 7}, {`,"score":9`, 9}} {
+		month := []string{"2026-06", "2026-07"}[i]
+		ok("start_pass", `{"title":"Paper Moons","date":"`+month+`"}`, "Started Paper Moons")
+		passes, _ = rig.st.Passes(t.Context(), rig.u.ID, film)
+		at := slices.IndexFunc(passes, func(p store.Pass) bool { return p.Status == "in_progress" })
+		id := passes[at].ID
+		ok("edit_pass", `{"pass_id":"`+rig.a.s.IDs.Encode(id)+`","score":7}`, "Score: 7")
+		ok("finish_pass", `{"title":"Paper Moons","date":"`+month+`"`+c.arg+`}`, "Finished Paper Moons")
+		if p, err := rig.st.Pass(t.Context(), rig.u.ID, id); err != nil || p.Score != c.want || p.ScoreDeclined {
+			t.Errorf("finished with %q: %+v, %v; want score %d", c.arg, p, err, c.want)
+		}
 	}
 }
 

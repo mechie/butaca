@@ -66,10 +66,10 @@
     <h2>{{t "home.recent"}}</h2>
     <a href="/library?sort=finished">{{t "nav.library"}} ›</a>
   </div>
-  {{with $.Data.Unscored}}
+  {{with $.Data.ToRate}}
   <div class="nudge">
     {{icon "star"}}
-    <span>{{tn "home.unscored" .}}</span>
+    <span>{{tn "home.to_rate" .}}</span>
     <a class="button small primary" href="{{$.Data.RateURL}}">{{t "home.rate"}}</a>
   </div>
   {{end}}
@@ -78,8 +78,9 @@
     <li>
       <a href="/entries/{{pid .EntryID}}">
         {{template "poster" .}}
-        <span class="sr">{{.Title}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{with .Score}}, {{t "score.label"}} {{.}}{{end}}</span>
+        <span class="sr">{{.Title}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{if .Score}}, {{t "score.label"}} {{.Score}}{{else if .ScoreDeclined}}, {{t "score.none"}}{{end}}</span>
         {{if .Score}}<span class="corner" data-hook="score" aria-hidden="true">{{.Score}}</span>
+        {{else if .ScoreDeclined}}<span class="corner declined" data-hook="no-score" aria-hidden="true">/</span>
         {{else if eq .Status "done"}}<span class="corner rate">{{t "home.rate"}}</span>
         {{else}}<span class="corner status status-{{.Status}}">{{status .Status}}</span>{{end}}
       </a>

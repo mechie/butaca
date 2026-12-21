@@ -449,7 +449,7 @@ func TestLibraryFilters(t *testing.T) {
 		{"Q9 over 50 hours", Filter{Types: []string{"game"}, HoursMin: 50}, []string{"Hollow Lanterns"}},
 		{"Q9 100%", Filter{Completion: "100%"}, []string{"Hollow Lanterns"}},
 		{"query with wildcard", Filter{Query: "%"}, nil},
-		{"unscored", Filter{Unscored: true, Sort: "title"}, []string{"Iron Garden", "Paper Moons", "Tidebreaker"}},
+		{"unscored", Filter{Scores: Unscored, Sort: "title"}, []string{"Iron Garden", "Paper Moons", "Tidebreaker"}},
 	}
 	for _, c := range cases {
 		if got := lib(c.f); !slices.Equal(got, c.want) {

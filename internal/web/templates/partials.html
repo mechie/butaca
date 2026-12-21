@@ -3,7 +3,7 @@ a meta line with type, status, year and length (last, so a narrow
 screen cuts them first); its score, if any, trails. */}}
 {{define "row_head"}}
 {{template "row_lead" .}}
-{{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .}}</span>{{end}}
+{{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{num .Score}}</span>{{else if .NoScore}}{{template "no_score"}}{{end}}
 {{end}}
 
 {{define "row_lead"}}
@@ -172,13 +172,17 @@ dict: Name, Label, Form, Page */}}
     <input name="{{.Name}}_d" value="{{.Form.Get (printf "%s_d" .Name)}}" inputmode="numeric" pattern="0?[1-9]|[12][0-9]|3[01]" title="{{t "error.date"}}" maxlength="2" size="2" placeholder="{{t "date.day"}}"></label>
 {{end}}
 
-{{/* Score radio buttons 1–10 plus "none". dict: Name, Value */}}
+{{/* Score radio buttons 1–10, or no score, or not rated yet (""). dict:
+Name, Value */}}
 {{define "score_input"}}
 <fieldset class="scores">
   <legend>{{t "score.label"}}</legend>
   {{$v := .Value}}{{$n := .Name}}
   {{range seq 1 10}}<label class="chip"><input type="radio" name="{{$n}}" value="{{.}}"{{if eq (printf "%d" .) $v}} checked{{end}}><span>{{.}}</span></label>{{end}}
-  <label class="chip none"><input type="radio" name="{{.Name}}" value=""{{if eq .Value ""}} checked{{end}}><span>{{t "score.none"}}</span></label>
+  <div class="score-or-not">
+    <label class="chip none"><input type="radio" name="{{.Name}}" value="none"{{if eq .Value "none"}} checked{{end}}><span>{{t "score.none"}}</span></label>
+    <label class="chip none"><input type="radio" name="{{.Name}}" value=""{{if eq .Value ""}} checked{{end}}><span>{{t "score.later"}}</span></label>
+  </div>
 </fieldset>
 {{end}}
 
@@ -401,8 +405,17 @@ a check for a moment. dict: ID, Value, Label (the field's name), Hook. */}}
   <button type="button" class="icon-button" data-copy="{{.ID}}" data-copied="{{t "oauth.copied"}}" aria-label="{{t "action.copy"}}" hidden>{{icon "copy"}}{{icon "check"}}</button>
 </span>{{end}}
 
-{{/* The 1–10 score buttons, the current score (an int) pressed. */}}
-{{define "score_buttons"}}{{$score := .}}{{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}{{end}}
+{{/* Shown where a score would be, for what the user won't score. */}}
+{{define "no_score"}}<span class="score declined" data-hook="no-score" title="{{t "score.none"}}"><span aria-hidden="true">/</span><span class="sr">{{t "score.none"}}</span></span>{{end}}
+
+{{/* Buttons that save on a tap: scores 1–10, no score, and a way on
+without either. dict: Score, Declined (the current ones, pressed), Name,
+Value and Label (the way on's) */}}
+{{define "score_buttons"}}{{$score := .Score}}{{range seq 1 10}}<button name="score" value="{{.}}"{{if eq . $score}} aria-pressed="true"{{end}}>{{.}}</button>{{end}}
+<div class="score-or-not">
+  <button name="score" value="none" class="none"{{if .Declined}} aria-pressed="true"{{end}}>{{t "score.none"}}</button>
+  <button name="{{.Name}}" value="{{.Value}}" class="none later">{{.Label}}</button>
+</div>{{end}}
 
 {{/* A person as a chip with their avatar: a link to their page. dict:
 ID (a person; 0 for the user with Self), Name, and for board games Self,

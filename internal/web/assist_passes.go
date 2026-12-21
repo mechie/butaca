@@ -70,6 +70,7 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 		PassID      string `json:"pass_id"`
 		Date, Notes string
 		Score       int
+		NoScore     bool `json:"no_score"`
 		With        []string
 	}
 	if err := decode(raw, &args); err != nil {
@@ -123,14 +124,14 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 			return "", errors.New(strings.TrimSpace(b.String()))
 		case plan.pass == nil:
 			_, err := t.st().AddPass(ctx, t.g.UserID, e.ID, store.PassInput{
-				SeasonID: seasonID, Status: "done", Finished: finished, Score: args.Score, Notes: args.Notes, Companions: with,
+				SeasonID: seasonID, Status: "done", Finished: finished, Score: args.Score, ScoreDeclined: args.NoScore, Notes: args.Notes, Companions: with,
 			})
 			return e.Work.Shown(), err
 		}
 		in := plan.pass.Input()
 		in.Status, in.Ongoing, in.Finished = "done", false, finished
-		if args.Score != 0 {
-			in.Score = args.Score
+		if args.Score != 0 || args.NoScore {
+			in.Score, in.ScoreDeclined = args.Score, args.NoScore
 		}
 		if args.Notes != "" {
 			in.Notes = args.Notes
@@ -200,6 +201,7 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 		PassID                                   string `json:"pass_id"`
 		Status, Started, Finished, Notes, Format *string
 		Score                                    *int
+		NoScore                                  *bool `json:"no_score"`
 		With                                     []string
 	}
 	if err := decode(raw, &args); err != nil {
@@ -259,7 +261,13 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 			in.Finished = *dates[1]
 		}
 		if args.Score != nil {
-			in.Score = *args.Score
+			in.Score, in.ScoreDeclined = *args.Score, false
+		}
+		if args.NoScore != nil {
+			in.ScoreDeclined = *args.NoScore
+			if *args.NoScore && args.Score == nil {
+				in.Score = 0
+			}
 		}
 		in.Companions, in.KeepCompanions = with, with == nil
 		return e.Work.Shown(), t.st().UpdatePass(ctx, t.g.UserID, p.ID, in)
