@@ -124,6 +124,9 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		var args []any
 		for _, f := range fields {
 			v, col := jsonValue(f)
+			if f == "score_declined" {
+				v = "coalesce(" + v + ", 0)" // absent from changes older than the column
+			}
 			conds = append(conds, v+" IS "+col)
 			args = append(args, state)
 		}
@@ -140,7 +143,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 	switch {
 	case c.Op == "update":
 		fields := changedFields(before.String, after.String, cols)
-		ok, err := matches(after.String, fields)
+		ok, err := matches(after.String, withRating(fields))
 		if err != nil {
 			return err
 		}
@@ -249,6 +252,20 @@ func changedFields(before, after string, cols []string) []string {
 		}
 	}
 	return out
+}
+
+// withRating adds the other half of a rating to fields that hold one: a
+// score and choosing to give none replace each other, so a change to
+// either is undone only while both are as it left them.
+func withRating(fields []string) []string {
+	score, declined := slices.Contains(fields, "score"), slices.Contains(fields, "score_declined")
+	switch {
+	case score && !declined:
+		return append(slices.Clone(fields), "score_declined")
+	case declined && !score:
+		return append(slices.Clone(fields), "score")
+	}
+	return fields
 }
 
 type linkRow struct {

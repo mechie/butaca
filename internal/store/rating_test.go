@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 )
@@ -178,6 +180,85 @@ func TestWaitingAny(t *testing.T) {
 	}{{Waiting{}, false}, {Waiting{Review: 1}, true}, {Waiting{Inbox: 1}, true}, {Waiting{ToRate: 1}, true}, {Waiting{Review: 1, ToRate: 1}, true}, {Waiting{Review: 1, Inbox: 1}, true}} {
 		if got := c.w.Any(); got != c.want {
 			t.Errorf("%+v: %v", c.w, got)
+		}
+	}
+}
+
+// A score and choosing to give none replace each other: undoing a change
+// to one is refused once the other was picked, and history doesn't offer it.
+func TestUndoRatingReplaced(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	g := grant(t, s, u, "Pocket Assistant")
+	film := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
+	pass := must[int64](t)(s.AddPass(ctx, u, film, PassInput{Status: "done"}))
+	game := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Lighthouse Rescue"}))
+	refused := func(err error) bool {
+		var verr *ValidationError
+		return errors.As(err, &verr) && verr.Msg == "error.undo_changed"
+	}
+	change := func(entry, id int64) Change {
+		t.Helper()
+		for _, c := range must[[]Change](t)(s.History(ctx, u, entry)) {
+			if c.ID == id {
+				return c
+			}
+		}
+		t.Fatalf("no change %d", id)
+		return Change{}
+	}
+	for _, tt := range []struct {
+		name  string
+		entry int64
+		rate  func(context.Context, Rating) error
+	}{
+		{"pass", film, func(ctx context.Context, r Rating) error {
+			return s.UpdatePass(ctx, u, pass, PassInput{Status: "done", Score: r.Score, ScoreDeclined: r.Declined})
+		}},
+		{"board game", game, func(ctx context.Context, r Rating) error { return s.RateEntry(ctx, u, game, r) }},
+	} {
+		for _, from := range []struct{ was, then Rating }{
+			{Rating{Score: 8}, Rating{Declined: true}},
+			{Rating{Declined: true}, Rating{Score: 8}},
+		} {
+			for _, old := range []bool{false, true} {
+				if old && from.was.Declined {
+					continue // nothing was declined before the column
+				}
+				check(t, tt.rate(ctx, from.was))
+				action := must[int64](t)(s.Record(ctx, u, g, "edit_pass", func(ctx context.Context) (string, error) {
+					return tt.name, tt.rate(ctx, Rating{})
+				}))
+				cleared := must[int64](t)(s.LastChange(ctx, u, tt.entry))
+				if old {
+					_, err := s.DB.ExecContext(ctx, `UPDATE change_log SET before = json_remove(before, '$.score_declined'),
+						after = json_remove(after, '$.score_declined') WHERE id = ?`, cleared)
+					check(t, err)
+				}
+				a := must[Action](t)(s.Action(ctx, u, action))
+				entries := must[[]ActionEntry](t)(s.ActionEntries(ctx, u, a))
+				if change(tt.entry, cleared).Superseded || must[bool](t)(s.UndoRefused(ctx, u, a, entries)) {
+					t.Errorf("%s, %+v cleared (old log %v): undo not offered", tt.name, from.was, old)
+				}
+
+				check(t, tt.rate(ctx, from.then))
+				replaced := must[int64](t)(s.LastChange(ctx, u, tt.entry))
+				if err := s.UndoChange(ctx, u, tt.entry, cleared); !change(tt.entry, cleared).Superseded || !refused(err) {
+					t.Errorf("%s, %+v cleared, then %+v (old log %v): undo %v", tt.name, from.was, from.then, old, err)
+				}
+				if err := s.UndoAction(ctx, u, action, UndoneByUser); !must[bool](t)(s.UndoRefused(ctx, u, a, entries)) || !refused(err) {
+					t.Errorf("%s, %+v cleared by an assistant, then %+v (old log %v): undo %v", tt.name, from.was, from.then, old, err)
+				}
+
+				// The later change undone first, the earlier one can be.
+				check(t, s.UndoChange(ctx, u, tt.entry, replaced))
+				if change(tt.entry, cleared).Superseded {
+					t.Errorf("%s: undo not offered once the later one is undone (old log %v)", tt.name, old)
+				}
+				check(t, s.UndoChange(ctx, u, tt.entry, cleared))
+			}
 		}
 	}
 }
