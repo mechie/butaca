@@ -183,9 +183,14 @@ func TestEntry(t *testing.T) {
 	_, declined = seededWith(t, `UPDATE library_entries SET score = NULL, score_declined = 1 WHERE id = 11`)
 	wantLines(t, call(t, library(t, declined, "alex@example.com"), "entry", `{"id":11}`, false), "score: no score")
 	_, film := seededWith(t, `UPDATE library_entries SET score_declined = 1 WHERE id = 9`)
-	if got := call(t, library(t, film, "alex@example.com"), "entry", `{"id":9}`, false); strings.Contains(got, "score: no score") {
-		t.Errorf("a film's score is its passes', not its entry's:\n%s", got)
+	wantLines(t, call(t, library(t, film, "alex@example.com"), "entry", `{"id":9}`, false), "score: 6")
+	_, unratedFilm := seededWith(t, `UPDATE library_entries SET score_declined = 1 WHERE id = 9; UPDATE passes SET score = NULL WHERE entry_id = 9`)
+	if got := call(t, library(t, unratedFilm, "alex@example.com"), "entry", `{"id":9}`, false); strings.Contains(got, "score: ") {
+		t.Errorf("a film not rated yet has a score line:\n%s", got)
 	}
+	_, logged := seededWith(t, `UPDATE library_entries SET score = NULL, score_declined = 1 WHERE id = 11;
+		INSERT INTO passes (entry_id, status, score) VALUES (11, 'done', 4)`)
+	wantLines(t, call(t, library(t, logged, "alex@example.com"), "entry", `{"id":11}`, false), "score: 4")
 	_, unrated := seededWith(t, `UPDATE library_entries SET score = NULL WHERE id = 11`)
 	if got := call(t, library(t, unrated, "alex@example.com"), "entry", `{"id":11}`, false); strings.Contains(got, "score: ") {
 		t.Errorf("a game not rated yet has a score line:\n%s", got)
