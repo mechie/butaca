@@ -116,7 +116,7 @@ func writeEntryHeader(b *strings.Builder, l *Library, e entryRow) {
 	if e.Minutes != "" {
 		writeField(b, "minutes", e.Minutes+map[bool]string{true: " aired", false: ""}[e.Type == "show"])
 	}
-	if e.Declined == "1" {
+	if e.Type == "board_game" && e.Declined == "1" {
 		e.Score = "no score"
 	}
 	writeField(b, "score", e.Score)

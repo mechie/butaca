@@ -284,3 +284,36 @@ func TestUndoNotesAfterDeclining(t *testing.T) {
 		t.Errorf("after undoing the notes: %q, declined %v", p.Notes, p.ScoreDeclined)
 	}
 }
+
+// A board game's rating isn't put back on an entry that's another type by
+// now: only its passes are rated.
+func TestUndoRatingAfterTypeChange(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "alex@example.com")
+	for _, r := range []Rating{{Score: 8}, {Declined: true}} {
+		e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "board_game", Title: "Tidebreaker"}))
+		check(t, s.RateEntry(ctx, u, e, r))
+		check(t, s.RateEntry(ctx, u, e, Rating{}))
+		cleared := must[int64](t)(s.LastChange(ctx, u, e))
+		retype := func(typ, notes string) {
+			must[*QueuedMatch](t)(s.UpdateEntry(ctx, u, e, EntryEdit{Title: "Tidebreaker", Type: typ, Notes: notes}))
+		}
+		retype("movie", "slow start")
+		noted := must[int64](t)(s.LastChange(ctx, u, e))
+		var verr *ValidationError
+		if err := s.UndoChange(ctx, u, e, cleared); !errors.As(err, &verr) || verr.Msg != "error.undo_changed" {
+			t.Errorf("%+v back on a film: %v", r, err)
+		}
+		if got := must[Entry](t)(s.Entry(ctx, u, e)); got.Score != 0 || got.ScoreDeclined {
+			t.Errorf("%+v: the film is rated %d, declined %v", r, got.Score, got.ScoreDeclined)
+		}
+		check(t, s.UndoChange(ctx, u, e, noted))
+		retype("board_game", "")
+		check(t, s.UndoChange(ctx, u, e, cleared))
+		if got := must[Entry](t)(s.Entry(ctx, u, e)); got.Score != r.Score || got.ScoreDeclined != r.Declined {
+			t.Errorf("%+v undone on a board game: %d, declined %v", r, got.Score, got.ScoreDeclined)
+		}
+	}
+}
