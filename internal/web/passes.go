@@ -541,7 +541,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		p.Form = f
-		p.Data.(*finishData).Rating = formRating(f, "score")
+		p.Data.(*finishData).Rating = store.Rating{Score: in.Score, Declined: in.ScoreDeclined}
 		s.formError(w, r, err, "finish", p)
 		return
 	}

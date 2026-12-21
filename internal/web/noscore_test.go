@@ -87,6 +87,9 @@ func TestNoScore(t *testing.T) {
 	c.post(finish, form("finished", "2025-05", "score", "none"))
 	contains(t, "finished book", c.get(book), noScoreMark)
 	contains(t, "done sheet again", c.get(finish), noScorePressed)
+	if w := c.req(http.MethodPost, finish, form("finished", "nope")); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), noScorePressed) {
+		t.Errorf("refused without a score sent: %d, no score pressed: %v", w.Code, strings.Contains(w.Body.String(), noScorePressed))
+	}
 	c.post(finish, form("finished", "2025-05"))
 	contains(t, "score left out", c.get(book), noScoreMark)
 	c.post(finish, form("finished", "2025-05", "score", "0"))
