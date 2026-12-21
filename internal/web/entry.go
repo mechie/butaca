@@ -300,9 +300,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 	f.Set("original_title", e.Work.OriginalTitle)
 	f.Set("notes", e.Notes)
 	f.Set("type", e.Work.Type)
-	if e.Score != 0 {
-		f.Set("score", strconv.Itoa(e.Score))
-	}
+	setRating(f, "score", store.Rating{Score: e.Score, Declined: e.ScoreDeclined})
 	dateForm(f, "release", e.Work.ReleaseDate)
 	f["genre"] = e.Work.Genres
 	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: s.editData(r, e, e.Work.Genres)})
@@ -341,7 +339,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	requeued, err := s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
 		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
-		Notes: f.Get("notes"), Score: formInt(f, "score"), Type: f.Get("type"), Genres: f["genre"],
+		Notes: f.Get("notes"), Rating: formRating(f, "score"), Type: f.Get("type"), Genres: f["genre"],
 	})
 	if err != nil {
 		s.dropImage(cover)
@@ -441,7 +439,7 @@ func (s *server) entryMove(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) entryScore(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.act(w, r, func(ctx context.Context, u, id int64) error {
-		return s.store.SetEntryScore(ctx, u, id, formInt(r.PostForm, "score"))
+		return s.store.RateEntry(ctx, u, id, formRating(r.PostForm, "score"))
 	}); ok {
 		redirect(w, r, s.entryURL(id))
 	}

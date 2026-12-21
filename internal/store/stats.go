@@ -192,7 +192,8 @@ func (s *Store) RepeatShare(ctx context.Context, userID int64, year int) (Repeat
 	return x, err
 }
 
-// Coverage is how many of the finished items of a type have a score:
+// Coverage is how many of the finished items of a type have a score,
+// those the user won't score aside:
 // passes done or given up (a show's by season), and board games with a
 // play (scored on the entry), as quick-rating mode counts them.
 type Coverage struct {
@@ -220,12 +221,12 @@ func (s *Store) ScoreCoverage(ctx context.Context, userID int64, year int) ([]Co
 		return c, r.Scan(&c.Type, &c.Finished, &c.Scored)
 	}, `SELECT w.type, count(*), count(p.score)
 		FROM v_passes p JOIN works w ON w.id = p.work_id
-		WHERE p.user_id = ? AND p.status IN ('done', 'dropped')`+passYear+`
+		WHERE p.user_id = ? AND p.status IN ('done', 'dropped') AND p.score_declined = 0`+passYear+`
 		GROUP BY w.type
 		UNION ALL
 		SELECT 'board_game', count(*), count(e.score)
 		FROM library_entries e JOIN works w ON w.id = e.work_id AND w.type = 'board_game'
-		WHERE e.user_id = ? AND e.deleted_at IS NULL
+		WHERE e.user_id = ? AND e.deleted_at IS NULL AND e.score_declined = 0
 		  AND EXISTS (SELECT 1 FROM plays pl WHERE pl.entry_id = e.id AND pl.deleted_at IS NULL)`+gameYear+`
 		HAVING count(*) > 0`, args...)
 	if err != nil {

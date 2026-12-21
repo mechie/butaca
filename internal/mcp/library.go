@@ -207,7 +207,7 @@ func (l *Library) Tools() []Tool {
 			Name:  "entry",
 			Title: "One entry in detail",
 			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, its length (a film's runtime; a show's episodes and minutes aired, per season), " +
-				"and each pass (each time it was consumed: dates, score, companions, format, platform, hours, venue, notes). " +
+				"and each pass (each time it was consumed: dates, score (\"no score\": the user chose to give none; empty: not rated yet), companions, format, platform, hours, venue, notes). " +
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
 			InputSchema: object(map[string]any{
 				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},

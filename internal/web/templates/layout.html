@@ -76,7 +76,7 @@
       <a href="/review"{{if eq $.URL.Path "/review"}} aria-current="page"{{end}} class="waiting">{{icon "link"}}<span>{{t "review.title"}}</span><b class="count">{{.}}</b></a>{{end}}
       {{- with .Waiting.Inbox}}
       <a href="/inbox"{{if eq $.URL.Path "/inbox"}} aria-current="page"{{end}} class="waiting">{{icon "inbox"}}<span>{{t "inbox.title"}}</span><b class="count">{{.}}</b></a>{{end}}
-      {{- with .Waiting.Unscored}}
+      {{- with .Waiting.ToRate}}
       <a href="/rate"{{if eq $.URL.Path "/rate"}} aria-current="page"{{end}} class="waiting">{{icon "star"}}<span>{{t "rate.title"}}</span><b class="count">{{.}}</b></a>{{end}}
       {{- if not .Waiting.Inbox}}
       <a href="/inbox"{{if eq $.URL.Path "/inbox"}} aria-current="page"{{end}}{{if .Waiting.Any}} class="split"{{end}}>{{icon "inbox"}}<span>{{t "inbox.title"}}</span></a>{{end}}

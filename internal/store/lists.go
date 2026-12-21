@@ -116,7 +116,7 @@ type Filter struct {
 	FinishedTo   int
 	ScoreMin     int
 	ScoreMax     int
-	Unscored     bool
+	Scores       ScoreFilter
 	Format       string
 	Platform     string
 	City         string // live events
@@ -247,8 +247,17 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	if f.ScoreMax != 0 {
 		add("l.score <= ?", f.ScoreMax)
 	}
-	if f.Unscored {
+	switch f.Scores {
+	case Unscored:
 		add("l.score IS NULL AND l.pass_count > 0")
+	case PendingRating:
+		// By pass, as quick rating counts them (rateCards): a show with a
+		// score can have a season left to rate.
+		add(`l.entry_id IN (SELECT entry_id FROM v_passes WHERE user_id = ? AND status IN ('done', 'dropped')
+				AND score IS NULL AND score_declined = 0 AND l.type <> 'board_game'
+			UNION ALL
+			SELECT e.id FROM library_entries e JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
+			WHERE e.user_id = ? AND e.score IS NULL AND e.score_declined = 0 AND l.type = 'board_game')`, userID, userID)
 	}
 	if f.Format != "" {
 		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
@@ -416,11 +425,11 @@ func (s *Store) Recent(ctx context.Context, userID int64, typ string, limit int)
 	return queryList(ctx, s.q(ctx), func(r scanner) (RecentPass, error) {
 		var rp RecentPass
 		var started, finished string
-		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.Title, &rp.Type, &rp.CoverPath)
+		err := r.Scan(&rp.ID, &rp.EntryID, &rp.SeasonTitle, &rp.Status, &started, &finished, &rp.Score, &rp.ScoreDeclined, &rp.Title, &rp.Type, &rp.CoverPath)
 		rp.Started, rp.Finished = fuzzy.Date(started), fuzzy.Date(finished)
 		return rp, err
 	}, `SELECT p.id, p.entry_id, coalesce(s.title, ''), p.status, coalesce(p.started, ''), coalesce(p.finished, ''),
-		coalesce(p.score, 0), `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
+		coalesce(p.score, 0), p.score_declined, `+shownTitle(ctx, "w")+`, w.type, coalesce(s.cover_path, w.cover_path, '')
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ?1 AND p.status IN ('done', 'dropped') AND (?2 = '' OR w.type = ?2)`+passOrder+` LIMIT ?3`, userID, typ, limit)
 }

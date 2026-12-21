@@ -101,6 +101,29 @@ func formInt(v url.Values, name string) int {
 	return n
 }
 
+// noScore is what forms send as the score of something the user won't
+// score.
+const noScore = "none"
+
+// formRating reads a score field: a score, noScore, or nothing yet
+// (empty or 0).
+func formRating(v url.Values, name string) store.Rating {
+	if v.Get(name) == noScore {
+		return store.Rating{Declined: true}
+	}
+	return store.Rating{Score: formInt(v, name)}
+}
+
+// setRating fills a score field as formRating reads it.
+func setRating(v url.Values, name string, r store.Rating) {
+	switch {
+	case r.Declined:
+		v.Set(name, noScore)
+	case r.Score != 0:
+		v.Set(name, strconv.Itoa(r.Score))
+	}
+}
+
 // formHours reads a pass's hours: empty is 0, anything but a number of
 // hours is the field's error.
 func formHours(v url.Values, name string) (float64, error) {

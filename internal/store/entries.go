@@ -57,15 +57,16 @@ func (w Work) OtherTitles() []string {
 
 // Entry is a user's library entry for a work.
 type Entry struct {
-	ID          int64
-	Work        Work
-	Seasons     []Work // shows only, by season number
-	InBacklog   bool
-	BacklogRank string
-	Score       int // board games only; 0 = none
-	Notes       string
-	AddedAt     string
-	DeletedAt   string
+	ID            int64
+	Work          Work
+	Seasons       []Work // shows only, by season number
+	InBacklog     bool
+	BacklogRank   string
+	Score         int  // board games only; 0 = none
+	ScoreDeclined bool // board games: the user won't give one
+	Notes         string
+	AddedAt       string
+	DeletedAt     string
 }
 
 // NewEntry is what the add form collects: a custom work and how to file it.
@@ -163,7 +164,7 @@ func (s *Store) EntriesOfType(ctx context.Context, userID int64, typ string) ([]
 }
 
 func entrySelect(ctx context.Context) string {
-	return `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0),
+	return `SELECT e.id, e.in_backlog, coalesce(e.backlog_rank, ''), coalesce(e.score, 0), e.score_declined,
 	coalesce(e.notes, ''), e.added_at, coalesce(e.deleted_at, ''),
 	w.id, w.type, w.title, coalesce(w.original_title, ''), coalesce(` + localTitle(ctx, "w") + `, ''), coalesce(w.release_date, ''),
 	coalesce(w.parent_id, 0), coalesce(w.sort_index, 0), w.is_custom, coalesce(w.cover_path, ''), w.external_ids,
@@ -174,7 +175,7 @@ func entrySelect(ctx context.Context) string {
 func scanEntry(r scanner) (Entry, error) {
 	var e Entry
 	var date, ids, links, genres string
-	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.Notes, &e.AddedAt, &e.DeletedAt,
+	err := r.Scan(&e.ID, &e.InBacklog, &e.BacklogRank, &e.Score, &e.ScoreDeclined, &e.Notes, &e.AddedAt, &e.DeletedAt,
 		&e.Work.ID, &e.Work.Type, &e.Work.Title, &e.Work.OriginalTitle, &e.Work.LocalTitle, &date,
 		&e.Work.ParentID, &e.Work.SortIndex, &e.Work.IsCustom, &e.Work.CoverPath, &ids, &links,
 		&e.Work.Length.Minutes, &e.Work.Length.Episodes, &e.Work.Length.Aired, &genres)
@@ -266,7 +267,7 @@ type EntryEdit struct {
 	OriginalTitle string
 	ReleaseDate   fuzzy.Date
 	Notes         string
-	Score         int      // board games only
+	Rating        Rating   // board games only
 	Type          string   // custom works only; empty keeps it
 	Genres        []string // custom works only (GenreIDs; others are dropped)
 }
@@ -280,8 +281,8 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 	if ed.Title == "" {
 		return nil, invalid("title", "error.required")
 	}
-	if ed.Score < 0 || ed.Score > 10 {
-		return nil, invalid("score", "error.score")
+	if err := ed.Rating.validate(); err != nil {
+		return nil, err
 	}
 	if ed.Type != "" && !slices.Contains(WorkTypes, ed.Type) {
 		return nil, invalid("type", "error.type")
@@ -305,7 +306,7 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 			}
 			typ = ed.Type
 		}
-		if ed.Score != 0 && typ != "board_game" {
+		if ed.Rating.Score != 0 && typ != "board_game" {
 			return invalid("score", "error.score_board_games")
 		}
 		if custom {
@@ -314,8 +315,8 @@ func (s *Store) UpdateEntry(ctx context.Context, userID, id int64, ed EntryEdit)
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE library_entries SET notes = ?, score = ?, updated_at = `+nowSQL+` WHERE id = ?`,
-			nullString(ed.Notes), nullInt(ed.Score), id)
+		_, err = tx.ExecContext(ctx, `UPDATE library_entries SET notes = ?, score = ?, score_declined = ?, updated_at = `+nowSQL+` WHERE id = ?`,
+			nullString(ed.Notes), nullInt(ed.Rating.Score), boolInt(ed.Rating.Declined && typ == "board_game"), id)
 		return err
 	})
 	if err != nil {
@@ -423,14 +424,14 @@ func passFieldsLost(typ string) string {
 	return strings.Join(lost, " OR ")
 }
 
-// SetEntryScore sets a board game's score (0 clears it).
-func (s *Store) SetEntryScore(ctx context.Context, userID, id int64, score int) error {
-	if score < 0 || score > 10 {
-		return invalid("score", "error.score")
+// RateEntry sets a board game's rating (zero clears it).
+func (s *Store) RateEntry(ctx context.Context, userID, id int64, r Rating) error {
+	if err := r.validate(); err != nil {
+		return err
 	}
-	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE library_entries SET score = ?, updated_at = `+nowSQL+`
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE library_entries SET score = ?, score_declined = ?, updated_at = `+nowSQL+`
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL
-		AND (SELECT type FROM works WHERE id = work_id) = 'board_game'`, nullInt(score), id, userID))
+		AND (SELECT type FROM works WHERE id = work_id) = 'board_game'`, nullInt(r.Score), boolInt(r.Declined), id, userID))
 }
 
 func (s *Store) AddSeason(ctx context.Context, userID, entryID int64) error {

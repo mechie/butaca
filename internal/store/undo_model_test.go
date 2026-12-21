@@ -89,6 +89,11 @@ func (p *undoProgram) pick(n int) int {
 
 func pickOf[T any](p *undoProgram, xs []T) T { return xs[p.pick(len(xs))] }
 
+func pickRating(p *undoProgram) Rating {
+	n := p.pick(12)
+	return Rating{Score: n % 11, Declined: n == 11}
+}
+
 // some picks a subset of xs, in order.
 func some[T any](p *undoProgram, xs []T) []T {
 	mask := p.pick(1 << len(xs))
@@ -298,10 +303,11 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	livePass := `SELECT id FROM passes WHERE entry_id = ? AND deleted_at IS NULL ORDER BY id`
 	seasons := ids(`SELECT s.id FROM library_entries e JOIN works s ON s.parent_id = e.work_id WHERE e.id = ? ORDER BY s.id`)
 	passInput := func() PassInput {
+		rating := pickRating(p)
 		in := PassInput{
 			Status: pickOf(p, Statuses), Ongoing: p.pick(4) == 0,
 			Started: pickOf(p, undoDates), Finished: pickOf(p, undoDates),
-			Score: p.pick(11), Notes: pickOf(p, undoNotes),
+			Score: rating.Score, ScoreDeclined: rating.Declined, Notes: pickOf(p, undoNotes),
 			Format: pickOf(p, []string{"", "cinema", "4K", "paperback"}), Platform: pickOf(p, []string{"", "PC", "Switch"}),
 			Completion: pickOf(p, append([]string{""}, Completions...)), Hours: float64(p.pick(5)) * 1.5,
 			Progress: pickOf(p, []string{"", "p. 120", "S2E3"}), IsRepeat: p.pick(5) == 0,
@@ -331,7 +337,7 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	case 3:
 		return "set a pass's status", s.SetPassStatus(ctx, u, pickID(livePass), pickOf(p, Statuses))
 	case 4:
-		return "rate a pass", s.RatePass(ctx, u, pickID(livePass), p.pick(11), pickOf(p, append([]string{""}, Completions...)), pickOf(p, []string{"", "PC", "cinema"}))
+		return "rate a pass", s.RatePass(ctx, u, pickID(livePass), pickRating(p), pickOf(p, append([]string{""}, Completions...)), pickOf(p, []string{"", "PC", "cinema"}))
 	case 5:
 		players := some(p, undoNames)
 		_, err := s.AddPlay(ctx, u, e, PlayInput{
@@ -359,11 +365,11 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	case 14:
 		return "move in the backlog", s.MoveBacklog(ctx, u, e, pickOf(p, []string{"", "movie", "book"}), pickOf(p, []string{MoveTop, MoveUp, MoveDown, MoveBottom}))
 	case 15:
-		return "score a board game", s.SetEntryScore(ctx, u, e, p.pick(11))
+		return "score a board game", s.RateEntry(ctx, u, e, pickRating(p))
 	case 16:
 		var title string
 		check(t, s.q(ctx).QueryRowContext(ctx, `SELECT w.title FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`, e).Scan(&title))
-		_, err := s.UpdateEntry(ctx, u, e, EntryEdit{Title: title, Notes: pickOf(p, undoNotes), Score: p.pick(11)})
+		_, err := s.UpdateEntry(ctx, u, e, EntryEdit{Title: title, Notes: pickOf(p, undoNotes), Rating: pickRating(p)})
 		return "edit the entry's notes", err
 	case 17:
 		return "skip new seasons", s.SkipNews(ctx, u, e)
@@ -400,7 +406,7 @@ func seedUndoLibrary(t *testing.T, s *Store, u int64) []int64 {
 	season := must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], `SELECT s.id FROM library_entries e JOIN works s ON s.parent_id = e.work_id WHERE e.id = ? ORDER BY s.id`, show))[0]
 	must[int64](t)(s.AddPass(ctx, u, show, PassInput{SeasonID: season, Status: "in_progress", Started: "2025-02"}))
 	must[int64](t)(s.AddPlay(ctx, u, game, PlayInput{Date: "2025-01-03", Outcome: "competitive", Played: true, Others: []string{"Alex", "Jordan"}, Winners: []string{"Jordan"}}))
-	check(t, s.SetEntryScore(ctx, u, game, 7))
+	check(t, s.RateEntry(ctx, u, game, Rating{Score: 7}))
 	must[int64](t)(s.AddPass(ctx, u, live, PassInput{Status: "done", Started: "2025-06-01", Venue: "The Old Hall", City: "Lisbon", Companions: []string{"Alex", "Kai"}}))
 	gone := must[int64](t)(s.AddPass(ctx, u, live, PassInput{Status: "done", Started: "2024-06-01"}))
 	check(t, s.TrashPass(ctx, u, gone))

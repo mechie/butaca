@@ -94,7 +94,7 @@ func TestScoreGridFitsSmallScreens(t *testing.T) {
 	s := start(t, withViewport(320, 640))
 	s.addByHand("board_game", "Harbour Masters", "none", "")
 	s.tap(`[data-hook=change-score] > summary`)
-	widths := s.numbers(`Array.from(document.querySelectorAll('button[name=score]:not([value="0"])')).map(b => b.getBoundingClientRect().width)`)
+	widths := s.numbers(`Array.from(document.querySelectorAll('button[name=score]:not(.none)')).map(b => b.getBoundingClientRect().width)`)
 	if len(widths) != 10 {
 		t.Fatalf("%d score buttons, want 10", len(widths))
 	}

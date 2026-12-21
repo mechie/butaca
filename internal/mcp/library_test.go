@@ -177,6 +177,10 @@ func TestEntry(t *testing.T) {
 	wantLines(t, call(t, l, "entry", `{"id":11}`, false), "plays: 4 (2025-12-01-2026-03-01)")
 	wantLines(t, call(t, l, "entry", `{"id":1}`, false), "tags: comfort", "recommended by: Jordan")
 
+	_, declined := seededWith(t, `UPDATE passes SET score = NULL, score_declined = 1 WHERE id = 11`)
+	wantLines(t, call(t, library(t, declined, "alex@example.com"), "entry", `{"id":12}`, false),
+		"11\t\tdone\t2025-05-03\t2025-05-03\tno score\t\tcity=Lisbon; venue=Teatro Azul\t")
+
 	got = call(t, l, "entry", `{"title":"lantern"}`, false)
 	wantLines(t, got, "Several entries match; call entry again with an id.", "4\tHollow Lanterns\tgame\t2020", "19\tLanterns at Sea\tbook\t")
 

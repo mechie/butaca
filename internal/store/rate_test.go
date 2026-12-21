@@ -84,7 +84,7 @@ func TestRateQueue(t *testing.T) {
 		return out
 	}
 
-	keys, total := walk(RateFilter{Unscored: true})
+	keys, total := walk(RateFilter{Scores: PendingRating})
 	if want := []int64{quit, game, movieP, s1}; !slices.Equal(ids(keys), want) || total != 4 {
 		t.Errorf("unscored: %v (%d), want %v", keys, total, want)
 	}
@@ -95,44 +95,44 @@ func TestRateQueue(t *testing.T) {
 	if want := []int64{quit, game, movieP, s1, scored}; !slices.Equal(ids(keys), want) {
 		t.Errorf("all: %v, want %v", ids(keys), want)
 	}
-	keys, _ = walk(RateFilter{Unscored: true, Type: "show"})
+	keys, _ = walk(RateFilter{Scores: PendingRating, Type: "show"})
 	if want := []int64{s1}; !slices.Equal(ids(keys), want) {
 		t.Errorf("shows: %v, want %v", ids(keys), want)
 	}
-	keys, _ = walk(RateFilter{Unscored: true, Type: "board_game"})
+	keys, _ = walk(RateFilter{Scores: PendingRating, Type: "board_game"})
 	if want := []int64{game}; !slices.Equal(ids(keys), want) {
 		t.Errorf("board games: %v, want %v", ids(keys), want)
 	}
 	// Year membership as v_entry_years has it: the season spans 2021–2023.
-	keys, _ = walk(RateFilter{Unscored: true, Year: 2022})
+	keys, _ = walk(RateFilter{Scores: PendingRating, Year: 2022})
 	if want := []int64{s1}; !slices.Equal(ids(keys), want) {
 		t.Errorf("2022: %v, want %v", ids(keys), want)
 	}
-	keys, _ = walk(RateFilter{Unscored: true, Year: 2024})
+	keys, _ = walk(RateFilter{Scores: PendingRating, Year: 2024})
 	if want := []int64{game, movieP}; !slices.Equal(ids(keys), want) {
 		t.Errorf("2024: %v, want %v", ids(keys), want)
 	}
 
 	// A card has what the screen shows.
-	q := must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Unscored: true, Type: "movie"}))
+	q := must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Scores: PendingRating, Type: "movie"}))
 	c := q.Card
 	if c == nil || c.Title != "Northbound" || c.PassNotes != "loved the ending" || c.EntryNotes != "ask Sam about the sequel" ||
 		c.Status != "done" || c.Finished != "2024-03" || len(c.Companions) != 1 || c.Companions[0].Name != "Sam" {
 		t.Errorf("movie card %+v", c)
 	}
-	q = must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Unscored: true, Type: "show"}))
+	q = must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Scores: PendingRating, Type: "show"}))
 	if c := q.Card; c.SeasonTitle != "Harbor Lights S1" || c.Started != "2021" {
 		t.Errorf("season card %+v", c)
 	}
-	q = must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Unscored: true, Type: "board_game"}))
+	q = must[RateQueue](t)(s.RateQueue(ctx, u, RateFilter{Scores: PendingRating, Type: "board_game"}))
 	if c := q.Card; c.Plays != 2 || c.EntryID != game {
 		t.Errorf("board game card %+v", c)
 	}
 
 	// Scoring takes a card out of the unscored queue, and is logged.
-	check(t, s.RatePass(ctx, u, movieP, 8, "", ""))
-	check(t, s.SetEntryScore(ctx, u, game, 6))
-	keys, _ = walk(RateFilter{Unscored: true})
+	check(t, s.RatePass(ctx, u, movieP, Rating{Score: 8}, "", ""))
+	check(t, s.RateEntry(ctx, u, game, Rating{Score: 6}))
+	keys, _ = walk(RateFilter{Scores: PendingRating})
 	if want := []int64{quit, s1}; !slices.Equal(ids(keys), want) {
 		t.Errorf("after scoring: %v, want %v", ids(keys), want)
 	}
@@ -147,19 +147,19 @@ func TestRateQueue(t *testing.T) {
 	}
 
 	// Another user's pass, a trashed one and bad scores are refused.
-	if err := s.RatePass(ctx, other, movieP, 3, "", ""); !errors.Is(err, ErrNotFound) {
+	if err := s.RatePass(ctx, other, movieP, Rating{Score: 3}, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user's pass: %v", err)
 	}
-	if err := s.RatePass(ctx, u, trashed, 3, "", ""); !errors.Is(err, ErrNotFound) {
+	if err := s.RatePass(ctx, u, trashed, Rating{Score: 3}, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("trashed pass: %v", err)
 	}
-	if err := s.RatePass(ctx, u, movieP, 11, "", ""); !isInvalid(err, "score") {
+	if err := s.RatePass(ctx, u, movieP, Rating{Score: 11}, "", ""); !isInvalid(err, "score") {
 		t.Errorf("score 11: %v", err)
 	}
 	if _, err := s.RateCard(ctx, other, "p", movieP); !errors.Is(err, ErrNotFound) {
 		t.Errorf("other user's card: %v", err)
 	}
-	if q := must[RateQueue](t)(s.RateQueue(ctx, other, RateFilter{Unscored: true})); q.Total != 1 || q.Card.Title != "Someone Else's" {
+	if q := must[RateQueue](t)(s.RateQueue(ctx, other, RateFilter{Scores: PendingRating})); q.Total != 1 || q.Card.Title != "Someone Else's" {
 		t.Errorf("other user's queue %+v", q)
 	}
 }
@@ -196,7 +196,7 @@ func TestRatePassAsks(t *testing.T) {
 		return n
 	}
 
-	check(t, s.RatePass(ctx, u, game, 9, "100%", ""))
+	check(t, s.RatePass(ctx, u, game, Rating{Score: 9}, "100%", ""))
 	if c := card("p", game); c.Score != 9 || c.Completion != "100%" || c.Platform != "PC" {
 		t.Errorf("scored game %+v", c)
 	}
@@ -204,17 +204,17 @@ func TestRatePassAsks(t *testing.T) {
 		t.Errorf("score and completion logged as %d changes", n)
 	}
 	// Skipped: the format is saved, the score stays.
-	check(t, s.RatePass(ctx, u, book, 0, "", " audio "))
+	check(t, s.RatePass(ctx, u, book, Rating{Score: 0}, "", " audio "))
 	if c := card("p", book); c.Score != 6 || c.Format != "audio" {
 		t.Errorf("skipped book %+v", c)
 	}
 	// Nothing new: nothing changes, nothing is logged.
-	check(t, s.RatePass(ctx, u, game, 0, "", ""))
-	check(t, s.RatePass(ctx, u, game, 9, "100%", ""))
+	check(t, s.RatePass(ctx, u, game, Rating{Score: 0}, "", ""))
+	check(t, s.RatePass(ctx, u, game, Rating{Score: 9}, "100%", ""))
 	if c, n := card("p", game), logged(game); c.Score != 9 || c.Completion != "100%" || n != 1 {
 		t.Errorf("after saving nothing new: %+v, %d changes", c, n)
 	}
-	if err := s.RatePass(ctx, u, game, 8, "most of it", ""); !isInvalid(err, "completion") {
+	if err := s.RatePass(ctx, u, game, Rating{Score: 8}, "most of it", ""); !isInvalid(err, "completion") {
 		t.Errorf("bad completion: %v", err)
 	}
 	if c := card("p", game); c.Score != 9 {
@@ -233,7 +233,7 @@ func TestRatePassScoreBounds(t *testing.T) {
 		score int
 		ok    bool
 	}{{-1, false}, {1, true}, {10, true}, {11, false}} {
-		err := s.RatePass(ctx, u, p, c.score, "", "")
+		err := s.RatePass(ctx, u, p, Rating{Score: c.score}, "", "")
 		if (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
 			t.Errorf("score %d: %v", c.score, err)
 		}

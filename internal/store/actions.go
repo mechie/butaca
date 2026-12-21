@@ -315,6 +315,7 @@ func laterEdits(ctx context.Context, tx querier, userID, entryID, after int64) (
 			OR (table_name = 'library_entries' AND op IN ('delete', 'restore'))
 			OR (table_name = 'library_entries' AND op = 'update' AND (
 				before ->> 'in_backlog' IS NOT after ->> 'in_backlog' OR before ->> 'score' IS NOT after ->> 'score'
+				OR before ->> 'score_declined' IS NOT after ->> 'score_declined'
 				OR before ->> 'notes' IS NOT after ->> 'notes')))
 		OR table_name = 'library_entries' AND after ->> 'merged_into' = :entry AND before ->> 'merged_into' IS NULL)`,
 		sql.Named("after", after), sql.Named("user", userID), sql.Named("entry", entryID)).Scan(&n)

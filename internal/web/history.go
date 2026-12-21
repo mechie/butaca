@@ -71,7 +71,7 @@ const (
 // nothing but its headline.
 var historyFields = map[string]map[string]fieldKind{
 	"library_entries": {
-		"in_backlog": fieldFlag, "score": fieldScore, "notes": fieldText,
+		"in_backlog": fieldFlag, "score": fieldScore, "score_declined": fieldFlag, "notes": fieldText,
 		"backlog_rank": fieldReorder, "news_seen_at": fieldStamp, "work_id": fieldMove,
 		"source_ref": fieldHidden, "source_order": fieldHidden, "deleted_at": fieldHidden,
 		"user_id": fieldHidden, "merged_into": fieldHidden,
@@ -87,7 +87,7 @@ var historyFields = map[string]map[string]fieldKind{
 	},
 	"passes": {
 		"status": fieldStatus, "ongoing": fieldFlag, "started": fieldDate, "finished": fieldDate,
-		"score": fieldScore, "notes": fieldText, "format": fieldFormat, "platform": fieldText,
+		"score": fieldScore, "score_declined": fieldFlag, "notes": fieldText, "format": fieldFormat, "platform": fieldText,
 		"completion": fieldCompletion, "hours": fieldNumber, "progress": fieldText,
 		"details": fieldDetails, "is_repeat": fieldFlag, "season_work_id": fieldText, "entry_id": fieldMove,
 		"source_ref": fieldHidden, "source_order": fieldHidden, "deleted_at": fieldHidden,
@@ -200,7 +200,7 @@ func describeChange(p *i18n.Printer, c store.Change) historyLine {
 // fieldOrder is the order a change's details read in, as on its form;
 // the rest (flags, mostly) follow.
 var fieldOrder = []string{"season_work_id", "status", "type", "title", "original_title", "release_date", "custom_genres", "started", "finished", "date",
-	"score", "format", "completion", "platform", "hours", "progress", "details", "outcome", "note", "notes"}
+	"score", "score_declined", "format", "completion", "platform", "hours", "progress", "details", "outcome", "note", "notes"}
 
 func fieldRank(name string) int {
 	if i := slices.Index(fieldOrder, name); i >= 0 {

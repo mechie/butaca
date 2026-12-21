@@ -66,11 +66,12 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		return props
 	}
 	passFields := map[string]any{
-		"date":   map[string]any{"type": "string", "description": "YYYY, YYYY-MM or YYYY-MM-DD, as the user said it. Default: today (UTC); send it when retrying a call, so a retry after midnight changes nothing."},
-		"score":  map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
-		"notes":  map[string]any{"type": "string"},
-		"with":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "People it was shared with, by name or alias; only people already in the library."},
-		"format": map[string]any{"type": "string", "description": "e.g. ebook, audiobook, cinema, streaming."},
+		"date":     map[string]any{"type": "string", "description": "YYYY, YYYY-MM or YYYY-MM-DD, as the user said it. Default: today (UTC); send it when retrying a call, so a retry after midnight changes nothing."},
+		"score":    map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
+		"no_score": map[string]any{"type": "boolean", "description": "true: the user said they don't want to score it, so it's no longer left to rate."},
+		"notes":    map[string]any{"type": "string"},
+		"with":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "People it was shared with, by name or alias; only people already in the library."},
+		"format":   map[string]any{"type": "string", "description": "e.g. ebook, audiobook, cinema, streaming."},
 	}
 	return []mcp.Tool{
 		{
@@ -131,7 +132,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 				"date is when they finished. Give pass_id when the entry has more than one pass in progress.",
 			InputSchema: object(entryProps(map[string]any{
 				"pass_id": map[string]any{"type": "string"},
-				"date":    passFields["date"], "score": passFields["score"], "notes": passFields["notes"], "with": passFields["with"],
+				"date":    passFields["date"], "score": passFields["score"], "no_score": passFields["no_score"], "notes": passFields["notes"], "with": passFields["with"],
 			})),
 			Annotations: mcp.Writes(false, true, false),
 			Call:        t.finishPass,
@@ -144,7 +145,8 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 				"status":   map[string]any{"type": "string", "enum": store.Statuses},
 				"started":  passFields["date"],
 				"finished": passFields["date"],
-				"score":    map[string]any{"type": "integer", "minimum": 0, "maximum": 10, "description": "0 clears it."},
+				"score":    map[string]any{"type": "integer", "minimum": 0, "maximum": 10, "description": "0 clears it, leaving the pass to rate."},
+				"no_score": passFields["no_score"],
 				"notes":    passFields["notes"], "with": passFields["with"], "format": passFields["format"],
 			}, "pass_id"),
 			Annotations: mcp.Writes(false, true, false),

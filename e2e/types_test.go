@@ -177,7 +177,7 @@ func TestLiveEventDetails(t *testing.T) {
 
 // Fields that don't fit the types picked step aside: the library's
 // type-only filters, and Add's seasons, which only shows have. The
-// library's "Unscored only" turns its score range off.
+// library's filter for what has no score turns its score range off.
 func TestFieldsFitTypes(t *testing.T) {
 	s := start(t)
 	s.open("/library")
@@ -195,9 +195,9 @@ func TestFieldsFitTypes(t *testing.T) {
 	if visible(hours) != 1 || s.count(`input[name=hours_min]:disabled`) != 0 {
 		t.Error("hours filter gone with games picked")
 	}
-	s.tap(`form[action="/library"] label:has(input[name=unscored])`)
+	s.set(`form[action="/library"] select[name=unscored]`, "pending")
 	if n := s.count(`input[name=score_min]:disabled, input[name=score_max]:disabled`); n != 2 {
-		t.Errorf("%d score boxes off with unscored ticked, want 2", n)
+		t.Errorf("%d score boxes off with pending rating picked, want 2", n)
 	}
 
 	s.open("/add")

@@ -47,15 +47,14 @@
         {{if $e.InBacklog}}<span class="pill">{{t "badge.backlog"}}</span>{{end}}
         {{with $active}}{{with .Hours}}<span class="pill">{{played .}}</span>{{end}}{{end}}
         {{if eq $type "board_game"}}
-        {{with $e.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+        {{if $e.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{$e.Score}}</span>{{else if $e.ScoreDeclined}}{{template "no_score"}}{{end}}
         <details class="sheet-menu change-score" data-hook="change-score">
           <summary class="button small">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</summary>
           <div class="panel">
             <span class="grab" aria-hidden="true"></span>
             <h2 class="panel-title">{{if $e.Score}}{{t "plays.change_score"}}{{else}}{{t "plays.give_score"}}{{end}}</h2>
             <form method="post" action="{{$here}}/score" class="panel-body score-buttons">
-              {{template "score_buttons" $e.Score}}
-              <button name="score" value="0" class="none">{{t "score.none"}}</button>
+              {{template "score_buttons" (dict "Score" $e.Score "Declined" $e.ScoreDeclined "Name" "score" "Value" "0" "Label" (t "score.later"))}}
             </form>
           </div>
         </details>
@@ -186,6 +185,7 @@
       <span class="trail">
         {{if $s.Watching}}<a class="icon-button season-done" href="/passes/{{pid $s.Pass.ID}}/finish?back={{$here}}" data-sheet aria-label="{{t "entry.done_with" (seasonTitle $s.Title)}}"><span>{{icon "check"}}</span></a>
         {{else if $s.Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{$s.Score}}</span>
+        {{else if and $s.Pass $s.Pass.ScoreDeclined}}{{template "no_score"}}
         {{else if not $s.Pass}}{{if not $s.Announced}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>{{end}}
         {{else if eq $s.Pass.Status "done"}}<a class="rate-pill" href="/passes/{{pid $s.Pass.ID}}/edit">{{t "home.rate"}}</a>
         {{else if eq $s.Pass.Status "dropped"}}<a class="button small" href="{{$here}}/log?season={{pid $s.ID}}">{{t "action.log"}}</a>
@@ -212,7 +212,7 @@
       <span><span class="status status-{{.Status}}">{{status .Status}}</span>{{if .SeasonIndex}} · {{t "seasons.short" .SeasonIndex}}{{else}}{{with .SeasonTitle}} · {{seasonTitle .}}{{end}}{{end}}</span>
       {{if .Ongoing}}<span class="badge">{{t "badge.ongoing"}}</span>{{end}}
       {{if .IsRepeat}}<span class="badge">{{t "badge.repeat"}}</span>{{end}}
-      {{with .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.}}</span>{{end}}
+      {{if .Score}}<span class="score" data-hook="score" title="{{t "score.label"}}">{{.Score}}</span>{{else if .ScoreDeclined}}{{template "no_score"}}{{end}}
       <a class="icon-button" href="/passes/{{pid .ID}}/edit" aria-label="{{t "passes.edit"}}">{{icon "pencil"}}</a>
     </p>
     {{if or .Started .Finished}}

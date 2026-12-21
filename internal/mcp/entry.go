@@ -225,12 +225,12 @@ func episodesText(episodes, aired string) string {
 
 func (l *Library) writePasses(ctx context.Context, b *strings.Builder, e entryRow) error {
 	type pass struct {
-		ID, SortIndex, Status, Ongoing, IsRepeat, Started, Finished, Score string
-		Companions, Format, Platform, Completion, Hours, Progress          string
-		Details, Notes                                                     string
+		ID, SortIndex, Status, Ongoing, IsRepeat, Started, Finished, Score, Declined string
+		Companions, Format, Platform, Completion, Hours, Progress                    string
+		Details, Notes                                                               string
 	}
 	passes, err := scan[pass](ctx, l.DB, `
-		SELECT p.id, s.sort_index, p.status, p.ongoing, p.is_repeat, p.started, p.finished, p.score,
+		SELECT p.id, s.sort_index, p.status, p.ongoing, p.is_repeat, p.started, p.finished, p.score, p.score_declined AS declined,
 		  (SELECT group_concat(name, ', ') FROM (SELECT pe.name FROM pass_people pp JOIN people pe ON pe.id = pp.person_id
 		     WHERE pp.pass_id = p.id AND pe.deleted_at IS NULL ORDER BY pe.name, pe.id)) AS companions,
 		  p.format, p.platform, p.completion, p.hours, p.progress, p.details, p.notes
@@ -245,6 +245,9 @@ func (l *Library) writePasses(ctx context.Context, b *strings.Builder, e entryRo
 		st := status(p.Status, p.Ongoing)
 		if p.IsRepeat == "1" {
 			st += " (repeat)"
+		}
+		if p.Declined == "1" {
+			p.Score = "no score"
 		}
 		var det []string
 		for _, kv := range [][2]string{{"format", p.Format}, {"platform", p.Platform}, {"completion", p.Completion},

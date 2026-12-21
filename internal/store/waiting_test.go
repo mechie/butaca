@@ -16,7 +16,7 @@ func TestWaitingKept(t *testing.T) {
 	ctx := t.Context()
 	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
 	const today = fuzzy.Date("2026-10-24")
-	unscored := func(userID int64) int { return must[Waiting](t)(s.Waiting(ctx, userID, today)).Unscored }
+	unscored := func(userID int64) int { return must[Waiting](t)(s.Waiting(ctx, userID, today)).ToRate }
 
 	e := must[int64](t)(s.AddEntry(ctx, u, NewEntry{Type: "movie", Title: "Northbound"}))
 	p := must[int64](t)(s.AddPass(ctx, u, e, PassInput{Status: "done"}))
@@ -26,7 +26,7 @@ func TestWaitingKept(t *testing.T) {
 	if n := unscored(other); n != 0 {
 		t.Errorf("another user's unscored %d, want 0", n)
 	}
-	check(t, s.RatePass(ctx, u, p, 8, "", ""))
+	check(t, s.RatePass(ctx, u, p, Rating{Score: 8}, "", ""))
 	if n := unscored(u); n != 0 {
 		t.Errorf("unscored %d after scoring the pass, want 0", n)
 	}
@@ -75,8 +75,8 @@ func TestWaitingNotKept(t *testing.T) {
 	t.Run("no changes", func(t *testing.T) {
 		s := &Store{DB: dbtest.Migrated(t)}
 		u := setup(s)
-		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Unscored != 1 {
-			t.Errorf("unscored %d, want 1", w.Unscored)
+		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+			t.Errorf("unscored %d, want 1", w.ToRate)
 		}
 		if n := kept(s); n != 0 {
 			t.Errorf("kept %d users' counts with nothing watching for changes", n)
@@ -86,8 +86,8 @@ func TestWaitingNotKept(t *testing.T) {
 		s := newStore(t)
 		u := setup(s)
 		check(t, withTx(ctx, s.DB, func(ctx context.Context, _ *sql.Tx) error {
-			if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Unscored != 1 {
-				t.Errorf("unscored %d, want 1", w.Unscored)
+			if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+				t.Errorf("unscored %d, want 1", w.ToRate)
 			}
 			return nil
 		}))
@@ -99,8 +99,8 @@ func TestWaitingNotKept(t *testing.T) {
 		s := newStore(t)
 		u := setup(s)
 		check(t, s.Changes.Close())
-		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.Unscored != 1 {
-			t.Errorf("unscored %d, want 1", w.Unscored)
+		if w := must[Waiting](t)(s.Waiting(ctx, u, today)); w.ToRate != 1 {
+			t.Errorf("unscored %d, want 1", w.ToRate)
 		}
 		if n := kept(s); n != 0 {
 			t.Errorf("kept %d users' counts with no version to keep them by", n)

@@ -36,7 +36,7 @@ type finishData struct {
 	Back                 string
 	People               store.PeopleChoices
 	Completions, Formats []string
-	Score                int
+	Rating               store.Rating
 }
 
 func (s *server) passPage(r *http.Request, e store.Entry, title string) (*page, *passData, error) {
@@ -234,9 +234,10 @@ func (s *server) passInput(f url.Values) (store.PassInput, error) {
 	if err != nil {
 		return store.PassInput{}, err
 	}
+	rating := formRating(f, "score")
 	return store.PassInput{
 		SeasonID: s.formID(f, "season"), Status: f.Get("status"), Ongoing: f.Get("ongoing") == "1",
-		Started: started, Finished: finished, Score: formInt(f, "score"), Notes: f.Get("notes"),
+		Started: started, Finished: finished, Score: rating.Score, ScoreDeclined: rating.Declined, Notes: f.Get("notes"),
 		Format: formFormat(f), Platform: f.Get("platform"), Completion: f.Get("completion"),
 		Hours: hours, Progress: f.Get("progress"), IsRepeat: f.Get("is_repeat") == "1",
 		Venue: f.Get("venue"), City: f.Get("city"), Performers: f.Get("performers"),
@@ -330,9 +331,7 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 	}
 	dateForm(f, "started", ps.Started)
 	dateForm(f, "finished", ps.Finished)
-	if ps.Score != 0 {
-		f.Set("score", strconv.Itoa(ps.Score))
-	}
+	setRating(f, "score", ps.Rating())
 	if ps.Hours != 0 {
 		f.Set("hours", reqCtx(ctx).printer.Number(ps.Hours))
 	}
@@ -453,11 +452,9 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 	f.Set("format", ps.Format)
 	f.Set("notes", ps.Notes)
 	f.Set("with", strings.Join(ps.Input().Companions, ", "))
-	if ps.Score != 0 {
-		f.Set("score", strconv.Itoa(ps.Score))
-	}
+	setRating(f, "score", ps.Rating())
 	p.Form = f
-	p.Data.(*finishData).Score = ps.Score
+	p.Data.(*finishData).Rating = ps.Rating()
 	s.renderPage(w, r, http.StatusOK, "finish", p)
 }
 
@@ -516,7 +513,8 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if f.Has("score") {
-		in.Score = formInt(f, "score")
+		rating := formRating(f, "score")
+		in.Score, in.ScoreDeclined = rating.Score, rating.Declined
 	}
 	if f.Has("with") {
 		in.Companions = store.SplitNames(f.Get("with"))
@@ -543,7 +541,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		p.Form = f
-		p.Data.(*finishData).Score = formInt(f, "score")
+		p.Data.(*finishData).Rating = formRating(f, "score")
 		s.formError(w, r, err, "finish", p)
 		return
 	}
@@ -551,7 +549,7 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 }
 
 // finishSummary is what the done toast adds to the title: who it was
-// with and the score, or that the score it had is gone.
+// with and the score, or that it has none by choice or no longer.
 func finishSummary(p *i18n.Printer, was store.Pass, in store.PassInput) string {
 	var parts []string
 	if len(in.Companions) > 0 {
@@ -560,7 +558,7 @@ func finishSummary(p *i18n.Printer, was store.Pass, in store.PassInput) string {
 	switch {
 	case in.Score != 0:
 		parts = append(parts, strconv.Itoa(in.Score))
-	case was.Score != 0:
+	case in.ScoreDeclined, was.Score != 0:
 		parts = append(parts, p.T("toast.no_score"))
 	}
 	return strings.Join(parts, " · ")

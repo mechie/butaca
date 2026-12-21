@@ -11,13 +11,17 @@
       <option value="">{{t "rate.any_year"}}</option>
       {{range $d.Years}}<option value="{{.}}"{{if eq . $f.Year}} selected{{end}}>{{.}}</option>{{end}}
     </select></label>
-  <input type="hidden" name="unscored" value="0">
-  <label class="chip"><input type="checkbox" name="unscored" value="1"{{if $f.Unscored}} checked{{end}}><span>{{t "rate.unscored_only"}}</span></label>
+  <label><span class="sr">{{t "library.scored"}}</span>
+    <select name="unscored" class="select-chip" aria-label="{{t "library.scored"}}">
+      <option value="">{{t "library.pending_rating"}}</option>
+      <option value="1"{{if eq $f.Scores "unscored"}} selected{{end}}>{{t "library.unscored"}}</option>
+      <option value="0"{{if not $f.Scores}} selected{{end}}>{{t "rate.everything"}}</option>
+    </select></label>
   <button class="small" data-save>{{t "action.apply"}}</button>
 </form>
 
 {{with $d.Saved}}
-<p class="saved toast" role="status" data-toast>{{t "rate.saved" .Title .Score}}
+<p class="saved toast" role="status" data-toast>{{if .ScoreDeclined}}{{t "rate.saved_none" .Title}}{{else}}{{t "rate.saved" .Title .Score}}{{end}}
   <a href="{{if .Key.IsPass}}/passes/{{pid .Key.ID}}/edit{{else}}/entries/{{pid .EntryID}}{{end}}">{{t "rate.change"}}</a></p>
 {{end}}
 
@@ -62,21 +66,20 @@
     <input type="hidden" name="card" value="{{rateKey .Key}}">
     {{range $k, $v := $d.Fields}}{{range $v}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}
     <div class="score-buttons" role="group" aria-label="{{t "score.label"}}">
-      {{template "score_buttons" .Score}}
+      {{template "score_buttons" (dict "Score" .Score "Declined" .ScoreDeclined "Name" "skip" "Value" "1" "Label" (t "rate.skip"))}}
     </div>
-    <button class="skip" name="skip" value="1">{{t "rate.skip"}}</button>
   </form>
 </div>
 {{else}}
 <div class="empty">
   <span class="empty-icon">{{icon "star"}}</span>
   {{if $q.Total}}
-  <h2>{{t "rate.end"}}{{if $f.Unscored}} {{tn "rate.skipped" $q.Total}}{{end}}</h2>
+  <h2>{{t "rate.end"}}{{if eq $f.Scores "pending"}} {{tn "rate.skipped" $q.Total}}{{end}}</h2>
   <a class="button primary" href="{{$d.Again}}">{{t "rate.again"}}</a>
   {{else}}
-  <h2>{{if $f.Unscored}}{{t "rate.all_scored"}}{{else}}{{t "rate.none"}}{{end}}</h2>
+  <h2>{{if eq $f.Scores "pending"}}{{t "rate.all_rated"}}{{else if $f.Scores}}{{t "rate.all_scored"}}{{else}}{{t "rate.none"}}{{end}}</h2>
   {{end}}
-  {{if $f.Unscored}}<a class="button link" href="{{$d.Rescore}}">{{t "rate.rescore"}}</a>{{end}}
+  {{if $f.Scores}}<a class="button link" href="{{$d.Rescore}}">{{t "rate.rescore"}}</a>{{end}}
 </div>
 {{end}}
 {{end}}

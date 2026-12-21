@@ -108,10 +108,11 @@ func mergeEntry(ctx context.Context, tx *sql.Tx, into, from int64) error {
 			notes = CASE WHEN coalesce(i.notes, '') = '' THEN f.notes
 				WHEN coalesce(f.notes, '') IN ('', i.notes) THEN i.notes ELSE i.notes || char(10) || char(10) || f.notes END,
 			score = coalesce(i.score, f.score),
+			score_declined = CASE WHEN coalesce(i.score, f.score) IS NULL THEN max(i.score_declined, f.score_declined) ELSE 0 END,
 			backlog_rank = CASE WHEN i.in_backlog = 0 AND f.in_backlog = 1 THEN f.backlog_rank ELSE i.backlog_rank END,
 			in_backlog = max(i.in_backlog, f.in_backlog),
 			updated_at = ` + nowSQL + `
-			FROM (SELECT notes, score, in_backlog, backlog_rank FROM library_entries WHERE id = :from) AS f
+			FROM (SELECT notes, score, score_declined, in_backlog, backlog_rank FROM library_entries WHERE id = :from) AS f
 			WHERE i.id = :into`,
 		`UPDATE library_entries SET merged_into = :into, deleted_at = ` + nowSQL + `, updated_at = ` + nowSQL + ` WHERE id = :from`,
 	} {

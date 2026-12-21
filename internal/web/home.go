@@ -19,7 +19,7 @@ type homeData struct {
 	UpNext        []store.Row
 	Recent        []store.RecentPass
 	ToReview      int
-	Unscored      int
+	ToRate        int
 	RateURL       string
 	Importable    bool // a brand-new library, which can take an export
 }
@@ -69,8 +69,8 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	rateFilter := store.RateFilter{Type: typ, Unscored: true}
-	unscored, err := s.store.RateQueue(ctx, u, rateFilter)
+	rateFilter := store.RateFilter{Type: typ, Scores: store.PendingRating}
+	toRate, err := s.store.RateQueue(ctx, u, rateFilter)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -86,7 +86,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "home", "home", "", homeData{
 		Type: typ, Types: types,
 		InProgress: inProgress, AllInProgress: more, UpNext: upNext, Recent: recent, ToReview: matches[store.MatchReview],
-		Unscored: unscored.Total, RateURL: rateURL(rateFilter, "", ""),
+		ToRate: toRate.Total, RateURL: rateURL(rateFilter, "", ""),
 		Importable: importable,
 	})
 }

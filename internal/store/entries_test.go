@@ -40,24 +40,24 @@ func TestEntryScores(t *testing.T) {
 		score int
 		ok    bool
 	}{{-1, false}, {0, true}, {1, true}, {10, true}, {11, false}} {
-		_, err := s.UpdateEntry(ctx, u, game, EntryEdit{Title: "Tidebreaker", Score: c.score})
+		_, err := s.UpdateEntry(ctx, u, game, EntryEdit{Title: "Tidebreaker", Rating: Rating{Score: c.score}})
 		if (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
 			t.Errorf("UpdateEntry score %d: %v", c.score, err)
 		}
-		if err := s.SetEntryScore(ctx, u, game, c.score); (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
-			t.Errorf("SetEntryScore %d: %v", c.score, err)
+		if err := s.RateEntry(ctx, u, game, Rating{Score: c.score}); (err == nil) != c.ok || (err != nil && !isInvalid(err, "score")) {
+			t.Errorf("RateEntry score %d: %v", c.score, err)
 		}
 		if c.ok && scoreOf(game) != c.score {
 			t.Errorf("score %d saved as %d", c.score, scoreOf(game))
 		}
 	}
-	if _, err := s.UpdateEntry(ctx, u, film, EntryEdit{Title: "Paper Moons", Score: 5}); !isInvalid(err, "score") {
+	if _, err := s.UpdateEntry(ctx, u, film, EntryEdit{Title: "Paper Moons", Rating: Rating{Score: 5}}); !isInvalid(err, "score") {
 		t.Errorf("a movie's score: %v", err)
 	}
 	if _, err := s.UpdateEntry(ctx, u, film, EntryEdit{Title: "Paper Moons"}); err != nil {
 		t.Errorf("a movie without one: %v", err)
 	}
-	if err := s.SetEntryScore(ctx, u, film, 5); err == nil {
+	if err := s.RateEntry(ctx, u, film, Rating{Score: 5}); err == nil {
 		t.Error("scored a movie as a board game")
 	}
 }

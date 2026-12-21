@@ -56,33 +56,34 @@ func (k RateKey) IsPass() bool { return k.Kind == "p" }
 
 // RateFilter narrows the cards. Zero values don't filter.
 type RateFilter struct {
-	Type     string // a work type
-	Year     int    // consumed in, as v_entry_years says (by pass for passes)
-	Unscored bool
-	After    RateKey // only cards after this one
+	Type   string // a work type
+	Year   int    // consumed in, as v_entry_years says (by pass for passes)
+	Scores ScoreFilter
+	After  RateKey // only cards after this one
 }
 
 // RateCard is one thing to score.
 type RateCard struct {
-	Key         RateKey
-	EntryID     int64
-	Type        string
-	Title       string
-	ReleaseYear int
-	CoverPath   string
-	SeasonTitle string
-	Status      string // passes: done or dropped
-	IsRepeat    bool   // as Pass.IsRepeat
-	Started     fuzzy.Date
-	Finished    fuzzy.Date
-	Score       int // 0 = none
-	PassNotes   string
-	EntryNotes  string
-	Format      string
-	Platform    string
-	Completion  string
-	Companions  []Person
-	Plays       int // board games
+	Key           RateKey
+	EntryID       int64
+	Type          string
+	Title         string
+	ReleaseYear   int
+	CoverPath     string
+	SeasonTitle   string
+	Status        string // passes: done or dropped
+	IsRepeat      bool   // as Pass.IsRepeat
+	Started       fuzzy.Date
+	Finished      fuzzy.Date
+	Score         int // 0 = none
+	ScoreDeclined bool
+	PassNotes     string
+	EntryNotes    string
+	Format        string
+	Platform      string
+	Completion    string
+	Companions    []Person
+	Plays         int // board games
 }
 
 // Asks is what the card asks for besides a score: "completion" for a
@@ -127,9 +128,13 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		gameWhere = append(gameWhere, "e.id IN (SELECT entry_id FROM v_entry_years WHERE user_id = ? AND year = ?)")
 		gameArgs = append(gameArgs, userID, f.Year)
 	}
-	if f.Unscored {
+	if f.Scores != "" {
 		passWhere = append(passWhere, "p.score IS NULL")
 		gameWhere = append(gameWhere, "e.score IS NULL")
+	}
+	if f.Scores == PendingRating {
+		passWhere = append(passWhere, "p.score_declined = 0")
+		gameWhere = append(gameWhere, "e.score_declined = 0")
 	}
 	and := func(conds []string) string {
 		if len(conds) == 0 {
@@ -157,12 +162,12 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
 			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
 			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
-			coalesce(p.score, 0), coalesce(p.notes, ''), coalesce(e.notes, ''),
+			coalesce(p.score, 0), p.score_declined, coalesce(p.notes, ''), coalesce(e.notes, ''),
 			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0` + passes + `
 		UNION ALL
 		SELECT coalesce(max(pl.date), ''), 'e', e.id,
 			e.id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(w.cover_path, ''),
-			'', '', 0, '', '', coalesce(e.score, 0), '', coalesce(e.notes, ''), '', '', '', count(*)` + games + ` GROUP BY e.id)`
+			'', '', 0, '', '', coalesce(e.score, 0), e.score_declined, '', coalesce(e.notes, ''), '', '', '', count(*)` + games + ` GROUP BY e.id)`
 	args := append([]any{userID}, passArgs...)
 	args = append(args, userID)
 	args = append(args, gameArgs...)
@@ -173,7 +178,7 @@ func scanRateCard(r scanner) (RateCard, error) {
 	var c RateCard
 	var d, started, finished string
 	err := r.Scan(&d, &c.Key.Kind, &c.Key.ID, &c.EntryID, &c.Type, &c.Title, &c.ReleaseYear, &c.CoverPath,
-		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.PassNotes, &c.EntryNotes,
+		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.ScoreDeclined, &c.PassNotes, &c.EntryNotes,
 		&c.Format, &c.Platform, &c.Completion, &c.Plays)
 	c.Key.Date, c.Started, c.Finished = fuzzy.Date(d), fuzzy.Date(started), fuzzy.Date(finished)
 	return c, err
@@ -231,18 +236,19 @@ func (s *Store) loadCardCompanions(ctx context.Context, c *RateCard) error {
 }
 
 // RatePass saves a quick-rating card for one of the user's live passes,
-// as one change: the score (0 leaves it as it is), and the completion and
+// as one change: the rating (zero leaves it as it is), and the completion and
 // format the card asks for ("" leaves them).
-func (s *Store) RatePass(ctx context.Context, userID, id int64, score int, completion, format string) error {
-	if score < 0 || score > 10 {
-		return invalid("score", "error.score")
+func (s *Store) RatePass(ctx context.Context, userID, id int64, r Rating, completion, format string) error {
+	if err := r.validate(); err != nil {
+		return err
 	}
 	if completion != "" && !slices.Contains(Completions, completion) {
 		return invalid("completion", "error.completion")
 	}
-	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE passes SET score = coalesce(?, score),
-		completion = coalesce(?, completion), format = coalesce(?, format), updated_at = `+nowSQL+`
-		WHERE id = ? AND deleted_at IS NULL
-		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`,
-		nullInt(score), nullString(completion), nullString(format), id, userID))
+	return mustAffect(s.q(ctx).ExecContext(ctx, `UPDATE passes SET score = iif(?1, NULL, coalesce(?2, score)),
+		score_declined = iif(?2 IS NULL, max(score_declined, ?1), 0),
+		completion = coalesce(?3, completion), format = coalesce(?4, format), updated_at = `+nowSQL+`
+		WHERE id = ?5 AND deleted_at IS NULL
+		AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ?6 AND deleted_at IS NULL)`,
+		boolInt(r.Declined), nullInt(r.Score), nullString(completion), nullString(format), id, userID))
 }
