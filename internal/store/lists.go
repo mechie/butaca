@@ -259,11 +259,9 @@ func libraryWhere(userID int64, f Filter) (string, []any) {
 	case PendingRating:
 		// By pass, as quick rating counts them (rateCards): a show with a
 		// score can have a season left to rate.
-		add(`l.entry_id IN (SELECT entry_id FROM v_passes WHERE user_id = ? AND status IN ('done', 'dropped')
-				AND score IS NULL AND score_declined = 0 AND l.type <> 'board_game'
-			UNION ALL
-			SELECT e.id FROM library_entries e JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
-			WHERE e.user_id = ? AND e.score IS NULL AND e.score_declined = 0 AND l.type = 'board_game')`, userID, userID)
+		add("(l.type <> 'board_game' AND " + hasPass("p.status IN ('done', 'dropped') AND p.score IS NULL AND p.score_declined = 0") + `
+			OR l.type = 'board_game' AND EXISTS (SELECT 1 FROM library_entries e JOIN plays pl ON pl.entry_id = e.id AND pl.deleted_at IS NULL
+				WHERE e.id = l.entry_id AND e.score IS NULL AND e.score_declined = 0))`)
 	}
 	if f.Format != "" {
 		add(hasPass("p.format = ? COLLATE NOCASE"), f.Format)
