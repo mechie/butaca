@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Grant is a live grant behind an access token: whose library a request
+// Grant is a live grant behind an access token: whose data a request
 // may read.
 type Grant struct {
 	ID       int64
@@ -18,7 +18,7 @@ type Grant struct {
 	UserName string
 	Locale   string // the user's language setting; "" = the browser's
 	ClientID string // "" for a token the user made
-	Write    bool   // the user allowed it to change the library
+	Write    bool   // the user allowed it to change their data
 }
 
 // Bearer token errors (RFC 6750 §3.1).
@@ -30,7 +30,7 @@ var (
 // Authenticate resolves a request's bearer token (Authorization header
 // only, never the query string) to its grant. The token must be a live
 // access token minted for this MCP endpoint, its grant live, and its
-// user's login still in BUTACA_ALLOWED_LOGINS (if not, the grant ends).
+// user's login still allowed (if not, the grant ends).
 func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, error) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
@@ -54,10 +54,10 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 	}
 	// The audience check: a token for another resource is no token here.
 	if expires <= now || grantExpiry <= now || revoked.Valid || resource != s.resource ||
-		!slices.Contains(strings.Fields(scope), ScopeRead) {
+		!slices.Contains(strings.Fields(scope), s.app.ScopeRead()) {
 		return nil, ErrInvalidToken
 	}
-	g.Write = slices.Contains(strings.Fields(scope), ScopeWrite)
+	g.Write = slices.Contains(strings.Fields(scope), s.app.ScopeWrite())
 	if !s.allowed(g.Login) {
 		if err := revokeGrant(ctx, s.db, g.ID, "access", s.now()); err != nil {
 			return nil, err
@@ -77,7 +77,7 @@ func (s *Server) Authenticate(ctx context.Context, r *http.Request) (*Grant, err
 // WWW-Authenticate header pointing at the resource metadata, which is
 // how an MCP client finds out how to sign in.
 func (s *Server) Challenge(w http.ResponseWriter, err error) {
-	v := `Bearer resource_metadata="` + s.ResourceMetadataURL() + `", scope="` + Scopes + `"`
+	v := `Bearer resource_metadata="` + s.ResourceMetadataURL() + `", scope="` + s.app.Scopes() + `"`
 	if errors.Is(err, ErrInvalidToken) {
 		v += `, error="invalid_token"`
 	}

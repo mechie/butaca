@@ -31,7 +31,7 @@ func TestCSSClassesAreUsed(t *testing.T) {
 	}
 
 	var files []string
-	for _, pattern := range []string{"templates/*.html", "static/*.js", "*.go", "../*/*.go"} {
+	for _, pattern := range []string{"templates/*.html", "static/*.js", "*.go", "../*/*.go", "../../kit/*/*.go"} {
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)

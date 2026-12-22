@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"github.com/mechie/butaca/docs"
 	"github.com/mechie/butaca/internal/i18n"
 	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 // Library is one user's library, read through a connection from
@@ -134,12 +134,12 @@ var (
 	searchSort = []string{"score", "title", "recent", "added", "length"}
 )
 
-func (l *Library) NewServer(version string) *Server {
-	return &Server{
+func (l *Library) NewServer(version string) *mcp.Server {
+	return &mcp.Server{
 		Name: "butaca", Title: "Butaca", Version: version,
 		Instructions: l.instructions(),
 		Tools:        l.Tools(),
-		Resources: []Resource{{
+		Resources: []mcp.Resource{{
 			URI: "butaca://docs/schema.md", Name: "schema.md", Title: "Butaca schema",
 			Description: "The database's tables and views in plain words, with example queries.",
 			MIMEType:    "text/markdown", Text: docs.Schema,
@@ -155,8 +155,8 @@ var RemoteTools = []string{"search_library", "entry", "year_summary", "person", 
 // NewRemoteServer returns an MCP server offering only RemoteTools, with no
 // resources, for the remote endpoint, followed by writes: the write
 // tools of a connection the user allowed to change the library.
-func (l *Library) NewRemoteServer(version string, writes []Tool) *Server {
-	tools := slices.DeleteFunc(l.Tools(), func(t Tool) bool { return !slices.Contains(RemoteTools, t.Name) })
+func (l *Library) NewRemoteServer(version string, writes []mcp.Tool) *mcp.Server {
+	tools := slices.DeleteFunc(l.Tools(), func(t mcp.Tool) bool { return !slices.Contains(RemoteTools, t.Name) })
 	access, more := "read-only", ""
 	if len(writes) > 0 {
 		access = "which this connection may also change"
@@ -164,7 +164,7 @@ func (l *Library) NewRemoteServer(version string, writes []Tool) *Server {
 find_work looks works up at providers, to add one; it changes nothing. The other tools change it, each in one step the user can undo: a call that changed something answers with what and its action id (undo_action takes it back), one that changed nothing says so.
 Act only on what the user asked for. A tool that can't tell which entry, pass or person is meant lists the candidates: ask the user rather than guess.`
 	}
-	return &Server{
+	return &mcp.Server{
 		Name: "butaca", Title: "Butaca", Version: version,
 		Instructions: fmt.Sprintf(`Butaca is %s's personal record of what they watched, read, played and listened to, %s.
 search_library, entry, year_summary, person and backlog answer questions about it; each reads only this user's library.%s
@@ -180,16 +180,16 @@ For anything else, read schema once, then use query (SQL against the v_* views, 
 Scores are 1-10. Dates are fuzzy: YYYY, YYYY-MM or YYYY-MM-DD. "dropped" means the user gave up.`, l.User.DisplayName, l.User.ID)
 }
 
-func (l *Library) Tools() []Tool {
+func (l *Library) Tools() []mcp.Tool {
 	typeProp := map[string]any{"type": "string", "enum": workTypes, "description": "Work type. A show's seasons belong to the show's entry."}
-	return []Tool{
+	return []mcp.Tool{
 		{
 			Name:  "search_library",
 			Title: "Search the library",
 			Description: "Find entries in the library by title, type, status, year, score, tag or backlog. " +
 				"Returns one line per entry: entry id, title, type, release year, status, score, the years it was consumed in, whether it's in the backlog, and minutes (a film's runtime; a show's aired episodes in all; empty when unknown). " +
 				"year means consumed in that year (started, finished, in progress, or logged activity). status none = never started.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"title":       map[string]any{"type": "string", "description": "Part of any of its titles (as shown, original, or in another language), case-insensitive."},
 				"type":        typeProp,
 				"status":      map[string]any{"type": "string", "enum": statuses, "description": "Latest status; none = no passes."},
@@ -209,7 +209,7 @@ func (l *Library) Tools() []Tool {
 			Description: "Everything about one library entry: status, score, notes, tags, who recommended it, collections, its length (a film's runtime; a show's episodes and minutes aired, per season), " +
 				"and each pass (each time it was consumed: dates, score (\"no score\": the user chose to give none; empty: not rated yet), companions, format, platform, hours, venue, notes). " +
 				"Give id (from another tool) or title; an ambiguous title lists the matches.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"id":    map[string]any{"type": "string", "description": "Entry id, as another tool showed it."},
 				"title": map[string]any{"type": "string", "description": "Exact title, or part of it."},
 			}),
@@ -222,7 +222,7 @@ func (l *Library) Tools() []Tool {
 				"(the mean of that year's scored passes, per season for shows), finish date in that year and its place in the user's ranking for that year (rank column; empty if unranked). " +
 				"Also the time spent on films and shows finished that year: each done pass's runtime (a season's aired episodes, rewatches again), " +
 				"and the pages of books finished that year where the page count is known (rereads again).",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"year": map[string]any{"type": "integer"},
 				"type": typeProp,
 			}, "year"),
@@ -233,7 +233,7 @@ func (l *Library) Tools() []Tool {
 			Title: "A person's recommendations and shared passes",
 			Description: "What a person recommended (with the user's scores and their average) and what the user watched, read or played with them (and in which years). " +
 				"name matches a person's name or alias, case-insensitive; an alias can name a group. Unknown names list the people known.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"name": map[string]any{"type": "string"},
 				"type": typeProp,
 				"year": map[string]any{"type": "integer", "description": "Only shared passes in this year."},
@@ -244,7 +244,7 @@ func (l *Library) Tools() []Tool {
 			Name:        "backlog",
 			Title:       "The backlog",
 			Description: "The backlog (want to watch, read or play) in the user's priority order, top first, with who recommended each and how long each film or show is (minutes; a show's aired episodes in all).",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"type":        typeProp,
 				"max_minutes": map[string]any{"type": "integer", "minimum": 1, "description": "Only films and shows this long or shorter."},
 				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxListRows, "description": fmt.Sprintf("Default %d.", defaultListRows)},
@@ -256,7 +256,7 @@ func (l *Library) Tools() []Tool {
 			Title: "Database schema guide",
 			Description: "The database's tables and views in plain words, its conventions (fuzzy dates, soft delete, year membership) and worked SQL examples. " +
 				"Read it before writing SQL for query.",
-			InputSchema: object(nil),
+			InputSchema: mcp.Schema(nil),
 			Call:        l.schema,
 		},
 		{
@@ -265,35 +265,13 @@ func (l *Library) Tools() []Tool {
 			Description: fmt.Sprintf("Run one read-only SQLite statement and get a tab-separated table. Use it when the task tools can't answer. "+
 				"Read schema first. Filter by user_id = %d and prefer the v_* views (they skip deleted rows). "+
 				"Writes, ATTACH and setting pragmas are refused. Long cells are cut; at most %d rows.", l.User.ID, maxSQLRows),
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"sql":   map[string]any{"type": "string"},
 				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxSQLRows, "description": fmt.Sprintf("Rows to return; default %d.", defaultSQLRows)},
 			}, "sql"),
 			Call: l.query,
 		},
 	}
-}
-
-func object(props map[string]any, required ...string) map[string]any {
-	if props == nil {
-		props = map[string]any{}
-	}
-	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
-
-// decodeArgs reads a tool's arguments, refusing unknown ones so a typo
-// isn't silently ignored.
-func decodeArgs(raw json.RawMessage, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("invalid arguments: %w", err)
-	}
-	return nil
 }
 
 func checkEnum(name, v string, allowed []string) error {

@@ -19,7 +19,7 @@ import (
 )
 
 // The whole flow is also tested end to end, through the public handler,
-// in internal/remote; these pin each step here, where a change to this
+// in kit/remote; these pin each step here, where a change to this
 // package is mutation-tested against its own tests.
 
 const (
@@ -29,6 +29,8 @@ const (
 	testResource = testIssuer + "/mcp"
 	testLoopback = "http://127.0.0.1:8123/cb"
 )
+
+var butaca = App{Name: "Butaca", Prefix: "butaca", Noun: "library"}
 
 var testStart = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
@@ -53,7 +55,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		`["`+testCallback+`"]`, ts(testStart), `["`+testCallback+`","`+testLoopback+`"]`, ts(testStart))
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
 	var err error
-	e.s, err = New(Config{DB: e.db, Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{testCallback},
+	e.s, err = New(Config{App: butaca, DB: e.db, Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{testCallback},
 		AllowedLogins: []string{" Alex@Example.com ", "robin@example.com", "  "}, Now: e.clock, Log: log})
 	if err != nil {
 		t.Fatal(err)
@@ -178,11 +180,11 @@ func oauthError(w *httptest.ResponseRecorder) string {
 func TestNewRedirectURIs(t *testing.T) {
 	t.Parallel()
 	for _, u := range []string{"//c.example/cb", "https://c.example/cb#x", "https:///cb", "mailto:x@example.com", "%zz"} {
-		if _, err := New(Config{Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{u}}); err == nil {
+		if _, err := New(Config{App: butaca, Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{u}}); err == nil {
 			t.Errorf("redirect URI %q accepted", u)
 		}
 	}
-	s, err := New(Config{Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{testCallback},
+	s, err := New(Config{App: butaca, Issuer: testIssuer, AppURL: testApp, RedirectURIs: []string{testCallback},
 		AllowedLogins: []string{" Alex@Example.com ", "", "  "}})
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +198,7 @@ func TestNewRedirectURIs(t *testing.T) {
 	if s.Issuer() != testIssuer || s.ResourceMetadataURL() != testIssuer+"/.well-known/oauth-protected-resource/mcp" {
 		t.Errorf("issuer %s, metadata %s", s.Issuer(), s.ResourceMetadataURL())
 	}
-	if GrantScope(true) != "library:read library:write" || GrantScope(false) != "library:read" {
+	if butaca.GrantScope(true) != "library:read library:write" || butaca.GrantScope(false) != "library:read" {
 		t.Error("GrantScope")
 	}
 }
@@ -288,7 +290,7 @@ func TestCheckAuthorize(t *testing.T) {
 		"token":           {with("response_type", "token"), "unsupported_response_type", "only response_type=code", true, true},
 		"plain":           {with("code_challenge_method", "plain"), "invalid_request", "PKCE with code_challenge_method=S256 is required", true, true},
 		"short challenge": {with("code_challenge", c[:42]), "invalid_request", "invalid code_challenge", true, true},
-		"scope":           {with("scope", "library:admin"), "invalid_scope", "the scopes are " + Scopes, true, true},
+		"scope":           {with("scope", "library:admin"), "invalid_scope", "the scopes are " + butaca.Scopes(), true, true},
 		"resource":        {with("resource", "https://evil.example/mcp"), "invalid_target", "resource must be " + testResource, true, true},
 	} {
 		a, ae := check(c.q)
@@ -319,7 +321,7 @@ func TestIssueCodeAndRedirects(t *testing.T) {
 	u, _ := url.Parse(to)
 	code := u.Query().Get("code")
 	if u.Scheme+"://"+u.Host+u.Path != testCallback || u.Query().Get("iss") != testIssuer || u.Query().Get("state") != "st" ||
-		!strings.HasPrefix(code, prefixCode) || len(code) != len(prefixCode)+43 {
+		!strings.HasPrefix(code, "butaca_c_") || len(code) != len("butaca_c_")+43 {
 		t.Errorf("redirect %s", to)
 	}
 	if got := e.str(`SELECT client_id || ' ' || user_id || ' ' || redirect_uri || ' ' || scope || ' ' || resource || ' ' || lifetime || ' ' || expires_at
@@ -391,7 +393,7 @@ func TestRegister(t *testing.T) {
 	}
 	id, _ := got["client_id"].(string)
 	if !strings.HasPrefix(id, "butaca-client-") || len(id) != len("butaca-client-")+22 || got["client_name"] != "Claude" ||
-		got["client_id_issued_at"] != float64(e.now.Unix()) || got["token_endpoint_auth_method"] != "none" || got["scope"] != Scopes {
+		got["client_id_issued_at"] != float64(e.now.Unix()) || got["token_endpoint_auth_method"] != "none" || got["scope"] != butaca.Scopes() {
 		t.Errorf("registered %v", got)
 	}
 	if s := e.str(`SELECT name || ' ' || redirect_uris || ' ' || created_at FROM oauth_clients WHERE id = ?`, id); s != `Claude ["`+testCallback+`"] 2026-10-24T13:00:00Z` {
@@ -521,7 +523,7 @@ func TestExchangeCode(t *testing.T) {
 	code := e.code("c1", 1, c, Year, true)
 	e.advance(CodeTTL - time.Second)
 	tr := e.tokens(e.exchange("c1", code, v))
-	if !strings.HasPrefix(tr.AccessToken, prefixAccess) || !strings.HasPrefix(tr.RefreshToken, prefixRefresh) || tr.TokenType != "Bearer" ||
+	if !strings.HasPrefix(tr.AccessToken, "butaca_a_") || !strings.HasPrefix(tr.RefreshToken, "butaca_r_") || tr.TokenType != "Bearer" ||
 		tr.ExpiresIn != 3600 || tr.Scope != "library:read library:write" {
 		t.Errorf("tokens %+v", tr)
 	}
@@ -635,7 +637,7 @@ func TestRefresh(t *testing.T) {
 		want string
 	}{
 		"no token":   {url.Values{}, "Bad Request invalid_request: refresh_token is required"},
-		"bad scope":  {url.Values{"refresh_token": {third.RefreshToken}, "scope": {"library:admin"}}, "Bad Request invalid_scope: the scopes are " + Scopes},
+		"bad scope":  {url.Values{"refresh_token": {third.RefreshToken}, "scope": {"library:admin"}}, "Bad Request invalid_scope: the scopes are " + butaca.Scopes()},
 		"resource":   {url.Values{"refresh_token": {third.RefreshToken}, "resource": {testApp + "/mcp"}}, "Bad Request invalid_target: resource must be " + testResource},
 		"unknown":    {url.Values{"refresh_token": {"butaca_r_x"}}, "Bad Request invalid_grant: unknown or expired refresh token"},
 		"an access":  {url.Values{"refresh_token": {third.AccessToken}}, "Bad Request invalid_grant: unknown or expired refresh token"},
@@ -925,7 +927,7 @@ func TestGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(token, prefixToken) || len(token) != len(prefixToken)+43 {
+	if !strings.HasPrefix(token, "butaca_p_") || len(token) != len("butaca_p_")+43 {
 		t.Errorf("token %q", token)
 	}
 	if got := e.str(`SELECT name || ' ' || token_tail || ' ' || scope || ' ' || resource || ' ' || created_at || ' ' || expires_at || ' ' || coalesce(client_id, '-')

@@ -45,7 +45,7 @@ the internet can add lines to them.
   anything from it, not even an image. The policy requires Trusted Types:
   scripts build elements rather than HTML text, and its one policy only
   passes on the app's own pages (decision "Trusted Types").
-- Notes go through Butaca's own Markdown renderer (`internal/markdown`).
+- Notes go through Butaca's own Markdown renderer (`kit/markdown`).
   The note's text is always escaped and raw HTML shows as typed; the only
   tags are the renderer's own, and links go only to http(s) URLs with a
   host and no credentials. A fuzz test checks the output against that

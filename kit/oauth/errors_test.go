@@ -17,7 +17,7 @@ func TestServerErrorsHideCause(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
 	var logs bytes.Buffer
-	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
+	s, err := New(Config{App: butaca, DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}, Log: slog.New(slog.NewJSONHandler(&logs, nil))})
 	if err != nil {
 		t.Fatal(err)

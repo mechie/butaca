@@ -38,7 +38,7 @@ func fuzzServer(f *testing.F) *Server {
 		`["`+fuzzRedirect+`","`+fuzzRetired+`"]`); err != nil {
 		f.Fatal(err)
 	}
-	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
+	s, err := New(Config{App: butaca, DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{fuzzRedirect}, AllowedLogins: []string{"alex@example.com"},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC) }})
 	if err != nil {

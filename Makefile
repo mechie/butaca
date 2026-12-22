@@ -51,7 +51,7 @@ FUZZTIME ?= 1m
 FUZZ ?=
 export FUZZTIME FUZZ
 fuzz-targets:
-	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal cmd | xargs -n1 dirname | sort -u); do \
+	@for dir in $$(grep -rl --include='*_test.go' '^func Fuzz' internal kit cmd | xargs -n1 dirname | sort -u); do \
 		grep -ho '^func Fuzz[A-Za-z0-9_]*' $$dir/*_test.go | cut -c6- | sed "s|^|$$dir/|"; \
 	done
 
@@ -72,7 +72,7 @@ fuzz:
 # machine, and MUTATE_WORKERS is how many run at once.
 MUTATE_MEMORY ?= 1G
 MUTATE_WORKERS ?= 2
-MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/markdown internal/match internal/mcp internal/oauth internal/pid internal/provider internal/rank internal/refresh internal/remote internal/sharelink internal/store internal/titles internal/wrapbg
+MUTATE ?= internal/antennapod internal/covers internal/db internal/export internal/fuzzy internal/jobs internal/match internal/mcp internal/pid internal/provider internal/rank internal/refresh internal/sharelink internal/store internal/titles internal/wrapbg kit/markdown kit/mcp kit/oauth kit/remote
 mutate-targets:
 	@for pkg in $(MUTATE); do echo $$pkg; done
 

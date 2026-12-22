@@ -22,7 +22,6 @@ import (
 	"github.com/mechie/butaca/internal/health"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
@@ -33,6 +32,7 @@ import (
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/web"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 func serve(ctx context.Context, cfg config, log *slog.Logger) error {

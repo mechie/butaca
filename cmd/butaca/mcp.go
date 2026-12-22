@@ -13,7 +13,7 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/mcp"
-	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 const mcpUsage = `usage: butaca mcp [-db FILE] [-login LOGIN] [-timeout D]

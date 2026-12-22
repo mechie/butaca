@@ -70,8 +70,8 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, oauthErr("temporarily_unavailable", "too many registered clients"))
 		return
 	}
-	id, _ := newSecret("butaca-client-")
-	id = id[:len("butaca-client-")+22] // 132 bits: an identifier, not a secret
+	id, _ := s.newSecret(kindClient)
+	id = id[:len(s.app.Prefix+kindClient)+22] // 132 bits: an identifier, not a secret
 	uris, _ := json.Marshal(m.RedirectURIs)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)`,
 		id, name, string(uris), ts(now)); err != nil {
@@ -87,7 +87,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},
 		"token_endpoint_auth_method": "none",
-		"scope":                      Scopes,
+		"scope":                      s.app.Scopes(),
 	})
 }
 

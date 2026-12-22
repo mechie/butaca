@@ -1,4 +1,4 @@
-// Package oauth makes Butaca its own OAuth 2.1 authorization server for
+// Package oauth makes an app its own OAuth 2.1 authorization server for
 // the remote MCP endpoint, as MCP's authorization spec asks of HTTP
 // servers: authorization code with PKCE (S256) only, Dynamic Client
 // Registration limited to known or loopback redirect URIs, opaque tokens bound to the
@@ -6,13 +6,16 @@
 // revocation. The design and its lifetimes are in docs/research/mcp.md.
 //
 // Users consent on the app's tailnet origin, where Tailscale identifies
-// them (internal/web serves that page through Server.CheckAuthorize,
+// them (the app serves that page through Server.CheckAuthorize,
 // Server.IssueCode and Server.Decline); everything else here is served
-// on the public listener (internal/remote).
+// on the public listener (kit/remote).
 //
 // Tokens and codes are 256-bit random strings, stored only as SHA-256
 // hashes and looked up on every use, so revocation is immediate. Nothing
 // here logs a token, a code or a verifier.
+//
+// The database has the oauth_* tables of Butaca's migrations, and a users
+// table with id, auth_subject (the login), display_name and locale.
 package oauth
 
 import (
@@ -26,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -33,23 +37,49 @@ import (
 	"github.com/mechie/butaca/internal/db"
 )
 
-// Scopes: every grant reads the user's library; one the user allowed to
-// change it also writes (decision "Assistants may write, when the user
-// allows it").
-const (
-	ScopeRead  = "library:read"
-	ScopeWrite = "library:write"
-	// Scopes is what the 401 and the metadata name: a client asks for
-	// exactly that, and the consent page decides.
-	Scopes = ScopeRead + " " + ScopeWrite
-)
+// App is the app clients are signed in to, as its tokens, client IDs and
+// scopes name it. Changing its Prefix leaves tokens already made working;
+// changing its Noun ends every grant.
+type App struct {
+	Name   string // shown by clients: "Butaca"
+	Prefix string // of tokens and client IDs, so a leaked one is recognisable: "butaca"
+	Noun   string // what the scopes read and write: "library" for library:read
+}
+
+// ScopeRead is the scope every grant has: reading the user's data.
+func (a App) ScopeRead() string { return a.Noun + ":read" }
+
+// ScopeWrite is the scope of a grant the user allowed to change it
+// (decision "Assistants may write, when the user allows it").
+func (a App) ScopeWrite() string { return a.Noun + writeSuffix }
+
+const writeSuffix = ":write"
+
+// Scopes is what the 401 and the metadata name: a client asks for
+// exactly that, and the consent page decides.
+func (a App) Scopes() string { return a.ScopeRead() + " " + a.ScopeWrite() }
 
 // GrantScope is the scope a grant gets: reading, and writing if allowed.
-func GrantScope(write bool) string {
+func (a App) GrantScope(write bool) string {
 	if write {
-		return Scopes
+		return a.Scopes()
 	}
-	return ScopeRead
+	return a.ScopeRead()
+}
+
+// canWrite reports whether a stored scope allows writing, whatever the
+// app's noun: Grants knows only the database.
+func canWrite(scope string) bool {
+	return slices.ContainsFunc(strings.Fields(scope), func(f string) bool { return strings.HasSuffix(f, writeSuffix) })
+}
+
+var appWord = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+
+func (a App) check() error {
+	if a.Name == "" || !appWord.MatchString(a.Prefix) || !appWord.MatchString(a.Noun) {
+		return fmt.Errorf("app %+v: want a name, and a prefix and noun of lowercase letters and digits", a)
+	}
+	return nil
 }
 
 // Lifetimes; see the table in docs/research/mcp.md.
@@ -81,7 +111,8 @@ var (
 
 // Config is what the authorization server needs.
 type Config struct {
-	DB *sql.DB // read-write
+	App App
+	DB  *sql.DB // read-write
 	// Issuer is the public origin of the MCP listener, e.g.
 	// https://butaca-mcp.example.ts.net. The MCP endpoint is Issuer/mcp.
 	Issuer string
@@ -90,7 +121,7 @@ type Config struct {
 	AppURL string
 	// RedirectURIs are the only redirect URIs a client may register.
 	RedirectURIs []string
-	// AllowedLogins are BUTACA_ALLOWED_LOGINS: a grant ends once its
+	// AllowedLogins are the logins that may use the app: a grant ends once its
 	// login is no longer among them.
 	AllowedLogins []string
 	Now           func() time.Time // nil: time.Now
@@ -100,6 +131,7 @@ type Config struct {
 // Server is the authorization server. Its methods are safe for
 // concurrent use.
 type Server struct {
+	app          App
 	db           *sql.DB
 	issuer       string
 	appURL       string
@@ -114,6 +146,9 @@ type Server struct {
 }
 
 func New(cfg Config) (*Server, error) {
+	if err := cfg.App.check(); err != nil {
+		return nil, err
+	}
 	issuer, err := origin("issuer", cfg.Issuer)
 	if err != nil {
 		return nil, err
@@ -126,7 +161,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, errors.New("the MCP URL and the app URL must be different hosts: the app's must never be public")
 	}
 	s := &Server{
-		db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
+		app: cfg.App, db: cfg.DB, issuer: issuer, appURL: app, resource: issuer + "/mcp",
 		redirectURIs: map[string]bool{}, logins: loginSet(cfg.AllowedLogins), startKey: make([]byte, 32),
 		now: cfg.Now, log: cfg.Log,
 	}
@@ -182,7 +217,7 @@ func (s *Server) ResourceMetadataURL() string {
 	return s.issuer + "/.well-known/oauth-protected-resource/mcp"
 }
 
-// allowed reports whether login may still use Butaca.
+// allowed reports whether login may still use the app.
 func (s *Server) allowed(login string) bool {
 	return s.logins[strings.ToLower(strings.TrimSpace(login))]
 }
@@ -194,12 +229,12 @@ func parseTS(s string) time.Time {
 	return t
 }
 
-// newSecret returns a 256-bit random token with a prefix naming its kind
-// (so a leaked one is recognisable), and the hash it is stored under.
-func newSecret(prefix string) (token, hash string) {
+// newSecret returns a 256-bit random token with a prefix naming the
+// app and its kind (so a leaked one is recognisable), and the hash it is stored under.
+func (s *Server) newSecret(kind string) (token, hash string) {
 	b := make([]byte, 32)
 	rand.Read(b) // never fails
-	token = prefix + base64.RawURLEncoding.EncodeToString(b)
+	token = s.app.Prefix + kind + base64.RawURLEncoding.EncodeToString(b)
 	return token, hashSecret(token)
 }
 
@@ -212,10 +247,11 @@ func hashSecret(token string) string {
 }
 
 const (
-	prefixCode    = "butaca_c_"
-	prefixAccess  = "butaca_a_"
-	prefixRefresh = "butaca_r_"
-	prefixToken   = "butaca_p_" // a token a user made (personal)
+	kindCode    = "_c_"
+	kindAccess  = "_a_"
+	kindRefresh = "_r_"
+	kindToken   = "_p_" // a token a user made (personal)
+	kindClient  = "-client-"
 )
 
 // allowedRedirect reports whether a client may register u: one of the
@@ -256,13 +292,13 @@ func loopback(u string) (*url.URL, bool) {
 	return nil, false
 }
 
-// parseScope checks a requested scope: library:read and library:write,
+// parseScope checks a requested scope: the app's two (App.Scopes),
 // plus offline_access, which some clients add to ask for refresh tokens
 // (always issued here). What is granted is the user's choice on the
 // consent page, whatever was asked.
-func parseScope(s string) bool {
-	for f := range strings.FieldsSeq(s) {
-		if f != ScopeRead && f != ScopeWrite && f != "offline_access" {
+func (s *Server) parseScope(scope string) bool {
+	for f := range strings.FieldsSeq(scope) {
+		if f != s.app.ScopeRead() && f != s.app.ScopeWrite() && f != "offline_access" {
 			return false
 		}
 	}

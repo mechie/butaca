@@ -15,6 +15,7 @@ import (
 	"github.com/mechie/butaca/internal/sharelink"
 	"github.com/mechie/butaca/internal/store"
 	"github.com/mechie/butaca/internal/titles"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 // maxImport is how many titles one import_works call takes.
@@ -24,7 +25,7 @@ func (t *toolset) findWork(ctx context.Context, raw json.RawMessage) (string, er
 	var args struct {
 		Query, Type string
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	if !slices.Contains(store.WorkTypes, args.Type) || strings.TrimSpace(args.Query) == "" {
@@ -85,7 +86,7 @@ func (t *toolset) addWork(ctx context.Context, raw json.RawMessage) (string, err
 		Link, Source, Type, ID string
 		Backlog                *bool
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	backlog := args.Backlog == nil || *args.Backlog
@@ -184,7 +185,7 @@ func (t *toolset) importWorks(ctx context.Context, raw json.RawMessage) (string,
 		Backlog *bool
 		DryRun  bool `json:"dry_run"`
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	if len(args.Items) == 0 || len(args.Items) > maxImport {

@@ -253,7 +253,7 @@ rather than `people.aliases JSON`.
 ### Notes render a Markdown subset (2026-12-06)
 - **Stored as typed**; only their display changes, so the export, MCP
   and history keep the raw text. The editor is a plain textarea.
-- **A small subset** (`internal/markdown` lists it): a newline is a line
+- **A small subset** (`kit/markdown` lists it): a newline is a line
   break, unlike CommonMark, so notes written line by line look as
   typed. No headings (they'd outrank the page's own), code, images,
   tables or raw HTML: they show as typed.
@@ -1132,6 +1132,22 @@ model are in `research/mcp.md`, "Writes".
 - **`butaca mcp` stays read-only.**
 
 ## Tooling
+
+### Code other apps use lives in `kit/` (2026-12-22)
+Remote MCP's sign-in and listener, the MCP protocol and the Markdown
+renderer hold no knowledge of a library, and are the parts where a fix
+must reach every app that has them. They are public packages of this
+module; an app imports it at a tagged version.
+- **What names Butaca is a setting**: `oauth.App` (the name clients show,
+  the prefix of tokens and client IDs, the scopes' noun) and
+  `remote.Config.Server`, which makes the MCP server for a grant.
+- **`kit/oauth` brings no tables**: an app has `users` and the `oauth_*`
+  tables of this one's migrations.
+- **An exported name there is an interface**: changing one breaks other
+  apps when they update, so say so in the release notes.
+- Rejected: a repository of its own (each fix a release there, then a
+  bump here), and copies (security fixes made twice). The store, its
+  migrations and the web layer stay in `internal/`: they are the app.
 
 ### Go 1.27 (2026-10-23)
 For `net/http.CrossOriginProtection`. Every `go.mod` names the patch

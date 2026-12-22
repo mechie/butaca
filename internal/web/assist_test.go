@@ -14,9 +14,9 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
-	"github.com/mechie/butaca/internal/mcp"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 // assistantRig is an assistant's write tools over the fake provider, and
@@ -76,7 +76,7 @@ func newAssistantRig(t *testing.T) assistantRig {
 }
 
 // The write tools against the fake provider; the whole flow, consent to
-// Undo, is tested in internal/remote.
+// Undo, is tested in kit/remote.
 func TestAssistantTools(t *testing.T) {
 	t.Parallel()
 	rig := newAssistantRig(t)

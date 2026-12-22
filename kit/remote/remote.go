@@ -3,24 +3,22 @@
 // internet, behind a Tailscale Funnel on a node of its own. It serves
 // nothing else: not the app, not /healthz. Identity headers mean nothing
 // here; every MCP request is authenticated by its bearer token alone, and
-// reads only that token's user's library through the task tools, or
-// changes it through the write tools when the user allowed that.
+// answered by the MCP server the app makes for that token's grant
+// (Config.Server), which decides the tools and whose data they reach.
 //
 // See docs/research/mcp.md for the design.
 package remote
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/mechie/butaca/internal/mcp"
-	"github.com/mechie/butaca/internal/oauth"
-	"github.com/mechie/butaca/internal/pid"
+	"github.com/mechie/butaca/kit/mcp"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 type Limits struct {
@@ -48,17 +46,14 @@ var DefaultLimits = Limits{
 
 // Config is what the public handler needs.
 type Config struct {
-	OAuth   *oauth.Server
-	DB      *sql.DB    // read-only (db.OpenReadOnly), for the tools
-	IDs     *pid.Codec // the tools' opaque IDs
-	Version string
+	OAuth *oauth.Server
+	// Server makes the MCP server that answers one request of g, with the
+	// tools g may use. Its Timeout and Log are set here.
+	Server  func(g *oauth.Grant) *mcp.Server
 	Log     *slog.Logger
 	Timeout time.Duration // per tool call; 0: 10 seconds
-	// WriteTools makes the write tools for a grant the user allowed to
-	// change the library (web.Assistant); nil: none are offered.
-	WriteTools func(grantID, userID int64) []mcp.Tool
-	Limits     Limits // zero: DefaultLimits
-	Now        func() time.Time
+	Limits  Limits        // zero: DefaultLimits
+	Now     func() time.Time
 }
 
 // maxBody bounds an MCP request; tool arguments are small.
@@ -176,12 +171,7 @@ func (h *handler) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	lib := &mcp.Library{DB: h.DB, IDs: h.IDs, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
-	var writes []mcp.Tool
-	if g.Write && h.WriteTools != nil {
-		writes = h.WriteTools(g.ID, g.UserID)
-	}
-	srv := lib.NewRemoteServer(h.Version, writes)
+	srv := h.Server(g)
 	srv.Timeout = h.Timeout
 	srv.Log = h.Log.With("user_id", g.UserID, "grant_id", g.ID)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)

@@ -328,16 +328,21 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/titles` | how titles and names are folded to be compared |
 | `internal/i18n` | English and Catalan message catalogs and date/number formats |
 | `internal/fuzzy` | partial dates |
-| `internal/markdown` | the Markdown subset notes are shown in |
 | `internal/rank` | backlog and year-ranking sort keys |
 | `internal/pid` | the opaque row IDs in URLs |
 | `internal/antennapod` | reading AntennaPod backups |
 | `internal/steamsync` | the Steam sync |
 | `internal/sharelink` | what a shared link points at |
 | `internal/export` | one user's data as JSON or CSV |
-| `internal/mcp` | the MCP server |
-| `internal/oauth`, `internal/remote` | remote MCP's OAuth server and public listener |
+| `internal/mcp` | the MCP server's read tools (the write tools are in `internal/web`) |
 | `internal/wrapbg` | Wrapped's cards: their layout and cut-paper art |
 | `internal/storycard` | draws a Wrapped card as a picture, and measures its words |
 | `internal/demo` | the sample library |
 | `internal/demosite` | the demo site's app: the library in memory, cookies kept for the worker |
+| `kit/markdown` | the Markdown subset notes are shown in |
+| `kit/mcp` | the MCP protocol, over stdio and HTTP |
+| `kit/oauth`, `kit/remote` | remote MCP's OAuth server and public listener |
+
+`kit/` is what other apps import too (decision "Code other apps use lives
+in `kit/`"): nothing there knows Butaca's library, and its name is a
+setting (`web.OAuthApp`).

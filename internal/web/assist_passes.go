@@ -10,6 +10,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 // entryArgs names an entry, as entryProps describes it.
@@ -25,7 +26,7 @@ func (t *toolset) startPass(ctx context.Context, raw json.RawMessage) (string, e
 		Date, Format string
 		With         []string
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	e, err := t.entry(ctx, args.EntryID, args.Title)
@@ -73,7 +74,7 @@ func (t *toolset) finishPass(ctx context.Context, raw json.RawMessage) (string, 
 		NoScore     bool `json:"no_score"`
 		With        []string
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	e, err := t.entry(ctx, args.EntryID, args.Title)
@@ -204,7 +205,7 @@ func (t *toolset) editPass(ctx context.Context, raw json.RawMessage) (string, er
 		NoScore                                  *bool `json:"no_score"`
 		With                                     []string
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	p, e, err := t.pass(ctx, args.PassID)
@@ -278,7 +279,7 @@ func (t *toolset) deletePass(ctx context.Context, raw json.RawMessage) (string, 
 	var args struct {
 		PassID string `json:"pass_id"`
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	p, e, err := t.pass(ctx, args.PassID)
@@ -292,7 +293,7 @@ func (t *toolset) deletePass(ctx context.Context, raw json.RawMessage) (string, 
 
 func (t *toolset) takeOffBacklog(ctx context.Context, raw json.RawMessage) (string, error) {
 	var args entryArgs
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	e, err := t.entry(ctx, args.EntryID, args.Title)

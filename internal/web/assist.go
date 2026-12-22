@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,8 +11,8 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/mcp"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 // The write tools of remote MCP, for a connection the user allowed to
@@ -78,7 +77,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 			Name: "find_work", Title: "Find a work to add",
 			Description: "Search the providers (TMDB, AniList, Open Library…) for works to add, one type at a time. " +
 				"Each line: source, id, title, year, and the entry id if it's already in the library. Add one with add_work.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"query": map[string]any{"type": "string"},
 				"type":  typeProp,
 			}, "query", "type"),
@@ -89,7 +88,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 			Name: "add_work", Title: "Add a work",
 			Description: "Add a work to the library, by a link to its page on TMDB, IMDb or AniList, or by source, type and id from find_work (which finds what other sites' links name). " +
 				"On the backlog unless backlog is false. A work already in the library isn't added again: its entry is returned, and put on the backlog if asked.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"link":    map[string]any{"type": "string"},
 				"source":  map[string]any{"type": "string"},
 				"type":    typeProp,
@@ -105,8 +104,8 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 				"each is added by title and matched to a provider in the background; sure matches are taken, doubtful ones wait in the review queue for the user. "+
 				"Titles already in the library are skipped. dry_run says what would happen without adding anything. "+
 				"Types: %s.", maxImport, strings.Join(store.MatchTypes, ", ")),
-			InputSchema: object(map[string]any{
-				"items": map[string]any{"type": "array", "maxItems": maxImport, "items": object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
+				"items": map[string]any{"type": "array", "maxItems": maxImport, "items": mcp.Schema(map[string]any{
 					"title":   map[string]any{"type": "string"},
 					"type":    map[string]any{"type": "string", "enum": store.MatchTypes},
 					"year":    map[string]any{"type": "integer"},
@@ -122,7 +121,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "start_pass", Title: "Start watching, reading or playing",
 			Description: "Log that the user started an entry (a show's season with season). date is when they started. Takes it off the backlog.",
-			InputSchema: object(entryProps(map[string]any{"date": passFields["date"], "with": passFields["with"], "format": passFields["format"]})),
+			InputSchema: mcp.Schema(entryProps(map[string]any{"date": passFields["date"], "with": passFields["with"], "format": passFields["format"]})),
 			Annotations: mcp.Writes(false, true, false),
 			Call:        t.startPass,
 		},
@@ -130,7 +129,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 			Name: "finish_pass", Title: "Finish watching, reading or playing",
 			Description: "Log that the user finished an entry (a show's season with season): its pass in progress is marked done, or a done pass is added. " +
 				"date is when they finished. Give pass_id when the entry has more than one pass in progress.",
-			InputSchema: object(entryProps(map[string]any{
+			InputSchema: mcp.Schema(entryProps(map[string]any{
 				"pass_id": map[string]any{"type": "string"},
 				"date":    passFields["date"], "score": passFields["score"], "no_score": passFields["no_score"], "notes": passFields["notes"], "with": passFields["with"],
 			})),
@@ -140,7 +139,7 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "edit_pass", Title: "Change a pass",
 			Description: "Change a pass (one time the user watched, read or played something; entry lists them with their ids). Fields left out stay as they are; with replaces the companions.",
-			InputSchema: object(map[string]any{
+			InputSchema: mcp.Schema(map[string]any{
 				"pass_id":  map[string]any{"type": "string"},
 				"status":   map[string]any{"type": "string", "enum": store.Statuses},
 				"started":  passFields["date"],
@@ -155,14 +154,14 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "delete_pass", Title: "Delete a pass",
 			Description: "Move a pass to the Trash (entry lists passes with their ids).",
-			InputSchema: object(map[string]any{"pass_id": map[string]any{"type": "string"}}, "pass_id"),
+			InputSchema: mcp.Schema(map[string]any{"pass_id": map[string]any{"type": "string"}}, "pass_id"),
 			Annotations: mcp.Writes(true, true, false),
 			Call:        t.deletePass,
 		},
 		{
 			Name: "take_off_backlog", Title: "Take off the backlog",
 			Description: "Take an entry off the backlog; it stays in the library.",
-			InputSchema: object(map[string]any{"entry_id": entryProps(nil)["entry_id"],
+			InputSchema: mcp.Schema(map[string]any{"entry_id": entryProps(nil)["entry_id"],
 				"title": map[string]any{"type": "string", "description": "The entry's full title, when there's no id."}}),
 			Annotations: mcp.Writes(false, true, false),
 			Call:        t.takeOffBacklog,
@@ -170,19 +169,11 @@ func (a *Assistant) Tools(g Grant) []mcp.Tool {
 		{
 			Name: "undo_action", Title: "Undo an action",
 			Description: "Undo everything one of this connection's actions did (each write tool's answer names its action id). Refused if the user changed those things since.",
-			InputSchema: object(map[string]any{"action_id": map[string]any{"type": "string"}}, "action_id"),
+			InputSchema: mcp.Schema(map[string]any{"action_id": map[string]any{"type": "string"}}, "action_id"),
 			Annotations: mcp.Writes(true, false, false),
 			Call:        t.undoAction,
 		},
 	}
-}
-
-func object(props map[string]any, required ...string) map[string]any {
-	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
 }
 
 // toolset is the tools of one call: who they act for.
@@ -193,16 +184,6 @@ type toolset struct {
 }
 
 func (t *toolset) st() *store.Store { return t.a.s.store }
-
-// decode reads a tool's arguments, refusing unknown ones.
-func decode(raw json.RawMessage, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("invalid arguments: %w", err)
-	}
-	return nil
-}
 
 // id reads an id a tool showed.
 func (t *toolset) id(s, what string) (int64, error) {
@@ -384,7 +365,7 @@ func (t *toolset) undoAction(ctx context.Context, raw json.RawMessage) (string, 
 	var args struct {
 		ActionID string `json:"action_id"`
 	}
-	if err := decode(raw, &args); err != nil {
+	if err := mcp.DecodeArgs(raw, &args); err != nil {
 		return "", err
 	}
 	id, err := t.id(args.ActionID, "action")

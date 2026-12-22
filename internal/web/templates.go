@@ -17,9 +17,9 @@ import (
 
 	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/markdown"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/markdown"
 )
 
 // assetVersion changes whenever a static file does, so browsers that

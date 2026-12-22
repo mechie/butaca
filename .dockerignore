@@ -1,4 +1,4 @@
-# Only go.mod, go.sum, cmd/, internal/ and the schema doc (embedded by
+# Only go.mod, go.sum, cmd/, internal/, kit/ and the schema doc (embedded by
 # butaca mcp) are needed to build. Keep secrets and personal files out of
 # the build context entirely.
 *
@@ -6,5 +6,6 @@
 !go.sum
 !cmd/
 !internal/
+!kit/
 !docs/*.go
 !docs/schema.md

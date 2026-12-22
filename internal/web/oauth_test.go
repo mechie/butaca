@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"github.com/mechie/butaca/internal/store"
 	"net/http"
 	"net/url"
 	"slices"
@@ -10,15 +9,16 @@ import (
 	"testing"
 
 	"github.com/mechie/butaca/internal/db/dbtest"
-	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 // The consent page and the Settings section render in both languages;
-// the whole flow is tested end to end in internal/remote.
+// the whole flow is tested end to end in kit/remote.
 func TestConsentAndConnectionsPages(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Migrated(t)
-	auth, err := oauth.New(oauth.Config{
+	auth, err := oauth.New(oauth.Config{App: OAuthApp,
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
 		AllowedLogins: []string{alex}, Now: testNow,
@@ -65,7 +65,7 @@ func TestConsentAndConnectionsPages(t *testing.T) {
 		`name="lifetime" value="1y" checked`, "Until 24 Oct 2027.", "Destination: claude.ai")
 
 	// Allowing records a code; the grant itself appears in Settings once
-	// the client redeems it, which internal/remote tests.
+	// the client redeems it, which kit/remote tests.
 	q.Set("decision", "allow")
 	q.Set("lifetime", "30d")
 	if loc := c.post("/oauth/authorize", q); !strings.HasPrefix(loc, "https://claude.ai/api/mcp/auth_callback?") || !strings.Contains(loc, "code=butaca_c_") {

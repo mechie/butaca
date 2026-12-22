@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -16,7 +18,7 @@ func (l *Library) yearSummary(ctx context.Context, raw json.RawMessage) (string,
 		Year int    `json:"year"`
 		Type string `json:"type"`
 	}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	if a.Year < 1000 || a.Year > 2999 {

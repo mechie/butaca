@@ -31,11 +31,11 @@ import (
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/jobs"
 	"github.com/mechie/butaca/internal/match"
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/steamsync"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 // sweepFixture is the seeded database the sweep copies for each request.
@@ -533,7 +533,7 @@ func fullConfig(t testing.TB, d *sql.DB, ids *pid.Codec, coversDir string) Confi
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := &store.Store{DB: d}
 	q := &jobs.Queue{DB: d}
-	auth, err := oauth.New(oauth.Config{
+	auth, err := oauth.New(oauth.Config{App: OAuthApp,
 		DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs:  []string{"https://claude.ai/api/mcp/auth_callback"},
 		AllowedLogins: []string{sweepVictim, sweepAttacker}, Now: testNow,

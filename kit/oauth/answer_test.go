@@ -25,7 +25,7 @@ func TestAnswerOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	s, err := New(Config{DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
+	s, err := New(Config{App: butaca, DB: d, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}, AllowedLogins: []string{"alex@example.com"},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return now }})
 	if err != nil {
@@ -131,7 +131,7 @@ func TestAnswerOnce(t *testing.T) {
 func TestRequestStarted(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
-	cfg := Config{Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
+	cfg := Config{App: butaca, Issuer: "https://butaca-mcp.example.ts.net", AppURL: "https://butaca.example.ts.net",
 		RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}, Now: func() time.Time { return now }}
 	s, err := New(cfg)
 	if err != nil {

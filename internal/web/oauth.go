@@ -6,8 +6,12 @@ import (
 	"net/url"
 
 	"github.com/mechie/butaca/internal/fuzzy"
-	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/kit/oauth"
 )
+
+// OAuthApp names Butaca to MCP clients, and in the tokens and scopes they
+// hold: changing the scopes' noun would end every connection.
+var OAuthApp = oauth.App{Name: "Butaca", Prefix: "butaca", Noun: "library"}
 
 // authorize is the OAuth consent page for remote MCP (GET and HEAD show
 // it, POST answers it). It lives here, on the tailnet origin, so the person

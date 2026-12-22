@@ -7,15 +7,15 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ncruces/go-sqlite3"
-
 	"github.com/mechie/butaca/docs"
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/kit/mcp"
+	"github.com/ncruces/go-sqlite3"
 )
 
 func (l *Library) schema(_ context.Context, raw json.RawMessage) (string, error) {
 	var a struct{}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Your user_id is %d: use it where the examples say user_id = 1.\n\n%s", l.User.ID, docs.Schema), nil
@@ -26,7 +26,7 @@ func (l *Library) query(ctx context.Context, raw json.RawMessage) (string, error
 		SQL   string `json:"sql"`
 		Limit int    `json:"limit"`
 	}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	limit := a.Limit

@@ -188,7 +188,7 @@ func (s *Server) exchangeCode(ctx context.Context, clientID string, form url.Val
 	if _, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET grant_id = ? WHERE hash = ?`, grantID, hash); err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
-	out, err := issueTokens(ctx, tx, grantID, c.scope, end, now)
+	out, err := s.issueTokens(ctx, tx, grantID, c.scope, end, now)
 	if err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
@@ -205,8 +205,8 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 		return nil, invalidRequest("refresh_token is required")
 	}
 	// The grant's scope is what the user allowed, whatever is asked here.
-	if !parseScope(form.Get("scope")) {
-		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_scope", desc: "the scopes are " + Scopes}
+	if !s.parseScope(form.Get("scope")) {
+		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_scope", desc: "the scopes are " + s.app.Scopes()}
 	}
 	if !s.checkResource(form["resource"]) {
 		return nil, &tokenError{status: http.StatusBadRequest, code: "invalid_target", desc: "resource must be " + s.resource}
@@ -264,7 +264,7 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 	if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET used_at = ? WHERE hash = ?`, ts(now), hash); err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
-	out, err := issueTokens(ctx, tx, t.grantID, t.scope, parseTS(t.grantExpiry), now)
+	out, err := s.issueTokens(ctx, tx, t.grantID, t.scope, parseTS(t.grantExpiry), now)
 	if err != nil {
 		return nil, &tokenError{internalErr: err}
 	}
@@ -276,9 +276,9 @@ func (s *Server) refresh(ctx context.Context, clientID string, form url.Values) 
 
 // issueTokens stores a new access and refresh token for a grant, neither
 // outliving it, and marks the grant used.
-func issueTokens(ctx context.Context, tx *sql.Tx, grantID int64, scope string, grantExpiry, now time.Time) (*tokenResponse, error) {
-	access, accessHash := newSecret(prefixAccess)
-	refresh, refreshHash := newSecret(prefixRefresh)
+func (s *Server) issueTokens(ctx context.Context, tx *sql.Tx, grantID int64, scope string, grantExpiry, now time.Time) (*tokenResponse, error) {
+	access, accessHash := s.newSecret(kindAccess)
+	refresh, refreshHash := s.newSecret(kindRefresh)
 	accessExp := minTime(now.Add(AccessTTL), grantExpiry)
 	refreshExp := grantExpiry
 	if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_tokens (hash, grant_id, kind, expires_at) VALUES (?, ?, 'access', ?), (?, ?, 'refresh', ?)`,
@@ -301,7 +301,7 @@ func minTime(a, b time.Time) time.Time {
 	return a
 }
 
-// userAllowed checks a user's login against BUTACA_ALLOWED_LOGINS now: a
+// userAllowed checks a user's login against the allowed ones now: a
 // grant ends when its login is taken off it.
 func (s *Server) userAllowed(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
