@@ -230,7 +230,8 @@ func parseTS(s string) time.Time {
 }
 
 // newSecret returns a 256-bit random token with a prefix naming the
-// app and its kind (so a leaked one is recognisable), and the hash it is stored under.
+// app and its kind (so a leaked one is recognisable), and the hash it is
+// stored under.
 func (s *Server) newSecret(kind string) (token, hash string) {
 	b := make([]byte, 32)
 	rand.Read(b) // never fails

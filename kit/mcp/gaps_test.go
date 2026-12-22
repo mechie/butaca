@@ -112,6 +112,17 @@ func TestServerEdges(t *testing.T) {
 		t.Errorf("log:\n%s", log.String())
 	}
 
+	// Without a Timeout, a call has no deadline.
+	s.Timeout = 0
+	s.Tools = append(s.Tools, Tool{Name: "deadline", InputSchema: Schema(nil),
+		Call: func(ctx context.Context, _ json.RawMessage) (string, error) {
+			_, ok := ctx.Deadline()
+			return fmt.Sprint(ok), nil
+		}})
+	if got := answer(t, s, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"deadline"}}`); !strings.Contains(got, `"text":"false"`) {
+		t.Errorf("deadline without a timeout: %s", got)
+	}
+
 	if _, ok := (&Server{}).capabilities()["resources"]; ok {
 		t.Error("resources offered with none to offer")
 	}

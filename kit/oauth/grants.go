@@ -239,9 +239,8 @@ func AllGrants(ctx context.Context, d *sql.DB, now time.Time) ([]GrantInfo, erro
 	return scanGrants(rows, now)
 }
 
-// RevokeAnyGrant ends any user's grant: for the operator (a
-// command). ErrNotFound if there is no such grant or it already ended by
-// revocation.
+// RevokeAnyGrant ends any user's grant: for the operator (a command).
+// ErrNotFound if there is no such grant or it already ended by revocation.
 func RevokeAnyGrant(ctx context.Context, d *sql.DB, grantID int64, now time.Time) error {
 	res, err := d.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_by = 'operator'
 		WHERE id = ? AND revoked_at IS NULL`, ts(now), grantID)
