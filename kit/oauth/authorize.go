@@ -92,8 +92,8 @@ func (s *Server) CheckAuthorize(ctx context.Context, v url.Values) (*AuthRequest
 	if a.CodeChallenge = v.Get("code_challenge"); !challengeRE.MatchString(a.CodeChallenge) {
 		return fail("invalid_request", "invalid code_challenge")
 	}
-	if a.Scope = v.Get("scope"); !parseScope(a.Scope) {
-		return fail("invalid_scope", "the scopes are "+Scopes)
+	if a.Scope = v.Get("scope"); !s.parseScope(a.Scope) {
+		return fail("invalid_scope", "the scopes are "+s.app.Scopes())
 	}
 	if !s.checkResource(v["resource"]) {
 		return fail("invalid_target", "resource must be "+s.resource)
@@ -242,7 +242,7 @@ const declinedScope = ""
 // so the consent page gone back to can't allow it after all. ErrAnswered
 // if the request was answered before.
 func (s *Server) Decline(ctx context.Context, userID int64, a *AuthRequest) error {
-	_, hash := newSecret(prefixCode)
+	_, hash := s.newSecret(kindCode)
 	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
 		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
@@ -262,12 +262,12 @@ func (s *Server) Decline(ctx context.Context, userID int64, a *AuthRequest) erro
 // returns where to send the browser: the client's redirect URI with a
 // single-use code. ErrAnswered if the request was answered before.
 func (s *Server) IssueCode(ctx context.Context, userID int64, a *AuthRequest, l Lifetime, write bool) (string, error) {
-	code, hash := newSecret(prefixCode)
+	code, hash := s.newSecret(kindCode)
 	now := s.now()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_codes
 		(hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (client_id, code_challenge) DO NOTHING`,
-		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, GrantScope(write), a.Resource, string(l), ts(now.Add(CodeTTL)))
+		hash, a.Client.ID, userID, a.RedirectURI, a.CodeChallenge, s.app.GrantScope(write), a.Resource, string(l), ts(now.Add(CodeTTL)))
 	if err != nil {
 		return "", err
 	}

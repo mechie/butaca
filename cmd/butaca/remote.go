@@ -10,10 +10,11 @@ import (
 
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/mcp"
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
-	"github.com/mechie/butaca/internal/remote"
 	"github.com/mechie/butaca/internal/web"
+	protocol "github.com/mechie/butaca/kit/mcp"
+	"github.com/mechie/butaca/kit/oauth"
+	"github.com/mechie/butaca/kit/remote"
 )
 
 // remoteMCP is the remote MCP endpoint, when BUTACA_MCP_ADDR is set. Its
@@ -35,7 +36,7 @@ func remoteSetup(ctx context.Context, cfg config, d *sql.DB, ids *pid.Codec, log
 		return nil, nil
 	}
 	auth, err := oauth.New(oauth.Config{
-		DB: d, Issuer: cfg.MCPURL, AppURL: cfg.AppURL, RedirectURIs: cfg.MCPRedirectURIs,
+		App: web.OAuthApp, DB: d, Issuer: cfg.MCPURL, AppURL: cfg.AppURL, RedirectURIs: cfg.MCPRedirectURIs,
 		AllowedLogins: cfg.AllowedLogins, Log: log,
 	})
 	if err != nil {
@@ -56,11 +57,16 @@ func remoteSetup(ctx context.Context, cfg config, d *sql.DB, ids *pid.Codec, log
 // publicServer is the public listener's HTTP server: tight timeouts and small
 // headers, since anyone on the internet can reach it.
 func publicServer(auth *oauth.Server, ro *sql.DB, ids *pid.Codec, writes *web.Assistant, log *slog.Logger) *http.Server {
-	writeTools := func(grantID, userID int64) []mcp.Tool {
-		return writes.Tools(web.Grant{ID: grantID, UserID: userID})
+	server := func(g *oauth.Grant) *protocol.Server {
+		lib := &mcp.Library{DB: ro, IDs: ids, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
+		var tools []protocol.Tool
+		if g.Write {
+			tools = writes.Tools(web.Grant{ID: g.ID, UserID: g.UserID})
+		}
+		return lib.NewRemoteServer(version, tools)
 	}
 	return &http.Server{
-		Handler:           remote.Handler(remote.Config{OAuth: auth, DB: ro, IDs: ids, Version: version, Log: log, WriteTools: writeTools}),
+		Handler:           remote.Handler(remote.Config{OAuth: auth, Server: server, Log: log}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      40 * time.Second, // a request runs at most 35 s in all (remote.Limits.Run)

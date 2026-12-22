@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/mechie/butaca/internal/i18n"
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 // What an assistant connected with write access did, listed under its

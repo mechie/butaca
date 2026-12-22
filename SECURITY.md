@@ -34,7 +34,7 @@ or reads beyond the read-only tools.
 - Every route is called as a second user with the first one's IDs, in
   the path and in forms (`internal/web/sweep_test.go`); a new route
   can't be added without a line in `sweep_routes_test.go`.
-- Remote MCP's OAuth flow is tested end to end (`internal/remote`), and
+- Remote MCP's OAuth flow is tested end to end (`kit/remote`), and
   its endpoints, the MCP message handler and the parsers of outside
   input are fuzzed nightly (`make fuzz`, `.github/workflows/fuzz.yml`).
 - CodeQL scans the Go, the JavaScript and the workflows on every pull

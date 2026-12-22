@@ -18,7 +18,7 @@ func (s *Server) HandleServerMetadata(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
 		"revocation_endpoint_auth_methods_supported":     []string{"none"},
-		"scopes_supported":                               []string{ScopeRead, ScopeWrite, "offline_access"},
+		"scopes_supported":                               []string{s.app.ScopeRead(), s.app.ScopeWrite(), "offline_access"},
 		"authorization_response_iss_parameter_supported": true,
 	})
 }
@@ -29,8 +29,8 @@ func (s *Server) HandleResourceMetadata(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"resource":                 s.resource,
 		"authorization_servers":    []string{s.issuer},
-		"scopes_supported":         []string{ScopeRead, ScopeWrite},
+		"scopes_supported":         []string{s.app.ScopeRead(), s.app.ScopeWrite()},
 		"bearer_methods_supported": []string{"header"},
-		"resource_name":            "Butaca",
+		"resource_name":            s.app.Name,
 	})
 }

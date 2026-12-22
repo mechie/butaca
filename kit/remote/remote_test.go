@@ -24,9 +24,10 @@ import (
 	"github.com/mechie/butaca/internal/db"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/mcp"
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/pid"
 	"github.com/mechie/butaca/internal/web"
+	protocol "github.com/mechie/butaca/kit/mcp"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 const (
@@ -73,7 +74,7 @@ type env struct {
 func newEnv(t *testing.T, limits Limits) *env {
 	t.Helper()
 	rw, path := dbtest.MigratedFile(t)
-	b, err := os.ReadFile(filepath.Join("..", "db", "testdata", "seed.sql"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "db", "testdata", "seed.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func newEnv(t *testing.T, limits Limits) *env {
 	e := &env{t: t, rw: rw, ro: ro, clock: &clock{t: time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)}, logs: &bytes.Buffer{}}
 	log := slog.New(slog.NewJSONHandler(&lockedWriter{w: e.logs}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.auth, err = oauth.New(oauth.Config{
-		DB: rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
+		App: web.OAuthApp, DB: rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
 		AllowedLogins: []string{alex, robin}, Now: e.clock.Now, Log: log,
 	})
 	if err != nil {
@@ -99,10 +100,21 @@ func newEnv(t *testing.T, limits Limits) *env {
 	}
 	app := web.Config{DB: rw, AllowedLogins: []string{alex, robin}, Log: log, Version: "test", Now: e.clock.Now, OAuth: e.auth, IDs: e.ids}
 	writes := web.NewAssistant(app)
-	e.public = Handler(Config{OAuth: e.auth, DB: ro, IDs: e.ids, Version: "test", Log: log, Limits: limits, Now: e.clock.Now,
-		WriteTools: func(g, u int64) []mcp.Tool { return writes.Tools(web.Grant{ID: g, UserID: u}) }})
+	e.public = Handler(Config{OAuth: e.auth, Server: library(ro, e.ids, writes), Log: log, Limits: limits, Now: e.clock.Now})
 	e.app = web.New(app)
 	return e
+}
+
+// library answers a grant with Butaca's tools, as butaca serve does.
+func library(ro *sql.DB, ids *pid.Codec, writes *web.Assistant) func(*oauth.Grant) *protocol.Server {
+	return func(g *oauth.Grant) *protocol.Server {
+		lib := &mcp.Library{DB: ro, IDs: ids, User: mcp.User{ID: g.UserID, DisplayName: g.UserName, Lang: g.Locale}}
+		var tools []protocol.Tool
+		if g.Write {
+			tools = writes.Tools(web.Grant{ID: g.ID, UserID: g.UserID})
+		}
+		return lib.NewRemoteServer("test", tools)
+	}
 }
 
 type lockedWriter struct {
@@ -808,12 +820,12 @@ func TestAccess(t *testing.T) {
 	pending := e.consent(alex, e.clientID, challenge)
 
 	// Taking Alex off BUTACA_ALLOWED_LOGINS ends his grant on its next use.
-	off, err := oauth.New(oauth.Config{DB: e.rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
+	off, err := oauth.New(oauth.Config{App: web.OAuthApp, DB: e.rw, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback},
 		AllowedLogins: []string{robin}, Now: e.clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(Config{OAuth: off, DB: e.ro, IDs: e.ids, Version: "test", Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
+	h := Handler(Config{OAuth: off, Server: library(e.ro, e.ids, nil), Log: slog.New(slog.DiscardHandler), Now: e.clock.Now})
 	// A code given before is no longer redeemed.
 	tr := httptest.NewRequest(http.MethodPost, mcpURL+"/oauth/token", strings.NewReader(url.Values{
 		"grant_type": {"authorization_code"}, "code": {pending}, "redirect_uri": {callback},

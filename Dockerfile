@@ -8,6 +8,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY kit ./kit
 COPY docs/docs.go docs/schema.md ./docs/
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev

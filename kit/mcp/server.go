@@ -3,7 +3,7 @@
 // resources. It implements what a read-only server needs (server/discover,
 // tools/list, tools/call, resources/list, resources/read, and initialize
 // and ping for older clients) and nothing it would have to send
-// unprompted. library.go defines Butaca's tools.
+// unprompted. The app defines the tools.
 //
 // It speaks both eras of the protocol, chosen per request as the spec's
 // dual-era servers do: a request whose _meta names its protocol version

@@ -90,21 +90,21 @@ func echoServer() *Server {
 	return &Server{
 		Name: "test", Version: "1", Instructions: "Be brief.", Log: slog.New(slog.DiscardHandler),
 		Tools: []Tool{
-			{Name: "echo", Description: "Echoes.", InputSchema: object(map[string]any{"s": map[string]any{"type": "string"}}),
+			{Name: "echo", Description: "Echoes.", InputSchema: Schema(map[string]any{"s": map[string]any{"type": "string"}}),
 				Call: func(_ context.Context, args json.RawMessage) (string, error) {
 					var a struct {
 						S string `json:"s"`
 					}
-					if err := decodeArgs(args, &a); err != nil {
+					if err := DecodeArgs(args, &a); err != nil {
 						return "", err
 					}
 					return a.S, nil
 				}},
-			{Name: "fail", Description: "Fails.", InputSchema: object(nil),
+			{Name: "fail", Description: "Fails.", InputSchema: Schema(nil),
 				Call: func(context.Context, json.RawMessage) (string, error) { return "", errors.New("it broke") }},
-			{Name: "panic", Description: "Panics.", InputSchema: object(nil),
+			{Name: "panic", Description: "Panics.", InputSchema: Schema(nil),
 				Call: func(context.Context, json.RawMessage) (string, error) { panic("boom") }},
-			{Name: "slow", Description: "Waits for its context.", InputSchema: object(nil),
+			{Name: "slow", Description: "Waits for its context.", InputSchema: Schema(nil),
 				Call: func(ctx context.Context, _ json.RawMessage) (string, error) {
 					<-ctx.Done()
 					return "", ctx.Err()

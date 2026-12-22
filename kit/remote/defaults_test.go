@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mechie/butaca/internal/oauth"
+	"github.com/mechie/butaca/internal/web"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 func TestDefaults(t *testing.T) {
@@ -20,7 +21,7 @@ func TestDefaults(t *testing.T) {
 		Run: 35 * time.Second, Token: 60, Register: 10, FailedAuth: 120}) {
 		t.Errorf("DefaultLimits %+v", DefaultLimits)
 	}
-	auth, err := oauth.New(oauth.Config{Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback}})
+	auth, err := oauth.New(oauth.Config{App: web.OAuthApp, Issuer: mcpURL, AppURL: appURL, RedirectURIs: []string{callback}})
 	if err != nil {
 		t.Fatal(err)
 	}

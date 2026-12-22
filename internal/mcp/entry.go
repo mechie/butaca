@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 type entryRow struct {
@@ -23,7 +24,7 @@ func (l *Library) entry(ctx context.Context, raw json.RawMessage) (string, error
 		ID    json.RawMessage `json:"id"`
 		Title string          `json:"title"`
 	}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	rows, err := l.findEntry(ctx, a.ID, a.Title)

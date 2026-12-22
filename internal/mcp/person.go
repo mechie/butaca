@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -17,7 +18,7 @@ func (l *Library) person(ctx context.Context, raw json.RawMessage) (string, erro
 		Type string `json:"type"`
 		Year int    `json:"year"`
 	}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	name := strings.TrimSpace(a.Name)

@@ -5,9 +5,10 @@ stdio. The remote endpoint lets assistants on the phone (Claude,
 ChatGPT, …) ask the same questions. It is built and off by default
 (`BUTACA_MCP_ADDR`); how to turn it on is in
 [self-hosting.md](../self-hosting.md#remote-mcp-optional).
-Code: `internal/remote` (the public listener), `internal/oauth` (the
-authorization server), `internal/mcp/http.go` (the transport), the
-consent page and Settings section in `internal/web/oauth.go`.
+Code: `kit/remote` (the public listener), `kit/oauth` (the
+authorization server), `kit/mcp` (the protocol, over stdio and HTTP),
+`internal/mcp` and `internal/web/assist.go` (the tools), the consent page
+and Settings section in `internal/web/oauth.go`.
 
 ## What clients need
 
@@ -97,7 +98,7 @@ Why a second node rather than Funnel on port 8443 of the app's: `../decisions.md
 JSON-RPC message and gets `application/json` (or 202 for
 notifications). No `Mcp-Session-Id`, no SSE (`GET` is 405). An `Origin`
 other than the endpoint's own is refused; an unknown
-`MCP-Protocol-Version` is 400. The dispatcher is `internal/mcp`'s, shared
+`MCP-Protocol-Version` is 400. The dispatcher is `kit/mcp`'s, shared
 with stdio, and picks the protocol era per request: one whose `_meta`
 names a version follows 2026-07-28 (which has no handshake, so it was
 stateless already), with its headers checked against the body; anything
@@ -318,6 +319,6 @@ Without remote MCP, Butaca is reachable only on the tailnet. With it:
 - **Not restricted to any vendor's addresses**: users may connect any MCP
   client, self-hosted ones included. The OAuth flow, the
   tailnet-only consent and the rate limits are the protection. The limits
-  are global, not per client (`internal/remote/remote.go`).
+  are global, not per client (`kit/remote/remote.go`).
 - A refresh token retried after a lost response counts as reuse and ends
   the grant; reconnecting takes one tap on the tailnet.

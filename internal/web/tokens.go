@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mechie/butaca/internal/oauth"
 	"github.com/mechie/butaca/internal/store"
+	"github.com/mechie/butaca/kit/oauth"
 )
 
 // Tokens are for MCP clients that take a pasted bearer token rather than

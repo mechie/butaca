@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/mechie/butaca/kit/mcp"
 )
 
 func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (string, error) {
@@ -20,7 +22,7 @@ func (l *Library) searchLibrary(ctx context.Context, raw json.RawMessage) (strin
 		Sort       string `json:"sort"`
 		Limit      int    `json:"limit"`
 	}
-	if err := decodeArgs(raw, &a); err != nil {
+	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return "", err
 	}
 	limit, err := listLimit(a.Limit)

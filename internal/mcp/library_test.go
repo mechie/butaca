@@ -463,24 +463,30 @@ func TestLibraryServer(t *testing.T) {
 	_, d := seeded(t)
 	srv := library(t, d, "alex@example.com").NewServer("test")
 	srv.Log = slog.New(slog.DiscardHandler)
-	c := connect(t, srv)
-	r := c.roundTrip(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
-	if !strings.Contains(string(r.Result), `user_id = 1`) {
-		t.Errorf("instructions: %s", r.Result)
+	ask := func(line string) string {
+		var out strings.Builder
+		if err := srv.Serve(t.Context(), strings.NewReader(line+"\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
 	}
-	r = c.roundTrip(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	r := ask(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
+	if !strings.Contains(r, `user_id = 1`) {
+		t.Errorf("instructions: %s", r)
+	}
+	r = ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	for _, name := range []string{"search_library", "entry", "year_summary", "person", "backlog", "schema", "query"} {
-		if !strings.Contains(string(r.Result), `"name":"`+name+`"`) {
+		if !strings.Contains(r, `"name":"`+name+`"`) {
 			t.Errorf("tools/list lacks %s", name)
 		}
 	}
-	r = c.roundTrip(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"backlog","arguments":{"limit":1}}}`)
-	if !strings.Contains(string(r.Result), `Quiet Valley`) || strings.Contains(string(r.Result), `isError`) {
-		t.Errorf("backlog call: %s", r.Result)
+	r = ask(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"backlog","arguments":{"limit":1}}}`)
+	if !strings.Contains(r, `Quiet Valley`) || strings.Contains(r, `isError`) {
+		t.Errorf("backlog call: %s", r)
 	}
-	r = c.roundTrip(`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"butaca://docs/schema.md"}}`)
-	if !strings.Contains(string(r.Result), `# Schema`) {
-		t.Errorf("schema resource: %.200s", r.Result)
+	r = ask(`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"butaca://docs/schema.md"}}`)
+	if !strings.Contains(r, `# Schema`) {
+		t.Errorf("schema resource: %.200s", r)
 	}
 }
 

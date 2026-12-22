@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -24,7 +22,7 @@ type GrantInfo struct {
 	RevokedAt time.Time // zero: not revoked
 	RevokedBy string
 	State     string // active, revoked or expired
-	Write     bool   // may change the library
+	Write     bool   // may change the user's data
 }
 
 // Token reports whether the grant is a token the user made.
@@ -48,7 +46,7 @@ func scanGrants(rows *sql.Rows, now time.Time) ([]GrantInfo, error) {
 			&created, &expires, &used, &revoked, &g.RevokedBy, &scope); err != nil {
 			return nil, err
 		}
-		g.Write = slices.Contains(strings.Fields(scope), ScopeWrite)
+		g.Write = canWrite(scope)
 		g.CreatedAt, g.ExpiresAt = parseTS(created), parseTS(expires)
 		if used != "" {
 			g.UsedAt = parseTS(used)
@@ -144,14 +142,14 @@ func (s *Grants) Get(ctx context.Context, userID, grantID int64) (GrantInfo, err
 func (s *Server) NewToken(ctx context.Context, userID int64, name string, l Lifetime, write bool) (token string, grantID int64, err error) {
 	now := s.now()
 	end := l.End(now)
-	token, hash := newSecret(prefixToken)
+	token, hash := s.newSecret(kindToken)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", 0, err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (user_id, name, token_tail, scope, resource, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, cleanName(name), token[len(token)-4:], GrantScope(write), s.resource, ts(now), ts(end))
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, cleanName(name), token[len(token)-4:], s.app.GrantScope(write), s.resource, ts(now), ts(end))
 	if err != nil {
 		return "", 0, err
 	}
@@ -232,7 +230,7 @@ func Prune(ctx context.Context, d *sql.DB, now time.Time) (int64, error) {
 }
 
 // AllGrants lists every grant of every user, newest first: for the
-// operator (butaca mcp grants), never for the web app.
+// operator (a command), never for the web app.
 func AllGrants(ctx context.Context, d *sql.DB, now time.Time) ([]GrantInfo, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+grantColumns+` ORDER BY g.created_at DESC, g.id DESC`)
 	if err != nil {
@@ -241,9 +239,8 @@ func AllGrants(ctx context.Context, d *sql.DB, now time.Time) ([]GrantInfo, erro
 	return scanGrants(rows, now)
 }
 
-// RevokeAnyGrant ends any user's grant: for the operator (butaca mcp
-// revoke). ErrNotFound if there is no such grant or it already ended by
-// revocation.
+// RevokeAnyGrant ends any user's grant: for the operator (a command).
+// ErrNotFound if there is no such grant or it already ended by revocation.
 func RevokeAnyGrant(ctx context.Context, d *sql.DB, grantID int64, now time.Time) error {
 	res, err := d.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_by = 'operator'
 		WHERE id = ? AND revoked_at IS NULL`, ts(now), grantID)
