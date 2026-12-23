@@ -63,7 +63,7 @@ The default Docker Compose setup does this with a tagged Tailscale sidecar conta
 which proxies traffic to and from Butaca over a unix socket.
 
 Pull the image (`ghcr.io/mechie/butaca`, published from `v*` tags;
-`gh attestation verify oci://ghcr.io/mechie/butaca:<version> --repo mechie/butaca`
+`gh attestation verify oci://ghcr.io/mechie/butaca:<version> --repo mechie/butaca --source-ref refs/tags/v<version>`
 checks it was built here from that tag)
 or build it (`docker build --tag butaca:<version> --build-arg VERSION=<version> .` from the repo),
 then add both services from [`compose.example.yml`](../compose.example.yml) to your stack:
@@ -107,8 +107,12 @@ needs a second sidecar with Tailscale Funnel.
    [`deploy/tailscale/serve-mcp.json`](../deploy/tailscale/serve-mcp.json)
    into `butaca/serve-mcp/serve.json`.
 3. Add [`compose.mcp.example.yml`](../compose.mcp.example.yml) on top of
-   your stack (`docker compose -f compose.yml -f compose.mcp.yml`), or
-   copy its settings, volume and `butaca-mcp-ts` service into yours.
+   your stack, as `compose.mcp.yml` with
+   `COMPOSE_FILE=compose.yml:compose.mcp.yml` in the `.env` beside it, so
+   that every `docker compose` command here reads both files. It replaces
+   the files Compose looks for by itself: name yours, an override file
+   included, with `compose.mcp.yml` last. Or copy its
+   settings, volume and `butaca-mcp-ts` service into yours.
 4. Run `docker compose up -d butaca butaca-mcp-ts`. From outside the
    tailnet, check that `curl https://<mcp node>.<tailnet>.ts.net/.well-known/oauth-protected-resource`
    returns JSON and `curl https://<mcp node>.<tailnet>.ts.net/` returns
