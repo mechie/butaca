@@ -155,8 +155,9 @@ async function answer(req) {
   const { serve } = await start();
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
   const body = req.method === "GET" || req.method === "HEAD" ? null : new Uint8Array(await req.arrayBuffer());
+  // A redirect's address keeps its fragment here, which no server is sent.
   const res = await serve({
-    method: req.method, url: req.url, headers: [...req.headers], body, mode: req.mode, tz,
+    method: req.method, url: req.url.split("#")[0], headers: [...req.headers], body, mode: req.mode, tz,
   });
   await res.saved;
   const empty = res.status === 204 || res.status === 205 || res.status === 304;

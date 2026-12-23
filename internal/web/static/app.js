@@ -199,6 +199,10 @@
           b.classList.remove("copied");
           b.setAttribute("aria-label", label);
         }, 2000);
+      }, function () {
+        field.focus();
+        field.select();
+        say(b.dataset.copyFailed);
       });
     });
   });
@@ -439,14 +443,12 @@
       b.hidden = true;
     });
     // Enter in a field submits the form too, right after its change
-    // event: send once.
-    var sent = false;
-    form.addEventListener("submit", function () {
-      sent = true;
-    });
+    // event: send once. A change while a save is under way is sent when
+    // it ends (post); a search's replaces the one before.
     form.addEventListener("change", function () {
       setTimeout(function () {
-        if (!sent && form.reportValidity()) form.requestSubmit();
+        if (form.method === "get") delete form.dataset.sent;
+        if (!form.dataset.sent && form.reportValidity()) form.requestSubmit();
       }, 0);
     });
   });
@@ -611,7 +613,9 @@
   // except that the browser's history doesn't grow: a page that posts to
   // itself is drawn again where it was, and one whose form is done with
   // (data-task) gives way to the page it led to. Any other answer (a
-  // field to fix, an error) is a page, shown in place.
+  // field to fix, something gone) is a page, shown in place, but for a
+  // server's error, or an answer that isn't a page: the form stays, as it
+  // holds the only copy of what was typed.
   function post(form, button) {
     var task = form.dataset.task !== undefined && !form.closest(".sheet");
     var data = new FormData(form);
@@ -620,6 +624,12 @@
     each(form.querySelectorAll("[data-image-field]"), function (f) {
       if (f.picked) data.set("image", f.picked, f.picked.name);
     });
+    var values = filled(form);
+    var ready = function () {
+      delete form.dataset.sent;
+      busy(button, false);
+      root.classList.remove("loading");
+    };
     fetch(form.getAttribute("action"), {
       method: "POST", body: form.enctype === "multipart/form-data" ? data : new URLSearchParams(data), credentials: "same-origin", headers: { "Butaca-Go": "1" },
     }).then(function (r) {
@@ -627,6 +637,12 @@
         sessionStorage.setItem("changed", String(Date.now()));
       } catch (e) {}
       var to = r.headers.get("Butaca-Go");
+      if (!to && (r.status >= 500 || !/^text\/html/.test(r.headers.get("Content-Type")))) throw r;
+      if (form.dataset.autosave !== undefined && filled(form) !== values) {
+        ready();
+        form.requestSubmit();
+        return;
+      }
       if (to) {
         go(new URL(to, location.href), task, form.dataset.gone);
         return;
@@ -636,18 +652,25 @@
         document.write(pages.createHTML(page));
         document.close();
       });
-    }).catch(function () {
-      delete form.dataset.sent;
-      busy(button, false);
-      root.classList.remove("loading");
-      var t = document.createElement("div");
-      t.className = "toast";
-      t.dataset.hook = "toast";
-      t.setAttribute("role", "alert");
-      t.textContent = document.body.dataset.offline;
-      document.querySelector("main").prepend(t);
-      float(t);
+    }).catch(function (err) {
+      ready();
+      each(form.querySelectorAll("[data-save]"), function (b) {
+        b.hidden = false;
+      });
+      say(document.body.dataset[err instanceof Response ? "failed" : "offline"]);
     });
+  }
+
+  // filled is what a form would send, to tell whether it changed.
+  function filled(form) {
+    return new URLSearchParams(new FormData(form)).toString();
+  }
+
+  // say floats a message of something that went wrong.
+  function say(text) {
+    var t = el("div", { "class": "toast", "data-hook": "toast", role: "alert" }, [text]);
+    document.querySelector("main").prepend(t);
+    float(t);
   }
 
   function go(to, task, gone) {
