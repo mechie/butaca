@@ -163,6 +163,63 @@ func TestRestoreOverDamage(t *testing.T) {
 	}
 }
 
+// A file that can't be looked at isn't a missing one: whether the
+// database is in use, or there to put aside, can't be told.
+func TestRestoreUnreadable(t *testing.T) {
+	ctx := t.Context()
+	live, path := migrated(t)
+	snap, err := Snapshot(ctx, live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	for _, name := range []string{"butaca.db-shm", "butaca.db-wal", "butaca.db"} {
+		os.Remove(filepath.Join(filepath.Dir(path), name))
+		if err := os.Symlink(name, filepath.Join(filepath.Dir(path), name)); err != nil { // to itself
+			t.Fatal(err)
+		}
+		before := list(t, filepath.Dir(path))
+		for _, force := range []bool{false, true} {
+			if _, err := Restore(ctx, snap, path, force, time.Now()); err == nil {
+				t.Fatalf("%s, force %v: restored", name, force)
+			}
+			if after := list(t, filepath.Dir(path)); !slices.Equal(after, before) {
+				t.Errorf("%s, force %v: the folder holds %v, want %v", name, force, after, before)
+			}
+		}
+		if err := os.Remove(filepath.Join(filepath.Dir(path), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDropWAL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "butaca.db")
+	write := func(body string) {
+		for _, p := range []string{path + "-wal", path + "-shm"} {
+			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("changes")
+	if err := dropWAL(path); err == nil || len(list(t, filepath.Dir(path))) != 2 {
+		t.Errorf("a -wal with changes in it: %v", err)
+	}
+	write("")
+	for range 2 {
+		if err := dropWAL(path); err != nil || len(list(t, filepath.Dir(path))) != 0 {
+			t.Errorf("an empty -wal, then none: %v", err)
+		}
+	}
+	if err := os.Symlink("butaca.db-wal", path+"-wal"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dropWAL(path); err == nil {
+		t.Error("a -wal that can't be looked at")
+	}
+}
+
 func list(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

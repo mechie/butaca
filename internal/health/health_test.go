@@ -154,6 +154,14 @@ func TestCheckerOutOfTime(t *testing.T) {
 	}
 }
 
+func TestCheckerWithoutChecks(t *testing.T) {
+	t.Parallel()
+	c := &Checker{Log: slog.New(slog.DiscardHandler)}
+	if got := c.Failing(t.Context()); len(got) != 0 {
+		t.Errorf("failing: %q", got)
+	}
+}
+
 // A check that failed last time and hangs this time is named once.
 func TestCheckerHungCheckThatFailed(t *testing.T) {
 	t.Parallel()

@@ -269,9 +269,23 @@ func TestServeMakesTheBackupFolder(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	cfg := config{DataDir: filepath.Join(t.TempDir(), "data"), BackupDir: filepath.Join(t.TempDir(), "state", "backups")}
-	serve(ctx, cfg, slog.New(slog.DiscardHandler)) // which ends at once
+	var log bytes.Buffer
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil))) // which ends at once
 	if fi, err := os.Stat(cfg.BackupDir); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("the backup folder: %v, %v", fi, err)
+	}
+	const failed = "creating the backup folder"
+	if strings.Contains(log.String(), failed) {
+		t.Errorf("made, but the log says\n%s", &log)
+	}
+	// One that can't be made is logged.
+	cfg.BackupDir = filepath.Join(cfg.dbPath(), "backups")
+	if err := os.WriteFile(cfg.dbPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil)))
+	if !strings.Contains(log.String(), failed) {
+		t.Errorf("not made, but the log says\n%s", &log)
 	}
 }
 

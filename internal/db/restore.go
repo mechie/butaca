@@ -30,10 +30,19 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 	if err := Verify(ctx, snapshot); err != nil {
 		return "", err
 	}
-	companions := []string{dbPath, dbPath + "-wal", dbPath + "-shm"}
 	if !force {
 		if err := alone(ctx, dbPath); err != nil {
 			return "", err
+		}
+	}
+	var current []string
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		there, err := exists(p)
+		if err != nil {
+			return "", err
+		}
+		if there {
+			current = append(current, p)
 		}
 	}
 
@@ -52,11 +61,9 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 		err = Verify(ctx, tmp)
 	}
 	if err == nil {
-		// Reading a database in WAL mode leaves these behind, empty: closing
-		// it after the codes had put everything in the file itself.
-		for _, p := range []string{tmp + "-wal", tmp + "-shm"} {
-			os.Remove(p)
-		}
+		err = dropWAL(tmp)
+	}
+	if err == nil {
 		err = syncFile(tmp)
 	}
 	if err != nil {
@@ -65,10 +72,7 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 	}
 
 	var aside string
-	for _, p := range companions {
-		if _, err := os.Stat(p); err != nil {
-			continue
-		}
+	for _, p := range current {
 		if aside == "" {
 			aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
 			if err := os.Mkdir(aside, 0o700); err != nil {
@@ -94,13 +98,19 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 // own can turn WAL mode off, which also puts what they hold into the
 // database.
 func alone(ctx context.Context, path string) error {
-	var beside bool
-	for _, p := range []string{path + "-wal", path + "-shm"} {
-		if _, err := os.Stat(p); err == nil {
-			beside = true
-		}
+	there, err := exists(path)
+	if err != nil {
+		return err
 	}
-	if _, err := os.Stat(path); err != nil || !beside {
+	wal, err := exists(path + "-wal")
+	if err != nil {
+		return err
+	}
+	shm, err := exists(path + "-shm")
+	if err != nil {
+		return err
+	}
+	if !there || !wal && !shm {
 		return nil
 	}
 	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)"))
@@ -116,6 +126,31 @@ func alone(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)
 	}
+	return nil
+}
+
+// exists tells a missing file from one that can't be looked at.
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// dropWAL deletes the -wal and -shm files that reading the closed
+// database at path left behind. The last to write to it should have put
+// everything in the database itself; if not, that is an error.
+func dropWAL(path string) error {
+	fi, err := os.Stat(path + "-wal")
+	if err == nil && fi.Size() > 0 {
+		return fmt.Errorf("%s-wal still holds changes", path)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	os.Remove(path + "-wal")
+	os.Remove(path + "-shm")
 	return nil
 }
 
