@@ -176,6 +176,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if !filepath.IsAbs(path) {
 			return c, fmt.Errorf("BUTACA_ADDR: socket path %q must be absolute", path)
 		}
+		c.Addr = "unix:" + filepath.Clean(path)
 	} else if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return c, fmt.Errorf("BUTACA_ADDR: %w", err)
 	}
@@ -191,6 +192,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		// A socket only: the public listener is reached through its own
 		// sidecar, never through a port.
 		path, ok := strings.CutPrefix(c.MCPAddr, "unix:")
+		c.MCPAddr = "unix:" + filepath.Clean(path)
 		if !ok || !filepath.IsAbs(path) || c.MCPAddr == c.Addr {
 			return c, fmt.Errorf("BUTACA_MCP_ADDR: want unix:/absolute/path, not BUTACA_ADDR's")
 		}

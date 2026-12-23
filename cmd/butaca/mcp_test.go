@@ -95,9 +95,11 @@ func TestLoadConfigRemoteMCP(t *testing.T) {
 		}
 		env[k] = old
 	}
-	env["BUTACA_MCP_ADDR"] = env["BUTACA_ADDR"]
-	if _, err := loadConfig(get); err == nil {
-		t.Error("the app's socket accepted as the MCP socket")
+	for _, same := range []string{env["BUTACA_ADDR"], "unix:/run//butaca/./butaca.sock"} {
+		env["BUTACA_MCP_ADDR"] = same
+		if _, err := loadConfig(get); err == nil {
+			t.Errorf("the app's socket accepted as the MCP socket, as %s", same)
+		}
 	}
 }
 

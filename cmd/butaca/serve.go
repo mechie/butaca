@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -306,7 +307,8 @@ func maintain(ctx context.Context, d *sql.DB, queue *jobs.Queue, r *refresh.Refr
 }
 
 // listen opens addr, a TCP host:port or unix:/path. A socket file left
-// behind by a crash is replaced. The socket is group-writable so a proxy in
+// behind by a crash is replaced; one that something still listens on
+// isn't, as that would cut it off. The socket is group-writable so a proxy in
 // another container sharing its folder can connect.
 func listen(addr string) (net.Listener, error) {
 	path, ok := strings.CutPrefix(addr, "unix:")
@@ -314,6 +316,14 @@ func listen(addr string) (net.Listener, error) {
 		return net.Listen("tcp", addr)
 	}
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSocket != 0 {
+		conn, err := net.DialTimeout("unix", path, time.Second)
+		if err == nil {
+			conn.Close()
+			return nil, fmt.Errorf("%s is in use: is butaca already running?", path)
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, fmt.Errorf("can't tell whether %s is in use: %w", path, err)
+		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
 		}

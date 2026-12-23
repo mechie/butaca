@@ -140,7 +140,7 @@ func healthcheck(ctx context.Context, cfg config) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	client := http.DefaultClient
-	host := "127.0.0.1"
+	var host string
 	if path, ok := strings.CutPrefix(cfg.Addr, "unix:"); ok {
 		client = &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -149,7 +149,13 @@ func healthcheck(ctx context.Context, cfg config) error {
 		}}
 		host = "butaca"
 	} else {
-		_, port, _ := net.SplitHostPort(cfg.Addr)
+		var port string
+		host, port, _ = net.SplitHostPort(cfg.Addr)
+		if ip := net.ParseIP(host); host == "" || ip.Equal(net.IPv4zero) { // every address
+			host = "127.0.0.1"
+		} else if ip.Equal(net.IPv6unspecified) {
+			host = "::1"
+		}
 		host = net.JoinHostPort(host, port)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/healthz", nil)
