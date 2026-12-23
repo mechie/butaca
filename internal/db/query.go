@@ -85,7 +85,7 @@ func QueryLimit(ctx context.Context, db *sql.DB, query string, maxRows int) (*Re
 				case sqlite3.TEXT:
 					row[i] = stmt.ColumnText(i)
 				case sqlite3.BLOB:
-					row[i] = stmt.ColumnBlob(i, nil)
+					row[i] = stmt.ColumnBlob(i, []byte{}) // an empty blob isn't NULL
 				}
 			}
 			res.Rows = append(res.Rows, row)

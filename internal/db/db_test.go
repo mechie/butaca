@@ -1,6 +1,7 @@
 package db
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -506,5 +507,29 @@ func TestOptimize(t *testing.T) {
 	}
 	if n := scalar[int](t, db, `SELECT count(*) FROM sqlite_stat1 WHERE tbl = 't'`); n == 0 {
 		t.Error("no statistics for t")
+	}
+}
+
+// An empty blob is a value, not NULL.
+func TestQueryEmptyBlob(t *testing.T) {
+	_, path := migrated(t)
+	d, err := OpenReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	res, err := Query(t.Context(), d, `SELECT x'', NULL, x'00'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := res.Rows[0]
+	if b, ok := row[0].([]byte); !ok || b == nil || len(b) != 0 {
+		t.Errorf("an empty blob reads as %#v", row[0])
+	}
+	if row[1] != nil {
+		t.Errorf("NULL reads as %#v", row[1])
+	}
+	if b, ok := row[2].([]byte); !ok || !bytes.Equal(b, []byte{0}) {
+		t.Errorf("a blob reads as %#v", row[2])
 	}
 }
