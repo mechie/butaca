@@ -49,16 +49,20 @@ func (s *server) manifest(w http.ResponseWriter, r *http.Request) {
 // serviceWorker keeps the app shell for starting offline and shows the
 // offline page when a navigation fails. Pages themselves are never cached:
 // they hold personal data and must be fresh. The cache name carries the
-// static files' hash, so changing them replaces the shell.
+// static files' hash, so changing them replaces the shell, fetched past the
+// browser's own cache, which may hold an older version's icons. Settings,
+// drawn again once saved, has the offline page kept anew: its language or
+// theme may have changed.
 func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write([]byte(`"use strict";
 const CACHE = "butaca-" + ` + strconv.Quote(assetVersion) + `;
 const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
+const fresh = (url) => new Request(url, { cache: "reload" });
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -71,7 +75,11 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).catch(() => caches.match("/offline")));
+    const page = fetch(req);
+    e.respondWith(page.catch(() => caches.match("/offline")));
+    if (new URL(req.url).pathname === "/settings") {
+      e.waitUntil(page.then(() => caches.open(CACHE)).then((c) => c.add(fresh("/offline"))).catch(() => {}));
+    }
     return;
   }
   if (new URL(req.url).pathname.startsWith("/static/")) {
