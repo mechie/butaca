@@ -30,6 +30,7 @@ var en = map[string]string{
 	"action.clear":          "Clear",
 	"action.delete":         "Delete",
 	"action.copy":           "Copy",
+	"action.copy_failed":    "Couldn't copy it. It's selected, to copy by hand.",
 	"action.done":           "Done",
 	"action.edit":           "Edit",
 	"action.log":            "Log",
@@ -1213,6 +1214,7 @@ var en = map[string]string{
 
 	"error.code":         "Error %d",
 	"error.server":       "Something went wrong",
+	"error.form":         "Something went wrong. What you entered is still here: try again.",
 	"action.retry":       "Try again",
 	"notfound.title":     "Not found",
 	"notfound.body":      "There is nothing here, or it was deleted.",

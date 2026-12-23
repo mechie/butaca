@@ -402,7 +402,7 @@ selected without JavaScript; with it, the button copies it and turns to
 a check for a moment. dict: ID, Value, Label (the field's name), Hook. */}}
 {{define "copy_field"}}<span class="copy-field">
   <input id="{{.ID}}" value="{{.Value}}" readonly aria-label="{{.Label}}" spellcheck="false"{{with .Hook}} data-hook="{{.}}"{{end}}>
-  <button type="button" class="icon-button" data-copy="{{.ID}}" data-copied="{{t "oauth.copied"}}" aria-label="{{t "action.copy"}}" hidden>{{icon "copy"}}{{icon "check"}}</button>
+  <button type="button" class="icon-button" data-copy="{{.ID}}" data-copied="{{t "oauth.copied"}}" data-copy-failed="{{t "action.copy_failed"}}" aria-label="{{t "action.copy"}}" hidden>{{icon "copy"}}{{icon "check"}}</button>
 </span>{{end}}
 
 {{/* Shown where a score would be, for what the user won't score. */}}

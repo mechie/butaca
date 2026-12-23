@@ -320,7 +320,15 @@ func (tr *tour) serverError() {
 			s.t.Error(err)
 		}
 	}()
-	s.tap(editSave)
+	// As without JavaScript, the browser sending the photo: app.js would
+	// keep the form.
+	step(s, "send the form", chromedp.Evaluate[bool](`(() => {
+		const field = document.querySelector("[data-image-field]"), files = new DataTransfer();
+		files.items.add(field.picked);
+		field.querySelector("input[type=file]").files = files.files;
+		document.querySelector('`+editSave+`').form.submit();
+		return true;
+	})()`))
 	s.eventually("the error page", func(context.Context) bool { return s.count("[data-hook=error-page]") == 1 })
 	s.settle()
 	problems := s.takeProblems()

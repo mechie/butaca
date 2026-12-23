@@ -2,6 +2,9 @@ package e2e
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -122,6 +125,106 @@ func TestFormOffline(t *testing.T) {
 	if s.count(`form[data-sent]`) != 0 {
 		t.Error("the form can't be sent again")
 	}
+}
+
+// answerWith has the page's requests answered by a proxy while the app is
+// away.
+func (s *session) answerWith(status int, contentType string) {
+	s.t.Helper()
+	step(s, "answer from a proxy", chromedp.Evaluate[bool](fmt.Sprintf(
+		`(window.fetch = () => Promise.resolve(new Response("Bad Gateway", {status: %d, headers: {"Content-Type": %q}})), true)`, status, contentType)))
+}
+
+// A form answered by a server's error, or by something that isn't a page
+// of the app, stays, with what was typed.
+func TestFormServerError(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	s.tap(`[data-hook=item-menu] > summary`)
+	s.tapToLoad(`[data-hook=item-menu] a[href$="/edit"]`)
+	s.set(`input[name=title]`, "Glass Orchard II")
+	for _, answer := range []struct {
+		status      int
+		contentType string
+	}{{502, "text/html"}, {500, "text/html; charset=utf-8"}, {200, "text/plain"}} {
+		s.answerWith(answer.status, answer.contentType)
+		s.tap(saveForm)
+		s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+		if v := s.value(`input[name=title]`); v != "Glass Orchard II" {
+			t.Errorf("%v: title %q", answer, v)
+		}
+		if s.count(`form[data-sent]`) != 0 {
+			t.Errorf("%v: the form can't be sent again", answer)
+		}
+		// It floats over the button for a few seconds.
+		step(s, "put the message away", chromedp.Evaluate[bool](`(document.querySelector("[data-hook=toast]").remove(), true)`))
+	}
+}
+
+// theme picks a theme in Settings, which saves itself.
+func theme(v string) string {
+	return `form[action="/settings"] input[name=theme][value="` + v + `"] + span`
+}
+
+// savedTheme waits for Settings drawn with a theme.
+func (s *session) savedTheme(v string) {
+	s.t.Helper()
+	s.eventually("the "+v+" theme", func(context.Context) bool {
+		return s.count(`html[data-theme="`+v+`"] form[action="/settings"]:not([data-sent])`) == 1
+	})
+}
+
+// A choice made while the one before is being saved is saved too.
+func TestAutosaveWhileSaving(t *testing.T) {
+	s := start(t)
+	s.open("/settings")
+	release := s.hold(func(r *http.Request) bool { return r.Method == http.MethodPost })
+	s.tap(theme("light"))
+	s.eventually("the first save", func(context.Context) bool { return s.count(`form[action="/settings"][data-sent]`) == 1 })
+	s.tap(theme("dark"))
+	release()
+	s.savedTheme("dark")
+	s.open("/settings")
+	s.savedTheme("dark")
+}
+
+// After a save that failed, Settings can be saved again: with its button,
+// or by choosing something else.
+func TestAutosaveAfterFailure(t *testing.T) {
+	s := start(t)
+	fail := func() {
+		t.Helper()
+		s.answerWith(502, "text/html")
+		s.tap(theme("light"))
+		s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	}
+	s.open("/settings")
+	fail()
+	step(s, "the app is back", chromedp.Evaluate[bool](`delete window.fetch`))
+	s.tap(theme("dark"))
+	s.savedTheme("dark")
+
+	fail()
+	step(s, "the app is back", chromedp.Evaluate[bool](`delete window.fetch`))
+	s.tapToLoad(`form[action="/settings"] [data-save]`)
+	s.savedTheme("light")
+}
+
+// The page shown offline follows the language and theme of Settings.
+func TestOfflinePageFollowsSettings(t *testing.T) {
+	s := start(t)
+	s.open("/settings")
+	s.eventually("the service worker", func(ctx context.Context) bool {
+		on, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!!navigator.serviceWorker.controller`))
+		return err == nil && on
+	})
+	s.tap(theme("dark"))
+	s.savedTheme("dark")
+	s.tap(`form[action="/settings"] input[name=locale][value="ca"] + span`)
+	s.eventually("the offline page", func(ctx context.Context) bool {
+		page, err := chromedp.Run(ctx, chromedp.Evaluate[string](`caches.match("/offline").then(r => r.text())`, chromedp.EvalAwaitPromise))
+		return err == nil && strings.Contains(page, `<html lang="ca" data-theme="dark"`)
+	})
 }
 
 // A cover that's downloaded fades in; one the browser kept doesn't.

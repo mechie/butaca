@@ -205,6 +205,13 @@ func TestRemoteMCPConnection(t *testing.T) {
 	if s.count(`button[data-copy]:not([hidden])`) != 1 {
 		t.Error("no copy button")
 	}
+	// Refused the clipboard, it selects the token to copy by hand.
+	step(s, "refuse the clipboard", chromedp.Evaluate[bool](`(navigator.clipboard.writeText = () => Promise.reject(new DOMException("no", "NotAllowedError")), true)`))
+	s.tap(`button[data-copy]`)
+	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	if got := step(s, "the selection", chromedp.Evaluate[string](`getSelection().toString()`)); got != token {
+		t.Errorf("selected %q, want the token", got)
+	}
 	code, _ = call(http.MethodPost, "/mcp", "application/json", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "Authorization", "Bearer "+token)
 	if code != http.StatusOK {
 		t.Errorf("tools/list with the token: %d", code)
