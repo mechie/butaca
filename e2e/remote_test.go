@@ -208,7 +208,7 @@ func TestRemoteMCPConnection(t *testing.T) {
 	// Refused the clipboard, it selects the token to copy by hand.
 	step(s, "refuse the clipboard", chromedp.Evaluate[bool](`(navigator.clipboard.writeText = () => Promise.reject(new DOMException("no", "NotAllowedError")), true)`))
 	s.tap(`button[data-copy]`)
-	s.eventually("the message", func(context.Context) bool { return s.count(`[data-hook=toast][role=alert]`) == 1 })
+	s.waitText(`[data-hook=toast][role=alert]`, "Copying failed")
 	if got := step(s, "the selection", chromedp.Evaluate[string](`getSelection().toString()`)); got != token {
 		t.Errorf("selected %q, want the token", got)
 	}
