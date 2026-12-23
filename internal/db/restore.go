@@ -21,7 +21,7 @@ var ErrInUse = errors.New("the database is in use: stop the app first")
 // snapshot is verified first, and the copy is ready before it takes the
 // database's place. Nothing is deleted: the current database and
 // its -wal/-shm files are moved into a replaced-<time> folder next to it,
-// whose path is returned. It refuses with ErrInUse while another
+// whose path is returned; if the swap fails they are moved back. It refuses with ErrInUse while another
 // connection has the database open, and when it can't tell because the
 // database doesn't open; force skips that check. Remote MCP's sign-in
 // codes in the snapshot expire at once: one exchanged since would work
@@ -91,16 +91,31 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 			return "", err
 		}
 	}
-	for _, p := range current {
+	for i, p := range current {
 		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
-			return aside, fmt.Errorf("move %s aside: %w", p, err)
+			return putBack(aside, current[:i], fmt.Errorf("move %s aside: %w", p, err))
 		}
 	}
 	if err := os.Rename(tmp, dbPath); err != nil {
-		return aside, err
+		return putBack(aside, current, err)
 	}
 	_ = syncFile(dir)
 	return aside, nil
+}
+
+// putBack undoes a swap that failed with err once it had moved the files
+// at moved into aside. It returns aside only if some are still there.
+func putBack(aside string, moved []string, err error) (string, error) {
+	if aside == "" {
+		return "", err
+	}
+	for _, p := range moved {
+		err = errors.Join(err, os.Rename(filepath.Join(aside, filepath.Base(p)), p))
+	}
+	if os.Remove(aside) != nil {
+		return aside, err
+	}
+	return "", err
 }
 
 // alone is ErrInUse when another connection has the database at path open.
@@ -108,7 +123,8 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 // having read the database with the app stopped. Only a connection on its
 // own can turn WAL mode off, which also puts what they hold into the
 // database. It's turned on again, as without it the next to have the
-// database open would leave no file to tell by.
+// database open would leave no file to tell by; the exclusive lock keeps
+// everyone out until then.
 func alone(ctx context.Context, path string) error {
 	there, err := exists(path)
 	if err != nil {
@@ -125,7 +141,7 @@ func alone(ctx context.Context, path string) error {
 	if !there || !wal && !shm {
 		return nil
 	}
-	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)"))
+	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)&_pragma=locking_mode(exclusive)"))
 	if err != nil {
 		return err
 	}

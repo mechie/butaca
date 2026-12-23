@@ -290,6 +290,48 @@ func TestSwapLooksAgain(t *testing.T) {
 	}
 }
 
+func TestSwapPutsBack(t *testing.T) {
+	live, path := migrated(t)
+	mustExec(t, live, `CREATE TABLE t(x)`) // in the -wal
+	dir := filepath.Dir(path)
+	before := list(t, dir)
+	if len(before) != 3 {
+		t.Fatalf("beside the database: %v", before)
+	}
+	missing := filepath.Join(dir, "missing")
+	if aside, err := swap(t.Context(), missing, path, true, time.Now()); !errors.Is(err, os.ErrNotExist) || aside != "" {
+		t.Errorf("aside %q, err %v", aside, err)
+	}
+	if after := list(t, dir); !slices.Equal(after, before) {
+		t.Errorf("left %v, want %v", after, before)
+	}
+	if n := scalar[int64](t, live, `SELECT count(*) FROM t`); n != 0 {
+		t.Errorf("%d rows", n)
+	}
+
+	empty := t.TempDir()
+	if aside, err := swap(t.Context(), missing, filepath.Join(empty, "butaca.db"), true, time.Now()); err == nil || aside != "" {
+		t.Errorf("with nothing to put back: aside %q, err %v", aside, err)
+	}
+}
+
+// What can't go back stays aside, and the caller is told where.
+func TestPutBackPartly(t *testing.T) {
+	aside := t.TempDir()
+	stuck := filepath.Join(aside, "butaca.db")
+	if err := os.WriteFile(stuck, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("full")
+	got, err := putBack(aside, []string{filepath.Join(t.TempDir(), "gone", "butaca.db")}, failed)
+	if got != aside || !errors.Is(err, failed) || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("aside %q, err %v", got, err)
+	}
+	if there, err := exists(stuck); !there || err != nil {
+		t.Errorf("the file left aside: %v, %v", there, err)
+	}
+}
+
 func TestDropWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "butaca.db")
 	write := func(body string) {
