@@ -322,7 +322,7 @@ and the Dockerfile sets it from its `VERSION` build argument
 | `internal/covers` | cover downloads from allow-listed hosts, shrunk; cover tints |
 | `internal/covers/jpeg16` | the standard library's JPEG decoder, copied, with progressive coefficients in 16 bits |
 | `internal/jobs` | the nightly snapshot; the job queue and its runner |
-| `internal/health` | what `/healthz` checks beyond the database: backups' age, free disk, a stuck job runner |
+| `internal/health` | what `/healthz` checks beyond the database: backups' age, covers missing from them, free disk, a stuck job runner |
 | `internal/refresh` | background refreshes, the sweep and cover retries |
 | `internal/match` | matching imported works to providers |
 | `internal/titles` | how titles and names are folded to be compared |

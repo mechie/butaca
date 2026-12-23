@@ -293,8 +293,19 @@ func TestCovers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(backup, "new.jpg"), []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(ch, t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "new.jpg") {
+	if err := run(Covers(dir, backup, 36*time.Hour, t0), t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "new.jpg") {
 		t.Errorf("a copy cut short: %v", err)
+	}
+	// Looking at thousands of copies takes seconds on a shared folder: one
+	// found whole is only looked for again, by name.
+	if err := run(ch, t0.Add(37*time.Hour)); err != nil {
+		t.Errorf("looked at a copy again: %v", err)
+	}
+	if err := os.Remove(filepath.Join(backup, "copied.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ch, t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "copied.jpg") {
+		t.Errorf("a copy deleted since: %v", err)
 	}
 	// For an hour after the start, the startup snapshot may be copying.
 	restarted := Covers(dir, backup, 36*time.Hour, t0.Add(48*time.Hour))

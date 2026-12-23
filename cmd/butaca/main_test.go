@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -279,13 +280,23 @@ func TestServeMakesTheBackupFolder(t *testing.T) {
 		t.Errorf("made, but the log says\n%s", &log)
 	}
 	// One that can't be made is logged.
-	cfg.BackupDir = filepath.Join(cfg.dbPath(), "backups")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = config{DataDir: filepath.Join(t.TempDir(), "data"), BackupDir: filepath.Join(file, "backups")}
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil)))
+	if !strings.Contains(log.String(), failed) {
+		t.Errorf("not made, but the log says\n%s", &log)
+	}
+	// Missing later, it may be a disk that isn't mounted.
+	cfg.BackupDir = filepath.Join(t.TempDir(), "backups")
 	if err := os.WriteFile(cfg.dbPath(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil)))
-	if !strings.Contains(log.String(), failed) {
-		t.Errorf("not made, but the log says\n%s", &log)
+	if _, err := os.Stat(cfg.BackupDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("made for a library that had one: %v", err)
 	}
 }
 

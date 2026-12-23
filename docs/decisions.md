@@ -97,8 +97,9 @@ are blanked for it.
 
 ### The health check covers what fails quietly (2026-12-16)
 The snapshot job and the job runner only log their failures, so
-`/healthz` also fails on a stale snapshot, a nearly full disk and a
-runner that stopped passing (`internal/health`, `docs/self-hosting.md`).
+`/healthz` also fails on a stale snapshot, covers missing from the
+backups, a nearly full disk and a runner that stopped passing
+(`internal/health`, `docs/self-hosting.md`).
 - **Names only on `/healthz`**: the tailnet can call it, so reasons
   (paths, sizes, ages) go to the log, on each change of state.
   Rejected: a detailed view for signed-in users, a page for something

@@ -62,7 +62,7 @@ type Config struct {
 	SearchGrace   time.Duration      // how long Add waits for slower providers once one answers; 0: 3s
 	ListBatch     int                // rows a long list loads at a time; 0: listBatch
 	// Health returns the names of failing checks beyond the database's
-	// (backups, disk, jobs), for /healthz; nil: none.
+	// (backups, covers, disk, jobs), for /healthz; nil: none.
 	Health func(context.Context) []string
 }
 

@@ -43,10 +43,13 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
 	}
-	// Without it there are no backups, but the app is still worth running;
-	// the health check reports it.
-	if err := os.MkdirAll(cfg.BackupDir, 0o700); err != nil {
-		log.Error("creating the backup folder", "err", err)
+	// Only for a new library: missing later, it may be on a disk that isn't
+	// mounted, which backups made elsewhere would hide. Without it the app is
+	// still worth running; the health check reports it.
+	if _, err := os.Stat(cfg.dbPath()); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(cfg.BackupDir, 0o700); err != nil {
+			log.Error("creating the backup folder", "err", err)
+		}
 	}
 	d, err := db.Open(ctx, cfg.dbPath())
 	if err != nil {

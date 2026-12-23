@@ -18,13 +18,13 @@ var ErrInUse = errors.New("the database is in use: stop the app first")
 
 // Restore replaces the database at dbPath with a copy of snapshot. The
 // snapshot is verified first, and the copy is ready before it takes the
-// database's place. Nothing is deleted: the current database and
-// its companions are moved into a replaced-<time> folder next to it,
-// whose path is returned; if the swap fails they are moved back. It refuses with ErrInUse while another
-// connection has the database open, and when it can't tell because the
-// database doesn't open; force skips that check. Remote MCP's sign-in
-// codes in the snapshot expire at once: one exchanged since would work
-// again.
+// database's place. Nothing is deleted: the current database and its
+// companions are moved into a replaced-<time> folder next to it, whose
+// path is returned; if the swap fails they are moved back. It refuses with
+// ErrInUse while another connection has the database open, and when it
+// can't tell because the database doesn't open; force skips that check.
+// Remote MCP's sign-in codes in the snapshot expire at once: one exchanged
+// since would work again.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
 	// SQLite keeps a database's companions beside the file, not a link to it.
 	if real, err := filepath.EvalSymlinks(dbPath); err == nil {

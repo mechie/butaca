@@ -1,5 +1,5 @@
 // Package health runs the checks behind /healthz that the database
-// answering doesn't cover: backups that stopped, a disk filling up, a job
+// answering doesn't cover: backups that stopped, covers left out, a disk filling up, a job
 // runner that stalled. Results are kept briefly, so a burst of requests
 // costs one look.
 package health
@@ -156,7 +156,12 @@ func Backups(dir string, maxAge time.Duration, started time.Time) Check {
 // backup, once the process has run for BackupGrace: the nightly copy
 // fails, which the snapshot job only logs. Custom covers and people's
 // photos aren't in the export, so that copy is the only one.
+//
+// A run lists the backup, but looks at each copy only until it was whole
+// once: a look at every one takes longer than /healthz waits where the
+// folder is shared with a host, and a finished copy isn't written again.
 func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
+	whole := map[string]bool{}
 	return Check{Name: "covers", Run: func(_ context.Context, now time.Time) error {
 		if now.Sub(started) < BackupGrace {
 			return nil
@@ -167,6 +172,14 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 		}
 		if err != nil {
 			return err
+		}
+		copies, err := os.ReadDir(backup)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		copied := map[string]bool{}
+		for _, c := range copies {
+			copied[c.Name()] = true
 		}
 		for _, e := range pictures {
 			if !jobs.Mirrored(e) {
@@ -183,12 +196,15 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 			if age <= maxAge {
 				continue
 			}
-			// The same size is what MirrorCovers takes for a whole copy.
-			c, err := os.Stat(filepath.Join(backup, e.Name()))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			if copied[e.Name()] && !whole[e.Name()] {
+				// The same size is what MirrorCovers takes for a whole copy.
+				c, err := os.Stat(filepath.Join(backup, e.Name()))
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				whole[e.Name()] = err == nil && c.Mode().IsRegular() && c.Size() == info.Size()
 			}
-			if err != nil || !c.Mode().IsRegular() || c.Size() != info.Size() {
+			if !copied[e.Name()] || !whole[e.Name()] {
 				return fmt.Errorf("%s, saved %s ago, isn't in %s", e.Name(), age.Round(time.Minute), backup)
 			}
 		}
