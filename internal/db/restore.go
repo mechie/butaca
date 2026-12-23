@@ -110,16 +110,25 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 }
 
 // putBack undoes a swap that failed with err once it had moved the files
-// at moved into aside. It returns aside only if some are still there.
+// at moved into aside. If one can't go back, the others stay aside with
+// it, as a database without its -wal lacks changes, and it returns aside.
 func putBack(aside string, moved []string, err error) (string, error) {
 	if aside == "" {
 		return "", err
 	}
-	for _, p := range moved {
-		err = errors.Join(err, os.Rename(filepath.Join(aside, filepath.Base(p)), p))
-	}
-	if os.Remove(aside) != nil {
+	for i, p := range moved {
+		back := os.Rename(filepath.Join(aside, filepath.Base(p)), p)
+		if back == nil {
+			continue
+		}
+		err = errors.Join(err, back)
+		for _, p := range moved[:i] {
+			err = errors.Join(err, os.Rename(p, filepath.Join(aside, filepath.Base(p))))
+		}
 		return aside, err
+	}
+	if left := os.Remove(aside); left != nil {
+		return aside, errors.Join(err, left)
 	}
 	return "", err
 }

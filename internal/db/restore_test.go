@@ -433,6 +433,34 @@ func TestRestoreThroughLink(t *testing.T) {
 	}
 }
 
+// A database without its -wal lacks changes: they go back together or
+// stay aside together.
+func TestPutBackAllOrNothing(t *testing.T) {
+	live, path := migrated(t)
+	defer live.Close()
+	mustExec(t, live, `CREATE TABLE t(x)`)
+	dir := filepath.Dir(path)
+	aside := filepath.Join(dir, "replaced")
+	if err := os.Mkdir(aside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	moved := []string{path, path + "-wal", path + "-shm"}
+	for _, p := range moved {
+		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(path+"-wal", 0o700); err != nil { // in the way
+		t.Fatal(err)
+	}
+	if got, err := putBack(aside, moved, errors.New("full")); got != aside || err == nil {
+		t.Errorf("aside %q, err %v", got, err)
+	}
+	if got := list(t, aside); !slices.Equal(got, []string{"butaca.db", "butaca.db-shm", "butaca.db-wal"}) {
+		t.Errorf("aside holds %v", got)
+	}
+}
+
 func TestDropWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "butaca.db")
 	write := func(body string) {
