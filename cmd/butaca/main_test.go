@@ -264,6 +264,17 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+// A standalone run has nobody to make the backup folder for it.
+func TestServeMakesTheBackupFolder(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cfg := config{DataDir: filepath.Join(t.TempDir(), "data"), BackupDir: filepath.Join(t.TempDir(), "state", "backups")}
+	serve(ctx, cfg, slog.New(slog.DiscardHandler)) // which ends at once
+	if fi, err := os.Stat(cfg.BackupDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("the backup folder: %v, %v", fi, err)
+	}
+}
+
 func TestHealthChecks(t *testing.T) {
 	cfg := config{DataDir: t.TempDir(), BackupDir: t.TempDir(), HealthBackupAge: time.Hour, HealthMinFree: 1}
 	log := slog.New(slog.DiscardHandler)
@@ -274,7 +285,7 @@ func TestHealthChecks(t *testing.T) {
 		}
 		return out
 	}
-	if got := names(cfg); !slices.Equal(got, []string{"backups", "disk", "jobs"}) {
+	if got := names(cfg); !slices.Equal(got, []string{"backups", "covers", "disk", "jobs"}) {
 		t.Errorf("all on: %q", got)
 	}
 	cfg.HealthBackupAge, cfg.HealthMinFree = 0, 0

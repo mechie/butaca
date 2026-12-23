@@ -345,7 +345,9 @@ func writeTemp(dir string, body []byte) (string, error) {
 		os.Remove(tmp.Name())
 		return "", err
 	}
-	if err := tmp.Close(); err != nil {
+	// On disk before it takes its name, or a power cut could leave the
+	// name on a damaged picture.
+	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		os.Remove(tmp.Name())
 		return "", err
 	}

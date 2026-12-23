@@ -99,6 +99,20 @@ func TestNextAfterDST(t *testing.T) {
 	}
 }
 
+// Santiago's clocks go forward at midnight: the 6th has no 00:30.
+func TestNextAfterSkippedMidnight(t *testing.T) {
+	t.Parallel()
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &Nightly{Hour: 0, Min: 30}
+	late := time.Date(2026, 9, 5, 23, 45, 0, 0, loc)
+	if got, want := n.nextAfter(late), time.Date(2026, 9, 7, 0, 30, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("after %v: %v, want %v", late, got, want)
+	}
+}
+
 func TestParseClock(t *testing.T) {
 	t.Parallel()
 	if h, m, err := ParseClock("03:30"); err != nil || h != 3 || m != 30 {

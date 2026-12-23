@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
 )
 
 // A Check is one thing /healthz looks at.
@@ -61,6 +63,9 @@ func (c *Checker) Failing(ctx context.Context) []string {
 			return slices.Clone(c.failing)
 		}
 		c.running = make(chan struct{})
+		if len(c.Checks) > 0 { // before the run starts, for a caller already out of time
+			c.current = c.Checks[0].Name
+		}
 		go c.run(now, c.running) // #nosec G118 -- the run outlives the caller on purpose: one run in flight, which later callers wait on
 	}
 	done := c.running
@@ -141,6 +146,49 @@ func Backups(dir string, maxAge time.Duration, started time.Time) Check {
 		}
 		if age := now.Sub(snaps[0].Taken); age > maxAge {
 			return fmt.Errorf("newest snapshot, %s, is %s old", snaps[0].Path, age.Round(time.Minute))
+		}
+		return nil
+	}}
+}
+
+// Covers fails when a picture in dir older than maxAge isn't in its
+// backup, once the process has run for BackupGrace: the nightly copy
+// fails, which the snapshot job only logs. Custom covers and people's
+// photos aren't in the export, so that copy is the only one.
+func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
+	return Check{Name: "covers", Run: func(_ context.Context, now time.Time) error {
+		if now.Sub(started) < BackupGrace {
+			return nil
+		}
+		pictures, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		copies, err := os.ReadDir(backup)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		have := make(map[string]bool, len(copies))
+		for _, e := range copies {
+			have[e.Name()] = true
+		}
+		for _, e := range pictures {
+			if have[e.Name()] || !jobs.Mirrored(e) {
+				continue
+			}
+			info, err := e.Info()
+			if errors.Is(err, os.ErrNotExist) { // deleted since
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if age := now.Sub(info.ModTime()); age > maxAge {
+				return fmt.Errorf("%s, saved %s ago, isn't in %s", e.Name(), age.Round(time.Minute), backup)
+			}
 		}
 		return nil
 	}}

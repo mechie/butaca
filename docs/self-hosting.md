@@ -35,9 +35,9 @@ The main variables:
 | `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
 | `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
-| `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this. `0` turns that check off. |
+| `BUTACA_HEALTH_BACKUP_HOURS` | `36` | The health check fails when the newest snapshot is older than this, or a cover or photo this old isn't in the backup folder. `0` turns both checks off. |
 | `BUTACA_HEALTH_MIN_FREE_MB` | `256` | The health check fails when the data or backup folder's disk has less free than this, or than twice the database. `0` turns that check off. |
-| `TZ` | UTC | Time zone for snapshot names, the snapshot schedule, and the dates the AntennaPod import reads. |
+| `TZ` | UTC | Time zone for the snapshot schedule, and the dates the AntennaPod import reads. |
 | `BUTACA_CONTACT` |  | An email address to put in the User-Agent sent to providers. Open Library allows more requests with one. |
 | `TMDB_READ_ACCESS_TOKEN` |  | TMDB v4 read access token. Enables movie and show search via TMDB. |
 | `BUTACA_TMDB_MAX_AGE_DAYS` | `180` | How long TMDB data may be kept. Works are re-fetched 30 days before; metadata that isn't refreshed in time is deleted. **TMDB's terms allow at most 6 months, so a value above about 180, or 0 (no limit), breaks them.** |
@@ -133,7 +133,8 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
   the newest is over a day old, and one before applying any migration.
 - A snapshot is written with `VACUUM INTO` to a `.tmp` file, opened
   read-only and checked (`PRAGMA integrity_check` and Butaca's
-  `application_id`), then renamed to `butaca-YYYYMMDD-HHMMSS.sqlite3`.
+  `application_id`), then renamed to `butaca-YYYYMMDD-HHMMSSZ.sqlite3`,
+  the time in UTC (up to v0.5, local time without the `Z`).
   A file with that name is always a complete, verified snapshot in
   rollback-journal mode, so a stock `sqlite3` opens it without
   `-wal`/`-shm` files.
@@ -153,15 +154,15 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    mounts the same volumes:
 
    ```
-   docker compose run --rm --no-deps butaca restore butaca-YYYYMMDD-HHMMSS.sqlite3
+   docker compose run --rm --no-deps butaca restore butaca-YYYYMMDD-HHMMSSZ.sqlite3
    ```
 
    This verifies the snapshot, moves the current `butaca.db` (and any
    `-wal`/`-shm` files) into `/data/replaced-<time>/`, copies the
    snapshot in, expires all remote MCP sign-in codes,
    and copies back any backed-up covers that are missing.
-   It refuses if `-wal`/`-shm` files exist, since that means the app is
-   still running; after a crash, add `-force`.
+   It refuses while the app is running. If the current database is too
+   damaged to tell, add `-force`.
 3. Snapshots include assistant connections/tokens,
    so if any were revoked in the intervening period this may be undone.
    If you're unsure of their status as of when the application went down,
@@ -185,6 +186,8 @@ After starting, butaca is considered healthy as long the following conditions ar
 - the database is responsive.
 - the database's newest backup exists and is no older than `BUTACA_HEALTH_BACKUP_HOURS`,
   unless Butaca has started within the last hour (grace period to create a backup).
+- every cover and photo older than that is in the backup folder's `covers/`,
+  with the same grace period.
 - the data and backup folders each have at least `BUTACA_HEALTH_MIN_FREE_MB`
   or twice the database size (whichever is larger).
 - the job runner is active and not trapped by a runaway task.

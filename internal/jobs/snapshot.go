@@ -124,7 +124,7 @@ func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) 
 	}
 	want := map[string]bool{}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
+		if !Mirrored(e) {
 			continue
 		}
 		want[e.Name()] = true
@@ -158,6 +158,12 @@ func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) 
 	return copied, deleted, nil
 }
 
+// Mirrored reports whether MirrorCovers copies a file of the covers
+// folder: not one still being written.
+func Mirrored(e os.DirEntry) bool {
+	return e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".")
+}
+
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -174,6 +180,13 @@ func copyFile(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
+	// On disk before it takes its name, or a power cut could leave a
+	// damaged copy that its size says is whole.
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
 	if err := out.Close(); err != nil {
 		os.Remove(tmp)
 		return err
@@ -182,11 +195,13 @@ func copyFile(src, dst string) error {
 }
 
 func (n *Nightly) nextAfter(t time.Time) time.Time {
-	next := time.Date(t.Year(), t.Month(), t.Day(), n.Hour, n.Min, 0, 0, t.Location())
-	if !next.After(t) {
-		next = time.Date(t.Year(), t.Month(), t.Day()+1, n.Hour, n.Min, 0, 0, t.Location())
+	// Where clocks go forward at midnight, tomorrow's 00:30 can be 23:30
+	// today, already past.
+	for day := t.Day(); ; day++ {
+		if next := time.Date(t.Year(), t.Month(), day, n.Hour, n.Min, 0, 0, t.Location()); next.After(t) {
+			return next
+		}
 	}
-	return next
 }
 
 func (n *Nightly) now() time.Time {
