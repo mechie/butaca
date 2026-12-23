@@ -30,7 +30,7 @@ commands (butaca <command> -h tells more):
                end one grant at once (its tokens stop working)
   restore [-force] FILE
                replace the database with a snapshot (app must be stopped;
-               -force after a crash)
+               -force if the current one is too damaged to check)
   import antennapod -plan BACKUP
                what an AntennaPod backup says: podcasts, years, status (JSON)
   import antennapod -login L [-dry-run] BACKUP

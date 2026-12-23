@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -230,6 +231,29 @@ func TestRestoreOverLeftovers(t *testing.T) {
 	}
 	if got := list(t, aside); !slices.Equal(got, []string{"butaca.db-wal"}) {
 		t.Errorf("put aside %v", got)
+	}
+}
+
+// Having looked once doesn't hide who opens the database next.
+func TestAloneTwice(t *testing.T) {
+	live, path := migrated(t)
+	live.Close()
+	read := func() *sql.DB {
+		d, err := OpenReadOnly(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scalar[int64](t, d, `SELECT count(*) FROM users`)
+		return d
+	}
+	read().Close() // leaves files beside it
+	if err := alone(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	reader := read()
+	defer reader.Close()
+	if err := alone(t.Context(), path); !errors.Is(err, ErrInUse) {
+		t.Errorf("with a reader: %v", err)
 	}
 }
 

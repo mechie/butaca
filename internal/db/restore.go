@@ -107,7 +107,8 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 // Its -wal and -shm files don't say: a crash leaves them, and so does
 // having read the database with the app stopped. Only a connection on its
 // own can turn WAL mode off, which also puts what they hold into the
-// database.
+// database. It's turned on again, as without it the next to have the
+// database open would leave no file to tell by.
 func alone(ctx context.Context, path string) error {
 	there, err := exists(path)
 	if err != nil {
@@ -133,6 +134,9 @@ func alone(ctx context.Context, path string) error {
 	err = d.QueryRowContext(ctx, `PRAGMA journal_mode = DELETE`).Scan(&mode)
 	if errors.Is(err, sqlite3.BUSY) {
 		return ErrInUse
+	}
+	if err == nil {
+		err = d.QueryRowContext(ctx, `PRAGMA journal_mode = WAL`).Scan(&mode)
 	}
 	if err != nil {
 		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)
