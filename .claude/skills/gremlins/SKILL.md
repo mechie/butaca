@@ -25,7 +25,8 @@ cap="systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p CPUQuot
 G="$cap go tool -modfile=$PWD/tools/go.mod gremlins"
 limits="--workers 2 --test-memory-limit 1G"
 dir=$(mktemp -d "${TMPDIR:-/tmp}/gremlins.XXXXXX")
-$G unleash $limits --silent --test-selection --diff main -o "$dir/report.json"
+base=main # or the branch this pull request targets
+$G unleash $limits --silent --test-selection --diff $base -o "$dir/report.json"
 ```
 
 **Never run it without both caps.** A mutant that breaks a loop's end
@@ -37,9 +38,8 @@ small (an unmutated test goes over it, or the kernel kills the run),
 raise it, leaving the machine 2 GB (`free -m`); don't drop it. Run one
 Gremlins at a time.
 
-`--diff main` runs the mutants on the lines changed since the merge base
-with `main`, uncommitted and untracked files included; use another base
-if the user names one. `--test-selection` runs only the tests that reach
+`--diff` runs the mutants on the lines changed since the merge base with
+`$base`, uncommitted and untracked files included. `--test-selection` runs only the tests that reach
 each mutant. It first maps the whole module's tests to lines, about
 8 minutes with no output, then runs the diff's mutants in seconds. An
 `ERROR: cannot map <test>` is a test that failed while mapping: its

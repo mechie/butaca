@@ -84,6 +84,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The demo site (site.yml publishes it), so that a change that breaks it
+  # shows before a release.
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: # zizmor: ignore[cache-poisoning] -- a job that publishes nothing
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            e2e/go.sum
+      - run: make site-test
+
   # make cover's map of what the unit and browser tests run, to Codecov
   # (codecov.yml: informational only), as test and e2e send their JUnit
   # reports. An upload that fails, as from a fork, which gets no OIDC
