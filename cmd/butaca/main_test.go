@@ -272,7 +272,12 @@ func TestHealthcheckAddresses(t *testing.T) {
 			t.Logf("%s: %v", c.listens, err) // a machine without IPv6
 			continue
 		}
-		srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Linux takes 0.0.0.0 for this machine; not every system does.
+			if host, _, _ := net.SplitHostPort(r.Host); host != c.listens {
+				http.Error(w, "asked for "+host, http.StatusBadRequest)
+			}
+		})}
 		go srv.Serve(ln)
 		_, port, _ := net.SplitHostPort(ln.Addr().String())
 		t.Setenv("BUTACA_ADDR", net.JoinHostPort(c.addr, port))
