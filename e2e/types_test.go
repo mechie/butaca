@@ -99,7 +99,7 @@ func TestSplitWholeShowPass(t *testing.T) {
 	if n := s.count(`[role=alert]`); n != 1 {
 		t.Errorf("splitting into no seasons: %d alerts, want 1", n)
 	}
-	s.takeProblems() // its 422
+	s.wantRejected()
 	s.tap(split + ` input[name=season][value="` + first + `"]`)
 	s.tap(split + ` input[name=season][value="` + second + `"]`)
 	s.tapToLoad(split + ` button`)

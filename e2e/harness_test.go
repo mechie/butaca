@@ -507,7 +507,9 @@ func newSession(t *testing.T, a *app, c config, login string) *session {
 	if err != nil {
 		t.Fatalf("setting up the tab: %v", err)
 	}
-	s.watch()
+	if err := s.watch(); err != nil {
+		t.Fatalf("watching the tab: %v", err)
+	}
 	if !c.noJS {
 		s.watchJSCoverage()
 	}
@@ -537,28 +539,17 @@ func reportViolations(ctx context.Context, tg *chromedp.Target) error {
 	return err
 }
 
-// watch records what a healthy page never produces.
-func (s *session) watch() {
-	violations := chromedp.Events(s.ctx, runtime.BindingCalled)
-	go func() {
-		for ev, err := range violations {
-			if err != nil {
-				return
-			}
+// watch records what a healthy page never produces. It listens rather than
+// ranging over Events, which queue: what came before a command's answer is
+// recorded by the time the command returns (takeProblems).
+func (s *session) watch() error {
+	return chromedp.Listen(s.ctx, func(ev any) {
+		switch ev := ev.(type) {
+		case *runtime.EventBindingCalled:
 			if ev.Name == "cspViolation" {
 				s.problem("CSP violation: %s", ev.Payload)
 			}
-		}
-	}()
-	exceptions := chromedp.Events(s.ctx, runtime.ExceptionThrown)
-	console := chromedp.Events(s.ctx, runtime.ConsoleAPICalled)
-	logs := chromedp.Events(s.ctx, cdplog.EntryAdded)
-	responses := chromedp.Events(s.ctx, network.ResponseReceived)
-	go func() {
-		for ev, err := range exceptions {
-			if err != nil {
-				return
-			}
+		case *runtime.EventExceptionThrown:
 			d := ev.ExceptionDetails
 			msg := d.Text
 			if d.Exception != nil {
@@ -567,17 +558,10 @@ func (s *session) watch() {
 			// A page's crossfade (app.css) that Chrome drops because the
 			// service worker is still installing (a session's first pages)
 			// rejects a promise no page can catch; the page just appears.
-			if strings.Contains(msg, "ViewTransition opt-in disabled") {
-				continue
+			if !strings.Contains(msg, "ViewTransition opt-in disabled") {
+				s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
 			}
-			s.problem("exception: %s (%s:%d)", msg, d.URL, d.LineNumber)
-		}
-	}()
-	go func() {
-		for ev, err := range console {
-			if err != nil {
-				return
-			}
+		case *runtime.EventConsoleAPICalled:
 			if ev.Type == runtime.ConsoleAPICalledTypeError || ev.Type == runtime.ConsoleAPICalledTypeAssert {
 				var args []string
 				for _, a := range ev.Args {
@@ -585,30 +569,18 @@ func (s *session) watch() {
 				}
 				s.problem("console.%s: %s", ev.Type, strings.Join(args, " "))
 			}
-		}
-	}()
-	go func() {
-		for ev, err := range logs {
-			if err != nil {
-				return
-			}
+		case *cdplog.EventEntryAdded:
 			// CSP violations arrive here as errors from the "security"
 			// source; failed loads as errors from "network".
 			if e := ev.Entry; e.Level == cdplog.EntryLevelError {
 				s.problem("log (%s): %s %s", e.Source, e.Text, e.URL)
 			}
-		}
-	}()
-	go func() {
-		for ev, err := range responses {
-			if err != nil {
-				return
-			}
+		case *network.EventResponseReceived:
 			if ev.Response.Status >= 400 {
 				s.problem("HTTP %d for %s", ev.Response.Status, ev.Response.URL)
 			}
 		}
-	}()
+	})
 }
 
 func (s *session) problem(format string, args ...any) {
@@ -617,8 +589,12 @@ func (s *session) problem(format string, args ...any) {
 	s.problems = append(s.problems, fmt.Sprintf(format, args...))
 }
 
-// takeProblems returns and forgets what watch recorded.
+// takeProblems returns and forgets what watch recorded, first asking the
+// tab for something, so that what it had already sent is in.
 func (s *session) takeProblems() []string {
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+	defer cancel()
+	chromedp.Run(ctx, chromedp.Evaluate[int](`0`))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.problems

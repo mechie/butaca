@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -16,14 +17,27 @@ import (
 // passes counts the history entries on an item page.
 const passes = `article[id^=pass-]`
 
-// wantRejected takes the problems a rejected form leaves: its 422, as
-// the network and the console report it.
+// wantRejected takes the problems a rejected form leaves: its 422.
 func (s *session) wantRejected() {
 	s.t.Helper()
+	s.wantStatus(http.StatusUnprocessableEntity)
+}
+
+// wantStatus takes the problems an answer with an error status leaves, as
+// the network and the console report it, and fails on any other, or none.
+func (s *session) wantStatus(status int64) {
+	s.t.Helper()
+	answered := false
 	for _, p := range s.takeProblems() {
-		if !strings.Contains(p, "HTTP 422") && !strings.Contains(p, "status of 422") {
-			s.t.Errorf("besides the 422: %s", p)
+		switch {
+		case strings.Contains(p, fmt.Sprintf("HTTP %d", status)):
+			answered = true
+		case !strings.Contains(p, fmt.Sprintf("status of %d", status)):
+			s.t.Errorf("besides the %d: %s", status, p)
 		}
+	}
+	if !answered {
+		s.t.Errorf("no HTTP %d", status)
 	}
 }
 
