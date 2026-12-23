@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
 func TestRestore(t *testing.T) {
@@ -174,7 +176,7 @@ func TestRestoreUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	live.Close()
-	for _, name := range []string{"butaca.db-shm", "butaca.db-wal", "butaca.db"} {
+	for _, name := range []string{"butaca.db-journal", "butaca.db-shm", "butaca.db-wal", "butaca.db"} {
 		os.Remove(filepath.Join(filepath.Dir(path), name))
 		if err := os.Symlink(name, filepath.Join(filepath.Dir(path), name)); err != nil { // to itself
 			t.Fatal(err)
@@ -202,7 +204,7 @@ func TestRestoreLeavesOthersCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	live.Close()
-	other, err := copyBeside(snap, path)
+	other, err := copyBeside(t.Context(), snap, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +268,7 @@ func TestSwapLooksAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, live, `INSERT INTO t VALUES ('since')`) // in the -wal
-	tmp, err := copyBeside(snap, path)
+	tmp, err := copyBeside(t.Context(), snap, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,6 +331,105 @@ func TestPutBackPartly(t *testing.T) {
 	}
 	if there, err := exists(stuck); !there || err != nil {
 		t.Errorf("the file left aside: %v, %v", there, err)
+	}
+}
+
+// A crash can leave a journal that rolls back a change the database was in
+// the middle of. It must reach that database, and never the restored one.
+func TestRestoreOverHotJournal(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		live, path := migrated(t)
+		snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, live, `CREATE TABLE t(x)`)
+		mustExec(t, live, `INSERT INTO t VALUES ('kept')`)
+		live.Close()
+		d, err := driver.Open(dsn(path, "mode=rw&_pragma=journal_mode(delete)&_pragma=cache_size(5)"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		tx, err := d.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`UPDATE years SET year = year + 10000`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+			INSERT INTO t SELECT randomblob(2000) FROM n`); err != nil {
+			t.Fatal(err)
+		}
+		crashed := filepath.Join(t.TempDir(), "butaca.db")
+		for _, suffix := range []string{"", "-journal"} {
+			b, err := os.ReadFile(path + suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(crashed+suffix, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		aside, err := Restore(t.Context(), snap, crashed, force, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Verify(t.Context(), crashed); err != nil {
+			t.Errorf("force %v: the restored database: %v", force, err)
+		}
+		old, err := Open(t.Context(), filepath.Join(aside, "butaca.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer old.Close()
+		if n := scalar[int64](t, old, `SELECT count(*) FROM t`); n != 1 {
+			t.Errorf("force %v: the replaced database has %d rows, want 1", force, n)
+		}
+	}
+}
+
+// Going back to a database that was put aside takes what its -wal holds.
+func TestRestoreWithWAL(t *testing.T) {
+	live, path := migrated(t)
+	mustExec(t, live, `CREATE TABLE t(x)`)
+	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() == 0 {
+		t.Fatalf("nothing in the -wal: %v", err)
+	}
+	to := filepath.Join(t.TempDir(), "butaca.db")
+	if _, err := Restore(t.Context(), path, to, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := OpenReadOnly(t.Context(), to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	scalar[int64](t, restored, `SELECT count(*) FROM t`)
+}
+
+func TestRestoreThroughLink(t *testing.T) {
+	live, path := migrated(t)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "butaca.db")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(t.Context(), snap, link, false, time.Now()); !errors.Is(err, ErrInUse) {
+		t.Errorf("while in use: %v", err)
+	}
+	live.Close()
+	if _, err := Restore(t.Context(), snap, link, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if to, err := os.Readlink(link); err != nil || to != path {
+		t.Errorf("the link is now %q, %v", to, err)
 	}
 }
 

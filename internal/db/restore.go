@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,13 +19,19 @@ var ErrInUse = errors.New("the database is in use: stop the app first")
 // Restore replaces the database at dbPath with a copy of snapshot. The
 // snapshot is verified first, and the copy is ready before it takes the
 // database's place. Nothing is deleted: the current database and
-// its -wal/-shm files are moved into a replaced-<time> folder next to it,
+// its companions are moved into a replaced-<time> folder next to it,
 // whose path is returned; if the swap fails they are moved back. It refuses with ErrInUse while another
 // connection has the database open, and when it can't tell because the
 // database doesn't open; force skips that check. Remote MCP's sign-in
 // codes in the snapshot expire at once: one exchanged since would work
 // again.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
+	// SQLite keeps a database's companions beside the file, not a link to it.
+	if real, err := filepath.EvalSymlinks(dbPath); err == nil {
+		dbPath = real
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
 	if err := Verify(ctx, snapshot); err != nil {
 		return "", err
 	}
@@ -35,12 +40,13 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 			return "", err
 		}
 	}
-	tmp, err := copyBeside(snapshot, dbPath)
+	tmp, err := copyBeside(ctx, snapshot, dbPath)
 	if err != nil {
 		return "", err
 	}
 	drop := func() {
-		for _, p := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
+		os.Remove(tmp)
+		for _, p := range companions(tmp) {
 			os.Remove(p)
 		}
 	}
@@ -74,7 +80,7 @@ func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (s
 		}
 	}
 	var current []string
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+	for _, p := range append([]string{dbPath}, companions(dbPath)...) {
 		there, err := exists(p)
 		if err != nil {
 			return "", err
@@ -119,7 +125,7 @@ func putBack(aside string, moved []string, err error) (string, error) {
 }
 
 // alone is ErrInUse when another connection has the database at path open.
-// Its -wal and -shm files don't say: a crash leaves them, and so does
+// Its companions don't say: a crash leaves them, and so does
 // having read the database with the app stopped. Only a connection on its
 // own can turn WAL mode off, which also puts what they hold into the
 // database. It's turned on again, as without it the next to have the
@@ -130,15 +136,15 @@ func alone(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	wal, err := exists(path + "-wal")
-	if err != nil {
-		return err
+	left := false
+	for _, p := range companions(path) {
+		is, err := exists(p)
+		if err != nil {
+			return err
+		}
+		left = left || is
 	}
-	shm, err := exists(path + "-shm")
-	if err != nil {
-		return err
-	}
-	if !there || !wal && !shm {
+	if !there || !left {
 		return nil
 	}
 	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)&_pragma=locking_mode(exclusive)"))
@@ -158,6 +164,13 @@ func alone(ctx context.Context, path string) error {
 		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)
 	}
 	return nil
+}
+
+// companions are the files SQLite may keep beside the database at path. A
+// journal or -wal goes with the database it was written for: it would
+// corrupt another.
+func companions(path string) []string {
+	return []string{path + "-wal", path + "-shm", path + "-journal"}
 }
 
 // exists tells a missing file from one that can't be looked at.
@@ -201,10 +214,10 @@ func expireCodes(ctx context.Context, path string, now time.Time) error {
 	return err
 }
 
-// copyBeside copies src into a file of its own next to path, and returns
-// its name.
-func copyBeside(src, path string) (string, error) {
-	in, err := os.Open(src)
+// copyBeside copies the database at src, with what its -wal holds, into a
+// file of its own next to path, and returns its name.
+func copyBeside(ctx context.Context, src, path string) (string, error) {
+	in, err := driver.Open(dsn(src, "mode=ro"))
 	if err != nil {
 		return "", err
 	}
@@ -213,10 +226,12 @@ func copyBeside(src, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = io.Copy(out, in)
-	if err := errors.Join(err, out.Close()); err != nil {
+	if err = out.Close(); err == nil {
+		_, err = in.ExecContext(ctx, `VACUUM INTO ?`, out.Name())
+	}
+	if err != nil {
 		os.Remove(out.Name())
-		return "", err
+		return "", fmt.Errorf("copy %s: %w", src, err)
 	}
 	return out.Name(), nil
 }
