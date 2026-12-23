@@ -142,7 +142,8 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
   give it the folder (`chown 65532:65532 <backups dir>`) and run your
   backup tool as root.
 - Covers are mirrored into `covers/` in the backup folder after each
-  snapshot; a cover deleted from the app is deleted there too.
+  nightly snapshot; a cover deleted from the app is deleted there too.
+  New ones are also copied when the app starts.
 - Butaca keeps the newest snapshot of each of the last 14 days that have
   one and of each of the last 12 months, and deletes the others. It never
   touches files that aren't named like snapshots.
@@ -158,7 +159,7 @@ reliable. Snapshots go to a host folder for your backup tool to pick up:
    ```
 
    This verifies the snapshot, moves the current `butaca.db` (and any
-   `-wal`/`-shm` files) into `/data/replaced-<time>/`, copies the
+   `-wal`, `-shm` or `-journal` files) into `/data/replaced-<time>/`, copies the
    snapshot in, expires all remote MCP sign-in codes,
    and copies back any backed-up covers that are missing.
    It refuses while the app is running. If the current database is too

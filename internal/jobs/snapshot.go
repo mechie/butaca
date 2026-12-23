@@ -25,7 +25,8 @@ type Nightly struct {
 	Dir       string
 	Hour, Min int
 	Retention db.Retention
-	// CoversDir, if set, is mirrored into Dir/covers after each snapshot.
+	// CoversDir, if set, is mirrored into Dir/covers after each snapshot, and
+	// copied there at startup.
 	CoversDir string
 	Log       *slog.Logger
 	Now       func() time.Time // time.Now if nil

@@ -123,7 +123,10 @@ func putBack(aside string, moved []string, err error) (string, error) {
 		}
 		err = errors.Join(err, back)
 		for _, p := range moved[:i] {
-			err = errors.Join(err, os.Rename(p, filepath.Join(aside, filepath.Base(p))))
+			if again := os.Rename(p, filepath.Join(aside, filepath.Base(p))); again != nil {
+				err = errors.Join(err, again)
+				break // the rest stay with this one
+			}
 		}
 		return aside, err
 	}
