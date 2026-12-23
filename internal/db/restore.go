@@ -8,36 +8,59 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
-// ErrInUse means the database has -wal or -shm files next to it, so the app
-// is probably running (SQLite removes them when the last connection closes
-// cleanly).
-var ErrInUse = errors.New("database looks in use (it has -wal/-shm files): stop the app first, or force if it crashed")
+// ErrInUse means another connection has the database open: the app is
+// running.
+var ErrInUse = errors.New("the database is in use: stop the app first")
 
 // Restore replaces the database at dbPath with a copy of snapshot. The
-// snapshot is verified first. Nothing is deleted: the current database and
+// snapshot is verified first, and the copy is ready before it takes the
+// database's place. Nothing is deleted: the current database and
 // its -wal/-shm files are moved into a replaced-<time> folder next to it,
-// whose path is returned. Unless force is set, it refuses to run while
-// -wal/-shm files exist. Remote MCP's sign-in codes in the snapshot
-// expire at once: one exchanged since would work again.
+// whose path is returned. It refuses with ErrInUse while another
+// connection has the database open, and when it can't tell because the
+// database doesn't open; force skips that check. Remote MCP's sign-in
+// codes in the snapshot expire at once: one exchanged since would work
+// again.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
 	if err := Verify(ctx, snapshot); err != nil {
 		return "", err
 	}
 	companions := []string{dbPath, dbPath + "-wal", dbPath + "-shm"}
 	if !force {
-		for _, p := range companions[1:] {
-			if _, err := os.Stat(p); err == nil {
-				return "", ErrInUse
-			}
+		if err := alone(ctx, dbPath); err != nil {
+			return "", err
 		}
 	}
 
 	dir := filepath.Dir(dbPath)
 	tmp := dbPath + ".restore.tmp"
-	if err := copyFile(snapshot, tmp); err != nil {
-		os.Remove(tmp)
+	drop := func() {
+		for _, p := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
+			os.Remove(p)
+		}
+	}
+	err := copyFile(snapshot, tmp)
+	if err == nil {
+		err = expireCodes(ctx, tmp, now)
+	}
+	if err == nil {
+		err = Verify(ctx, tmp)
+	}
+	if err == nil {
+		// Reading a database in WAL mode leaves these behind, empty: closing
+		// it after the codes had put everything in the file itself.
+		for _, p := range []string{tmp + "-wal", tmp + "-shm"} {
+			os.Remove(p)
+		}
+		err = syncFile(tmp)
+	}
+	if err != nil {
+		drop()
 		return "", err
 	}
 
@@ -47,14 +70,14 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 			continue
 		}
 		if aside == "" {
-			aside = filepath.Join(dir, "replaced-"+now.Format(snapshotLayout))
+			aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
 			if err := os.Mkdir(aside, 0o700); err != nil {
-				os.Remove(tmp)
+				drop()
 				return "", err
 			}
 		}
 		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
-			os.Remove(tmp)
+			drop()
 			return aside, fmt.Errorf("move %s aside: %w", p, err)
 		}
 	}
@@ -62,10 +85,38 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 		return aside, err
 	}
 	_ = syncFile(dir)
-	if err := expireCodes(ctx, dbPath, now); err != nil {
-		return aside, err
+	return aside, nil
+}
+
+// alone is ErrInUse when another connection has the database at path open.
+// Its -wal and -shm files don't say: a crash leaves them, and so does
+// having read the database with the app stopped. Only a connection on its
+// own can turn WAL mode off, which also puts what they hold into the
+// database.
+func alone(ctx context.Context, path string) error {
+	var beside bool
+	for _, p := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(p); err == nil {
+			beside = true
+		}
 	}
-	return aside, Verify(ctx, dbPath)
+	if _, err := os.Stat(path); err != nil || !beside {
+		return nil
+	}
+	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)"))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	var mode string
+	err = d.QueryRowContext(ctx, `PRAGMA journal_mode = DELETE`).Scan(&mode)
+	if errors.Is(err, sqlite3.BUSY) {
+		return ErrInUse
+	}
+	if err != nil {
+		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)
+	}
+	return nil
 }
 
 // expireCodes ends the unredeemed remote MCP sign-in codes in the

@@ -2,10 +2,12 @@ package db
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -21,7 +23,7 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(dir, "butaca-20260314-033000.sqlite3"); path != want {
+	if want := filepath.Join(dir, "butaca-20260314-033000Z.sqlite3"); path != want {
 		t.Errorf("path %s, want %s", path, want)
 	}
 	entries, _ := os.ReadDir(dir)
@@ -50,7 +52,7 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(dir, "butaca-20260314-033001.sqlite3"); second != want {
+	if want := filepath.Join(dir, "butaca-20260314-033001Z.sqlite3"); second != want {
 		t.Errorf("second snapshot %s, want %s", second, want)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(after, before) {
@@ -58,6 +60,71 @@ func TestSnapshot(t *testing.T) {
 	}
 	if snaps, err := ListSnapshots(dir, time.UTC); err != nil || len(snaps) != 2 || snaps[0].Path != second {
 		t.Errorf("snapshots, newest first: %v %v", snaps, err)
+	}
+}
+
+// Two processes that take one in the same second (the app's own, and one
+// by hand) both get it, each with its own name.
+func TestSnapshotsAtOnce(t *testing.T) {
+	d, _ := migrated(t)
+	dir := t.TempDir()
+	now := time.Date(2026, 3, 14, 3, 30, 0, 0, time.UTC)
+	paths, errs := make([]string, 4), make([]error, 4)
+	var wg sync.WaitGroup
+	for i := range paths {
+		wg.Go(func() { paths[i], errs[i] = Snapshot(t.Context(), d, dir, now) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(paths)
+	for i, p := range paths {
+		if want := filepath.Join(dir, SnapshotName(now.Add(time.Duration(i)*time.Second))); p != want {
+			t.Errorf("snapshot %d is %s, want %s", i, p, want)
+		}
+		if err := Verify(t.Context(), p); err != nil {
+			t.Error(err)
+		}
+	}
+	if names := list(t, dir); len(names) != 4 {
+		t.Errorf("the folder holds %v", names)
+	}
+}
+
+// On the night the clocks go back, 2:50 comes before 2:10: the names keep
+// their order. Those of up to v0.5, in local time, are still read.
+func TestListSnapshotsAcrossTheRepeatedHour(t *testing.T) {
+	madrid, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	first := time.Date(2026, 10, 25, 0, 50, 0, 0, time.UTC).In(madrid)
+	second := first.Add(20 * time.Minute)
+	old := time.Date(2026, 10, 24, 3, 30, 0, 0, madrid)
+	for _, name := range []string{SnapshotName(first), SnapshotName(second), "butaca-20261024-033000.sqlite3"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snaps, err := ListSnapshots(dir, madrid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Time{second, first, old}
+	if len(snaps) != len(want) {
+		t.Fatalf("%d snapshots, want %d", len(snaps), len(want))
+	}
+	for i, s := range snaps {
+		if !s.Taken.Equal(want[i]) || s.Taken.Location() != madrid {
+			t.Errorf("snapshot %d taken %v, want %v", i, s.Taken, want[i])
+		}
+	}
+	// The day's newest is the one kept.
+	keep := Keep(snaps, Retention{Daily: 1})
+	if !keep[snaps[0].Path] || len(keep) != 1 {
+		t.Errorf("kept %v, want %s", keep, snaps[0].Path)
 	}
 }
 

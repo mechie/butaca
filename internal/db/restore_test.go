@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -29,16 +30,13 @@ func TestRestore(t *testing.T) {
 		t.Fatalf("restore over an open database: %v", err)
 	}
 	live.Close()
-	if _, err := os.Stat(path + "-wal"); err == nil {
-		t.Fatal("-wal still there after close; the in-use check would misfire")
-	}
 
 	now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 	aside, err := Restore(ctx, snap, path, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(filepath.Dir(path), "replaced-20261024-120000"); aside != want {
+	if want := filepath.Join(filepath.Dir(path), "replaced-20261024-120000Z"); aside != want {
 		t.Errorf("aside %s, want %s", aside, want)
 	}
 	old, err := OpenReadOnly(ctx, filepath.Join(aside, "butaca.db"))
@@ -65,6 +63,117 @@ func TestRestore(t *testing.T) {
 	if got := scalar[string](t, restored, `SELECT expires_at FROM oauth_codes`); got != Time(now) {
 		t.Errorf("restored code expires at %s, want %s", got, Time(now))
 	}
+}
+
+// The app stopped, having read the database (butaca sql, or the restore
+// before) leaves -wal and -shm files, which don't mean it's in use.
+func TestRestoreAfterReading(t *testing.T) {
+	ctx := t.Context()
+	live, path := migrated(t)
+	mustExec(t, live, `CREATE TABLE t(x)`)
+	snap, err := Snapshot(ctx, live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, live, `INSERT INTO t VALUES ('after')`)
+	live.Close()
+	ro, err := OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar[string](t, ro, `SELECT x FROM t`); got != "after" {
+		t.Fatalf("read %q", got)
+	}
+	// Reading counts as using it.
+	if _, err := Restore(ctx, snap, path, false, time.Now()); !errors.Is(err, ErrInUse) {
+		t.Fatalf("restore while it's read: %v", err)
+	}
+	ro.Close()
+	if _, err := os.Stat(path + "-shm"); err != nil {
+		t.Fatalf("reading left no files, so this tests nothing: %v", err)
+	}
+	now := time.Now()
+	for i := range 2 {
+		aside, err := Restore(ctx, snap, path, false, now.Add(time.Duration(i)*time.Second))
+		if err != nil {
+			t.Fatalf("restore %d: %v", i+1, err)
+		}
+		old, err := OpenReadOnly(ctx, filepath.Join(aside, "butaca.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := scalar[int64](t, old, `SELECT count(*) FROM t`), int64(1-i); got != want {
+			t.Errorf("restore %d put aside a database with %d rows, want %d", i+1, got, want)
+		}
+		old.Close()
+	}
+}
+
+// What can't be got ready never takes the database's place.
+func TestRestoreFailsBeforeSwapping(t *testing.T) {
+	ctx := t.Context()
+	stuck := snapshotOf(t,
+		`INSERT INTO users (id, display_name, auth_subject) VALUES (1, 'Alex', 'alex@example.com')`,
+		`INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('c1', 'Claude', '[]', '2026-10-24T11:00:00Z')`,
+		`INSERT INTO oauth_codes (hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, lifetime, expires_at)
+			VALUES ('h', 'c1', 1, 'https://example.com/cb', 'x', 'library:read', 'https://example.ts.net/mcp', '1y', '2026-10-24T12:00:30Z')`,
+		`CREATE TRIGGER keep_codes BEFORE UPDATE ON oauth_codes BEGIN SELECT RAISE(ABORT, 'codes kept'); END`)
+	live, path := migrated(t)
+	mustExec(t, live, `CREATE TABLE t(x)`)
+	mustExec(t, live, `INSERT INTO t VALUES ('current')`)
+	live.Close()
+	if aside, err := Restore(ctx, stuck, path, false, time.Now()); err == nil || aside != "" {
+		t.Fatalf("aside %q, err %v", aside, err)
+	}
+	if names := list(t, filepath.Dir(path)); !slices.Equal(names, []string{"butaca.db"}) {
+		t.Errorf("left behind %v", names)
+	}
+	d, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := scalar[string](t, d, `SELECT x FROM t`); got != "current" {
+		t.Errorf("the database has %q", got)
+	}
+}
+
+// A database too damaged to open can only be replaced with force.
+func TestRestoreOverDamage(t *testing.T) {
+	ctx := t.Context()
+	live, path := migrated(t)
+	snap, err := Snapshot(ctx, live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	for _, p := range []string{path, path + "-wal"} {
+		if err := os.WriteFile(p, []byte("not a database, whatever its name says"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Restore(ctx, snap, path, false, time.Now()); err == nil || errors.Is(err, ErrInUse) {
+		t.Fatalf("without force: %v", err)
+	}
+	if _, err := Restore(ctx, snap, path, true, time.Now()); err != nil {
+		t.Fatalf("with force: %v", err)
+	}
+	if names := list(t, filepath.Dir(path)); len(names) != 2 || names[0] != "butaca.db" {
+		t.Errorf("the folder holds %v, want the database and what it replaced", names)
+	}
+}
+
+func list(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 func TestRestoreRefusesBadSnapshot(t *testing.T) {
