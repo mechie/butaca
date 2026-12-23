@@ -224,6 +224,10 @@ func TestSite(t *testing.T) {
 	})()`)
 	waitFor(t, ctx, "the tag", hasTag)
 
+	if status := eval[int](t, ctx, `fetch("`+entry+`#seasons").then(r => r.status)`); status != 200 {
+		t.Errorf("an address with a fragment: HTTP %d", status)
+	}
+
 	// The toast travels in a cookie the worker keeps for the page.
 	open(t, ctx, base+entry)
 	run(t, ctx, "still on it", chromedp.WaitEvent(page.LoadEventFired, nil, chromedp.Evaluate[bool](`(() => {
