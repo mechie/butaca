@@ -125,6 +125,28 @@ func TestStaleForms(t *testing.T) {
 	c.want(col+"?edit=1", form("name", "Rainy Sundays", "kind", "custom", "notes", "For Sundays."))
 }
 
+// A name that reads as two people stays one while it's left alone.
+func TestFormsKeepCompanions(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "companions", "Sam"))
+	sam := regexp.MustCompile(`/people/` + idRE).FindString(c.get("/people"))
+	c.post(sam+"/edit", form("name", "Sam & Jo"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	pass := strings.TrimSuffix(finish, "/finish") + "/edit"
+
+	if w := c.req(http.MethodPost, finish, with(c.stale(finish), "finished", "")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("finishing on no date: %d", w.Code)
+	}
+	c.post(pass, with(c.stale(pass), "notes", "Good."))
+	c.post(finish, with(c.stale(finish), "finished", "2026-10-24"))
+	c.post(finish, form("finished", "2026-10-24", "score", "8"))
+	if got := c.stale(pass).Get("companions"); got != "Sam & Jo" {
+		t.Errorf("with %q", got)
+	}
+}
+
 func TestMerged(t *testing.T) {
 	t.Parallel()
 	fields := editFields{{"format", "format_new"}, {"genre"}, {"platform"}}
