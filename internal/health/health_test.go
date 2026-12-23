@@ -307,6 +307,13 @@ func TestCovers(t *testing.T) {
 	if err := run(ch, t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "copied.jpg") {
 		t.Errorf("a copy deleted since: %v", err)
 	}
+	save(backup, "copied.jpg", t0)
+	if err := os.Truncate(filepath.Join(backup, "copied.jpg"), 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ch, t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "copied.jpg") {
+		t.Errorf("a copy back, but cut short: %v", err)
+	}
 	// For an hour after the start, the startup snapshot may be copying.
 	restarted := Covers(dir, backup, 36*time.Hour, t0.Add(48*time.Hour))
 	if err := run(restarted, t0.Add(48*time.Hour+BackupGrace-time.Nanosecond)); err != nil {

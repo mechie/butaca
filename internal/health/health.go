@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -181,6 +182,7 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 		for _, c := range copies {
 			copied[c.Name()] = true
 		}
+		maps.DeleteFunc(whole, func(name string, _ bool) bool { return !copied[name] })
 		for _, e := range pictures {
 			if !jobs.Mirrored(e) {
 				continue
@@ -202,7 +204,7 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 				if err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
-				whole[e.Name()] = err == nil && c.Mode().IsRegular() && c.Size() == info.Size()
+				whole[e.Name()] = err == nil && c.Size() == info.Size()
 			}
 			if !copied[e.Name()] || !whole[e.Name()] {
 				return fmt.Errorf("%s, saved %s ago, isn't in %s", e.Name(), age.Round(time.Minute), backup)
