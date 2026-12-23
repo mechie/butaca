@@ -47,16 +47,16 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 	}
 
 	dir := filepath.Dir(dbPath)
-	tmp := dbPath + ".restore.tmp"
+	tmp, err := copyBeside(snapshot, dbPath)
+	if err != nil {
+		return "", err
+	}
 	drop := func() {
 		for _, p := range []string{tmp, tmp + "-wal", tmp + "-shm"} {
 			os.Remove(p)
 		}
 	}
-	err := copyFile(snapshot, tmp)
-	if err == nil {
-		err = expireCodes(ctx, tmp, now)
-	}
+	err = expireCodes(ctx, tmp, now)
 	if err == nil {
 		err = Verify(ctx, tmp)
 	}
@@ -170,23 +170,22 @@ func expireCodes(ctx context.Context, path string, now time.Time) error {
 	return err
 }
 
-func copyFile(src, dst string) error {
+// copyBeside copies src into a file of its own next to path, and returns
+// its name.
+func copyBeside(src, path string) (string, error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".restore-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
+	_, err = io.Copy(out, in)
+	if err := errors.Join(err, out.Close()); err != nil {
+		os.Remove(out.Name())
+		return "", err
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return out.Name(), nil
 }

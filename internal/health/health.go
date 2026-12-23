@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -167,16 +168,8 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 		if err != nil {
 			return err
 		}
-		copies, err := os.ReadDir(backup)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		have := make(map[string]bool, len(copies))
-		for _, e := range copies {
-			have[e.Name()] = true
-		}
 		for _, e := range pictures {
-			if have[e.Name()] || !jobs.Mirrored(e) {
+			if !jobs.Mirrored(e) {
 				continue
 			}
 			info, err := e.Info()
@@ -186,7 +179,16 @@ func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
 			if err != nil {
 				return err
 			}
-			if age := now.Sub(info.ModTime()); age > maxAge {
+			age := now.Sub(info.ModTime())
+			if age <= maxAge {
+				continue
+			}
+			// The same size is what MirrorCovers takes for a whole copy.
+			c, err := os.Stat(filepath.Join(backup, e.Name()))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err != nil || !c.Mode().IsRegular() || c.Size() != info.Size() {
 				return fmt.Errorf("%s, saved %s ago, isn't in %s", e.Name(), age.Round(time.Minute), backup)
 			}
 		}

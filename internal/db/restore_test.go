@@ -193,6 +193,26 @@ func TestRestoreUnreadable(t *testing.T) {
 	}
 }
 
+// A restore cleans up its own copy, not one another restore got ready.
+func TestRestoreLeavesOthersCopies(t *testing.T) {
+	live, path := migrated(t)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	other, err := copyBeside(snap, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(t.Context(), snap, path, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestDropWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "butaca.db")
 	write := func(body string) {

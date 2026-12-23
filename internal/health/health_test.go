@@ -286,6 +286,16 @@ func TestCovers(t *testing.T) {
 	if err := run(ch, t0.Add(36*time.Hour+time.Second)); err == nil || !strings.Contains(err.Error(), "new.jpg") {
 		t.Errorf("over 36h without a copy: %v", err)
 	}
+	save(backup, "new.jpg", t0)
+	if err := run(ch, t0.Add(37*time.Hour)); err != nil {
+		t.Errorf("copied: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(backup, "new.jpg"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ch, t0.Add(37*time.Hour)); err == nil || !strings.Contains(err.Error(), "new.jpg") {
+		t.Errorf("a copy cut short: %v", err)
+	}
 	// For an hour after the start, the startup snapshot may be copying.
 	restarted := Covers(dir, backup, 36*time.Hour, t0.Add(48*time.Hour))
 	if err := run(restarted, t0.Add(48*time.Hour+BackupGrace-time.Nanosecond)); err != nil {
