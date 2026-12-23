@@ -128,6 +128,32 @@ func TestListSnapshotsAcrossTheRepeatedHour(t *testing.T) {
 	}
 }
 
+// A name by the local clock, from before names were in UTC, sorts before a
+// snapshot taken since, even in the hour that comes twice.
+func TestListSnapshotsReadsLocalNamesEarliest(t *testing.T) {
+	for _, c := range []struct {
+		zone, name string
+		want       time.Time
+	}{
+		{"Europe/Madrid", "butaca-20261025-020500.sqlite3", time.Date(2026, 10, 25, 0, 5, 0, 0, time.UTC)},
+		{"Europe/Madrid", "butaca-20261025-030500.sqlite3", time.Date(2026, 10, 25, 2, 5, 0, 0, time.UTC)},
+		{"Australia/Lord_Howe", "butaca-20260405-014500.sqlite3", time.Date(2026, 4, 4, 14, 45, 0, 0, time.UTC)},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, c.name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		snaps, err := ListSnapshots(dir, loc)
+		if err != nil || len(snaps) != 1 || !snaps[0].Taken.Equal(c.want) {
+			t.Errorf("%s in %s: %v, %v, want %v", c.name, c.zone, snaps, err, c.want)
+		}
+	}
+}
+
 func TestSnapshotJournalMode(t *testing.T) {
 	db, _ := migrated(t)
 	path, err := Snapshot(t.Context(), db, t.TempDir(), time.Now())

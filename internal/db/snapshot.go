@@ -169,6 +169,7 @@ func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 		t, err := time.Parse(snapshotLayout, m[1])
 		if err != nil {
 			t, err = time.ParseInLocation(localLayout, m[1], loc)
+			t = earliest(t)
 		}
 		if err != nil {
 			continue
@@ -177,6 +178,18 @@ func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 	}
 	slices.SortFunc(out, func(a, b SnapshotFile) int { return b.Taken.Compare(a.Taken) })
 	return out, nil
+}
+
+// earliest is the first time a clock in t's zone showed what it shows at
+// t: when clocks go back, a snapshot named by them may be from either
+// time, and must not sort after one taken since.
+func earliest(t time.Time) time.Time {
+	for _, back := range []time.Duration{time.Hour, 30 * time.Minute} { // Lord Howe's is half an hour
+		if first := t.Add(-back); first.Format(localLayout) == t.Format(localLayout) {
+			return first
+		}
+	}
+	return t
 }
 
 // Retention says how many snapshots Prune keeps: the newest one of each of

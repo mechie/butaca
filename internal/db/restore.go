@@ -35,18 +35,6 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 			return "", err
 		}
 	}
-	var current []string
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		there, err := exists(p)
-		if err != nil {
-			return "", err
-		}
-		if there {
-			current = append(current, p)
-		}
-	}
-
-	dir := filepath.Dir(dbPath)
 	tmp, err := copyBeside(snapshot, dbPath)
 	if err != nil {
 		return "", err
@@ -66,22 +54,45 @@ func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.
 	if err == nil {
 		err = syncFile(tmp)
 	}
+	var aside string
+	if err == nil {
+		aside, err = swap(ctx, tmp, dbPath, force, now)
+	}
 	if err != nil {
 		drop()
-		return "", err
 	}
+	return aside, err
+}
 
-	var aside string
-	for _, p := range current {
-		if aside == "" {
-			aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
-			if err := os.Mkdir(aside, 0o700); err != nil {
-				drop()
-				return "", err
-			}
+// swap puts the database at tmp in the place of the one at dbPath, which
+// it moves aside as Restore says. It looks at what is there again: the app
+// may have started while tmp was made.
+func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (string, error) {
+	if !force {
+		if err := alone(ctx, dbPath); err != nil {
+			return "", err
 		}
+	}
+	var current []string
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		there, err := exists(p)
+		if err != nil {
+			return "", err
+		}
+		if there {
+			current = append(current, p)
+		}
+	}
+	dir := filepath.Dir(dbPath)
+	var aside string
+	if len(current) > 0 {
+		aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
+		if err := os.Mkdir(aside, 0o700); err != nil {
+			return "", err
+		}
+	}
+	for _, p := range current {
 		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
-			drop()
 			return aside, fmt.Errorf("move %s aside: %w", p, err)
 		}
 	}

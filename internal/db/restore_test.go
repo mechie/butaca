@@ -233,6 +233,39 @@ func TestRestoreOverLeftovers(t *testing.T) {
 	}
 }
 
+// The app can start while the copy is being made.
+func TestSwapLooksAgain(t *testing.T) {
+	live, path := migrated(t)
+	mustExec(t, live, `CREATE TABLE t(x)`)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, live, `INSERT INTO t VALUES ('since')`) // in the -wal
+	tmp, err := copyBeside(snap, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aside, err := swap(t.Context(), tmp, path, false, time.Now()); !errors.Is(err, ErrInUse) || aside != "" {
+		t.Fatalf("aside %q, err %v", aside, err)
+	}
+	aside, err := swap(t.Context(), tmp, path, true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, aside); !slices.Equal(got, []string{"butaca.db", "butaca.db-shm", "butaca.db-wal"}) {
+		t.Errorf("put aside %v", got)
+	}
+	restored, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	if n := scalar[int64](t, restored, `SELECT count(*) FROM t`); n != 0 {
+		t.Errorf("the restored database has %d rows of the one it replaced", n)
+	}
+}
+
 func TestDropWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "butaca.db")
 	write := func(body string) {
