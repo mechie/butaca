@@ -60,6 +60,7 @@ func (s *server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 const CACHE = "butaca-" + ` + strconv.Quote(assetVersion) + `;
 const SHELL = ["/static/app.css?v=" + ` + strconv.Quote(assetVersion) + `, "/static/icon-192.png", "/static/favicon.svg", "/offline"];
 const fresh = (url) => new Request(url, { cache: "reload" });
+let refreshed = Promise.resolve();
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map(fresh))).then(() => self.skipWaiting()));
@@ -78,7 +79,9 @@ self.addEventListener("fetch", (e) => {
     const page = fetch(req);
     e.respondWith(page.catch(() => caches.match("/offline")));
     if (new URL(req.url).pathname === "/settings") {
-      e.waitUntil(page.then(() => caches.open(CACHE)).then((c) => c.add(fresh("/offline"))).catch(() => {}));
+      // One at a time: an earlier answer never lands on a later one.
+      refreshed = refreshed.then(() => page).then(() => caches.open(CACHE)).then((c) => c.add(fresh("/offline"))).catch(() => {});
+      e.waitUntil(refreshed);
     }
     return;
   }
