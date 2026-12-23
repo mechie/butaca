@@ -138,6 +138,10 @@ func TestListSnapshotsReadsLocalNamesEarliest(t *testing.T) {
 		{"Europe/Madrid", "butaca-20261025-020500.sqlite3", time.Date(2026, 10, 25, 0, 5, 0, 0, time.UTC)},
 		{"Europe/Madrid", "butaca-20261025-030500.sqlite3", time.Date(2026, 10, 25, 2, 5, 0, 0, time.UTC)},
 		{"Australia/Lord_Howe", "butaca-20260405-014500.sqlite3", time.Date(2026, 4, 4, 14, 45, 0, 0, time.UTC)},
+		{"Europe/Madrid", "butaca-20261025-030000.sqlite3", time.Date(2026, 10, 25, 2, 0, 0, 0, time.UTC)},
+		{"Antarctica/Troll", "butaca-20261025-020500.sqlite3", time.Date(2026, 10, 25, 0, 5, 0, 0, time.UTC)},
+		{"Europe/Madrid", "butaca-20260329-030500.sqlite3", time.Date(2026, 3, 29, 1, 5, 0, 0, time.UTC)},
+		{"UTC", "butaca-20261025-020500.sqlite3", time.Date(2026, 10, 25, 2, 5, 0, 0, time.UTC)},
 	} {
 		loc, err := time.LoadLocation(c.zone)
 		if err != nil {

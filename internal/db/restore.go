@@ -136,7 +136,7 @@ func alone(ctx context.Context, path string) error {
 		return ErrInUse
 	}
 	if err == nil {
-		err = d.QueryRowContext(ctx, `PRAGMA journal_mode = WAL`).Scan(&mode)
+		err = d.QueryRowContext(context.WithoutCancel(ctx), `PRAGMA journal_mode = WAL`).Scan(&mode)
 	}
 	if err != nil {
 		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)

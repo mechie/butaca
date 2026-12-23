@@ -184,10 +184,15 @@ func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 // t: when clocks go back, a snapshot named by them may be from either
 // time, and must not sort after one taken since.
 func earliest(t time.Time) time.Time {
-	for _, back := range []time.Duration{time.Hour, 30 * time.Minute} { // Lord Howe's is half an hour
-		if first := t.Add(-back); first.Format(localLayout) == t.Format(localLayout) {
-			return first
-		}
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return t
+	}
+	_, before := start.Add(-time.Second).Zone()
+	_, after := t.Zone()
+	first := t.Add(time.Duration(after-before) * time.Second)
+	if first.Before(start) {
+		return first
 	}
 	return t
 }
