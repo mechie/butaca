@@ -59,7 +59,7 @@ var ca = map[string]string{
 	"action.clear":          "Esborra",
 	"action.delete":         "Elimina",
 	"action.copy":           "Copia",
-	"action.copy_failed":    "No s'ha pogut copiar. Està seleccionat per copiar-ho a mà.",
+	"action.copy_failed":    "No s'ha pogut copiar",
 	"action.done":           "Fet",
 	"action.edit":           "Edita",
 	"action.log":            "Apunta",
@@ -922,7 +922,7 @@ var ca = map[string]string{
 
 	"error.code":         "Error %d",
 	"error.server":       "Alguna cosa ha anat malament",
-	"error.form":         "Alguna cosa ha anat malament. El que has escrit encara hi és: torna-ho a provar.",
+	"error.form":         "Alguna cosa ha anat malament, torna-ho a provar",
 	"action.retry":       "Torna-ho a provar",
 	"notfound.title":     "No s'ha trobat",
 	"notfound.body":      "Aquí no hi ha res, o s'ha eliminat.",
