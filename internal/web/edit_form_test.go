@@ -1,0 +1,155 @@
+package web
+
+import (
+	"encoding/json"
+	"html"
+	"net/http"
+	"net/url"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+var wasRE = regexp.MustCompile(`name="was" value="([^"]*)"`)
+
+// stale opens the edit form at path, as a tab left open would hold it:
+// what saving it untouched sends.
+func (c *client) stale(path string) url.Values {
+	c.t.Helper()
+	m := wasRE.FindStringSubmatch(c.get(path))
+	if m == nil {
+		c.t.Fatalf("%s doesn't carry what it was filled with", path)
+	}
+	was := html.UnescapeString(m[1])
+	f := url.Values{}
+	if err := json.Unmarshal([]byte(was), &f); err != nil {
+		c.t.Fatal(err)
+	}
+	f.Set("was", was)
+	return f
+}
+
+func with(f url.Values, kv ...string) url.Values {
+	out := url.Values{}
+	for k, v := range f {
+		out[k] = v
+	}
+	for k, v := range form(kv...) {
+		out[k] = v
+	}
+	return out
+}
+
+// want checks what the edit form at path now shows, but for was.
+func (c *client) want(path string, want url.Values) {
+	c.t.Helper()
+	got := c.stale(path)
+	got.Del("was")
+	for k, v := range got {
+		if v[0] == "" {
+			got.Del(k)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		c.t.Errorf("%s shows\n%v, want\n%v", path, got, want)
+	}
+}
+
+func TestStaleForms(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "game", "title", "Dune Drift", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "started_y", "2026", "started_m", "10", "companions", "Sam",
+		"platform", "PC", "notes", "Slow start.\nThen not."))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	pass := strings.TrimSuffix(finish, "/finish") + "/edit"
+
+	c.post(pass, with(c.stale(pass), "ongoing", "1"))
+	old, sheet := c.stale(pass), c.stale(finish)
+	c.post(pass, with(old, "score", "8", "companions", "Sam, Jordan", "hours", "3.5", "started_d", "4"))
+	now := form("status", "in_progress", "ongoing", "1", "started_y", "2026", "started_m", "10", "started_d", "4", "score", "8",
+		"companions", "Jordan, Sam", "hours", "3.5", "platform", "PC", "notes", "Slow start.\nThen not.")
+	c.want(pass, now)
+
+	// Untouched, as a browser sends it, it changes nothing.
+	c.post(pass, with(old, "notes", "Slow start.\r\nThen not.", "companions", " Sam,"))
+	c.want(pass, now)
+
+	// What it changes is saved, and only that; clearing counts.
+	f := with(old, "progress", "Act 2", "platform", "")
+	f.Del("ongoing")
+	c.post(pass, f)
+	now.Set("progress", "Act 2")
+	now.Del("platform")
+	now.Del("ongoing")
+	c.want(pass, now)
+
+	// Refused for what changed elsewhere, it shows both and can be put right.
+	w := c.req(http.MethodPost, pass, with(old, "finished_y", "2026", "finished_m", "10", "finished_d", "3"))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("finishing before the new start: %d", w.Code)
+	}
+	contains(t, "refused form", w.Body.String(), `name="started_d" value="4"`, `name="finished_d" value="3"`, `name="hours" value="3.5"`)
+	again := url.Values{}
+	if err := json.Unmarshal([]byte(html.UnescapeString(wasRE.FindStringSubmatch(w.Body.String())[1])), &again); err != nil {
+		t.Fatal(err)
+	}
+	if again.Get("started_d") != "4" || again.Has("finished_d") {
+		t.Errorf("the refused form was filled with %v", again)
+	}
+
+	c.post(finish, with(sheet, "finished", "2026-10-24", "notes", "Good."))
+	now.Set("status", "done")
+	now.Set("notes", "Good.")
+	now["finished_y"], now["finished_m"], now["finished_d"] = []string{"2026"}, []string{"10"}, []string{"24"}
+	c.want(pass, now)
+
+	// An entry, a person and a collection.
+	e = c.post("/add", form("type", "movie", "title", "Northbound", "then", "none"))
+	old = c.stale(e + "/edit")
+	c.post(e+"/edit", with(old, "title", "Northbound II", "genre", "drama", "release_y", "2020"))
+	c.post(e+"/edit", with(old, "notes", "Twice."))
+	c.want(e+"/edit", form("title", "Northbound II", "type", "movie", "genre", "drama", "release_y", "2020", "notes", "Twice."))
+
+	p := c.post("/people", form("name", "Alex"))
+	old = c.stale(p + "?edit=1")
+	c.post(p+"/edit", with(old, "aliases", "Al, Lex"))
+	c.post(p+"/edit", with(old, "name", "Alexis"))
+	c.want(p+"?edit=1", form("name", "Alexis", "aliases", "Al, Lex"))
+
+	col := c.post("/collections", form("name", "Rainy days", "kind", "custom"))
+	old = c.stale(col + "?edit=1")
+	c.post(col+"/edit", with(old, "notes", "For Sundays."))
+	c.post(col+"/edit", with(old, "name", "Rainy Sundays"))
+	c.want(col+"?edit=1", form("name", "Rainy Sundays", "kind", "custom", "notes", "For Sundays."))
+}
+
+func TestMerged(t *testing.T) {
+	t.Parallel()
+	fields := editFields{{"format", "format_new"}, {"genre"}, {"platform"}}
+	now := form("format", "ebook", "platform", "PC")
+	now["genre"] = []string{"drama", "crime"}
+	const was = `{"format":["print"],"platform":["Switch"],"genre":["crime","drama"]}`
+	genres := []string{"drama", "crime"}
+	for name, tc := range map[string]struct{ sent, want url.Values }{
+		"without was, as sent":  {url.Values{"format": {"audio"}}, url.Values{"format": {"audio"}}},
+		"with a broken was":     {url.Values{"was": {"{"}, "platform": {"Switch"}}, url.Values{"platform": {"Switch"}}},
+		"with a null was":       {url.Values{"was": {"null"}, "platform": {"Switch"}}, url.Values{"platform": {"Switch"}}},
+		"left alone":            {url.Values{"was": {was}, "format": {"print"}, "format_new": {""}, "platform": {"Switch"}, "genre": genres}, now},
+		"not on the form":       {url.Values{"was": {was}, "genre": genres}, now},
+		"every box off":         {url.Values{"was": {was}}, form("format", "ebook", "platform", "PC")},
+		"another format, typed": {url.Values{"was": {was}, "format": {"print"}, "format_new": {"zine"}, "genre": genres}, with(now, "format", "print", "format_new", "zine")},
+		"cleared":               {url.Values{"was": {was}, "platform": {""}, "genre": genres}, with(now, "platform", "")},
+		"other fields as sent":  {url.Values{"was": {was}, "genre": genres, "back": {"/"}}, with(now, "back", "/")},
+	} {
+		got := fields.merged(tc.sent, now)
+		if is := got.Get("was"); is != filled(now).Get("was") {
+			t.Errorf("%s: was is %s", name, is)
+		}
+		got.Del("was")
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

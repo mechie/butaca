@@ -159,6 +159,10 @@ dict: Name, Label, Form, Page */}}
 </fieldset>
 {{end}}
 
+{{/* What an edit form was filled with, for saving only what changes
+(edit_form.go). The page. */}}
+{{define "was"}}{{with .Form.Get "was"}}<input type="hidden" name="was" value="{{.}}" autocomplete="off">{{end}}{{end}}
+
 {{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
     <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" title="{{t "error.date"}}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>

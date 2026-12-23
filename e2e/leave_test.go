@@ -275,3 +275,38 @@ func TestProviderMenu(t *testing.T) {
 	s.tap(`form[action="/add"] label:has(input[name=type][value=show])`)
 	s.wantText(label, "TMDB +1")
 }
+
+// Saving a form left open keeps what was changed elsewhere meanwhile.
+func TestStaleForm(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	s.tapToLoad(logDone)
+	s.setDate("main", "finished", "2025", "4", "")
+	s.typeIn(`main input[name=companions]`, "Alex\rSam\r")
+	s.tapToLoad(saveForm)
+
+	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
+	edit := s.path()
+	if status := step(s, "save another copy of the form", chromedp.Evaluate[float64](`(async () => {
+		const form = document.querySelector("main form"), sent = new URLSearchParams(new FormData(form));
+		sent.set("companions", "Alex, Jordan");
+		sent.set("finished_d", "9");
+		sent.set("score", "7");
+		return (await fetch(form.action, { method: "POST", body: sent })).status;
+	})()`, chromedp.EvalAwaitPromise)); status != 200 {
+		t.Fatalf("the other copy: %v", status)
+	}
+	s.typeIn(`main textarea[name=notes]`, "Better the second time.")
+	s.tapToLoad(saveForm)
+
+	s.open(edit)
+	if d := s.date("main", "finished"); d != [3]string{"2025", "4", "9"} {
+		t.Errorf("finished %v", d)
+	}
+	for name, want := range map[string]string{"companions": "Alex, Jordan", "score": "7", "notes": "Better the second time."} {
+		got := step(s, "read "+name, chromedp.Evaluate[string](`[...new FormData(document.querySelector("main form")).getAll("`+name+`")].filter(Boolean).join(", ")`))
+		if got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

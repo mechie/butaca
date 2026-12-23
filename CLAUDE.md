@@ -94,9 +94,10 @@ Use placeholders (`<host>`, `example.ts.net`) and invented data
   has nothing to decide rather than showing it. Links to other sites take
   `target="_blank" rel="noreferrer"` (the route sweep checks).
 - **Forms show what they change.** A form over existing data is filled
-  with it and saves what it shows; merges and overwrites say what they
-  will do and did (decision "Forms over existing data show it and save
-  what they show"). A refused form (422) shows its form page again with
+  with it (`filled`, the `was` template) and saves the fields changed in
+  it (`editFields.merged`); merges and overwrites say what they will do
+  and did (decision "Forms over existing data show it and save what they
+  show"). A refused form (422) shows its form page again with
   what was sent and the error by its field, a sheet's form through a page
   of its own (`entry_form`, `view_save`).
 - **Saved forms don't stay behind Back.** app.js sends POST forms; mark a

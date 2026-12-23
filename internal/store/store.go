@@ -111,6 +111,13 @@ func withTx(ctx context.Context, db *sql.DB, fn func(ctx context.Context, tx *sq
 	return inTx(ctx, db, func(tx *sql.Tx) error { return fn(context.WithValue(ctx, txKey{}, tx), tx) })
 }
 
+// Together runs fn in one transaction that every Store and Shared method
+// called with fn's context joins, so that what fn reads can't change
+// before it writes. An error from fn rolls everything back.
+func (s *Shared) Together(ctx context.Context, fn func(ctx context.Context) error) error {
+	return withTx(ctx, s.DB, func(ctx context.Context, _ *sql.Tx) error { return fn(ctx) })
+}
+
 func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
 		return fn(tx)

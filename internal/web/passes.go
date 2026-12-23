@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
@@ -318,6 +319,19 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	p.Form = filled(s.passValues(r, ps))
+	d.Pass = &ps
+	d.Back = queryBack(r, "")
+	key := store.PassInput{Started: ps.Started, Finished: ps.Finished}
+	if err := s.previousPass(r, d, ps.EntryID, ps.SeasonID, ps.ID, key.Key()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+}
+
+// passValues is ps as its edit form shows it.
+func (s *server) passValues(r *http.Request, ps store.Pass) url.Values {
 	f := url.Values{}
 	f.Set("status", ps.Status)
 	if ps.Ongoing {
@@ -333,26 +347,14 @@ func (s *server) passEditForm(w http.ResponseWriter, r *http.Request) {
 	dateForm(f, "finished", ps.Finished)
 	setRating(f, "score", ps.Rating())
 	if ps.Hours != 0 {
-		f.Set("hours", reqCtx(ctx).printer.Number(ps.Hours))
+		f.Set("hours", reqCtx(r.Context()).printer.Number(ps.Hours))
 	}
 	for k, v := range map[string]string{"notes": ps.Notes, "format": ps.Format, "platform": ps.Platform,
 		"completion": ps.Completion, "progress": ps.Progress, "venue": ps.Venue, "city": ps.City, "performers": ps.Performers} {
 		f.Set(k, v)
 	}
-	var names []string
-	for _, c := range ps.Companions {
-		names = append(names, c.Name)
-	}
-	f.Set("companions", strings.Join(names, ", "))
-	p.Form = f
-	d.Pass = &ps
-	d.Back = queryBack(r, "")
-	key := store.PassInput{Started: ps.Started, Finished: ps.Finished}
-	if err := s.previousPass(r, d, ps.EntryID, ps.SeasonID, ps.ID, key.Key()); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.renderPage(w, r, http.StatusOK, "pass_form", p)
+	f.Set("companions", strings.Join(ps.Input().Companions, ", "))
+	return f
 }
 
 func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
@@ -381,10 +383,19 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 	if b := r.PostFormValue("back"); localPath(b) {
 		d.Back = b
 	}
-	in, err := s.passInput(r.PostForm)
-	if err == nil {
-		err = s.store.UpdatePass(ctx, u, id, in)
-	}
+	var in store.PassInput
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		if ps, err = s.store.Pass(ctx, u, id); err != nil {
+			return err
+		}
+		now := s.passValues(r, ps)
+		p.Form = passFields.merged(r.PostForm, now)
+		if in, err = s.passInput(p.Form); err != nil {
+			return err
+		}
+		in.KeepCompanions = p.Form.Get("companions") == now.Get("companions")
+		return s.store.UpdatePass(ctx, u, id, in)
+	})
 	if err != nil {
 		if perr := s.previousPass(r, d, ps.EntryID, in.SeasonID, id, in.Key()); perr != nil {
 			s.fail(w, r, perr)
@@ -443,19 +454,22 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	f := url.Values{}
-	f.Set("finished", string(fuzzy.DayOf(s.today(r))))
-	if ps.Hours != 0 {
-		f.Set("hours", reqCtx(r.Context()).printer.Number(ps.Hours))
-	}
-	f.Set("completion", ps.Completion)
-	f.Set("format", ps.Format)
-	f.Set("notes", ps.Notes)
-	f.Set("with", strings.Join(ps.Input().Companions, ", "))
-	setRating(f, "score", ps.Rating())
-	p.Form = f
+	p.Form = filled(s.finishValues(r, ps))
+	p.Form.Set("finished", string(fuzzy.DayOf(s.today(r))))
 	p.Data.(*finishData).Rating = ps.Rating()
 	s.renderPage(w, r, http.StatusOK, "finish", p)
+}
+
+// finishValues is what the done sheet shows of ps.
+func (s *server) finishValues(r *http.Request, ps store.Pass) url.Values {
+	now := s.passValues(r, ps)
+	f := url.Values{"with": now["companions"]}
+	for _, k := range []string{"score", "completion", "format", "hours", "notes"} {
+		if now.Has(k) {
+			f[k] = now[k]
+		}
+	}
+	return f
 }
 
 // finishPage is the done sheet's page for the pass in the path, with its
@@ -495,7 +509,7 @@ func (s *server) finishPage(r *http.Request) (*page, store.Pass, error) {
 // finish saves the done sheet: the pass as it is, with what the sheet
 // shows as the sheet shows it, the way the pass's edit form saves. A
 // field the request leaves out (the sheet's Enter, a test's short form)
-// stays as it was.
+// stays as it was, like one its user left alone (merged).
 func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
 	p, ps, err := s.finishPage(r)
@@ -503,15 +517,35 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	f := r.PostForm
-	in := ps.Input()
-	in.Status, in.Ongoing, in.Finished = "done", false, fuzzy.MonthOf(s.today(r))
-	if f.Has("finished") {
-		in.Finished, err = fuzzy.Parse(f.Get("finished"))
-		if err != nil || in.Finished == "" {
-			err = &store.ValidationError{Field: "finished", Msg: "error.date"}
+	var in store.PassInput
+	var t toast
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		if ps, err = s.store.Pass(ctx, u, ps.ID); err != nil {
+			return err
 		}
+		now := s.finishValues(r, ps)
+		p.Form = finishFields.merged(r.PostForm, now)
+		if in, err = finishInput(p.Form, ps, s.today(r)); err != nil {
+			return err
+		}
+		in.KeepCompanions = !p.Form.Has("with") || p.Form.Get("with") == now.Get("with")
+		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, "toast.done", func() error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
+		return err
+	})
+	if err != nil {
+		p.Data.(*finishData).Rating = store.Rating{Score: in.Score, Declined: in.ScoreDeclined}
+		s.formError(w, r, err, "finish", p)
+		return
 	}
+	t.Summary = finishSummary(reqCtx(ctx).printer, ps, in)
+	s.setToast(w, t)
+	redirect(w, r, "/")
+}
+
+// finishInput is ps finished as the done sheet says.
+func finishInput(f url.Values, ps store.Pass, today time.Time) (store.PassInput, error) {
+	in := ps.Input()
+	in.Status, in.Ongoing, in.Finished = "done", false, fuzzy.MonthOf(today)
 	if f.Has("score") {
 		rating := formRating(f, "score")
 		in.Score, in.ScoreDeclined = rating.Score, rating.Declined
@@ -528,24 +562,16 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	if f.Has("format") || f.Has("format_new") {
 		in.Format = formFormat(f)
 	}
-	if err == nil && f.Has("hours") {
-		in.Hours, err = formHours(f, "hours")
-	}
-	if err == nil {
-		var t toast
-		t, err = s.undoToast(r, ps.EntryID, "toast.done", func() error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
-		if err == nil {
-			t.Summary = finishSummary(reqCtx(ctx).printer, ps, in)
-			s.setToast(w, t)
+	var err error
+	if f.Has("finished") {
+		if in.Finished, err = fuzzy.Parse(f.Get("finished")); err != nil || in.Finished == "" {
+			return in, &store.ValidationError{Field: "finished", Msg: "error.date"}
 		}
 	}
-	if err != nil {
-		p.Form = f
-		p.Data.(*finishData).Rating = store.Rating{Score: in.Score, Declined: in.ScoreDeclined}
-		s.formError(w, r, err, "finish", p)
-		return
+	if f.Has("hours") {
+		in.Hours, err = formHours(f, "hours")
 	}
-	redirect(w, r, "/")
+	return in, err
 }
 
 // finishSummary is what the done toast adds to the title: who it was

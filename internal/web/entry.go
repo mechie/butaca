@@ -290,6 +290,11 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: filled(entryValues(e)), Data: s.editData(r, e, e.Work.Genres)})
+}
+
+// entryValues is e as its edit form shows it.
+func entryValues(e store.Entry) url.Values {
 	f := url.Values{}
 	// A provider work's title is read-only (saving ignores it), so it
 	// shows in the viewer's language; a custom work has only its own.
@@ -303,7 +308,7 @@ func (s *server) entryEditForm(w http.ResponseWriter, r *http.Request) {
 	setRating(f, "score", store.Rating{Score: e.Score, Declined: e.ScoreDeclined})
 	dateForm(f, "release", e.Work.ReleaseDate)
 	f["genre"] = e.Work.Genres
-	s.renderPage(w, r, http.StatusOK, "entry_edit", &page{Title: "entry.edit", Form: f, Data: s.editData(r, e, e.Work.Genres)})
+	return f
 }
 
 func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
@@ -318,13 +323,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	f := r.PostForm
-	p := &page{Title: "entry.edit", Data: s.editData(r, e, f["genre"])}
-	release, err := formDate(f, "release")
-	if err != nil {
-		s.formError(w, r, err, "entry_edit", p)
-		return
-	}
+	p := &page{Title: "entry.edit", Data: s.editData(r, e, r.PostForm["genre"])}
 	var img imageChange
 	if e.Work.IsCustom && s.Covers != nil {
 		if img, err = imageForm(r); err != nil {
@@ -337,9 +336,22 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "entry_edit", p)
 		return
 	}
-	requeued, err := s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
-		Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
-		Notes: f.Get("notes"), Rating: formRating(f, "score"), Type: f.Get("type"), Genres: f["genre"],
+	var requeued *store.QueuedMatch
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		if e, err = s.store.Entry(ctx, u, id); err != nil {
+			return err
+		}
+		f := entryFields.merged(r.PostForm, entryValues(e))
+		p.Form, p.Data = f, s.editData(r, e, f["genre"])
+		release, err := formDate(f, "release")
+		if err != nil {
+			return err
+		}
+		requeued, err = s.store.UpdateEntry(ctx, u, id, store.EntryEdit{
+			Title: f.Get("title"), OriginalTitle: f.Get("original_title"), ReleaseDate: release,
+			Notes: f.Get("notes"), Rating: formRating(f, "score"), Type: f.Get("type"), Genres: f["genre"],
+		})
+		return err
 	})
 	if err != nil {
 		s.dropImage(cover)
