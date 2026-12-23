@@ -213,6 +213,26 @@ func TestRestoreLeavesOthersCopies(t *testing.T) {
 	}
 }
 
+// With the database gone, nothing can have it open.
+func TestRestoreOverLeftovers(t *testing.T) {
+	live, path := migrated(t)
+	snap, err := Snapshot(t.Context(), live, t.TempDir(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	live.Close()
+	if err := errors.Join(os.Remove(path), os.WriteFile(path+"-wal", []byte("left"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	aside, err := Restore(t.Context(), snap, path, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := list(t, aside); !slices.Equal(got, []string{"butaca.db-wal"}) {
+		t.Errorf("put aside %v", got)
+	}
+}
+
 func TestDropWAL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "butaca.db")
 	write := func(body string) {
