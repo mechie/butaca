@@ -98,7 +98,7 @@
         });
         dropped = dropped.then(function () {
           return fetch(li.dataset.move, {
-            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", headers: { "Butaca-Go": "1" },
+            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
           });
         }).then(function (r) {
           if (!r.ok) throw new Error(r.status);

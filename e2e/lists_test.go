@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,6 +183,21 @@ func TestBacklogDropBelowLoaded(t *testing.T) {
 	s.reloadUntil("the drop saved", "/backlog?n=13", func() bool {
 		now := s.attrs(backlogRows, "data-id")
 		return len(now) == 13 && now[8] == ids[9] && now[9] == ids[5]
+	})
+}
+
+// A drop is saved even if the page is left at once.
+func TestBacklogDropThenLeave(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") })
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.open("/people")
+	release()
+	s.reloadUntil("the drop saved", "/backlog", func() bool {
+		now := s.attrs(backlogRows, "data-id")
+		return now[0] == ids[2] && now[1] == ids[0]
 	})
 }
 

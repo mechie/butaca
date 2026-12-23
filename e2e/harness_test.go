@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -366,6 +367,9 @@ func (h *holds) wait(r *http.Request) {
 	match, done := h.match, h.done
 	h.mu.Unlock()
 	if match != nil && match(r) {
+		// Until its body is read, the browser cancelling it goes unnoticed.
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		select {
 		case <-done:
 		case <-r.Context().Done():
