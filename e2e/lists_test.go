@@ -202,6 +202,7 @@ func TestBacklogDropThenLeave(t *testing.T) {
 		return move
 	})
 	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the first drop sent", func(context.Context) bool { return sent.Load() == 1 })
 	s.dragRow(ids[5], ids[4], 0.25)
 	if n := sent.Load(); n != 1 {
 		t.Errorf("%d drops sent at once", n)
@@ -213,6 +214,12 @@ func TestBacklogDropThenLeave(t *testing.T) {
 		now := s.attrs(backlogRows, "data-id")
 		return now[0] == ids[2] && now[1] == ids[0] && now[4] == ids[5] && now[5] == ids[4]
 	})
+}
+
+// backlogNow is the backlog's rows, or none while the page reloads itself.
+func (s *session) backlogNow(ctx context.Context) []string {
+	ids, _ := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll('`+backlogRows+`')].map(e => e.dataset.id)`))
+	return ids
 }
 
 // Leaving called off, a drop that was sent for it and refused reloads the
@@ -227,8 +234,8 @@ func TestBacklogDropRefusedThenStay(t *testing.T) {
 	s.dragRow(ids[5], ids[4], 0.25)
 	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
 	release()
-	s.eventually("the list as saved", func(context.Context) bool {
-		now := s.attrs(backlogRows, "data-id")
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
 		return len(now) > 5 && now[0] == ids[2] && now[4] == ids[4] && now[5] == ids[5]
 	})
 	s.wantStatus(http.StatusNotFound)
@@ -242,27 +249,34 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	step(s, "count the drops saved", chromedp.Evaluate[any](`(() => {
 		const send = window.fetch;
 		window.saved = 0;
-		window.fetch = (...args) => send(...args).then(r => { window.saved++; return r; });
+		window.fetch = (...args) => send(...args).then(r => {
+			if (r.ok && String(args[0]).endsWith("/move")) window.saved++;
+			return r;
+		});
 	})()`))
-	hold := func(id string) (release func(), held *atomic.Bool) {
-		held = new(atomic.Bool)
+	hold := func(id string) (release func(), held *atomic.Int32) {
+		held = new(atomic.Int32)
 		return s.hold(func(r *http.Request) bool {
 			ok := r.URL.Path == "/entries/"+id+"/move"
 			if ok {
-				held.Store(true)
+				held.Add(1)
 			}
 			return ok
 		}), held
 	}
-	first, _ := hold(ids[2])
+	first, sent := hold(ids[2])
 	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the first drop sent", func(context.Context) bool { return sent.Load() == 1 })
 	second, held := hold(ids[5])
 	s.dragRow(ids[5], ids[4], 0.25)
 	step(s, "start leaving", chromedp.Evaluate[any](`window.dispatchEvent(new Event("beforeunload"))`))
-	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() })
+	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() == 1 })
 	s.dragRow(ids[5], ids[3], 0.25)
 	first()
 	s.settle() // time for the last drop to go too early
+	if n := held.Load(); n != 1 {
+		t.Error("the last drop didn't wait for the second")
+	}
 	second()
 	s.eventually("every drop saved", func(ctx context.Context) bool {
 		n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.saved`))
@@ -312,8 +326,8 @@ func TestBacklogDropRefusedThenSaved(t *testing.T) {
 	s.dragRow(ids[2], ids[0], 0.25)
 	s.dragRow(ids[5], ids[4], 0.25)
 	refuse()
-	s.eventually("the list as saved", func(context.Context) bool {
-		now := s.attrs(backlogRows, "data-id")
+	s.eventually("the list as saved", func(ctx context.Context) bool {
+		now := s.backlogNow(ctx)
 		return len(now) > 5 && now[2] == ids[2] && now[4] == ids[5] && now[5] == ids[4]
 	})
 	s.wantStatus(http.StatusNotFound)

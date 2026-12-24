@@ -388,7 +388,9 @@ func (s *session) hold(match func(*http.Request) bool) (release func()) {
 	release = func() {
 		once.Do(func() {
 			s.held.mu.Lock()
-			s.held.match = nil
+			if s.held.done == done { // not one that has replaced it
+				s.held.match = nil
+			}
 			s.held.mu.Unlock()
 			close(done)
 		})
