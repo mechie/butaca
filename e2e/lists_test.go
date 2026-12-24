@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -246,14 +247,25 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	s := start(t, seeded, batchOf10)
 	s.open("/backlog")
 	ids := s.attrs(backlogRows, "data-id")
-	step(s, "count the drops saved", chromedp.Evaluate[any](`(() => {
+	step(s, "count the drops sent and saved", chromedp.Evaluate[any](`(() => {
 		const send = window.fetch;
-		window.saved = 0;
-		window.fetch = (...args) => send(...args).then(r => {
-			if (r.ok && String(args[0]).endsWith("/move")) window.saved++;
-			return r;
-		});
+		window.sent = window.saved = 0;
+		window.fetch = (...args) => {
+			const move = String(args[0]).endsWith("/move");
+			if (move) window.sent++;
+			return send(...args).then(r => {
+				if (move && r.ok) window.saved++;
+				return r;
+			});
+		};
 	})()`))
+	saved := func(want int) {
+		t.Helper()
+		s.eventually(fmt.Sprintf("%d drops saved", want), func(ctx context.Context) bool {
+			n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.saved`))
+			return err == nil && n == want
+		})
+	}
 	hold := func(id string) (release func(), held *atomic.Int32) {
 		held = new(atomic.Int32)
 		return s.hold(func(r *http.Request) bool {
@@ -273,15 +285,13 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	s.eventually("the second drop sent", func(context.Context) bool { return held.Load() == 1 })
 	s.dragRow(ids[5], ids[3], 0.25)
 	first()
+	saved(1)
 	s.settle() // time for the last drop to go too early
-	if n := held.Load(); n != 1 {
-		t.Error("the last drop didn't wait for the second")
+	if n := step(s, "drops sent", chromedp.Evaluate[int](`window.sent`)); n != 2 {
+		t.Errorf("%d drops sent with the second still being saved, want 2", n)
 	}
 	second()
-	s.eventually("every drop saved", func(ctx context.Context) bool {
-		n, err := chromedp.Run(ctx, chromedp.Evaluate[int](`window.saved`))
-		return err == nil && n == 3
-	})
+	saved(3)
 	s.reloadUntil("the last drop saved last", "/backlog", func() bool {
 		now := s.attrs(backlogRows, "data-id")
 		return now[0] == ids[2] && now[3] == ids[5] && now[4] == ids[3]
