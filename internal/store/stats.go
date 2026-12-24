@@ -316,7 +316,7 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 		SELECT p.id, p.entry_id, w.type, `+shownTitle(ctx, "w")+` AS title, coalesce(s.title, '') AS season, p.status,
 			max(coalesce(p.started_year, 0), coalesce((SELECT max(a.year) FROM activity a
 				WHERE a.entry_id = p.entry_id AND a.deleted_at IS NULL AND (a.pass_id IS NULL OR a.pass_id = p.id)), 0)) AS last,
-			coalesce(p.service, '`+ServiceSteam+`') = '`+ServiceSteam+`', coalesce(p.started, ''), coalesce(p.still_on, '')
+			`+mayBeSteamsSQL+`, coalesce(p.started, ''), coalesce(p.still_on, '')
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ? AND (p.status = 'paused' OR (p.status = 'in_progress' AND p.ongoing = 0))
 		  AND NOT EXISTS (SELECT 1 FROM v_passes q
@@ -330,7 +330,7 @@ func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]Sta
 	var out []StalledPass
 	for _, x := range rows {
 		at := played[x.EntryID].In(now.Location())
-		if !x.steam || at.Unix() <= 0 {
+		if !x.steam || at.Unix() <= 0 || fuzzy.DayOf(at).Before(x.started) { // it says nothing of this playthrough
 			at = time.Time{}
 		}
 		untouched := x.LastYear > 0 && x.LastYear <= now.Year()-StalledYears && at.Year() <= now.Year()-StalledYears

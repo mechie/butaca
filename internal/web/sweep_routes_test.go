@@ -80,10 +80,10 @@ const (
 		AND w.is_custom = 1 AND w.cover_path IS NULL AND w.type NOT IN ('live_event', 'other')
 		AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.work_id = w.id AND m.status IN ('pending', 'review'))
 		AND NOT EXISTS (SELECT 1 FROM health_dismissals d WHERE d.entry_id = e.id AND d.deleted_at IS NULL) ORDER BY e.id LIMIT 1`
-	dismissed = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
-	// A finished playthrough with no hours or dates, and a long break.
+	dismissed    = `SELECT entry_id AS a FROM health_dismissals WHERE user_id = ?1 AND problem = 'covers' AND deleted_at IS NULL ORDER BY id LIMIT 1`
 	stillPlaying = `SELECT p.id FROM passes p JOIN library_entries e ON e.id = p.entry_id JOIN works w ON w.id = e.work_id
 		WHERE e.user_id = ?1 AND p.status = 'in_progress' AND p.deleted_at IS NULL AND w.external_ids ->> '$.steam' IS NOT NULL LIMIT 1`
+	// A finished playthrough with no hours or dates, and a long break.
 	brokenPlay  = `SELECT e.id FROM library_entries e JOIN works w ON w.id = e.work_id WHERE e.user_id = ?1 AND CAST(w.external_ids ->> '$.steam' AS INTEGER) = 3910017`
 	filledHours = `SELECT max(c.id) AS change FROM change_log c WHERE c.user_id = ?1 AND c.table_name = 'passes' AND c.op = 'update'`
 	anyPerson   = `SELECT id FROM people WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id LIMIT 1`

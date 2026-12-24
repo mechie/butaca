@@ -379,7 +379,7 @@ func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row
 	}
 	return queryList(ctx, s.q(ctx), scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN `+withPassStatus+` AND l.status = ? AND (? = '' OR l.type = ?)
-		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, ''), iif(p.status = 'in_progress' AND coalesce(p.service, '`+ServiceSteam+`') = '`+ServiceSteam+`',
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, ''), iif(p.status = 'in_progress' AND `+mayBeSteamsSQL+`,
 				coalesce(?7 ->> cast(l.entry_id AS TEXT), ''), '')) AS last FROM v_passes p WHERE p.entry_id = l.entry_id ORDER BY last DESC LIMIT 1) DESC, `+byTitle(ctx, "l")+`, l.entry_id`,
 		userID, userID, "in_progress", "in_progress", typ, typ, string(last))
 }

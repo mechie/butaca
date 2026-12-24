@@ -1,6 +1,7 @@
 package steamsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -14,7 +15,7 @@ import (
 
 // wishlist reads the user's Steam wishlist, if they want it read, and
 // asks what the games on it are and when they come out: IGDB first, and
-// Steam's store for those it doesn't have or has no date for.
+// Steam's store for those it lacks, or has no date or cover for.
 func (s *Syncer) wishlist(ctx context.Context, userID int64, steamID string, now time.Time) error {
 	on, err := s.Store.SteamWishlistOn(ctx, userID)
 	if err != nil || !on {
@@ -65,30 +66,40 @@ func (s *Syncer) wishDetails(ctx context.Context, apps []int64) (found map[int64
 	}
 	var rest []int64
 	for _, app := range apps {
-		if d := found[app]; d.Name == "" || d.Release == "" {
+		if d := found[app]; d.Name == "" || d.Release == "" || d.CoverURL == "" {
 			rest = append(rest, app)
 		}
 	}
-	for len(rest) > 0 {
-		n := min(len(rest), steam.MaxStoreApps)
-		items, err := s.Steam.StoreItems(ctx, rest[:n])
-		if err != nil {
-			return found, rest, err
+	items, err := s.storeItems(ctx, rest)
+	for _, it := range items {
+		d := found[it.AppID]
+		d.Name, d.CoverURL = cmp.Or(d.Name, it.Name), cmp.Or(d.CoverURL, it.Cover)
+		if d.Release == "" {
+			d.Release, d.Quarter, d.Unreleased = it.Release, it.Quarter, it.Coming && it.Release == ""
+			d.Out = !it.Coming && it.Release == ""
 		}
-		rest = rest[n:]
-		for _, it := range items {
-			d := found[it.AppID]
-			if d.Name == "" {
-				d.Name = it.Name
-			}
-			if d.Release == "" {
-				d.Release, d.Quarter, d.Unreleased = it.Release, it.Quarter, it.Coming && it.Release == ""
-				d.Out = !it.Coming && it.Release == ""
-			}
-			found[it.AppID] = d
-		}
+		found[it.AppID] = d
 	}
-	return found, nil, nil
+	if err != nil {
+		left = slices.DeleteFunc(rest, func(app int64) bool {
+			return found[app].Name != "" && (found[app].Release != "" || found[app].Unreleased || found[app].Out)
+		})
+	}
+	return found, left, err
+}
+
+// storeItems asks Steam's store about any number of games. With an error,
+// it returns what it had by then.
+func (s *Syncer) storeItems(ctx context.Context, apps []int64) ([]steam.StoreItem, error) {
+	var all []steam.StoreItem
+	for some := range slices.Chunk(apps, steam.MaxStoreApps) {
+		items, err := s.Steam.StoreItems(ctx, some)
+		if err != nil {
+			return all, err
+		}
+		all = append(all, items...)
+	}
+	return all, nil
 }
 
 func (s *Syncer) queueWishCovers(ctx context.Context, userID int64, steamID string) error {

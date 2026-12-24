@@ -1,7 +1,7 @@
 // Package steamsync keeps each user's Steam library in step: a job pulls
 // the owned games and lifetime playtime, asks IGDB which games the new
-// apps are (and their covers, which it then downloads), copies playtime
-// onto the passes of tracked games, and reads achievements
+// apps are (and their covers, or Steam's, which it then downloads), copies
+// playtime onto the passes of tracked games, and reads achievements
 // (achievements.go), past months' play (years.go) and the wishlist
 // (wishlist.go). It's queued every few hours for every user with a Steam ID;
 // Settings queues it on demand. See docs/decisions.md, "Steam import".
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -201,7 +202,7 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 
 // match asks IGDB about the apps it hasn't been asked about (or didn't
 // know a month ago), skipping the response cache: the answer may have
-// changed.
+// changed. Those it has no cover for take Steam's.
 func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, error) {
 	apps, err := s.Store.SteamToMatch(ctx, userID, now.Add(-recheck))
 	if err != nil || len(apps) == 0 {
@@ -214,6 +215,19 @@ func (s *Syncer) match(ctx context.Context, userID int64, now time.Time) (int, e
 	matches := make(map[int64]store.SteamMatch, len(found))
 	for app, g := range found {
 		matches[app] = store.SteamMatch{Game: g.ID, CoverURL: g.CoverURL}
+	}
+	bare := slices.DeleteFunc(slices.Clone(apps), func(app int64) bool { return matches[app].CoverURL != "" })
+	items, err := s.storeItems(ctx, bare)
+	if err != nil {
+		s.Log.Warn("steam sync: covers from Steam's store failed", "user", userID, "err", err)
+	}
+	for _, app := range bare {
+		m := matches[app]
+		m.CoverUnknown = err != nil
+		if i := slices.IndexFunc(items, func(it steam.StoreItem) bool { return it.AppID == app }); i >= 0 {
+			m.CoverURL, m.CoverUnknown = items[i].Cover, false
+		}
+		matches[app] = m
 	}
 	return len(found), s.Store.SetSteamMatches(ctx, userID, apps, matches, now)
 }

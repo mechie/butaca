@@ -14,7 +14,7 @@ func TestStillPlaying(t *testing.T) {
 	c.post("/settings/steam", form("steam_id", "76561190000000001"))
 	runJobs(t, r)
 	page, _, _ := strings.Cut(c.post("/inbox/steam/20/track", form("then", "start")), "/start")
-	c.post(page+"/start", form( "service", "steam", "platform", "PC"))
+	c.post(page+"/start", form("service", "steam", "platform", "PC"))
 	const note = `data-hook="still-playing"`
 	lacks(t, "played this week", c.get(page), note)
 	if _, err := d.ExecContext(t.Context(), `UPDATE steam_games SET last_played = '2026-08-03T21:00:00Z';

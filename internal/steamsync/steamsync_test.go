@@ -258,3 +258,44 @@ func TestSyncFailures(t *testing.T) {
 		t.Errorf("status after recovering %+v", st)
 	}
 }
+
+// Covers IGDB lacks come from Steam's store, asked again until it answers.
+func TestCoversFromSteam(t *testing.T) {
+	t.Parallel()
+	s, fs, fi, r, u := setup(t)
+	ctx := t.Context()
+	fi.known[10] = igdb.SteamGame{ID: 7010}
+	fs.items = []steam.StoreItem{{AppID: 10, Cover: imageBase + "good.jpg"}, {AppID: 20, Cover: imageBase + "good.jpg"}}
+	fs.itemsErr = errors.New("down")
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	sync := func() []store.SteamCover {
+		t.Helper()
+		if err := s.SyncNow(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		if ran, err := r.RunOne(ctx); err != nil || !ran {
+			t.Fatal(ran, err)
+		}
+		todo, err := s.Store.SteamCoversToFetch(ctx, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return todo
+	}
+	if todo := sync(); len(todo) != 0 {
+		t.Errorf("covers with the store down: %v", todo)
+	}
+	if g, err := s.Store.SteamGame(ctx, u, 10); err != nil || g.IGDBID != 7010 {
+		t.Errorf("game with the store down: %+v, %v", g, err)
+	}
+	fs.itemsErr = nil
+	if todo := sync(); !slices.Equal(todo, []store.SteamCover{{AppID: 10, URL: imageBase + "good.jpg"}, {AppID: 20, URL: imageBase + "good.jpg"}}) {
+		t.Errorf("covers %v", todo)
+	}
+	sync()
+	if len(fs.itemsAsked) != 2 || !slices.Equal(fs.itemsAsked[1], []int64{10, 20}) {
+		t.Errorf("store asked about %v", fs.itemsAsked)
+	}
+}

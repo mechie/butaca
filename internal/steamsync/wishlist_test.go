@@ -69,7 +69,8 @@ func TestWishlistSync(t *testing.T) {
 	fi.known[102] = igdb.SteamGame{ID: 7102, Name: "Moth Hotel", Release: "2027", Quarter: 2}
 	fi.known[103] = igdb.SteamGame{ID: 7103, Name: "Glass Orchard"}
 	fs.items = []steam.StoreItem{
-		{AppID: 103, Name: "Glass Orchard (Steam)", Coming: true},
+		{AppID: 101, Cover: imageBase + "other.jpg"},
+		{AppID: 103, Name: "Glass Orchard (Steam)", Coming: true, Cover: imageBase + "good.jpg"},
 		{AppID: 104, Name: "Tin Whistle", Release: "2027-01-15", Coming: true},
 	}
 
@@ -87,13 +88,14 @@ func TestWishlistSync(t *testing.T) {
 	if got := wishNames(l.Coming); !slices.Equal(got, []string{"Tin Whistle", "Moth Hotel", "Glass Orchard"}) || l.Coming[1].Quarter != 2 {
 		t.Errorf("coming %v", l.Coming)
 	}
-	// Steam's store is asked only about what IGDB can't say.
-	if len(fs.itemsAsked) != 1 || !slices.Equal(fs.itemsAsked[0], []int64{103, 104}) {
+	// Steam's store is asked only about what IGDB can't say, after the
+	// owned game with no cover.
+	if len(fs.itemsAsked) != 2 || !slices.Equal(fs.itemsAsked[1], []int64{102, 103, 104}) {
 		t.Errorf("store asked about %v", fs.itemsAsked)
 	}
 	todo, err := s.Store.SteamWishCoversToFetch(ctx, u, "76561190000000001")
 	fatal(err)
-	if len(todo) != 1 || todo[0].AppID != 101 {
+	if !slices.Equal(todo, []store.SteamCover{{AppID: 101, URL: imageBase + "good.jpg"}, {AppID: 103, URL: imageBase + "good.jpg"}}) {
 		t.Errorf("covers to fetch %v", todo)
 	}
 
@@ -101,7 +103,7 @@ func TestWishlistSync(t *testing.T) {
 	asked := len(fi.asked)
 	now = now.Add(Every)
 	sync()
-	if len(fi.asked) != asked || len(fs.itemsAsked) != 1 || fs.wishCalls != 2 {
+	if len(fi.asked) != asked || len(fs.itemsAsked) != 2 || fs.wishCalls != 2 {
 		t.Errorf("asked again: IGDB %d times, the store %d, the wishlist %d", len(fi.asked)-asked, len(fs.itemsAsked), fs.wishCalls)
 	}
 
@@ -109,7 +111,7 @@ func TestWishlistSync(t *testing.T) {
 	// a game, a failure and an empty wishlist all leave what's known.
 	now = now.Add(24 * time.Hour)
 	fi.known[102] = igdb.SteamGame{ID: 7102, Name: "Moth Hotel", Release: "2028"}
-	fs.items = fs.items[:1]
+	fs.items = fs.items[:2]
 	sync()
 	if last := fi.asked[len(fi.asked)-1]; !slices.Equal(last, []int64{102, 103, 104}) {
 		t.Errorf("asked again about %v", last)
@@ -179,7 +181,7 @@ func TestWishlistSync(t *testing.T) {
 
 	runAll(t, r)
 	for _, g := range list().Offered {
-		if (g.Cover != "") != (g.AppID == 101) {
+		if (g.Cover != "") != (g.AppID == 101 || g.AppID == 103) {
 			t.Errorf("%s has the cover %q", g.Name, g.Cover)
 		}
 	}

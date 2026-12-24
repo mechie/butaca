@@ -56,6 +56,7 @@ client only builds URLs from `cover_i`.
 | --- | --- | --- | --- |
 | image.tmdb.org | none | `public, max-age=31919000` | **yes**: `Accept: image/webp` gives WebP (19 KB instead of 34 KB) |
 | images.igdb.com | none | `public, max-age=31536000, immutable` | no |
+| shared.akamai.steamstatic.com | none | `public, max-age=315318144` | no |
 | s4.anilist.co | none | `max-age=2678400` | no |
 | covers.openlibrary.org | most covers 302 to `ia*.us.archive.org` (`view_archive.php`), some through `archive.org/download/…` first | `public`, `Expires` a century out | no |
 | assets.hardcover.app | none | `max-age=14400` | no |

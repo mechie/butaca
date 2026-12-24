@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/i18n"
+	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
 
@@ -84,7 +86,7 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 	backlog := then == afterBacklog
 	entryID := g.EntryID
 	if entryID == 0 {
-		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog}); !ok {
+		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, g.CoverURL, store.NewEntry{Title: g.Name, ReleaseDate: g.Release, Backlog: backlog}); !ok {
 			return
 		}
 	}
@@ -109,7 +111,7 @@ func (s *server) wishTrack(w http.ResponseWriter, r *http.Request) {
 // addSteamGame adds a Steam app to the library: the IGDB game when there
 // is one, else a custom game like own that remembers the app. Not ok, it
 // has answered the request.
-func (s *server) addSteamGame(w http.ResponseWriter, r *http.Request, app, igdbID int64, own store.NewEntry) (entryID int64, ok bool) {
+func (s *server) addSteamGame(w http.ResponseWriter, r *http.Request, app, igdbID int64, cover string, own store.NewEntry) (entryID int64, ok bool) {
 	ctx, u := r.Context(), userID(r)
 	appID := strconv.FormatInt(app, 10)
 	src := s.source("igdb")
@@ -118,8 +120,15 @@ func (s *server) addSteamGame(w http.ResponseWriter, r *http.Request, app, igdbI
 		entryID, err := s.store.AddEntry(ctx, u, own)
 		if err != nil {
 			s.fail(w, r, err)
+			return 0, false
 		}
-		return entryID, err == nil
+		e, err := s.store.Entry(ctx, u, entryID)
+		if err != nil {
+			s.fail(w, r, err)
+			return 0, false
+		}
+		s.fetchCovers(ctx, store.Added{WorkID: e.Work.ID}, &provider.Work{Source: "steam", CoverURL: cover})
+		return entryID, true
 	}
 	fctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
@@ -138,6 +147,7 @@ func (s *server) addSteamGame(w http.ResponseWriter, r *http.Request, app, igdbI
 		return 0, false
 	}
 	if !added.Existed {
+		work.CoverURL = cmp.Or(work.CoverURL, cover)
 		s.fetchCovers(ctx, added, work)
 	}
 	return added.EntryID, true

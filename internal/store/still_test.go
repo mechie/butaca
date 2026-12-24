@@ -24,15 +24,18 @@ func TestStillPlaying(t *testing.T) {
 		note    bool
 		stalled bool
 	}{
-		"two months":           {in(nothing), "2035-05-02", true, true},
-		"not yet":              {in(nothing), "2035-05-01", false, false},
-		"no service":           {in(func(p *PassInput) { p.Service = "" }), "2035-05-02", true, true},
-		"on GOG":               {in(func(p *PassInput) { p.Service = "gog" }), "2035-05-02", false, false},
-		"started since":        {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-05-02", false, false},
-		"ongoing":              {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
-		"paused":               {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
-		"paused years ago":     {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
-		"started years before": {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
+		"two months":              {in(nothing), "2035-05-02", true, true},
+		"not yet":                 {in(nothing), "2035-05-01", false, false},
+		"no service":              {in(func(p *PassInput) { p.Service = "" }), "2035-05-02", true, true},
+		"on GOG":                  {in(func(p *PassInput) { p.Service = "gog" }), "2035-05-02", false, false},
+		"on a Switch":             {in(func(p *PassInput) { p.Service, p.Platform = "", "Switch" }), "2035-05-02", false, false},
+		"on a Steam Deck":         {in(func(p *PassInput) { p.Service, p.Platform = "", "Steam Deck" }), "2035-05-02", true, true},
+		"started since, long ago": {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-06-02", false, false},
+		"started since":           {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-05-02", false, false},
+		"ongoing":                 {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
+		"paused":                  {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
+		"paused years ago":        {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
+		"started years before":    {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
 	} {
 		c := newPlayClock(t, 6000)
 		id := c.log(tc.pass)
@@ -86,24 +89,25 @@ func execRows(c *playClock, q string, args ...any) (int64, error) {
 func TestInProgressByLastPlayed(t *testing.T) {
 	t.Parallel()
 	c := newPlayClock(t, 6000)
-	add := func(title, app, service string, started fuzzy.Date) {
+	add := func(title, app, service, platform string, started fuzzy.Date) {
 		t.Helper()
 		id := must[int64](t)(c.s.AddEntry(c.ctx, c.u, NewEntry{Type: "game", Title: title, ExternalIDs: map[string]any{"steam": app}}))
-		must[int64](t)(c.s.AddPass(c.ctx, c.u, id, PassInput{Status: "in_progress", Service: service, Started: started, Hours: 1}))
+		must[int64](t)(c.s.AddPass(c.ctx, c.u, id, PassInput{Status: "in_progress", Service: service, Platform: platform, Started: started, Hours: 1}))
 	}
-	add("Old, played yesterday", "2", ServiceSteam, "2030")
-	add("Started in May", "3", "", "2035-05-01")
-	add("Dropped by itself", "4", ServiceSteam, "2035-02")
-	add("On GOG", "5", "gog", "2034")
+	add("Old, played yesterday", "2", ServiceSteam, "", "2030")
+	add("Started in May", "3", "", "", "2035-05-01")
+	add("Dropped by itself", "4", ServiceSteam, "", "2035-02")
+	add("On GOG", "5", "gog", "", "2034")
+	add("On a Switch", "6", "", "Switch", "2033")
 	owned := func(app int64, last string) SteamOwned {
 		return SteamOwned{AppID: app, Name: "Game", Minutes: 60, LastPlayed: parseTS(last + "T12:00:00Z")}
 	}
-	check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{owned(2, "2035-06-01"), owned(4, "2035-02-03"), owned(5, "2035-06-02")}, c.now.Add(time.Hour)))
+	check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{owned(2, "2035-06-01"), owned(4, "2035-02-03"), owned(5, "2035-06-02"), owned(6, "2035-06-03")}, c.now.Add(time.Hour)))
 	var got []string
 	for _, r := range must[[]Row](t)(c.s.InProgress(c.ctx, c.u, "")) {
 		got = append(got, r.Title)
 	}
-	if want := []string{"Old, played yesterday", "Started in May", "Dropped by itself", "On GOG"}; !slices.Equal(got, want) {
+	if want := []string{"Old, played yesterday", "Started in May", "Dropped by itself", "On GOG", "On a Switch"}; !slices.Equal(got, want) {
 		t.Errorf("in progress: %q", got)
 	}
 }

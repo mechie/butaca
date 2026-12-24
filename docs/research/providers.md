@@ -41,7 +41,7 @@ What isn't in the code:
   visitor. Both, and the cover hosts behind every redirect, allow
   cross-origin requests (checked 2026-12-10).
 - **Covers are a separate budget** per image host (image.tmdb.org,
-  images.igdb.com, assets.hardcover.app, covers.openlibrary.org,
+  images.igdb.com, shared.akamai.steamstatic.com, assets.hardcover.app, covers.openlibrary.org,
   s4.anilist.co, comicvine.gamespot.com, cf.geekdo-images.com):
   2 req/s each, downloaded once, stored on disk. What each one serves
   (formats, sizes, placeholders for missing covers): `covers.md`.
@@ -432,15 +432,20 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
     it and `X-eresult: 15`; an empty one can't be told from it, so an answer
     without items saves nothing. One call per user per sync, only for users who turned it on.
   - `IStoreBrowseService/GetItems/v1/?input_json=…` (`ids`, `context` with
-    `language` and `country_code`, `data_request.include_release`):
-    `store_items[]` with `appid`, `name` and `release`:
+    `language` and `country_code`, `data_request.include_release` and
+    `include_assets`): `store_items[]` with `appid`, `name`, `assets` and `release`:
     `steam_release_date`, `is_coming_soon` and `coming_soon_display`
     (`date_full`, `date_quarter`, `text_tba`, …; `date_month` and
     `date_year` are read too, but weren't seen in an answer).
     The date is always a moment, whatever is known, so only
     `coming_soon_display` says how much of it to show; Butaca takes any other value as no date. Butaca skips an app that comes
     without a name. Butaca asks about 100 at a time (its
-    own limit: Steam's isn't known), and only about games IGDB doesn't have or has no date for.
+    own limit: Steam's isn't known), and only about games IGDB doesn't have or has no date or cover for, owned ones too.
+    `assets.asset_url_format` (`steam/apps/<appid>/${FILENAME}?t=…`) takes a
+    file name from `assets`, under
+    `https://shared.akamai.steamstatic.com/store_item_assets/`; the library
+    cover is `library_capsule_2x`, 600 by 900. An app without a store page
+    comes back with `success: 15` and none.
   - Details are asked for daily until a week after a game is out, and
     monthly while something is missing; IGDB takes 500 a request.
 - Privacy: games come back only if the profile's game details are visible
