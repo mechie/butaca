@@ -61,7 +61,7 @@ type Feed struct {
 // added as feeds (antennapod_local:...) aren't.
 func (f Feed) Web() bool {
 	u, err := url.Parse(f.URL)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != ""
 }
 
 // Read reads the feeds of an AntennaPod backup, never writing to it.

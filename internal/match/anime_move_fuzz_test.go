@@ -125,6 +125,8 @@ func FuzzMoveAnime(f *testing.F) {
 				}
 			}
 		}
+		// The live works and entries Alex and Robin end with: one work.
+		wantWorks, wantEntries := 1, 2
 		if i := int(seed&0x1f) - 1; !show && i >= 0 && i < n && i < len(formats) && formats[i]%4 == 1 && formats[0]&0x80 != 0 {
 			// Robin has the AniList film the move lands on already, and
 			// notes on both that only fit apart: Alex's move can't be
@@ -137,6 +139,11 @@ func FuzzMoveAnime(f *testing.F) {
 			if _, err := s.store.DB.ExecContext(ctx, `UPDATE library_entries SET notes = printf('%.*c', 6000, char(97 + id % 3))
 				WHERE user_id = ?`, s.robin); err != nil {
 				t.Fatal(err)
+			}
+			if en, ro, _ := strings.Cut(names[i], "/"); strings.TrimSpace(en) == "" && strings.TrimSpace(ro) == "" {
+				// AniList sends it untitled, so the move doesn't land on
+				// it, and Robin's entry there stays one of its own.
+				wantWorks, wantEntries = 2, 3
 			}
 		}
 		before := map[int64][]string{s.user: livePasses(t, s.store, s.user), s.robin: livePasses(t, s.store, s.robin), carol: livePasses(t, s.store, carol)}
@@ -208,12 +215,13 @@ func FuzzMoveAnime(f *testing.F) {
 				}
 			}
 		}
-		// Both users are on one live work, each with one entry, and every
-		// pass on a season is on a live season of it.
+		// Both users are on one live work, each with one entry (and Robin
+		// on the AniList film the move couldn't land on), and every pass on
+		// a season is on a live season of it.
 		var works, libEntries, off int
 		if err := s.store.DB.QueryRowContext(ctx, `SELECT count(DISTINCT e.work_id), count(*) FROM library_entries e
 			JOIN works w ON w.id = e.work_id AND w.deleted_at IS NULL
-			WHERE e.deleted_at IS NULL AND e.merged_into IS NULL AND e.user_id IN (?, ?)`, s.user, s.robin).Scan(&works, &libEntries); err != nil || works != 1 || libEntries != 2 {
+			WHERE e.deleted_at IS NULL AND e.merged_into IS NULL AND e.user_id IN (?, ?)`, s.user, s.robin).Scan(&works, &libEntries); err != nil || works != wantWorks || libEntries != wantEntries {
 			t.Fatalf("%d works for %d entries (%v)", works, libEntries, err)
 		}
 		if err := s.store.DB.QueryRowContext(ctx, `SELECT count(*) FROM passes p JOIN library_entries e ON e.id = p.entry_id
