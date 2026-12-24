@@ -231,6 +231,26 @@ func TestBacklogDropRefusedThenStay(t *testing.T) {
 	s.wantStatus(http.StatusNotFound)
 }
 
+// A drop that fails on the way out doesn't call the user back.
+func TestBacklogDropRefusedThenLeave(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	release := s.hold(func(r *http.Request) bool { return r.URL.Path == "/people" })
+	step(s, "point a row at no entry, and leave once its drop fails", chromedp.Evaluate[any](`(() => {
+		document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move";
+		const send = window.fetch;
+		window.fetch = (...args) => {
+			location.href = "/people";
+			return new Promise(done => setTimeout(done, 300)).then(() => send(...args));
+		};
+	})()`))
+	time.AfterFunc(2*time.Second, release) // the browser answers nothing until then
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.eventually("the page left for", func(context.Context) bool { return s.path() == "/people" })
+	s.wantStatus(http.StatusNotFound)
+}
+
 // Without JavaScript, the backlog's Show more is a link to more rows.
 func TestBacklogGrowsWithoutJS(t *testing.T) {
 	s := start(t, seeded, batchOf10, withoutJS)

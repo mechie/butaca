@@ -15,6 +15,7 @@
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
     var waiting = [];
+    var leaving = false;
     function save(move) {
       return fetch(move.url, {
         method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
@@ -24,17 +25,23 @@
           sessionStorage.setItem("changed", String(Date.now()));
         } catch (e) {}
       }).catch(function () {
-        location.reload();
+        // Later when leaving, as it would cancel that; by then the page is
+        // gone, unless leaving was called off.
+        setTimeout(function () {
+          location.reload();
+        }, leaving ? 5000 : 0);
       });
     }
     // A page being left runs nothing later, so what waits its turn goes now.
     // Two sent at once may swap, which beats losing one. By pagehide the
     // browser may cancel them, but phones can skip beforeunload.
-    ["beforeunload", "pagehide"].forEach(function (leaving) {
-      window.addEventListener(leaving, function () {
-        waiting.splice(0).forEach(save);
-      });
-    });
+    // That one is listened to only while drops are being saved: Firefox
+    // keeps no page that does for Back.
+    function leave() {
+      leaving = true;
+      waiting.splice(0).forEach(save);
+    }
+    window.addEventListener("pagehide", leave);
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
@@ -118,8 +125,11 @@
           });
         });
         waiting.push({ url: li.dataset.move, body: body });
+        window.addEventListener("beforeunload", leave);
         dropped = dropped.then(function () {
           return waiting.length ? save(waiting.shift()) : null;
+        }).then(function () {
+          if (!waiting.length) window.removeEventListener("beforeunload", leave);
         });
       }
       list.addEventListener("pointermove", move);
