@@ -210,19 +210,12 @@ func mergeMonths(replay []SteamMonth, stretches []PlayStretch, read map[int]time
 		x := at(start)
 		x.replay, x.spare, x.sessions = x.replay+m.Minutes, x.spare+m.Minutes, x.sessions+m.Sessions
 	}
-	ended := func(start time.Time) bool {
-		return inReplay[start.Year()] && !read[start.Year()].Before(start.AddDate(0, 1, 0))
-	}
 	settled := func(start time.Time) bool {
-		return ended(start) && (start.Month() != time.December || yearSettled(start.Year(), read[start.Year()], loc))
+		r := read[start.Year()]
+		return inReplay[start.Year()] && !r.Before(start.AddDate(0, 1, 0)) && (start.Month() != time.December || yearSettled(start.Year(), r, loc))
 	}
-	var over []time.Time // months over when Replay was read, the last first
-	for start := range months {
-		if ended(start) {
-			over = append(over, start)
-		}
-	}
-	slices.SortFunc(over, func(a, b time.Time) int { return b.Compare(a) })
+	// Replay's months, the last first.
+	told := slices.SortedFunc(maps.Keys(months), func(a, b time.Time) int { return b.Compare(a) })
 	take := func(p PlayStretch, start time.Time, minutes int64) {
 		x := at(start)
 		x.spare = max(0, x.spare-minutes)
@@ -249,8 +242,8 @@ func mergeMonths(replay []SteamMonth, stretches []PlayStretch, read map[int]time
 	slices.SortFunc(across, func(a, b PlayStretch) int { return a.Since.Compare(b.Since) })
 	for _, p := range across {
 		first, last, left := monthOf(p.Since.In(loc)), monthOf(p.At().In(loc)), p.Minutes
-		for _, start := range over {
-			if start.Before(last) && !start.Before(first) {
+		for _, start := range told {
+			if start.Before(last) && !start.Before(first) && p.Since.Before(read[start.Year()]) {
 				part := min(left, months[start].spare)
 				take(p, start, part)
 				left -= part

@@ -537,6 +537,7 @@ func (sd *seeder) games() {
 	tin, _ := sd.catalog(igdbGame{ID: 9910018, Name: "Brass Orchard", Released: fmt.Sprintf("%d-05-08", y(2)), Steam: 3910018,
 		Platforms: [][2]string{pc}, Summary: "Keep a rusting hillside in bloom."}.work(), false)
 	sd.pass(tin, store.PassInput{Status: "done", Score: 7, Platform: "PC"})
+	sd.playHistories()
 	sd.tag(orbit, "cosy")
 	sd.tag(lantern, "cosy")
 	sd.tag(pastures, "cosy")

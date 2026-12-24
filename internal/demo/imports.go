@@ -310,6 +310,10 @@ func (sd *seeder) steam() {
 		{AppID: 3910017, Name: "Moth Hotel", Minutes: 1950, LastPlayed: ago(590)},
 		{AppID: 3910018, Name: "Brass Orchard", Minutes: 760, LastPlayed: ago(330)},
 	}
+	played := sd.playedGames()
+	for _, g := range played {
+		games = append(games, sd.owned(g))
+	}
 	sd.steamPlay(games)
 	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910006, 3910007, 3910010, 3910012, 3910013, 3910014}
 	// Each game with its IGDB cover, but for one IGDB has none of.
@@ -317,6 +321,10 @@ func (sd *seeder) steam() {
 	for app, game := range map[int64]int64{3910001: 9910001, 3910003: 9910003, 3910004: 9910004, 3910005: 9910005, 3910006: 9910002, 3910007: 9910007,
 		3910010: 9910010, 3910012: 9910012, 3910014: 9910014} {
 		found[app] = store.SteamMatch{Game: game, CoverURL: igdbCoverURL(game)}
+	}
+	for _, g := range played {
+		asked = append(asked, g.app)
+		found[g.app] = store.SteamMatch{Game: g.app + 6000000, CoverURL: igdbCoverURL(g.app + 6000000)}
 	}
 	found[3910014] = store.SteamMatch{Game: 9910014}
 	sd.do("matching Steam games", func() error { return s.SetSteamMatches(ctx, u, asked, found, sd.now) })
