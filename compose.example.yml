@@ -77,6 +77,17 @@ services:
       - butaca-sock:/run/butaca
     networks:
       - butaca-ts
+    # Locked down like butaca. Without capabilities even its root needs
+    # butaca's group to open the socket, and can read files in /config only
+    # if root owns them or everyone may (chmod 644 serve.json).
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/tailscale
+    cap_drop:
+      - ALL
+    group_add:
+      - "65532"
     security_opt:
       - no-new-privileges:true
     logging: *logging

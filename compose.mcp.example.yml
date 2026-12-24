@@ -45,6 +45,15 @@ services:
       - butaca-mcp-sock:/run/butaca-mcp # only the MCP socket: never butaca-sock
     networks:
       - butaca-mcp-ts # its own: it takes traffic from the internet
+    # Locked down as butaca-ts is; its comment says what /config needs.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/tailscale
+    cap_drop:
+      - ALL
+    group_add:
+      - "65532"
     security_opt:
       - no-new-privileges:true
     logging: *logging
