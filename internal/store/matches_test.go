@@ -246,6 +246,22 @@ func TestAcceptMatchInPlace(t *testing.T) {
 	}
 }
 
+// A match with no date keeps the one the custom work had.
+func TestAcceptMatchKeepsDate(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	alex := user(t, s, "alex@example.com")
+	nb := importedMatches(t, s, alex)["Northbound"]
+	_, err := s.DB.ExecContext(ctx, `UPDATE works SET release_date = '2023-05' WHERE id = ?`, nb.WorkID)
+	check(t, err)
+	must[store.AcceptResult](t)(s.AcceptMatch(ctx, alex, nb.ID, store.CatalogWork{Type: "movie", Title: "Northbound", Source: "tmdb",
+		ExternalIDs: map[string]any{"tmdb": 101}}, "auto", 1.1))
+	if e := must[store.Entry](t)(s.Entry(ctx, alex, nb.EntryID)); e.Work.IsCustom || e.Work.ReleaseDate != "2023-05" {
+		t.Errorf("work %+v", e.Work)
+	}
+}
+
 func TestAcceptMatchMerges(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

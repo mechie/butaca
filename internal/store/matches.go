@@ -471,7 +471,7 @@ func retitleCustomSeasons(ctx context.Context, tx *sql.Tx, showID int64) error {
 }
 
 // convertCustom turns a custom work into the provider work w: titles,
-// date, IDs and the snapshot. Its seasons take the provider's by number;
+// date (its own stays if the provider has none), IDs and the snapshot. Its seasons take the provider's by number;
 // provider seasons it lacks are added, and its own seasons with no
 // provider counterpart stay as they are (passes may point at them).
 func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork, ids string) error {
@@ -479,7 +479,7 @@ func convertCustom(ctx context.Context, tx *sql.Tx, workID int64, w CatalogWork,
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, custom_genres = NULL, title = ?, original_title = ?, release_date = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE works SET is_custom = 0, custom_genres = NULL, title = ?, original_title = ?, release_date = coalesce(?, release_date),
 		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = CASE WHEN ? IS NOT NULL THEN `+nowSQL+` END,
 		titles = ?, updated_at = `+nowSQL+` WHERE id = ?`,
 		w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), ids, nullJSON(w.Metadata), nullJSON(w.Metadata), titles, workID); err != nil {
