@@ -1,0 +1,5 @@
+{"playerstats": {"steamID": "76561190000000001", "gameName": "Tidebreaker", "achievements": [
+  {"apiname": "ACH_TIDE", "achieved": 1, "unlocktime": 1792800000},
+  {"apiname": "ACH_LAMP", "achieved": 1, "unlocktime": 0},
+  {"apiname": "ACH_STORM", "achieved": 0, "unlocktime": 0}
+], "success": true}}

@@ -1,6 +1,7 @@
 package steam
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -49,8 +50,17 @@ func fake(t *testing.T) *API {
 		w.Write(b)
 	}))
 	t.Cleanup(srv.Close)
-	a := New(provider.NewClient("steam", "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler)), key)
-	a.Base = srv.URL
+	return at(srv.URL)
+}
+
+func at(base string) *API {
+	client := func(name string) *provider.Client {
+		c := provider.NewClient(name, "Butaca/test", provider.Limits{}, nil, slog.New(slog.DiscardHandler))
+		c.Sleep = func(context.Context, time.Duration) error { return nil }
+		return c
+	}
+	a := New(client("steam"), client("steam-icons"), key)
+	a.Base, a.IconBase = base, base
 	return a
 }
 

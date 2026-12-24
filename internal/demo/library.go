@@ -515,6 +515,9 @@ func (sd *seeder) games() {
 	pastures, _ := sd.catalog(igdbGame{ID: 9910004, Name: "Endless Pastures", Released: fmt.Sprintf("%d-06-15", y(5)), Steam: 3910004,
 		Platforms: [][2]string{pc}, Summary: "A farming game with no ending and no hurry."}.work(), false)
 	sd.pass(pastures, store.PassInput{Status: "done", Started: sd.day(700), Finished: sd.day(520), Score: 7, Completion: "endless", Hours: 130, Platform: "PC"})
+	// Played, and never logged: Library health says so.
+	sd.catalog(igdbGame{ID: 9910007, Name: "Copper Canyon Line", Released: fmt.Sprintf("%d-10-03", y(4)), Steam: 3910007,
+		Platforms: [][2]string{pc}, Summary: "Run the last railway through the canyon, one stubborn engine at a time."}.work(), false)
 	sd.tag(orbit, "cosy")
 	sd.tag(lantern, "cosy")
 	sd.tag(pastures, "cosy")

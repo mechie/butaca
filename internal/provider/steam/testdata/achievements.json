@@ -1,0 +1,8 @@
+{"response": {"achievements": [
+  {"internal_name": "ACH_TIDE", "localized_name": "First Tide", "localized_desc": "Set sail.", "icon": "aa01.jpg", "icon_gray": "bb01.jpg", "hidden": false, "player_percent_unlocked": "71.4"},
+  {"internal_name": "ACH_LAMP", "localized_name": " Lamplighter ", "localized_desc": "Light every lamp.", "icon": "aa02.jpg", "icon_gray": "bb02.jpg", "hidden": true, "player_percent_unlocked": "0.8"},
+  {"internal_name": "ACH_STORM", "localized_name": "", "localized_desc": "", "icon": "../../secret", "icon_gray": "", "hidden": false, "player_percent_unlocked": ""},
+  {"internal_name": "", "localized_name": "Nameless", "icon": "aa04.jpg", "player_percent_unlocked": "1"},
+  {"internal_name": "ACH_ALL", "localized_name": "All", "player_percent_unlocked": "100.0"},
+  {"internal_name": "ACH_FEW", "localized_name": "Few", "player_percent_unlocked": "0.0"}
+]}}

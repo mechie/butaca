@@ -84,6 +84,7 @@ type RateCard struct {
 	Completion    string
 	Companions    []Person
 	Plays         int // board games
+	Medal         bool
 }
 
 // Asks is what the card asks for besides a score: "completion" for a
@@ -160,7 +161,7 @@ func rateCards(ctx context.Context, userID int64, f RateFilter) (string, []any) 
 		SELECT coalesce(max(pl.date), ''), 'e', e.id` + games + and(gameWhere) + ` GROUP BY e.id),
 	cards AS (
 		SELECT coalesce(p.finished, p.started, '') AS d, 'p' AS kind, p.id AS id,
-			p.entry_id, w.type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
+			p.entry_id AS entry_id, w.type AS type, ` + shownTitle(ctx, "w") + `, coalesce(w.release_year, 0), coalesce(s.cover_path, w.cover_path, ''),
 			coalesce(s.title, ''), p.status, ` + unloggedRepeat + `, coalesce(p.started, ''), coalesce(p.finished, ''),
 			coalesce(p.score, 0), p.score_declined, coalesce(p.notes, ''), coalesce(e.notes, ''),
 			coalesce(p.format, ''), coalesce(p.platform, ''), coalesce(p.completion, ''), 0` + passes + `
@@ -179,7 +180,7 @@ func scanRateCard(r scanner) (RateCard, error) {
 	var d, started, finished string
 	err := r.Scan(&d, &c.Key.Kind, &c.Key.ID, &c.EntryID, &c.Type, &c.Title, &c.ReleaseYear, &c.CoverPath,
 		&c.SeasonTitle, &c.Status, &c.IsRepeat, &started, &finished, &c.Score, &c.ScoreDeclined, &c.PassNotes, &c.EntryNotes,
-		&c.Format, &c.Platform, &c.Completion, &c.Plays)
+		&c.Format, &c.Platform, &c.Completion, &c.Plays, &c.Medal)
 	c.Key.Date, c.Started, c.Finished = fuzzy.Date(d), fuzzy.Date(started), fuzzy.Date(finished)
 	return c, err
 }
@@ -200,7 +201,7 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 		return out, err
 	}
 	c, err := scanRateCard(s.q(ctx).QueryRowContext(ctx, cte+`, pick AS MATERIALIZED (SELECT kind, id FROM keys WHERE `+after+`
-		ORDER BY d DESC, kind DESC, id DESC LIMIT 1) SELECT * FROM cards WHERE (kind, id) IN pick`, append(args, afterArgs...)...))
+		ORDER BY d DESC, kind DESC, id DESC LIMIT 1) SELECT *, `+medalSQL("cards.entry_id", "cards.type")+` FROM cards WHERE (kind, id) IN pick`, append(args, afterArgs...)...))
 	if err != nil {
 		return out, err
 	}
@@ -215,7 +216,7 @@ func (s *Store) RateQueue(ctx context.Context, userID int64, f RateFilter) (Rate
 // score or the filter (to confirm what was just scored).
 func (s *Store) RateCard(ctx context.Context, userID int64, kind string, id int64) (RateCard, error) {
 	cte, args := rateCards(ctx, userID, RateFilter{})
-	c, err := scanRateCard(s.q(ctx).QueryRowContext(ctx, cte+` SELECT * FROM cards WHERE kind = ? AND id = ?`,
+	c, err := scanRateCard(s.q(ctx).QueryRowContext(ctx, cte+` SELECT *, `+medalSQL("cards.entry_id", "cards.type")+` FROM cards WHERE kind = ? AND id = ?`,
 		append(args, kind, id)...))
 	if err != nil {
 		return c, notFound(err)

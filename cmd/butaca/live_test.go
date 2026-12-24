@@ -14,8 +14,10 @@
 package main
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"slices"
@@ -24,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mechie/butaca/internal/covers"
 	"github.com/mechie/butaca/internal/db/dbtest"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/provider/anilist"
@@ -289,7 +292,9 @@ func TestLiveSteam(t *testing.T) {
 	if cfg.SteamKey == "" || id == "" {
 		t.Skip("needs STEAM_API_KEY and BUTACA_LIVE_STEAM_ID")
 	}
-	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, slog.New(slog.DiscardHandler)), cfg.SteamKey)
+	log := slog.New(slog.DiscardHandler)
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
 	ctx := t.Context()
 	games, err := api.OwnedGames(ctx, id)
 	if err != nil {
@@ -308,4 +313,45 @@ func TestLiveSteam(t *testing.T) {
 		t.Error("no game has a name")
 	}
 	t.Logf("%d games, read at %s", len(games), time.Now().Format(time.RFC3339))
+
+	// The game played most, then its achievements, as the sync reads them.
+	most := slices.MaxFunc(games, func(a, b steam.Game) int { return cmp.Compare(a.Minutes, b.Minutes) })
+	progress, err := api.Progress(ctx, id, []int64{most.AppID})
+	if err != nil || len(progress) != 1 || progress[0].AppID != most.AppID {
+		t.Fatalf("progress %d games, %v", len(progress), err)
+	}
+	unlocks, err := api.Unlocks(ctx, id, most.AppID)
+	if err != nil && !errors.Is(err, steam.ErrPrivate) && !errors.Is(err, steam.ErrNoAchievements) {
+		t.Errorf("unlocks: %v", err)
+	}
+	if err == nil && len(unlocks) != len(progress[0].Unlocked) {
+		t.Errorf("%d unlocks, %d counted", len(unlocks), len(progress[0].Unlocked))
+	}
+}
+
+// TestLiveSteamAchievements reads what a game's achievements are and one
+// of their icons: Portal 2 (620).
+func TestLiveSteamAchievements(t *testing.T) {
+	cfg, _ := liveSetup(t)
+	if cfg.SteamKey == "" {
+		t.Skip("needs STEAM_API_KEY")
+	}
+	log := slog.New(slog.DiscardHandler)
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
+	list, err := api.Achievements(t.Context(), 620)
+	if err != nil || len(list) < 51 {
+		t.Fatalf("%d achievements, %v", len(list), err)
+	}
+	a := list[0]
+	if a.Key == "" || a.Name == "" || a.Icon == "" || a.Rarity < 0 {
+		t.Errorf("first %+v", a)
+	}
+	body, err := api.Icon(t.Context(), 620, a.Icon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := covers.SavePhoto(t.TempDir(), body, nil); err != nil {
+		t.Errorf("icon: %v", err)
+	}
 }

@@ -282,9 +282,11 @@ func steamSyncer(cfg config, d *sql.DB, queue *jobs.Queue, sources []provider.So
 	}
 	// No response cache: a sync wants today's playtime, and the URL
 	// carries the key.
-	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log), cfg.SteamKey)
+	api := steam.New(provider.NewClient("steam", userAgentWith(cfg.Contact), steam.Limits, nil, log),
+		provider.NewClient("steam-icons", userAgent(), steam.IconLimits, nil, log), cfg.SteamKey)
 	if cfg.SteamBase != "" {
 		api.Base = strings.TrimSuffix(cfg.SteamBase, "/")
+		api.IconBase = api.Base
 	}
 	s := &steamsync.Syncer{Store: &store.Store{DB: d}, Shared: &store.Shared{DB: d}, Queue: queue, Steam: api, Covers: cs, Log: log}
 	for _, src := range sources {

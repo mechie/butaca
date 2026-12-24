@@ -39,7 +39,7 @@ See the [quickstart](docs/quickstart.md) to get up and going.
   - TMDB\* (movies and shows)
 - **Updating**: providers are polled regularly for new seasons, sequels, and so on.
 - **Importing**: podcast history can be pulled via AntennaPod backups,
-  game activity is synced daily from your Steam library,
+  game activity and achievements are synced daily from your Steam library,
   and supports migrating from one butaca library to a new one.
 - **Stats**: crawls your history for neat insights (hours watched, scoring curve, companions, etc),
   both by year and all-time, and generates the obligatory (and shareable) Wrapped slideshow.

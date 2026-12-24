@@ -276,6 +276,7 @@ type StalledPass struct {
 	Season   string
 	Status   string
 	LastYear int // its start, or its entry's latest activity
+	Medal    bool
 }
 
 // Stalled returns passes, latest of their work or season, that are
@@ -286,8 +287,8 @@ type StalledPass struct {
 func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]StalledPass, error) {
 	return queryList(ctx, s.q(ctx), func(r scanner) (StalledPass, error) {
 		var x StalledPass
-		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear)
-	}, `SELECT * FROM (
+		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear, &x.Medal)
+	}, `SELECT *, `+medalSQL("x.entry_id", "x.type")+` FROM (
 		SELECT p.id, p.entry_id, w.type, `+shownTitle(ctx, "w")+` AS title, coalesce(s.title, '') AS season, p.status,
 			max(coalesce(p.started_year, 0), coalesce((SELECT max(a.year) FROM activity a
 				WHERE a.entry_id = p.entry_id AND a.deleted_at IS NULL AND (a.pass_id IS NULL OR a.pass_id = p.id)), 0)) AS last
@@ -296,6 +297,6 @@ func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]Stal
 		  AND NOT EXISTS (SELECT 1 FROM v_passes q
 			WHERE q.entry_id = p.entry_id AND q.season_work_id IS p.season_work_id
 			  AND (coalesce(q.started, q.finished, ''), q.id) > (coalesce(p.started, p.finished, ''), p.id))
-	) WHERE last BETWEEN 1 AND ?
+	) x WHERE last BETWEEN 1 AND ?
 	ORDER BY last, title COLLATE NOCASE, season, id`, userID, lastYear)
 }

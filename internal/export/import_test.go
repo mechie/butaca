@@ -26,6 +26,7 @@ INSERT INTO people (id, user_id, name, merged_into, deleted_at, photo_path) VALU
 INSERT INTO collections (id, user_id, name, kind, external_ids, synced_at) VALUES (93, NULL, 'Harbor Books', 'series', '{"hardcover_series": 77}', '2026-10-01T00:00:00Z');
 INSERT INTO collection_works (collection_id, work_id, position, number) VALUES (93, 16, 2, '2');
 INSERT INTO steam_games (user_id, app_id, name, minutes, cover_url, cover_path) VALUES (1, 620, 'Portal Two', 90, 'https://example.com/c.jpg', 's/620.jpg');
+INSERT INTO steam_unlocks (user_id, app_id, key, unlocked_at) VALUES (1, 620, 'ACH_1', '2026-03-01T20:00:00Z'), (1, 620, 'ACH_2', NULL);
 INSERT INTO matches (user_id, work_id, hints) VALUES (1, 13, '{"creator": "A. Maker"}');
 INSERT INTO works (id, type, title, external_ids, is_custom, cover_path) VALUES (18, 'movie', 'Cover Movie', '{"tmdb": 555}', 0, 'w/555.jpg');
 INSERT INTO works (id, type, title, external_ids, is_custom, merged_into, deleted_at) VALUES (8, 'movie', 'Old Cover Movie', '{"tmdb": 555}', 0, 18, '2026-10-06T00:00:00Z');
@@ -231,6 +232,11 @@ func TestImportRoundTrip(t *testing.T) {
 			dst.QueryRowContext(t.Context(), `SELECT query FROM saved_views WHERE user_id = ? AND name = 'Cozy with Sam'`, user).Scan(&q)
 			if q != "q=harbor" {
 				t.Errorf("view query %q", q)
+			}
+			var unlocks, dated int
+			dst.QueryRowContext(t.Context(), `SELECT count(*), count(unlocked_at) FROM steam_unlocks WHERE user_id = ? AND app_id = 620`, user).Scan(&unlocks, &dated)
+			if unlocks != 2 || dated != 1 {
+				t.Errorf("%d unlocks, %d dated, want 2 and 1", unlocks, dated)
 			}
 			// What the export doesn't carry is left for the server to fetch.
 			var covers, photos, synced, steam, createdBy int

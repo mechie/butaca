@@ -53,6 +53,39 @@ func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	}, nil
 }
 
+// Achievements: all of Lantern Drift's, the first from June; some of
+// Moss Circuit's, one with no date.
+func (f *fakeOwned) Progress(_ context.Context, _ string, apps []int64) ([]steam.Progress, error) {
+	named := []steam.Named{{Name: "First Light", Icon: "a1.jpg"}, {Name: "Last Light", Icon: "a2.jpg"}}
+	all := map[int64]steam.Progress{10: {AppID: 10, Total: 2, Unlocked: named}, 20: {AppID: 20, Total: 5, Unlocked: named}}
+	var out []steam.Progress
+	for _, app := range apps {
+		if p, ok := all[app]; ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeOwned) Unlocks(_ context.Context, _ string, app int64) ([]steam.Unlock, error) {
+	first := time.Date(2026, 6, 14, 18, 0, 0, 0, time.UTC)
+	if app == 20 {
+		return []steam.Unlock{{Key: "A1", At: first}, {Key: "A2"}}, nil
+	}
+	return []steam.Unlock{{Key: "A1", At: first}, {Key: "A2", At: first.AddDate(0, 2, 0)}}, nil
+}
+
+func (f *fakeOwned) Achievements(context.Context, int64) ([]steam.Achievement, error) {
+	return []steam.Achievement{
+		{Key: "A1", Name: "First Light", Description: "Light a lamp.", Rarity: 70.5, Icon: "a1.jpg"},
+		{Key: "A2", Name: "Last Light", Rarity: 0.4, Icon: "a2.jpg", Hidden: true},
+	}, nil
+}
+
+func (f *fakeOwned) Icon(context.Context, int64, string) ([]byte, error) {
+	return nil, provider.ErrNotFound
+}
+
 func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runner, *fakeOwned) {
 	owned := &fakeOwned{}
 	var runner *jobs.Runner
