@@ -56,7 +56,8 @@ echo "$next" | grep -Eq '\+0[12]:00' || fail "the nightly snapshot isn't schedul
 echo "smoke: migrated to $migrations, remote MCP on, TZ applied"
 
 # A snapshot, as the image's user, into the backups volume.
-snap=$(docker exec "$name" butaca snapshot | head -n 1)
+out=$(docker exec "$name" butaca snapshot) || fail "snapshot"
+snap=$(echo "$out" | head -n 1)
 case "$snap" in /backups/butaca-*.sqlite3) ;; *) fail "snapshot: $snap" ;; esac
 
 # SIGTERM stops it cleanly.
@@ -69,4 +70,5 @@ docker stop -t 20 "$name" >/dev/null
 docker run --rm $vols $flags "$image" restore "$(basename "$snap")" || fail "restore"
 docker start "$name" >/dev/null
 healthy
-echo "smoke: snapshot, clean stop, restore and restart ok ($(docker exec "$name" butaca version))"
+version=$(docker exec "$name" butaca version) || fail "version"
+echo "smoke: snapshot, clean stop, restore and restart ok ($version)"
