@@ -38,6 +38,7 @@ var sharedMethods = map[string]string{
 	"AnimeWorksToLink":            "the background Wikidata linking's list of shared AniList works",
 	"SetLinks":                    "a shared work's links elsewhere, from the background Wikidata linking",
 	"ApplySeries":                 "a shared collection from a provider series and its shared works, from the background series sync",
+	"Together":                    "only opens a transaction: the methods called in it take the user ID",
 	"SeriesToSync":                "the background series sync's list of provider series",
 	"UnsyncedSeries":              "a shared work's provider series, for the background sync after an add",
 }

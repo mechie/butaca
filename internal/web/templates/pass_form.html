@@ -5,6 +5,7 @@
 {{with .Data.OnIt}}<a class="notice" href="/passes/{{pid .ID}}/finish?back=/entries/{{pid $e.ID}}">{{icon "check"}}<span>{{t "log.on_it"}}</span></a>{{end}}
 {{with .Data.Previous}}<p class="muted previous-pass" data-hook="previous-pass">{{if .Date}}{{t (printf "pass.previous.%s" $type) (date .Date)}}{{else}}{{t (printf "pass.previous_undated.%s" $type)}}{{end}}</p>{{end}}
 <form method="post" action="{{with .Data.Pass}}/passes/{{pid .ID}}/edit{{else}}/entries/{{pid $e.ID}}/{{if $start}}start{{else}}log{{end}}{{end}}" class="stack" data-task="page">
+  {{template "was" .}}
   {{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
   {{with $e.Seasons}}
   <label{{if eq $.Field "season"}} class="invalid"{{end}}>{{t "pass.season"}}

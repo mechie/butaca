@@ -159,6 +159,10 @@ dict: Name, Label, Form, Page */}}
 </fieldset>
 {{end}}
 
+{{/* What an edit form was filled with, for saving only what changes
+(edit_form.go). The page. */}}
+{{define "was"}}{{with .Form.Get "was"}}<input type="hidden" name="was" value="{{.}}" autocomplete="off">{{end}}{{end}}
+
 {{define "date_fields"}}
   <label><span class="sr">{{t "date.year"}}</span>
     <input name="{{.Name}}_y" value="{{.Form.Get (printf "%s_y" .Name)}}" inputmode="numeric" pattern="[12][0-9]{3}" title="{{t "error.date"}}" maxlength="4" size="4" placeholder="{{t "date.year"}}"></label>
@@ -186,23 +190,25 @@ Name, Value */}}
 </fieldset>
 {{end}}
 
-{{/* A pass's completion, with None to clear one it has. dict:
-Completions, Cur */}}
+{{/* A pass's completion, with None to clear one it has; without one, the
+empty field says so when nothing is picked. dict: Completions, Cur */}}
 {{define "completion_chips"}}{{$c := .Cur}}
 <fieldset class="chips">
   <legend class="label">{{t "pass.completion"}}</legend>
   {{if $c}}<label class="chip"><input type="radio" name="completion" value=""><span>{{t "format.none"}}</span></label>{{end}}
   {{range .Completions}}<label class="chip"><input type="radio" name="completion" value="{{.}}"{{if eq . $c}} checked{{end}}><span>{{t (printf "completion.%s" .)}}</span></label>{{end}}
+  {{if not $c}}<input type="hidden" name="completion" value="">{{end}}
 </fieldset>
 {{end}}
 
-{{/* A pass's format: the usual ones, None to clear one it has, and a new
-one typed beside them. dict: Formats, Form, Invalid */}}
-{{define "format_chips"}}{{$cur := .Form.Get "format"}}
+{{/* A pass's format: the usual ones, the one it has, None to clear it, and
+a new one typed beside them. dict: Formats, Form, Invalid */}}
+{{define "format_chips"}}{{$cur := .Form.Get "format"}}{{$other := $cur}}
 <fieldset class="chips formats{{if .Invalid}} invalid{{end}}">
   <legend class="label">{{t "pass.format"}}</legend>
   {{if $cur}}<label class="chip"><input type="radio" name="format" value=""><span>{{t "format.none"}}</span></label>{{end}}
-  {{range .Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}} checked{{end}}><span>{{format .}}</span></label>{{end}}
+  {{range .Formats}}<label class="chip"><input type="radio" name="format" value="{{.}}"{{if eq . $cur}}{{$other = ""}} checked{{end}}><span>{{format .}}</span></label>{{end}}
+  {{with $other}}<label class="chip"><input type="radio" name="format" value="{{.}}" checked><span>{{format .}}</span></label>{{end}}
   <label class="field-chip add">{{icon "plus"}}<span class="sr">{{t "pass.format_new"}}</span>
     <input name="format_new" value="{{.Form.Get "format_new"}}" size="8" placeholder="{{t "format.other"}}" autocomplete="off"></label>
 </fieldset>

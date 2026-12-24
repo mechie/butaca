@@ -59,6 +59,11 @@ type personData struct {
 	Images, Editing       bool
 }
 
+// personValues is p as its edit form shows them.
+func personValues(p store.Person) url.Values {
+	return url.Values{"name": {p.Name}, "notes": {p.Notes}, "aliases": {strings.Join(p.Aliases, ", ")}}
+}
+
 func (s *server) personPage(r *http.Request, id int64) (*page, *personData, error) {
 	ctx, u := r.Context(), userID(r)
 	p, err := s.store.Person(ctx, u, id)
@@ -86,15 +91,11 @@ func (s *server) personPage(r *http.Request, id int64) (*page, *personData, erro
 	if n > 0 {
 		avg = math.Round(10*sum/float64(n)) / 10
 	}
-	f := url.Values{}
-	f.Set("name", p.Name)
-	f.Set("notes", p.Notes)
-	f.Set("aliases", strings.Join(p.Aliases, ", "))
 	d := &personData{Images: s.Covers != nil,
 		Person: p, Recommended: rec, Together: together, Average: avg, Scored: n, People: people,
 		Editing: r.URL.Query().Get("edit") != "",
 	}
-	return &page{Nav: "more", Form: f, Data: d}, d, nil
+	return &page{Nav: "more", Form: filled(personValues(p)), Data: d}, d, nil
 }
 
 func (s *server) person(w http.ResponseWriter, r *http.Request) {
@@ -126,21 +127,30 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	photo, err := s.saveImage(img, covers.SavePhoto)
-	if err == nil {
-		err = s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), splitList(f.Get("aliases")))
+	photo, imgErr := s.saveImage(img, covers.SavePhoto)
+	var old string // the photo replaced
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		p, err := s.store.Person(ctx, u, id)
 		if err != nil {
-			s.dropImage(photo)
+			return err
 		}
-	}
-	if err == nil && !img.none() {
-		var old string
-		if old, err = s.store.SetPersonPhoto(ctx, u, id, photo); err != nil {
-			s.dropImage(photo)
+		now := personValues(p)
+		f = personFields.merged(r.PostForm, now)
+		if imgErr != nil {
+			return imgErr
 		}
-		s.dropImage(old)
-	}
+		aliases := p.Aliases // one can have a comma in it
+		if f.Get("aliases") != now.Get("aliases") {
+			aliases = splitList(f.Get("aliases"))
+		}
+		err = s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
+		if err == nil && !img.none() {
+			old, err = s.store.SetPersonPhoto(ctx, u, id, photo)
+		}
+		return err
+	})
 	if err != nil {
+		s.dropImage(photo)
 		p, d, perr := s.personPage(r, id)
 		if perr != nil {
 			s.fail(w, r, perr)
@@ -151,6 +161,7 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, err, "person", p)
 		return
 	}
+	s.dropImage(old)
 	seeOther(w, r, s.personURL(id))
 }
 

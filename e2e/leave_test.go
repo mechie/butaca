@@ -275,3 +275,75 @@ func TestProviderMenu(t *testing.T) {
 	s.tap(`form[action="/add"] label:has(input[name=type][value=show])`)
 	s.wantText(label, "TMDB +1")
 }
+
+// Companions nobody touched are saved as they were, though their chips
+// read a name as an alias that has come to share it.
+func TestUntouchedCompanions(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	s.tapToLoad(logDone)
+	s.typeIn(`main input[name=companions]`, "Alex\r")
+	s.tapToLoad(saveForm)
+	if status := step(s, "give someone the alias", chromedp.Evaluate[float64](`(async () => {
+		const post = (url, f) => fetch(url, { method: "POST", body: new URLSearchParams(f) });
+		const person = await post("/people", { name: "Alexandra" });
+		return (await post(new URL(person.url).pathname + "/edit", { name: "Alexandra", aliases: "Alex" })).status;
+	})()`, chromedp.EvalAwaitPromise)); status != 200 {
+		t.Fatalf("the alias: %v", status)
+	}
+
+	sends := func(want string) {
+		t.Helper()
+		got := step(s, "read the companions", chromedp.Evaluate[string](`new FormData(document.querySelector("main form")).get("companions")`))
+		if got != want {
+			t.Errorf("sends companions %q, want %q", got, want)
+		}
+	}
+	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
+	sends("Alex")
+	// Adding who's there again adds nothing.
+	s.typeIn(`main input[name=companions]`, "Alexandra\r")
+	sends("Alex")
+	// Someone picked anew is who the chip says.
+	s.tap(`main [data-hook=person-chip] button`)
+	sends("")
+	s.typeIn(`main input[name=companions]`, "Alexandra\r")
+	sends("Alexandra")
+	s.typeIn(`main input[name=companions]`, "Sam\r")
+	sends("Alexandra, Sam")
+}
+
+// Saving a form left open keeps what was changed elsewhere meanwhile.
+func TestStaleForm(t *testing.T) {
+	s := start(t)
+	s.addByHand("movie", "Glass Orchard", "none", "")
+	s.tapToLoad(logDone)
+	s.setDate("main", "finished", "2025", "4", "")
+	s.typeIn(`main input[name=companions]`, "Alex\rSam\r")
+	s.tapToLoad(saveForm)
+
+	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
+	edit := s.path()
+	if status := step(s, "save another copy of the form", chromedp.Evaluate[float64](`(async () => {
+		const form = document.querySelector("main form"), sent = new URLSearchParams(new FormData(form));
+		sent.set("companions", "Alex, Jordan");
+		sent.set("finished_d", "9");
+		sent.set("score", "7");
+		return (await fetch(form.action, { method: "POST", body: sent })).status;
+	})()`, chromedp.EvalAwaitPromise)); status != 200 {
+		t.Fatalf("the other copy: %v", status)
+	}
+	s.typeIn(`main textarea[name=notes]`, "Better the second time.")
+	s.tapToLoad(saveForm)
+
+	s.open(edit)
+	if d := s.date("main", "finished"); d != [3]string{"2025", "4", "9"} {
+		t.Errorf("finished %v", d)
+	}
+	for name, want := range map[string]string{"companions": "Alex, Jordan", "score": "7", "notes": "Better the second time."} {
+		got := step(s, "read "+name, chromedp.Evaluate[string](`[...new FormData(document.querySelector("main form")).getAll("`+name+`")].filter(Boolean).join(", ")`))
+		if got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

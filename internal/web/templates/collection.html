@@ -61,6 +61,7 @@
 {{if not $c.Shared}}
 {{if $editing}}
 <form method="post" action="{{$here}}/edit" class="stack" data-task="page">
+  {{template "was" .}}
   <label{{if eq .Field "name"}} class="invalid"{{end}}>{{t "collections.name"}}<input name="name" value="{{.Form.Get "name"}}" required pattern=".*\S.*" title="{{t "error.required"}}" autocomplete="off"></label>
   <label>{{t "collections.kind"}}
     <select name="kind">{{$kind := .Form.Get "kind"}}{{range .Data.Kinds}}<option value="{{.}}"{{if eq . $kind}} selected{{end}}>{{t (printf "collection.kind.%s" .)}}</option>{{end}}</select></label>

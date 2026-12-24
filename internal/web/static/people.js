@@ -99,12 +99,16 @@
     var sync = function () {
       if (!anchor.classList.contains("field-chip")) input.placeholder = chosen.length ? "" : placeholder;
     };
+    var names = function () {
+      return chosen.map(function (c) { return c.name; }).concat(input.value.trim() || []).join(", ");
+    };
+    // Untouched, the field is sent as it came: its chips can read a name in
+    // it as two, or as an alias.
+    var came = input.value, touched = false;
     if (input.form) {
       input.form.addEventListener("formdata", function (ev) {
         if (input.disabled) return;
-        var names = chosen.map(function (c) { return c.name; });
-        if (input.value.trim()) names.push(input.value.trim());
-        ev.formData.set(input.name, names.join(", "));
+        ev.formData.set(input.name, touched || input.value.trim() ? names() : came);
       });
     }
     var drawChips = function () {
@@ -131,6 +135,7 @@
         x.appendChild(icon(paths.close));
         x.addEventListener("click", function () {
           chosen.splice(i, 1);
+          touched = true;
           drawChips();
           input.focus();
         });
@@ -142,8 +147,12 @@
     var add = function (o) {
       o.names.forEach(function (name) {
         var c = chosen.filter(function (c) { return low(c.name) === low(name); })[0];
-        if (c) c.again = true;
-        else chosen.push({ name: name, isNew: !!o.isNew });
+        if (c) {
+          c.again = true;
+        } else {
+          chosen.push({ name: name, isNew: !!o.isNew });
+          touched = true;
+        }
       });
       drawChips();
     };
@@ -280,6 +289,7 @@
         input.setAttribute("aria-expanded", "false");
       } else if (ev.key === "Backspace" && !input.value && chosen.length) {
         chosen.pop();
+        touched = true;
         drawChips();
         draw();
       }
@@ -299,8 +309,9 @@
       input.setAttribute("aria-expanded", "false");
     });
 
-    addTyped(input.value);
+    addTyped(came);
     input.value = "";
     drawChips();
+    touched = false;
   }
 })();

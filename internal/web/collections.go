@@ -84,6 +84,11 @@ func (s *server) collectionAdd(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, s.collectionURL(id))
 }
 
+// collectionValues is c as its edit form shows it.
+func collectionValues(c store.Collection) url.Values {
+	return url.Values{"name": {c.Name}, "kind": {c.Kind}, "notes": {c.Notes}}
+}
+
 func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.pathID(r, "id")
 	if !ok {
@@ -101,7 +106,7 @@ func (s *server) collection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderPage(w, r, http.StatusOK, "collection", &page{Nav: "more",
-		Form: url.Values{"name": {c.Name}, "kind": {c.Kind}, "notes": {c.Notes}},
+		Form: filled(collectionValues(c)),
 		Data: collectionData{
 			Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: r.URL.Query().Get("edit") != "",
 			SourceURL: seriesURL(c), Absent: absent,
@@ -187,14 +192,21 @@ func (s *server) collectionEdit(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	f := r.PostForm
-	if err := s.store.UpdateCollection(r.Context(), userID(r), id, f.Get("name"), f.Get("kind"), f.Get("notes")); err != nil {
+	var f url.Values
+	if err := s.shared.Together(r.Context(), func(ctx context.Context) error {
+		c, _, err := s.store.Collection(ctx, userID(r), id)
+		if err != nil {
+			return err
+		}
+		f = collectionFields.merged(r.PostForm, collectionValues(c))
+		return s.store.UpdateCollection(ctx, userID(r), id, f.Get("name"), f.Get("kind"), f.Get("notes"))
+	}); err != nil {
 		c, items, cerr := s.store.Collection(r.Context(), userID(r), id)
 		if cerr != nil {
 			s.fail(w, r, cerr)
 			return
 		}
-		s.formError(w, r, err, "collection", &page{Nav: "more", Data: collectionData{SourceURL: seriesURL(c),
+		s.formError(w, r, err, "collection", &page{Nav: "more", Form: f, Data: collectionData{SourceURL: seriesURL(c),
 			Collection: c, Items: items, Kinds: store.CollectionKinds, Editing: true,
 		}})
 		return
