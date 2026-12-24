@@ -14,6 +14,20 @@
   function reorder(list) {
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
+    var waiting = [];
+    function save(move) {
+      return fetch(move.url, {
+        method: "POST", body: new URLSearchParams(move.body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
+      });
+    }
+    // A page being left runs nothing later, so what waits its turn goes now.
+    // Two sent at once may swap, which beats losing one. By pagehide the
+    // browser may cancel them, but phones can skip beforeunload.
+    ["beforeunload", "pagehide"].forEach(function (leaving) {
+      window.addEventListener(leaving, function () {
+        waiting.splice(0).forEach(save);
+      });
+    });
     var rows = function () {
       return Array.prototype.slice.call(list.querySelectorAll("li[data-id]"));
     };
@@ -96,12 +110,11 @@
             b.disabled = i === 0;
           });
         });
+        waiting.push({ url: li.dataset.move, body: body });
         dropped = dropped.then(function () {
-          return fetch(li.dataset.move, {
-            method: "POST", body: new URLSearchParams(body), credentials: "same-origin", keepalive: true, headers: { "Butaca-Go": "1" },
-          });
+          return waiting.length ? save(waiting.shift()) : null;
         }).then(function (r) {
-          if (!r.ok) throw new Error(r.status);
+          if (r && !r.ok) throw new Error(r.status);
           try {
             sessionStorage.setItem("changed", String(Date.now()));
           } catch (e) {}

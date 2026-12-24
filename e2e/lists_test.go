@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,18 +187,28 @@ func TestBacklogDropBelowLoaded(t *testing.T) {
 	})
 }
 
-// A drop is saved even if the page is left at once.
+// Drops are saved even if the page is left at once, also one still waiting
+// for the drop before it.
 func TestBacklogDropThenLeave(t *testing.T) {
 	s := start(t, seeded, batchOf10)
 	s.open("/backlog")
 	ids := s.attrs(backlogRows, "data-id")
-	release := s.hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/move") })
+	var sent atomic.Int32
+	release := s.hold(func(r *http.Request) bool {
+		move := strings.HasSuffix(r.URL.Path, "/move")
+		if move {
+			sent.Add(1)
+		}
+		return move
+	})
 	s.dragRow(ids[2], ids[0], 0.25)
+	s.dragRow(ids[5], ids[4], 0.25)
 	s.open("/people")
+	s.eventually("both drops sent", func(context.Context) bool { return sent.Load() == 2 })
 	release()
-	s.reloadUntil("the drop saved", "/backlog", func() bool {
+	s.reloadUntil("both drops saved", "/backlog", func() bool {
 		now := s.attrs(backlogRows, "data-id")
-		return now[0] == ids[2] && now[1] == ids[0]
+		return now[0] == ids[2] && now[1] == ids[0] && now[4] == ids[5] && now[5] == ids[4]
 	})
 }
 

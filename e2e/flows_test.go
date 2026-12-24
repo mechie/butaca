@@ -343,7 +343,6 @@ func touch(typ input.DispatchTouchEventType, x, y float64) chromedp.Action[chrom
 // screen first, so onto should be near it.
 func (s *session) dragRow(id, onto string, frac float64) {
 	s.t.Helper()
-	s.settle() // rows still gliding from the last drop aren't where they'll be
 	handle := `ol[data-reorder] ` + row(id) + ` [data-hook=handle]`
 	step(s, "wait for "+handle, chromedp.WaitVisible(chromedp.CSS(handle)))
 	args, _ := json.Marshal([]any{handle, `ol[data-reorder] ` + row(onto), frac})
@@ -361,6 +360,9 @@ func (s *session) dragRow(id, onto string, frac float64) {
 		touch(input.DispatchTouchEventTypeTouchMove, x, to),
 		touch(input.DispatchTouchEventTypeTouchEnd, 0, 0),
 	))
+	// The page can get the touch's end after the browser has answered for
+	// it, and rows still gliding aren't where they'll be.
+	s.settle()
 }
 
 func TestBacklogDrag(t *testing.T) {
