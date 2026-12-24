@@ -2,12 +2,15 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/mechie/butaca/internal/i18n"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -129,4 +132,18 @@ func TestTakeUploadBusy(t *testing.T) {
 			t.Errorf("%v after %v", err, time.Since(start))
 		}
 	})
+}
+
+// It says so in the user's language.
+func TestTooManyUploads(t *testing.T) {
+	t.Parallel()
+	s := &server{Config: Config{Log: slog.New(slog.DiscardHandler)}}
+	for lang, want := range map[string]string{"en": "Too many uploads at once", "ca": "Massa fitxers alhora"} {
+		ctx := context.WithValue(t.Context(), reqKey{}, &reqContext{printer: i18n.For(lang)})
+		w := httptest.NewRecorder()
+		s.tooManyUploads(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil))
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %d %s", lang, w.Code, w.Body)
+		}
+	}
 }

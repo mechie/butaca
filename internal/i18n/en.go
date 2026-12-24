@@ -1215,6 +1215,7 @@ var en = map[string]string{
 	"error.code":         "Error %d",
 	"error.server":       "Something went wrong",
 	"error.form":         "Something went wrong, please retry",
+	"error.uploads":      "Too many uploads at once, please retry",
 	"action.retry":       "Try again",
 	"notfound.title":     "Not found",
 	"notfound.body":      "There is nothing here, or it was deleted.",

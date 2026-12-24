@@ -229,6 +229,14 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// tooManyUploads answers an upload whose turn never came.
+func (s *server) tooManyUploads(w http.ResponseWriter, r *http.Request) {
+	e := errorPage{Art: "error_500", Code: http.StatusServiceUnavailable, Title: "error.uploads", Text: "error.uploads", URL: "/", Action: "nav.home"}
+	if err := s.writeError(w, r, http.StatusServiceUnavailable, e); err != nil {
+		s.serverError(w, r, err)
+	}
+}
+
 func (s *server) notFound(w http.ResponseWriter, r *http.Request) {
 	e := errorPage{Art: "error_404", Code: http.StatusNotFound, Title: "notfound.title", Text: "notfound.body", URL: "/", Action: "nav.home"}
 	if err := s.writeError(w, r, http.StatusNotFound, e); err != nil {
@@ -285,7 +293,7 @@ func (s *server) withUser(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost {
 			release, err := s.takeUpload(w, r)
 			if err != nil {
-				http.Error(w, "too many uploads", http.StatusServiceUnavailable)
+				s.tooManyUploads(w, r.WithContext(ctx))
 				return
 			}
 			defer release()
