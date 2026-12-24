@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -68,6 +69,17 @@ func TestImageForm(t *testing.T) {
 	c, err := imageForm(r)
 	if err != nil || !bytes.Equal(c.body, image) || c.remove || c.frame == nil || *c.frame != (covers.Frame{X: 0.25, W: 0.5, H: 1}) {
 		t.Errorf("%d bytes of %d, frame %+v, remove %t, %v", len(c.body), len(image), c.frame, c.remove, err)
+	}
+}
+
+func TestImageFormSize(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	for size, refused := range map[int64]bool{0: false, maxUpload: false, maxUpload + 1: true} {
+		r.MultipartForm = &multipart.Form{File: map[string][]*multipart.FileHeader{"image": {{Size: size}}}}
+		if _, err := imageForm(r); errors.Is(err, errImage) != refused {
+			t.Errorf("%d bytes: %v", size, err)
+		}
 	}
 }
 
