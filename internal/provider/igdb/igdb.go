@@ -142,12 +142,13 @@ type game struct {
 	URL string `json:"url"` // its page, addressed by a slug
 }
 
-// releaseDate is the game's first release date, as precise as IGDB knows it.
+// releaseDate is the game's first release date, as precise as IGDB knows
+// it, and the quarter of its year when that's all there is (else 0).
 // first_release_date is always a day, the last one of the month, quarter or
 // year the game is announced for; the formats of release_dates tell.
-func (g game) releaseDate() fuzzy.Date {
+func (g game) releaseDate() (fuzzy.Date, int) {
 	if g.FirstReleaseDate <= 0 {
-		return ""
+		return "", 0
 	}
 	format := -1
 	for _, r := range g.ReleaseDates {
@@ -159,13 +160,15 @@ func (g game) releaseDate() fuzzy.Date {
 	day := time.Unix(g.FirstReleaseDate, 0).UTC()
 	switch format {
 	case 1:
-		return provider.Date(day.Format("2006-01"))
-	case 2, 3, 4, 5, 6: // a year, or a quarter of it
-		return provider.Date(day.Format("2006"))
+		return provider.Date(day.Format("2006-01")), 0
+	case 2:
+		return provider.Date(day.Format("2006")), 0
+	case 3, 4, 5, 6:
+		return provider.Date(day.Format("2006")), format - 2
 	case 7: // to be decided
-		return ""
+		return "", 0
 	}
-	return provider.Date(day.Format(time.DateOnly))
+	return provider.Date(day.Format(time.DateOnly)), 0
 }
 
 func (g game) candidate() provider.Candidate {
@@ -175,7 +178,7 @@ func (g game) candidate() provider.Candidate {
 	if strings.HasPrefix(g.URL, "https://www.igdb.com/") {
 		c.URL = g.URL
 	}
-	c.ReleaseDate = g.releaseDate()
+	c.ReleaseDate, _ = g.releaseDate()
 	if g.Cover != nil && g.Cover.ImageID != "" {
 		c.CoverURL = imageBase + g.Cover.ImageID + ".jpg"
 	}
@@ -246,10 +249,14 @@ func (s *Source) Fetch(ctx context.Context, typ, id string) (*provider.Work, err
 // IGDB's largest limit.
 const steamBatch = 500
 
-// SteamGame is the IGDB game a Steam app is, and its cover's URL ("" if
-// IGDB has none).
+// SteamGame is the IGDB game a Steam app is. CoverURL is "" if IGDB has
+// none, and Quarter the quarter of Release's year when that's as much as
+// is known (else 0).
 type SteamGame struct {
 	ID       int64
+	Name     string
+	Release  fuzzy.Date
+	Quarter  int
 	CoverURL string
 }
 
@@ -267,16 +274,11 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]Stea
 		for i, id := range chunk {
 			uids[i] = quote(strconv.FormatInt(id, 10))
 		}
-		q := fmt.Sprintf("fields uid,game.id,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
+		q := fmt.Sprintf("fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.cover.image_id; where external_game_source = %d & uid = (%s); limit %d;",
 			steamSource, strings.Join(uids, ","), steamBatch)
 		var rows []struct {
-			Game struct {
-				ID    int64 `json:"id"`
-				Cover *struct {
-					ImageID string `json:"image_id"`
-				} `json:"cover"`
-			} `json:"game"`
-			UID string `json:"uid"`
+			Game game   `json:"game"`
+			UID  string `json:"uid"`
 		}
 		if _, err := s.query(ctx, "external_games", q, fetchTTL, &rows); err != nil {
 			return out, err
@@ -286,7 +288,8 @@ func (s *Source) SteamGames(ctx context.Context, appIDs []int64) (map[int64]Stea
 			if err != nil || r.Game.ID <= 0 {
 				continue
 			}
-			g := SteamGame{ID: r.Game.ID}
+			g := SteamGame{ID: r.Game.ID, Name: r.Game.Name}
+			g.Release, g.Quarter = r.Game.releaseDate()
 			if c := r.Game.Cover; c != nil && c.ImageID != "" {
 				g.CoverURL = imageBase + c.ImageID + ".jpg"
 			}

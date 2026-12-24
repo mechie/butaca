@@ -2,6 +2,7 @@ package igdb
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -153,14 +154,14 @@ func TestSteamGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[999001] != (SteamGame{7001, imageBase + "co1abc.jpg"}) || got[999004].ID != 7001 || got[999002] != (SteamGame{ID: 7002}) {
+	if len(got) != 3 || got[999001] != (SteamGame{ID: 7001, Name: "Clockwork Kelp", Release: "2027", Quarter: 2, CoverURL: imageBase + "co1abc.jpg"}) || got[999004].ID != 7001 || got[999002] != (SteamGame{ID: 7002}) {
 		t.Errorf("mapped %v", got)
 	}
 	// 501 apps take two requests of at most 500, Steam's uids quoted.
 	if len(f.queries) != 2 {
 		t.Fatalf("%d queries", len(f.queries))
 	}
-	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
+	if q := f.queries[0]; !strings.HasPrefix(q, `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.cover.image_id; where external_game_source = 1 & uid = ("999001","999002",`) ||
 		strings.Count(q, `,"`) != 499 || !strings.HasSuffix(q, "); limit 500;") {
 		t.Errorf("first query %.120q…", q)
 	}
@@ -193,6 +194,19 @@ func TestReleaseDate(t *testing.T) {
 		}
 		if got := g.candidate().ReleaseDate; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestReleaseQuarter(t *testing.T) {
+	t.Parallel()
+	for format, want := range []int{0, 0, 0, 1, 2, 3, 4, 0} {
+		var g game
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"first_release_date":1830211200,"release_dates":[{"date":1830211200,"date_format":%d}]}`, format), &g); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := g.releaseDate(); got != want {
+			t.Errorf("format %d: quarter %d, want %d", format, got, want)
 		}
 	}
 }

@@ -18,7 +18,7 @@ import) takes minutes at these rates, as a background job.
 | ComicVine | 200 req per resource per hour + "velocity detection" (temporary blocks) | 1 per 20 s for each of two clients, `comicvine:search` and `comicvine:volume` | `api_key` query param; custom User-Agent |
 | Podcast Index | no published number; ToS reserves the right to limit | 1 req/s | `X-Auth-Key`, `X-Auth-Date`, `Authorization: sha1(key+secret+date)`, `User-Agent` |
 | BoardGameGeek | no official number; usage visible per app at /applications; 202 = queued (collections), 429/503 = back off | 1 per 5 s, 1 in flight; a search is `search` + one batched `thing` (10 IDs) | `Authorization: Bearer <app token>` (registration + approval) |
-| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user per day, 1 per 100 played games and 1 per game with something new unlocked. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
+| Steam Web API | 100,000 calls/day | 1 req/s, 1 in flight; a sync is 1 call per user, 1 per 100 played games, 1 per game with something new unlocked and, with the wishlist on, 1 for it and 1 per 100 games IGDB can't name or date. Icons (a CDN): 10 req/s | `key` query param + SteamID64 |
 | Wikidata query service (SPARQL) | 60 s of query time per 60 s per User-Agent and IP, 5 parallel, 30 errors/min; 429 + `Retry-After`, then a temporary ban | 1 query per 5 s, 1 in flight; a linking run is 1 query per ≤ 200 AniList IDs | none; a User-Agent with a contact (403 without) |
 
 ## Rules every client follows
@@ -164,8 +164,8 @@ links, no API use. Beyond that:
   one request.
 - Steam mapping: `external_games` with `external_game_source = 1` (Steam) and
   `uid = "<steam appid>"`; the old `category` field is deprecated. Batched:
-  `fields uid,game.id,game.cover.image_id; where external_game_source = 1 &
-  uid = ("620","400",…); limit 500;` maps 500 app IDs in one request;
+  `fields uid,game.id,game.name,game.first_release_date,game.release_dates.date,game.release_dates.date_format,game.cover.image_id;
+  where external_game_source = 1 & uid = ("620","400",…); limit 500;` maps 500 app IDs in one request;
   500 is IGDB's maximum `limit`; the expanded `game` brings its cover's
   `image_id` in the same request (no cover: `cover` left out). One row per mapped app; apps
   IGDB doesn't know (tools, redistributables, delisted games) are simply
@@ -422,6 +422,24 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
     those under 10% as rare.
   - Icons are at `https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/<appid>/<icon>`,
     64 pixels square; Butaca downloads each once.
+- Wishlist, checked 2026-12-24, both calls undocumented and keyless:
+  - `IWishlistService/GetWishlist/v1/?steamid=…`: `items[]`, the whole list in
+    one call, each with `appid`, `priority` and `date_added` (Unix seconds),
+    no names. A wishlist that can't be seen answers HTTP 200 with nothing in
+    it and `X-eresult: 15`; an empty one can't be told from it, so an answer
+    without items saves nothing. One call per user per sync, only for users who turned it on.
+  - `IStoreBrowseService/GetItems/v1/?input_json=…` (`ids`, `context` with
+    `language` and `country_code`, `data_request.include_release`):
+    `store_items[]` with `appid`, `name` and `release`:
+    `steam_release_date`, `is_coming_soon` and `coming_soon_display`
+    (`date_full`, `date_quarter`, `text_tba`, …; `date_month` and
+    `date_year` are read too, but weren't seen in an answer).
+    The date is always a moment, whatever is known, so only
+    `coming_soon_display` says how much of it to show; Butaca takes any other value as no date. Butaca skips an app that comes
+    without a name. Butaca asks about 100 at a time (its
+    own limit: Steam's isn't known), and only about games IGDB doesn't have or has no date for.
+  - Details are asked for daily until a week after a game is out, and
+    monthly while something is missing; IGDB takes 500 a request.
 - Privacy: games come back only if the profile's game details are visible
   to the key's owner. A private profile gets `{"response": {}}` with HTTP
   200, not an error (widely reported; not measured here, so the client
