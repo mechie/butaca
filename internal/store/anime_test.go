@@ -357,6 +357,22 @@ func TestApplyAnimeChainKeepsDate(t *testing.T) {
 			t.Errorf("sent %q: released %q, want %q", x.sent, e.Work.ReleaseDate, x.want)
 		}
 	}
+
+	// A show with no AniList ID yet keeps its own, but one that was a later
+	// season's doesn't pass that season's on.
+	for _, x := range []struct {
+		ids  string
+		want fuzzy.Date
+	}{{`{}`, "2023-05"}, {`{"anilist": 12}`, ""}} {
+		_, err := s.DB.ExecContext(ctx, `UPDATE works SET release_date = '2023-05', external_ids = ? WHERE id = ?`, x.ids, a.WorkID)
+		check(t, err)
+		c := chain([]int64{10, 12})
+		c.Root.ReleaseDate = ""
+		must[ChainApplied](t)(shared(s).ApplyAnimeChain(ctx, a.WorkID, c))
+		if e := must[Entry](t)(s.Entry(ctx, u, a.EntryID)); e.Work.ReleaseDate != x.want {
+			t.Errorf("known as %s: released %q, want %q", x.ids, e.Work.ReleaseDate, x.want)
+		}
+	}
 }
 
 func TestApplyAnimeChainNeedsCover(t *testing.T) {
