@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -41,6 +42,14 @@ func serve(ctx context.Context, cfg config, log *slog.Logger) error {
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return err
+	}
+	// Only for a new library: missing later, it may be on a disk that isn't
+	// mounted, which backups made elsewhere would hide. Without it the app is
+	// still worth running; the health check reports it.
+	if _, err := os.Stat(cfg.dbPath()); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(cfg.BackupDir, 0o700); err != nil {
+			log.Error("creating the backup folder", "err", err)
+		}
 	}
 	d, err := db.Open(ctx, cfg.dbPath())
 	if err != nil {
@@ -167,7 +176,8 @@ func healthChecks(cfg config, runner *jobs.Runner, log *slog.Logger) *health.Che
 	started := time.Now()
 	c := &health.Checker{Log: log}
 	if cfg.HealthBackupAge > 0 {
-		c.Checks = append(c.Checks, health.Backups(cfg.BackupDir, cfg.HealthBackupAge, started))
+		c.Checks = append(c.Checks, health.Backups(cfg.BackupDir, cfg.HealthBackupAge, started),
+			health.Covers(cfg.coversDir(), filepath.Join(cfg.BackupDir, "covers"), cfg.HealthBackupAge, started))
 	}
 	if cfg.HealthMinFree > 0 {
 		c.Checks = append(c.Checks, health.Disk(cfg.dbPath(), cfg.HealthMinFree, cfg.DataDir, cfg.BackupDir))

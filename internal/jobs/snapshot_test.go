@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -68,6 +69,33 @@ func TestNightly(t *testing.T) {
 	}
 }
 
+// Snapshots taken by hand or before a migration don't copy covers, so
+// covers can be behind when no snapshot is due.
+func TestNightlyStartCopiesCovers(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
+	n := newNightly(t, &clock)
+	n.CoversDir = t.TempDir()
+	if _, err := db.Snapshot(t.Context(), n.DB, n.Dir, clock); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(n.Dir, "covers")
+	if err := errors.Join(os.Mkdir(backup, 0o700), os.WriteFile(filepath.Join(n.CoversDir, "new.jpg"), nil, 0o600),
+		os.WriteFile(filepath.Join(backup, "gone.jpg"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	n.Start(t.Context())
+	if got := count(t, n); got != 1 {
+		t.Errorf("%d snapshots, want 1", got)
+	}
+	// A data folder that came up empty must not empty the backup.
+	for _, name := range []string{"new.jpg", "gone.jpg"} {
+		if _, err := os.Stat(filepath.Join(backup, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestNightlyAfterSleep(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 10, 24, 14, 0, 0, 0, time.UTC)
@@ -99,6 +127,20 @@ func TestNextAfterDST(t *testing.T) {
 	}
 }
 
+// Santiago's clocks go forward at midnight: the 6th has no 00:30.
+func TestNextAfterSkippedMidnight(t *testing.T) {
+	t.Parallel()
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &Nightly{Hour: 0, Min: 30}
+	late := time.Date(2026, 9, 5, 23, 45, 0, 0, loc)
+	if got, want := n.nextAfter(late), time.Date(2026, 9, 7, 0, 30, 0, 0, loc); !got.Equal(want) {
+		t.Errorf("after %v: %v, want %v", late, got, want)
+	}
+}
+
 func TestParseClock(t *testing.T) {
 	t.Parallel()
 	if h, m, err := ParseClock("03:30"); err != nil || h != 3 || m != 30 {
@@ -108,6 +150,33 @@ func TestParseClock(t *testing.T) {
 		if _, _, err := ParseClock(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestMirrorSkipsDeleted(t *testing.T) {
+	t.Parallel()
+	src, dst := t.TempDir(), t.TempDir()
+	for _, name := range []string{"1.jpg", "2.jpg"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(src, "1.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	there, copied, err := mirror(entries, src, dst)
+	if err != nil || copied != 1 || there["1.jpg"] || !there["2.jpg"] {
+		t.Errorf("%d copied, %v there, %v", copied, there, err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "1.jpg"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mirror(entries, src, filepath.Join(dst, "missing")); err == nil {
+		t.Error("copied into a missing folder")
 	}
 }
 

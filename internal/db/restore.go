@@ -4,68 +4,210 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
-// ErrInUse means the database has -wal or -shm files next to it, so the app
-// is probably running (SQLite removes them when the last connection closes
-// cleanly).
-var ErrInUse = errors.New("database looks in use (it has -wal/-shm files): stop the app first, or force if it crashed")
+// ErrInUse means another connection has the database open: the app is
+// running.
+var ErrInUse = errors.New("the database is in use: stop the app first")
 
 // Restore replaces the database at dbPath with a copy of snapshot. The
-// snapshot is verified first. Nothing is deleted: the current database and
-// its -wal/-shm files are moved into a replaced-<time> folder next to it,
-// whose path is returned. Unless force is set, it refuses to run while
-// -wal/-shm files exist. Remote MCP's sign-in codes in the snapshot
-// expire at once: one exchanged since would work again.
+// snapshot is verified first, and the copy is ready before it takes the
+// database's place. Nothing is deleted: the current database and its
+// companions are moved into a replaced-<time> folder next to it, whose
+// path is returned; if the swap fails they are moved back. It refuses with
+// ErrInUse while another connection has the database open, and when it
+// can't tell because the database doesn't open; force skips that check.
+// Remote MCP's sign-in codes in the snapshot expire at once: one exchanged
+// since would work again.
 func Restore(ctx context.Context, snapshot, dbPath string, force bool, now time.Time) (string, error) {
+	// SQLite keeps a database's companions beside the file, not a link to it.
+	if real, err := filepath.EvalSymlinks(dbPath); err == nil {
+		dbPath = real
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
 	if err := Verify(ctx, snapshot); err != nil {
 		return "", err
 	}
-	companions := []string{dbPath, dbPath + "-wal", dbPath + "-shm"}
 	if !force {
-		for _, p := range companions[1:] {
-			if _, err := os.Stat(p); err == nil {
-				return "", ErrInUse
-			}
+		if err := alone(ctx, dbPath); err != nil {
+			return "", err
 		}
 	}
-
-	dir := filepath.Dir(dbPath)
-	tmp := dbPath + ".restore.tmp"
-	if err := copyFile(snapshot, tmp); err != nil {
-		os.Remove(tmp)
+	tmp, err := copyBeside(ctx, snapshot, dbPath)
+	if err != nil {
 		return "", err
 	}
-
+	drop := func() {
+		os.Remove(tmp)
+		for _, p := range companions(tmp) {
+			os.Remove(p)
+		}
+	}
+	err = expireCodes(ctx, tmp, now)
+	if err == nil {
+		err = Verify(ctx, tmp)
+	}
+	if err == nil {
+		err = dropWAL(tmp)
+	}
+	if err == nil {
+		err = syncFile(tmp)
+	}
 	var aside string
-	for _, p := range companions {
-		if _, err := os.Stat(p); err != nil {
-			continue
+	if err == nil {
+		aside, err = swap(ctx, tmp, dbPath, force, now)
+	}
+	if err != nil {
+		drop()
+	}
+	return aside, err
+}
+
+// swap puts the database at tmp in the place of the one at dbPath, which
+// it moves aside as Restore says. It looks at what is there again: the app
+// may have started while tmp was made.
+func swap(ctx context.Context, tmp, dbPath string, force bool, now time.Time) (string, error) {
+	if !force {
+		if err := alone(ctx, dbPath); err != nil {
+			return "", err
 		}
-		if aside == "" {
-			aside = filepath.Join(dir, "replaced-"+now.Format(snapshotLayout))
-			if err := os.Mkdir(aside, 0o700); err != nil {
-				os.Remove(tmp)
-				return "", err
-			}
+	}
+	var current []string
+	for _, p := range append([]string{dbPath}, companions(dbPath)...) {
+		there, err := exists(p)
+		if err != nil {
+			return "", err
 		}
+		if there {
+			current = append(current, p)
+		}
+	}
+	dir := filepath.Dir(dbPath)
+	var aside string
+	if len(current) > 0 {
+		aside = filepath.Join(dir, "replaced-"+now.UTC().Format(snapshotLayout))
+		if err := os.Mkdir(aside, 0o700); err != nil {
+			return "", err
+		}
+	}
+	for i, p := range current {
 		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
-			os.Remove(tmp)
-			return aside, fmt.Errorf("move %s aside: %w", p, err)
+			return putBack(aside, current[:i], fmt.Errorf("move %s aside: %w", p, err))
 		}
 	}
 	if err := os.Rename(tmp, dbPath); err != nil {
-		return aside, err
+		return putBack(aside, current, err)
 	}
 	_ = syncFile(dir)
-	if err := expireCodes(ctx, dbPath, now); err != nil {
+	return aside, nil
+}
+
+// putBack undoes a swap that failed with err once it had moved the files
+// at moved into aside. If one can't go back, the others stay aside with
+// it, as a database without its -wal lacks changes, and it returns aside.
+func putBack(aside string, moved []string, err error) (string, error) {
+	if aside == "" {
+		return "", err
+	}
+	for i, p := range moved {
+		back := os.Rename(filepath.Join(aside, filepath.Base(p)), p)
+		if back == nil {
+			continue
+		}
+		err = errors.Join(err, back)
+		for _, p := range moved[:i] {
+			if again := os.Rename(p, filepath.Join(aside, filepath.Base(p))); again != nil {
+				err = errors.Join(err, again)
+				break // the rest stay with this one
+			}
+		}
 		return aside, err
 	}
-	return aside, Verify(ctx, dbPath)
+	if left := os.Remove(aside); left != nil {
+		return aside, errors.Join(err, left)
+	}
+	return "", err
+}
+
+// alone is ErrInUse when another connection has the database at path open.
+// Its companions don't say: a crash leaves them, and so does
+// having read the database with the app stopped. Only a connection on its
+// own can turn WAL mode off, which also puts what they hold into the
+// database. It's turned on again, as without it the next to have the
+// database open would leave no file to tell by; the exclusive lock keeps
+// everyone out until then.
+func alone(ctx context.Context, path string) error {
+	there, err := exists(path)
+	if err != nil {
+		return err
+	}
+	left := false
+	for _, p := range companions(path) {
+		is, err := exists(p)
+		if err != nil {
+			return err
+		}
+		left = left || is
+	}
+	if !there || !left {
+		return nil
+	}
+	d, err := driver.Open(dsn(path, "mode=rw&_pragma=busy_timeout(1000)&_pragma=locking_mode(exclusive)"))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	var mode string
+	err = d.QueryRowContext(ctx, `PRAGMA journal_mode = DELETE`).Scan(&mode)
+	if errors.Is(err, sqlite3.BUSY) {
+		return ErrInUse
+	}
+	if err == nil {
+		err = d.QueryRowContext(context.WithoutCancel(ctx), `PRAGMA journal_mode = WAL`).Scan(&mode)
+	}
+	if err != nil {
+		return fmt.Errorf("can't tell whether the current database is in use (-force replaces it anyway): %w", err)
+	}
+	return nil
+}
+
+// companions are the files SQLite may keep beside the database at path. A
+// journal or -wal goes with the database it was written for: it would
+// corrupt another.
+func companions(path string) []string {
+	return []string{path + "-wal", path + "-shm", path + "-journal"}
+}
+
+// exists tells a missing file from one that can't be looked at.
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// dropWAL deletes the -wal and -shm files that reading the closed
+// database at path left behind. The last to write to it should have put
+// everything in the database itself; if not, that is an error.
+func dropWAL(path string) error {
+	fi, err := os.Stat(path + "-wal")
+	if err == nil && fi.Size() > 0 {
+		return fmt.Errorf("%s-wal still holds changes", path)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	os.Remove(path + "-wal")
+	os.Remove(path + "-shm")
+	return nil
 }
 
 // expireCodes ends the unredeemed remote MCP sign-in codes in the
@@ -84,23 +226,24 @@ func expireCodes(ctx context.Context, path string, now time.Time) error {
 	return err
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+// copyBeside copies the database at src, with what its -wal holds, into a
+// file of its own next to path, and returns its name.
+func copyBeside(ctx context.Context, src, path string) (string, error) {
+	in, err := driver.Open(dsn(src, "mode=ro"))
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".restore-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
+	if err = out.Close(); err == nil {
+		_, err = in.ExecContext(ctx, `VACUUM INTO ?`, out.Name())
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
+	if err != nil {
+		os.Remove(out.Name())
+		return "", fmt.Errorf("copy %s: %w", src, err)
 	}
-	return out.Close()
+	return out.Name(), nil
 }

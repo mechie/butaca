@@ -53,11 +53,15 @@ func TestSnapshotNames(t *testing.T) {
 	d, _ := migrated(t)
 	now := time.Date(2026, 10, 24, 3, 30, 0, 0, time.UTC)
 
-	// A temporary file left by an earlier try is replaced.
+	// A temporary file, which another process may be writing, holds its name.
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, SnapshotName(now)+".tmp"), []byte("partial"), 0o600)
-	if p, err := Snapshot(t.Context(), d, dir, now); err != nil || p != filepath.Join(dir, SnapshotName(now)) {
-		t.Errorf("over a leftover temporary file: %q, %v", p, err)
+	writing := filepath.Join(dir, SnapshotName(now)+".tmp")
+	os.WriteFile(writing, []byte("partial"), 0o600)
+	if p, err := Snapshot(t.Context(), d, dir, now); err != nil || p != filepath.Join(dir, SnapshotName(now.Add(time.Second))) {
+		t.Errorf("beside a temporary file: %q, %v", p, err)
+	}
+	if b, err := os.ReadFile(writing); err != nil || string(b) != "partial" {
+		t.Errorf("the temporary file holds %q, %v", b, err)
 	}
 
 	// A minute of names taken: the next second's is used, then none.

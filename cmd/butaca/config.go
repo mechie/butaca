@@ -30,7 +30,7 @@ commands (butaca <command> -h tells more):
                end one grant at once (its tokens stop working)
   restore [-force] FILE
                replace the database with a snapshot (app must be stopped;
-               -force after a crash)
+               -force if the current one is too damaged to check)
   import antennapod -plan BACKUP
                what an AntennaPod backup says: podcasts, years, status (JSON)
   import antennapod -login L [-dry-run] BACKUP
@@ -53,8 +53,8 @@ environment:
                          can connect sign in as any login (default: refused)
   BUTACA_ALLOWED_LOGINS  comma-separated Tailscale logins allowed in (default: none)
   BUTACA_SNAPSHOT_TIME   local time of the nightly snapshot (default 03:30)
-  BUTACA_HEALTH_BACKUP_HOURS  report unhealthy when the newest snapshot is older (default 36;
-                         0 = don't check)
+  BUTACA_HEALTH_BACKUP_HOURS  report unhealthy when the newest snapshot, or a cover not backed up,
+                         is older (default 36; 0 = don't check)
   BUTACA_HEALTH_MIN_FREE_MB  report unhealthy when the data or backup folder's disk has less
                          free, or less than twice the database (default 256; 0 = don't check)
   BUTACA_MCP_ADDR        remote MCP's public listener, unix:/path (default: off); serves
@@ -68,7 +68,7 @@ environment:
                          (default https://claude.ai/api/mcp/auth_callback)
   BUTACA_LOG_LEVEL       debug, info, warn or error (default info); debug also logs
                          successful health checks
-  TZ                     time zone for snapshot names and schedule, and imported dates
+  TZ                     time zone for the snapshot schedule, and imported dates
                          (default UTC)
   BUTACA_CONTACT         an email for provider User-Agents (raises Open Library's limit)
   TMDB_READ_ACCESS_TOKEN enables movie and show search (TMDB v4 read token)

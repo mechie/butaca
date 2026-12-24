@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -264,6 +265,41 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+// A standalone run has nobody to make the backup folder for it.
+func TestServeMakesTheBackupFolder(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cfg := config{DataDir: filepath.Join(t.TempDir(), "data"), BackupDir: filepath.Join(t.TempDir(), "state", "backups")}
+	var log bytes.Buffer
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil))) // which ends at once
+	if fi, err := os.Stat(cfg.BackupDir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("the backup folder: %v, %v", fi, err)
+	}
+	const failed = "creating the backup folder"
+	if strings.Contains(log.String(), failed) {
+		t.Errorf("made, but the log says\n%s", &log)
+	}
+	// One that can't be made is logged.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = config{DataDir: filepath.Join(t.TempDir(), "data"), BackupDir: filepath.Join(file, "backups")}
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil)))
+	if !strings.Contains(log.String(), failed) {
+		t.Errorf("not made, but the log says\n%s", &log)
+	}
+	// Missing later, it may be a disk that isn't mounted.
+	cfg.BackupDir = filepath.Join(t.TempDir(), "backups")
+	if err := os.WriteFile(cfg.dbPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serve(ctx, cfg, slog.New(slog.NewTextHandler(&log, nil)))
+	if _, err := os.Stat(cfg.BackupDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("made for a library that had one: %v", err)
+	}
+}
+
 func TestHealthChecks(t *testing.T) {
 	cfg := config{DataDir: t.TempDir(), BackupDir: t.TempDir(), HealthBackupAge: time.Hour, HealthMinFree: 1}
 	log := slog.New(slog.DiscardHandler)
@@ -274,7 +310,7 @@ func TestHealthChecks(t *testing.T) {
 		}
 		return out
 	}
-	if got := names(cfg); !slices.Equal(got, []string{"backups", "disk", "jobs"}) {
+	if got := names(cfg); !slices.Equal(got, []string{"backups", "covers", "disk", "jobs"}) {
 		t.Errorf("all on: %q", got)
 	}
 	cfg.HealthBackupAge, cfg.HealthMinFree = 0, 0

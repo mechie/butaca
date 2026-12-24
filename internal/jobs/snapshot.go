@@ -25,7 +25,8 @@ type Nightly struct {
 	Dir       string
 	Hour, Min int
 	Retention db.Retention
-	// CoversDir, if set, is mirrored into Dir/covers after each snapshot.
+	// CoversDir, if set, is mirrored into Dir/covers after each snapshot, and
+	// copied there at startup.
 	CoversDir string
 	Log       *slog.Logger
 	Now       func() time.Time // time.Now if nil
@@ -66,8 +67,13 @@ func (n *Nightly) Start(ctx context.Context) {
 	if err != nil {
 		n.Log.Error("snapshot: list backups", "dir", n.Dir, "err", err)
 	}
-	if err == nil && (len(snaps) == 0 || now.Sub(snaps[0].Taken) >= 24*time.Hour) {
+	switch {
+	case err != nil:
+	case len(snaps) == 0 || now.Sub(snaps[0].Taken) >= 24*time.Hour:
 		n.run(ctx, now)
+	default:
+		// That snapshot may be a manual one, which leaves covers out.
+		n.mirrorCovers(false)
 	}
 	n.next = n.nextAfter(now)
 	n.Log.Info("snapshot: next run", "at", n.next.Format(time.RFC3339))
@@ -96,13 +102,18 @@ func (n *Nightly) run(ctx context.Context, now time.Time) {
 	if err != nil {
 		n.Log.Error("snapshot prune failed", "err", err)
 	}
-	if n.CoversDir != "" {
-		copied, deleted, err := MirrorCovers(n.CoversDir, filepath.Join(n.Dir, "covers"), true)
-		if err != nil {
-			n.Log.Error("covers backup failed", "err", err)
-		} else if copied+deleted > 0 {
-			n.Log.Info("covers backed up", "copied", copied, "deleted", deleted)
-		}
+	n.mirrorCovers(true)
+}
+
+func (n *Nightly) mirrorCovers(prune bool) {
+	if n.CoversDir == "" {
+		return
+	}
+	copied, deleted, err := MirrorCovers(n.CoversDir, filepath.Join(n.Dir, "covers"), prune)
+	if err != nil {
+		n.Log.Error("covers backup failed", "err", err)
+	} else if copied+deleted > 0 {
+		n.Log.Info("covers backed up", "copied", copied, "deleted", deleted)
 	}
 }
 
@@ -122,26 +133,9 @@ func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) 
 	if err := os.MkdirAll(dst, 0o700); err != nil {
 		return 0, 0, err
 	}
-	want := map[string]bool{}
-	for _, e := range entries {
-		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		want[e.Name()] = true
-		si, err := e.Info()
-		if err != nil {
-			return copied, deleted, err
-		}
-		if di, err := os.Stat(filepath.Join(dst, e.Name())); err == nil && di.Size() == si.Size() {
-			continue
-		}
-		if err := copyFile(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
-			return copied, deleted, err
-		}
-		copied++
-	}
-	if !prune {
-		return copied, 0, nil
+	want, copied, err := mirror(entries, src, dst)
+	if err != nil || !prune {
+		return copied, 0, err
 	}
 	have, err := os.ReadDir(dst)
 	if err != nil {
@@ -156,6 +150,41 @@ func MirrorCovers(src, dst string, prune bool) (copied, deleted int, err error) 
 		}
 	}
 	return copied, deleted, nil
+}
+
+// mirror copies those of src's entries that dst lacks. there are the
+// pictures src still had: one deleted since it was listed is no error.
+func mirror(entries []os.DirEntry, src, dst string) (there map[string]bool, copied int, err error) {
+	there = map[string]bool{}
+	for _, e := range entries {
+		if !Mirrored(e) {
+			continue
+		}
+		from, to := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
+		si, err := e.Info()
+		if err == nil {
+			if di, err := os.Stat(to); err == nil && di.Size() == si.Size() {
+				there[e.Name()] = true
+				continue
+			}
+			err = copyFile(from, to)
+		}
+		if err != nil {
+			if _, gone := os.Lstat(from); errors.Is(gone, os.ErrNotExist) {
+				continue
+			}
+			return there, copied, err
+		}
+		there[e.Name()] = true
+		copied++
+	}
+	return there, copied, nil
+}
+
+// Mirrored reports whether MirrorCovers copies a file of the covers
+// folder: not one still being written.
+func Mirrored(e os.DirEntry) bool {
+	return e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".")
 }
 
 func copyFile(src, dst string) error {
@@ -174,6 +203,13 @@ func copyFile(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
+	// On disk before it takes its name, or a power cut could leave a
+	// damaged copy that its size says is whole.
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
 	if err := out.Close(); err != nil {
 		os.Remove(tmp)
 		return err
@@ -182,11 +218,13 @@ func copyFile(src, dst string) error {
 }
 
 func (n *Nightly) nextAfter(t time.Time) time.Time {
-	next := time.Date(t.Year(), t.Month(), t.Day(), n.Hour, n.Min, 0, 0, t.Location())
-	if !next.After(t) {
-		next = time.Date(t.Year(), t.Month(), t.Day()+1, n.Hour, n.Min, 0, 0, t.Location())
+	// Where clocks go forward at midnight, tomorrow's 00:30 can be 23:30
+	// today, already past.
+	for day := t.Day(); ; day++ {
+		if next := time.Date(t.Year(), t.Month(), day, n.Hour, n.Min, 0, 0, t.Location()); next.After(t) {
+			return next
+		}
 	}
-	return next
 }
 
 func (n *Nightly) now() time.Time {

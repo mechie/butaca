@@ -1,5 +1,5 @@
 // Package health runs the checks behind /healthz that the database
-// answering doesn't cover: backups that stopped, a disk filling up, a job
+// answering doesn't cover: backups that stopped, covers left out, a disk filling up, a job
 // runner that stalled. Results are kept briefly, so a burst of requests
 // costs one look.
 package health
@@ -9,11 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/mechie/butaca/internal/db"
+	"github.com/mechie/butaca/internal/jobs"
 )
 
 // A Check is one thing /healthz looks at.
@@ -61,6 +65,9 @@ func (c *Checker) Failing(ctx context.Context) []string {
 			return slices.Clone(c.failing)
 		}
 		c.running = make(chan struct{})
+		if len(c.Checks) > 0 { // before the run starts, for a caller already out of time
+			c.current = c.Checks[0].Name
+		}
 		go c.run(now, c.running) // #nosec G118 -- the run outlives the caller on purpose: one run in flight, which later callers wait on
 	}
 	done := c.running
@@ -141,6 +148,67 @@ func Backups(dir string, maxAge time.Duration, started time.Time) Check {
 		}
 		if age := now.Sub(snaps[0].Taken); age > maxAge {
 			return fmt.Errorf("newest snapshot, %s, is %s old", snaps[0].Path, age.Round(time.Minute))
+		}
+		return nil
+	}}
+}
+
+// Covers fails when a picture in dir older than maxAge isn't in its
+// backup, once the process has run for BackupGrace: the nightly copy
+// fails, which the snapshot job only logs. Custom covers and people's
+// photos aren't in the export, so that copy is the only one.
+//
+// A run lists the backup, but looks at each copy only until it was whole
+// once: a look at every one takes longer than /healthz waits where the
+// folder is shared with a host, and a finished copy isn't written again.
+func Covers(dir, backup string, maxAge time.Duration, started time.Time) Check {
+	whole := map[string]bool{}
+	return Check{Name: "covers", Run: func(_ context.Context, now time.Time) error {
+		if now.Sub(started) < BackupGrace {
+			return nil
+		}
+		pictures, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		copies, err := os.ReadDir(backup)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		copied := map[string]bool{}
+		for _, c := range copies {
+			copied[c.Name()] = true
+		}
+		maps.DeleteFunc(whole, func(name string, _ bool) bool { return !copied[name] })
+		for _, e := range pictures {
+			if !jobs.Mirrored(e) {
+				continue
+			}
+			info, err := e.Info()
+			if errors.Is(err, os.ErrNotExist) { // deleted since
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			age := now.Sub(info.ModTime())
+			if age <= maxAge {
+				continue
+			}
+			if copied[e.Name()] && !whole[e.Name()] {
+				// The same size is what MirrorCovers takes for a whole copy.
+				c, err := os.Stat(filepath.Join(backup, e.Name()))
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+				whole[e.Name()] = err == nil && c.Size() == info.Size()
+			}
+			if !copied[e.Name()] || !whole[e.Name()] {
+				return fmt.Errorf("%s, saved %s ago, isn't in %s", e.Name(), age.Round(time.Minute), backup)
+			}
 		}
 		return nil
 	}}

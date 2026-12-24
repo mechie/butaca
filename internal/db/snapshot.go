@@ -15,13 +15,19 @@ import (
 	"github.com/ncruces/go-sqlite3/driver"
 )
 
-const snapshotLayout = "20060102-150405"
+// snapshotLayout is a time in UTC: a wall clock says 2:30 twice on the
+// night it goes back, and the later snapshot could look like the older.
+// Up to v0.5 names were in local time, without the Z (localLayout).
+const (
+	snapshotLayout = "20060102-150405Z"
+	localLayout    = "20060102-150405"
+)
 
-var snapshotName = regexp.MustCompile(`^butaca-(\d{8}-\d{6})\.sqlite3$`)
+var snapshotName = regexp.MustCompile(`^butaca-(\d{8}-\d{6}Z?)\.sqlite3$`)
 
-// SnapshotName is the file name for a snapshot taken at t, in t's location.
+// SnapshotName is the file name for a snapshot taken at t, in UTC.
 func SnapshotName(t time.Time) string {
-	return "butaca-" + t.Format(snapshotLayout) + ".sqlite3"
+	return "butaca-" + t.UTC().Format(snapshotLayout) + ".sqlite3"
 }
 
 // Snapshot writes a consistent copy of db into dir with VACUUM INTO, checks
@@ -34,35 +40,15 @@ func SnapshotName(t time.Time) string {
 // existing snapshot is never overwritten, and a later one still sorts
 // after it.
 func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (string, error) {
-	final := filepath.Join(dir, SnapshotName(now))
-	for tries := 0; ; tries++ {
-		_, err := os.Stat(final)
-		if errors.Is(err, os.ErrNotExist) {
-			break
+	var final, tmp string
+	for tries := 0; final == ""; tries++ {
+		if tries > 60 {
+			return "", fmt.Errorf("snapshot %s already exists, and the minute after it is taken", SnapshotName(now))
 		}
-		if err != nil {
+		var err error
+		if final, tmp, err = reserve(filepath.Join(dir, SnapshotName(now.Add(time.Duration(tries)*time.Second)))); err != nil {
 			return "", err
 		}
-		if tries == 60 {
-			return "", fmt.Errorf("snapshot %s already exists, and the minute after it is taken", final)
-		}
-		now = now.Add(time.Second)
-		final = filepath.Join(dir, SnapshotName(now))
-	}
-	tmp := final + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	// The backup folder is a host folder, where SQLite's default 0644
-	// would let any account on the host read every user's library. VACUUM
-	// INTO accepts an empty file and keeps its mode.
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return "", err
 	}
 	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
 		os.Remove(tmp)
@@ -84,6 +70,32 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string, now time.Time) (strin
 	// sync a directory.
 	_ = syncFile(dir)
 	return final, nil
+}
+
+// reserve creates the temporary file that becomes final, or returns "" if
+// that name is taken. The temporary file is the claim on the name: only
+// who created it may write final, so two processes at it in the same
+// second never touch each other's. One left by a crash holds a name nobody
+// wants any more, until Prune removes it.
+func reserve(final string) (name, tmp string, err error) {
+	tmp = final + ".tmp"
+	// The backup folder is a host folder, where SQLite's default 0644
+	// would let any account on the host read every user's library. VACUUM
+	// INTO accepts an empty file and keeps its mode.
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if err = f.Close(); err == nil {
+		if _, err = os.Stat(final); errors.Is(err, os.ErrNotExist) {
+			return final, tmp, nil
+		}
+	}
+	os.Remove(tmp)
+	return "", "", err
 }
 
 // Verify opens a snapshot read-only and checks that it passes
@@ -137,11 +149,12 @@ func syncFile(path string) error {
 // A SnapshotFile is a finished snapshot in the backup folder.
 type SnapshotFile struct {
 	Path  string
-	Taken time.Time // from the file name, in loc
+	Taken time.Time // from the file name
 }
 
-// ListSnapshots returns the snapshots in dir, newest first. Names are read
-// as times in loc. Other files are ignored.
+// ListSnapshots returns the snapshots in dir, newest first, with their
+// times in loc, which is also the zone names without one are read in.
+// Other files are ignored.
 func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -153,14 +166,35 @@ func ListSnapshots(dir string, loc *time.Location) ([]SnapshotFile, error) {
 		if m == nil || !e.Type().IsRegular() {
 			continue
 		}
-		t, err := time.ParseInLocation(snapshotLayout, m[1], loc)
+		t, err := time.Parse(snapshotLayout, m[1])
+		if err != nil {
+			t, err = time.ParseInLocation(localLayout, m[1], loc)
+			t = earliest(t)
+		}
 		if err != nil {
 			continue
 		}
-		out = append(out, SnapshotFile{Path: filepath.Join(dir, e.Name()), Taken: t})
+		out = append(out, SnapshotFile{Path: filepath.Join(dir, e.Name()), Taken: t.In(loc)})
 	}
 	slices.SortFunc(out, func(a, b SnapshotFile) int { return b.Taken.Compare(a.Taken) })
 	return out, nil
+}
+
+// earliest is the first time a clock in t's zone showed what it shows at
+// t: when clocks go back, a snapshot named by them may be from either
+// time, and must not sort after one taken since.
+func earliest(t time.Time) time.Time {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return t
+	}
+	_, before := start.Add(-time.Second).Zone()
+	_, after := t.Zone()
+	first := t.Add(time.Duration(after-before) * time.Second)
+	if first.Before(start) {
+		return first
+	}
+	return t
 }
 
 // Retention says how many snapshots Prune keeps: the newest one of each of
