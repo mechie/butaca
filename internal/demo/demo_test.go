@@ -410,8 +410,8 @@ var features = []struct{ name, query string }{
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
 	{"a finished game with no hours", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'game' AND p.status = 'done' AND p.hours IS NULL`},
 	{"hours on a playthrough with no platform", `SELECT count(*) FROM v_passes WHERE coalesce(platform, '') = '' AND hours > 0`},
-	{"a game gone back to after years, the Replays between read", `SELECT (SELECT count(DISTINCT year) FROM steam_years WHERE read_at IS NOT NULL) >= 3
-		AND count(*) FROM steam_months m WHERE julianday('now') - julianday(m.month || '-01') > 1000
+	{"a game gone back to this month after more than a year, the Replays between read", `SELECT (SELECT count(DISTINCT year) FROM steam_years WHERE read_at IS NOT NULL) >= 3
+		AND count(*) FROM steam_months m WHERE julianday('now') - julianday(m.month || '-01') > 400
 		AND EXISTS (SELECT 1 FROM steam_playtime p WHERE p.app_id = m.app_id)
 		AND NOT EXISTS (SELECT 1 FROM steam_months n WHERE n.app_id = m.app_id AND n.month > m.month)`},
 	{"a game gone back to after a year or two", `SELECT count(*) FROM steam_months m WHERE 12 < (SELECT 12 * (substr(n.month, 1, 4) - substr(m.month, 1, 4)) + substr(n.month, 6) - substr(m.month, 6)

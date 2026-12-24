@@ -674,7 +674,8 @@ Stats and Wrapped count the time on a year's games the same way
   earlier year, and how many games it knows the time of.
 - **A Steam playthrough's typed hours only stand in for what Steam can't
   say**: a year whose Replay was never read, or a playthrough Steam has no
-  play in any year of.
+  play in any year of. They're often Steam's whole total, so never for more
+  than what it hasn't told of other years.
 - **A month's game** needs its month: hours by hand have one only when the
   playthrough began and ended in it.
 - **A break is only told when it's known**: every Replay of it was read, and

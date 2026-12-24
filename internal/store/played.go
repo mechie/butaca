@@ -50,6 +50,7 @@ type Played struct {
 	Games         []PlayedGame // with time known, most played first
 	Of            int          // games played, their time known or not
 	Passes, Timed int          // playthroughs, and those with hours
+	Fillable      bool         // Library health can fill in one of the others
 	Run           DayRun       // the longest run of days with play, as syncs saw it
 	Comeback      Comeback     // Months 0: none
 }
@@ -128,8 +129,8 @@ func spanOf(d fuzzy.Date) monthSpan {
 }
 
 // spans are the months a playthrough may have been played in: from its
-// start to its end, or on Steam, which tells what was played between, only
-// those of its dates.
+// start, however early if it has none, to its end, or today; or on Steam,
+// which tells what was played between, only those of its dates.
 func (p playPass) spans(today monthNo) []monthSpan {
 	var out []monthSpan
 	for _, d := range []fuzzy.Date{p.started, p.finished} {
@@ -144,10 +145,14 @@ func (p playPass) spans(today monthNo) []monthSpan {
 		return out
 	}
 	to := out[len(out)-1].to
-	if p.finished == "" && p.open {
+	if p.finished == "" {
 		to = max(to, today)
 	}
-	return []monthSpan{{out[0].from, to}}
+	from := out[0].from
+	if p.started == "" {
+		from = 0
+	}
+	return []monthSpan{{from, to}}
 }
 
 func (g *PlayedGame) add(p playPass, minutes int) {
@@ -184,11 +189,22 @@ func steamHome(passes []playPass, keep func(playPass) bool) playPass {
 // Steam says, by month; elsewhere, the hours of the playthroughs that
 // count in the year. A Steam playthrough's own hours only stand in where
 // Steam has nothing to say of it: its year's Replay was never read, or has
-// nothing in all its years. passes come latest first.
-func playedIn(year, today int, months map[monthNo]int, passes []playPass, read bool) PlayedGame {
+// nothing in all its years; and only for what of total, all that was
+// played on Steam, isn't told of other years: they are often that total
+// themselves. passes come latest first.
+func playedIn(year, today int, months map[monthNo]int, passes []playPass, total int, read bool) PlayedGame {
 	var g PlayedGame
-	var steam, logged, begun int
+	var steam, logged, begun, hours int
+	for _, p := range passes {
+		if p.steam {
+			hours += p.minutes
+		}
+	}
+	left := max(total, hours)
 	for m, n := range months {
+		if m.year() != year {
+			left -= n
+		}
 		switch {
 		case m.year() == year:
 			g.Months[m.month()-1] = n
@@ -231,7 +247,8 @@ func playedIn(year, today int, months map[monthNo]int, passes []playPass, read b
 			}
 		}
 		if !read || steam+earlier == 0 {
-			n = max(0, n-earlier)
+			n = max(0, min(n-earlier, left))
+			left -= n
 			logged += n
 			if from < year {
 				begun += n
@@ -270,10 +287,11 @@ func playedEver(total int, passes []playPass) PlayedGame {
 // comeback finds the longest a game was left alone before the user went
 // back to it in year, at least minComeback months. Playthroughs count for
 // all the months they may have been played in, so a break is never said to
-// be longer than they allow; and a game on Steam needs every Replay of its
+// be longer than they allow, and so do seen, the other dates it was played
+// on, where nothing else says when that year; and a game on Steam needs every Replay of its
 // break to have been read. Before the first Replay, playthroughs are all
 // there is to go by.
-func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass, owned bool, read map[int]time.Time) (Comeback, bool) {
+func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass, seen []fuzzy.Date, owned bool, read map[int]time.Time) (Comeback, bool) {
 	var spans []monthSpan
 	backs := map[monthNo]bool{} // to whether only Steam says so
 	for m := range months {
@@ -290,6 +308,12 @@ func comeback(year int, today monthNo, months map[monthNo]int, passes []playPass
 		spans = append(spans, at...)
 		if !p.steam && p.started.Year() == year && p.started.Month() != 0 {
 			backs[at[0].from] = false
+		}
+	}
+	told := spans
+	for _, d := range seen {
+		if !slices.ContainsFunc(told, func(s monthSpan) bool { return s.from.year() <= d.Year() && d.Year() <= s.to.year() }) {
+			spans = append(spans, spanOf(d))
 		}
 	}
 	var best Comeback
@@ -367,6 +391,10 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 	if err != nil {
 		return out, err
 	}
+	seen, err := s.gamesSeen(ctx, userID)
+	if err != nil {
+		return out, err
+	}
 	type game struct {
 		id           int64
 		title, cover string
@@ -379,15 +407,19 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 	if err != nil {
 		return out, err
 	}
+	untimed := map[int64]bool{}
 	for _, e := range games {
 		mine := passes[e.id]
 		var g PlayedGame
 		touched := false
 		if year == 0 {
 			g = playedEver(int(steam.totals[e.id]), mine)
-			touched = len(mine) > 0
+			touched = len(mine)+len(seen[e.id]) > 0
 		} else {
-			g = playedIn(year, today.Year(), steam.months[e.id], mine, !steam.read[year].IsZero())
+			g = playedIn(year, today.Year(), steam.months[e.id], mine, int(steam.totals[e.id]), !steam.read[year].IsZero())
+			for _, d := range seen[e.id] {
+				touched, g.Before = touched || d.Year() == year, g.Before || d.Year() < year
+			}
 		}
 		for _, p := range mine {
 			from, to := p.years(today.Year())
@@ -398,6 +430,8 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 			out.Passes++
 			if p.minutes > 0 {
 				out.Timed++
+			} else {
+				untimed[e.id] = true
 			}
 		}
 		if g.Minutes > 0 {
@@ -410,7 +444,7 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 		if year == 0 {
 			continue
 		}
-		c, ok := comeback(year, monthAt(today), steam.months[e.id], mine, steam.owned[e.id], steam.read)
+		c, ok := comeback(year, monthAt(today), steam.months[e.id], mine, seen[e.id], steam.owned[e.id], steam.read)
 		if ok && (c.Months > out.Comeback.Months || c.Months == out.Comeback.Months && c.Minutes > out.Comeback.Minutes) {
 			c.EntryID, c.Title, c.CoverPath = e.id, e.title, e.cover
 			out.Comeback = c
@@ -420,7 +454,33 @@ func (s *Store) Played(ctx context.Context, userID int64, year int, today time.T
 	if year != 0 {
 		out.Run = longestRun(steam.days, year)
 	}
+	if len(untimed) > 0 {
+		onSteam, err := s.playedOnSteam(ctx, userID)
+		if err != nil {
+			return out, err
+		}
+		fill, err := s.toFill(ctx, userID, onSteam)
+		if err != nil {
+			return out, err
+		}
+		out.Fillable = slices.ContainsFunc(fill, func(g steamGame) bool { return untimed[g.id] })
+	}
 	return out, nil
+}
+
+// gamesSeen reads the dates the user's games were also played on, beside
+// their playthroughs, by entry.
+func (s *Store) gamesSeen(ctx context.Context, userID int64) (map[int64][]fuzzy.Date, error) {
+	out := map[int64][]fuzzy.Date{}
+	_, err := queryList(ctx, s.q(ctx), func(r scanner) (id int64, err error) {
+		var d string
+		err = r.Scan(&id, &d)
+		out[id] = append(out[id], fuzzy.Date(d))
+		return id, err
+	}, `SELECT x.entry_id, x.date FROM (SELECT entry_id, date, deleted_at FROM activity UNION ALL SELECT entry_id, date, deleted_at FROM plays) x
+		JOIN library_entries e ON e.id = x.entry_id AND e.deleted_at IS NULL JOIN works w ON w.id = e.work_id AND w.type = 'game'
+		WHERE e.user_id = ? AND x.deleted_at IS NULL AND x.date IS NOT NULL`, userID)
+	return out, err
 }
 
 // playPasses reads the user's playthroughs of games, by entry, latest
@@ -434,7 +494,7 @@ func (s *Store) playPasses(ctx context.Context, userID int64, owned map[int64]bo
 		err := r.Scan(&p.id, &p.entry, &hours, &p.open, &p.repeat, &started, &finished, &p.platform, &p.service)
 		p.minutes = int(math.Round(hours * 60))
 		p.started, p.finished = fuzzy.Date(started), fuzzy.Date(finished)
-		p.steam = owned[p.entry] && (p.service == ServiceSteam || p.service == "" && (p.platform == "" || strings.EqualFold(p.platform, SteamPlatform)))
+		p.steam = owned[p.entry] && mayBeSteams(p.service, p.platform)
 		return p, err
 	}, `SELECT p.id, p.entry_id, coalesce(p.hours, 0), p.status = 'in_progress', p.is_repeat, coalesce(p.started, ''), coalesce(p.finished, ''),
 			trim(coalesce(p.platform, '')), coalesce(p.service, '')

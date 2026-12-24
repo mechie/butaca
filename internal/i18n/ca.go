@@ -1137,6 +1137,7 @@ var ca = map[string]string{
 	"stats.by_type":                    "Per tipus",
 	"stats.best_of":                    "El millor del %d",
 	"stats.people":                     "Persones",
+	"stats.hours_rest":                 "Afegeix la resta",
 	"stats.score_rest":                 "Puntua la resta",
 	"stats.numbers":                    "En xifres",
 	"stats.won_of":                     "Guanyades, %[1]d de %[2]d",

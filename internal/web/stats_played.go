@@ -22,6 +22,7 @@ type hoursView struct {
 	Minutes       int
 	Games, Of     int // games with time known, and all
 	Passes, Timed int
+	Rest          string // where Steam has the hours of the others
 	Platforms     []platformHours
 	Top           []store.PlayedGame
 }
@@ -55,6 +56,9 @@ func addTo[T any](list []T, same func(T) bool, next T, add func(*T)) []T {
 
 func newHoursView(p store.Played, year int) hoursView {
 	v := hoursView{URL: "/library?type=game", Minutes: p.Minutes(), Games: len(p.Games), Of: p.Of, Passes: p.Passes, Timed: p.Timed}
+	if p.Fillable {
+		v.Rest = "/health?show=" + store.HealthPlaytime
+	}
 	if year != 0 {
 		v.URL += fmt.Sprintf("&year_from=%d&year_to=%d", year, year)
 	}

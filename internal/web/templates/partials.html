@@ -623,7 +623,7 @@ hoursView. */}}
   </ul>
   {{- end}}
   {{- if .Passes}}
-  {{template "stat_progress" (dict "Text" (t "stats.hours_on" .Timed .Passes) "N" .Timed "Max" .Passes)}}
+  {{template "stat_progress" (dict "Text" (t "stats.hours_on" .Timed .Passes) "N" .Timed "Max" .Passes "URL" .Rest "Action" (t "stats.hours_rest"))}}
   {{- end}}
   <h3>{{t "stats.most_played"}}</h3>
   <ul class="covers balanced">

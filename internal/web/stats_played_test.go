@@ -36,8 +36,11 @@ func TestHoursView(t *testing.T) {
 	if v.URL != all || !reflect.DeepEqual(v.Platforms, want) {
 		t.Errorf("%s: %+v, want %+v", v.URL, v.Platforms, want)
 	}
-	if v.Minutes != 1048 || v.Games != 5 || v.Of != 9 || v.Passes != 8 || v.Timed != 7 || len(v.Top) != 3 {
+	if v.Minutes != 1048 || v.Games != 5 || v.Of != 9 || v.Passes != 8 || v.Timed != 7 || len(v.Top) != 3 || v.Rest != "" {
 		t.Errorf("%+v", v)
+	}
+	if rest := newHoursView(store.Played{Fillable: true}, 0).Rest; rest != "/health?show=playtime" {
+		t.Errorf("the rest at %q", rest)
 	}
 	if ever := newHoursView(store.Played{Games: []store.PlayedGame{game(store.PlayShare{Platform: "PC", Minutes: 30})}}, 0); !ever.Any() || ever.Platforms[0].URL != "/library?type=game&platform=PC" {
 		t.Errorf("all time: %+v", ever)

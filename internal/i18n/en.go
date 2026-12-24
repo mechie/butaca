@@ -670,6 +670,7 @@ var en = map[string]string{
 	"stats.by_type":                    "By type",
 	"stats.best_of":                    "Best of %d",
 	"stats.people":                     "People",
+	"stats.hours_rest":                 "Add the rest",
 	"stats.score_rest":                 "Score the rest",
 	"stats.numbers":                    "In numbers",
 	"stats.won_of":                     "Won, %[1]d of %[2]d",

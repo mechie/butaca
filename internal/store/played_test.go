@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"reflect"
 	"testing"
 	"time"
@@ -45,6 +46,7 @@ func TestPlayedIn(t *testing.T) {
 		name   string
 		months map[monthNo]int
 		passes []playPass
+		total  int // on Steam; 0: enough for all of it
 		unread bool
 		today  int
 		want   PlayedGame
@@ -92,13 +94,24 @@ func TestPlayedIn(t *testing.T) {
 			want: PlayedGame{Before: true}},
 		{name: "less what Steam has of its first year", months: map[monthNo]int{monthIn(2024, 12): 60, monthIn(2023, 12): 600}, passes: []playPass{onSteam(pass("2024-12", "2025-01", 9))}, unread: true,
 			want: PlayedGame{Minutes: 480, Begun: 480, Before: true, Shares: share("", "steam", 480)}},
+		{name: "Steam's whole total, less another year's", months: map[monthNo]int{monthIn(2023, 5): 4800}, passes: []playPass{onSteam(pass("2025-06", "2025-06", 100))}, total: 6000, unread: true,
+			want: PlayedGame{Minutes: 1200, Months: mins(map[int]int{6: 1200}), Before: true, Shares: share("", "steam", 1200)}},
+		{name: "Steam's whole total, less a later year's", months: map[monthNo]int{monthIn(2026, 5): 3600}, passes: []playPass{onSteam(pass("2025", "2025", 100))}, total: 6000, unread: true,
+			want: PlayedGame{Minutes: 2400, Shares: share("", "steam", 2400)}},
+		{name: "more hours than Steam's total", months: map[monthNo]int{monthIn(2023, 5): 600}, passes: []playPass{onSteam(pass("2025", "2025", 100))}, total: 600, unread: true,
+			want: PlayedGame{Minutes: 5400, Before: true, Shares: share("", "steam", 5400)}},
+		{name: "two playthroughs of what's left", months: map[monthNo]int{monthIn(2023, 5): 600}, passes: []playPass{onSteam(pass("2025", "2025", 10)), onSteam(pass("2025", "2025", 10))}, total: 900, unread: true,
+			want: PlayedGame{Minutes: 600, Before: true, Shares: share("", "steam", 600)}},
 		{name: "on Steam and off it", months: steam(60), passes: []playPass{in(pass("2025-03", "2025-03", 2), "Switch", "eshop"), in(onSteam(pass("2025-03", "", 1)), "PC", "")},
 			want: PlayedGame{Minutes: 180, Months: mins(map[int]int{3: 180}), Shares: []PlayShare{{"Switch", "eshop", 120}, {"PC", "steam", 60}}}},
 	} {
 		if c.today == 0 {
 			c.today = year
 		}
-		if got := playedIn(year, c.today, c.months, c.passes, !c.unread); !reflect.DeepEqual(got, c.want) {
+		if c.total == 0 {
+			c.total = 1e6
+		}
+		if got := playedIn(year, c.today, c.months, c.passes, c.total, !c.unread); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.name, got, c.want)
 		}
 	}
@@ -114,10 +127,10 @@ func TestPlayedInHome(t *testing.T) {
 	for i := range passes {
 		passes[i].id = int64(i + 1)
 	}
-	if got := playedIn(2025, 2026, months, passes, true).Shares; len(got) != 1 || got[0].Platform != "Then" {
+	if got := playedIn(2025, 2026, months, passes, 60, true).Shares; len(got) != 1 || got[0].Platform != "Then" {
 		t.Errorf("that year's playthrough: %v", got)
 	}
-	if got := playedIn(2025, 2026, months, append(passes[:2:2], in(onSteam(playPass{id: 9}), "Undated", "")), true).Shares; len(got) != 1 || got[0].Platform != "Later" {
+	if got := playedIn(2025, 2026, months, append(passes[:2:2], in(onSteam(playPass{id: 9}), "Undated", "")), 60, true).Shares; len(got) != 1 || got[0].Platform != "Later" {
 		t.Errorf("no playthrough that year: %v", got)
 	}
 }
@@ -164,6 +177,7 @@ func TestComeback(t *testing.T) {
 		months  map[monthNo]int
 		passes  []playPass
 		off     bool // not on Steam
+		seen    []fuzzy.Date
 		read    map[int]time.Time
 		gap     int
 		back    monthNo
@@ -187,12 +201,18 @@ func TestComeback(t *testing.T) {
 		{name: "by hand, eleven", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2024-01", "2024-03", 9)}},
 		{name: "by hand, begun some time in the year", off: true, passes: []playPass{pass("2025", "2025", 5), pass("2020", "2020", 9)}},
 		{name: "by hand, played on until", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), open(pass("2020-01", "", 9))}},
+		{name: "by hand, no known end", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2020-01", "", 9)}},
+		{name: "by hand, no known start, perhaps in between", off: true, passes: []playPass{pass("", "2025-04", 5), pass("2025-03", "2025-03", 5), pass("2020-01", "2020-02", 9)}},
+		{name: "by hand, no known start, before", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("", "2020-02", 9)}, gap: 60, back: mar, minutes: 300},
+		{name: "seen between", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2024"}},
+		{name: "seen long before", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2022-02-05"}, gap: 36, back: mar, minutes: 300},
+		{name: "seen in the years played", off: true, passes: []playPass{pass("2025-03", "2025-04", 5), pass("2021-01", "2021-02", 9)}, seen: []fuzzy.Date{"2021", "2025"}, gap: 48, back: mar, minutes: 300},
 		{name: "by hand, ends next year", off: true, passes: []playPass{open(pass("2025-03", "", 5)), pass("2020-01", "2020-02", 9)}, gap: 60, back: mar, minutes: 300},
 	} {
 		if c.read == nil {
 			c.read = all
 		}
-		got, ok := comeback(year, today, c.months, c.passes, !c.off, c.read)
+		got, ok := comeback(year, today, c.months, c.passes, c.seen, !c.off, c.read)
 		want := Comeback{}
 		if c.gap > 0 {
 			want = Comeback{Last: (c.back - monthNo(c.gap) - 1).first(), Back: c.back.first(), Months: c.gap, Minutes: c.minutes}
@@ -275,16 +295,36 @@ func TestPlayed(t *testing.T) {
 	if !reflect.DeepEqual(got.Games, want) {
 		t.Errorf("games:\n got %+v\nwant %+v", got.Games, want)
 	}
-	if got.Minutes() != 2070 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 {
+	if got.Minutes() != 2070 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 || got.Fillable {
 		t.Errorf("%d minutes, of %d, %d of %d", got.Minutes(), got.Of, got.Timed, got.Passes)
+	}
+	must[int64](t)(s.AddPass(ctx, u, add("Tin Lighthouse", map[string]any{"steam": "2"}), PassInput{Status: "done", Finished: "2025-06"}))
+	if !must[Played](t)(s.Played(ctx, u, 2025, today)).Fillable {
+		t.Error("Steam has the hours of one without")
+	}
+	if must[Played](t)(s.Played(ctx, u, 2024, today)).Fillable {
+		t.Error("in a year it wasn't played")
 	}
 	if want := (DayRun{2, "2025-10-31", "2025-11-01"}); got.Run != want {
 		t.Errorf("run %v, want %v", got.Run, want)
 	}
 
 	ever := must[Played](t)(s.Played(ctx, u, 0, today))
-	if ever.Minutes() != 1800+645+600 || ever.Games[1].EntryID != orbit || ever.Games[1].Minutes != 645 || ever.Of != 4 || ever.Passes != 4 || ever.Timed != 3 {
+	if ever.Minutes() != 1800+645+600+60 || ever.Games[1].EntryID != orbit || ever.Games[1].Minutes != 645 || ever.Of != 5 || ever.Passes != 5 || ever.Timed != 3 || !ever.Fillable {
 		t.Errorf("ever %+v", ever)
+	}
+
+	// Seen in a year, with no playthrough, it counts, its time not known.
+	comet := add("Paper Comet", nil)
+	must[sql.Result](t)(s.DB.ExecContext(ctx, `INSERT INTO activity (entry_id, date) VALUES (?, '2024')`, comet))
+	if g := must[Played](t)(s.Played(ctx, u, 2024, today)); g.Of != 3 || g.Passes != 2 {
+		t.Errorf("2024: of %d, %d playthroughs", g.Of, g.Passes)
+	}
+	// One on a Steam Deck is Steam's too.
+	check(t, s.TrashPass(ctx, u, must[[]Pass](t)(s.Passes(ctx, u, orbit))[0].ID))
+	must[int64](t)(s.AddPass(ctx, u, orbit, PassInput{Status: "done", Started: "2025-01", Finished: "2025-02", Platform: "Steam Deck", Hours: 4}))
+	if g := must[Played](t)(s.Played(ctx, u, 0, today)).Games[1]; g.EntryID != orbit || g.Minutes != 645 {
+		t.Errorf("on a Steam Deck: %+v", g)
 	}
 
 	check(t, s.SetSteamID(ctx, u, steamB))
