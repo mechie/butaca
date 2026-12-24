@@ -127,24 +127,25 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	photo, err := s.saveImage(img, covers.SavePhoto)
-	if err == nil {
-		err = s.shared.Together(ctx, func(ctx context.Context) error {
-			p, err := s.store.Person(ctx, u, id)
-			if err != nil {
-				return err
-			}
-			now := personValues(p)
-			f = personFields.merged(r.PostForm, now)
-			aliases := p.Aliases // one can have a comma in it
-			if f.Get("aliases") != now.Get("aliases") {
-				aliases = splitList(f.Get("aliases"))
-			}
-			return s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
-		})
+	photo, imgErr := s.saveImage(img, covers.SavePhoto)
+	err = s.shared.Together(ctx, func(ctx context.Context) error {
+		p, err := s.store.Person(ctx, u, id)
 		if err != nil {
-			s.dropImage(photo)
+			return err
 		}
+		now := personValues(p)
+		f = personFields.merged(r.PostForm, now)
+		if imgErr != nil {
+			return imgErr
+		}
+		aliases := p.Aliases // one can have a comma in it
+		if f.Get("aliases") != now.Get("aliases") {
+			aliases = splitList(f.Get("aliases"))
+		}
+		return s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
+	})
+	if err != nil {
+		s.dropImage(photo)
 	}
 	if err == nil && !img.none() {
 		var old string

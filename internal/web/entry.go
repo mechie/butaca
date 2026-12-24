@@ -323,7 +323,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	p := &page{Title: "entry.edit", Data: s.editData(r, e, r.PostForm["genre"])}
+	p := &page{Title: "entry.edit"}
 	var img imageChange
 	if e.Work.IsCustom && s.Covers != nil {
 		if img, err = imageForm(r); err != nil {
@@ -331,11 +331,7 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cover, err := s.saveImage(img, covers.SaveFramed)
-	if err != nil {
-		s.formError(w, r, err, "entry_edit", p)
-		return
-	}
+	cover, imgErr := s.saveImage(img, covers.SaveFramed)
 	var requeued *store.QueuedMatch
 	err = s.shared.Together(ctx, func(ctx context.Context) error {
 		if e, err = s.store.Entry(ctx, u, id); err != nil {
@@ -343,6 +339,9 @@ func (s *server) entryEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		f := entryFields.merged(r.PostForm, entryValues(e))
 		p.Form, p.Data = f, s.editData(r, e, f["genre"])
+		if imgErr != nil {
+			return imgErr
+		}
 		release, err := formDate(f, "release")
 		if err != nil {
 			return err

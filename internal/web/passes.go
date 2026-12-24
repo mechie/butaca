@@ -364,28 +364,19 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	ps, err := s.store.Pass(ctx, u, id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	e, err := s.store.Entry(ctx, u, ps.EntryID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	p, d, err := s.passPage(r, e, "pass.edit")
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	d.Pass = &ps
-	if b := r.PostFormValue("back"); localPath(b) {
-		d.Back = b
-	}
+	var ps store.Pass
+	var p *page
+	var d *passData
 	var in store.PassInput
-	err = s.shared.Together(ctx, func(ctx context.Context) error {
+	err := s.shared.Together(ctx, func(ctx context.Context) (err error) {
 		if ps, err = s.store.Pass(ctx, u, id); err != nil {
+			return err
+		}
+		e, err := s.store.Entry(ctx, u, ps.EntryID)
+		if err != nil {
+			return err
+		}
+		if p, d, err = s.passPage(r.WithContext(ctx), e, "pass.edit"); err != nil {
 			return err
 		}
 		now := s.passValues(r, ps)
@@ -397,6 +388,14 @@ func (s *server) passEdit(w http.ResponseWriter, r *http.Request) {
 		return s.store.UpdatePass(ctx, u, id, in)
 	})
 	if err != nil {
+		if p == nil {
+			s.fail(w, r, err)
+			return
+		}
+		d.Pass = &ps
+		if b := r.PostFormValue("back"); localPath(b) {
+			d.Back = b
+		}
 		if perr := s.previousPass(r, d, ps.EntryID, in.SeasonID, id, in.Key()); perr != nil {
 			s.fail(w, r, perr)
 			return
@@ -514,15 +513,12 @@ func (s *server) finishPage(r *http.Request) (*page, store.Pass, error) {
 // stays as it was, like one its user left alone (merged).
 func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userID(r)
-	p, ps, err := s.finishPage(r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	var p *page
+	var ps store.Pass
 	var in store.PassInput
 	var t toast
-	err = s.shared.Together(ctx, func(ctx context.Context) error {
-		if ps, err = s.store.Pass(ctx, u, ps.ID); err != nil {
+	err := s.shared.Together(ctx, func(ctx context.Context) (err error) {
+		if p, ps, err = s.finishPage(r.WithContext(ctx)); err != nil {
 			return err
 		}
 		now, was := s.finishValues(r, ps), filledWith(r.PostForm)
@@ -549,6 +545,10 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
+		if p == nil {
+			s.fail(w, r, err)
+			return
+		}
 		p.Data.(*finishData).Rating = store.Rating{Score: in.Score, Declined: in.ScoreDeclined}
 		s.formError(w, r, err, "finish", p)
 		return

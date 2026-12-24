@@ -301,6 +301,11 @@ func TestUntouchedCompanions(t *testing.T) {
 	}
 	s.tapToLoad(`#watches article a[href^="/passes/"][href$="/edit"]`)
 	sends("Alex")
+	// Someone picked anew is who the chip says.
+	s.tap(`main [data-hook=person-chip] button`)
+	sends("")
+	s.typeIn(`main input[name=companions]`, "Alexandra\r")
+	sends("Alexandra")
 	s.typeIn(`main input[name=companions]`, "Sam\r")
 	sends("Alexandra, Sam")
 }

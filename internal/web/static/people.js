@@ -104,14 +104,15 @@
     };
     // Untouched, the field is sent as it came: its chips can read a name in
     // it as two, or as an alias.
-    var came, cameAs;
+    var came = input.value, touched = false;
     if (input.form) {
       input.form.addEventListener("formdata", function (ev) {
         if (input.disabled) return;
-        ev.formData.set(input.name, names() === cameAs ? came : names());
+        ev.formData.set(input.name, touched || input.value.trim() ? names() : came);
       });
     }
     var drawChips = function () {
+      touched = true;
       chips.textContent = "";
       chosen.forEach(function (c, i) {
         var chip = document.createElement("span");
@@ -303,10 +304,9 @@
       input.setAttribute("aria-expanded", "false");
     });
 
-    came = input.value;
     addTyped(came);
     input.value = "";
-    cameAs = names();
     drawChips();
+    touched = false;
   }
 })();

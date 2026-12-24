@@ -164,6 +164,56 @@ func TestFormsKeepCompanions(t *testing.T) {
 	}
 }
 
+// A format picked in a form stays picked when it's refused, though no pass
+// has it by then.
+func TestRefusedFormKeepsFormat(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "book", "title", "Paper Tides", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress"))
+	pass := regexp.MustCompile(`/passes/`+idRE).FindString(c.get("/")) + "/edit"
+
+	w := c.req(http.MethodPost, pass, with(c.stale(pass), "format", "zine", "hours", "x"))
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad hours: %d", w.Code)
+	}
+	contains(t, "the refused form", w.Body.String(), `name="format" value="zine" checked`)
+	if n := strings.Count(w.Body.String(), `name="format" value="zine"`); n != 1 {
+		t.Errorf("the format is offered %d times", n)
+	}
+	c.post(pass, with(c.stale(pass), "format", "ebook"))
+	if n := strings.Count(c.get(pass), `name="format" value="ebook"`); n != 1 {
+		t.Errorf("a usual format is offered %d times", n)
+	}
+}
+
+// Refused for its image, a form shows what changed elsewhere too.
+func TestRefusedImageKeepsChanges(t *testing.T) {
+	t.Parallel()
+	c, _, _ := newImagesClient(t)
+	entry := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Glass Orchard", "then", "start")), "/start")
+	person := c.post("/people", form("name", "Jo"))
+	for path, typed := range map[string]string{entry + "/edit": "title", person + "?edit=1": "name"} {
+		old := c.stale(path)
+		save := strings.TrimSuffix(strings.TrimSuffix(path, "?edit=1"), "/edit") + "/edit"
+		c.post(save, with(old, "notes", "From the phone."))
+		fields := map[string]string{typed: "Renamed"}
+		for k := range old {
+			if k != typed {
+				fields[k] = old.Get(k)
+			}
+		}
+		w := c.upload(save, fields, []byte("not an image"))
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s with a bad image: %d", save, w.Code)
+		}
+		contains(t, "the refused form", w.Body.String(), "From the phone.</textarea>", `value="Renamed"`)
+		if now := c.stale(path); now.Get(typed) != old.Get(typed) || now.Get("notes") != "From the phone." {
+			t.Errorf("%s saved %v", save, now)
+		}
+	}
+}
+
 // A game's completion cleared in a save that's refused is still cleared by
 // the next: the page sends the radios it has checked, or else the empty
 // field after them.
