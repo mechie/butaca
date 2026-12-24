@@ -18,10 +18,10 @@ and a read-only root. Outside its state volume, Tailscale writes only
 sockets, in `/tmp` and `/run/tailscale` (tmpfs). It runs as root, but
 without capabilities root obeys file permissions: `group_add: 65532` lets
 it open Butaca's 0660 sockets, and `serve.json` must be root's or readable
-by everyone. Checked with v1.106.6 against a Headscale control server:
-nodes join, serve with the identity header and keep their identity when
-recreated. Headscale issues no `ts.net` certificates, so HTTPS and Funnel
-weren't covered.
+by everyone. Checked on a Headscale tailnet (v1.106.6: first join,
+identity header, state kept when recreated) and on a real one (v1.106.5,
+nodes already joined: HTTPS and Funnel). Issuing or renewing a
+certificate wasn't; those files go in the state volume.
 
 ## Authentication: Tailscale Serve identity headers
 
