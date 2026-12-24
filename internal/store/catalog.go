@@ -166,8 +166,10 @@ func ensureEntry(ctx context.Context, tx *sql.Tx, userID, workID int64, backlog 
 	if err != nil {
 		return 0, false, err
 	}
-	id, err = res.LastInsertId()
-	return id, false, err
+	if id, err = res.LastInsertId(); err != nil || !backlog {
+		return id, false, err
+	}
+	return id, false, playForLater(ctx, tx, userID, id)
 }
 
 // ErrIncomplete is a provider work that lacks what a work needs: its

@@ -59,8 +59,8 @@ func TestSteamInbox(t *testing.T) {
 	// Track: no IGDB here, so a game of its own, on to the log sheet with
 	// Steam's hours.
 	s.tapToLoad(track + ` button[name=then][value=start]`)
-	if got := s.value(`input[name=hours]`); got != "12.6" {
-		t.Errorf("hours on the log sheet = %q, want 12.6", got)
+	if got := s.value(`input[name=hours]`); got != "12.57" {
+		t.Errorf("hours on the log sheet = %q, want 12.57", got)
 	}
 	// It started on the day of the first achievement, once those are read.
 	tip := `[data-hook=inferred]`

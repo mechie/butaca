@@ -14,7 +14,15 @@
 {{end}}
 {{end}}
 {{$steamTab := eq $d.Filter "played" "unplayed" "ignored"}}
-{{if or $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
+{{if or $d.Again $d.Unlogged $d.Out $d.Coming $d.Games $d.Series $d.SeriesComing (and $steamTab (or (index $d.Steam.Summary.Counts $d.Filter) $d.Query))}}
+{{with $d.Again}}
+<section>
+  <div class="section-head"><h2>{{t "inbox.again"}}</h2>{{template "inbox_more" dict "N" (index $all "Again") "Shown" (len .) "URL" "/inbox?show=played"}}</div>
+  <ul class="rows">
+    {{range .}}{{template "play_row" dict "Offer" . "Show" $d.Filter}}{{end}}
+  </ul>
+</section>
+{{end}}
 {{with $d.Out}}
 <section>
   <div class="section-head"><h2>{{t "inbox.new_seasons"}}</h2>{{template "inbox_more" dict "N" (index $all "Out") "Shown" (len .) "URL" "/inbox?show=seasons"}}</div>
@@ -49,6 +57,9 @@
   <div class="section-head"><h2>{{if eq $d.Filter "played"}}{{t "inbox.steam"}}{{else}}{{t (printf "steam.filter.%s" $d.Filter)}}{{end}}</h2></div>
   {{template "list_search" dict "Action" "/inbox" "Show" $d.Filter "Q" $d.Query "Label" (t "steam.search") "Live" "steam-list"}}
   <div id="steam-list">
+  {{with $d.Unlogged}}<ul class="rows">
+    {{range .}}{{template "play_row" dict "Offer" . "Show" $d.Filter}}{{end}}
+  </ul>{{end}}
   {{if $d.Grow.Total}}<p class="muted list-count">{{tn "steam.count" $d.Grow.Total}}</p>{{end}}
   {{if $d.Grow.Total}}
   <div id="steam-rows">
@@ -57,14 +68,15 @@
   </ul>
   {{template "grow" $d.Grow}}
   </div>
-  {{else}}{{template "empty" dict "Text" (t "list.none")}}
+  {{else if not $d.Unlogged}}{{template "empty" dict "Text" (t "list.none")}}
   {{end}}
   </div>
 </section>
-{{else if $d.Games}}
+{{else if or $d.Unlogged $d.Games}}
 <section>
-  <div class="section-head"><h2>{{t "inbox.steam"}}</h2>{{template "inbox_more" dict "N" (index $c "steam") "Shown" (len $d.Games) "URL" "/inbox?show=played"}}</div>
+  <div class="section-head"><h2>{{t "inbox.steam"}}</h2>{{template "inbox_more" dict "N" (index $all "Steam") "Shown" (add (len $d.Unlogged) (len $d.Games)) "URL" "/inbox?show=played"}}</div>
   <ul class="rows">
+    {{range $d.Unlogged}}{{template "play_row" dict "Offer" . "Show" $d.Filter}}{{end}}
     {{range $d.Games}}{{template "steam_row" dict "Game" . "Data" $d}}{{end}}
   </ul>
 </section>
@@ -169,6 +181,26 @@
 
 {{/* Under All, a section's way to the rest of it. dict: N, Shown, URL */}}
 {{define "inbox_more"}}{{if gt .N .Shown}}<a href="{{.URL}}">{{t "home.see_all" .N}}</a>{{end}}{{end}}
+
+{{/* A game's Steam play waiting for an answer, in the inbox. dict: Offer
+   (a playOffer), Show */}}
+{{define "play_row"}}{{$show := .Show}}{{with .Offer}}
+<li class="row">
+  {{template "thumb" dict "Cover" .Cover "Type" "game" "Title" .Title}}
+  <span class="row-main">
+    <a class="title" data-hook="title" href="/entries/{{pid .EntryID}}">{{.Title}}</a>
+    <span class="meta">{{if eq .Kind "none"}}{{runtime .Total}} · {{if .Backlog}}{{t "play.on_backlog"}}{{else}}{{t "play.in_library"}}{{end}}
+      {{- else}}{{t "play.more" (runtime .Minutes) (date .Since)}} · {{if eq .Kind "choose"}}{{tn "play.open" (len .Open)}}
+      {{- else if eq .Kind "other"}}{{t "play.elsewhere" .Where}}
+      {{- else if eq .Kind "mark"}}{{t "play.in_progress"}}
+      {{- else if eq .Kind "paused"}}{{if .Stopped}}{{t "play.paused_on" (date .Stopped)}}{{else}}{{t "play.paused"}}{{end}}
+      {{- else if eq .Pass.Status "dropped"}}{{t "play.dropped"}}
+      {{- else if .Pass.Finished}}{{t "play.finished_on" (date .Pass.Finished)}}
+      {{- else}}{{t "play.finished"}}{{end}}{{end}}</span>
+  </span>
+  {{template "play_actions" dict "Offer" . "Show" $show}}
+</li>
+{{end}}{{end}}
 
 {{/* An untracked Steam game in the inbox, with its actions. dict: Game
    (a steamRow), Data (the inbox's) */}}

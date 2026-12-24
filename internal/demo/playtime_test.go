@@ -38,7 +38,8 @@ func TestSteamPlay(t *testing.T) {
 	// Each evening's play, seen two hours after by a sync a day after the
 	// one before.
 	var want []string
-	for _, e := range []struct{ app, day, minutes int }{{3910010, 16, 95}, {3910003, 22, 45}, {3910003, 23, 130}, {3910003, 26, 70}, {3910003, 29, 160}} {
+	for _, e := range []struct{ app, day, minutes int }{{3910010, 16, 95}, {3910003, 22, 45}, {3910003, 23, 130}, {3910007, 24, 40},
+		{3910004, 25, 130}, {3910003, 26, 70}, {3910016, 27, 185}, {3910001, 28, 160}, {3910003, 29, 160}} {
 		want = append(want, fmt.Sprintf("%d %d 2026-10-%dT14:00:00Z 2026-10-%dT14:00:00Z 2026-10-%dT12:00:00Z", e.app, e.minutes, e.day-1, e.day, e.day))
 	}
 	if got := list(`SELECT app_id || ' ' || minutes || ' ' || since || ' ' || seen_at || ' ' || played_at FROM steam_playtime ORDER BY seen_at`); !slices.Equal(got, want) {

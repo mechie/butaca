@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"math"
+	"errors"
 	"strconv"
 	"time"
 )
@@ -32,11 +32,6 @@ type SteamGame struct {
 
 // SteamPlatform is the platform of passes logged from Steam.
 const SteamPlatform = "PC"
-
-// Hours is the lifetime playtime in hours, to one decimal.
-func (g SteamGame) Hours() float64 { return hours(g.Minutes) }
-
-func hours(minutes int64) float64 { return math.Round(float64(minutes)/6) / 10 }
 
 const (
 	SteamPlayed   = "played"   // untracked, not ignored, played
@@ -106,9 +101,10 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 			return err
 		}
 		defer stmt.Close()
-		played, err := tx.PrepareContext(ctx, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, played_at)
-			SELECT id, steam_id, ?2, ?3, ?4, ?5, ?6 FROM users WHERE id = ?1 AND steam_id IS NOT NULL
-			ON CONFLICT (user_id, steam_id, app_id, seen_at) DO UPDATE SET minutes = minutes + excluded.minutes, played_at = excluded.played_at`)
+		played, err := tx.PrepareContext(ctx, `INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, played_at, state)
+			SELECT id, steam_id, ?2, ?3, ?4, ?5, ?6, '`+playWaiting+`' FROM users WHERE id = ?1 AND steam_id IS NOT NULL
+			ON CONFLICT (user_id, steam_id, app_id, seen_at) DO UPDATE SET minutes = minutes + excluded.minutes, played_at = excluded.played_at
+				WHERE `+openStretch+` RETURNING id`)
 		if err != nil {
 			return err
 		}
@@ -120,7 +116,27 @@ func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamO
 				return err
 			}
 			if minutes > 0 {
-				if _, err := played.ExecContext(ctx, userID, g.AppID, minutes, ts(since), ts(at), ts(g.LastPlayed)); err != nil {
+				// Play seen in the same second as some that has gone to a
+				// playthrough is a stretch of its own, a second later.
+				for seenAt := at; ; seenAt = seenAt.Add(time.Second) {
+					var id int64
+					err := played.QueryRowContext(ctx, userID, g.AppID, minutes, ts(since), ts(seenAt), ts(g.LastPlayed)).Scan(&id)
+					if err == nil {
+						break
+					}
+					var known bool
+					if !errors.Is(err, sql.ErrNoRows) {
+						return err
+					}
+					if err := tx.QueryRowContext(ctx, `SELECT steam_id IS NOT NULL FROM users WHERE id = ?`, userID).Scan(&known); err != nil {
+						return err
+					}
+					if !known {
+						break
+					}
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE steam_playtime SET state = '`+playWaiting+`', updated_at = `+nowSQL+`
+					WHERE user_id = ?1 AND app_id = ?2 AND state = '`+playLater+`' AND steam_id = (SELECT steam_id FROM users WHERE id = ?1)`, userID, g.AppID); err != nil {
 					return err
 				}
 			}
@@ -372,17 +388,19 @@ func (s *Store) SetSteamIgnored(ctx context.Context, userID, appID int64, ignore
 // entry (several apps can be one game).
 func (s *Store) SteamHours(ctx context.Context, userID, entryID int64) (float64, error) {
 	totals, err := s.steamTotals(ctx, s.q(ctx), userID)
-	return hours(totals[entryID]), err
+	return exactHours(totals[entryID]), err
 }
 
 // steamTotals sums the lifetime minutes of the user's Steam apps per
-// tracking entry.
+// tracking entry, less what was skipped.
 func (s *Store) steamTotals(ctx context.Context, q querier, userID int64) (map[int64]int64, error) {
 	type row struct{ app, igdb, minutes int64 }
 	rows, err := queryList(ctx, q, func(r scanner) (row, error) {
 		var x row
 		return x, r.Scan(&x.app, &x.igdb, &x.minutes)
-	}, `SELECT app_id, coalesce(igdb_id, 0), minutes FROM steam_games WHERE user_id = ? AND minutes > 0`, userID)
+	}, `SELECT app_id, coalesce(igdb_id, 0), minutes - coalesce((SELECT sum(p.minutes) FROM steam_playtime p JOIN users u ON u.id = p.user_id AND u.steam_id = p.steam_id
+			WHERE p.user_id = g.user_id AND p.app_id = g.app_id AND p.state = '`+playSkipped+`'), 0)
+		FROM steam_games g WHERE user_id = ? AND minutes > 0`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -397,46 +415,4 @@ func (s *Store) steamTotals(ctx context.Context, q querier, userID int64) (map[i
 		}
 	}
 	return totals, nil
-}
-
-// SyncSteamHours copies Steam's lifetime playtime onto tracked games'
-// current passes (with SteamPlatform, unless one is set) and returns how
-// many changed. A pass gets it only when it's in progress, its service is
-// Steam, and it's the entry's only pass, not marked as a repeat: lifetime
-// playtime would count earlier playthroughs into a replay. Hours never go
-// down, so a higher figure typed by hand (another platform, say) stays.
-func (s *Store) SyncSteamHours(ctx context.Context, userID int64) (int, error) {
-	changed := 0
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		totals, err := s.steamTotals(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		stmt, err := tx.PrepareContext(ctx, `UPDATE passes SET hours = ?, platform = coalesce(nullif(platform, ''), '`+SteamPlatform+`'), updated_at = `+nowSQL+`
-			WHERE entry_id = ? AND deleted_at IS NULL AND status = 'in_progress' AND is_repeat = 0 AND service = '`+ServiceSteam+`'
-			AND (hours IS NULL OR hours < ?)
-			AND (SELECT count(*) FROM passes q WHERE q.entry_id = passes.entry_id AND q.deleted_at IS NULL) = 1
-			AND entry_id IN (SELECT id FROM library_entries WHERE user_id = ? AND deleted_at IS NULL)`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for entry, minutes := range totals {
-			h := hours(minutes)
-			if h <= 0 {
-				continue
-			}
-			res, err := stmt.ExecContext(ctx, h, entry, h, userID)
-			if err != nil {
-				return err
-			}
-			n, err := res.RowsAffected()
-			if err != nil {
-				return err
-			}
-			changed += int(n)
-		}
-		return nil
-	})
-	return changed, err
 }

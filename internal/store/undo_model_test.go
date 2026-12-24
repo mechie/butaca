@@ -181,7 +181,7 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 			t.Fatalf("a refused change wrote %d change_log rows:%s", after-before, trace())
 		}
 		var verr *ValidationError
-		if err != nil && !errors.As(err, &verr) && !errors.Is(err, ErrNotFound) {
+		if err != nil && !errors.As(err, &verr) && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNoPlay) {
 			t.Fatalf("%v:%s", err, trace())
 		}
 	}
@@ -246,6 +246,14 @@ func runUndoModel(t *testing.T, prog []byte) map[string]bool {
 		t.Fatalf("the other user's export changed:%s", trace())
 	}
 	want, got := undoNormalize(t, mine, mine), undoNormalize(t, mine, exportOf(u))
+	if mode == "history" {
+		// The history shows hours, not the play they came from: a skip,
+		// or play in hours typed, has no line of its own to undo.
+		noPlay := func(s string) string {
+			return strings.Join(slices.DeleteFunc(strings.Split(s, "\n"), func(l string) bool { return strings.HasPrefix(l, "steam_playtime ") }), "\n")
+		}
+		want, got = noPlay(want), noPlay(got)
+	}
 	if got != want {
 		t.Fatalf("after undoing every change (by %s), the export differs:\n%s\nchanges:%s", mode, undoDiff(want, got), trace())
 	}
@@ -322,8 +330,8 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 	}
 	// The backlog's moves and drags come up more often: their undo
 	// depends on the taps around them.
-	op := p.pick(25)
-	if op > 22 {
+	op := p.pick(27)
+	if op > 24 {
 		op = 14
 	}
 	switch op {
@@ -381,6 +389,14 @@ func undoStep(ctx context.Context, t *testing.T, s *Store, u, e int64, p *undoPr
 		kind := pickOf(p, []string{"pass", "play", "activity", "recommendation"})
 		table := trashKinds[kind].table
 		return "restore a " + kind, s.Restore(ctx, u, kind, pickID(`SELECT id FROM `+table+` WHERE entry_id = ? AND deleted_at IS NOT NULL ORDER BY id`))
+	case 23:
+		_, err := s.NewSteamPlaythrough(ctx, u, e, pickOf(p, undoDates))
+		return "play again on Steam", err
+	case 24:
+		if p.pick(3) == 0 {
+			return "skip Steam play", s.SkipSteamPlay(ctx, u, e)
+		}
+		return "add Steam play", s.AddSteamPlay(ctx, u, e, pickID(livePass), p.pick(2) == 0)
 	default:
 		before := pickID(`SELECT id FROM library_entries WHERE user_id = (SELECT user_id FROM library_entries WHERE id = ?1) AND in_backlog = 1 AND deleted_at IS NULL ORDER BY backlog_rank, id`)
 		return "drag in the backlog", s.PlaceBacklog(ctx, u, e, before)
@@ -400,7 +416,7 @@ func seedUndoLibrary(t *testing.T, s *Store, u int64) []int64 {
 	show := add(NewEntry{Type: "show", Title: "Harbor Days", Seasons: 3})
 	game := add(NewEntry{Type: "board_game", Title: "Tile Kingdoms"})
 	live := add(NewEntry{Type: "live_event", Title: "Harbor Lights Live"})
-	videogame := add(NewEntry{Type: "game", Title: "Starfall"})
+	videogame := add(NewEntry{Type: "game", Title: "Starfall", ExternalIDs: map[string]any{"steam": "41"}})
 
 	must[int64](t)(s.AddPass(ctx, u, show, PassInput{Status: "done", Started: "2024-05", Finished: "2024-08", Score: 8, Companions: []string{"Sam"}}))
 	season := must[[]int64](t)(queryList(ctx, s.DB, scanOne[int64], `SELECT s.id FROM library_entries e JOIN works s ON s.parent_id = e.work_id WHERE e.id = ? ORDER BY s.id`, show))[0]
@@ -411,6 +427,11 @@ func seedUndoLibrary(t *testing.T, s *Store, u int64) []int64 {
 	gone := must[int64](t)(s.AddPass(ctx, u, live, PassInput{Status: "done", Started: "2024-06-01"}))
 	check(t, s.TrashPass(ctx, u, gone))
 	must[int64](t)(s.AddPass(ctx, u, videogame, PassInput{Status: "paused", Platform: "PC", Hours: 12}))
+	check(t, s.SetSteamID(ctx, u, fmt.Sprintf("7656119000000%04d", u)))
+	for i, minutes := range []int64{600, 640, 700} {
+		at := time.Date(2026, 3, 1+i, 12, 0, 0, 0, time.UTC)
+		check(t, s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 41, Name: "Starfall", Minutes: minutes, LastPlayed: at.Add(-time.Hour)}}, at))
+	}
 	check(t, s.AddTag(ctx, u, live, "with friends"))
 	check(t, s.AddTag(ctx, u, movie, "favourites"))
 	check(t, s.AddRecommendation(ctx, u, book, "Robin", "", "you'll love it", "2025"))
@@ -465,6 +486,9 @@ func undoNormalize(t *testing.T, before, after string) string {
 			}
 			_, soft := r["deleted_at"]
 			delete(r, "updated_at")
+			if name == "steam_playtime" {
+				delete(r, "entry_id") // the last answer's, undone or not
+			}
 			if soft {
 				r["deleted_at"] = r["deleted_at"] != nil
 			}

@@ -130,7 +130,7 @@ func TestSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pass, err := s.Store.AddPass(ctx, u, entry, store.PassInput{Status: "in_progress", Service: store.ServiceSteam, Started: "2026-09"})
+	pass, err := s.Store.AddPass(ctx, u, entry, store.PassInput{Status: "in_progress", Started: "2026-09", Service: store.ServiceSteam})
 	if err != nil {
 		t.Fatal(err)
 	}

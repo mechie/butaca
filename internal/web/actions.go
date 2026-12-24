@@ -123,7 +123,7 @@ func (s *server) actionLine(r *http.Request, p *i18n.Printer, a store.Action) (a
 		// when that says it all ("With Alex", "Moved to the Trash"). The
 		// work's own fields are the catalog's, not the action's.
 		for _, c := range slices.Backward(entries[0].Changes) {
-			if c.Table == "works" {
+			if c.Table == "works" || !c.Shown() {
 				continue
 			}
 			if h := describeChange(p, c); len(h.Details) > 0 {

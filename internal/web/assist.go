@@ -243,6 +243,9 @@ func (t *toolset) told(ctx context.Context, id int64) (string, error) {
 	for _, e := range entries {
 		fmt.Fprintf(&b, "%s (entry %s):\n", e.Title, t.a.s.IDs.Encode(e.EntryID))
 		for _, c := range slices.Backward(e.Changes) {
+			if !c.Shown() {
+				continue
+			}
 			h := describeChange(t.p, c)
 			fmt.Fprintf(&b, "  %s\n", h.Text)
 			for _, d := range h.Details {

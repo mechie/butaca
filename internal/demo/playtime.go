@@ -16,6 +16,7 @@ func (sd *seeder) steamPlay(games []store.SteamOwned) {
 		minutes int64
 	}{
 		{3910003, 9, 45}, {3910003, 8, 130}, {3910003, 5, 70}, {3910010, 15, 95}, {3910003, 2, 160},
+		{3910001, 3, 160}, {3910004, 6, 130}, {3910007, 7, 40}, {3910016, 4, 185},
 	}
 	totals := make([]store.SteamOwned, len(games))
 	copy(totals, games)

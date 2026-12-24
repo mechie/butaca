@@ -234,7 +234,7 @@ func TestUndoCoversEntryTables(t *testing.T) {
 			t.Errorf("%s is both undone and left (%s)", table, why)
 		case !undone && !left:
 			t.Errorf("%s logs an entry's changes: add it to undoTables, or to notUndone with why", table)
-		case undone && !slices.Contains(entryTables, table):
+		case undone && !slices.Contains(entryTables, table) && table != "steam_playtime": // it shows as hours
 			t.Errorf("%s is undone but an entry's history doesn't show it (entryTables)", table)
 		}
 	}

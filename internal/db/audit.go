@@ -36,7 +36,12 @@ var auditOwners = map[string]string{
 	"year_ranks":        "X.user_id",
 	"series_follows":    "X.user_id",
 	"health_dismissals": "X.user_id",
+	"steam_playtime":    "X.user_id",
 }
+
+// auditUpdatesOnly are audited tables whose rows only the app adds, and
+// none deletes: what the user has a say in is what becomes of them.
+var auditUpdatesOnly = map[string]bool{"steam_playtime": true}
 
 const entryOwner = "(SELECT user_id FROM library_entries WHERE id = X.entry_id)"
 
@@ -53,6 +58,7 @@ var auditEntries = map[string]string{
 	"plays":           "X.entry_id",
 	"play_players":    "(SELECT entry_id FROM plays WHERE id = X.play_id)",
 	"year_ranks":      "X.entry_id",
+	"steam_playtime":  "coalesce(NEW.entry_id, OLD.entry_id)", // only updates are logged
 	// The user's say about the health page, not a change to the entry:
 	// kept out of its history.
 	"health_dismissals": "NULL",
@@ -69,7 +75,6 @@ var unaudited = map[string]bool{
 	"jobs":               true, // background work queue
 	"steam_games":        true, // mirror of a Steam library, rewritten by each sync
 	"steam_achievements": true, // mirror of what Steam says of a game, shared
-	"steam_playtime":     true, // what each sync saw played, never edited by hand
 	"steam_months":       true, // mirror of Steam's yearly Replay
 	"steam_years":        true, // which Replays were asked for
 	"steam_unlocks":      true, // mirror of what each user unlocked, as Steam has it
@@ -208,11 +213,15 @@ func auditTriggers(table, owner, entry string, cols []string) []string {
 			ELSE 'update' END`
 		deleteOp = "'purge'"
 	}
+	update := fmt.Sprintf("CREATE TRIGGER %s AFTER UPDATE ON %s WHEN %s IS NOT %s BEGIN\n\t%s(%s, %s, NEW.rowid, %s, %s, %s);\nEND",
+		name("update"), q, row("OLD"), row("NEW"), insert, own("NEW"), quoteString(table), updateOp, row("OLD"), row("NEW"))
+	if auditUpdatesOnly[table] {
+		return []string{update}
+	}
 	return []string{
+		update,
 		fmt.Sprintf("CREATE TRIGGER %s AFTER INSERT ON %s BEGIN\n\t%s(%s, %s, NEW.rowid, 'insert', NULL, %s);\nEND",
 			name("insert"), q, insert, own("NEW"), quoteString(table), row("NEW")),
-		fmt.Sprintf("CREATE TRIGGER %s AFTER UPDATE ON %s WHEN %s IS NOT %s BEGIN\n\t%s(%s, %s, NEW.rowid, %s, %s, %s);\nEND",
-			name("update"), q, row("OLD"), row("NEW"), insert, own("NEW"), quoteString(table), updateOp, row("OLD"), row("NEW")),
 		fmt.Sprintf("CREATE TRIGGER %s AFTER DELETE ON %s BEGIN\n\t%s(%s, %s, OLD.rowid, %s, %s, NULL);\nEND",
 			name("delete"), q, insert, own("OLD"), quoteString(table), deleteOp, row("OLD")),
 	}

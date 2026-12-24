@@ -294,7 +294,7 @@ func (sd *seeder) steam() {
 	sd.do("setting the Steam ID", func() error { return s.SetSteamID(ctx, u, demoSteamID) })
 	ago := func(days int) time.Time { return sd.now.AddDate(0, 0, -days).Truncate(time.Minute) }
 	games := []store.SteamOwned{
-		{AppID: 3910001, Name: "Orbit Gardener", Minutes: 2580, LastPlayed: ago(460)},
+		{AppID: 3910001, Name: "Orbit Gardener", Minutes: 2740, LastPlayed: ago(460)},
 		{AppID: 3910003, Name: "Lantern Market", Minutes: 810, LastPlayed: ago(2)},
 		{AppID: 3910004, Name: "Endless Pastures", Minutes: 7900, LastPlayed: ago(30)},
 		{AppID: 3910005, Name: "Clockwork Lighthouse"},
@@ -306,6 +306,7 @@ func (sd *seeder) steam() {
 		{AppID: 3910013, Name: "Benchmark Utility", Minutes: 3, LastPlayed: ago(800)},
 		{AppID: 3910014, Name: "Pebble Kingdoms", Minutes: 1500, LastPlayed: ago(60)},
 		{AppID: 3910015, Name: "Kite Season", Minutes: 240, LastPlayed: ago(200)},
+		{AppID: 3910016, Name: "Harbor Tram Depot", Minutes: 1385, LastPlayed: ago(4)},
 	}
 	sd.steamPlay(games)
 	asked := []int64{3910001, 3910003, 3910004, 3910005, 3910006, 3910007, 3910010, 3910012, 3910013, 3910014}
@@ -318,6 +319,6 @@ func (sd *seeder) steam() {
 	found[3910014] = store.SteamMatch{Game: 9910014}
 	sd.do("matching Steam games", func() error { return s.SetSteamMatches(ctx, u, asked, found, sd.now) })
 	sd.do("ignoring a Steam game", func() error { return s.SetSteamIgnored(ctx, u, 3910013, true) })
-	sd.do("syncing Steam hours", func() error { _, err := s.SyncSteamHours(ctx, u); return err })
+	sd.do("settling Steam play", func() error { _, err := s.SettleSteamPlay(ctx, u); return err })
 	sd.achievements()
 }

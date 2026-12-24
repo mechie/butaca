@@ -27,7 +27,9 @@ INSERT INTO collections (id, user_id, name, kind, external_ids, synced_at) VALUE
 INSERT INTO collection_works (collection_id, work_id, position, number) VALUES (93, 16, 2, '2');
 INSERT INTO steam_games (user_id, app_id, name, minutes, cover_url, cover_path) VALUES (1, 620, 'Portal Two', 90, 'https://example.com/c.jpg', 's/620.jpg');
 INSERT INTO steam_unlocks (user_id, app_id, key, unlocked_at) VALUES (1, 620, 'ACH_1', '2026-03-01T20:00:00Z'), (1, 620, 'ACH_2', NULL);
-INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at) VALUES (1, '76561197960287930', 620, 90, '2026-03-01T12:00:00Z', '2026-03-01T18:00:00Z');
+UPDATE passes SET notes = 'Playthrough played' WHERE id = (SELECT max(p.id) FROM passes p JOIN library_entries e ON e.id = p.entry_id WHERE e.user_id = 1 AND p.deleted_at IS NULL AND e.deleted_at IS NULL);
+INSERT INTO steam_playtime (user_id, steam_id, app_id, minutes, since, seen_at, state, added, entry_id, pass_id)
+	SELECT 1, '76561197960287930', 620, 90, '2026-03-01T12:00:00Z', '2026-03-01T18:00:00Z', 'added', 90, p.entry_id, p.id FROM passes p WHERE p.notes = 'Playthrough played';
 INSERT INTO steam_months (user_id, steam_id, app_id, month, minutes) VALUES (1, '76561197960287930', 620, '2026-03', 90);
 INSERT INTO matches (user_id, work_id, hints) VALUES (1, 13, '{"creator": "A. Maker"}');
 INSERT INTO works (id, type, title, external_ids, is_custom, cover_path) VALUES (18, 'movie', 'Cover Movie', '{"tmdb": 555}', 0, 'w/555.jpg');
@@ -245,6 +247,12 @@ func TestImportRoundTrip(t *testing.T) {
 				FROM steam_playtime WHERE user_id = ?1`, user).Scan(&played)
 			if played != 180 {
 				t.Errorf("%d minutes played, want 180", played)
+			}
+			var on int
+			dst.QueryRowContext(t.Context(), `SELECT count(*) FROM steam_playtime s JOIN passes p ON p.id = s.pass_id AND p.entry_id = s.entry_id
+				WHERE s.user_id = ? AND s.state = 'added' AND p.notes = 'Playthrough played'`, user).Scan(&on)
+			if on != 1 {
+				t.Errorf("%d stretches of play on their playthrough, want 1", on)
 			}
 			// What the export doesn't carry is left for the server to fetch.
 			var covers, photos, synced, steam, createdBy int

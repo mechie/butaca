@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -285,6 +286,42 @@ func TestAssistantStartsOnSteam(t *testing.T) {
 		if err != nil || len(passes) != 1 || passes[0].Service != g.want {
 			t.Errorf("%s: %+v, %v", g.title, passes, err)
 		}
+	}
+}
+
+// An action's page tells what changed in its entry, not what became of
+// the Steam play that waited.
+func TestAssistantActionDetails(t *testing.T) {
+	t.Parallel()
+	rig := newAssistantRig(t)
+	ctx := t.Context()
+	if err := rig.st.SetSteamID(ctx, rig.u.ID, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.st.AddEntry(ctx, rig.u.ID, store.NewEntry{Type: "game", Title: "Lantern Drift", ExternalIDs: map[string]any{"steam": "10"}}); err != nil {
+		t.Fatal(err)
+	}
+	at := testNow().Add(-2 * time.Hour)
+	for i, minutes := range []int64{600, 640} {
+		at := at.Add(time.Duration(i) * time.Hour)
+		if err := rig.st.SaveSteamGames(ctx, rig.u.ID, []store.SteamOwned{{AppID: 10, Name: "Lantern Drift", Minutes: minutes, LastPlayed: at}}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rig.ok("finish_pass", `{"title":"Lantern Drift"}`)
+	rig.ok("add_work", `{"source":"tmdb","type":"show","id":"201"}`)
+	var marks int
+	if err := rig.d.QueryRow(`SELECT count(*) FROM change_log WHERE table_name = 'steam_playtime' AND op = 'update'`).Scan(&marks); err != nil || marks != 1 {
+		t.Fatalf("%d changes to Steam play, %v", marks, err)
+	}
+	c := newApp(t, rig.d)
+	page := c.get("/settings/connections/" + c.id(rig.grant))
+	var got []string
+	for _, m := range regexp.MustCompile(`(?s)<div class="history-details">(.*?)</div>`).FindAllStringSubmatch(page, -1) {
+		got = append(got, m[1])
+	}
+	if want := []string{`<p class="meta">Put in the backlog</p>`, `<p class="meta">Finished: 24 Oct 2026</p>`}; !slices.Equal(got, want) {
+		t.Errorf("details %q, want %q", got, want)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -26,6 +27,7 @@ var undoTables = map[string]bool{
 	"plays":           true,
 	"entry_tags":      false,
 	"pass_people":     false,
+	"steam_playtime":  true,
 }
 
 // undoable says whether a change of this kind can be undone. Catalog
@@ -36,7 +38,7 @@ func undoable(table, op string) bool {
 	switch {
 	case !ok:
 		return false
-	case table == "library_entries":
+	case table == "library_entries", table == "steam_playtime":
 		return op == "update"
 	case soft:
 		return op == "insert" || op == "update" || op == "delete" || op == "restore"
@@ -58,7 +60,12 @@ func (s *Store) UndoChange(ctx context.Context, userID, entryID, changeID int64)
 		return ErrNotFound
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		return undoLeavingEntryWhole(ctx, tx, entryID, func() error { return undoChange(ctx, tx, changes[0]) })
+		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {
+			if changes[0].Table == "passes" {
+				return undoPassChange(ctx, tx, userID, entryID, changes[0])
+			}
+			return undoChange(ctx, tx, changes[0])
+		})
 	})
 }
 
@@ -181,7 +188,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 			at, _ = jsonValue("deleted_at")
 			args = []any{before.String, rowID}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = coalesce(`+at+`, `+nowSQL+`), updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = coalesce(`+at+`, `+nowSQL+`)`+c.playSQL()+`, updated_at = `+nowSQL+` WHERE rowid = ?`, args...) // #nosec G202 -- see t
 		return err
 	case soft && c.Op == "delete":
 		ok, err := matches(after.String, []string{"deleted_at"})
@@ -191,7 +198,7 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		if !ok {
 			return changed
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
+		_, err = tx.ExecContext(ctx, `UPDATE `+t+` SET deleted_at = NULL`+c.playSQL()+`, updated_at = `+nowSQL+` WHERE rowid = ?`, rowID) // #nosec G202 -- see t
 		if err != nil {
 			return err
 		}
@@ -221,6 +228,15 @@ func undoChange(ctx context.Context, tx *sql.Tx, c Change) error {
 		return err
 	}
 	return ErrNotFound
+}
+
+// playSQL sets a playthrough's hours as c.play says, as the row comes or
+// goes: SQL for an UPDATE's SET, "" when there's nothing to.
+func (c Change) playSQL() string {
+	if c.play == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", hours = nullif(max(round((round(coalesce(hours, 0) * 60) + %d) / 60, 2), 0), 0)", c.play)
 }
 
 // jsonValue is an SQL expression reading field f from a JSON object
@@ -335,6 +351,9 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 			changes = append(changes, others...)
 			slices.SortFunc(changes, func(a, b Change) int { return cmp.Compare(b.ID, a.ID) })
 		}
+		if changes, err = playAfterPasses(ctx, tx, changes); err != nil {
+			return err
+		}
 		return undoLeavingEntryWhole(ctx, tx, entryID, func() error {
 			for _, c := range changes {
 				if err := undoChange(ctx, tx, c); err != nil {
@@ -344,6 +363,41 @@ func (s *Store) undoChanges(ctx context.Context, userID, entryID, from, to int64
 			return nil
 		})
 	})
+}
+
+// playAfterPasses puts what changes to playthroughs did with Steam play
+// right after them, to be undone in the order it was done, as tiedPlay
+// reads it: the undo can then be undone too.
+func playAfterPasses(ctx context.Context, tx *sql.Tx, changes []Change) ([]Change, error) {
+	byID := map[int64]Change{}
+	for _, c := range changes {
+		byID[c.ID] = c
+	}
+	tied := map[int64][]Change{}
+	placed := map[int64]bool{}
+	for _, c := range changes {
+		if c.Table != "passes" {
+			continue
+		}
+		marks, err := tiedPlay(ctx, tx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range marks {
+			if mark, ok := byID[m.id]; ok {
+				tied[c.ID], placed[m.id] = append(tied[c.ID], mark), true
+				c.play += m.minutes
+			}
+		}
+		byID[c.ID] = c
+	}
+	out := make([]Change, 0, len(changes))
+	for _, c := range changes {
+		if !placed[c.ID] {
+			out = append(append(out, byID[c.ID]), tied[c.ID]...)
+		}
+	}
+	return out, nil
 }
 
 // renumbered lists the changes that renumbered the user's backlog for one

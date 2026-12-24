@@ -581,9 +581,6 @@ listened (`docs/research/antennapod.md` has the format).
 - **Tracked is derived, not stored**: a game is tracked when a live
   entry's work names its Steam app or IGDB game, so games added or
   matched any other way leave the inbox by themselves.
-- **Hours are copied only onto an entry's only pass, while it's in
-  progress and not a repeat**, and never go down: Steam reports lifetime
-  playtime, so a replay would count every earlier playthrough.
 - **Sync** is a job per user every 6 hours, plus on demand: Steam gives
   only totals, so telling one day's play from the next's takes several a day. A private profile or
   refused key gives up at once and Settings says why.
@@ -600,6 +597,23 @@ listened (`docs/research/antennapod.md` has the format).
   game that has been played.
 - **Each row names its Steam account**: a mistyped Steam ID, put right, loses
   no recorded play, which Steam couldn't give again.
+- **New play goes to the Steam playthrough that was open when the game was
+  last played**, paused or finished since or not (`playGoesTo`,
+  `internal/store/steam_play.go`). Wherever that isn't one playthrough,
+  it waits for the user, in the inbox's "Played again" and on the game's
+  page. Offers are worked out from the playthroughs as they are, so none
+  goes stale.
+- **Typed hours include the play up to that moment**; play after it adds on
+  top. Of play on both sides of it, at most the time since is new. Hours that
+  are Steam's own total, as the log sheet offers, include only what the last
+  sync saw. A game's only Steam playthrough with no hours gets Steam's whole
+  total, less what was skipped.
+- **An answer and its hours are one change to undo**, from the toast or the
+  history. Undoing hours the sync added counts that play as included, or
+  the next sync would add it again; undoing typed hours doesn't.
+- **Hours are kept to the minute** (two decimals), so that many small
+  additions don't drift. `FuzzSteamPlay` checks no minute is lost or
+  counted twice.
 - **Past months come from Steam's Replay**, undocumented and by month, back to
   2022. A failure or a lower answer never replaces what was read, and one
   whose months don't add up to its year is asked for again.
@@ -834,8 +848,8 @@ route's changes). A move between rows (a rematch's work, a merge's entry
 or person) is named, never shown as an ID.
 
 ### The inbox (2026-11-28)
-`/inbox` holds news from outside Butaca: untracked Steam games, new
-seasons, new series entries. The review queue and quick rating stay in
+`/inbox` holds news from outside Butaca: Steam play to place,
+untracked Steam games, new seasons, new series entries. The review queue and quick rating stay in
 More: chores, not news.
 - **New seasons are derived** for shows whose latest pass is done and
   that aren't on the backlog: only seasons that came out after the show

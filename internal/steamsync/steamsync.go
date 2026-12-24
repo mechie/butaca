@@ -184,7 +184,7 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 	if err := s.queueYears(ctx, j.UserID); err != nil {
 		return err
 	}
-	changed, err := s.Store.SyncSteamHours(ctx, j.UserID)
+	changed, err := s.Store.SettleSteamPlay(ctx, j.UserID)
 	if err != nil {
 		return err
 	}

@@ -205,6 +205,14 @@
     <h2>{{t (printf "passes.heading.%s" $type)}}</h2>
     {{if $active}}<a href="{{$here}}/log?status=done">{{t "passes.log_another"}}</a>{{end}}
   </div>
+  {{with .Data.Play}}
+  <div class="card play-offer" data-hook="play-offer">
+    {{template "steam_mark" ""}}
+    <span class="title">{{if eq .Kind "none"}}{{t "play.tip_none" (runtime .Total)}}{{else}}{{t "play.tip" (runtime .Minutes)}}{{end}}</span>
+    <span class="meta">{{if .Played}}{{t "play.tip_last" (date .Played)}}{{else}}{{t "play.tip_since" (date .Since)}}{{end}}</span>
+    {{template "play_actions" dict "Offer" . "Show" ""}}
+  </div>
+  {{end}}
   <div class="cards">
   {{range .Data.Passes}}
   <article class="card pass" id="pass-{{pid .ID}}">

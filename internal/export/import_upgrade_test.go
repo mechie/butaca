@@ -49,6 +49,10 @@ func TestImportOlderExports(t *testing.T) {
 				d := dbtest.Migrated(t)
 				rep := importBytes(t, d, newUser(t, d, login), b, nil)
 				wholeImport(t, login, doc.Tables, rep, unexportedMatchWorks(t, doc.Tables))
+				var waiting int
+				if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM steam_playtime WHERE state = 'waiting'`).Scan(&waiting); err != nil || version < 42 && waiting != 0 {
+					t.Errorf("%d stretches of play wait that the hours include, %v", waiting, err)
+				}
 			}
 		})
 	}
