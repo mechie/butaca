@@ -1,5 +1,7 @@
 # Remote MCP (assistants on the phone; docs/research/mcp.md), on top of
-# compose.example.yml: docker compose -f compose.yml -f compose.mcp.yml.
+# compose.example.yml: COMPOSE_FILE=compose.yml:compose.mcp.yml in the
+# .env beside them (your own files' names, this one last) has every docker
+# compose command read both.
 #
 # A second sidecar, butaca-mcp-ts, is its own node with Tailscale Funnel
 # on, publishing to the internet a second socket on which Butaca serves

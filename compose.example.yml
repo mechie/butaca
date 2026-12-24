@@ -48,6 +48,7 @@ services:
       - no-new-privileges:true
     logging: *logging
     mem_limit: 128m
+    stop_grace_period: 30s # it gives requests 10s to finish, Docker's own limit, and then its jobs
     healthcheck:
       test: ["CMD", "butaca", "healthcheck"]
       interval: 60s

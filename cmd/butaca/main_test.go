@@ -127,6 +127,36 @@ func TestHelpWithBadConfig(t *testing.T) {
 	}
 }
 
+// Asked to explain itself, or given something it doesn't take, a command
+// does nothing else.
+func TestCommandsWithoutArguments(t *testing.T) {
+	dataDir, backupDir := testEnv(t)
+	for _, cmd := range []string{"serve", "migrate", "snapshot", "healthcheck"} {
+		for _, arg := range []string{"-h", "--help", "-nope", "extra"} {
+			code, out, errOut := runCmd(t, cmd, arg)
+			if code != 2 || out != "" || !strings.Contains(errOut, "usage: butaca "+cmd+"\n\n"+bare[cmd]) {
+				t.Errorf("%s %s: exit %d, %q, %q", cmd, arg, code, out, errOut)
+			}
+		}
+	}
+	for _, dir := range []string{dataDir, backupDir} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Errorf("wrote %v, %v", entries, err)
+		}
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+func TestVersionNotWritten(t *testing.T) {
+	var errOut bytes.Buffer
+	if code := run(t.Context(), []string{"version"}, fullDisk{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "no space left") {
+		t.Errorf("exit %d, %q", code, errOut.String())
+	}
+}
+
 func TestMigrateSnapshotSQL(t *testing.T) {
 	dataDir, backupDir := testEnv(t)
 
@@ -197,13 +227,13 @@ func TestRestoreCmd(t *testing.T) {
 func TestWriteTable(t *testing.T) {
 	var b bytes.Buffer
 	writeTable(&b, &db.Result{
-		Columns: []string{"id", "title", "score", "cover", "notes"},
+		Columns: []string{"id", "title", "score", "cover", "a\tb\nc"},
 		Rows: [][]any{
 			{int64(1), "Dune", 8.5, []byte{0xca, 0xfe}, nil},
 			{int64(22), "two\nlines\tand tab", nil, nil, "x"},
 		},
 	})
-	want := "id  title                score  cover    notes\n" +
+	want := `id  title                score  cover    a\tb\nc` + "\n" +
 		"1   Dune                 8.5    x'cafe'  NULL\n" +
 		`22  two\nlines\tand tab  NULL   NULL     x` + "\n" +
 		"(2 rows)\n"
@@ -226,6 +256,35 @@ func TestWriteJSON(t *testing.T) {
 	writeJSON(&b, &db.Result{Columns: []string{"a"}})
 	if b.String() != "[]\n" {
 		t.Errorf("empty: %q", b.String())
+	}
+}
+
+// The health check asks where the app listens.
+func TestHealthcheckAddresses(t *testing.T) {
+	testEnv(t)
+	t.Setenv("BUTACA_INSECURE_TCP", "1")
+	for _, c := range []struct{ listens, addr string }{
+		{"127.0.0.1", "127.0.0.1"}, {"127.0.0.1", ""}, {"127.0.0.1", "0.0.0.0"}, {"127.0.0.2", "127.0.0.2"},
+		{"::1", "::1"}, {"127.0.0.1", "::"},
+	} {
+		ln, err := net.Listen("tcp", net.JoinHostPort(c.listens, "0"))
+		if err != nil {
+			t.Logf("%s: %v", c.listens, err) // a machine without IPv6
+			continue
+		}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Linux takes 0.0.0.0 for this machine; not every system does.
+			if host, _, _ := net.SplitHostPort(r.Host); host != c.listens {
+				http.Error(w, "asked for "+host, http.StatusBadRequest)
+			}
+		})}
+		go srv.Serve(ln)
+		_, port, _ := net.SplitHostPort(ln.Addr().String())
+		t.Setenv("BUTACA_ADDR", net.JoinHostPort(c.addr, port))
+		if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
+			t.Errorf("listening on %q: exit %d, %s", c.addr, code, errOut)
+		}
+		srv.Close()
 	}
 }
 
@@ -403,6 +462,14 @@ func TestListenUnix(t *testing.T) {
 	t.Setenv("BUTACA_ADDR", "unix:"+path)
 	if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
 		t.Errorf("healthcheck over the socket: %d %s", code, errOut)
+	}
+
+	// Something listens on it: leave it be, there and working.
+	if ln, err := listen("unix:" + path); err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Errorf("a second listener on the socket: %v, %v", ln, err)
+	}
+	if code, _, errOut := runCmd(t, "healthcheck"); code != 0 {
+		t.Errorf("healthcheck after a second listener: %d %s", code, errOut)
 	}
 
 	// Not a socket: refuse rather than delete someone's file.

@@ -47,7 +47,7 @@ func (l *Library) query(ctx context.Context, raw json.RawMessage) (string, error
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString(strings.Join(res.Columns, "\t"))
+	b.WriteString(res.Header())
 	b.WriteByte('\n')
 	shown := 0
 	for _, row := range res.Rows {

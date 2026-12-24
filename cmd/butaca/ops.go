@@ -139,8 +139,8 @@ while the database is in use, or too damaged to tell, unless given -force.
 func healthcheck(ctx context.Context, cfg config) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	client := http.DefaultClient
-	host := "127.0.0.1"
+	client := &http.Client{Transport: &http.Transport{}} // which takes no proxy from the environment
+	var host string
 	if path, ok := strings.CutPrefix(cfg.Addr, "unix:"); ok {
 		client = &http.Client{Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -149,7 +149,12 @@ func healthcheck(ctx context.Context, cfg config) error {
 		}}
 		host = "butaca"
 	} else {
-		_, port, _ := net.SplitHostPort(cfg.Addr)
+		var port string
+		host, port, _ = net.SplitHostPort(cfg.Addr)
+		// Every address is IPv4 too, and [::] works where there is no ::1.
+		if host == "" || net.ParseIP(host).IsUnspecified() {
+			host = "127.0.0.1"
+		}
 		host = net.JoinHostPort(host, port)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/healthz", nil)

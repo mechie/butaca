@@ -30,6 +30,16 @@ type Result struct {
 	More    bool // QueryLimit stopped with rows left
 }
 
+// Header is the column names as CellText renders cells, between tabs: a
+// column without an alias is named by its expression, line breaks and all.
+func (r *Result) Header() string {
+	names := make([]string, len(r.Columns))
+	for i, c := range r.Columns {
+		names[i] = CellText(c)
+	}
+	return strings.Join(names, "\t")
+}
+
 // Query runs one read-only statement on a connection from db, which should
 // come from OpenReadOnly. Statements SQLite doesn't consider read-only are
 // refused before they run.
@@ -85,7 +95,7 @@ func QueryLimit(ctx context.Context, db *sql.DB, query string, maxRows int) (*Re
 				case sqlite3.TEXT:
 					row[i] = stmt.ColumnText(i)
 				case sqlite3.BLOB:
-					row[i] = stmt.ColumnBlob(i, nil)
+					row[i] = stmt.ColumnBlob(i, []byte{}) // an empty blob isn't NULL
 				}
 			}
 			res.Rows = append(res.Rows, row)

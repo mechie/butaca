@@ -191,7 +191,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		// A socket only: the public listener is reached through its own
 		// sidecar, never through a port.
 		path, ok := strings.CutPrefix(c.MCPAddr, "unix:")
-		if !ok || !filepath.IsAbs(path) || c.MCPAddr == c.Addr {
+		if !ok || !filepath.IsAbs(path) || filepath.Clean(path) == filepath.Clean(strings.TrimPrefix(c.Addr, "unix:")) {
 			return c, fmt.Errorf("BUTACA_MCP_ADDR: want unix:/absolute/path, not BUTACA_ADDR's")
 		}
 		if c.MCPURL == "" || c.AppURL == "" {

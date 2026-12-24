@@ -63,6 +63,9 @@ func FromParts(year, month, day string) (Date, error) {
 	}
 	s := year
 	if month != "" {
+		if y, err := Parse(year); err != nil || y.Precision() != Year {
+			return "", fmt.Errorf("%w: year %q", ErrInvalid, year)
+		}
 		m, err := strconv.Atoi(month)
 		if err != nil {
 			return "", fmt.Errorf("%w: month %q", ErrInvalid, month)
