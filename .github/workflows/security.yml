@@ -69,3 +69,8 @@ jobs:
         with:
           # Test files whose URLs carry placeholder credentials.
           extra_args: --exclude-paths=.github/trufflehog-exclude.txt
+          # The image to scan with: the action runs "latest" otherwise,
+          # whatever its own pin. Dependabot bumps only the action: copy the
+          # new version and its image's digest here in the same pull request
+          # (TestTrufflehogImage fails until the versions match).
+          version: 3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332
