@@ -242,7 +242,7 @@ func (s *server) statsAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	today := s.today(r).Year()
-	stalled, err := s.store.Stalled(ctx, u, today-store.StalledYears)
+	stalled, err := s.store.Stalled(ctx, u, s.today(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return

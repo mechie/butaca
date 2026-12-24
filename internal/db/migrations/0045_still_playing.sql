@@ -1,0 +1,1 @@
+ALTER TABLE passes ADD COLUMN still_on TEXT CHECK (still_on GLOB '[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]'); -- the day the user said it's still in progress, though Steam hadn't seen it played for months

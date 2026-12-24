@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 )
 
 // statsStore is the schema docs' sample data plus a few rows for the
@@ -206,6 +207,8 @@ func TestScoreStats(t *testing.T) {
 	}
 }
 
+var stalledNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
 func TestBacklogAndStalled(t *testing.T) {
 	t.Parallel()
 	s := statsStore(t)
@@ -213,7 +216,7 @@ func TestBacklogAndStalled(t *testing.T) {
 	if b := must[[]TypeCount](t)(s.BacklogCounts(ctx, 1)); !slices.Equal(b, []TypeCount{{Type: "game", Count: 2}}) {
 		t.Errorf("backlog %+v", b)
 	}
-	st := must[[]StalledPass](t)(s.Stalled(ctx, 1, 2024))
+	st := must[[]StalledPass](t)(s.Stalled(ctx, 1, stalledNow))
 	// Not Deep Field (paused in 2025), Iron Garden (ongoing) or
 	// Tidebreaker (started 2025).
 	if len(st) != 2 || st[0].Title != "Ember Road" || st[0].LastYear != 2021 || st[1].Season != "Paper Moons S2" {
@@ -222,16 +225,16 @@ func TestBacklogAndStalled(t *testing.T) {
 	// Finishing the season later takes it off the list.
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO passes (entry_id, season_work_id, status, started, finished) VALUES (6, 8, 'done', '2025', '2025')`)
 	check(t, err)
-	if st := must[[]StalledPass](t)(s.Stalled(ctx, 1, 2024)); len(st) != 1 {
+	if st := must[[]StalledPass](t)(s.Stalled(ctx, 1, stalledNow)); len(st) != 1 {
 		t.Errorf("after finishing: %+v", st)
 	}
 	// An activity row on the entry counts as touching it.
 	_, err = s.DB.ExecContext(ctx, `INSERT INTO activity (entry_id, date) VALUES (30, '2025')`)
 	check(t, err)
-	if st := must[[]StalledPass](t)(s.Stalled(ctx, 1, 2024)); len(st) != 0 {
+	if st := must[[]StalledPass](t)(s.Stalled(ctx, 1, stalledNow)); len(st) != 0 {
 		t.Errorf("after activity: %+v", st)
 	}
-	if st := must[[]StalledPass](t)(s.Stalled(ctx, 2, 3000)); len(st) != 0 {
+	if st := must[[]StalledPass](t)(s.Stalled(ctx, 2, stalledNow.AddDate(900, 0, 0))); len(st) != 0 {
 		t.Errorf("other user: %+v", st)
 	}
 }

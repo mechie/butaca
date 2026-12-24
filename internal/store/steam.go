@@ -391,6 +391,32 @@ func (s *Store) SteamHours(ctx context.Context, userID, entryID int64) (float64,
 	return exactHours(totals[entryID]), err
 }
 
+// steamLastPlayed is when each entry was last played on Steam, of those
+// it says so of.
+func (s *Store) steamLastPlayed(ctx context.Context, userID int64) (map[int64]time.Time, error) {
+	type row struct {
+		app, igdb int64
+		at        string
+	}
+	q := s.q(ctx)
+	rows, err := queryList(ctx, q, func(r scanner) (x row, err error) { return x, r.Scan(&x.app, &x.igdb, &x.at) },
+		`SELECT app_id, coalesce(igdb_id, 0), last_played FROM steam_games WHERE user_id = ? AND last_played IS NOT NULL`, userID)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	links, err := loadSteamLinks(ctx, q, userID)
+	if err != nil {
+		return nil, err
+	}
+	last := map[int64]time.Time{}
+	for _, x := range rows {
+		if e, at := links.entry(x.app, x.igdb), parseTS(x.at); e != 0 && at.After(last[e]) {
+			last[e] = at
+		}
+	}
+	return last, nil
+}
+
 // steamTotals sums the lifetime minutes of the user's Steam apps per
 // tracking entry, less what was skipped.
 func (s *Store) steamTotals(ctx context.Context, q querier, userID int64) (map[int64]int64, error) {

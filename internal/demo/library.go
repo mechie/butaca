@@ -537,6 +537,9 @@ func (sd *seeder) games() {
 	tin, _ := sd.catalog(igdbGame{ID: 9910018, Name: "Brass Orchard", Released: fmt.Sprintf("%d-05-08", y(2)), Steam: 3910018,
 		Platforms: [][2]string{pc}, Summary: "Keep a rusting hillside in bloom."}.work(), false)
 	sd.pass(tin, store.PassInput{Status: "done", Score: 7, Platform: "PC"})
+	kettle, _ := sd.catalog(igdbGame{ID: 9910019, Name: "Kettle Station", Released: fmt.Sprintf("%d-03-12", y(1)), Steam: 3910019,
+		Platforms: [][2]string{pc}, Summary: "Brew tea for everyone who misses their train."}.work(), false)
+	sd.pass(kettle, store.PassInput{Status: "in_progress", Started: sd.day(140), Hours: 9, Service: "steam", Platform: "PC"})
 	sd.playHistories()
 	// One played somewhere its playthrough doesn't say, and one for who knows
 	// how long.

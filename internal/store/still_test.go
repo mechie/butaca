@@ -1,0 +1,109 @@
+package store
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
+)
+
+func TestStillPlaying(t *testing.T) {
+	t.Parallel()
+	const played = "2035-03-01T12:00:00Z"
+	now := func(day string) time.Time { return parseTS(day + "T12:00:00Z") }
+	in := func(change func(*PassInput)) PassInput {
+		p := PassInput{Status: "in_progress", Service: ServiceSteam, Hours: 5}
+		change(&p)
+		return p
+	}
+	nothing := func(*PassInput) {}
+	for name, tc := range map[string]struct {
+		pass    PassInput
+		now     string
+		note    bool
+		stalled bool
+	}{
+		"two months":           {in(nothing), "2035-05-02", true, true},
+		"not yet":              {in(nothing), "2035-05-01", false, false},
+		"no service":           {in(func(p *PassInput) { p.Service = "" }), "2035-05-02", true, true},
+		"on GOG":               {in(func(p *PassInput) { p.Service = "gog" }), "2035-05-02", false, false},
+		"started since":        {in(func(p *PassInput) { p.Started = "2035-03-10" }), "2035-05-02", false, false},
+		"ongoing":              {in(func(p *PassInput) { p.Ongoing = true }), "2035-05-02", false, false},
+		"paused":               {in(func(p *PassInput) { p.Status = "paused" }), "2035-05-02", false, false},
+		"paused years ago":     {in(func(p *PassInput) { p.Status, p.Started = "paused", "2033" }), "2037-01-01", false, true},
+		"started years before": {in(func(p *PassInput) { p.Started = "2033" }), "2035-04-01", false, false},
+	} {
+		c := newPlayClock(t, 6000)
+		id := c.log(tc.pass)
+		c.save(now(played[:10]))
+		x, ok, err := c.s.StillPlaying(c.ctx, c.u, c.entry, now(tc.now))
+		check(t, err)
+		if ok != tc.note || ok && (x.PassID != id || x.LastDay() != "2035-03-01" || x.LastYear != 2035) {
+			t.Errorf("%s: %v, %+v", name, ok, x)
+		}
+		if all := must[[]StalledPass](t)(c.s.Stalled(c.ctx, c.u, now(tc.now))); (len(all) == 1) != tc.stalled {
+			t.Errorf("%s: stalled %+v", name, all)
+		}
+		if name != "two months" {
+			continue
+		}
+		undo := c.tap(func() error { return c.s.StillOnPass(c.ctx, c.u, id, "2035-05-02") })
+		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2036-05-02")); ok {
+			t.Error("asks again without more play")
+		}
+		c.save(now("2035-05-03"))
+		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); !ok {
+			t.Error("doesn't ask after playing and stopping again")
+		}
+		check(t, undo())
+		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); !ok {
+			t.Error("undone, and still doesn't ask")
+		}
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "paused"))
+		if err := c.s.StillOnPass(c.ctx, c.u, id, "2035-05-02"); err == nil {
+			t.Error("still on a paused one")
+		}
+		check(t, c.s.SetPassStatus(c.ctx, c.u, id, "in_progress"))
+		if day := must[Pass](t)(c.s.Pass(c.ctx, c.u, id)); day.Status != "in_progress" {
+			t.Error("not resumed")
+		}
+		must[int64](t)(execRows(c, `UPDATE steam_games SET last_played = '2020-01-01T00:00:00Z'`))
+		if _, ok, _ := c.s.StillPlaying(c.ctx, c.u, c.entry, now("2035-08-02")); ok {
+			t.Error("asks about one just resumed")
+		}
+	}
+}
+
+func execRows(c *playClock, q string, args ...any) (int64, error) {
+	res, err := c.s.DB.ExecContext(c.ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func TestInProgressByLastPlayed(t *testing.T) {
+	t.Parallel()
+	c := newPlayClock(t, 6000)
+	add := func(title, app, service string, started fuzzy.Date) {
+		t.Helper()
+		id := must[int64](t)(c.s.AddEntry(c.ctx, c.u, NewEntry{Type: "game", Title: title, ExternalIDs: map[string]any{"steam": app}}))
+		must[int64](t)(c.s.AddPass(c.ctx, c.u, id, PassInput{Status: "in_progress", Service: service, Started: started, Hours: 1}))
+	}
+	add("Old, played yesterday", "2", ServiceSteam, "2030")
+	add("Started in May", "3", "", "2035-05-01")
+	add("Dropped by itself", "4", ServiceSteam, "2035-02")
+	add("On GOG", "5", "gog", "2034")
+	owned := func(app int64, last string) SteamOwned {
+		return SteamOwned{AppID: app, Name: "Game", Minutes: 60, LastPlayed: parseTS(last + "T12:00:00Z")}
+	}
+	check(t, c.s.SaveSteamGames(c.ctx, c.u, []SteamOwned{owned(2, "2035-06-01"), owned(4, "2035-02-03"), owned(5, "2035-06-02")}, c.now.Add(time.Hour)))
+	var got []string
+	for _, r := range must[[]Row](t)(c.s.InProgress(c.ctx, c.u, "")) {
+		got = append(got, r.Title)
+	}
+	if want := []string{"Old, played yesterday", "Started in May", "Dropped by itself", "On GOG"}; !slices.Equal(got, want) {
+		t.Errorf("in progress: %q", got)
+	}
+}

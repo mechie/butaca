@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -361,12 +362,26 @@ const withPassStatus = `(SELECT p.entry_id FROM passes p JOIN library_entries e 
 	WHERE e.user_id = ? AND e.deleted_at IS NULL AND p.status = ? AND p.deleted_at IS NULL)`
 
 // InProgress returns what the user is in the middle of: entries whose
-// latest pass is in progress, ongoing ones last; of type typ, unless "".
+// latest pass is in progress, ongoing ones last, by when they were
+// started or last played on Steam; of type typ, unless "".
 func (s *Store) InProgress(ctx context.Context, userID int64, typ string) ([]Row, error) {
+	at, err := s.steamLastPlayed(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	played := map[int64]any{}
+	for entry, t := range at {
+		played[entry] = ts(t)
+	}
+	last, err := json.Marshal(played)
+	if err != nil {
+		return nil, err
+	}
 	return queryList(ctx, s.q(ctx), scanRow, `SELECT `+rowColumns(ctx)+` FROM v_library l
 		WHERE l.user_id = ? AND l.entry_id IN `+withPassStatus+` AND l.status = ? AND (? = '' OR l.type = ?)
-		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, '')) FROM v_passes p WHERE p.entry_id = l.entry_id) DESC, `+byTitle(ctx, "l")+`, l.entry_id`,
-		userID, userID, "in_progress", "in_progress", typ, typ)
+		ORDER BY l.ongoing, (SELECT max(coalesce(p.started, ''), iif(p.status = 'in_progress' AND coalesce(p.service, '`+ServiceSteam+`') = '`+ServiceSteam+`',
+				coalesce(?7 ->> cast(l.entry_id AS TEXT), ''), '')) AS last FROM v_passes p WHERE p.entry_id = l.entry_id ORDER BY last DESC LIMIT 1) DESC, `+byTitle(ctx, "l")+`, l.entry_id`,
+		userID, userID, "in_progress", "in_progress", typ, typ, string(last))
 }
 
 // HomeTypes returns the types the home screen has anything to show for

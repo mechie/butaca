@@ -308,6 +308,7 @@ func (sd *seeder) steam() {
 		{AppID: 3910015, Name: "Kite Season", Minutes: 240, LastPlayed: ago(200)},
 		{AppID: 3910016, Name: "Harbor Tram Depot", Minutes: 1385, LastPlayed: ago(4)},
 		{AppID: 3910017, Name: "Moth Hotel", Minutes: 1950, LastPlayed: ago(590)},
+		{AppID: 3910019, Name: "Kettle Station", Minutes: 540, LastPlayed: ago(100)},
 		{AppID: 3910018, Name: "Brass Orchard", Minutes: 760, LastPlayed: ago(330)},
 	}
 	played := sd.playedGames()

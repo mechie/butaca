@@ -994,7 +994,9 @@ filter.
   totals and stalled passes.
 - **Counting**: a year counts everything touched, plays by date; stalled
   uses a pass's start and activity, since an in-progress pass spans every
-  year up to now. A show counts by season where data allows. Repeats are
+  year up to now. A game in progress on Steam is stalled after two months
+  unplayed, and its page asks then: not the inbox, which is for news, nor
+  Home, where In progress goes by last played and lets it sink. A show counts by season where data allows. Repeats are
   a lower bound and leave out board games, replays by nature.
 - **Charts are inline SVG, no CSP exception**, numbers in text too.
   Rejected: a `style-src` nonce, more policy for no gain; a chart

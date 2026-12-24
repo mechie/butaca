@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // The stats pages read only. Units and years, unless a stat says
@@ -276,27 +279,89 @@ type StalledPass struct {
 	Season   string
 	Status   string
 	LastYear int // its start, or its entry's latest activity
-	Medal    bool
+	// LastPlayed is when Steam last saw it played, if that's what says
+	// it's stalled.
+	LastPlayed time.Time
+	Medal      bool
 }
 
+// LastDay is the day of LastPlayed.
+func (p StalledPass) LastDay() fuzzy.Date { return fuzzy.DayOf(p.LastPlayed) }
+
+// stalledMonths is how long a game in progress goes unplayed on Steam to
+// count as stalled.
+const stalledMonths = 2
+
 // Stalled returns passes, latest of their work or season, that are
-// paused, or in progress without being ongoing, last touched in
-// lastYear or before, oldest first. "Touched" is the pass's start or an
-// activity row, not v_entry_years: an in-progress pass spans every year
-// up to now, so it would never look stalled.
-func (s *Store) Stalled(ctx context.Context, userID int64, lastYear int) ([]StalledPass, error) {
-	return queryList(ctx, s.q(ctx), func(r scanner) (StalledPass, error) {
-		var x StalledPass
-		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear, &x.Medal)
+// paused, or in progress without being ongoing, and that nobody touched
+// for StalledYears, or for stalledMonths a game in progress on Steam;
+// oldest first. "Touched" is the pass's start or an activity row, or
+// Steam's last-played time, not v_entry_years: an in-progress pass spans
+// every year up to now, so it would never look stalled.
+func (s *Store) Stalled(ctx context.Context, userID int64, now time.Time) ([]StalledPass, error) {
+	played, err := s.steamLastPlayed(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		StalledPass
+		steam          bool
+		started, still fuzzy.Date
+	}
+	rows, err := queryList(ctx, s.q(ctx), func(r scanner) (row, error) {
+		var x row
+		return x, r.Scan(&x.PassID, &x.EntryID, &x.Type, &x.Title, &x.Season, &x.Status, &x.LastYear,
+			&x.steam, &x.started, &x.still, &x.Medal)
 	}, `SELECT *, `+medalSQL("x.entry_id", "x.type")+` FROM (
 		SELECT p.id, p.entry_id, w.type, `+shownTitle(ctx, "w")+` AS title, coalesce(s.title, '') AS season, p.status,
 			max(coalesce(p.started_year, 0), coalesce((SELECT max(a.year) FROM activity a
-				WHERE a.entry_id = p.entry_id AND a.deleted_at IS NULL AND (a.pass_id IS NULL OR a.pass_id = p.id)), 0)) AS last
+				WHERE a.entry_id = p.entry_id AND a.deleted_at IS NULL AND (a.pass_id IS NULL OR a.pass_id = p.id)), 0)) AS last,
+			coalesce(p.service, '`+ServiceSteam+`') = '`+ServiceSteam+`', coalesce(p.started, ''), coalesce(p.still_on, '')
 		FROM v_passes p JOIN works w ON w.id = p.work_id LEFT JOIN works s ON s.id = p.season_work_id
 		WHERE p.user_id = ? AND (p.status = 'paused' OR (p.status = 'in_progress' AND p.ongoing = 0))
 		  AND NOT EXISTS (SELECT 1 FROM v_passes q
 			WHERE q.entry_id = p.entry_id AND q.season_work_id IS p.season_work_id
 			  AND (coalesce(q.started, q.finished, ''), q.id) > (coalesce(p.started, p.finished, ''), p.id))
-	) x WHERE last BETWEEN 1 AND ?
-	ORDER BY last, title COLLATE NOCASE, season, id`, userID, lastYear)
+	) x ORDER BY last, title COLLATE NOCASE, season, id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	since := now.AddDate(0, -stalledMonths, 0)
+	var out []StalledPass
+	for _, x := range rows {
+		at := played[x.EntryID].In(now.Location())
+		if !x.steam || at.Unix() <= 0 {
+			at = time.Time{}
+		}
+		untouched := x.LastYear > 0 && x.LastYear <= now.Year()-StalledYears && at.Year() <= now.Year()-StalledYears
+		unplayed := x.Status == "in_progress" && !at.IsZero() && at.Before(since) &&
+			x.started < fuzzy.DayOf(since) && fuzzy.DayOf(at) > x.still
+		if !untouched && !unplayed {
+			continue
+		}
+		if at.Year() >= x.LastYear {
+			x.LastYear, x.LastPlayed = at.Year(), at
+		}
+		out = append(out, x.StalledPass)
+	}
+	slices.SortStableFunc(out, func(a, b StalledPass) int {
+		return cmp.Or(cmp.Compare(a.LastYear, b.LastYear), a.LastPlayed.Compare(b.LastPlayed))
+	})
+	return out, nil
+}
+
+// StillPlaying returns the entry's playthrough in progress that Steam
+// hasn't seen played for months, if any, unless the user said since that
+// it's still going.
+func (s *Store) StillPlaying(ctx context.Context, userID, entryID int64, now time.Time) (StalledPass, bool, error) {
+	all, err := s.Stalled(ctx, userID, now)
+	if err != nil {
+		return StalledPass{}, false, err
+	}
+	for _, x := range all {
+		if x.EntryID == entryID && x.Status == "in_progress" && !x.LastPlayed.IsZero() {
+			return x, true, nil
+		}
+	}
+	return StalledPass{}, false, nil
 }

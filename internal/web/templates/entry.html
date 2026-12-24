@@ -213,6 +213,28 @@
     {{template "play_actions" dict "Offer" . "Show" ""}}
   </div>
   {{end}}
+  {{with .Data.Still}}
+  <div class="card play-offer" data-hook="still-playing">
+    {{template "steam_mark" "Steam"}}
+    <span class="title">{{t "still.since" (date .LastDay)}}</span>
+    <div class="actions">
+      <form method="post" action="/passes/{{pid .PassID}}/status">
+        <input type="hidden" name="back" value="{{$here}}">
+        <button class="small primary" name="status" value="paused">{{t "action.pause"}}</button>
+        <button class="small" name="status" value="dropped">{{t "still.give_up"}}</button>
+      </form>
+      <details class="row-menu" data-hook="row-menu">
+        <summary aria-label="{{t "backlog.actions" .Title}}">{{icon "more"}}</summary>
+        <div class="pop">
+          <form method="post" action="/passes/{{pid .PassID}}/still">
+            <input type="hidden" name="back" value="{{$here}}">
+            <button>{{t "still.playing"}}</button>
+          </form>
+        </div>
+      </details>
+    </div>
+  </div>
+  {{end}}
   <div class="cards">
   {{range .Data.Passes}}
   <article class="card pass" id="pass-{{pid .ID}}">
