@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +91,10 @@ func TestReadExportSize(t *testing.T) {
 	t.Parallel()
 	for size, code := range map[int]string{export.MaxSize: export.CodeNotExport, export.MaxSize + 1: export.CodeTooLarge} {
 		file := filepath.Join(t.TempDir(), "big.json")
-		if err := os.WriteFile(file, make([]byte, size), 0o600); err != nil {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(file, int64(size)); err != nil {
 			t.Fatal(err)
 		}
 		_, _, err := readExport(file)
@@ -101,23 +105,26 @@ func TestReadExportSize(t *testing.T) {
 	}
 }
 
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
 // An export can come through a pipe, up to the same size.
-func TestReadExportPipe(t *testing.T) {
-	t.Parallel()
+func TestReadExportPipe(t *testing.T) { // not parallel: it takes much memory
 	for name, c := range map[string]struct {
-		in   []byte
+		in   io.Reader
 		code string
 	}{
-		"an export": {[]byte(`{"format": "butaca-export", "version": 1, "tables": {}}`), ""},
-		"the most":  {make([]byte, export.MaxSize), export.CodeNotExport},
-		"too large": {make([]byte, export.MaxSize+1), export.CodeTooLarge},
+		"an export": {strings.NewReader(`{"format": "butaca-export", "version": 1, "tables": {}}`), ""},
+		"the most":  {io.LimitReader(zeros{}, export.MaxSize), export.CodeNotExport},
+		"too large": {io.LimitReader(zeros{}, export.MaxSize+1), export.CodeTooLarge},
 	} {
 		r, w, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
 		}
 		go func() {
-			w.Write(c.in)
+			io.Copy(w, c.in)
 			w.Close()
 		}()
 		_, err = parseExport(r)
