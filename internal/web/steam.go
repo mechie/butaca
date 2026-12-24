@@ -16,11 +16,18 @@ import (
 )
 
 type steamSettings struct {
-	Enabled  bool // the server has a Steam key
-	SteamID  string
-	Summary  store.SteamSummary
-	LastSync fuzzy.Date
-	Status   steamsync.Status
+	Enabled       bool // the server has a Steam key
+	SteamID       string
+	Summary       store.SteamSummary
+	LastSync      fuzzy.Date
+	Status        steamsync.Status
+	WantsWishlist bool
+	Wishlist      store.Wishlist
+}
+
+// NoWishlist says that Steam listed no wishlist, though it's wanted.
+func (st steamSettings) NoWishlist() bool {
+	return st.WantsWishlist && st.Wishlist.Listed == 0 && !st.Status.Pending && st.Status.Problem == "" && st.LastSync != ""
 }
 
 func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSettings, error) {
@@ -34,6 +41,12 @@ func (s *server) steamSettings(ctx context.Context, r *http.Request) (steamSetti
 		return st, err
 	}
 	st.LastSync = s.localDay(r, st.Summary.LastSync)
+	if st.WantsWishlist, err = s.store.SteamWishlistOn(ctx, u); err != nil {
+		return st, err
+	}
+	if st.Wishlist, err = s.store.SteamWishlist(ctx, u, fuzzy.DayOf(s.today(r))); err != nil {
+		return st, err
+	}
 	if s.Steam != nil && st.SteamID != "" {
 		st.Status, err = s.Steam.Status(ctx, u)
 	}
@@ -121,37 +134,8 @@ func (s *server) steamTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	entryID := g.EntryID
 	if entryID == 0 {
-		backlog := then == afterBacklog
-		if src := s.source("igdb"); src != nil && g.IGDBID != 0 {
-			fctx, cancel := context.WithTimeout(ctx, searchTimeout)
-			defer cancel()
-			work, err := src.Fetch(fctx, "game", strconv.FormatInt(g.IGDBID, 10))
-			if err != nil {
-				s.Log.Warn("provider fetch failed", "provider", src.ID(), "err", err)
-				s.renderInbox(w, r, http.StatusBadGateway, providerProblem(err))
-				return
-			}
-			if work.ExternalIDs["steam"] == nil {
-				work.ExternalIDs["steam"] = strconv.FormatInt(g.AppID, 10)
-			}
-			added, err := s.store.AddFromCatalog(ctx, u, store.CatalogFrom("game", src.ID(), work), backlog)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			if !added.Existed {
-				s.fetchCovers(ctx, added, work)
-			}
-			entryID = added.EntryID
-		} else {
-			entryID, err = s.store.AddEntry(ctx, u, store.NewEntry{
-				Type: "game", Title: g.Name, Backlog: backlog,
-				ExternalIDs: map[string]any{"steam": strconv.FormatInt(g.AppID, 10)},
-			})
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
+		if entryID, ok = s.addSteamGame(w, r, app, g.IGDBID, store.NewEntry{Title: g.Name, Backlog: then == afterBacklog}); !ok {
+			return
 		}
 	}
 	if g.EntryID == 0 {

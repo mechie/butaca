@@ -383,6 +383,14 @@ var features = []struct{ name, query string }{
 	{"a Steam game played mostly before Steam's months", `SELECT count(*) FROM steam_games g WHERE minutes > 2 * (SELECT sum(minutes) FROM steam_months m WHERE m.app_id = g.app_id)`},
 	{"Steam play while syncs were missed", `SELECT count(*) FROM steam_playtime WHERE julianday(seen_at) - julianday(since) > 3`},
 	{"a Steam game ignored", `SELECT count(*) FROM steam_games WHERE ignored_at IS NOT NULL`},
+	{"a wishlist game out since it was first seen", `SELECT count(*) FROM steam_wishlist WHERE release <= date('now') AND release > seen_at AND app_id = 3910021`},
+	{"one out and on the backlog", `SELECT count(*) FROM steam_wishlist g JOIN works w ON w.external_ids ->> '$.steam' = CAST(g.app_id AS TEXT)
+		JOIN library_entries e ON e.work_id = w.id AND e.in_backlog = 1 WHERE g.release <= date('now') AND g.release > g.seen_at`},
+	{"more wishlist games to offer than All previews", `SELECT count(*) > 3 FROM steam_wishlist WHERE release < seen_at AND skipped_at IS NULL`},
+	{"a wishlist game with its day", `SELECT count(*) FROM steam_wishlist WHERE length(release) = 10 AND release > date('now')`},
+	{"one with only a quarter", `SELECT count(*) FROM steam_wishlist WHERE quarter IS NOT NULL`},
+	{"one to be announced", `SELECT count(*) FROM steam_wishlist WHERE unreleased = 1`},
+	{"one skipped", `SELECT count(*) FROM steam_wishlist WHERE skipped_at IS NOT NULL`},
 	{"a Steam game IGDB wasn't asked about", `SELECT count(*) FROM steam_games WHERE matched_at IS NULL`},
 	{"a game with achievements locked and unlocked", `SELECT count(*) FROM v_steam_progress WHERE unlocked > 0 AND NOT complete`},
 	{"a game with every achievement unlocked, and no pass at 100%", `SELECT count(*) FROM v_steam_progress sp WHERE sp.complete

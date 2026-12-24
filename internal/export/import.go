@@ -43,11 +43,13 @@ var importOmit = map[string]map[string]bool{
 	"works":       {"cover_path": true},
 	"people":      {"photo_path": true},
 	"steam_games": {"cover_path": true, "cover_url": true},
-	"collections": {"synced_at": true},
+	// Asked again with its details.
+	"steam_wishlist": {"cover_path": true, "cover_url": true, "asked_at": true},
+	"collections":    {"synced_at": true},
 }
 
 // userSettings are the users columns an import fills when they're unset.
-var userSettings = []string{"locale", "theme", "steam_id"}
+var userSettings = []string{"locale", "theme", "steam_id", "steam_wishlist"}
 
 // steamAccount are the columns of steam_games about the account they were
 // read for, which SetSteamID clears for another.

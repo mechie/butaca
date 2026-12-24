@@ -45,6 +45,12 @@
     <form method="post" action="/settings/steam/sync"><button class="small">{{t "steam.sync_now"}}</button></form>
   </div>
   {{with .Status.Problem}}<p class="error">{{t .}}</p>{{end}}
+  <form method="post" action="/settings/steam/wishlist" class="stack" data-autosave>
+    <label class="check"><input type="checkbox" name="wishlist" value="1"{{if .WantsWishlist}} checked{{end}} aria-describedby="wishlist-hint"> {{t "wish.setting"}}</label>
+    <p class="hint" id="wishlist-hint"><span>{{t "wish.setting_hint"}}</span></p>
+    <button data-save>{{t "action.save"}}</button>
+  </form>
+  {{if .NoWishlist}}<p class="error">{{t "wish.none"}}</p>{{end}}
   {{end}}
   {{else}}
   <p class="muted">{{t "steam.disabled"}}</p>

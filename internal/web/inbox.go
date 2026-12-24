@@ -13,10 +13,10 @@ import (
 
 // The inbox's filters: everything, what's new in shows and series (the
 // value predates series), what's announced or dated in them, or Steam
-// games (played, never played, ignored).
+// games (played, never played, on the wishlist, ignored).
 const inboxAll, inboxSeasons, inboxComing = "all", "seasons", "coming"
 
-var steamFilters = []string{store.SteamPlayed, store.SteamUnplayed, store.SteamIgnored}
+var steamFilters = []string{store.SteamPlayed, store.SteamUnplayed, inboxWishlist, store.SteamIgnored}
 
 var inboxFilters = append([]string{inboxAll, inboxSeasons, inboxComing}, steamFilters...)
 
@@ -51,7 +51,7 @@ type seriesRow struct {
 }
 
 // inboxData is the inbox on one Filter: new seasons Out and Coming, new
-// entries in followed Series, Steam play that waits and Steam Games; Counts by tab, and All,
+// entries in followed Series, Wish(list) games, Steam play that waits and Steam Games; Counts by tab, and All,
 // how many of each the All tab shows the start of.
 type inboxData struct {
 	Filter               string
@@ -60,6 +60,8 @@ type inboxData struct {
 	Again                []playOffer // Steam play to place
 	Unlogged             []playOffer // Steam play of games with no playthrough
 	Games                []steamRow
+	WishOut, WishComing  []wishRow // wishlist games out since they were first seen, and not out yet
+	Wishes, WishSkipped  []wishRow
 	Query                string // a Steam tab's search
 	Grow                 growth // a Steam tab's rows
 	HasSteam             bool
@@ -89,6 +91,16 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	if !hasSteam && slices.Contains(steamFilters, filter) {
 		filter = inboxAll
 	}
+	filters := steamFilters
+	if !st.WantsWishlist {
+		filters = slices.DeleteFunc(slices.Clone(steamFilters), func(f string) bool { return f == inboxWishlist })
+		if filter == inboxWishlist {
+			filter = store.SteamPlayed
+		}
+	}
+	wishlist := st.Wishlist
+	st.Summary.Counts[inboxWishlist] = len(wishlist.Offered)
+	st.Summary.Counts[store.SteamIgnored] += len(wishlist.Skipped)
 	today := fuzzy.DayOf(s.today(r))
 	shows, err := s.store.NewSeasons(ctx, u, today)
 	if err != nil {
@@ -124,20 +136,28 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		if filter == inboxAll {
 			steamFilter = store.SteamPlayed
 		}
-		gs, err := s.store.SteamInbox(ctx, u, steamFilter)
-		if err != nil {
-			s.fail(w, r, err)
-			return
+		gs := []store.SteamGame{}
+		if filter != inboxWishlist {
+			if gs, err = s.store.SteamInbox(ctx, u, steamFilter); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		if filter != inboxAll {
 			form := r.URL.Query()
 			if r.Method == http.MethodPost {
 				form = r.PostForm
 			}
-			if query = strings.TrimSpace(form.Get("q")); query != "" {
-				gs = slices.DeleteFunc(gs, func(g store.SteamGame) bool { return !nameHolds(g.Name, query) })
+			query = strings.TrimSpace(form.Get("q"))
+			params := url.Values{"show": {filter}, "q": searchParams(query)["q"]}
+			if filter == inboxWishlist {
+				wishlist.Offered, grow = rowsOf(s, searchWishes(wishlist.Offered, query), s.growing(form), "/inbox", params)
+			} else {
+				if query != "" {
+					gs = slices.DeleteFunc(gs, func(g store.SteamGame) bool { return !nameHolds(g.Name, query) })
+				}
+				gs, grow = rowsOf(s, gs, s.growing(form), "/inbox", params)
 			}
-			gs, grow = rowsOf(s, gs, s.growing(form), "/inbox", url.Values{"show": {filter}, "q": searchParams(query)["q"]})
 		}
 		for _, g := range gs {
 			games = append(games, steamRow{SteamGame: g, Played: s.localDay(r, g.LastPlayed)})
@@ -158,13 +178,15 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 	}
 	played := st.Summary.Counts[store.SteamPlayed] + len(offers)
 	counts := map[string]int{
-		inboxSeasons:      len(out) + len(series),
-		inboxComing:       len(coming) + len(seriesComing),
-		"steam":           played,
+		inboxSeasons:      len(out) + len(series) + len(wishlist.Out),
+		inboxComing:       len(coming) + len(seriesComing) + len(wishlist.Coming),
+		"steam":           played + st.Summary.Counts[inboxWishlist],
 		store.SteamPlayed: played,
 	}
 	// Each tab shows its own; All shows the start of each section.
-	all := map[string]int{"Out": len(out), "Series": len(series), "Again": len(again), "Steam": counts["steam"] - len(again), "Coming": len(coming) + len(seriesComing)}
+	all := map[string]int{"Out": len(out), "Series": len(series), "Again": len(again), "Steam": st.Summary.Counts[store.SteamPlayed] + len(unlogged),
+		"Coming": counts[inboxComing], "WishOut": len(wishlist.Out), "Wishes": len(wishlist.Offered)}
+	wishOut, wishes, wishComing, wishSkipped := wishlist.Out, wishlist.Offered, wishlist.Coming, []store.WishlistGame(nil)
 	switch {
 	case filter == inboxAll:
 		out, series, again = head(out, inboxPreview), head(series, inboxPreview), head(again, inboxPreview)
@@ -172,10 +194,14 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		games = head(games, inboxPreview-len(unlogged))
 		coming = head(coming, inboxPreview)
 		seriesComing = head(seriesComing, inboxPreview-len(coming))
+		wishOut, wishes = head(wishOut, inboxPreview), head(wishes, inboxPreview)
+		wishComing = head(wishComing, inboxPreview-len(coming)-len(seriesComing))
 	case filter == inboxSeasons:
 		coming, seriesComing, again, unlogged = nil, nil, nil, nil
+		wishes, wishComing = nil, nil
 	case filter == inboxComing:
 		out, series, again, unlogged = nil, nil, nil, nil
+		wishes, wishOut = nil, nil
 	default:
 		out, series, coming, seriesComing = nil, nil, nil, nil
 		if query != "" {
@@ -185,11 +211,19 @@ func (s *server) renderInbox(w http.ResponseWriter, r *http.Request, status int,
 		if filter != store.SteamPlayed {
 			again, unlogged = nil, nil
 		}
+		wishOut, wishComing = nil, nil
+		if filter != inboxWishlist {
+			wishes = nil
+		}
+		if filter == store.SteamIgnored {
+			wishSkipped = searchWishes(wishlist.Skipped, query)
+		}
 	}
 	p := &page{Title: "inbox.title", Data: inboxData{
 		Filter: filter, Out: out, Coming: coming, Again: again, Unlogged: unlogged, Games: games, Query: query, Grow: grow, Series: series, SeriesComing: seriesComing,
 		HasSteam: hasSteam, Steam: st, Back: inboxURL(filter), Counts: counts, All: all,
-		IGDB: s.source("igdb") != nil, SteamFilters: steamFilters,
+		WishOut: s.wishRows(r, wishOut), WishComing: s.wishRows(r, wishComing), Wishes: s.wishRows(r, wishes), WishSkipped: s.wishRows(r, wishSkipped),
+		IGDB: s.source("igdb") != nil, SteamFilters: filters,
 	}}
 	if problem != "" {
 		p.Error = reqCtx(ctx).printer.T(problem)

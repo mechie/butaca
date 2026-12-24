@@ -75,6 +75,7 @@ var unaudited = map[string]bool{
 	"jobs":               true, // background work queue
 	"steam_games":        true, // mirror of a Steam library, rewritten by each sync
 	"steam_achievements": true, // mirror of what Steam says of a game, shared
+	"steam_wishlist":     true, // mirror of a Steam wishlist, rewritten by each sync
 	"steam_months":       true, // mirror of Steam's yearly Replay
 	"steam_years":        true, // which Replays were asked for
 	"steam_unlocks":      true, // mirror of what each user unlocked, as Steam has it

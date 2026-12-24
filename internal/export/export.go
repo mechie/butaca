@@ -102,6 +102,7 @@ var tables = []table{
 	// user's call.
 	{"steam_games", "t.user_id = ?1"},
 	{"steam_unlocks", "t.user_id = ?1"},
+	{"steam_wishlist", "t.user_id = ?1"}, // which were skipped is the user's call too
 	// Steam can't say again when something was played.
 	{"steam_playtime", "t.user_id = ?1"},
 	{"steam_months", "t.user_id = ?1"},

@@ -29,6 +29,12 @@ type fakeSteam struct {
 	years     map[int]*steam.Year
 	yearErr   error
 	yearsRead []int
+
+	wishes            []steam.Wish
+	wishErr, itemsErr error
+	wishCalls         int
+	items             []steam.StoreItem
+	itemsAsked        [][]int64
 }
 
 func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {

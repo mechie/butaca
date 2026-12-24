@@ -51,6 +51,10 @@
     <input type="hidden" name="from" value="{{pid .From}}"><input type="hidden" name="to" value="{{pid .To}}">
     <input type="hidden" name="back" value="{{$.URL.RequestURI}}">
     <button class="link">{{t "history.undo"}}</button>
+  </form>{{else if .Wish}}<form method="post" action="/inbox/wishlist/{{.Wish}}/skip">
+    <input type="hidden" name="skip" value="0">
+    <input type="hidden" name="back" value="{{$.URL.RequestURI}}">
+    <button class="link">{{t "history.undo"}}</button>
   </form>{{end}}
 </div>{{end}}
 {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}

@@ -39,6 +39,7 @@ func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.Ste
 type fakeOwned struct {
 	calls   int
 	undated bool // Steam doesn't say when games were last played
+	wishes  []steam.StoreItem
 }
 
 func (f *fakeOwned) Replay(context.Context, string, int) (*steam.Year, error) {
@@ -91,16 +92,16 @@ func (f *fakeOwned) Icon(context.Context, int64, string) ([]byte, error) {
 	return nil, provider.ErrNotFound
 }
 
-func newSteamClient(t *testing.T, withSteam bool) (*client, *client, *jobs.Runner, *fakeOwned) {
+func newSteamClient(t *testing.T, withSteam bool, opts ...func(*Config)) (*client, *client, *jobs.Runner, *fakeOwned) {
 	owned := &fakeOwned{}
 	var runner *jobs.Runner
-	a := newApp(t, dbtest.Migrated(t), withSources(fakeGames{}), func(c *Config) {
+	a := newApp(t, dbtest.Migrated(t), append(opts, withSources(fakeGames{}), func(c *Config) {
 		if withSteam {
 			q := &jobs.Queue{DB: c.DB}
-			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log}
+			c.Steam = &steamsync.Syncer{Store: &store.Store{DB: c.DB}, Shared: &store.Shared{DB: c.DB}, Queue: q, Steam: owned, IGDB: fakeGames{}, Log: c.Log, Now: c.Now}
 			runner = &jobs.Runner{Queue: q, Handlers: c.Steam.Handlers(), Log: c.Log}
 		}
-	})
+	})...)
 	return a, a.as(robin), runner, owned
 }
 
