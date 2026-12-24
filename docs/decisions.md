@@ -700,6 +700,8 @@ saved.
 - **A form that edits a record shows every field it can change,
   filled in, and saving stores what was changed in it**, a field
   emptied included: no keep-if-blank.
+  A field it won't honour isn't shown (a provider work's release date).
+  A field the request leaves out stays (the done sheet's Enter).
 - **What the user left alone stays as the record has it by then**
   (2026-12-23), so a form left open doesn't undo what another tab, the
   phone or an assistant did since. The form carries the values it was
@@ -707,8 +709,6 @@ saved.
   (`internal/web/edit_form.go`). A field changed in both places takes the
   form's. Left out: refusing the save, which would ask about changes that
   don't conflict.
-  A field it won't honour isn't shown (a provider work's release date).
-  A field the request leaves out stays (the done sheet's Enter).
 - **Fields that add to a list show what's there**: people as removable
   chips, recommenders and tags listed or suggested; adding one again
   adds nothing (people chips flash `again`).

@@ -455,15 +455,17 @@ func (s *server) finishForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Form = filled(s.finishValues(r, ps))
-	p.Form.Set("finished", string(fuzzy.DayOf(s.today(r))))
 	p.Data.(*finishData).Rating = ps.Rating()
 	s.renderPage(w, r, http.StatusOK, "finish", p)
 }
 
-// finishValues is what the done sheet shows of ps.
+// finishValues is what the done sheet shows of ps, finished today. No score
+// is 0, as the sheet's buttons send it. finished_was is the date ps has,
+// which the sheet doesn't show.
 func (s *server) finishValues(r *http.Request, ps store.Pass) url.Values {
 	now := s.passValues(r, ps)
-	f := url.Values{"with": now["companions"]}
+	f := url.Values{"with": now["companions"], "score": {"0"},
+		"finished": {string(fuzzy.DayOf(s.today(r)))}, "finished_was": {string(ps.Finished)}}
 	for _, k := range []string{"score", "completion", "format", "hours", "notes"} {
 		if now.Has(k) {
 			f[k] = now[k]
@@ -523,12 +525,26 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 		if ps, err = s.store.Pass(ctx, u, ps.ID); err != nil {
 			return err
 		}
-		now := s.finishValues(r, ps)
+		now, was := s.finishValues(r, ps), filledWith(r.PostForm)
+		for _, k := range []string{"finished", "finished_was"} { // as the sheet opened
+			now.Del(k)
+			if was.Has(k) {
+				now[k] = was[k]
+			}
+		}
 		p.Form = finishFields.merged(r.PostForm, now)
 		if in, err = finishInput(p.Form, ps, s.today(r)); err != nil {
 			return err
 		}
-		in.KeepCompanions = !p.Form.Has("with") || p.Form.Get("with") == now.Get("with")
+		// Finished elsewhere since the sheet opened, the day it opened on
+		// isn't a change.
+		if was.Has("finished_was") && ps.Finished != "" && string(ps.Finished) != was.Get("finished_was") &&
+			p.Form.Get("finished") == was.Get("finished") {
+			in.Finished = ps.Finished
+		}
+		if in.KeepCompanions = !p.Form.Has("with") || p.Form.Get("with") == now.Get("with"); in.KeepCompanions {
+			in.Companions = ps.Input().Companions
+		}
 		t, err = s.undoToast(r.WithContext(ctx), ps.EntryID, "toast.done", func() error { return s.store.UpdatePass(ctx, u, ps.ID, in) })
 		return err
 	})

@@ -99,10 +99,23 @@ func TestStaleForms(t *testing.T) {
 		t.Errorf("the refused form was filled with %v", again)
 	}
 
-	c.post(finish, with(sheet, "finished", "2026-10-24", "notes", "Good."))
+	// The done sheet's Enter sends the score it shows: none, 0.
+	if sheet.Get("score") != "0" || sheet.Get("finished") == "" {
+		t.Errorf("the done sheet was filled with %v", sheet)
+	}
+	// A date typed into a refused one is still a change when it's sent again.
+	w = c.req(http.MethodPost, finish, with(sheet, "finished", "2026-10-20", "score", "11"))
+	refused := form("finished", "2026-10-20", "was", html.UnescapeString(wasRE.FindStringSubmatch(w.Body.String())[1]))
+	c.post(finish, with(sheet, "notes", "Good."))
+	c.post(finish, refused)
 	now.Set("status", "done")
 	now.Set("notes", "Good.")
-	now["finished_y"], now["finished_m"], now["finished_d"] = []string{"2026"}, []string{"10"}, []string{"24"}
+	now["finished_y"], now["finished_m"], now["finished_d"] = []string{"2026"}, []string{"10"}, []string{"20"}
+	c.want(pass, now)
+
+	// Finished elsewhere meanwhile, the date it opened on is no change.
+	c.post(finish, with(sheet, "notes", "Great."))
+	now.Set("notes", "Great.")
 	c.want(pass, now)
 
 	// An entry, a person and a collection.
@@ -141,10 +154,56 @@ func TestFormsKeepCompanions(t *testing.T) {
 	}
 	c.post(pass, with(c.stale(pass), "notes", "Good."))
 	c.post(finish, with(c.stale(finish), "finished", "2026-10-24"))
+	// With JavaScript, their chips are two.
+	c.post(pass, with(c.stale(pass), "companions", "Sam, Jo", "notes", "Better."))
+	w := c.req(http.MethodPost, finish, with(c.stale(finish), "with", "Sam, Jo"))
+	if v := toastValues(t, w); v.Get("s") != "with Sam & Jo" {
+		t.Errorf("done toast %v", v)
+	}
 	c.post(finish, form("finished", "2026-10-24", "score", "8"))
 	if got := c.stale(pass).Get("companions"); got != "Sam & Jo" {
 		t.Errorf("with %q", got)
 	}
+}
+
+// The done sheet opens on today whatever date the pass has, and left alone
+// it keeps a date given elsewhere since, also when it's sent twice.
+func TestDoneSheetDate(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	e := strings.TrimSuffix(c.post("/add", form("type", "movie", "title", "Northbound", "then", "start")), "/start")
+	c.post(e+"/log", form("status", "in_progress", "finished_y", "2026", "finished_m", "3"))
+	finish := regexp.MustCompile(`/passes/(` + idRE + `)/finish`).FindString(c.get("/"))
+	pass := strings.TrimSuffix(finish, "/finish") + "/edit"
+	const today = `name="finished" value="2026-10-24"`
+
+	contains(t, "the sheet", c.get(finish), today)
+	sheet := c.stale(finish)
+	c.post(pass, with(c.stale(pass), "status", "done", "finished_m", "5"))
+	w := c.req(http.MethodPost, finish, with(sheet, "score", "11"))
+	contains(t, "the refused sheet", w.Body.String(), today)
+	c.post(finish, with(sheet, "was", html.UnescapeString(wasRE.FindStringSubmatch(w.Body.String())[1])))
+	c.want(pass, form("status", "done", "finished_y", "2026", "finished_m", "5"))
+
+	c.post(finish, c.stale(finish))
+	done := form("status", "done", "finished_y", "2026", "finished_m", "10", "finished_d", "24")
+	c.want(pass, done)
+
+	sheet = c.stale(finish)
+	c.post(pass, with(c.stale(pass), "status", "in_progress", "finished_y", "", "finished_m", "", "finished_d", ""))
+	c.post(finish, sheet)
+	c.want(pass, done)
+}
+
+// An alias with a comma, as merging people can leave, stays one too.
+func TestFormsKeepAliases(t *testing.T) {
+	t.Parallel()
+	c := newClient(t)
+	p := c.post("/people", form("name", "Alex"))
+	from := c.post("/people", form("name", "Smith, Bo"))
+	c.post(p+"/merge", form("from", strings.TrimPrefix(from, "/people/")))
+	c.post(p+"/edit", with(c.stale(p+"?edit=1"), "notes", "Tall."))
+	c.want(p+"?edit=1", form("name", "Alex", "notes", "Tall.", "aliases", "Smith, Bo")) // split, "Bo, Smith"
 }
 
 func TestMerged(t *testing.T) {

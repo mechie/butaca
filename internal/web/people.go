@@ -134,8 +134,13 @@ func (s *server) personEdit(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			f = personFields.merged(r.PostForm, personValues(p))
-			return s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), splitList(f.Get("aliases")))
+			now := personValues(p)
+			f = personFields.merged(r.PostForm, now)
+			aliases := p.Aliases // one can have a comma in it
+			if f.Get("aliases") != now.Get("aliases") {
+				aliases = splitList(f.Get("aliases"))
+			}
+			return s.store.UpdatePerson(ctx, u, id, f.Get("name"), f.Get("notes"), aliases)
 		})
 		if err != nil {
 			s.dropImage(photo)

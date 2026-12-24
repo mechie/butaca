@@ -5,11 +5,14 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/mechie/butaca/internal/store"
 )
 
-// Every form over existing data carries, in its hidden field was, the
-// values it was filled with. merged tells by them what the user changed,
-// so that saving a form left open keeps what changed elsewhere meanwhile.
+// The forms that edit a pass, an entry, a person or a collection carry, in
+// their hidden field was, the values they were filled with. merged tells by
+// them what the user changed, so that saving a form left open keeps what
+// changed elsewhere meanwhile.
 const wasField = "was"
 
 // editFields are an edit form's fields, each the inputs that make it up.
@@ -30,9 +33,11 @@ var (
 // wasn't on the form.
 var checkboxes = []string{"ongoing", "is_repeat", "genre"}
 
-// nameLists hold names between commas, which app.js's chips space their
-// own way.
-var nameLists = []string{"companions", "with", "aliases"}
+// nameLists split a list of names as saving it does. people.js posts a
+// list nobody touched split the same way, and spaced its own.
+var nameLists = map[string]func(string) []string{
+	"companions": store.SplitNames, "with": store.SplitNames, "aliases": splitList,
+}
 
 // filled is a form showing now, the record's values, with them in was.
 func filled(now url.Values) url.Values {
@@ -56,10 +61,9 @@ func (fields editFields) merged(sent, now url.Values) url.Values {
 	}
 	f.Set(wasField, is)
 
-	var was url.Values
-	carried := json.Unmarshal([]byte(sent.Get(wasField)), &was) == nil && was != nil
+	was := filledWith(sent)
 	for _, field := range fields {
-		keep := carried && !edited(sent, was, field)
+		keep := was != nil && !edited(sent, was, field)
 		for _, name := range field {
 			switch {
 			case keep && now.Has(name):
@@ -70,6 +74,15 @@ func (fields editFields) merged(sent, now url.Values) url.Values {
 		}
 	}
 	return f
+}
+
+// filledWith is what the form sent was filled with, nil if it doesn't say.
+func filledWith(sent url.Values) url.Values {
+	var was url.Values
+	if json.Unmarshal([]byte(sent.Get(wasField)), &was) != nil {
+		return nil
+	}
+	return was
 }
 
 func edited(sent, was url.Values, field []string) bool {
@@ -87,8 +100,8 @@ func plain(name string, vals []string) []string {
 	var out []string
 	for _, v := range vals {
 		v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
-		if slices.Contains(nameLists, name) {
-			v = strings.Join(splitList(v), ",")
+		if split := nameLists[name]; split != nil {
+			v = strings.Join(split(v), ",")
 		}
 		if v != "" {
 			out = append(out, v)
