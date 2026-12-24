@@ -31,7 +31,7 @@ The main variables:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `BUTACA_ALLOWED_LOGINS` |  | Comma-separated Tailscale logins allowed in. Empty refuses everyone. |
-| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db` and any images Butaca stores (covers, portraits). |
+| `BUTACA_DATA_DIR` | `/data` | Holds `butaca.db`, any images Butaca stores (covers, portraits), and files being processed (like large uploads). |
 | `BUTACA_BACKUP_DIR` | `/backups` | Where snapshots go. |
 | `BUTACA_ADDR` | `127.0.0.1:8080` when running standalone <br/> `unix:/run/butaca/butaca.sock` in Docker | Anything that can connect gets full access, so Butaca refuses a TCP address other than loopback. |
 | `BUTACA_SNAPSHOT_TIME` | `03:30` | Local time of the nightly snapshot. |
@@ -50,7 +50,7 @@ The main variables:
 | `BUTACA_MCP_ADDR` |  | `unix:/path` of remote MCP's public socket. Enables the remote MCP. |
 | `BUTACA_MCP_URL` |  | Remote MCP's public origin, usually `https://butaca-mcp.<tailnet>.ts.net` (the Funnel sidecar's name). Required with `BUTACA_MCP_ADDR`. |
 | `BUTACA_APP_URL` |  | The app's tailnet origin, usually `https://butaca.<tailnet>.ts.net`. Required with `BUTACA_MCP_ADDR`, and must differ from `BUTACA_MCP_URL`. |
-`https://claude.ai/api/mcp/auth_callback` | | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
+| `BUTACA_MCP_REDIRECT_URIS` | `https://claude.ai/api/mcp/auth_callback` | Comma-separated OAuth callback URIs that assistants may register (see [assistants.md](assistants.md#remote-mcp)). Loopback (`http://127.0.0.1:<any port>/...`) is always allowed. |
 
 Additional variables that are seldom used, or only for testing,
 can be listed using the `butaca help` command.
@@ -127,6 +127,9 @@ compose up -d butaca`. If the new version changes the schema, Butaca
 takes a snapshot before migrating. To roll back, go back to the previous
 image tag, and if a migration ran, restore the snapshot it took: a
 binary refuses to open a database migrated by a newer version.
+
+The compose file examples are also updated (new versions, best practices, flags...).
+Check them when updating in case there's changes worth picking up.
 
 ## Backups
 
