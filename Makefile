@@ -199,7 +199,7 @@ cover: chrome
 	rm -rf "$(COVER)/unit-data" "$(COVER)/e2e-data" && mkdir -p "$(COVER)/unit-data" "$(COVER)/e2e-data"
 	go test -count=1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$(COVER)/unit-data" > "$(COVER)/unit.log" 2>&1 || { cat "$(COVER)/unit.log"; exit 1; }
 	cd e2e && BUTACA_E2E_COVERDIR="$(COVER)/e2e-data" go test -count=1 ./... > "$(COVER)/e2e.log" 2>&1 || { cat "$(COVER)/e2e.log"; exit 1; }
-	for d in unit-data e2e-data; do test -n "$$(ls "$(COVER)/$$d")" || { echo "no coverage in $$d" >&2; exit 1; }; done
+	for d in unit-data e2e-data; do ls "$(COVER)/$$d"/covcounters.* >/dev/null || { echo "no coverage in $$d" >&2; exit 1; }; done
 	go tool covdata textfmt -i="$(COVER)/unit-data,$(COVER)/e2e-data" -o "$(COVER)/profile.txt"
 	go tool cover -html="$(COVER)/profile.txt" -o "$(COVER)/index.html"
 	@awk -f e2e/coverpkgs.awk "$(COVER)/profile.txt" | sort -n
