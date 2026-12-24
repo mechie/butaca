@@ -172,6 +172,25 @@ func TestSyncAccountChanged(t *testing.T) {
 	}
 }
 
+func TestSyncNotSaved(t *testing.T) {
+	t.Parallel()
+	s, _, _, r, u := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.DB.ExecContext(ctx, `CREATE TRIGGER full BEFORE INSERT ON steam_games BEGIN SELECT raise(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if st, err := s.Status(ctx, u); err != nil || !st.Pending || st.Problem != "steam.sync_failed" {
+		t.Errorf("status %+v, %v", st, err)
+	}
+}
+
 func TestSyncFailures(t *testing.T) {
 	t.Parallel()
 	s, fs, fi, r, u := setup(t)

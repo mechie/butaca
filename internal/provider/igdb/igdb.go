@@ -151,7 +151,8 @@ func (g game) releaseDate() fuzzy.Date {
 	}
 	format := -1
 	for _, r := range g.ReleaseDates {
-		if r.Date == g.FirstReleaseDate && (format < 0 || r.Format < format) { // the lower, the more precise
+		// The lower, the more precise.
+		if r.Date == g.FirstReleaseDate && (format < 0 || r.Format < format) { //nomutant:conditionals-boundary a tie assigns the same format
 			format = r.Format
 		}
 	}

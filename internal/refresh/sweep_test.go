@@ -235,6 +235,7 @@ func TestSweepGamesToCome(t *testing.T) {
 	date := func(days int, layout string) string { return now.AddDate(0, 0, days).UTC().Format(layout) }
 	const dated = `[{"release_dates":[{"date_format":0}],"genres":[]}]`
 	var want []string
+	var ungenred string
 	for i, g := range []struct {
 		name, release, meta string
 		days                int // since it was fetched
@@ -251,6 +252,7 @@ func TestSweepGamesToCome(t *testing.T) {
 		{"a quarter's last day, known to be a day", "2020-06-30", dated, 8, false},
 		{"another day, no formats", "2020-06-29", `[{"genres":[]}]`, 8, false},
 		{"in the Trash", "", dated, 8, false},
+		{"out, its genres never asked for", "2020-03-03", `[{"release_dates":[{"date_format":0}]}]`, 8, false},
 	} {
 		a, err := st.AddFromCatalog(ctx, u.ID, store.CatalogWork{Type: "game", Title: g.name, Source: "igdb",
 			ReleaseDate: fuzzy.Date(g.release), ExternalIDs: map[string]any{"igdb": 7100 + i}, Metadata: []byte(g.meta)}, false)
@@ -268,6 +270,7 @@ func TestSweepGamesToCome(t *testing.T) {
 		if g.due {
 			want = append(want, workKey(a.WorkID))
 		}
+		ungenred = workKey(a.WorkID) // the last one
 	}
 	src.broken = true
 	if err := r.sweep(ctx); err != nil {
@@ -280,7 +283,8 @@ func TestSweepGamesToCome(t *testing.T) {
 	}
 	// Stalest first: undated 8 days, out today 9, this month 10, this
 	// year 11, the made-up day 12.
-	jobs := map[string]string{}
+	// The sweep goes on to the genres after them.
+	jobs := map[string]string{ungenred: now.UTC().Format(tsFormat)}
 	for i, k := range want {
 		jobs[k] = now.Add(time.Duration(len(want)-1-i) * sweepEvery["igdb"]).UTC().Format(tsFormat)
 	}
