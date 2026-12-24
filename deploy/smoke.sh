@@ -35,6 +35,16 @@ healthy() {
 	done
 }
 
+# logged waits for a line with $1 in the app's log and prints it.
+logged() {
+	i=0
+	until docker logs "$name" 2>&1 | grep "$1"; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || return 1
+		sleep 1
+	done
+}
+
 # shellcheck disable=SC2086 # $vols, $flags and $mcp are several flags
 docker run -d --name "$name" $vols $flags $mcp -e BUTACA_ALLOWED_LOGINS=smoke@example.com -e TZ=Europe/Madrid "$image" >/dev/null
 healthy
@@ -43,15 +53,10 @@ echo "smoke: healthy"
 [ "$(docker inspect -f '{{.Config.User}}' "$name")" = "nonroot:nonroot" ] || fail "not running as nonroot"
 docker exec "$name" butaca sql "SELECT max(version) AS v FROM schema_migrations" | grep -qx "$migrations" ||
 	fail "not migrated to version $migrations"
-docker logs "$name" 2>&1 | grep -q '"remote MCP listening"' || fail "remote MCP isn't listening"
+logged '"remote MCP listening"' >/dev/null || fail "remote MCP isn't listening"
 # TZ applies: the nightly snapshot is scheduled in the zone's time, once
 # the one taken at startup is done.
-i=0
-until next=$(docker logs "$name" 2>&1 | grep '"snapshot: next run"'); do
-	i=$((i + 1))
-	[ "$i" -lt 30 ] || fail "no nightly snapshot scheduled after 30s"
-	sleep 1
-done
+next=$(logged '"snapshot: next run"') || fail "no nightly snapshot scheduled after 30s"
 echo "$next" | grep -Eq '\+0[12]:00' || fail "the nightly snapshot isn't scheduled in TZ's time"
 echo "smoke: migrated to $migrations, remote MCP on, TZ applied"
 

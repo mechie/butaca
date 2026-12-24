@@ -1,7 +1,8 @@
 #!/bin/sh
 # Prints every CodeRabbit finding on a pull request of this repo: those in
-# its reviews' bodies, then those on lines, with how many each review
-# counts. usage: findings.sh NUMBER [SINCE, as 2026-01-31T12:00:00Z]
+# its reviews' bodies, with how many each counts, then those on lines and
+# its replies there.
+# usage: findings.sh NUMBER [SINCE, as 2026-01-31T12:00:00Z]
 set -eu
 pr=${1:?usage: findings.sh NUMBER [SINCE]}
 since=${2:-}
@@ -11,8 +12,8 @@ plain() {
 }
 
 ids=$(gh api --paginate "$api/reviews" --jq ".[] | select(.user.login == \"coderabbitai[bot]\" and .submitted_at >= \"$since\") | .id")
-comments=$(gh api --paginate "$api/comments" --jq ".[] | select(.user.login == \"coderabbitai[bot]\" and .in_reply_to_id == null and .created_at >= \"$since\")
-	| \"==== comment \(.id), \(.path):\(.line // .original_line)\n\" + (.body | split(\"<!-- ai-agent-prompt:start\")[0])")
+comments=$(gh api --paginate "$api/comments" --jq ".[] | select(.user.login == \"coderabbitai[bot]\" and .created_at >= \"$since\")
+	| \"==== comment \(.id)\(if .in_reply_to_id then \" in the thread of \(.in_reply_to_id)\" else \"\" end), \(.path):\(.line // .original_line)\n\" + (.body | split(\"<!-- ai-agent-prompt:start\")[0])")
 
 for id in $ids; do
 	gh api "$api/reviews/$id" --jq '"==== review \(.id), \(.submitted_at), of \(.commit_id[0:7])"'
