@@ -408,6 +408,7 @@ var features = []struct{ name, query string }{
 	{"an achievement unlocked without a date", `SELECT count(*) FROM steam_unlocks WHERE unlocked_at IS NULL`},
 	{"a Steam game in the inbox with every achievement unlocked", `SELECT count(*) FROM steam_games WHERE app_id = 3910014 AND unlocked = achievements AND unlocked > 0`},
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
+	{"a finished game with no hours", `SELECT count(*) FROM v_passes p JOIN works w ON w.id = p.work_id WHERE w.type = 'game' AND p.status = 'done' AND p.hours IS NULL`},
 	{"hours on a playthrough with no platform", `SELECT count(*) FROM v_passes WHERE coalesce(platform, '') = '' AND hours > 0`},
 	{"a game gone back to after years, the Replays between read", `SELECT (SELECT count(DISTINCT year) FROM steam_years WHERE read_at IS NOT NULL) >= 3
 		AND count(*) FROM steam_months m WHERE julianday('now') - julianday(m.month || '-01') > 1000

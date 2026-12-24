@@ -272,6 +272,7 @@ func TestWrappedDemo(t *testing.T) {
 	for _, key := range []string{"year", "mix", "time", "months", "streak", "people", "scores", "achievements", "perfect", "played", "album", "comeback", "best", "bookends", "end"} {
 		contains(t, key, page, `id="`+key+`"`)
 	}
+	contains(t, "a game played before", page, ` <span class="sr">Played before</span></a></p>`)
 	// The people card's picture shows their photos.
 	people := c.get("/stats/2026/wrapped/people.jpg")
 	if _, err := d.ExecContext(t.Context(), `UPDATE people SET photo_path = NULL`); err != nil {

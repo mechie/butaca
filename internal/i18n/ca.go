@@ -1278,7 +1278,7 @@ var ca = map[string]string{
 	"wrapped.comeback.months.other":    "mesos sense jugar-hi",
 	"wrapped.comeback.years.one":       "any sense jugar-hi",
 	"wrapped.comeback.years.other":     "anys sense jugar-hi",
-	"wrapped.comeback.back":            "De tornada el mes %s",
+	"wrapped.comeback.back":            "Tornada el mes %s",
 	"wrapped.comeback.since":           "%s des de llavors",
 	"wrapped.first":                    "Primer",
 	"wrapped.last":                     "Últim",
