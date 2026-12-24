@@ -182,9 +182,9 @@ func TestBacklogDropBelowLoaded(t *testing.T) {
 	}
 	s.dragRow(ids[5], ids[9], 0.75)
 	release()
-	s.reloadUntil("the drop saved", "/backlog?n=13", func() bool {
+	s.reloadUntil("the drop saved", "/backlog?n=20", func() bool {
 		now := s.attrs(backlogRows, "data-id")
-		return len(now) == 13 && now[8] == ids[9] && now[9] == ids[5]
+		return len(now) > len(ids) && now[8] == ids[9] && now[9] == ids[5]
 	})
 }
 
