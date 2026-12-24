@@ -22,50 +22,6 @@ func (m monthNo) over() time.Time {
 	return time.Date(m.year(), time.Month(m.month()+1), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// appMonth is a Steam game in a month.
-type appMonth struct {
-	app   int64
-	month monthNo
-}
-
-// monthPlay is play Replay or a sync saw of a game in a month. skipped:
-// the user left it out.
-type monthPlay struct {
-	appMonth
-	minutes int
-	skipped bool
-}
-
-// playByMonth is the minutes played of each Steam game by month. Replay's
-// months and the growth syncs saw are the same play seen twice, so they're
-// never added: Replay's stands for a month that was over when its year was
-// last read (read), and for any other the larger, each having seen only a
-// part. What was skipped is in both, and is left out.
-func playByMonth(replay, seen []monthPlay, read map[int]time.Time) map[appMonth]int {
-	out, grew, skipped := map[appMonth]int{}, map[appMonth]int{}, map[appMonth]int{}
-	for _, p := range replay {
-		out[p.appMonth] += p.minutes
-	}
-	for _, p := range seen {
-		grew[p.appMonth] += p.minutes
-		if p.skipped {
-			skipped[p.appMonth] += p.minutes
-		}
-	}
-	for k, n := range grew {
-		if read[k.month.year()].Before(k.month.over()) {
-			out[k] = max(out[k], n)
-		}
-		out[k] -= skipped[k]
-	}
-	for k, n := range out {
-		if n <= 0 {
-			delete(out, k)
-		}
-	}
-	return out
-}
-
 // steamHistory is what's known of a user's play on Steam, by the entry
 // that tracks the game.
 type steamHistory struct {
@@ -85,9 +41,9 @@ func (s *Store) steamHistory(ctx context.Context, userID int64, loc *time.Locati
 	if err != nil {
 		return h, err
 	}
-	type app struct{ id, igdb int64 }
-	apps, err := queryList(ctx, q, func(r scanner) (app, error) {
-		var a app
+	type game struct{ id, igdb int64 }
+	apps, err := queryList(ctx, q, func(r scanner) (game, error) {
+		var a game
 		return a, r.Scan(&a.id, &a.igdb)
 	}, `SELECT app_id, coalesce(igdb_id, 0) FROM steam_games WHERE user_id = ?`, userID)
 	if err != nil {
@@ -117,45 +73,47 @@ func (s *Store) steamHistory(ctx context.Context, userID int64, loc *time.Locati
 	for _, y := range years {
 		h.read[y.n] = parseTS(y.read)
 	}
-	replay, err := queryList(ctx, q, func(r scanner) (monthPlay, error) {
-		var p monthPlay
-		var month string
-		err := r.Scan(&p.app, &month, &p.minutes)
-		d := fuzzy.Date(month)
-		p.month = monthIn(d.Year(), d.Month())
-		return p, err
+	type app struct {
+		replay []SteamMonth
+		seen   []PlayStretch
+	}
+	played := map[int64]app{}
+	if _, err := queryList(ctx, q, func(r scanner) (m SteamMonth, err error) {
+		err = r.Scan(&m.AppID, &m.Month, &m.Minutes)
+		a := played[m.AppID]
+		a.replay = append(a.replay, m)
+		played[m.AppID] = a
+		return m, err
 	}, `SELECT m.app_id, m.month, m.minutes FROM steam_months m JOIN users u ON u.id = m.user_id AND u.steam_id = m.steam_id
-		WHERE m.user_id = ?`, userID)
-	if err != nil {
+		WHERE m.user_id = ?`, userID); err != nil {
 		return h, err
 	}
-	seen, err := queryList(ctx, q, func(r scanner) (monthPlay, error) {
-		var p monthPlay
-		var since, played string
-		err := r.Scan(&p.app, &p.minutes, &p.skipped, &since, &played)
-		at := parseTS(played)
-		if entries[p.app] != 0 && !p.skipped && !at.IsZero() {
-			h.days[fuzzy.DayOf(at.In(loc))] = true
+	if _, err := queryList(ctx, q, func(r scanner) (p PlayStretch, err error) {
+		var since, seen, at string
+		err = r.Scan(&p.AppID, &p.Minutes, &p.Skipped, &since, &seen, &at)
+		p.Since, p.Seen, p.Played = parseTS(since), parseTS(seen), parseTS(at)
+		if entries[p.AppID] != 0 && !p.Skipped && !p.Played.IsZero() {
+			h.days[fuzzy.DayOf(p.Played.In(loc))] = true
 		}
-		if at.IsZero() {
-			at = parseTS(since)
-		}
-		p.month = monthAt(at.In(loc))
+		a := played[p.AppID]
+		a.seen = append(a.seen, p)
+		played[p.AppID] = a
 		return p, err
-	}, `SELECT p.app_id, p.minutes, p.state = '`+playSkipped+`', p.since, coalesce(p.played_at, '')
-		FROM steam_playtime p JOIN users u ON u.id = p.user_id AND u.steam_id = p.steam_id WHERE p.user_id = ?`, userID)
-	if err != nil {
+	}, `SELECT p.app_id, p.minutes, p.state = '`+playSkipped+`', p.since, p.seen_at, coalesce(p.played_at, '')
+		FROM steam_playtime p JOIN users u ON u.id = p.user_id AND u.steam_id = p.steam_id WHERE p.user_id = ?`, userID); err != nil {
 		return h, err
 	}
-	for k, n := range playByMonth(replay, seen, h.read) {
-		e := entries[k.app]
+	for id, a := range played {
+		e := entries[id]
 		if e == 0 {
 			continue
 		}
 		if h.months[e] == nil {
 			h.months[e] = map[monthNo]int{}
 		}
-		h.months[e][k.month] += n
+		for _, m := range mergeMonths(a.replay, a.seen, h.read, loc) {
+			h.months[e][monthAt(m.Month)] += int(m.Minutes)
+		}
 	}
 	return h, nil
 }

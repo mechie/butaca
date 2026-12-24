@@ -270,12 +270,12 @@ func TestPlayed(t *testing.T) {
 	got := must[Played](t)(s.Played(ctx, u, 2025, today))
 	want := []PlayedGame{
 		{EntryID: harbor, Title: "Harbor Tram Depot", Minutes: 1800, Begun: 1800, Before: true, Shares: []PlayShare{{"Switch", "nintendo", 1800}}},
-		{EntryID: orbit, Title: "Orbit Gardener", Minutes: 245, Months: [12]int{1: 200, 9: 30, 10: 15}, Shares: []PlayShare{{"pc", "steam", 245}}},
+		{EntryID: orbit, Title: "Orbit Gardener", Minutes: 270, Months: [12]int{1: 200, 9: 55, 10: 15}, Shares: []PlayShare{{"pc", "steam", 270}}},
 	}
 	if !reflect.DeepEqual(got.Games, want) {
 		t.Errorf("games:\n got %+v\nwant %+v", got.Games, want)
 	}
-	if got.Minutes() != 2045 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 {
+	if got.Minutes() != 2070 || got.Of != 3 || got.Passes != 3 || got.Timed != 2 {
 		t.Errorf("%d minutes, of %d, %d of %d", got.Minutes(), got.Of, got.Timed, got.Passes)
 	}
 	if want := (DayRun{2, "2025-10-31", "2025-11-01"}); got.Run != want {
