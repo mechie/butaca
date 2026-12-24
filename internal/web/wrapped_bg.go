@@ -41,6 +41,7 @@ func (c wrappedCard) Ink() string {
 // placed by its id, and where they link.
 type wrappedWords struct {
 	ID, Role, URL string
+	Said          string // after them, for screen readers
 	Lines         []wrappedText
 }
 
@@ -70,7 +71,7 @@ func (c wrappedCard) Words() []wrappedWords {
 func (c wrappedCard) allWords() []wrappedWords {
 	var out []wrappedWords
 	for i, b := range c.drawn().Words {
-		w := wrappedWords{ID: fmt.Sprintf("%s-w%d", c.Key, i), Role: b.Role, URL: c.URLs[b.Role]}
+		w := wrappedWords{ID: fmt.Sprintf("%s-w%d", c.Key, i), Role: b.Role, URL: c.URLs[b.Role], Said: b.Said}
 		for j, t := range b.Lines {
 			w.Lines = append(w.Lines, wrappedText{fmt.Sprintf("%s-%d", w.ID, j), t.S})
 		}

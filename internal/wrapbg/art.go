@@ -167,7 +167,7 @@ func (a *art) text(x, y, size float64, s string, w storycard.Weight, al storycar
 // say adds a block of words.
 func (a *art) say(role string, lines ...storycard.Text) {
 	if len(lines) > 0 {
-		a.words = append(a.words, Block{role, lines})
+		a.words = append(a.words, Block{Role: role, Lines: lines})
 	}
 }
 

@@ -538,6 +538,13 @@ func (sd *seeder) games() {
 		Platforms: [][2]string{pc}, Summary: "Keep a rusting hillside in bloom."}.work(), false)
 	sd.pass(tin, store.PassInput{Status: "done", Score: 7, Platform: "PC"})
 	sd.playHistories()
+	// Played somewhere its playthrough doesn't say.
+	var attic int64
+	sd.do("adding a game of one's own", func() (err error) {
+		attic, err = sd.s.AddEntry(sd.ctx, sd.u, store.NewEntry{Type: "game", Title: "Attic Arcade", ReleaseDate: sd.year(800)})
+		return err
+	})
+	sd.pass(attic, store.PassInput{Status: "done", Started: sd.month(130), Finished: sd.month(130), Hours: 2.5})
 	sd.tag(orbit, "cosy")
 	sd.tag(lantern, "cosy")
 	sd.tag(pastures, "cosy")

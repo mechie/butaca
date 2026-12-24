@@ -408,6 +408,13 @@ var features = []struct{ name, query string }{
 	{"an achievement unlocked without a date", `SELECT count(*) FROM steam_unlocks WHERE unlocked_at IS NULL`},
 	{"a Steam game in the inbox with every achievement unlocked", `SELECT count(*) FROM steam_games WHERE app_id = 3910014 AND unlocked = achievements AND unlocked > 0`},
 	{"Steam hours on a pass", `SELECT count(*) FROM v_passes WHERE platform = 'PC' AND hours = 13.5`},
+	{"hours on a playthrough with no platform", `SELECT count(*) FROM v_passes WHERE coalesce(platform, '') = '' AND hours > 0`},
+	{"a game gone back to after years, the Replays between read", `SELECT (SELECT count(DISTINCT year) FROM steam_years WHERE read_at IS NOT NULL) >= 3
+		AND count(*) FROM steam_months m WHERE julianday('now') - julianday(m.month || '-01') > 1000
+		AND EXISTS (SELECT 1 FROM steam_playtime p WHERE p.app_id = m.app_id)
+		AND NOT EXISTS (SELECT 1 FROM steam_months n WHERE n.app_id = m.app_id AND n.month > m.month)`},
+	{"a game gone back to after a year or two", `SELECT count(*) FROM steam_months m WHERE 12 < (SELECT 12 * (substr(n.month, 1, 4) - substr(m.month, 1, 4)) + substr(n.month, 6) - substr(m.month, 6)
+		FROM steam_months n WHERE n.app_id = m.app_id AND n.month > m.month ORDER BY n.month LIMIT 1)`},
 	{"an assistant connected for a while", `SELECT count(*) FROM oauth_grants WHERE client_id IS NOT NULL AND expires_at < '9999'`},
 	{"a token without an end", `SELECT count(*) FROM oauth_grants WHERE client_id IS NULL AND expires_at >= '9999'`},
 	{"two tokens with one name", `SELECT count(*) FROM (SELECT name FROM oauth_grants WHERE client_id IS NULL GROUP BY name HAVING count(*) > 1)`},
