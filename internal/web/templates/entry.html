@@ -259,6 +259,8 @@
 </section>
 {{end}}
 
+{{with .Data.PlayHistory}}{{template "play_history" .}}{{end}}
+
 {{with .Data.Achievements}}
 <section class="item-section">
   <details class="achievements" id="achievements" data-hook="achievements"{{if .Open}} open{{end}}>
@@ -410,3 +412,63 @@
   </form>
 </details>
 {{end}}
+
+{{/* A game's play on Steam. Each chart's numbers are in the lists its
+   rows open into. Takes a playHistory. */}}
+{{define "play_history"}}
+<section class="item-section">
+  <details class="achievements" id="play-history" data-hook="play-history" open>
+    <summary>{{template "steam_mark" "Steam"}}<h2>{{t "playhistory.title"}}</h2>
+      <span class="count-of" data-hook="play-total">{{runtime .Total}}</span>{{icon "down"}}</summary>
+    <div class="ph-card{{if .TwoSides}} two{{else}} wide{{end}}">
+      {{if .DayList}}<section aria-label="{{t "playhistory.days"}}">{{template "play_rows" .DayList}}</section>{{end}}
+      {{with .Days}}
+      <section>
+        <div class="ph-head"><h3>{{t "playhistory.days"}}</h3><span data-hook="most-day">{{.Most}}</span></div>
+        <details class="ph-days" data-hook="play-days"{{if .Open}} open{{end}}>
+          <summary><span class="sr">{{t "playhistory.days_played"}}</span>
+            <svg class="ph-plot" viewBox="0 0 {{.Width}} 61" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              {{- range .Bars}}{{template "play_bar" .}}{{end -}}
+              <rect class="base" x="{{.Base}}" y="60" width="{{sub .Width .Base}}" height="1"/></svg>
+            <span class="ph-axis"><span>{{.From}}</span><span>{{.To}}</span>{{icon "down"}}</span></summary>
+          {{template "play_rows" .Recent}}
+          {{with .Older}}<details class="ph-more" data-hook="more-days"><summary class="button">{{t "list.more"}}</summary>{{template "play_rows" .}}</details>{{end}}
+        </details>
+      </section>
+      {{end}}
+      {{with .Months}}
+      <section{{if not .Years}} aria-label="{{t "playhistory.months"}}"{{end}}>
+        {{with .List}}{{template "play_rows" .}}{{end}}
+        {{if .Years}}
+        <div class="ph-head"><h3>{{t "playhistory.months"}}</h3><span data-hook="most-month">{{.Most}}</span></div>
+        <div class="ph-row ph-letters" aria-hidden="true"><span>{{range seq 1 12}}<span>{{t (printf "month.initial.%d" .)}}</span>{{end}}</span></div>
+        {{range .Years}}{{template "play_year" .}}{{end}}
+        {{with .Early}}
+        <details class="ph-early" data-hook="early-years">
+          <summary><span>{{.Years}}</span><span class="h">{{.Played}}</span>{{icon "down"}}</summary>
+          {{range .Rows}}{{template "play_year" .}}{{end}}
+        </details>
+        {{end}}
+        {{end}}
+        {{with .Rest}}<p class="ph-row ph-rest" data-hook="play-rest"><span>{{.When}}</span><span class="h">{{.Played}}</span></p>{{end}}
+      </section>
+      {{end}}
+    </div>
+  </details>
+</section>
+{{end}}
+
+{{define "play_bar"}}<rect class="{{if .Span}}lump{{else}}b{{end}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Title}}</title></rect>
+{{- if .Span}}<rect class="b" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="2"/>{{end}}{{end}}
+
+{{define "play_rows"}}<ul class="ph-list">{{range .}}<li data-hook="play-row"><span>{{.When}}</span><span>{{.Played}}</span>
+  <span>{{range $i, $n := .Notes}}{{if $i}} · {{end}}<b>{{$n}}</b>{{end}}</span></li>{{end}}</ul>{{end}}
+
+{{define "play_year"}}{{if .Gap}}<p class="ph-row ph-gap" data-hook="play-gap"><span>{{.Gap}}</span></p>{{else}}
+<details class="ph-year" data-hook="play-year">
+  <summary><span class="y">{{.Year}}</span>
+    <svg class="ph-plot" viewBox="0 0 240 29" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      {{- range .Bars}}{{template "play_bar" .}}{{end}}<rect class="base" y="28" width="{{.Width}}" height="1"/></svg>
+    <span class="n">{{with .Sessions}}{{tn "playhistory.sessions" .}}{{end}}</span><span class="h">{{.Played}}</span>{{icon "down"}}</summary>
+  {{template "play_rows" .Months}}
+</details>{{end}}{{end}}

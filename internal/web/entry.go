@@ -66,6 +66,7 @@ type entryData struct {
 	Finished        bool // whether starting now would be a repeat
 	Achievements    *achievementsView
 	Play            *playOffer // Steam play waiting for an answer
+	PlayHistory     *playHistory
 }
 
 // entryPage gathers what an entry's page shows.
@@ -167,7 +168,11 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 	seasons := seasonsOf(e.Seasons, passes, fuzzy.DayOf(s.today(r)))
 	var achievements *achievementsView
 	var play *playOffer
+	var history *playHistory
 	if e.Work.Type == "game" {
+		if history, err = s.playHistory(r, e, passes); err != nil {
+			return nil, err
+		}
 		if achievements, err = s.achievements(r, id); err != nil {
 			return nil, err
 		}
@@ -181,7 +186,7 @@ func (s *server) entryPage(r *http.Request, id int64) (*entryData, error) {
 		}
 	}
 	return &entryData{
-		Achievements: achievements, Play: play,
+		Achievements: achievements, Play: play, PlayHistory: history,
 		RefreshFrom: refreshFrom, Fetched: fetched, Rematch: s.canRematch(e.Work),
 		Collections: collections, MyCollections: mine, MyTags: myTags,
 		Entry: e, Passes: passes, Activity: activity, Recommendations: recs, Tags: tags,

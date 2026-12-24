@@ -56,11 +56,16 @@ type steamGame struct {
 // Steam's.
 var computers = []string{"", "pc", "pc (microsoft windows)", "windows", "mac", "macos", "linux", "steamos", "steam deck", "steam"}
 
+func mayBeSteams(service, platform string) bool {
+	return service == ServiceSteam || service == "" && slices.Contains(computers, strings.ToLower(platform))
+}
+
+// MayBeSteams says whether the playthrough is Steam's, or may be.
+func (p Pass) MayBeSteams() bool { return mayBeSteams(p.Service, p.Platform) }
+
 // onSteam lists the playthroughs that are Steam's, or may be.
 func (g steamGame) onSteam() []steamPass {
-	return slices.DeleteFunc(slices.Clone(g.passes), func(p steamPass) bool {
-		return !p.onSteam() && (p.service != "" || !slices.Contains(computers, strings.ToLower(p.platform)))
-	})
+	return slices.DeleteFunc(slices.Clone(g.passes), func(p steamPass) bool { return !mayBeSteams(p.service, p.platform) })
 }
 
 // only is the game's one playthrough on Steam, nil if it has several or
