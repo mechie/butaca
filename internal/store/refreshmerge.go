@@ -31,10 +31,9 @@ func keepMerge(old, fresh json.RawMessage) json.RawMessage {
 		return fresh
 	}
 	for k, ov := range o {
-		fv, ok := f[k]
-		if !ok || emptyJSON(fv) {
-			f[k] = ov
-			continue
+		fv := f[k]
+		if k == "runtime" && string(fv) == "0" { // unknown, from TMDB
+			fv = nil
 		}
 		f[k] = keepMerge(ov, fv)
 	}
@@ -55,6 +54,39 @@ func itemID(v json.RawMessage) string {
 		return ""
 	}
 	return string(item.ID)
+}
+
+// keepRuntimes is a TMDB season's episodes as just fetched, those that
+// came without a runtime keeping the one they had.
+func keepRuntimes(old, fresh json.RawMessage) json.RawMessage {
+	type episodes struct {
+		Episodes []map[string]any `json:"episodes"`
+	}
+	var o, f episodes
+	if json.Unmarshal(old, &o) != nil || json.Unmarshal(fresh, &f) != nil {
+		return fresh
+	}
+	runtimes := map[any]any{}
+	for _, e := range o.Episodes {
+		runtimes[e["episode_number"]] = e["runtime"]
+	}
+	kept := false
+	for _, e := range f.Episodes {
+		if e["runtime"] != nil && e["runtime"] != 0.0 {
+			continue
+		}
+		if was := runtimes[e["episode_number"]]; was != nil {
+			e["runtime"], kept = was, true
+		}
+	}
+	if !kept {
+		return fresh
+	}
+	b, err := json.Marshal(f)
+	if err != nil {
+		return fresh
+	}
+	return b
 }
 
 func emptyJSON(v json.RawMessage) bool {

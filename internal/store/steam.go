@@ -85,8 +85,8 @@ func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamOwned, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, last_played, synced_at)
-			VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (user_id, app_id) DO UPDATE SET name = excluded.name, minutes = max(minutes, excluded.minutes),
+			VALUES (?1, ?2, coalesce(nullif(?3, ''), 'Steam app ' || ?2), ?4, ?5, ?6)
+			ON CONFLICT (user_id, app_id) DO UPDATE SET name = coalesce(nullif(?3, ''), name), minutes = max(minutes, excluded.minutes),
 				last_played = coalesce(excluded.last_played, CASE WHEN last_played >= '2003' THEN last_played END), synced_at = excluded.synced_at`)
 		if err != nil {
 			return err

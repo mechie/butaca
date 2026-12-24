@@ -130,6 +130,16 @@ func Date(s string) fuzzy.Date {
 	return d
 }
 
+// DateOrYear is Date from a provider that writes a year it knows no day
+// of as its 1 January: that day comes back as the year alone.
+func DateOrYear(s string) fuzzy.Date {
+	d := Date(s)
+	if year, ok := strings.CutSuffix(string(d), "-01-01"); ok {
+		return fuzzy.Date(year)
+	}
+	return d
+}
+
 // emailPattern is an email address. Its end runs on over any further
 // "@", so that "a@b.c@d.e" goes whole rather than leaving "a@b.c".
 const emailPattern = `[^\s@()\[\]{}<>,;:"']+@[^\s@()\[\]{}<>,;:"']+\.[^\s()\[\]{}<>,;:"']+`

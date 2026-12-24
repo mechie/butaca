@@ -389,6 +389,8 @@ searches stay quick; a source whose breaker is open gets no slice.
   show with a `tmdb` key would be refreshed from TMDB.
 - **SPARQL, not the Action API**: one query answers a batch and reverse
   lookups. CC0, so links have no age limit.
+- **It dates what TMDB can't**: a TMDB 1 January is shown as the year,
+  or as the day Wikidata has for that year.
 - **"Also on" links** come from IDs already kept, never the source again.
 - **Not for Catalan or covers yet**: Catalan Wikipedia covers few
   non-film works and is CC BY-SA (a credit line); posters are rare.

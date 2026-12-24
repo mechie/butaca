@@ -1,0 +1,7 @@
+{"head": {"vars": ["movie", "tv", "date"]},
+ "results": {"bindings": [
+  {"movie": {"type": "literal", "value": "7001"}, "date": {"type": "literal", "value": "2020-02-14T00:00:00Z"}},
+  {"tv": {"type": "literal", "value": "5001"}, "date": {"type": "literal", "value": "1985-01-06T00:00:00Z"}},
+  {"movie": {"type": "literal", "value": "7002"}, "date": {"type": "bnode", "value": "t123"}},
+  {"movie": {"type": "literal", "value": "7001"}, "date": {"type": "literal", "value": "2020-01-01T00:00:00Z"}}
+ ]}}

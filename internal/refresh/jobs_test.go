@@ -28,6 +28,7 @@ func TestJobsGiveUpOrRetry(t *testing.T) {
 		{KindRefresh, key, refreshJob{a.WorkID, "tmdb"}},
 		{KindWalk, key, walkJob{WorkID: a.WorkID}},
 		{KindLinks, linksKey, struct{}{}},
+		{KindDates, datesKey, struct{}{}},
 		{KindEpisodes, key, episodesJob{a.WorkID}},
 		{KindSeries, "series", seriesJob{"hardcover", "77"}},
 	} {

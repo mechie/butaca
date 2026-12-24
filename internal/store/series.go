@@ -64,7 +64,11 @@ func (s *Shared) ApplySeries(ctx context.Context, source, id string, sr *provide
 				return err
 			}
 			works[i] = w
-			if !created && m.ReleaseDate != "" {
+			var date string
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(release_date, '') FROM works WHERE id = ?`, w).Scan(&date); err != nil {
+				return err
+			}
+			if !created && m.ReleaseDate != "" && !daySettled(source, date, m.ReleaseDate) {
 				if _, err := tx.ExecContext(ctx, `UPDATE works SET release_date = ?, updated_at = `+nowSQL+`
 					WHERE id = ? AND is_custom = 0 AND release_date IS NOT ?`, string(m.ReleaseDate), w, string(m.ReleaseDate)); err != nil {
 					return err

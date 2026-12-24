@@ -47,7 +47,7 @@ func (r *Refresher) AfterAdd(ctx context.Context, source, typ string, workID int
 				return err
 			}
 		}
-		return r.queueAnimeMoves(ctx, movesAfterAdd)
+		return errors.Join(r.queueDates(ctx, linksAfterAdd), r.queueAnimeMoves(ctx, movesAfterAdd))
 	}
 	if source != "anilist" {
 		return nil

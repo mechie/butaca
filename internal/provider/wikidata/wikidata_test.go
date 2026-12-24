@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 )
 
@@ -25,6 +27,8 @@ func fake(t *testing.T) (*Linker, *[]string) {
 		queries = append(queries, q)
 		file := "empty.json"
 		switch {
+		case strings.Contains(q, "VALUES ?movie"):
+			file = "dates.json"
 		case strings.Contains(q, "VALUES ?al"):
 			file = "anime.json"
 		case strings.Contains(q, `wdt:P4983 "5001"`):
@@ -89,5 +93,47 @@ func TestAniListFor(t *testing.T) {
 	}
 	if _, err := l.AniListFor(t.Context(), "book", "1"); err == nil {
 		t.Error("a book went through")
+	}
+}
+
+func TestReleaseDays(t *testing.T) {
+	l, queries := fake(t)
+	got, err := l.ReleaseDays(t.Context(), []string{"7002", "7001"}, []string{"5001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := TMDBDates{
+		Movies: map[string][]fuzzy.Date{"7001": {"2020-01-01", "2020-02-14"}},
+		Shows:  map[string][]fuzzy.Date{"5001": {"1985-01-06"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if q := (*queries)[0]; !strings.Contains(q, `VALUES ?movie { "7001" "7002" }`) || !strings.Contains(q, `VALUES ?tv { "5001" }`) ||
+		!strings.Contains(q, "wikibase:timePrecision 11 ") {
+		t.Errorf("query: %s", q)
+	}
+
+	many := make([]string, MaxBatch)
+	for i := range many {
+		many[i] = strconv.Itoa(i + 1)
+	}
+	if _, err := l.ReleaseDays(t.Context(), many, nil); err != nil {
+		t.Errorf("a full batch: %v", err)
+	}
+	asked := len(*queries)
+	for name, ids := range map[string][2][]string{
+		"no IDs":           {},
+		"a bad film ID":    {{`1" } ?x ?y ?z . { "`}, nil},
+		"a bad show ID":    {nil, {"x"}},
+		"too many at once": {many, {"5001"}},
+	} {
+		got, err := l.ReleaseDays(t.Context(), ids[0], ids[1])
+		if (err == nil) != (name == "no IDs") || len(got.Movies)+len(got.Shows) != 0 {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+	}
+	if len(*queries) != asked {
+		t.Error("asked for IDs it can't")
 	}
 }

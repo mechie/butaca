@@ -37,6 +37,8 @@ var sharedMethods = map[string]string{
 	"DropProviderData":            "drops a shared work's provider data when the provider no longer has it",
 	"UntitledTMDBWorks":           "the background Catalan-titles fetch's list of shared TMDB works",
 	"AnimeWorksToLink":            "the background Wikidata linking's list of shared AniList works",
+	"UndatedTMDBWorks":            "the background Wikidata lookup's list of shared TMDB works",
+	"SetUndatedRelease":           "a shared work's release date, from the background Wikidata lookup",
 	"SetLinks":                    "a shared work's links elsewhere, from the background Wikidata linking",
 	"ApplySeries":                 "a shared collection from a provider series and its shared works, from the background series sync",
 	"Together":                    "only opens a transaction: the methods called in it take the user ID",

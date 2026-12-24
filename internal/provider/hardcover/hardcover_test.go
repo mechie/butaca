@@ -206,3 +206,20 @@ func TestQuotaWait(t *testing.T) {
 		}
 	}
 }
+
+func TestHintLeavesOutUnknownAuthors(t *testing.T) {
+	for _, c := range []struct {
+		authors, series []string
+		want            string
+	}{
+		{[]string{"Unknown Author"}, nil, ""},
+		{[]string{" unknown "}, []string{"Orbit Cycle"}, "Orbit Cycle"},
+		{[]string{"N/A", "Ada Quill", "Author Unknown"}, nil, "Ada Quill"},
+		{[]string{"Anonymous", "Various"}, nil, "Anonymous, Various"},
+		{[]string{"The Unknown Author Club"}, nil, "The Unknown Author Club"},
+	} {
+		if got := hint(c.authors, c.series); got != c.want {
+			t.Errorf("hint(%q, %q) = %q, want %q", c.authors, c.series, got, c.want)
+		}
+	}
+}

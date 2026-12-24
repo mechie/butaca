@@ -124,6 +124,7 @@ func TestSeed(t *testing.T) {
 var features = []struct{ name, query string }{
 	// Where works come from.
 	{"a TMDB movie", `SELECT count(*) FROM v_library l JOIN works w ON w.id = l.work_id WHERE l.type = 'movie' AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
+	{"a TMDB movie dated to a year", `SELECT count(*) FROM works WHERE metadata ->> '$.release_date' LIKE '%-01-01' AND length(release_date) = 4`},
 	{"a TMDB show with seasons", `SELECT count(*) FROM works w WHERE w.parent_id IS NOT NULL AND w.external_ids ->> '$.tmdb' IS NOT NULL`},
 	{"a season added by hand, not started", `SELECT count(*) FROM works s WHERE s.is_custom = 1 AND s.parent_id IS NOT NULL AND s.deleted_at IS NULL
 		AND NOT EXISTS (SELECT 1 FROM passes p WHERE p.season_work_id = s.id)`},

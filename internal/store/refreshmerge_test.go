@@ -13,6 +13,8 @@ func TestKeepMerge(t *testing.T) {
 		{`{"a":1,"b":"x"}`, `{"a":2}`, `{"a":2,"b":"x"}`},
 		{`{"d":"long","c":[1]}`, `{"d":"","c":[]}`, `{"c":[1],"d":"long"}`},
 		{`{"m":{"d":"x","v":1}}`, `{"m":{"d":null,"v":2}}`, `{"m":{"d":"x","v":2}}`},
+		{`{"runtime":97,"revenue":5}`, `{"runtime":0,"revenue":0}`, `{"runtime":97,"revenue":0}`},
+		{`{"runtime":97}`, `{"runtime":98}`, `{"runtime":98}`},
 		{`{"a":true}`, `{"a":false}`, `{"a":false}`},
 		{`{"a":1}`, ``, `{"a":1}`},
 		{``, `{"a":1}`, `{"a":1}`},
@@ -62,5 +64,23 @@ func TestRefreshKeepsWhatItHad(t *testing.T) {
 	check(t, s.DB.QueryRowContext(ctx, `SELECT titles FROM works WHERE id = ?`, a.WorkID).Scan(&titles))
 	if titles != `{}` {
 		t.Errorf("titles %s", titles)
+	}
+}
+
+func TestKeepRuntimes(t *testing.T) {
+	t.Parallel()
+	const old = `{"episodes":[{"episode_number":1,"air_date":"2022-04-01","runtime":59},{"episode_number":2,"runtime":49},{"episode_number":3,"runtime":null}]}`
+	for _, c := range []struct{ name, old, fresh, want string }{
+		{"none sent", old, `{"episodes":[{"episode_number":1,"air_date":"2022-04-02","runtime":0},{"episode_number":2,"runtime":null},{"episode_number":3,"runtime":null}]}`,
+			`{"episodes":[{"air_date":"2022-04-02","episode_number":1,"runtime":59},{"episode_number":2,"runtime":49},{"episode_number":3,"runtime":null}]}`},
+		{"new ones sent", old, `{"episodes":[{"episode_number":1,"runtime":61},{"episode_number":3,"runtime":50}]}`,
+			`{"episodes":[{"episode_number":1,"runtime":61},{"episode_number":3,"runtime":50}]}`},
+		{"an episode never seen", old, `{"episodes":[{"episode_number":4,"runtime":0}]}`, `{"episodes":[{"episode_number":4,"runtime":0}]}`},
+		{"no snapshot yet", ``, `{"episodes":[{"episode_number":1,"runtime":0}]}`, `{"episodes":[{"episode_number":1,"runtime":0}]}`},
+		{"the season gone", old, `{"episodes":[]}`, `{"episodes":[]}`},
+	} {
+		if got := string(keepRuntimes(json.RawMessage(c.old), json.RawMessage(c.fresh))); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
 	}
 }

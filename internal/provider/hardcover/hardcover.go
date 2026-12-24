@@ -160,10 +160,7 @@ func bookURL(slug string) string {
 // releaseDate prefers the full date, except that Hardcover fills unknown
 // days with January 1st (Frankenstein: 1818-01-01), so that's a year.
 func releaseDate(date string, year int) fuzzy.Date {
-	if d := provider.Date(date); d != "" {
-		if d.Precision() == fuzzy.Day && d.Month() == 1 && d.Day() == 1 {
-			return d[:4]
-		}
+	if d := provider.DateOrYear(date); d != "" {
 		return d
 	}
 	if year > 0 {
@@ -172,8 +169,15 @@ func releaseDate(date string, year int) fuzzy.Date {
 	return ""
 }
 
+// unknownAuthors are the authors Hardcover credits when it knows none.
+// "Anonymous" and "Various" are credits a book can really have.
+var unknownAuthors = []string{"unknown", "unknown author", "author unknown", "n/a"}
+
 func hint(authors, series []string) string {
-	h := strings.Join(authors, ", ")
+	known := slices.DeleteFunc(slices.Clone(authors), func(a string) bool {
+		return slices.Contains(unknownAuthors, strings.ToLower(strings.TrimSpace(a)))
+	})
+	h := strings.Join(known, ", ")
 	if len(series) > 0 {
 		if h != "" {
 			h += " · "

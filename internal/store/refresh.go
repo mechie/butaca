@@ -106,19 +106,20 @@ func (s *Shared) RefreshWork(ctx context.Context, workID int64, w CatalogWork) e
 		return err
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		var old sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT metadata FROM works WHERE id = ? AND is_custom = 0 AND external_ids ->> ? IS NOT NULL`,
-			workID, "$."+w.Source).Scan(&old)
+		var old, date sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT metadata, release_date FROM works WHERE id = ? AND is_custom = 0 AND external_ids ->> ? IS NOT NULL`,
+			workID, "$."+w.Source).Scan(&old, &date)
 		if err != nil {
 			return notFound(err)
 		}
 		metadata := keepMerge(json.RawMessage(old.String), w.Metadata)
-		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = coalesce(?, original_title),
-			release_date = coalesce(?, release_date), external_ids = json_patch(external_ids, ?),
-			metadata = ?, metadata_at = `+nowSQL+`,
+		if err := mustAffect(tx.ExecContext(ctx, `UPDATE works SET title = ?1, original_title = coalesce(?2, original_title),
+			release_date = CASE WHEN ?8 THEN release_date ELSE coalesce(?3, release_date) END, external_ids = json_patch(external_ids, ?4),
+			metadata = ?5, metadata_at = `+nowSQL+`,
 			titles = CASE WHEN ?6 IS NULL THEN titles ELSE json_patch(coalesce(titles, '{}'), ?6) END, updated_at = `+nowSQL+`
-			WHERE id = ? AND is_custom = 0`,
-			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(metadata), titles, workID)); err != nil {
+			WHERE id = ?7 AND is_custom = 0`,
+			w.Title, nullString(w.OriginalTitle), w.ReleaseDate.Null(), string(ids), nullJSON(metadata), titles, workID,
+			daySettled(w.Source, date.String, w.ReleaseDate))); err != nil {
 			return err
 		}
 		for _, se := range w.Seasons {

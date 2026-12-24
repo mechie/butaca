@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -240,6 +241,20 @@ func TestLiveWikidata(t *testing.T) {
 	got, err := l.AniListFor(t.Context(), "show", "30991")
 	if err != nil || got != "1" {
 		t.Errorf("Cowboy Bebop (TMDB 30991) on AniList: %q, %v; want 1", got, err)
+	}
+}
+
+// TestLiveWikidataDates asks for a film out on a 1 January (Sherlock: The
+// Abominable Bride) and one known only to its year (Film, Film, Film).
+func TestLiveWikidataDates(t *testing.T) {
+	cfg, _ := liveSetup(t)
+	l := linker(cfg, dbtest.Migrated(t), slog.New(slog.DiscardHandler))
+	got, err := l.ReleaseDays(t.Context(), []string{"379170", "90001"}, []string{"65715"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got.Movies["379170"], "2016-01-01") || len(got.Movies["90001"]) != 0 || !slices.Contains(got.Shows["65715"], "2016-01-01") {
+		t.Errorf("release days %+v", got)
 	}
 }
 
