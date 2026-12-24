@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/mechie/butaca/internal/fuzzy"
 	"github.com/mechie/butaca/internal/provider"
 	"github.com/mechie/butaca/internal/store"
 )
@@ -15,8 +16,9 @@ import (
 // weekly for new seasons, ended ones in someone's library monthly (a
 // cancelled show can come back). Series (Hardcover's, TMDB collections)
 // of works in someone's library are read again weekly while an entry is
-// undated or to come, monthly otherwise (series.go). Films, books and games
-// themselves don't change enough to spend requests on. TMDB works with
+// undated or to come, monthly otherwise (series.go). Games in someone's
+// library are re-fetched weekly until they're out. Films, books and games
+// that are out don't change enough to spend requests on. TMDB works with
 // no titles in other languages yet get an ordinary refresh too, a
 // bounded number a day (titlesBackfill), and so do works fetched before
 // their lengths were asked for (episodesBackfill, durationsBackfill), or
@@ -31,6 +33,7 @@ const (
 	animeAllEvery  = 30 * 24 * time.Hour // everything else
 	airingEvery    = 7 * 24 * time.Hour  // TMDB shows in production
 	endedEvery     = 30 * 24 * time.Hour // ended TMDB shows in a library
+	toComeEvery    = 7 * 24 * time.Hour  // games not out yet in a library
 )
 
 // sweepEvery spaces a source's sweep jobs: AniList walks take a few
@@ -38,6 +41,7 @@ const (
 var sweepEvery = map[string]time.Duration{
 	"anilist": 20 * time.Minute, // ≤ 72 walks a day
 	"tmdb":    5 * time.Minute,  // ≤ 288 refreshes a day
+	"igdb":    10 * time.Minute, // ≤ 144 games a day
 	// TMDB works with no titles in other languages yet: 2 requests each.
 	titlesBackfill: 24 * time.Hour / 200, // ≤ 200 refreshes a day
 	// Series: 1 request each, plus a fetch of each new entry (series.go).
@@ -117,6 +121,18 @@ func (r *Refresher) sweep(ctx context.Context) error {
 		}
 		err = spread(ctx, r, titlesBackfill, untitled, func(w store.WorkRef) (string, string, any) {
 			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "tmdb"}
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if src := r.source("igdb"); src != nil && r.available(src) {
+		games, err := r.Shared.GamesToCome(ctx, fuzzy.DayOf(now), now.Add(-toComeEvery))
+		if err != nil {
+			return err
+		}
+		err = spread(ctx, r, "igdb", games, func(w store.WorkRef) (string, string, any) {
+			return KindRefresh, workKey(w.ID), refreshJob{w.ID, "igdb"}
 		})
 		if err != nil {
 			return err

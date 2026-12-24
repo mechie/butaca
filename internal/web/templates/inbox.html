@@ -176,7 +176,7 @@
 <li class="row">
   {{with .Cover}}<img class="thumb" src="/covers/{{thumb .}}" alt="" loading="lazy" width="40" height="60">{{else}}<span class="thumb gap" aria-hidden="true"></span>{{end}}
   <span class="title">{{.Name}}</span>
-  <span class="meta">{{if .Minutes}}{{runtime .Minutes}} · {{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
+  <span class="meta">{{if .Minutes}}{{runtime .Minutes}}{{if .Played}} · {{end}}{{end}}{{if .Played}}{{t "steam.last_played" (date .Played)}}{{else if not .Minutes}}{{t "steam.never_played"}}{{end}}{{if and $d.IGDB .Matched (not .IGDBID)}} · {{t "steam.no_match"}}{{end}}</span>
   <div class="actions">
     {{if .Ignored}}
     <form method="post" action="/inbox/steam/{{.AppID}}/ignore">

@@ -249,15 +249,18 @@ func foldRest(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64, ho
 	return nil
 }
 
+// writeRoot makes the target the chain's show. Its date stays if the chain
+// has none, unless it's another season's.
 func writeRoot(ctx context.Context, tx *sql.Tx, ch AnimeChain, targetID int64) error {
 	meta := map[string]any{"anilist_chain": ch.Snapshot, "open": ch.Open}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE works SET title = ?, original_title = ?, release_date = ?,
-		external_ids = json_patch(external_ids, ?), metadata = ?, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
-		WHERE id = ?`, ch.Root.Title, nullString(ch.Root.OriginalTitle), ch.Root.ReleaseDate.Null(), ch.Root.ids(),
+	_, err = tx.ExecContext(ctx, `UPDATE works SET title = ?1, original_title = ?2,
+		release_date = coalesce(?3, CASE WHEN coalesce(external_ids ->> '$.anilist', ?5) = ?5 THEN release_date END),
+		external_ids = json_patch(external_ids, ?4), metadata = ?6, metadata_at = `+nowSQL+`, updated_at = `+nowSQL+`
+		WHERE id = ?7`, ch.Root.Title, nullString(ch.Root.OriginalTitle), ch.Root.ReleaseDate.Null(), ch.Root.ids(), ch.Root.AniList,
 		string(metaJSON), targetID)
 	return err
 }

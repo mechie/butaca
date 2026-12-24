@@ -35,11 +35,17 @@ func (fakeGames) SteamGames(_ context.Context, apps []int64) (map[int64]igdb.Ste
 	return map[int64]igdb.SteamGame{10: {ID: 7010}}, nil
 }
 
-type fakeOwned struct{ calls int }
+type fakeOwned struct {
+	calls   int
+	undated bool // Steam doesn't say when games were last played
+}
 
 func (f *fakeOwned) OwnedGames(context.Context, string) ([]steam.Game, error) {
 	f.calls++
 	last := time.Date(2026, 10, 20, 21, 0, 0, 0, time.UTC)
+	if f.undated {
+		return []steam.Game{{AppID: 10, Name: "Lantern Drift", Minutes: 754}, {AppID: 30, Name: "Paper Harbor"}}, nil
+	}
 	return []steam.Game{
 		{AppID: 10, Name: "Lantern Drift", Minutes: 754, LastPlayed: last},
 		{AppID: 20, Name: "Moss Circuit", Minutes: 95, LastPlayed: last.Add(-48 * time.Hour)},
@@ -121,6 +127,19 @@ func TestSteamDisabled(t *testing.T) {
 	page = c.get("/inbox?show=played")
 	contains(t, "inbox without Steam", page, "New seasons of shows")
 	lacks(t, "inbox without Steam", page, `href="/inbox?show=played"`)
+}
+
+// A played game Steam gives no last-played time isn't "never played".
+func TestSteamInboxNoLastPlayed(t *testing.T) {
+	t.Parallel()
+	c, _, r, owned := newSteamClient(t, true)
+	owned.undated = true
+	c.post("/settings/steam", form("steam_id", "76561190000000001"))
+	runJobs(t, r)
+	page := c.get("/inbox?show=played")
+	contains(t, "played", page, "Lantern Drift", `<span class="meta">13h</span>`)
+	lacks(t, "played", page, "never played", "last played")
+	contains(t, "unplayed", c.get("/inbox?show=unplayed"), `<span class="meta">never played`)
 }
 
 func TestSteamInbox(t *testing.T) {

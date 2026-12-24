@@ -60,8 +60,15 @@ func (s *Store) SteamID(ctx context.Context, userID int64) (string, error) {
 // SetSteamID stores the user's SteamID64 (already validated); "" clears
 // it, which stops the sync and keeps the games already synced.
 func (s *Store) SetSteamID(ctx context.Context, userID int64, steamID string) error {
-	return mustAffect(s.q(ctx).ExecContext(ctx,
-		`UPDATE users SET steam_id = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(steamID), userID))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		// Another account starts with nothing played.
+		if _, err := tx.ExecContext(ctx, `UPDATE steam_games SET minutes = 0, last_played = NULL
+			WHERE user_id = ?1 AND ?2 <> '' AND ?2 IS NOT (SELECT steam_id FROM users WHERE id = ?1)`, userID, steamID); err != nil {
+			return err
+		}
+		return mustAffect(tx.ExecContext(ctx,
+			`UPDATE users SET steam_id = ?, updated_at = `+nowSQL+` WHERE id = ?`, nullString(steamID), userID))
+	})
 }
 
 // SteamUserIDs lists the users who have set a Steam ID, for the daily
@@ -71,14 +78,16 @@ func (s *Shared) SteamUserIDs(ctx context.Context) ([]int64, error) {
 }
 
 // SaveSteamGames records a sync: new games are added, known ones get
-// Steam's current name and playtime. Games missing from the list keep
-// their old synced_at, which hides them from the inbox.
+// Steam's current name and playtime. Playtime only grows, so a lower total
+// or a last-played time gone missing is a bad answer, and what was known
+// stays. Games missing from the list keep their old synced_at, which hides
+// them from the inbox.
 func (s *Store) SaveSteamGames(ctx context.Context, userID int64, games []SteamOwned, at time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO steam_games (user_id, app_id, name, minutes, last_played, synced_at)
 			VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (user_id, app_id) DO UPDATE SET name = excluded.name, minutes = excluded.minutes,
-				last_played = excluded.last_played, synced_at = excluded.synced_at`)
+			ON CONFLICT (user_id, app_id) DO UPDATE SET name = excluded.name, minutes = max(minutes, excluded.minutes),
+				last_played = coalesce(excluded.last_played, CASE WHEN last_played >= '2003' THEN last_played END), synced_at = excluded.synced_at`)
 		if err != nil {
 			return err
 		}

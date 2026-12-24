@@ -45,18 +45,22 @@ type Game struct {
 	AppID      int64
 	Name       string
 	Minutes    int64     // lifetime playtime, all platforms
-	LastPlayed time.Time // zero: never
+	LastPlayed time.Time // zero: never, or Steam doesn't know
 }
 
+// launched is when Steam opened. It gives games it has no last-played time
+// for one just after the Unix epoch (86400).
+var launched = time.Date(2003, time.September, 12, 0, 0, 0, 0, time.UTC)
+
 // OwnedGames returns every game the account owns, free games it has
-// played included.
+// played and those Steam hasn't vetted (skip_unvetted_apps) included.
 func (a *API) OwnedGames(ctx context.Context, steamID string) ([]Game, error) {
 	if !validID(steamID) {
 		return nil, errors.New("steam: not a SteamID64")
 	}
 	q := url.Values{
 		"key": {a.Key}, "steamid": {steamID}, "format": {"json"},
-		"include_appinfo": {"1"}, "include_played_free_games": {"1"},
+		"include_appinfo": {"1"}, "include_played_free_games": {"1"}, "skip_unvetted_apps": {"false"},
 	}
 	var resp struct {
 		Response struct {
@@ -86,8 +90,8 @@ func (a *API) OwnedGames(ctx context.Context, steamID string) ([]Game, error) {
 			name = fmt.Sprintf("Steam app %d", g.AppID)
 		}
 		game := Game{AppID: g.AppID, Name: name, Minutes: max(g.PlaytimeForever, 0)}
-		if g.LastPlayed > 0 {
-			game.LastPlayed = time.Unix(g.LastPlayed, 0).UTC()
+		if at := time.Unix(g.LastPlayed, 0).UTC(); !at.Before(launched) {
+			game.LastPlayed = at
 		}
 		out = append(out, game)
 	}

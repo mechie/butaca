@@ -92,6 +92,9 @@ func (s *Store) NewInSeries(ctx context.Context, userID int64, today fuzzy.Date)
 			byID[c.collection] = n
 		}
 		aired := c.entry.Release != "" && !today.Before(c.entry.Release)
+		if c.entry.Release.Precision() < fuzzy.Day { // out some day of it: by its end
+			aired = c.entry.Release.Before(today)
+		}
 		switch {
 		case aired && c.since.Before(c.entry.Release):
 			n.Out = append(n.Out, c.entry)

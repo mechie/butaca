@@ -145,6 +145,33 @@ func TestCollectionAbsent(t *testing.T) {
 	}
 }
 
+// An entry dated only to a year or a month is still to come until that's
+// over: its day isn't known.
+func TestNewInSeriesPartialDates(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u := user(t, s, "a@example.com")
+	a := must[Added](t)(s.AddFromCatalog(ctx, u, CatalogWork{Type: "book", Title: "The Long Orbit", Source: "hardcover",
+		ExternalIDs: map[string]any{"hardcover": 501, "hardcover_series": 77}}, false))
+	must[int64](t)(s.AddPass(ctx, u, a.EntryID, PassInput{Status: "done", Finished: "2024-03"}))
+	for _, c := range []struct {
+		release, today fuzzy.Date
+		out            bool
+	}{
+		{"2032", "2031-12-31", false}, {"2032", "2032-01-01", false}, {"2032", "2032-12-31", false}, {"2032", "2033-01-01", true},
+		{"2032-05", "2032-05-31", false}, {"2032-05", "2032-06-01", true},
+		{"2032-05-10", "2032-05-09", false}, {"2032-05-10", "2032-05-10", true},
+	} {
+		must[SeriesApplied](t)(shared(s).ApplySeries(ctx, "hardcover", "77", &provider.Series{Name: "Orbit Cycle", Members: []provider.SeriesMember{
+			member("501", "1", "The Long Orbit", "2019-09-10"), member("502", "2", "Wide Orbit", c.release)}}))
+		ns := must[[]SeriesNews](t)(s.NewInSeries(ctx, u, c.today))
+		if len(ns) != 1 || len(ns[0].Out) == 1 != c.out || (ns[0].Coming == nil) != c.out {
+			t.Errorf("%s on %s: %+v, want out %v", c.release, c.today, ns, c.out)
+		}
+	}
+}
+
 func TestNewInSeriesSkipDates(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

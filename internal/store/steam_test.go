@@ -40,6 +40,55 @@ func TestSteamID(t *testing.T) {
 	}
 }
 
+func TestSaveSteamGamesKeepsWhatWasKnown(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := t.Context()
+	u, other := user(t, s, "alex@example.com"), user(t, s, "sam@example.com")
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	played, later := at.Add(-48*time.Hour), at.Add(-time.Hour)
+	const first, second = "76561190000000001", "76561190000000002"
+	check(t, s.SetSteamID(ctx, u, first))
+	check(t, s.SaveSteamGames(ctx, other, []SteamOwned{{AppID: 10, Name: "Lantern Drift", Minutes: 500, LastPlayed: played}}, at))
+
+	save := func(minutes int64, last time.Time) func() error {
+		return func() error {
+			return s.SaveSteamGames(ctx, u, []SteamOwned{{AppID: 10, Name: "Lantern Drift", Minutes: minutes, LastPlayed: last}}, at)
+		}
+	}
+	id := func(id string) func() error { return func() error { return s.SetSteamID(ctx, u, id) } }
+	for _, step := range []struct {
+		name    string
+		do      func() error
+		minutes int64
+		last    time.Time
+	}{
+		{"first sync", save(600, played), 600, played},
+		{"nothing sent", save(0, time.Time{}), 600, played},
+		{"a lower total", save(400, played), 600, played},
+		{"more play", save(660, later), 660, later},
+		{"the same account again", id(first), 660, later},
+		{"no account", id(""), 660, later},
+		{"another account", id(second), 0, time.Time{}},
+		{"its first sync", save(30, played), 30, played},
+	} {
+		check(t, step.do())
+		if g := must[SteamGame](t)(s.SteamGame(ctx, u, 10)); g.Minutes != step.minutes || !g.LastPlayed.Equal(step.last) {
+			t.Errorf("%s: %d minutes, last played %v; want %d, %v", step.name, g.Minutes, g.LastPlayed, step.minutes, step.last)
+		}
+	}
+	if g := must[SteamGame](t)(s.SteamGame(ctx, other, 10)); g.Minutes != 500 || !g.LastPlayed.Equal(played) {
+		t.Errorf("another user's game %+v", g)
+	}
+
+	// Steam's stand-in for no date, saved by versions that took it for one.
+	check(t, save(30, time.Unix(86400, 0))())
+	check(t, save(30, time.Time{})())
+	if g := must[SteamGame](t)(s.SteamGame(ctx, u, 10)); !g.LastPlayed.IsZero() {
+		t.Errorf("still last played %v", g.LastPlayed)
+	}
+}
+
 func TestSteamInbox(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

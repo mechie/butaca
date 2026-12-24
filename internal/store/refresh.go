@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/mechie/butaca/internal/fuzzy"
 )
 
 // WorkRef names a provider work for background jobs.
@@ -60,6 +62,22 @@ func (s *Shared) TMDBShowsToRefresh(ctx context.Context, airing, ended time.Time
 			ELSE (metadata_at IS NULL OR metadata_at < ?) AND EXISTS (SELECT 1 FROM library_entries e
 				WHERE e.work_id = w.id AND e.deleted_at IS NULL) END
 		ORDER BY metadata_at, id`, airing.UTC().Format(tsLayout), ended.UTC().Format(tsLayout))
+}
+
+// GamesToCome returns the IGDB games in someone's library with a snapshot
+// older than cutoff that aren't out by today or IGDB has no date for (theirs
+// is the user's, from before a match), or whose stored date may be
+// only the end of the month, quarter or year IGDB meant: one fetched before
+// release_dates was asked for. Stalest first.
+func (s *Shared) GamesToCome(ctx context.Context, today fuzzy.Date, cutoff time.Time) ([]WorkRef, error) {
+	return queryList(ctx, s.q(ctx), scanWorkRef, `SELECT `+workRefCols("'$.igdb'")+` FROM works w
+		WHERE type = 'game' AND parent_id IS NULL AND deleted_at IS NULL AND is_custom = 0
+		AND external_ids ->> '$.igdb' IS NOT NULL AND metadata IS NOT NULL AND (metadata_at IS NULL OR metadata_at < ?2)
+		AND (release_date IS NULL OR metadata ->> '$[0].first_release_date' IS NULL OR release_date >= substr(?1, 1, length(release_date))
+			OR json_type(metadata, '$[0].release_dates') IS NULL AND length(release_date) = 10
+				AND release_date = date(release_date, 'start of month', '+1 month', '-1 day'))
+		AND EXISTS (SELECT 1 FROM library_entries e WHERE e.work_id = w.id AND e.deleted_at IS NULL)
+		ORDER BY metadata_at, id`, string(today), cutoff.UTC().Format(tsLayout))
 }
 
 func (s *Shared) Work(ctx context.Context, id int64, source string) (WorkRef, error) {

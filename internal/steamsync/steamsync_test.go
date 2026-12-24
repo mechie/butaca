@@ -20,10 +20,14 @@ type fakeSteam struct {
 	games []steam.Game
 	err   error
 	calls int
+	asked func() // while Steam answers
 }
 
 func (f *fakeSteam) OwnedGames(_ context.Context, id string) ([]steam.Game, error) {
 	f.calls++
+	if f.asked != nil {
+		f.asked()
+	}
 	return f.games, f.err
 }
 
@@ -132,6 +136,58 @@ func TestSync(t *testing.T) {
 	}
 	if p, _ := s.Store.Pass(ctx, u, pass); p.Hours != 2.5 {
 		t.Errorf("pass hours %v", p.Hours)
+	}
+}
+
+// Games read for one account aren't saved for the one set meanwhile.
+func TestSyncAccountChanged(t *testing.T) {
+	t.Parallel()
+	s, fs, fi, r, u := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	fs.asked = func() {
+		if err := s.Store.SetSteamID(ctx, u, "76561190000000002"); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if _, err := s.Store.SteamGame(ctx, u, 10); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the first account's game: %v", err)
+	}
+	if st, err := s.Status(ctx, u); err != nil || st.Pending || st.Problem != "" || len(fi.asked) != 0 {
+		t.Errorf("status %+v, %v; IGDB asked %v", st, err, fi.asked)
+	}
+	fs.asked = nil
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if g, err := s.Store.SteamGame(ctx, u, 10); err != nil || g.Minutes != 90 {
+		t.Errorf("the second account's game %+v, %v", g, err)
+	}
+}
+
+func TestSyncNotSaved(t *testing.T) {
+	t.Parallel()
+	s, _, _, r, u := setup(t)
+	ctx := t.Context()
+	if err := s.Store.SetSteamID(ctx, u, "76561190000000001"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.DB.ExecContext(ctx, `CREATE TRIGGER full BEFORE INSERT ON steam_games BEGIN SELECT raise(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runAll(t, r)
+	if st, err := s.Status(ctx, u); err != nil || !st.Pending || st.Problem != "steam.sync_failed" {
+		t.Errorf("status %+v, %v", st, err)
 	}
 }
 

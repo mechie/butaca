@@ -29,7 +29,7 @@ func fake(t *testing.T) *API {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		if q.Get("include_appinfo") != "1" || q.Get("include_played_free_games") != "1" {
+		if q.Get("include_appinfo") != "1" || q.Get("include_played_free_games") != "1" || q.Get("skip_unvetted_apps") != "false" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -60,7 +60,7 @@ func TestOwnedGames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("%d games: %+v", len(got), got)
 	}
 	if g := got[0]; g.AppID != 999001 || g.Name != "Tidebreaker" || g.Minutes != 754 || !g.LastPlayed.Equal(time.Unix(1792800000, 0)) {
@@ -71,6 +71,9 @@ func TestOwnedGames(t *testing.T) {
 	}
 	if g := got[2]; g.Name != "Steam app 999003" {
 		t.Errorf("nameless %+v", g)
+	}
+	if g := got[3]; g.Minutes != 1260 || !g.LastPlayed.IsZero() {
+		t.Errorf("played, no telling when %+v", g)
 	}
 }
 

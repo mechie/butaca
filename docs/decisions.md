@@ -343,8 +343,10 @@ the views that read it to point at the renamed one.
 Beyond TMDB's age limit, a daily chore queues a small slice of each
 provider's budget: anime chains are walked again (so a sequel announced
 years later turns up), TMDB shows refetched for new seasons (ended ones
-too, less often: a cancelled show can come back), series read again.
-Films, books and games don't change enough to spend requests on. Jobs are
+too, less often: a cancelled show can come back), series read again,
+games in a library refetched until they're out (their dates move).
+Films, books and games that are out don't change enough to spend
+requests on. Jobs are
 spread over the day, stalest first, so background work never bursts and
 searches stay quick; a source whose breaker is open gets no slice.
 
