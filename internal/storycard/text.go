@@ -14,6 +14,7 @@ import (
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -289,4 +290,57 @@ func Letters(ts []Text, height int) *image.RGBA {
 		text(img, t)
 	}
 	return img
+}
+
+// Outline is the letters of s as curves from 0, 0 along the baseline, y
+// down: a point starts a contour or draws a line, two a quadratic to the
+// second, three a cubic to the third, and none closes the contour.
+func Outline(s string, w Weight, size float64) [][][2]float64 {
+	fs, f := fonts()[w], face(w, size)
+	var out [][][2]float64
+	var buf sfnt.Buffer
+	x, prev := fixed.Int26_6(0), rune(-1)
+	for _, r := range s {
+		if prev >= 0 {
+			x += f.Kern(prev, r)
+		}
+		prev = r
+		from := fs[0]
+		if !has(from, r) {
+			from = fs[1]
+		}
+		i, err := from.GlyphIndex(&buf, r)
+		if err != nil {
+			continue
+		}
+		segs, err := from.LoadGlyph(&buf, i, fixed.Int26_6(size*64), nil)
+		if err != nil {
+			continue
+		}
+		for k, g := range segs {
+			n := 1
+			switch g.Op {
+			case sfnt.SegmentOpMoveTo:
+				if k > 0 {
+					out = append(out, nil)
+				}
+			case sfnt.SegmentOpQuadTo:
+				n = 2
+			case sfnt.SegmentOpCubeTo:
+				n = 3
+			}
+			pts := make([][2]float64, n)
+			for j, p := range g.Args[:n] {
+				pts[j] = [2]float64{float64(p.X+x) / 64, float64(p.Y) / 64}
+			}
+			out = append(out, pts)
+		}
+		if len(segs) > 0 {
+			out = append(out, nil)
+		}
+		if a, ok := f.GlyphAdvance(r); ok {
+			x += a
+		}
+	}
+	return out
 }

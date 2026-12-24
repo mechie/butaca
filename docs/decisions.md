@@ -927,6 +927,8 @@ like one.
   white). The streak's stubs for weeks with nothing are faint on
   purpose: they count nothing. Rejected: a dark outline, which looks like a comic; deeper
   fills, which lose the white paper.
+- **A shadow on other paper darkens that paper**; only on the ground is it
+  the ground's shade (`cast`, `shade`).
 - **Columns reach the card's foot**, their letters on discs of the ground
   over them. Rejected: a strip along the foot for the letters.
 - **On a phone with room for more than 9:16 below the story's marks the

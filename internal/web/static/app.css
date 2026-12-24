@@ -1733,10 +1733,12 @@ html.mouse :is(.strip-wrap.can-prev .strip-arrow.prev, .strip-wrap.can-next .str
 /* A link's tap area is its lines', not the box over a paragraph's link. */
 .wrapped .story-card .story-face :is(h2, p) > a::before { content: none; }
 .story-face :is(h2, p) span { position: absolute; line-height: 1; letter-spacing: normal; white-space: nowrap; }
+/* What the rarest achievement's words are, as its picture has it. */
+.story-face .story-rarest span:first-child { color: #a8233a; }
 /* The badge is on paper of its own, in the ground's colour. */
 .story-face .story-badge { color: var(--ground); }
 .story-pic { position: absolute; text-decoration: none; }
-.story-pic > :is(img, .ph) { display: block; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: 1.4815cqi; }
+.story-pic > :is(img, .ph) { display: block; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; border-radius: var(--r, 1.4815cqi); }
 .story-pic > .ph { display: grid; }
 .story-pic > .ph > span { display: none; } /* the card names it */
 .story-pic > .avatar { display: flex; width: 100%; height: 100%; font-size: inherit; font-weight: 800; }

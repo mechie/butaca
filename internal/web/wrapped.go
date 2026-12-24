@@ -32,9 +32,10 @@ import (
 // in review's (yearReview), put as sentences, and laid out and drawn as
 // cut paper by internal/wrapbg.
 
-// wrappedCover is a cover on a card, and what it is of, for a screen
-// reader.
+// wrappedCover is a cover on a card, or an achievement's Icon, and what
+// it is of, for a screen reader.
 type wrappedCover struct {
+	Icon      bool
 	EntryID   int64
 	Title     string
 	Type      string
@@ -417,6 +418,13 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		cards = append(cards, people)
 	}
 
+	if c, ok := s.achievementsCard(p, f, title); ok {
+		cards = append(cards, c)
+	}
+	if c, ok := perfectCard(p, f); ok {
+		cards = append(cards, c)
+	}
+
 	// The first and the last things finished.
 	if b := f.Bookends; b.First.EntryID != 0 {
 		ends := wrappedCard{Key: "bookends", Title: p.T("wrapped.bookends.title"), paper: wrapbg.Card{Kind: wrapbg.Bookends, Letters: letters}}
@@ -479,8 +487,14 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 	}
 	cards = append(cards, recap)
 
+	// The achievements are on sky and the 100% club on yellow, the next.
+	sky := 1 + slices.IndexFunc(cards, func(c wrappedCard) bool { return c.Key == "achievements" })
+	if sky == 0 {
+		sky = max(0, slices.IndexFunc(cards, func(c wrappedCard) bool { return c.Key == "perfect" }))
+	}
 	for i := range cards {
 		c := &cards[i]
+		c.paper.Sky = sky
 		c.paper.Key, c.paper.Place, c.paper.Kicker = c.Key, i, c.Title
 		if picture {
 			c.paper.Brand = p.T("wrapped.title", y)
@@ -491,6 +505,69 @@ func (s *server) wrappedCards(p *i18n.Printer, f wrappedFacts, picture, hide boo
 		c.drawn = sync.OnceValue(func() wrapbg.Drawing { return wrapbg.Draw(f.User, y, paper) })
 	}
 	return cards
+}
+
+// achievementsCard is the year's Steam unlocks, a mountain per game, and
+// the rarest of them. title writes a work's title, as wrappedCards has it.
+func (s *server) achievementsCard(p *i18n.Printer, f wrappedFacts, title func(t, typ string) string) (wrappedCard, bool) {
+	if f.Unlocked == 0 {
+		return wrappedCard{}, false
+	}
+	c := wrappedCard{Key: "achievements", Title: p.T("achievements.title"), paper: wrapbg.Card{Kind: wrapbg.Achievements,
+		Figure: p.Int(f.Unlocked), Line: p.N("wrapped.achievements.line", f.Unlocked),
+		Notes: []string{p.N("wrapped.achievements.games", len(f.Unlocks), p.Int(len(f.Unlocks)))}}}
+	var best int64
+	if len(f.Rarest) > 0 {
+		a := f.Rarest[0]
+		best = a.EntryID
+		c.URLs = map[string]string{"rarest": s.entryURL(a.EntryID)}
+		c.Covers = []wrappedCover{{EntryID: a.EntryID, Title: a.Name, Type: "game", CoverPath: a.Cover, Label: a.Name, Icon: true}}
+		c.paper.Rarest = wrapbg.Rarest{Kicker: p.T("wrapped.achievements.rarest"), Name: a.Name, Game: title(a.Game, "game"),
+			Players: players(p, a.Rarity), Level: map[string]int{"rare": 1, "rarest": 2}[a.Rare()]}
+		if title(a.Name, "game") != a.Name { // the picture can't draw it: its game says enough
+			c.paper.Rarest.Name = ""
+		}
+	}
+	for _, g := range f.Unlocks {
+		c.paper.Peaks = append(c.paper.Peaks, wrapbg.Peak{N: g.N, Rare: g.Rare + g.Rarest, Best: g.EntryID == best})
+		c.Chart = append(c.Chart, g.Title+": "+p.Int(g.N))
+	}
+	return c, true
+}
+
+// perfectCard is the games taken to 100%, dealt from fewest achievements
+// to most; those with fewest are the ones left out of a full hand.
+func perfectCard(p *i18n.Printer, f wrappedFacts) (wrappedCard, bool) {
+	n := len(f.Perfect)
+	if n == 0 {
+		return wrappedCard{}, false
+	}
+	c := wrappedCard{Key: "perfect", Title: p.T("wrapped.perfect.title"),
+		paper: wrapbg.Card{Kind: wrapbg.Perfect, Head: strings.Split(p.N("wrapped.perfect.head", n, p.Int(n)), "\n")}}
+	all := 0
+	for _, g := range f.Perfect {
+		all += g.Achievements
+	}
+	switch {
+	case all > 0 && n == 1:
+		c.paper.Line = p.N("wrapped.perfect.one", all, p.Int(all))
+	case all > 0:
+		c.paper.Line = p.N("wrapped.perfect.line", all, p.Int(all))
+	}
+	shown := f.Perfect
+	if n > wrapbg.HandMost {
+		c.paper.More = n - wrapbg.HandMost + 1
+		shown = shown[c.paper.More:]
+	}
+	for _, g := range shown {
+		cv := wrappedCover{EntryID: g.EntryID, Title: g.Title, Type: "game", CoverPath: g.CoverPath, Label: g.Title}
+		if g.Achievements > 0 {
+			cv.Label += ": " + p.N("wrapped.perfect.one", g.Achievements, p.Int(g.Achievements))
+		}
+		c.Covers = append(c.Covers, cv)
+		c.paper.Hand = append(c.paper.Hand, g.Achievements)
+	}
+	return c, true
 }
 
 // watchedHours is the year's time watching, to the hour.
@@ -718,9 +795,10 @@ func (s *server) storyCard(c wrappedCard) (sc storycard.Card, whole bool) {
 	whole = true
 	drawn := c.drawn()
 	sc = storycard.Card{Background: drawn.Image(), Texts: drawn.Texts(), Tags: drawn.Tags}
+	sc.Over = drawn.DrawLayer(len(drawn.Pics))
 	for i, b := range drawn.Pics {
 		var file string
-		pic := storycard.Pic{X: b.X, Y: b.Y, W: b.W, H: b.H, Deg: b.Deg, Round: b.Round}
+		pic := storycard.Pic{X: b.X, Y: b.Y, W: b.W, H: b.H, Deg: b.Deg, R: b.R, Round: b.Round, Under: drawn.DrawLayer(i)}
 		if b.Round {
 			who := c.People[i]
 			file, pic.Fill, pic.Dot = who.Photo, avatarColors[who.ID%int64(len(avatarColors))], lightText

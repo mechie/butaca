@@ -59,6 +59,15 @@ func cardsIn(t *testing.T, p *i18n.Printer, f wrappedFacts, hide bool) map[strin
 		for _, cv := range c.Covers {
 			lines = append(lines, "cover "+cv.Label)
 		}
+		if g := w.Rarest; g.Kicker != "" {
+			lines = append(lines, fmt.Sprintf("rarest %s, %s, %s, %d", g.Name, g.Game, g.Players, g.Level))
+		}
+		for _, k := range w.Peaks {
+			lines = append(lines, fmt.Sprintf("peak %d %d %t", k.N, k.Rare, k.Best))
+		}
+		if len(w.Hand) > 0 {
+			lines = append(lines, fmt.Sprintf("hand %v +%d", w.Hand, w.More))
+		}
 		for _, fc := range w.Facts {
 			lines = append(lines, "fact "+fc.Label+": "+fc.Value)
 		}
@@ -554,6 +563,101 @@ func TestCoverImage(t *testing.T) {
 			}
 			if sc, whole := s.storyCard(c); whole != want || (sc.Pics[0].Image != nil) != (file == cover) {
 				t.Errorf("%q, round %v: whole = %v, want %v", file, round, whole, want)
+			}
+		}
+	}
+}
+
+func TestWrappedAchievements(t *testing.T) {
+	t.Parallel()
+	f := wrappedYearFacts()
+	for _, k := range []string{"achievements", "perfect"} {
+		if _, ok := cardsFor(t, f, false)[k]; ok {
+			t.Errorf("a year with none has the %s card", k)
+		}
+	}
+	f.Unlocked = 1204
+	f.Unlocks = []store.GameUnlocks{{EntryID: 4, Title: "Saltglass", N: 1200, Rare: 3, Rarest: 1}, {EntryID: 5, Title: "Moth & Ember", N: 4}}
+	rare := func(name, game string, rarity float64) []achievementRow {
+		return []achievementRow{{EntryID: 4, Game: game, Achievement: store.Achievement{Cover: "i.jpg", SteamAchievement: store.SteamAchievement{Name: name, Rarity: rarity}}}, {EntryID: 5}}
+	}
+	peaks := "peak 1200 4 true\npeak 4 0 false\nread Saltglass: 1,200\nread Moth & Ember: 4"
+	for level, rarity := range []float64{10, 9.9, 0.8} {
+		f.Rarest = rare("Look, No Hands", "Saltglass", rarity)
+		want := fmt.Sprintf("\n1,204\nachievements unlocked\nacross 2 games\ncover Look, No Hands\nrarest Look, No Hands, Saltglass, %.1f%% of players, %d\n%s", rarity, level, peaks)
+		if got := cardsFor(t, f, false)["achievements"]; got != want {
+			t.Errorf("at %v%%:\n%s\nwant\n%s", rarity, got, want)
+		}
+	}
+	f.Rarest = nil
+	if got := cardsFor(t, f, false)["achievements"]; strings.Contains(got, "rarest") || strings.Contains(got, "true") {
+		t.Errorf("with none known to be rare:\n%s", got)
+	}
+
+	// What the font can't draw is left to the game, or to "Game".
+	f.Rarest = rare("手放し", "塩", 5)
+	for picture, want := range map[bool]wrapbg.Rarest{false: {Name: "手放し", Game: "塩"}, true: {Game: "Game"}} {
+		for _, c := range wrappedServer(t).wrappedCards(i18n.For("en"), f, picture, false) {
+			if r := c.paper.Rarest; c.Key == "achievements" && (r.Name != want.Name || r.Game != want.Game) {
+				t.Errorf("picture %t: %q in %q", picture, r.Name, r.Game)
+			}
+		}
+	}
+}
+
+func TestWrappedPerfect(t *testing.T) {
+	t.Parallel()
+	f := wrappedYearFacts()
+	f.Perfect = []store.PerfectGame{{EntryID: 4, Title: "By hand"}}
+	card := func() string { return cardsFor(t, f, false)["perfect"] }
+	if got, want := card(), "1 game at 100%\n\n\ncover By hand\nhand [0] +0"; got != want {
+		t.Errorf("one not counted:\n%s\nwant\n%s", got, want)
+	}
+	f.Perfect[0].Achievements = 1
+	if got, want := card(), "1 game at 100%\n\n1 achievement\ncover By hand: 1 achievement\nhand [1] +0"; got != want {
+		t.Errorf("one:\n%s\nwant\n%s", got, want)
+	}
+	for i := range 36 {
+		f.Perfect = append(f.Perfect, store.PerfectGame{EntryID: int64(i + 5), Title: "G", Achievements: 100 + i})
+		if i == 0 && !strings.Contains(card(), "\n101 achievements between them\n") {
+			t.Errorf("two:\n%s", card())
+		}
+		if got := card(); i == 34 && (!strings.Contains(got, "hand [1 100 ") || !strings.HasSuffix(got, " 134] +0")) {
+			t.Errorf("36:\n%s", got)
+		}
+	}
+	if got := card(); !strings.HasPrefix(got, "37 games at 100%\n\n4,231 achievements between them\ncover G: 101") || !strings.Contains(got, "hand [101 102 ") || !strings.HasSuffix(got, " 135] +2") {
+		t.Errorf("37:\n%s", got)
+	}
+}
+
+// The achievements come after the people and before the first and last,
+// on sky, and the 100% club on yellow whether or not they're there.
+func TestWrappedAchievementsPlace(t *testing.T) {
+	t.Parallel()
+	for _, unlocked := range []int{0, 9} {
+		f := madeYears()["busy"]
+		if f.Unlocked = unlocked; unlocked == 0 {
+			f.Unlocks, f.Rarest = nil, nil
+		}
+		for user := range int64(5) {
+			f.User = user
+			var keys []string
+			last := ""
+			for _, c := range wrappedServer(t).wrappedCards(i18n.For("en"), f, false, false) {
+				keys = append(keys, c.Key)
+				g := c.Ground()
+				if c.Key == "achievements" && g != "sky" || c.Key == "perfect" && g != "yellow" || g == last {
+					t.Errorf("user %d: %s on %s after %s", user, c.Key, g, last)
+				}
+				last = g
+			}
+			want := "people achievements perfect bookends"
+			if unlocked == 0 {
+				want = "people perfect bookends"
+			}
+			if got := strings.Join(keys, " "); !strings.Contains(got, want) {
+				t.Errorf("in order: %s", got)
 			}
 		}
 	}

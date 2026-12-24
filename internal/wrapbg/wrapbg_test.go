@@ -74,11 +74,45 @@ func year(n []int, hours, from, to int, scores [10]int, together []int, brand st
 		{Kind: Bookends, Key: "bookends", Kicker: "First and last", Ends: ends, Letters: letters},
 		{Kind: Best, Key: "best", Kicker: "Best of 2026", Head: []string{"Your top six"}, Picks: picks},
 		{Kind: End, Key: "end", Head: []string{"That was", "2026"}, Covers: len(picks), Facts: facts, Types: types},
+		unlockedCard(together),
+		perfectCard(len(together) * total / 60),
 	}
 	for i := range cs {
 		cs[i].Place, cs[i].Brand = i, brand
 	}
 	return cs
+}
+
+// unlockedCard has a game per person, times over: the more together, the
+// more of them.
+func unlockedCard(together []int) Card {
+	c := Card{Kind: Achievements, Key: "achievements", Kicker: "Achievements", Line: "achievements unlocked",
+		Rarest: Rarest{Kicker: "YOUR RAREST", Name: "Look, No Hands", Game: "Saltglass", Players: "0.8% of players", Level: min(len(together), 2)}}
+	total := 0
+	for i := range len(together) * together[0] / 6 {
+		n := max(1, 2*together[0]/(i+1))
+		c.Peaks = append(c.Peaks, Peak{N: n, Rare: n / 9, Best: i == 2})
+		total += n
+	}
+	if total == 0 {
+		c.Peaks, total = []Peak{{N: 1, Best: true}}, 1
+	}
+	c.Figure = grouped(total)
+	c.Notes = []string{fmt.Sprint("across ", len(c.Peaks), " games")}
+	return c
+}
+
+// perfectCard is n games at 100%, one at least.
+func perfectCard(n int) Card {
+	n = max(n, 1)
+	c := Card{Kind: Perfect, Key: "perfect", Kicker: "100% club", Head: []string{fmt.Sprint(n, " games"), "at 100%"}, Line: "53 achievements between them"}
+	if n > HandMost {
+		c.More = n - HandMost + 1
+	}
+	for i := range n - c.More {
+		c.Hand = append(c.Hand, 7*i)
+	}
+	return c
 }
 
 // busy, sparse and dense are years with as much as most have, next to
@@ -243,13 +277,22 @@ func places(d Drawing) string {
 		line("-", t)
 	}
 	for _, p := range d.Pics {
-		fmt.Fprintf(&b, "picture %.2f,%.2f %.2fx%.2f %.2f %v\n", p.X, p.Y, p.W, p.H, p.Deg, p.Round)
+		fmt.Fprintf(&b, "picture %.2f,%.2f %.2fx%.2f %.2f %v %.2f\n", p.X, p.Y, p.W, p.H, p.Deg, p.Round, p.R)
 	}
 	for _, t := range d.Tags {
 		fmt.Fprintf(&b, "tag %.2f,%.2f %.2fx%.2f %.2f\n", t.X, t.Y, t.W, t.H, t.R)
 		line("score", t.Text)
 	}
 	return b.String()
+}
+
+// whole is all of a card's art, what lies between its pictures too.
+func whole(d Drawing) string {
+	s := string(d.SVG())
+	for i := range len(d.Pics) + 1 {
+		s += string(d.Layer(i))
+	}
+	return s
 }
 
 // The drawings are pinned: a change to one shows up here as a diff to
@@ -273,8 +316,31 @@ func TestDrawPinned(t *testing.T) {
 		}
 	}
 	for _, c := range busy("Wrapped 2026") {
-		pin(string(c.Kind)+".svg", string(Draw(7, 2026, c).SVG()))
+		pin(string(c.Kind)+".svg", whole(Draw(7, 2026, c)))
 	}
+	var hands strings.Builder
+	for n := 1; n <= HandMost+2; n++ {
+		fmt.Fprintf(&hands, "%d %x\n", n, sha256.Sum256([]byte(whole(Draw(7, 2026, perfectCard(n))))))
+	}
+	wide := perfectCard(HandMost)
+	for i := range wide.Hand {
+		wide.Hand[i] = 1234
+	}
+	fmt.Fprintf(&hands, "wide %x\n", sha256.Sum256([]byte(whole(Draw(7, 2026, wide)))))
+	pin("hands.txt", hands.String())
+	var ranges strings.Builder
+	for n := 1; n <= mostAbreast+2; n++ {
+		c := cardOf(Achievements)
+		c.Peaks, c.Rarest.Level = nil, n%3
+		if n%2 == 0 {
+			c.Frame = Frame{H: 2340, Top: 120, Foot: 60}
+		}
+		for i := range n {
+			c.Peaks = append(c.Peaks, Peak{N: 5 + 60/(i+1), Rare: i % 4, Best: i == n/2})
+		}
+		fmt.Fprintf(&ranges, "%d %x\n", n, sha256.Sum256([]byte(whole(Draw(7, 2026, c)))))
+	}
+	pin("ranges.txt", ranges.String())
 	for name, cards := range map[string][]Card{"busy": busy("Wrapped 2026"), "sparse": sparse("Wrapped 2026"), "dense": dense(""), "odd": odd()} {
 		var b strings.Builder
 		for _, c := range cards {
@@ -284,7 +350,7 @@ func TestDrawPinned(t *testing.T) {
 					t.Errorf("%s: a %s card has an empty %s", name, c.Kind, w.Role)
 				}
 			}
-			fmt.Fprintf(&b, "%s %x\n%s\n", c.Kind, sha256.Sum256([]byte(d.SVG())), places(d))
+			fmt.Fprintf(&b, "%s %x\n%s\n", c.Kind, sha256.Sum256([]byte(whole(d))), places(d))
 		}
 		pin(name+".txt", b.String())
 	}

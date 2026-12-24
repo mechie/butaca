@@ -21,7 +21,7 @@ through in December and share.
   scrolled: the page's header and foot aren't cards, so it sprang back
   from them.
 - **With JavaScript** the same page plays as a story: one card at a
-  time, full screen, progress marks at the top and "6 of 10" for screen
+  time, full screen, progress marks at the top and "6 of 12" for screen
   readers. On a phone with room for more than a 9:16 card between the
   marks and its bottom safe area, the card is laid out to its screen
   and fills it, the marks lying over the card's top in its ink
@@ -76,15 +76,22 @@ come first ("12 movies", "12 pel·lícules").
    shared, the next two and who was new, under rings, one per time
    together, as many as show, each disc's shadow darkening what it
    falls on.
-8. **First and last**: the two covers with their dates, over a
+8. **Achievements** (from 1 dated Steam unlock): how many, in how many
+   games, over a mountain per game, a layer per unlock (ten, in a year
+   with over 70 in one game), those under 10% of players gold at its top,
+   with the rarest at their foot, foil when under 1%.
+9. **100% club** (from 1 game): a playing card per game taken to 100% in
+   the year, dealt from fewest achievements to most, its count and a
+   medal in the corners. Past 36 the last is face down with how many more.
+10. **First and last**: the two covers with their dates, over a
    calendar of the year with the days between them in navy.
-9. **Best of the year**: each type's top title (the ranking's #1, else
+11. **Best of the year**: each type's top title (the ranking's #1, else
    the top score), up to six, each a ticket (the cover, and under it the
    type and two lines of title), in rows of two or, from five, three, each
    row in the middle of the card, on a soft shadow, over a band per pick
    in its cover's tint, striped once per point, together covering the
    card.
-10. **That was {year}**: the best covers, each whole, in a staggered
+12. **That was {year}**: the best covers, each whole, in a staggered
     row, and six numbers (titles, hours watched, mostly, busiest month,
     streak, most with), with links to the year in review and the year in
     Library.

@@ -27,6 +27,7 @@ const (
 type Card struct {
 	Background image.Image // 1080×1920
 	Pics       []Pic
+	Over       func(*image.RGBA) // draws over the pictures; nil for nothing
 	Texts      []Text
 	Tags       []Tag
 }
@@ -34,10 +35,13 @@ type Card struct {
 // Pic is a cover or a photo: Image cropped to its box, in rounded
 // corners or, when Round, a disc, turned Deg degrees about its middle.
 // With no Image it's a blank in Fill: an Initial on a disc, or a ticket
-// with a dot in Dot.
+// with a dot in Dot. Under draws what lies between it and the pictures
+// before it.
 type Pic struct {
 	X, Y, W, H, Deg float64
+	R               float64 // its corners' radius; 0 for a cover's
 	Round           bool
+	Under           func(*image.RGBA)
 	Image           image.Image
 	Fill, Dot       color.RGBA
 	Initial         string
@@ -58,7 +62,13 @@ func Render(c Card) *image.RGBA {
 		halo(img, t)
 	}
 	for _, p := range c.Pics {
+		if p.Under != nil {
+			p.Under(img)
+		}
 		pic(img, p)
+	}
+	if c.Over != nil {
+		c.Over(img)
 	}
 	for _, t := range c.Texts {
 		text(img, t)
@@ -116,6 +126,9 @@ func pic(img *image.RGBA, p Pic) {
 	w, h := box.Dx(), box.Dy()
 	face1 := image.NewRGBA(box)
 	rad := float32(coverRadius)
+	if p.R > 0 {
+		rad = float32(p.R)
+	}
 	if p.Round {
 		rad = float32(w)
 	}

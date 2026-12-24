@@ -13,6 +13,7 @@ import (
 type group struct {
 	shapes []shape
 	at     []pt
+	layer  int // 0 under all the pictures, else right under the layer-th, or over them all
 }
 
 // art is a card being laid out: its shapes, back to front, its words and
@@ -75,6 +76,26 @@ func (a *art) shade() color.NRGBA {
 		return color.NRGBA{0x0b, 0x0d, 0x1f, 255}
 	}
 	return tone(a.p.ground, -0.10, a.p.text)
+}
+
+// cast is a shadow that also falls on other paper, darkening whatever it
+// lies on: over the ground, as deep as shade.
+func (a *art) cast() color.NRGBA {
+	g, c := a.p.ground, ink
+	want, _, _ := oklab(a.shade())
+	for c.A = 1; c.A < 128; c.A++ {
+		if l, _, _ := oklab(over(g, c)); l <= want { //nomutant:conditionals-boundary no blend of bytes is exactly there
+			break
+		}
+	}
+	return c
+}
+
+// over is c laid on g.
+func over(g, c color.NRGBA) color.NRGBA {
+	t := float64(c.A) / 255
+	mix := func(a, b uint8) uint8 { return uint8(math.Round(float64(a)*(1-t) + float64(b)*t)) }
+	return color.NRGBA{mix(g.R, c.R), mix(g.G, c.G), mix(g.B, c.B), 255}
 }
 
 // edged is a shape in fill, with an edge where it would fade into the
