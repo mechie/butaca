@@ -141,8 +141,15 @@ func (s *Syncer) sync(ctx context.Context, payload json.RawMessage) error {
 		games[i] = store.SteamOwned{AppID: g.AppID, Name: g.Name, Minutes: g.Minutes, LastPlayed: g.LastPlayed}
 	}
 	now := s.now()
-	if err := s.Store.SaveSteamGames(ctx, j.UserID, games, now); err != nil {
-		return err
+	another := false
+	if err := s.Shared.Together(ctx, func(ctx context.Context) error {
+		id, err := s.Store.SteamID(ctx, j.UserID)
+		if another = id != steamID; err != nil || another {
+			return err
+		}
+		return s.Store.SaveSteamGames(ctx, j.UserID, games, now)
+	}); err != nil || another {
+		return err // the user set another Steam ID meanwhile, which queued its own sync
 	}
 	matched := 0
 	if s.IGDB != nil {

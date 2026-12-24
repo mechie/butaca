@@ -371,13 +371,14 @@ Checked 2026-10-27 ([terms](https://steamcommunity.com/dev/apiterms),
 - Limit: 100,000 calls/day per key. No rate headers (only `X-eresult`);
   responses say `Cache-Control: no-cache`. Butaca: 1 req/s, one in flight,
   and a sync is one call per user per day (plus "Sync now").
-- `GET https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1`
+- `GET https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=…&steamid=<SteamID64>&include_appinfo=1&include_played_free_games=1&skip_unvetted_apps=false`
   returns `{"response": {"game_count": N, "games": [...]}}`, every owned
   game in one call (no paging): `appid`, `name` (with `include_appinfo`),
   `playtime_forever` (minutes, all platforms), per-platform
   `playtime_windows_forever` / `_mac_` / `_linux_` / `playtime_deck_forever`,
   `playtime_2weeks` (only when recent), `rtime_last_played` (Unix seconds,
-  0 if never), `img_icon_url`. DLC isn't listed (games only). `appids_filter` narrows
+  0 if never, 86400 if played but Steam doesn't know when), `img_icon_url`.
+  Without `skip_unvetted_apps=false` some owned games are left out. DLC isn't listed (games only). `appids_filter` narrows
   the result to given apps.
 - Privacy: games come back only if the profile's game details are visible
   to the key's owner. A private profile gets `{"response": {}}` with HTTP
