@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"strings"
@@ -52,7 +53,7 @@ func refusal(t *testing.T, b []byte, ids *pid.Codec) *Error {
 	t.Helper()
 	dst := dbtest.Migrated(t)
 	user := newUser(t, dst, "alex@example.com")
-	data, err := Read(b)
+	data, err := readBytes(b)
 	if err == nil {
 		_, err = Import(t.Context(), dst, user, data, ids, false)
 	}
@@ -64,7 +65,7 @@ func refusal(t *testing.T, b []byte, ids *pid.Codec) *Error {
 }
 
 func readCode(b []byte) string {
-	_, err := Read(b)
+	_, err := readBytes(b)
 	var ie *Error
 	if !errors.As(err, &ie) {
 		return ""
@@ -94,8 +95,59 @@ func TestReadRowNotObject(t *testing.T) {
 	if ie.Code != CodeNotExport || ie.Detail != "tags is not a list of rows" {
 		t.Errorf("an object: %+v", ie)
 	}
-	if _, err := Read([]byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": null}}`)); err != nil {
+	if _, err := readBytes([]byte(`{"format": "butaca-export", "version": 1, "tables": {"tags": null}}`)); err != nil {
 		t.Errorf("null: %v", err)
+	}
+}
+
+// The document's keys may come in any order, with others among them, and
+// each table is read from where it is.
+func TestReadJSONLayout(t *testing.T) {
+	t.Parallel()
+	data, err := readBytes([]byte(` {"other": {"tables": [1, {"a": []}, "]"]}, "tables" : { "people":null,
+		"tags" :  [ {"name": "cozy"} , {"name": "rainy"} ], "works": [], "settings": [{"name": "last"}]},
+		"note": 1e400, "user_id": 7, "exported_at": "2026-12-01", "schema_version": 3, "version": 1, "format": "butaca-export"} `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Header{Format: Format, Version: 1, SchemaVersion: 3, ExportedAt: "2026-12-01", UserID: 7}); data.Header != want {
+		t.Errorf("header %+v", data.Header)
+	}
+	got := map[string]string{}
+	for _, table := range data.tableNames() {
+		got[table] = ""
+		if err := data.each(table, func(n int, r map[string]any) error {
+			got[table] += fmt.Sprintf("%d %s ", n, r["name"])
+			return nil
+		}); err != nil {
+			t.Errorf("%s: %v", table, err)
+		}
+	}
+	if want := map[string]string{"people": "", "tags": `1 "cozy" 2 "rainy" `, "works": "", "settings": `1 "last" `}; !maps.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestReadJSONRefuses(t *testing.T) {
+	t.Parallel()
+	const head = `{"format": "butaca-export", "version": 1`
+	for name, doc := range map[string]string{
+		"nothing":               ``,
+		"a list":                `[]`,
+		"no tables":             head + `}`,
+		"tables as a list":      head + `, "tables": []}`,
+		"a header of text":      `{"format": "butaca-export", "version": "1", "tables": {}}`,
+		"cut in a table":        head + `, "tables": {"tags": [{"id": 1}`,
+		"cut after a table":     head + `, "tables": {"tags": []`,
+		"cut after the tables":  head + `, "tables": {}`,
+		"cut in another value":  head + `, "tables": {}, "other": [`,
+		"a table closed as map": head + `, "tables": {"tags": [{"id": 1}}}`,
+		"another document":      head + `, "tables": {}} {}`,
+		"text after it":         head + `, "tables": {}} x`,
+	} {
+		if code := readCode([]byte(doc)); code != CodeNotExport {
+			t.Errorf("%s: %q", name, code)
+		}
 	}
 }
 
@@ -141,7 +193,7 @@ func TestReadZipBudget(t *testing.T) {
 	t.Parallel()
 	manifest := `{"format": "butaca-export", "version": 1, "tables": [{"name": "tags", "file": "tags.csv"}]}`
 	fill := MaxSize - len(manifest) - len("name\n")
-	data, err := Read(zipOf(t, manifest, map[string]string{"tags.csv": "name\n" + strings.Repeat("x", fill)}))
+	data, err := readBytes(zipOf(t, manifest, map[string]string{"tags.csv": "name\n" + strings.Repeat("x", fill)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +460,8 @@ func TestImportSeriesFirstKey(t *testing.T) {
 // refuses, is named by its table and number.
 func TestDataEach(t *testing.T) {
 	t.Parallel()
-	d := &Data{json: map[string]json.RawMessage{"tags": json.RawMessage(`[{"id": 1}, {"id": }]`)}}
+	rows := `[{"id": 1}, {"id": }]`
+	d := &Data{json: map[string]jsonTable{"tags": {export: strings.NewReader(rows)}}}
 	err := d.each("tags", func(int, map[string]any) error { return nil })
 	var ie *Error
 	if !errors.As(err, &ie) || ie.Code != CodeNotExport || !strings.HasPrefix(ie.Detail, "tags row 2: ") {
@@ -427,7 +480,7 @@ func TestDataEach(t *testing.T) {
 func TestImportLoginFails(t *testing.T) {
 	t.Parallel()
 	src, ids := importSource(t)
-	data, err := Read(exportBytes(t, src, 1, false))
+	data, err := readBytes(exportBytes(t, src, 1, false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,7 +629,7 @@ func TestImportCSVRows(t *testing.T) {
 		t.Errorf("%+v", ie)
 	}
 	wide := strings.TrimSuffix(strings.Repeat("c,", maxColumns), ",") + "\n"
-	if _, err := Read(zipOf(t, manifest, map[string]string{"tags.csv": wide})); err != nil {
+	if _, err := readBytes(zipOf(t, manifest, map[string]string{"tags.csv": wide})); err != nil {
 		t.Errorf("%d columns: %v", maxColumns, err)
 	}
 }

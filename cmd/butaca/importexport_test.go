@@ -85,7 +85,7 @@ func TestImportExportCmd(t *testing.T) {
 	}
 }
 
-// A file of export.MaxSize bytes is read; one byte more is refused unread.
+// A file of export.MaxSize bytes is read; one byte more is refused.
 func TestReadExportSize(t *testing.T) {
 	t.Parallel()
 	for size, code := range map[int]string{export.MaxSize: export.CodeNotExport, export.MaxSize + 1: export.CodeTooLarge} {
@@ -93,10 +93,38 @@ func TestReadExportSize(t *testing.T) {
 		if err := os.WriteFile(file, make([]byte, size), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := readExport(file)
+		_, _, err := readExport(file)
 		var ie *export.Error
 		if !errors.As(err, &ie) || ie.Code != code {
 			t.Errorf("%d bytes: %v, want %s", size, err, code)
+		}
+	}
+}
+
+// An export can come through a pipe, up to the same size.
+func TestReadExportPipe(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		in   []byte
+		code string
+	}{
+		"an export": {[]byte(`{"format": "butaca-export", "version": 1, "tables": {}}`), ""},
+		"the most":  {make([]byte, export.MaxSize), export.CodeNotExport},
+		"too large": {make([]byte, export.MaxSize+1), export.CodeTooLarge},
+	} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			w.Write(c.in)
+			w.Close()
+		}()
+		_, err = parseExport(r)
+		r.Close()
+		var ie *export.Error
+		if c.code == "" && err != nil || c.code != "" && (!errors.As(err, &ie) || ie.Code != c.code) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

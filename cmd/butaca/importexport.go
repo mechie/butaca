@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -42,10 +43,11 @@ func importExportCmd(ctx context.Context, cfg config, args []string, stdout, std
 		fs.Usage()
 		return flag.ErrHelp
 	}
-	data, err := readExport(fs.Arg(0))
+	f, data, err := readExport(fs.Arg(0))
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 	d, err := openForImport(ctx, cfg, !*dry, stdout)
 	if err != nil {
 		return err
@@ -63,22 +65,35 @@ func importExportCmd(ctx context.Context, cfg config, args []string, stdout, std
 	return nil
 }
 
-// readExport reads an export file, refusing one over export.MaxSize
-// before reading it.
-func readExport(path string) (*export.Data, error) {
+// readExport opens an export file and parses it; the caller closes it
+// once it's imported.
+func readExport(path string) (*os.File, *export.Data, error) {
 	f, err := os.Open(path) // #nosec G304 -- the operator's own file, named on the command line
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := parseExport(f)
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, data, nil
+}
+
+func parseExport(f *os.File) (*export.Data, error) {
+	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	if st.Mode().IsRegular() {
+		return export.Read(f, st.Size())
+	}
+	// A pipe (docker exec -i … /dev/stdin) can only be read once.
 	b, err := io.ReadAll(io.LimitReader(f, export.MaxSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > export.MaxSize {
-		return nil, &export.Error{Code: export.CodeTooLarge, Detail: fmt.Sprintf("over %d MB", export.MaxSize>>20)}
-	}
-	return export.Read(b)
+	return export.Read(bytes.NewReader(b), int64(len(b)))
 }
 
 func printImport(w io.Writer, rep export.Report, dry bool) {

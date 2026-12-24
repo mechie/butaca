@@ -38,7 +38,7 @@ func FuzzImport(f *testing.F) {
 		} else {
 			b = editExport(t, jsonExport, func(doc map[string]any) { fuzzEdit(doc, edits, value) })
 		}
-		data, err := Read(b)
+		data, err := readBytes(b)
 		if err != nil {
 			var ie *Error
 			if !errors.As(err, &ie) {
@@ -100,7 +100,7 @@ func FuzzImport(f *testing.F) {
 		again := dbtest.Migrated(t)
 		other := newUser(t, again, "alex@example.com")
 		made := exportBytes(t, dst, user, false)
-		data2, err := Read(made)
+		data2, err := readBytes(made)
 		if err != nil {
 			t.Fatal(err)
 		}
