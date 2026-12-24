@@ -330,6 +330,8 @@ func TestFeedWeb(t *testing.T) {
 		"https://":                     false,
 		"http://":                      false,
 		"https:///feed.rss":            false,
+		"http://:":                     false, // a host (":"), but no hostname
+		"http://:8443":                 false,
 		"ftp://example.com/feed.rss":   false,
 		"antennapod_local:content://x": false,
 		"example.com/feed.rss":         false,
