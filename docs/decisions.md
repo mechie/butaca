@@ -414,6 +414,13 @@ measurements).
   from many). Very large PNGs, progressive JPEGs and WebPs get no cover,
   nor does an image over 32768 pixels on a side (row buffers grow with
   the width).
+- **Uploads have a budget too**: images and exports being sent share
+  21 MB (`takeUpload`, `internal/web/forms.go`), taken before a file is
+  read, since images wait in memory to be decoded. The others wait, and
+  one slow upload can hold them up; an export larger than that goes
+  alone, and is imported a row at a time from its file. Large files go to
+  the data folder (`upload-tmp`), not the container's `/tmp`, which is
+  memory: a file there counts against `mem_limit`.
 - **`GOMEMLIMIT` below `mem_limit`**: Go doesn't read the container's
   limit, so garbage from a run of ordinary covers fills it. It's set in
   the Compose example, not the image, since it only means something

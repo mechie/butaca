@@ -93,6 +93,24 @@ container and heap, counting memory that can't be reclaimed:
 Ordinary covers are what fills the container: small images skip the
 `debug.FreeOSMemory` calls in `load`. SQLite's memory is mapped outside
 Go's heap, so `GOMEMLIMIT` doesn't count it and needs room left for it.
+Nor does it count files in a tmpfs, as the container's `/tmp` is, so
+large uploads go to the data folder.
+
+Uploads, measured 2026-12-24 on the whole server (about 40 MB idle) with
+a 128 MB limit and no swap. "Before" had no budget, read an export whole
+and kept large files in `/tmp`:
+
+| Upload | Before | Now |
+| --- | --- | --- |
+| 2 JPEGs of 28 megapixels, 20 MB, at once | killed | |
+| 6 of them at once | | 126 MB |
+| An export of 16 MB (13,800 titles) | killed | imported |
+| An export of 63 MB (51,700 titles) | | imported |
+
+An import's peaks say little, as they include disk cache the kernel takes
+back when it needs to: the server's own memory stays under 60 MB at
+either size. With the file in `/tmp`, one of 63 MB was killed by the file
+alone.
 
 - **Why peaks beat the pixels.** `draw.CatmullRom.Scale` allocates a buffer of
   `output width × source height × 32 bytes`, which is what makes a 77 KB

@@ -324,6 +324,35 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+// Large uploads go to a folder of their own in the data folder, without
+// what a crash left there and with the rest of the data untouched.
+func TestUseUploadDir(t *testing.T) {
+	t.Setenv("TMPDIR", os.TempDir()) // put back after
+	c := config{DataDir: filepath.Join(t.TempDir(), "data")}
+	for range 2 {
+		if err := useUploadDir(c.uploadDir()); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.CreateTemp("", "multipart-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if left, _ := filepath.Glob(filepath.Join(c.DataDir, "upload-tmp", "*")); len(left) != 1 || left[0] != f.Name() {
+			t.Errorf("%s made; the folder has %v", f.Name(), left)
+		}
+		if err := os.WriteFile(c.dbPath(), []byte("kept"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(c.dbPath()); string(b) != "kept" {
+		t.Error("the data beside it is gone")
+	}
+	if err := useUploadDir(filepath.Join(c.dbPath(), "upload-tmp")); err == nil {
+		t.Error("a folder that can't be made is used")
+	}
+}
+
 // A standalone run has nobody to make the backup folder for it.
 func TestServeMakesTheBackupFolder(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
