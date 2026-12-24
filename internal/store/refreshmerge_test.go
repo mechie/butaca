@@ -17,6 +17,14 @@ func TestKeepMerge(t *testing.T) {
 		{`{"a":1}`, ``, `{"a":1}`},
 		{``, `{"a":1}`, `{"a":1}`},
 		{`{"l":[1,2]}`, `{"l":[3]}`, `{"l":[3]}`},
+		{`[{"id":1,"d":"x","p":1}]`, `[{"id":1,"p":2}]`, `[{"id":1,"d":"x","p":2}]`},
+		{`{"books":[{"id":1,"d":"x"}]}`, `{"books":[{"id":1,"d":null}]}`, `{"books":[{"id":1,"d":"x"}]}`},
+		{`[{"id":1,"d":"x"}]`, `[{"id":2}]`, `[{"id":2}]`},
+		{`[{"d":"x"}]`, `[{"p":2}]`, `[{"p":2}]`},
+		{`[{"id":null,"d":"x"}]`, `[{"id":null}]`, `[{"id":null}]`},
+		{`[{"id":1,"d":"x"},{"id":2}]`, `[{"id":1}]`, `[{"id":1}]`},
+		{`[{"id":1,"d":"x"}]`, `[{"id":1},{"id":2}]`, `[{"id":1},{"id":2}]`},
+		{`[{"id":1,"d":"x"}]`, `{"id":1}`, `{"id":1}`},
 		{``, `{}`, `{}`},
 		{``, `null`, `null`},
 	} {
@@ -38,14 +46,14 @@ func TestRefreshKeepsWhatItHad(t *testing.T) {
 	a := must[Added](t)(s.AddFromCatalog(ctx, alex, CatalogWork{
 		Type: "book", Title: "The Lantern Keeper", OriginalTitle: "El Farer", ReleaseDate: "2019-03",
 		Source: "hardcover", ExternalIDs: map[string]any{"hardcover": 7},
-		Metadata: json.RawMessage(`{"description":"A keeper.","pages":300}`), Titles: map[string]string{"ca": "El Guardià"},
+		Metadata: json.RawMessage(`{"books":[{"id":7,"description":"A keeper.","pages":300}]}`), Titles: map[string]string{"ca": "El Guardià"},
 	}, false))
 	check(t, shared(s).RefreshWork(ctx, a.WorkID, CatalogWork{Title: "The Lantern Keeper", Source: "hardcover", ExternalIDs: map[string]any{"hardcover": 7},
-		Metadata: json.RawMessage(`{"description":"","pages":320}`), Titles: map[string]string{"ca": ""}}))
+		Metadata: json.RawMessage(`{"books":[{"id":7,"description":"","pages":320}]}`), Titles: map[string]string{"ca": ""}}))
 	var orig, date, meta, titles string
 	check(t, s.DB.QueryRowContext(ctx, `SELECT original_title, release_date, metadata, titles FROM works WHERE id = ?`, a.WorkID).
 		Scan(&orig, &date, &meta, &titles))
-	if orig != "El Farer" || date != "2019-03" || meta != `{"description":"A keeper.","pages":320}` || titles != `{"ca":"El Guardià"}` {
+	if orig != "El Farer" || date != "2019-03" || meta != `{"books":[{"description":"A keeper.","id":7,"pages":320}]}` || titles != `{"ca":"El Guardià"}` {
 		t.Errorf("after a thinner refresh: %q %q %s %s", orig, date, meta, titles)
 	}
 	// A title that became the same as the canonical one goes.
