@@ -15,6 +15,8 @@
     // Drops reach the server one at a time, in the order they were made.
     var dropped = Promise.resolve();
     var waiting = [];
+    var unsaved = 0; // those waiting and those on their way
+    var stale = false; // one failed, so the list isn't as it's saved
     var leaving = false;
     function save(move) {
       return fetch(move.url, {
@@ -25,10 +27,14 @@
           sessionStorage.setItem("changed", String(Date.now()));
         } catch (e) {}
       }).catch(function () {
+        stale = true;
+      }).then(function () {
+        if (--unsaved) return;
+        window.removeEventListener("beforeunload", leave);
         // Later when leaving, as it would cancel that; by then the page is
         // gone, unless leaving was called off.
-        setTimeout(function () {
-          location.reload();
+        if (stale) setTimeout(function () {
+          if (!unsaved) location.reload();
         }, leaving ? 5000 : 0);
       });
     }
@@ -126,11 +132,10 @@
         });
         var drop = { url: li.dataset.move, body: body };
         waiting.push(drop);
+        unsaved++;
         window.addEventListener("beforeunload", leave);
         dropped = dropped.then(function () {
           return waiting[0] === drop ? save(waiting.shift()) : null; // or leave sent it
-        }).then(function () {
-          if (!waiting.length) window.removeEventListener("beforeunload", leave);
         });
       }
       list.addEventListener("pointermove", move);

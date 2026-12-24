@@ -203,6 +203,9 @@ func TestBacklogDropThenLeave(t *testing.T) {
 	})
 	s.dragRow(ids[2], ids[0], 0.25)
 	s.dragRow(ids[5], ids[4], 0.25)
+	if n := sent.Load(); n != 1 {
+		t.Errorf("%d drops sent at once", n)
+	}
 	s.open("/people")
 	s.eventually("both drops sent", func(context.Context) bool { return sent.Load() == 2 })
 	release()
@@ -271,12 +274,63 @@ func TestBacklogDropsThenStay(t *testing.T) {
 	})
 }
 
+// Phones can skip beforeunload: pagehide sends what waits too.
+func TestBacklogDropsThenHide(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	var sent atomic.Int32
+	s.hold(func(r *http.Request) bool {
+		move := strings.HasSuffix(r.URL.Path, "/move")
+		if move {
+			sent.Add(1)
+		}
+		return move
+	})
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.dragRow(ids[5], ids[4], 0.25)
+	step(s, "hide the page", chromedp.Evaluate[any](`window.dispatchEvent(new PageTransitionEvent("pagehide"))`))
+	s.eventually("both drops sent", func(context.Context) bool { return sent.Load() == 2 })
+}
+
+// After a refused drop the list reloads once those after it are saved.
+func TestBacklogDropRefusedThenSaved(t *testing.T) {
+	s := start(t, seeded, batchOf10)
+	s.open("/backlog")
+	ids := s.attrs(backlogRows, "data-id")
+	refused, refuse := context.WithCancel(t.Context())
+	defer refuse()
+	s.hold(func(r *http.Request) bool {
+		if r.URL.Path == "/entries/none/move" {
+			<-refused.Done()
+		} else if strings.HasSuffix(r.URL.Path, "/move") {
+			time.Sleep(time.Second)
+		}
+		return false
+	})
+	step(s, "point a row at no entry", chromedp.Evaluate[any](`document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move"`))
+	s.dragRow(ids[2], ids[0], 0.25)
+	s.dragRow(ids[5], ids[4], 0.25)
+	refuse()
+	s.eventually("the list as saved", func(context.Context) bool {
+		now := s.attrs(backlogRows, "data-id")
+		return len(now) > 5 && now[2] == ids[2] && now[4] == ids[5] && now[5] == ids[4]
+	})
+	s.wantStatus(http.StatusNotFound)
+}
+
 // A drop that fails on the way out doesn't call the user back.
 func TestBacklogDropRefusedThenLeave(t *testing.T) {
 	s := start(t, seeded, batchOf10)
 	s.open("/backlog")
 	ids := s.attrs(backlogRows, "data-id")
-	release := s.hold(func(r *http.Request) bool { return r.URL.Path == "/people" })
+	var release func()
+	release = s.hold(func(r *http.Request) bool {
+		if r.URL.Path == "/entries/none/move" {
+			time.AfterFunc(time.Second, release) // the browser answers nothing until then
+		}
+		return r.URL.Path == "/people"
+	})
 	step(s, "point a row at no entry, and leave once its drop fails", chromedp.Evaluate[any](`(() => {
 		document.querySelector('`+row(ids[2])+`').dataset.move = "/entries/none/move";
 		const send = window.fetch;
@@ -285,7 +339,6 @@ func TestBacklogDropRefusedThenLeave(t *testing.T) {
 			return new Promise(done => setTimeout(done, 300)).then(() => send(...args));
 		};
 	})()`))
-	time.AfterFunc(2*time.Second, release) // the browser answers nothing until then
 	s.dragRow(ids[2], ids[0], 0.25)
 	s.eventually("the page left for", func(context.Context) bool { return s.path() == "/people" })
 	s.wantStatus(http.StatusNotFound)
